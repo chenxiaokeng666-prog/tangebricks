@@ -1497,6 +1497,12 @@ export const BlueprintSchema = z.strictObject({
   metadata: z.record(z.string(), z.unknown()).optional(),
   /** Optional observability preset (Workers Logs, Logpush, Tail Worker alerts). */
   observability: ObservabilitySchema.optional(),
+  /**
+   * Story 3.1: static assets (a template's public/ folder): path below public/ ("index.html", "css/site.css") -> text
+   * contents. Written to public/ and served by Cloudflare in front of the Worker, without the access key, so they need a
+   * real identity (never "stub"). Checked in full by assemble().
+   */
+  assets: z.record(z.string(), z.string()).optional(),
 });
 export type Blueprint = z.infer<typeof BlueprintSchema>;
 

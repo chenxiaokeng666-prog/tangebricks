@@ -326,6 +326,40 @@ export const BlueprintMetadataSchema = z.strictObject({
 });
 export type BlueprintMetadata = z.infer<typeof BlueprintMetadataSchema>;
 
+/** Story 3.1: an asset's path below public/ ("index.html", "css/site.css"). The assembler checks it in full. */
+const AssetPathSchema = z
+  .string()
+  .max(256)
+  .regex(/^[A-Za-z0-9._~@+-]+(?:\/[A-Za-z0-9._~@+-]+)*$/)
+  .refine((path) => path.split("/").every((segment) => !segment.startsWith(".")), { message: "no hidden (dot) segment, and no . or .." });
+/** Story 3.1: a template's static assets (its public/ folder) as path -> text contents; at most 1 MiB of text each here. */
+/**
+ * Story 3.1: what Studio's blueprint state can hold of a project's static assets. The state is one stored row (about
+ * 2 MB, shared with the rest of the blueprint), so these caps are far below the deploy tool's (25 MiB per file, 50 MiB
+ * in all): at most 50 files and 512 KiB of text in all. Larger sites are deployed from files, not from Studio state.
+ */
+export const STUDIO_ASSETS_MAX_FILES = 50;
+export const STUDIO_ASSETS_MAX_BYTES = 512 * 1024;
+
+/** Why an asset set is too large for Studio's state, or null when it fits. */
+export function studioAssetsProblem(assets: Readonly<Record<string, string>>): string | null {
+  const paths = Object.keys(assets);
+  if (paths.length > STUDIO_ASSETS_MAX_FILES) return `${paths.length} asset files is more than the ${STUDIO_ASSETS_MAX_FILES} a Studio project holds`;
+  const encoder = new TextEncoder();
+  const total = paths.reduce((sum, path) => sum + encoder.encode(assets[path]!).byteLength, 0);
+  if (total > STUDIO_ASSETS_MAX_BYTES)
+    return `the assets total ${total} bytes, more than the ${STUDIO_ASSETS_MAX_BYTES} bytes (512 KiB) a Studio project holds`;
+  return null;
+}
+
+/** Path -> text, with only the path rule; the size caps are checked by studioAssetsProblem (typed error ASSETS_TOO_LARGE). */
+export const AssetMapSchema = z.record(AssetPathSchema, z.string());
+
+export const BlueprintAssetsSchema = AssetMapSchema.superRefine((assets, ctx) => {
+  const problem = studioAssetsProblem(assets);
+  if (problem) ctx.addIssue({ code: "custom", message: `ASSETS_TOO_LARGE: ${problem}` });
+});
+
 export const BlueprintStateSchema = z.strictObject({
   schemaVersion: z.literal(2).optional(),
   project: ProjectSlugSchema,
@@ -335,6 +369,8 @@ export const BlueprintStateSchema = z.strictObject({
   workflows: z.array(WorkflowSchema).max(50).default([]),
   secretRefs: z.array(SecretRefSchema).max(100).default([]),
   metadata: BlueprintMetadataSchema.default({}),
+  /** Story 3.1: static assets served without the access key (needs a real identity). Absent when the project has none. */
+  assets: BlueprintAssetsSchema.optional(),
 });
 export type BlueprintState = z.infer<typeof BlueprintStateSchema>;
 
@@ -435,6 +471,7 @@ export function normalizeBlueprintState(state: BlueprintState): BlueprintState {
     workflows,
     secretRefs,
     metadata,
+    ...(state.assets && Object.keys(state.assets).length > 0 ? { assets: sortRecordKeys(state.assets) } : {}),
   };
 }
 
@@ -461,5 +498,6 @@ export function toAssemblerBlueprint(state: BlueprintState): Blueprint {
     entities: normalized.entities.map(toSdkEntity),
     ...(normalized.workflows.length > 0 ? { workflows: normalized.workflows } : {}),
     ...(normalized.secretRefs.length > 0 ? { secretRefs: normalized.secretRefs } : {}),
+    ...(normalized.assets ? { assets: normalized.assets } : {}),
   };
 }

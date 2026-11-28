@@ -41,6 +41,19 @@ function diffLines(diff: unknown): string[] {
   }
   const identity = d.identity as { from?: string; to?: string } | null | undefined;
   if (identity) lines.push(`identity: ${identity.from} → ${identity.to}`);
+  // Story 3.1: public page files, by path with size and hash; any change asks for a code review.
+  const assets = d.assets as
+    | {
+        added?: Array<{ path: string; size: number; sha256: string }>;
+        removed?: Array<{ path: string; size: number; sha256: string }>;
+        changed?: Array<{ path: string; size: number; before: string; after: string }>;
+        requiresHumanApproval?: boolean;
+      }
+    | undefined;
+  if (assets?.requiresHumanApproval) lines.push("Public page files change — review the code");
+  for (const f of assets?.added ?? []) lines.push(`public file +${f.path} (${f.size} B, ${short(f.sha256)})`);
+  for (const f of assets?.removed ?? []) lines.push(`public file -${f.path} (${short(f.sha256)})`);
+  for (const f of assets?.changed ?? []) lines.push(`public file ~${f.path} (${f.size} B, ${short(f.before)} → ${short(f.after)})`);
   return lines;
 }
 

@@ -9,6 +9,7 @@ import aiCreditsBlueprint from "../presets/ai-credits-saas.blueprint.json" with 
 import b2bBlueprint from "../presets/b2b-workspace-app.blueprint.json" with { type: "json" };
 import marketplaceBlueprint from "../presets/marketplace.blueprint.json" with { type: "json" };
 import stripeDiscordOpsBlueprint from "../presets/stripe-discord-ops.blueprint.json" with { type: "json" };
+import referenceAiSaasBlueprint from "../presets/reference-ai-saas.blueprint.json" with { type: "json" };
 
 type WorkerApp = { fetch(request: Request, env: unknown): Response | Promise<Response> };
 
@@ -49,6 +50,7 @@ export const BOOT_TARGETS: BootTarget[] = [
   { name: "b2b-workspace-app", blueprint: b2bBlueprint },
   { name: "marketplace", blueprint: marketplaceBlueprint },
   { name: "stripe-discord-ops", blueprint: stripeDiscordOpsBlueprint },
+  { name: "reference-ai-saas", blueprint: referenceAiSaasBlueprint },
   { name: "max-compatible", blueprint: maxCompatibleBlueprint },
 ];
 

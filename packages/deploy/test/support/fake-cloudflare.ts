@@ -118,6 +118,26 @@ export function createFakeCloudflare(options: FakeOptions) {
 
   const prefix = `/client/v4/accounts/${options.accountId}`;
   const bodies: string[] = [];
+  // Story 3.1: Workers static assets (direct upload). Hashes the account already holds, open upload sessions (by their
+  // upload token), completion tokens (each for one manifest), and every file received, as Cloudflare's docs describe the flow.
+  const heldAssets = new Map<string, { contentType: string; bytes: Buffer }>();
+  const assetSessions = new Map<string, { script: string; manifest: Record<string, { hash: string; size: number }>; pending: Set<string> }>();
+  const assetCompletions = new Map<string, Record<string, { hash: string; size: number }>>();
+  const assetUploads: Array<{ hash: string; contentType: string }> = [];
+  /** Hashes per bucket the fake answers with (small, so a multi-bucket upload is exercised). */
+  const ASSET_BUCKET_SIZE = 2;
+  const completeAssets = (manifest: Record<string, { hash: string; size: number }>) => {
+    const jwt = `fake-asset-completion-${randomUUID()}`;
+    assetCompletions.set(jwt, manifest);
+    return jwt;
+  };
+  /** The `assets` part of an upload's metadata: an unknown completion token is refused, as the real service refuses a bad JWT. */
+  const checkUploadAssets = (metadata: Record<string, unknown>): Response | null => {
+    const assets = metadata.assets as { jwt?: unknown } | undefined;
+    if (assets === undefined) return null;
+    if (typeof assets.jwt !== "string" || !assetCompletions.has(assets.jwt)) return failure(400, 10021, "assets.jwt is not a valid completion token");
+    return null;
+  };
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -194,6 +214,34 @@ export function createFakeCloudflare(options: FakeOptions) {
       return new Response("ok", { status: 200 });
     }
 
+    if (method === "POST" && url.pathname === `${prefix}/workers/assets/upload`) {
+      // Authorised by the session's upload token, never the API token.
+      const bearer = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+      const session = assetSessions.get(bearer);
+      if (!session) return failure(401, 10000, "Authentication error: not an upload token");
+      if (url.searchParams.get("base64") !== "true") return failure(400, 10021, "base64=true is required");
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        return failure(400, 10021, "the upload is not valid multipart form data");
+      }
+      for (const [hash, part] of form.entries()) {
+        if (!session.pending.has(hash)) return failure(400, 10021, `hash ${hash} is not pending in this session`);
+        const blob = part as Blob;
+        const text = await blob.text();
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return failure(400, 10021, `part ${hash} is not base64`);
+        const bytes = Buffer.from(text, "base64");
+        const entry = Object.values(session.manifest).find((e) => e.hash === hash);
+        if (!entry || entry.size !== bytes.length) return failure(400, 10021, `part ${hash} does not match its manifest size`);
+        heldAssets.set(hash, { contentType: blob.type, bytes });
+        assetUploads.push({ hash, contentType: blob.type });
+        session.pending.delete(hash);
+      }
+      if (session.pending.size > 0) return json(envelope({}));
+      assetSessions.delete(bearer);
+      return json(envelope({ jwt: completeAssets(session.manifest) }), 201);
+    }
     if (request.headers.get("authorization") !== `Bearer ${options.token}`) {
       // the real service answers an unknown token with 1000 "Invalid API Token" on both verify endpoints
       if (url.pathname.endsWith("/tokens/verify")) return failure(401, 1000, "Invalid API Token");
@@ -318,6 +366,28 @@ export function createFakeCloudflare(options: FakeOptions) {
       return json(envelope({ previous_bookmark: previousBookmark }));
     }
 
+    // ---- Workers static assets: the upload session
+    if ((m = path.match(/^\/workers\/scripts\/([^/]+)\/assets-upload-session$/)) && method === "POST") {
+      const body = (await request.json().catch(() => null)) as { manifest?: Record<string, { hash?: unknown; size?: unknown }> } | null;
+      if (!body || typeof body.manifest !== "object" || body.manifest === null) return failure(400, 10021, "manifest is required");
+      const manifest: Record<string, { hash: string; size: number }> = {};
+      for (const [served, entry] of Object.entries(body.manifest)) {
+        if (!served.startsWith("/")) return failure(400, 10021, `manifest path ${served} must start with /`);
+        if (typeof entry.hash !== "string" || !/^[0-9a-f]{32}$/.test(entry.hash))
+          return failure(400, 10021, `manifest ${served}: hash must be 32 hex characters`);
+        if (typeof entry.size !== "number" || entry.size < 0) return failure(400, 10021, `manifest ${served}: size must be a number`);
+        if (entry.size > 25 * 1024 * 1024) return failure(400, 10021, `manifest ${served}: larger than 25 MiB`);
+        manifest[served] = { hash: entry.hash, size: entry.size };
+      }
+      const missing = [...new Set(Object.values(manifest).map((e) => e.hash))].filter((h) => !heldAssets.has(h));
+      if (missing.length === 0) return json(envelope({ jwt: completeAssets(manifest), buckets: [] }));
+      const jwt = `fake-asset-upload-${randomUUID()}`;
+      assetSessions.set(jwt, { script: decodeURIComponent(m[1]!), manifest, pending: new Set(missing) });
+      const buckets: string[][] = [];
+      for (let i = 0; i < missing.length; i += ASSET_BUCKET_SIZE) buckets.push(missing.slice(i, i + ASSET_BUCKET_SIZE));
+      return json(envelope({ jwt, buckets }));
+    }
+
     // ---- Workers
     if (path === "/workers/scripts" && method === "GET")
       return paged(
@@ -348,6 +418,8 @@ export function createFakeCloudflare(options: FakeOptions) {
       if (opts.maxScriptBytes !== undefined && Buffer.byteLength(code) > opts.maxScriptBytes)
         return failure(400, 10027, "The uncompressed script exceeds the size limit");
       if (typeof metadata.compatibility_date !== "string") return failure(400, 10021, "metadata.compatibility_date is missing");
+      const assetRefusal = checkUploadAssets(metadata as Record<string, unknown>);
+      if (assetRefusal) return assetRefusal;
       const bindings = metadata.bindings ?? [];
       const names = new Set<string>();
       for (const b of bindings) {
@@ -424,6 +496,8 @@ export function createFakeCloudflare(options: FakeOptions) {
       if (opts.maxScriptBytes !== undefined && Buffer.byteLength(code) > opts.maxScriptBytes)
         return failure(400, 10027, "The uncompressed script exceeds the size limit");
       if (typeof metadata.compatibility_date !== "string") return failure(400, 10021, "metadata.compatibility_date is missing");
+      const assetRefusal = checkUploadAssets(metadata as Record<string, unknown>);
+      if (assetRefusal) return assetRefusal;
       const bindings = metadata.bindings ?? [];
       const script = scripts.get(name);
       if (!script) return failure(404, 10007, "This Worker does not exist on your account");
@@ -687,6 +761,22 @@ export function createFakeCloudflare(options: FakeOptions) {
         })),
         workflows: [...workflows.values()],
       };
+    },
+    /** Story 3.1: every asset file received through the bucket upload, in order (hash and the content type it is served with). */
+    assetUploads(): Array<{ hash: string; contentType: string }> {
+      return [...assetUploads];
+    },
+    /** Story 3.1: what the Worker's newest version serves as assets (path -> type and text), or null when it has none. */
+    servedAssetsOf(name: string): Record<string, { contentType: string; text: string }> | null {
+      const meta = scripts.get(name)?.versions[0]?.metadata as { assets?: { jwt?: string } } | undefined;
+      const manifest = assetCompletions.get(meta?.assets?.jwt ?? "");
+      if (!manifest) return null;
+      return Object.fromEntries(
+        Object.entries(manifest).map(([served, e]) => [
+          served,
+          { contentType: heldAssets.get(e.hash)?.contentType ?? "", text: heldAssets.get(e.hash)?.bytes.toString("utf8") ?? "" },
+        ]),
+      );
     },
     /** The queues in the account (kept out of state() so its shape stays what older tests compare). */
     queues(): Array<{ id: string; name: string }> {

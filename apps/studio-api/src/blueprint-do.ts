@@ -932,6 +932,8 @@ function summarizeOp(op: Op): string {
       return `unbind secret ${op.secretName} on ${op.targetKind}:${op.targetId}`;
     case "set_metadata":
       return "update blueprint metadata";
+    case "set_assets":
+      return `set ${Object.keys(op.assets).length} static asset(s)`;
   }
 }
 

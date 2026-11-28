@@ -1,4 +1,5 @@
 import { canonicalizeValue, normalizeBlueprintState } from "./schema.ts";
+import { sha256HexSync } from "./hash.ts";
 import type { BlueprintState, BrickEntry, Entity, EntityField, SecretRef, Workflow, WorkflowEdge, WorkflowNode } from "./schema.ts";
 
 export interface BrickDiffUpdate {
@@ -42,6 +43,33 @@ export interface SecretRefDiffUpdate {
   after: SecretRef;
 }
 
+/** Story 3.1: one static asset file in a diff: its size in bytes and the sha256 of its text. */
+interface AssetFileSummary {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+interface AssetFileChange {
+  path: string;
+  before: AssetFileSummary;
+  after: AssetFileSummary;
+  /** A unified diff of the text, bounded (see ASSET_DIFF_MAX_LINES); `truncated` says when lines were left out. */
+  diff: string;
+  truncated: boolean;
+}
+
+/**
+ * Story 3.1: what a change to the project's static assets (served to anyone, without the access key) does. Any change
+ * needs a human's approval: an asset is script and markup on the app's public origin.
+ */
+export interface AssetsDiff {
+  added: Array<AssetFileSummary & { preview: string; truncated: boolean }>;
+  removed: AssetFileSummary[];
+  changed: AssetFileChange[];
+  requiresHumanApproval: boolean;
+}
+
 export interface SemanticDiff {
   identity: { from: string; to: string } | null;
   bricks: {
@@ -64,7 +92,74 @@ export interface SemanticDiff {
     removed: SecretRef[];
     updated: SecretRefDiffUpdate[];
   };
+  /** Story 3.1: present when the static assets changed (absent in an unchanged diff and in diffs stored before it). */
+  assets?: AssetsDiff;
   isEmpty: boolean;
+}
+
+/** The most lines an asset diff (or an added file's preview) shows before it is cut with a note. */
+const ASSET_DIFF_MAX_LINES = 200;
+/** Files longer than this many lines on either side get a size-and-hash summary instead of a line diff. */
+const ASSET_DIFF_MAX_INPUT_LINES = 2_000;
+
+const assetSummary = (path: string, text: string): AssetFileSummary => ({ path, size: new TextEncoder().encode(text).byteLength, sha256: sha256HexSync(text) });
+
+function bounded(lines: string[]): { text: string; truncated: boolean } {
+  if (lines.length <= ASSET_DIFF_MAX_LINES) return { text: lines.join("\n"), truncated: false };
+  return { text: [...lines.slice(0, ASSET_DIFF_MAX_LINES), `... (${lines.length - ASSET_DIFF_MAX_LINES} more lines not shown)`].join("\n"), truncated: true };
+}
+
+/** A unified-style line diff (LCS), every changed line with "-" or "+" and unchanged lines with " ", bounded. */
+function unifiedTextDiff(path: string, before: string, after: string): { text: string; truncated: boolean } {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  const header = [`--- a/${path}`, `+++ b/${path}`];
+  if (a.length > ASSET_DIFF_MAX_INPUT_LINES || b.length > ASSET_DIFF_MAX_INPUT_LINES) {
+    return { text: [...header, `(too long for a line diff: ${a.length} -> ${b.length} lines; compare the sha256 values)`].join("\n"), truncated: true };
+  }
+  // lcs[i][j]: the longest common subsequence of a[i..] and b[j..]
+  const lcs: number[][] = Array.from({ length: a.length + 1 }, () => Array.from({ length: b.length + 1 }, () => 0));
+  for (let i = a.length - 1; i >= 0; i -= 1)
+    for (let j = b.length - 1; j >= 0; j -= 1) lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      out.push(` ${a[i]}`);
+      i += 1;
+      j += 1;
+    } else if (j < b.length && (i >= a.length || lcs[i]![j + 1]! >= lcs[i + 1]![j]!)) {
+      out.push(`+${b[j]}`);
+      j += 1;
+    } else {
+      out.push(`-${a[i]}`);
+      i += 1;
+    }
+  }
+  const body = bounded(out);
+  return { text: [...header, body.text].join("\n"), truncated: body.truncated };
+}
+
+/** Story 3.1: the asset files added, removed and changed between two states, with sizes, hashes and bounded text diffs. */
+function diffAssets(fromAssets: Readonly<Record<string, string>> = {}, toAssets: Readonly<Record<string, string>> = {}): AssetsDiff {
+  const paths = [...new Set([...Object.keys(fromAssets), ...Object.keys(toAssets)])].sort();
+  const diff: AssetsDiff = { added: [], removed: [], changed: [], requiresHumanApproval: false };
+  for (const path of paths) {
+    const before = fromAssets[path];
+    const after = toAssets[path];
+    if (before === undefined && after !== undefined) {
+      const preview = bounded(after.split("\n"));
+      diff.added.push({ ...assetSummary(path, after), preview: preview.text, truncated: preview.truncated });
+    } else if (before !== undefined && after === undefined) {
+      diff.removed.push(assetSummary(path, before));
+    } else if (before !== undefined && after !== undefined && before !== after) {
+      const text = unifiedTextDiff(path, before, after);
+      diff.changed.push({ path, before: assetSummary(path, before), after: assetSummary(path, after), diff: text.text, truncated: text.truncated });
+    }
+  }
+  diff.requiresHumanApproval = diff.added.length + diff.removed.length + diff.changed.length > 0;
+  return diff;
 }
 
 function stableJson(value: unknown): string {
@@ -291,8 +386,10 @@ export function computeSemanticDiff(fromState: BlueprintState, toState: Blueprin
   const entities = diffEntities(fromNorm.entities, toNorm.entities);
   const workflows = diffWorkflows(fromNorm.workflows, toNorm.workflows);
   const secretRefs = diffSecretRefs(fromNorm.secretRefs, toNorm.secretRefs);
+  const assets = diffAssets(fromNorm.assets, toNorm.assets);
 
   const isEmpty =
+    !assets.requiresHumanApproval &&
     identity === null &&
     bricks.added.length === 0 &&
     bricks.removed.length === 0 &&
@@ -313,6 +410,7 @@ export function computeSemanticDiff(fromState: BlueprintState, toState: Blueprin
     entities,
     workflows,
     secretRefs,
+    ...(assets.requiresHumanApproval ? { assets } : {}),
     isEmpty,
   };
 }

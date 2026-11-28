@@ -102,6 +102,8 @@ export async function bundleMcpWorker(options: { testReviewer?: boolean } = {}):
     warnings: result.warnings.map((w) => w.text),
     limit: sizeLimitReport(bytes),
     compatibilityFlags: compatibilityFlagsFor(code),
+    // The MCP endpoint is its own Worker with its own bearer token, not a project behind the gate.
+    publicMode: false,
   };
 }
 

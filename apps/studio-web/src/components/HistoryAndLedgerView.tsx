@@ -1,4 +1,5 @@
 import { computeSemanticDiff, createEmptyBlueprint, normalizeBlueprintState } from "@poc/blueprint";
+import { AssetsDiffSection } from "./AssetsDiffSection.tsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchProjectAuditLogs, fetchProjectDiff, fetchProjectRetentionSettings, fetchProjectRevisions, updateProjectRetentionSettings } from "../api.ts";
 import type { ProjectRetentionSettingsPayload, StudioAuditLogEntry } from "../api.ts";
@@ -379,6 +380,9 @@ function SemanticDiffPanel({
               ))}
             </div>
           )}
+
+          {/* Public page files (story 3.1) */}
+          <AssetsDiffSection assets={diff.assets} />
         </div>
       )}
     </section>

@@ -7,6 +7,7 @@ import { planLockChanges, planMigrations } from "./provisioner/plan-core.ts";
 import type { LockPlan, MigrationPlan } from "./provisioner/plan-core.ts";
 import { APP_WORKSPACE, GRAPH_TABLE, LATENCY_TABLE } from "./worker/graph-run.ts";
 import { synthesizeDeterministicTokenEntry } from "./fake-token-classifier.ts";
+import type { AssetFile } from "./provisioner/assets.ts";
 import {
   DEFAULT_SANDBOX_DISPATCH_NAMESPACE,
   SANDBOX_D1_BYTES_CAP,
@@ -326,6 +327,10 @@ export interface CloudflareApiClient {
       databaseId?: string;
       /** Further bindings a real upload carries (PX_ENVIRONMENT, the GraphRunner Workflow). Never a secret: secrets go through putScriptSecret. */
       deployBindings?: Array<Record<string, unknown>>;
+      /** Story 3.1: static assets to upload (direct upload) and attach to this upload. */
+      assets?: AssetFile[];
+      /** Story 3.1: the project's identity; assets are refused unless it is known and not "stub" (fail closed). */
+      identity?: string;
     },
   ): Promise<{
     scriptName: string;
@@ -512,6 +517,10 @@ export interface DeployBuildArtifactInput {
   bundle?: {
     code: string;
     sha256: string;
+    /** Story 3.1: the project's static assets, uploaded with the script (their hash is already part of `sha256`). */
+    assets?: AssetFile[];
+    /** Story 3.1: the project's identity (project.json). Assets are uploaded only when it is known and not "stub". */
+    identity?: string;
   };
   migrations?: Array<{ name?: string; migrationName?: string; sql: string; sha256?: string }> | Record<string, string>;
   queues?: string[];
@@ -557,6 +566,10 @@ export interface ProvisionerPlanInput {
   bundle: {
     code: string;
     sha256: string;
+    /** Story 3.1: the project's static assets, uploaded with the script (their hash is already part of `sha256`). */
+    assets?: AssetFile[];
+    /** Story 3.1: the project's identity (project.json). Assets are uploaded only when it is known and not "stub". */
+    identity?: string;
   };
   migrations?: ProvisionerMigrationItem[];
   queues?: string[];
@@ -714,6 +727,10 @@ export interface ProvisionerPromoteInput {
   bundle: {
     code: string;
     sha256: string;
+    /** Story 3.1: the project's static assets, uploaded with the script (their hash is already part of `sha256`). */
+    assets?: AssetFile[];
+    /** Story 3.1: the project's identity (project.json). Assets are uploaded only when it is known and not "stub". */
+    identity?: string;
   };
   migrations?: ProvisionerMigrationItem[];
   queues?: string[];
@@ -2109,6 +2126,8 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
           databaseId: dbState.uuid,
           ...(input.workerBindings ? { deployBindings: input.workerBindings } : {}),
           ...(input.compatibilityFlags && input.compatibilityFlags.length > 0 ? { compatibilityFlags: input.compatibilityFlags } : {}),
+          ...(input.bundle.assets && input.bundle.assets.length > 0 ? { assets: input.bundle.assets } : {}),
+          ...(input.bundle.identity ? { identity: input.bundle.identity } : {}),
         });
         versionId = uploaded.versionId;
         url = uploaded.url;

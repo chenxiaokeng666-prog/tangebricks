@@ -1,5 +1,6 @@
 import { splitStatements } from "@poc/sdk";
 import { CloudflareApiError, createClient, sharedRequestBudget } from "./provisioner/cloudflare.ts";
+import { ASSETS_BINDING, ASSETS_BINDING_METADATA, assetsMetadata, uploadAssets } from "./provisioner/assets.ts";
 import type { CallRecord, Client, RequestBudget } from "./provisioner/cloudflare.ts";
 import { storedGraphKey } from "./sandbox-dispatcher.ts";
 import { REQUIRED_CLOUDFLARE_PERMISSIONS } from "./target.ts";
@@ -401,12 +402,25 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
         if (seen.has(String(b.name))) throw new Error(`binding ${String(b.name)} is declared twice`);
         seen.add(String(b.name));
       }
+      // Story 3.1: static assets go up first (direct upload); the completion token and an ASSETS binding ride on the upload.
+      const hasAssets = Boolean(input.assets && input.assets.length > 0);
+      // Fail closed: assets are served without the access key, so they go up only for a known, real identity.
+      if (hasAssets && (typeof input.identity !== "string" || input.identity.length === 0 || input.identity === "stub"))
+        throw new Error(
+          `static assets are served without the access key, so they need a real identity guard: ${input.identity === "stub" ? 'identity "stub" cannot ship them' : "the upload does not name its identity"}`,
+        );
+      if (hasAssets) {
+        if (seen.has(ASSETS_BINDING)) throw new Error(`binding ${ASSETS_BINDING} is declared twice`);
+        bindings.push({ ...ASSETS_BINDING_METADATA });
+      }
+      const assetsUpload = hasAssets ? await uploadAssets(c, scriptName, input.assets!) : null;
       await c.uploadScript(scriptName, {
         mainModule: MAIN_MODULE,
         code: input.code,
         metadata: {
           compatibility_date: input.compatibilityDate ?? STUDIO_COMPATIBILITY_DATE,
           ...(input.compatibilityFlags && input.compatibilityFlags.length > 0 ? { compatibility_flags: input.compatibilityFlags } : {}),
+          ...(assetsUpload ? assetsMetadata(assetsUpload.completionJwt) : {}),
           bindings,
           // Secrets were set separately (PUT .../secrets) and are kept by type across uploads; the upload never carries them.
           keep_bindings: ["secret_text", "secret_key"],

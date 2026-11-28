@@ -138,6 +138,7 @@ export {
 
 export { computeSemanticDiff } from "./diff.ts";
 export type {
+  AssetsDiff,
   BrickDiffUpdate,
   EntityDiffUpdate,
   EntityFieldDiffUpdate,

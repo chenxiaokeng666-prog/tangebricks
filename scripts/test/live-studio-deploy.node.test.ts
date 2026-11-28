@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import type { FakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import { checkControlPlaneSignature, signControlPlaneRequest } from "../../packages/telemetry/src/index.ts";
-import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
+import { KEY_HEADER, withAssetSecurityHeaders } from "../../packages/deploy/src/worker/gate.ts";
 import { WORKFLOW_RUNS_PATH } from "../../packages/deploy/src/worker/proof-routes.ts";
 import { isTenantWorkspaceId } from "../../packages/deploy/src/worker/graph-run.ts";
 import { RequestGuardError, STUDIO_TEST_NAME_POLICY, createClient, memoryStore, openLedger } from "../../packages/deploy/src/provisioner/index.ts";
@@ -14,11 +14,14 @@ import {
   CALLS_FILE,
   CORE_AUTH_CALLS_FILE,
   CORE_AUTH_RESULT_FILE,
+  REFERENCE_APP_CALLS_FILE,
+  REFERENCE_APP_RESULT_FILE,
   LIVE_PROOF_USER_ID,
   LiveProofRefusal,
   RESULT_FILE,
   createGuardedFetch,
   liveProofRunPayload,
+  readForeignLedger,
   readGeneratedSecretFromVault,
   runLiveStudioDeploy,
   runTeardownOnly,
@@ -660,5 +663,145 @@ describe("scripts/live-studio-deploy.ts --blueprint core-auth (story 1.19), offl
     expect(result.completed).toBe(false);
     expect(result.stoppedBecause).toMatch(/email sign-up on the deployed preview failed/);
     expect(result.teardown!.leftBehind).toEqual([]);
+  });
+});
+
+describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1), offline against the fake Cloudflare", () => {
+  /**
+   * Stands in for the deployed public reference app: the static assets the fake says the newest version carries (GET /,
+   * /app.js), and, in public mode, /healthz and core-auth's cookie sign-up, sign-in, sign-out and /me plus the workspace
+   * routes WITHOUT the key; anything else needs the key, as the real gate does.
+   */
+  function referenceWorker(fake: FakeCloudflare) {
+    const users = new Map<string, string>();
+    const sessions = new Map<string, string>();
+    const workspaces = new Map<string, string[]>();
+    return async (request: Request): Promise<Response> => {
+      const url = new URL(request.url);
+      const script = url.hostname.split(".")[0]!;
+      const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+      const served = fake.servedAssetsOf(script);
+      const assetPath = url.pathname === "/" ? "/index.html" : url.pathname;
+      if (request.method === "GET" && served?.[assetPath])
+        return withAssetSecurityHeaders(new Response(served[assetPath]!.text, { status: 200, headers: { "content-type": served[assetPath]!.contentType } }));
+      const isPublic = url.pathname.startsWith("/api/") || (url.pathname === "/healthz" && request.method === "GET");
+      if (!isPublic)
+        return request.headers.get(KEY_HEADER) === fake.secretOf(script, "POC_ACCESS_KEY") ? json(200, { ok: true }) : json(401, { error: "unauthorized" });
+      if (url.pathname === "/healthz") return json(200, { ok: true });
+      if (!fake.secretOf(script, "BETTER_AUTH_SECRET")) return json(500, { error: "Missing required secret BETTER_AUTH_SECRET" });
+      if (request.method !== "GET" && request.headers.get("origin") !== url.origin) return json(403, { code: "CSRF_ORIGIN_MISMATCH" });
+      const cookie = /better-auth\.session_token=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+      const user = cookie ? sessions.get(cookie) : undefined;
+      const body = request.method === "GET" ? {} : ((await request.json().catch(() => ({}))) as { email?: string; password?: string; name?: string });
+      const signIn = (email: string) => {
+        const token = randomBytes(12).toString("hex");
+        sessions.set(token, email);
+        return json(200, { token, user: { email } }, { "set-cookie": `better-auth.session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Lax` });
+      };
+      if (url.pathname === "/api/auth/sign-up/email") {
+        users.set(body.email!, body.password!);
+        return signIn(body.email!);
+      }
+      if (url.pathname === "/api/auth/sign-in/email") return users.get(body.email!) === body.password ? signIn(body.email!) : json(401, {});
+      if (url.pathname === "/api/auth/sign-out") {
+        if (cookie) sessions.delete(cookie);
+        return json(200, { success: true }, { "set-cookie": "better-auth.session_token=; Max-Age=0; Path=/" });
+      }
+      if (!user) return json(401, { error: { code: "UNAUTHORIZED" } });
+      if (url.pathname === "/api/auth/me") return json(200, { user: { email: user } });
+      if (url.pathname === "/api/workspaces" && request.method === "POST") {
+        workspaces.set(user, [...(workspaces.get(user) ?? []), body.name!]);
+        return json(201, { workspace: { id: crypto.randomUUID(), name: body.name } });
+      }
+      if (url.pathname === "/api/workspaces") return json(200, { workspaces: (workspaces.get(user) ?? []).map((name) => ({ name, role: "owner" })) });
+      return json(404, {});
+    };
+  }
+  const assetBundle = async (input: { project: string; envName: string; files: Record<string, string> }) => ({
+    code: `import { randomBytes } from "node:crypto";\n// bundled ${input.project} ${input.envName}\nexport class GraphRunner {}\nexport default { fetch() { return new Response(String(randomBytes(1).length)); } };`,
+    compatibilityFlags: ["nodejs_compat"],
+  });
+
+  test(
+    "a no-key cookie client loads the landing page, signs up, signs in and creates a workspace; unchanged redeploy writes nothing; a changed page is served; teardown leaves nothing",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, root, lines, deps } = world();
+      let generated: string | null = null;
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        bundle: assetBundle,
+        workerFetch: referenceWorker(fake),
+        readGeneratedSecret: async (studio, project, name) => (generated = await readGeneratedSecretFromVault(studio, project, name)),
+      });
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect(result.completed).toBe(true);
+      const steps = result.steps as Record<string, Record<string, unknown>>;
+      expect(steps.deploy_preview).toMatchObject({ healthzWithoutKey: 200 });
+      expect(steps.publicClient).toMatchObject({
+        accessKeySent: false,
+        landing: { status: 200, isTemplatePage: true, securityHeaders: { xContentTypeOptions: "nosniff" } },
+        noSessionWorkspaces: 401,
+        signUp: 200,
+        signIn: 200,
+        sessionCookie: true,
+        me: { status: 200, sameUser: true },
+        workspaceCreated: { status: 201 },
+        workspaceListed: true,
+        workflowTriggerWithoutKey: 401,
+        readyzWithoutKey: 401,
+      });
+      expect(steps.redeployUnchanged).toMatchObject({ action: "noop", writeCalls: 0 });
+      expect(steps.pageChange).toMatchObject({ newPageServed: true });
+      expect(fake.assetUploads().length).toBeGreaterThanOrEqual(4); // three files, then the changed page only
+      expect(result.teardown!.leftBehind).toEqual([]);
+      expect(fake.state().scripts).toEqual([]);
+
+      const resultText = readFileSync(join(root, "evidence", "deployed", REFERENCE_APP_RESULT_FILE), "utf8");
+      const callsText = readFileSync(join(root, "evidence", "deployed", REFERENCE_APP_CALLS_FILE), "utf8");
+      expect(JSON.parse(resultText).blueprint).toBe("reference-ai-saas");
+      expect(callsText).toContain("/assets-upload-session");
+      expect(callsText).toContain("/workers/assets/upload");
+      for (const secret of [TOKEN, ACCOUNT, ROOT_SECRET, generated!]) {
+        expect(resultText).not.toContain(secret);
+        expect(callsText).not.toContain(secret);
+      }
+      expect(callsText).not.toMatch(/fake-asset-(upload|completion)-/);
+    },
+  );
+
+  test("--foreign-ledger accepts only another run's ledger: suffix, own-prefixed names, not this run's suffix", () => {
+    const ledger = (suffix: string, names: string[]) =>
+      JSON.stringify({ suffix, entries: names.map((name, i) => ({ kind: "worker_script", name, status: i === 0 ? "created" : "removed" })) });
+    expect(readForeignLedger(ledger("e9e33e6d", ["px-tangebricks-test-e9e33e6d-studio", "px-tangebricks-test-e9e33e6d-old"]), "0a1b2c3d")).toEqual([
+      { kind: "worker_script", name: "px-tangebricks-test-e9e33e6d-studio" },
+    ]);
+    expect(() => readForeignLedger("not json")).toThrow(/not JSON/);
+    expect(() => readForeignLedger(JSON.stringify({ entries: [] }))).toThrow(/suffix/);
+    expect(() => readForeignLedger(JSON.stringify({ suffix: "e9e33e6d" }))).toThrow(/entries/);
+    expect(() => readForeignLedger(ledger("e9e33e6d", ["px-tangebricks-test-ffffffff-studio"]))).toThrow(/does not carry its own prefix/);
+    expect(() => readForeignLedger(ledger("e9e33e6d", ["someone-elses-app"]))).toThrow(/does not carry/);
+    expect(() => readForeignLedger(ledger("0a1b2c3d", ["px-tangebricks-test-0a1b2c3d-studio"]), "0a1b2c3d")).toThrow(/own ledger/);
+  });
+
+  test("another run's ledgered resources (--foreign-ledger) are left alone: the run goes ahead and never touches them", { timeout: 180_000 }, async () => {
+    const { fake, deps } = world();
+    fake.seedScript("px-tangebricks-test-ffffffff-studio");
+    const refused = await runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", bundle: assetBundle, workerFetch: referenceWorker(fake) }).catch(
+      (e: unknown) => e,
+    );
+    expect(refused).toBeInstanceOf(LiveProofRefusal);
+    const result = await runLiveStudioDeploy({
+      ...deps,
+      blueprint: "reference-ai-saas",
+      bundle: assetBundle,
+      workerFetch: referenceWorker(fake),
+      foreignResources: [{ kind: "worker_script", name: "px-tangebricks-test-ffffffff-studio" }],
+    });
+    expect(result.completed).toBe(true);
+    expect(result.teardown!.leftBehind).toEqual([]);
+    expect(fake.state().scripts.map((s) => s.name)).toEqual(["px-tangebricks-test-ffffffff-studio"]);
   });
 });

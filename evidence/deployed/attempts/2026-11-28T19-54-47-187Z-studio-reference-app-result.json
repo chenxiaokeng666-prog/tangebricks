@@ -1,0 +1,99 @@
+{
+  "commandStartedAt": "2026-11-28T19:54:47.187Z",
+  "finishedAt": "2026-11-28T19:56:28.831Z",
+  "completed": true,
+  "stoppedBecause": null,
+  "project": "tangebricks-test-7745a287",
+  "prefix": "px-tangebricks-test-7745a287-",
+  "steps": {
+    "foreignResourcesLeftAlone": 2,
+    "connect": {
+      "httpStatus": 201,
+      "status": "active",
+      "permissions": [
+        {
+          "label": "Account Settings: Read",
+          "granted": true
+        },
+        {
+          "label": "Workers Scripts: Edit",
+          "granted": true
+        },
+        {
+          "label": "D1: Edit",
+          "granted": true
+        },
+        {
+          "label": "Queues: Edit",
+          "granted": true
+        }
+      ]
+    },
+    "deploy_preview": {
+      "action": "create",
+      "workerUrl": "https://px-tangebricks-test-7745a287-preview.<account-subdomain>.workers.dev",
+      "healthzWithoutKey": 200
+    },
+    "publicClient": {
+      "accessKeySent": false,
+      "landing": {
+        "status": 200,
+        "contentType": "text/html",
+        "isTemplatePage": true,
+        "bytes": 1958
+      },
+      "script": {
+        "status": 200,
+        "contentType": "text/javascript"
+      },
+      "noSessionWorkspaces": 401,
+      "signUp": 200,
+      "signOut": 200,
+      "signIn": 200,
+      "sessionCookie": true,
+      "me": {
+        "status": 200,
+        "sameUser": true
+      },
+      "workspaceCreated": {
+        "status": 201,
+        "name": "Reference workspace 2337"
+      },
+      "workspaceListed": true,
+      "workflowTriggerWithoutKey": 401,
+      "readyzWithoutKey": 401
+    },
+    "redeployUnchanged": {
+      "action": "noop",
+      "mutatingCallCount": 0,
+      "writeCalls": 0
+    },
+    "pageChange": {
+      "action": "update",
+      "servedStatus": 200,
+      "newPageServed": true
+    }
+  },
+  "teardown": {
+    "removed": [
+      {
+        "kind": "workflow",
+        "name": "px-tangebricks-test-7745a287-preview-graphs"
+      },
+      {
+        "kind": "worker_script",
+        "name": "px-tangebricks-test-7745a287-preview"
+      },
+      {
+        "kind": "d1_database",
+        "name": "px-tangebricks-test-7745a287-preview-db"
+      }
+    ],
+    "alreadyGone": [],
+    "leftBehind": []
+  },
+  "writesDuringRedeploy": -1,
+  "blueprint": "reference-ai-saas",
+  "callsFile": "studio-reference-app-calls.json",
+  "callsSha256": "245608684154fab1205762b94f3f5e45a81332e6e943fac6905d60345d017aec"
+}

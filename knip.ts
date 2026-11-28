@@ -45,6 +45,9 @@ const config: KnipConfig = {
         // Test fixtures: small stand-alone projects the tests read or lint as data.
         "fixtures/**",
         "scripts/test/fixtures/**",
+        // Story 3.1: a starter template's landing page (presets/<id>/public/), browser code served as static assets and
+        // copied into the blueprint's `assets` as text; nothing imports it.
+        "presets/*/public/**",
       ],
     },
     "apps/*": {},

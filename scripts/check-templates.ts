@@ -1,8 +1,8 @@
 /**
  * Story 8.1 — Starter Templates Verification Gate (`pnpm studio:templates:check`).
  *
- * Verifies all 4 starter templates (`ai-credits-saas`, `b2b-workspace-app`,
- * `marketplace`, `stripe-discord-ops`):
+ * Verifies all 5 starter templates (`ai-credits-saas`, `b2b-workspace-app`,
+ * `marketplace`, `stripe-discord-ops`, `reference-ai-saas`):
  * 1. Every enabled brick is "production" or "beta" maturity, never "experimental" (which includes every
  *    quarantined brick). Owner decision 2026-11-24, replacing the production-only rule (Risk K1) after
  *    story 0.11 re-tiered bricks honestly; Studio shows each brick's tier badge in the template.
@@ -12,10 +12,12 @@
  *    100% ready once `sec_discord_bot` is bound).
  * 4. Every template assembles deterministically (`buildHash` equal across two runs).
  * 5. Every template boots in `workerd` (`test/boot-presets.test.ts`).
+ * 6. Story 3.1: a template with a `presets/<id>/public/` folder (its landing page) carries exactly those files as the
+ *    blueprint's `assets`, with a real identity (never the stub). `--sync-assets` copies the folder into the blueprint.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assemble, hashFiles, sha256Hex } from "../packages/assembler/src/index.ts";
 import { catalog } from "../packages/assembler/catalog.generated.ts";
@@ -27,7 +29,53 @@ import { getBootBlueprints } from "../test/support/global-setup.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const STARTER_TEMPLATE_IDS = ["ai-credits-saas", "b2b-workspace-app", "marketplace", "stripe-discord-ops"] as const;
+export const STARTER_TEMPLATE_IDS = ["ai-credits-saas", "b2b-workspace-app", "marketplace", "stripe-discord-ops", "reference-ai-saas"] as const;
+
+/** Story 3.1: the files of a template's public/ folder (path below public/ -> text), or null when it has none. */
+export function templatePublicFiles(rootDir: string, id: string): Record<string, string> | null {
+  const dir = join(rootDir, "presets", id, "public");
+  if (!existsSync(dir)) return null;
+  const out: Record<string, string> = {};
+  const walk = (folder: string) => {
+    for (const name of readdirSync(folder).sort()) {
+      const full = join(folder, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else out[relative(dir, full).split("\\").join("/")] = readFileSync(full, "utf8");
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** Story 3.1: why a template's blueprint `assets` differ from its public/ folder, or [] when they match. */
+export function templateAssetsDrift(rootDir: string, id: string, raw: Record<string, unknown>): string[] {
+  const onDisk = templatePublicFiles(rootDir, id);
+  const declared = (raw.assets ?? null) as Record<string, string> | null;
+  if (!onDisk && !declared) return [];
+  if (!onDisk) return [`${id}: the blueprint has assets but presets/${id}/public/ does not exist`];
+  if (!declared) return [`${id}: presets/${id}/public/ exists but the blueprint has no assets (run with --sync-assets)`];
+  const problems: string[] = [];
+  for (const path of new Set([...Object.keys(onDisk), ...Object.keys(declared)])) {
+    if (onDisk[path] !== declared[path]) problems.push(`${id}: asset "${path}" differs from presets/${id}/public/${path} (run with --sync-assets)`);
+  }
+  return problems;
+}
+
+/** Copies every template's public/ folder into its blueprint's `assets` (the folder is the source of truth). */
+export function syncTemplateAssets(rootDir: string): string[] {
+  const written: string[] = [];
+  for (const id of STARTER_TEMPLATE_IDS) {
+    const onDisk = templatePublicFiles(rootDir, id);
+    if (!onDisk) continue;
+    const presetPath = join(rootDir, "presets", `${id}.blueprint.json`);
+    const raw = JSON.parse(readFileSync(presetPath, "utf8")) as Record<string, unknown>;
+    if (templateAssetsDrift(rootDir, id, raw).length === 0) continue;
+    raw.assets = onDisk;
+    writeFileSync(presetPath, `${JSON.stringify(raw, null, 2)}\n`);
+    written.push(presetPath);
+  }
+  return written;
+}
 
 export type StarterTemplateId = (typeof STARTER_TEMPLATE_IDS)[number];
 
@@ -86,6 +134,7 @@ function coercePresetToBlueprintState(raw: Record<string, unknown>): BlueprintSt
     workflows: (Array.isArray(raw.workflows) ? raw.workflows : []) as BlueprintState["workflows"],
     secretRefs: (Array.isArray(raw.secretRefs) ? raw.secretRefs : []) as BlueprintState["secretRefs"],
     metadata: (typeof raw.metadata === "object" && raw.metadata !== null ? raw.metadata : {}) as BlueprintState["metadata"],
+    ...(typeof raw.assets === "object" && raw.assets !== null ? { assets: raw.assets as Record<string, string> } : {}),
   });
 }
 
@@ -112,6 +161,8 @@ export async function verifyStarterTemplates(rootDir = ROOT): Promise<{
 
     const raw = JSON.parse(readFileSync(presetPath, "utf8")) as Record<string, unknown>;
     const state = coercePresetToBlueprintState(raw);
+    errors.push(...templateAssetsDrift(rootDir, id, raw));
+    if (state.assets && state.identity === "stub") errors.push(`${id}: a template with a public/ landing page needs a real identity (not "stub")`);
 
     if (state.bricks.length === 0) {
       errors.push(`${id}: must enable at least 1 brick`);
@@ -225,6 +276,9 @@ export async function verifyStarterTemplates(rootDir = ROOT): Promise<{
 
 async function main(): Promise<void> {
   const skipWorkerd = process.argv.includes("--no-workerd");
+  if (process.argv.includes("--sync-assets")) {
+    for (const path of syncTemplateAssets(ROOT)) console.log(`[studio:templates:check] synced assets into ${relative(ROOT, path)} (run pnpm format)`);
+  }
   const result = await verifyStarterTemplates(ROOT);
 
   if (!result.ok) {

@@ -119,7 +119,6 @@ export const UNUSED_ALLOWLIST: readonly UnusedAllowance[] = [
     names: [
       "HIDDEN",
       "PROOF_NAME_POLICY",
-      "STUDIO_TEST_PREFIX",
       "isStudioTestName",
       "API_BASE",
       "CLOUDFLARE_REQUESTS_PER_WINDOW",
@@ -165,7 +164,7 @@ export const UNUSED_ALLOWLIST: readonly UnusedAllowance[] = [
     reason: REASON.proofInput,
   },
   { file: "packages/deploy/src/provisioner/ledger.ts", kind: "types", names: ["LedgerEntry"], reason: REASON.proofInput },
-  { file: "packages/deploy/src/provisioner/names.ts", kind: "exports", names: ["STUDIO_TEST_PREFIX", "isStudioTestName"], reason: REASON.proofInput },
+  { file: "packages/deploy/src/provisioner/names.ts", kind: "exports", names: ["isStudioTestName"], reason: REASON.proofInput },
   { file: "packages/deploy/src/provisioner/plan-core.ts", kind: "types", names: ["BrickChangeKind", "PlanBlock"], reason: REASON.proofInput },
   { file: "packages/deploy/src/provisioner/plan.ts", kind: "exports", names: ["readDeployedLock"], reason: REASON.proofInput },
   {

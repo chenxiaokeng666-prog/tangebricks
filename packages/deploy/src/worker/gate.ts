@@ -6,10 +6,24 @@
 // access key, and the project never sees a request that does not. The single exception is GET /demo, a static page that
 // holds no data and no key.
 //
+// Public mode (story 3.1): a project whose identity is a real guard (core-auth, oidc-verify: anything but the stub) does
+// not need the key to protect its users, because every /api route already runs behind that guard. Such a project is
+// deployed with `publicMode`, and then exactly two kinds of request skip the key: anything under /api (the brick and auth
+// routes, each refused by the identity guard when it needs a user and has none) and GET /healthz. Everything else the
+// deploy adds or the project serves keeps needing the key exactly as before: the signed /__px control-plane routes (the
+// graph Workflow trigger among them), the /poc proof routes, /readyz, /openapi.json and any other path. The demo page is
+// not served in public mode. Static assets (the landing page) are uploaded with `run_worker_first`, so every request
+// reaches this code: a GET or HEAD that is neither public nor key-gated is answered from the ASSETS binding, with the
+// security headers below added (Cloudflare's `_headers` file does not apply to responses a Worker returns, and its
+// direct-upload handling is not documented). A path with no asset falls through to the key check, as before. The stub identity can never be deployed in public mode: bundle.ts refuses it.
+//
 // Runs in workerd. It imports nothing from Node.
 
 export const KEY_HEADER = "x-poc-key";
 export const DEMO_PATH = "/demo";
+/** In public mode, the paths that skip the key: the API prefix (and everything under it) and the liveness probe. */
+export const PUBLIC_API_PREFIX = "/api";
+export const PUBLIC_HEALTH_PATH = "/healthz";
 /** A key shorter than this is treated as "not configured", so a weak or empty value can never open the project. */
 export const MIN_KEY_LENGTH = 16;
 
@@ -36,6 +50,39 @@ export async function sameSecret(given: string, expected: string): Promise<boole
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
+/**
+ * Story 3.1: headers every static asset response gets in public mode. The page cannot be framed (clickjacking of sign-in
+ * or "create workspace"), types are not sniffed, the referrer is trimmed, and the default CSP allows the page's own
+ * origin only (the reference template loads its script and stylesheet from it, with no inline code). A CSP the asset
+ * already carries is kept, with frame-ancestors 'none' appended when it lacks one.
+ */
+export const ASSET_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+};
+
+/** Paths the deploy keeps behind the key: never looked up as assets. */
+const KEY_ONLY_PREFIXES = ["/__px", "/poc", "/readyz", "/openapi.json", DEMO_PATH];
+const isKeyOnlyPath = (path: string) => KEY_ONLY_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+
+/** An asset response with ASSET_SECURITY_HEADERS applied (a stricter CSP the asset carries is kept). */
+export function withAssetSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  const csp = headers.get("content-security-policy");
+  if (csp) {
+    if (!/frame-ancestors/i.test(csp)) headers.set("content-security-policy", `${csp}; frame-ancestors 'none'`);
+  } else headers.set("content-security-policy", ASSET_SECURITY_HEADERS["content-security-policy"]!);
+  headers.set("x-content-type-options", ASSET_SECURITY_HEADERS["x-content-type-options"]!);
+  headers.set("referrer-policy", ASSET_SECURITY_HEADERS["referrer-policy"]!);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+interface AssetsBinding {
+  fetch(request: Request): Promise<Response>;
+}
+
 const DEMO_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",
@@ -49,11 +96,44 @@ const DEMO_HEADERS = {
 /** Routes the deploy adds beside the project's own. Called only after the access key has been checked; null means "not mine, give it to the project". */
 export type ExtraRoutes = (request: Request, env: never) => Promise<Response | null>;
 
-export function createGatedWorker(options: { app: Fetcher; demoHtml: string; extra?: ExtraRoutes }) {
+/**
+ * Whether a request may skip the key in public mode: a path under /api (exactly "/api" or starting with "/api/"), or GET
+ * (or HEAD) /healthz. Compared on the path the URL parser gives, so "/API", "/api.json", "/apix" or "//api" are not it.
+ */
+export function isPublicRequest(request: Request, url: URL): boolean {
+  const path = url.pathname;
+  if (path === PUBLIC_API_PREFIX || path.startsWith(`${PUBLIC_API_PREFIX}/`)) return true;
+  return path === PUBLIC_HEALTH_PATH && (request.method === "GET" || request.method === "HEAD");
+}
+
+export interface GatedWorkerOptions {
+  app: Fetcher;
+  demoHtml: string;
+  extra?: ExtraRoutes;
+  /** Story 3.1: the project's identity is a real guard, so /api and GET /healthz are served without the key. Never set for the stub. */
+  publicMode?: boolean;
+}
+
+export function createGatedWorker(options: GatedWorkerOptions) {
+  const publicMode = options.publicMode === true;
   return {
     async fetch(request: Request, env: GateEnv, ctx: unknown): Promise<Response> {
       const url = new URL(request.url);
-      if (request.method === "GET" && url.pathname === DEMO_PATH) return new Response(options.demoHtml, { status: 200, headers: DEMO_HEADERS });
+      // Public mode: the project's own API and its liveness probe, straight to the project (never to the deploy's extra routes).
+      if (publicMode && isPublicRequest(request, url)) return options.app.fetch(request, env, ctx);
+      // Public mode: static assets, with the security headers. No asset there: on to the key check, as before.
+      const assets = env.ASSETS as AssetsBinding | undefined;
+      if (
+        publicMode &&
+        assets &&
+        typeof assets.fetch === "function" &&
+        (request.method === "GET" || request.method === "HEAD") &&
+        !isKeyOnlyPath(url.pathname)
+      ) {
+        const asset = await assets.fetch(request);
+        if (asset.status !== 404) return withAssetSecurityHeaders(asset);
+      }
+      if (!publicMode && request.method === "GET" && url.pathname === DEMO_PATH) return new Response(options.demoHtml, { status: 200, headers: DEMO_HEADERS });
 
       const expected = env.POC_ACCESS_KEY;
       // Fail closed: with no usable key configured, nobody gets in, including a caller who sends an empty one.

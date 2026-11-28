@@ -76,8 +76,8 @@ describe("BlueprintStateSchema v2 & sha256HexSync", () => {
 });
 
 describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", () => {
-  test("covers all 17 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
-    expect(OP_TYPES).toHaveLength(17);
+  test("covers all 18 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
+    expect(OP_TYPES).toHaveLength(18);
 
     let state = createEmptyBlueprint("studio-contract");
 
@@ -336,6 +336,15 @@ describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", (
     if (metaBackward.ok) {
       expect(metaBackward.state.metadata).toEqual(beforeMeta.metadata);
     }
+
+    // 19. set_assets (story 3.1) and its inverse restoring the previous asset set and semanticHash
+    const beforeAssets = structuredClone(metaForward.state);
+    const assetsForward = applyExpectOk(beforeAssets, { opId: "op-19", type: "set_assets", assets: { "index.html": "<h1>hi</h1>" } });
+    expect(assetsForward.state.assets).toEqual({ "index.html": "<h1>hi</h1>" });
+    expect(semanticHash(assetsForward.state)).not.toBe(semanticHash(beforeAssets));
+    const assetsBackward = applyOps(assetsForward.state, assetsForward.inverseOps, catalog, toyRegistry);
+    expect(assetsBackward.ok).toBe(true);
+    if (assetsBackward.ok) expect(semanticHash(assetsBackward.state)).toBe(semanticHash(beforeAssets));
   });
 
   test("multi-op batch applyOps and batch inverseOps restore initial state semanticHash", () => {

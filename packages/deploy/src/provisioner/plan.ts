@@ -4,6 +4,7 @@ import { describePlan, planLockChanges, planMigrations } from "./plan-core.ts";
 import type { PlannedBrick, PlannedMigration, PlannedSetting } from "./plan-core.ts";
 import { DEPLOY_HISTORY_TABLE, DEPLOY_TABLE, MIGRATIONS_TABLE, fingerprintOf, readAccountState, uploadMetadata } from "./deploy.ts";
 import type { DeployInput } from "./deploy.ts";
+import { assetsHashOf } from "./assets.ts";
 
 // A read-only preview of what deploy() would change: every call made here is a GET or a SELECT (isWriteCall is false for all
 // of them), so a plan can be shown to the owner, or refused, before anything in the account is touched. deploy() calls it first
@@ -94,7 +95,7 @@ export async function planDeploy(input: DeployPlanInput): Promise<DeployPlan> {
   if (!databaseId || live === null) {
     reasons.push("new");
   } else {
-    const fingerprint = fingerprintOf(input, databaseId);
+    const fingerprint = fingerprintOf(input, databaseId, await assetsHashOf(input.assets));
     const upToDate = recorded?.upload_sha256 === fingerprint && recorded?.version_id === live;
     if (!upToDate) {
       if (recorded?.version_id !== live) reasons.push("drift");

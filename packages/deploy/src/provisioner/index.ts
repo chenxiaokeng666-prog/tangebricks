@@ -72,3 +72,17 @@ export { runProbe, describeProbe, forEvidence, onlyReads } from "./probe.ts";
 export type { ProbeReport, Reading, ReadState } from "./probe.ts";
 export { planDeploy, readDeployedLock, formatPlan } from "./plan.ts";
 export type { BrickChangeKind, DeployPlan, DeployPlanInput, PlannedBrick, PlannedMigration, PlannedSetting, WorkerReason } from "./plan.ts";
+export {
+  ASSETS_BINDING,
+  AssetsRefusedError,
+  MAX_ASSET_FILE_BYTES,
+  MAX_ASSETS_TOTAL_BYTES,
+  assetPathProblem,
+  assetsFromProjectFiles,
+  assetsHashOf,
+  checkAssets,
+  contentTypeFor,
+  prepareAssets,
+  uploadAssets,
+} from "./assets.ts";
+export type { AssetFile } from "./assets.ts";

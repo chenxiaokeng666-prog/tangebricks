@@ -71,7 +71,8 @@ export interface Tool {
   run(context: ToolContext, args: never): Promise<ToolResult>;
 }
 
-export const DESTRUCTIVE_OP_KINDS = ["remove_brick", "remove_entity", "remove_workflow", "remove_node"] as const;
+/** Story 3.1: set_assets replaces the script and markup served without the key on the app's public origin, so it needs a human. */
+export const DESTRUCTIVE_OP_KINDS = ["remove_brick", "remove_entity", "remove_workflow", "remove_node", "set_assets"] as const;
 
 export const MONEY_AFFECTING_BRICKS = ["credit-wallet", "subscription-plans", "metered-usage", "checkout-gateway"] as const;
 
@@ -164,6 +165,12 @@ export const OP_SAFETY_METADATA: Readonly<Record<OpType, OpSafetyMetadata>> = {
   },
   set_metadata: {
     destructiveHint: false,
+    moneyAffectingHint: false,
+    tool: "apply_ops",
+  },
+  // Story 3.1: replaces the public pages; it can remove pages, so it is marked destructive.
+  set_assets: {
+    destructiveHint: true,
     moneyAffectingHint: false,
     tool: "apply_ops",
   },
@@ -1218,6 +1225,13 @@ export function summarizeSemanticDiff(diff: SemanticDiff) {
     entities: section(diff.entities),
     workflows: section(diff.workflows),
     secretRefs: section(diff.secretRefs),
+    // Story 3.1: the public files, by path with size and hash (the full content diff is in the proposal's diff).
+    assets: {
+      added: (diff.assets?.added ?? []).map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
+      removed: (diff.assets?.removed ?? []).map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
+      changed: (diff.assets?.changed ?? []).map((f) => ({ path: f.path, before: f.before.sha256, after: f.after.sha256, size: f.after.size })),
+      requiresHumanApproval: diff.assets?.requiresHumanApproval ?? false,
+    },
     isEmpty: diff.isEmpty,
   };
 }
