@@ -41,9 +41,9 @@ export function AuthScreen() {
         <div className="mb-6">
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-surface-control text-accent text-xs font-bold tracking-wider uppercase mb-3">
             <span>◆</span>
-            <span>ProjectX Studio</span>
+            <span>Tangebricks Studio</span>
           </div>
-          <h1 className="text-lg font-bold text-text-primary">{mode === "signin" ? "Sign in to ProjectX Studio" : "Create your Studio account"}</h1>
+          <h1 className="text-lg font-bold text-text-primary">{mode === "signin" ? "Sign in to Tangebricks Studio" : "Create your Studio account"}</h1>
           <p className="text-xs text-text-muted mt-1">Visual + AI builder for full-stack Cloudflare SaaS backends.</p>
         </div>
 

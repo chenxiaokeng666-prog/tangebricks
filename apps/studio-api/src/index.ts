@@ -8305,7 +8305,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           ok: true,
           ...revoked,
           workersKeepRunningMessage:
-            "Disconnected from ProjectX Studio. Your already-deployed Cloudflare Workers and D1 databases continue running in your Cloudflare account.",
+            "Disconnected from Tangebricks Studio. Your already-deployed Cloudflare Workers and D1 databases continue running in your Cloudflare account.",
         },
         200,
       );
@@ -8691,7 +8691,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         {
           error: {
             code: "HUMAN_CONSENT_REQUIRED",
-            message: "Connecting a Cloudflare deploy target requires interactive human consent in ProjectX Studio.",
+            message: "Connecting a Cloudflare deploy target requires interactive human consent in Tangebricks Studio.",
             studioUrl: "/?nav=connections&wizard=connect-cloudflare",
           },
         },

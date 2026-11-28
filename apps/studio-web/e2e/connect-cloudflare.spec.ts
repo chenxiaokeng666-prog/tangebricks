@@ -40,7 +40,7 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
 
     const templateHref = await page.getByTestId("cf-create-token-link").getAttribute("href");
     expect(templateHref).toContain("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=");
-    expect(templateHref).toContain("name=ProjectX+Studio+Deploy");
+    expect(templateHref).toContain("name=Tangebricks+Studio+Deploy");
 
     // 5. Submit a token missing Workers Scripts: Edit -> verify HTTP 422 diagnostic and Fix in Cloudflare link
     await page.getByTestId("cf-token-input").fill(MISSING_WORKERS_TOKEN);

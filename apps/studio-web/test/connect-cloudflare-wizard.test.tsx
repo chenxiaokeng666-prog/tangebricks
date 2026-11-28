@@ -44,9 +44,9 @@ describe("Story 5.2 — Connect Cloudflare Wizard Modal & Deploy Target Card (ap
         return new Response(
           JSON.stringify({
             orgId: "org_acme",
-            templateUrl: "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=test&name=ProjectX+Studio+Deploy",
+            templateUrl: "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=test&name=Tangebricks+Studio+Deploy",
             dashboardUrl: "https://dash.cloudflare.com/profile/api-tokens",
-            tokenName: "ProjectX Studio Deploy",
+            tokenName: "Tangebricks Studio Deploy",
             explanation: "Your backend runs in your own Cloudflare account. We never host it.",
             permissions: [],
           }),

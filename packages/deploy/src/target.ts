@@ -130,7 +130,7 @@ export const REQUIRED_CLOUDFLARE_PERMISSIONS: readonly CloudflarePermissionScope
 ] as const;
 
 export const CLOUDFLARE_SCOPED_TOKEN_TEMPLATE_URL =
-  "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22queues%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&name=ProjectX+Studio+Deploy";
+  "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22queues%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&name=Tangebricks+Studio+Deploy";
 
 export const CLOUDFLARE_API_TOKENS_URL = "https://dash.cloudflare.com/profile/api-tokens";
 
@@ -186,7 +186,7 @@ export function buildCloudflareTokenTemplateUrl(): CloudflareTokenTemplateMetada
   return {
     templateUrl: CLOUDFLARE_SCOPED_TOKEN_TEMPLATE_URL,
     dashboardUrl: CLOUDFLARE_API_TOKENS_URL,
-    tokenName: "ProjectX Studio Deploy",
+    tokenName: "Tangebricks Studio Deploy",
     explanation: "Your backend runs in your own Cloudflare account. We never host it.",
     permissions: [
       {
