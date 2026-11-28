@@ -272,6 +272,17 @@ export interface Client {
   getScriptBindings(name: string): Promise<Array<{ type: string; name: string; workflowName?: string; className?: string }> | null>;
   getScriptSubdomain(name: string): Promise<{ enabled: boolean } | null>;
   setScriptSubdomain(name: string, enabled: boolean): Promise<void>;
+  /**
+   * Story 3.1: starts a static-assets upload for a Worker (POST /workers/scripts/{n}/assets-upload-session with the full
+   * manifest). Returns the upload token and the buckets of hashes Cloudflare does not hold yet; none means the token is
+   * already the completion token. The token never enters the call log or an error message.
+   */
+  createAssetsUploadSession(name: string, manifest: Record<string, { hash: string; size: number }>): Promise<{ jwt: string; buckets: string[][] }>;
+  /**
+   * Story 3.1: uploads one bucket of assets (POST /workers/assets/upload?base64=true), authorised with the session's upload
+   * token instead of the API token. The answer to the last bucket carries the completion token.
+   */
+  uploadAssetsBucket(uploadJwt: string, files: Array<{ hash: string; base64: string; contentType: string }>): Promise<{ jwt?: string }>;
 
   /** The account's own record (GET /accounts/{id}); needs Account Settings Read. */
   getAccount(): Promise<{ id: string; name: string }>;
@@ -310,7 +321,8 @@ export interface WorkflowInstance {
 
 export function createClient(options: ClientOptions): Client {
   const { token, accountId } = options.credentials;
-  const hide = createRedactor([token, accountId, ...(options.alsoHide ?? [])]);
+  const hideBase = createRedactor([token, accountId, ...(options.alsoHide ?? [])]);
+  const hide = hideBase;
   const base = options.base ?? API_BASE;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const now = options.now ?? (() => performance.now());
@@ -332,6 +344,8 @@ export function createClient(options: ClientOptions): Client {
     notFoundIs?: "null";
     /** The path is relative to the API base, not to /accounts/{id} (the user-token endpoint). */
     outsideAccount?: boolean;
+    /** Sent as the bearer instead of the API token (an assets upload token); hidden like the token in every message. */
+    bearer?: string;
     /** Receives the answer's result_info (paging), when it has one. */
     onInfo?: (
       info:
@@ -341,6 +355,8 @@ export function createClient(options: ClientOptions): Client {
   }
 
   async function send<T>(spec: Request1): Promise<T | null> {
+    const bearer = spec.bearer;
+    const hide = bearer ? (text: string) => hideBase(text).split(bearer).join("[upload-token]") : hideBase;
     const queryString = spec.query && Object.keys(spec.query).length > 0 ? `?${new URLSearchParams(spec.query)}` : "";
     const path = spec.outsideAccount ? spec.path : `/accounts/${accountId}${spec.path}`;
     const shownPath = spec.display ?? `${shown(path)}${queryString.replace(accountId, "{account}")}`;
@@ -369,7 +385,7 @@ export function createClient(options: ClientOptions): Client {
 
       let response: Response;
       try {
-        const headers: Record<string, string> = { authorization: `Bearer ${token}`, accept: "application/json" };
+        const headers: Record<string, string> = { authorization: `Bearer ${bearer ?? token}`, accept: "application/json" };
         if (spec.json !== undefined) headers["content-type"] = "application/json";
         response = await options.fetch(
           new Request(`${base}${path}${queryString}`, {
@@ -791,6 +807,31 @@ export function createClient(options: ClientOptions): Client {
     },
     async setScriptSubdomain(name, enabled) {
       await send({ method: "POST", path: `/workers/scripts/${encodeURIComponent(name)}/subdomain`, json: { enabled, previews_enabled: false } });
+    },
+    async createAssetsUploadSession(name, manifest) {
+      // POST /workers/scripts/{script_name}/assets-upload-session {manifest} -> {jwt, buckets} (Workers static assets, direct upload).
+      const r = must(
+        await send<{ jwt?: unknown; buckets?: unknown }>({
+          method: "POST",
+          path: `/workers/scripts/${encodeURIComponent(name)}/assets-upload-session`,
+          json: { manifest },
+        }),
+        "/workers/scripts/{id}/assets-upload-session",
+      );
+      const buckets = r.buckets ?? [];
+      if (typeof r.jwt !== "string" || r.jwt.length === 0)
+        throw new CloudflareMalformedError("POST", "/workers/scripts/{id}/assets-upload-session", 200, "no upload token");
+      if (!Array.isArray(buckets) || !buckets.every((b) => Array.isArray(b) && b.every((h) => typeof h === "string")))
+        throw new CloudflareMalformedError("POST", "/workers/scripts/{id}/assets-upload-session", 200, "buckets is not a list of lists of hashes");
+      return { jwt: r.jwt, buckets: buckets as string[][] };
+    },
+    async uploadAssetsBucket(uploadJwt, files) {
+      // POST /workers/assets/upload?base64=true, multipart: one part per file, named by its hash, holding its base64 contents,
+      // with the content type it is served with. Authorised by the session's upload token, not the API token.
+      const form = new FormData();
+      for (const file of files) form.append(file.hash, new Blob([file.base64], { type: file.contentType }), file.hash);
+      const r = await send<{ jwt?: unknown } | null>({ method: "POST", path: "/workers/assets/upload", query: { base64: "true" }, form, bearer: uploadJwt });
+      return typeof r?.jwt === "string" && r.jwt.length > 0 ? { jwt: r.jwt } : {};
     },
 
     async getAccount() {

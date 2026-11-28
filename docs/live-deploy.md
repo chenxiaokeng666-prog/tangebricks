@@ -105,6 +105,92 @@ It proves the safe secrets path for an agent-built preview, on the same guard, l
 6. It tears down and writes `evidence/deployed/studio-core-auth-result.json` and `studio-core-auth-calls.json` as above. The
    invoice-flow evidence is left alone.
 
+### The public reference app proof (`--blueprint reference-ai-saas`, story 3.1)
+
+```
+node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-dir <path-outside-repo>/studio-state --blueprint reference-ai-saas
+```
+
+It proves that a stranger can open a deployed app and sign up, with no access key:
+
+1. It connects the token as above, then applies the `reference-ai-saas` starter template as Studio ops: core-auth as the
+   identity, multi-workspace, the AI-SaaS bricks, and its `public/` landing page (a `set_assets` op).
+2. The owner deploys preview. Studio generates `BETTER_AUTH_SECRET` on the owner's own deploy, uploads the landing page
+   with Cloudflare's direct-upload flow, and uploads the Worker in public mode (see [Public app mode](#public-app-mode)).
+   `/healthz` must answer without the key.
+3. A browser-like client that never sends the key, holds cookies and sends an `Origin` on writes:
+   - loads `GET /` (it must be the template's page, byte for byte) and `/app.js`;
+   - is refused on `/api/workspaces` with no session (401, from the identity guard);
+   - signs up with a fresh email, signs out, signs in (a session cookie), reads `/api/auth/me`, creates a workspace and
+     sees it listed;
+   - is refused on the graph Workflow trigger (`POST /__px/workflow-runs`) and on `/readyz` (401: they keep the key).
+4. An unchanged redeploy must be `noop` with no write call (the assets are part of the fingerprint).
+5. The landing page is changed (`set_assets`), preview is redeployed, and `GET /` must serve the new HTML.
+6. It tears down and writes `evidence/deployed/studio-reference-app-result.json` and `studio-reference-app-calls.json`.
+
+The email is new on every run (`user-<random>@tangebricks.test`), and the run signs up once, so a repeat stays inside
+core-auth's sign-up limit (5 per hour per IP). The run also records the security headers `GET /` was served with.
+
+### Another run's resources on the same account (`--foreign-ledger`)
+
+The run refuses to start when the account holds a `px-tangebricks-test-*` resource its own ledger does not list. When a
+long-running deploy from another run lives on the same account (for example the Studio deployed by story 2.14), pass that
+run's ledger:
+
+```
+node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-dir <path-outside-repo>/studio-state --blueprint reference-ai-saas --foreign-ledger <path-outside-repo>/<other-run>/ledger.json
+```
+
+The file must be a ledger: JSON with an 8-hex `suffix` and `entries`, every entry named
+`px-tangebricks-test-<that suffix>-...`, and a suffix that is not this run's. Anything else stops the command before it
+connects. The resources it lists as not removed are printed, then left alone: they do not stop the run, they are not
+counted as left behind, and the write guard already refuses every write to them (they carry another suffix). Any other
+unledgered resource still stops the run.
+
+## Public app mode
+
+A deployed app normally sits behind the access-key gate (`packages/deploy/src/worker/gate.ts`): every request needs
+`x-poc-key`, because the test identity (`stub`) trusts a request header. An app whose identity is a real guard (core-auth,
+oidc-verify) is bundled in **public mode** instead (`bundleWorker` reads the identity from the assembled `project.json`):
+
+- **Without the key:** everything under `/api` (each brick route runs behind the identity guard, which answers 401 to a
+  caller with no session; core-auth's `/api/auth/*` signs users up and in), `GET /healthz`, and the app's static assets.
+- **Still with the key:** the signed `/__px/*` control-plane routes (the graph Workflow trigger among them), the `/poc/*`
+  proof routes, `/readyz`, `/openapi.json` and every other path. The demo page is not served.
+- **The stub identity is never public.** `bundleWorker` refuses `publicMode: true` with it, and the assembler and the deploy
+  tool refuse static assets with it.
+
+Cookies are core-auth's own (`hardenedBetterAuthOptions`: the request's own origin is trusted, the session cookie is
+`HttpOnly`, `Secure` and `SameSite=Lax`), and the CSRF guard still refuses a cookie write from another origin.
+
+### Static assets
+
+A blueprint's `assets` (a template's `public/` folder, path to text) are assembled into `public/` and declared in
+`wrangler.jsonc`. On deploy they are uploaded with Cloudflare's direct-upload API for Workers static assets: an upload
+session with the full manifest (each file's hash and size), the buckets of files Cloudflare does not hold yet (base64, with
+the session's upload token, never the API token), and the completion token in the script upload's metadata with an `ASSETS`
+binding and `html_handling: "auto-trailing-slash"`, `not_found_handling: "none"`, `run_worker_first: true`.
+
+Every request reaches the Worker first. The gate serves a GET or HEAD that is neither public nor key-only from the `ASSETS`
+binding and adds `Content-Security-Policy: default-src 'self'; ...; frame-ancestors 'none'` (an asset's own CSP is kept,
+with `frame-ancestors 'none'` added when missing), `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: strict-origin-when-cross-origin`. Cloudflare's `_headers` file is not used: it does not apply to
+responses a Worker returns. A path with no asset falls through to the key check.
+
+Assets ship only with a known, real identity: the CLI provisioner refuses them without a lock naming one, and Studio
+refuses them (422 `ASSETS_NEED_REAL_IDENTITY`) when the build's `project.json` names none or the stub.
+
+- Deploy limits: a file over 25 MiB, more than 50 MiB in all, more than 1,000 files, or a path that would shadow a Worker
+  route (`/api`, `/__px`, `/poc`, `/healthz`, `/readyz`, `/demo`, `/openapi.json`) is refused before anything is uploaded.
+- Studio limit, separate and smaller: a Studio project's blueprint state is one stored row, so its assets are capped at 50
+  files and 512 KiB of text in all; a larger `set_assets` is refused with `ASSETS_TOO_LARGE`. A bigger site is deployed from
+  files with the CLI provisioner.
+- Review: `set_assets` is a destructive op for agents (it needs a proposal an editor accepts), and the semantic diff lists
+  each added, removed and changed file with its size and sha256, plus a bounded line diff of the text.
+- The assets' hash is part of the deploy fingerprint: an unchanged page is a no-op, a changed one redeploys.
+- Nothing is ledgered for them: they belong to the script version and are deleted with it. A rollback re-deploys an older
+  version, and that version's assets come back with it.
+
 ## What it creates
 
 Every resource is named `px-tangebricks-test-<8 hex>-...`, a prefix separate from `projectx-poc-*`. For each environment
@@ -157,6 +243,8 @@ exercised against the live API are marked in `packages/deploy/src/provisioner/cl
   preview. An `"optional": true` secret never blocks.
 - A bundle that imports `node:*` is uploaded with `compatibility_flags: ["nodejs_compat"]`; one that does not is uploaded with
   the same metadata as before.
+- Static assets (story 3.1): the assembled `public/` files are uploaded with the Worker, and their hash joins the bundle's
+  sha256 in the uploaded code hash, so a changed page redeploys and an unchanged one does not.
 - After an upload or a secret change it runs the same keyed smoke check as the CLI provisioner (`/healthz` with the access
   key). A Worker that does not answer fails the deploy with 502 `SMOKE_CHECK_FAILED`.
 - A Cloudflare failure is answered as a structured error with Cloudflare's code: 422 `NO_WORKERS_DEV_SUBDOMAIN`, 502

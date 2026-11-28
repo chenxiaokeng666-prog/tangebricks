@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { NodePositionSchema, SecretRefTargetKindSchema, ViewportSchema, WorkflowEdgeSchema, WorkflowNodeSchema, WorkflowTriggerSchema } from "./schema.ts";
+import {
+  AssetMapSchema,
+  NodePositionSchema,
+  SecretRefTargetKindSchema,
+  ViewportSchema,
+  WorkflowEdgeSchema,
+  WorkflowNodeSchema,
+  WorkflowTriggerSchema,
+} from "./schema.ts";
 import type {
   BlueprintMetadata,
   BlueprintState,
@@ -30,6 +38,7 @@ export const OP_TYPES = [
   "bind_secret_ref",
   "unbind_secret_ref",
   "set_metadata",
+  "set_assets",
 ] as const;
 
 export type OpType = (typeof OP_TYPES)[number];
@@ -189,6 +198,14 @@ export const SetMetadataOpSchema = z.strictObject({
   replace: z.boolean().optional(),
 });
 
+/** Story 3.1: replaces the project's static assets (its public/ folder) as a whole; `{}` removes them. */
+const SetAssetsOpSchema = z.strictObject({
+  opId: OpIdSchema,
+  type: z.literal("set_assets"),
+  // The size caps are checked when the op is applied, so a too-large set is refused with its own code (ASSETS_TOO_LARGE).
+  assets: AssetMapSchema,
+});
+
 export const OpSchema = z.discriminatedUnion("type", [
   EnableBrickOpSchema,
   ConfigureBrickOpSchema,
@@ -207,6 +224,7 @@ export const OpSchema = z.discriminatedUnion("type", [
   BindSecretRefOpSchema,
   UnbindSecretRefOpSchema,
   SetMetadataOpSchema,
+  SetAssetsOpSchema,
 ]);
 
 export interface EnableBrickOp {
@@ -348,6 +366,12 @@ export interface SetMetadataOp {
   replace?: boolean;
 }
 
+interface SetAssetsOp {
+  opId: string;
+  type: "set_assets";
+  assets: Record<string, string>;
+}
+
 export type Op =
   | EnableBrickOp
   | ConfigureBrickOp
@@ -365,7 +389,8 @@ export type Op =
   | DisconnectEdgeOp
   | BindSecretRefOp
   | UnbindSecretRefOp
-  | SetMetadataOp;
+  | SetMetadataOp
+  | SetAssetsOp;
 
 /**
  * Extracts deterministic target keys touched by an op for concurrency/rebase conflict detection.
@@ -436,6 +461,9 @@ export function targetKey(op: Op, state?: BlueprintState): string[] {
         keys.add(`secret:${op.ref}`);
       }
       break;
+    case "set_assets":
+      keys.add("assets");
+      break;
     case "set_metadata": {
       const metaEntries = Object.entries(op.metadata).filter(([, v]) => v !== undefined);
       if (metaEntries.length === 0) {
@@ -495,6 +523,8 @@ export function primaryTargetForOp(op: Op): string | null {
       return op.ref ? `secret:${op.ref}` : `secret:${op.targetKind}:${op.targetId}:${op.secretName}`;
     case "set_metadata":
       return null;
+    case "set_assets":
+      return "assets";
   }
 }
 

@@ -6,6 +6,7 @@ import type { BlueprintValidationError } from "./apply.ts";
 import { semanticHash } from "./hash.ts";
 import type { Op } from "./ops.ts";
 import {
+  BlueprintAssetsSchema,
   BlueprintMetadataSchema,
   BrickIdSchema,
   EntityDefinitionSchema,
@@ -39,6 +40,8 @@ export interface BlueprintBundle {
   workflows: Workflow[];
   secretRefs: SecretRef[];
   metadata: BlueprintMetadata;
+  /** Story 3.1: static assets (public/ path -> text); absent when the project has none. */
+  assets?: Record<string, string>;
   exportedRevision: ExportedRevisionMeta;
 }
 
@@ -135,6 +138,7 @@ export function exportBlueprintBundle(state: BlueprintState, revisionMeta?: Part
       secretName: s.secretName,
     })),
     metadata: canonicalizeValue(normalized.metadata),
+    ...(normalized.assets ? { assets: sortRecordKeys(normalized.assets) } : {}),
     exportedRevision: {
       revision,
       semanticHash: computedHash,
@@ -170,6 +174,7 @@ const RawBlueprintBundleSchema = z.strictObject({
   workflows: z.array(WorkflowSchema).max(50).default([]),
   secretRefs: z.array(RawSecretRefSchema).max(100).default([]),
   metadata: BlueprintMetadataSchema.default({}),
+  assets: BlueprintAssetsSchema.optional(),
   exportedRevision: z
     .strictObject({
       revision: z.number().int().min(0),
@@ -299,6 +304,11 @@ export function buildImportOps(targetState: BlueprintState, currentState?: Bluep
       });
     }
 
+    // Story 3.1: the asset set is replaced whole whenever either side has one.
+    if (normTarget.assets || normCurrent.assets) {
+      ops.push({ opId: nextId("assets"), type: "set_assets", assets: { ...normTarget.assets } });
+    }
+
     if (Object.keys(normTarget.metadata).length > 0 || Object.keys(normCurrent.metadata).length > 0 || ops.length === 0) {
       ops.push({
         opId: nextId("metadata"),
@@ -354,6 +364,10 @@ export function buildImportOps(targetState: BlueprintState, currentState?: Bluep
       targetId: s.targetId,
       secretName: s.secretName,
     });
+  }
+
+  if (normTarget.assets) {
+    ops.push({ opId: nextId("assets"), type: "set_assets", assets: { ...normTarget.assets } });
   }
 
   if (Object.keys(normTarget.metadata).length > 0 || ops.length === 0) {
@@ -483,6 +497,7 @@ export function parseBlueprintBundle(
     workflows: rawData.workflows,
     secretRefs: rawData.secretRefs,
     metadata: rawData.metadata,
+    ...(rawData.assets && Object.keys(rawData.assets).length > 0 ? { assets: rawData.assets } : {}),
   };
 
   const secretIssues = validateBundleNoRawSecrets(candidateState);

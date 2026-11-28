@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { findDynamicEvaluation } from "@poc/harness";
 import { STARTUP_LIMIT_MS, WORKER_SIZE_LIMIT_BYTES } from "@poc/sdk";
 import { WORKFLOW_CLASS } from "./worker/graph-run.ts";
+import { assetsHashOf, checkAssets } from "./provisioner/assets.ts";
+import type { AssetFile } from "./provisioner/assets.ts";
 
 export { STARTUP_LIMIT_MS, WORKER_SIZE_LIMIT_BYTES };
 
@@ -35,6 +37,63 @@ export interface WorkerBundle {
    * module (better-auth in core-auth imports node:crypto), otherwise none, so a project without one uploads the same metadata.
    */
   compatibilityFlags: string[];
+  /** Story 3.1: whether the gate serves /api and GET /healthz without the key (the project's identity is a real guard). */
+  publicMode: boolean;
+  /** Story 3.1: the project's static assets (its public/ folder), served by Cloudflare in front of the Worker; absent when it has none. */
+  assets?: AssetFile[];
+  /** sha256 over the assets' paths, sizes and contents; part of the deploy fingerprint, so a changed page redeploys. */
+  assetsHash?: string;
+}
+
+/** Thrown when a project would be deployed in public mode with the header-trusting stub identity. */
+export class PublicModeRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PublicModeRefusedError";
+  }
+}
+
+/** The identity recorded in the assembled project's project.json ("stub" when it says nothing). */
+function projectIdentity(projectDir: string): string {
+  const path = join(projectDir, "project.json");
+  if (!existsSync(path)) return "stub";
+  try {
+    const identity = (JSON.parse(readFileSync(path, "utf8")) as { identity?: unknown }).identity;
+    return typeof identity === "string" && identity.length > 0 ? identity : "stub";
+  } catch {
+    return "stub";
+  }
+}
+
+/**
+ * Whether a project deploys in public mode: by default exactly when its identity is a real guard. Asking for public mode
+ * with the stub identity is refused, as is a project that ships static assets with the stub (they would be served to anyone).
+ */
+export function resolvePublicMode(identity: string, requested: boolean | undefined, hasAssets: boolean): boolean {
+  const real = identity !== "stub";
+  if (requested === true && !real)
+    throw new PublicModeRefusedError('public mode needs a real identity guard: identity "stub" trusts a request header, so it stays behind the access key');
+  if (hasAssets && !real)
+    throw new PublicModeRefusedError(
+      'static assets are served without the access key, so they need a real identity guard: identity "stub" cannot ship a public/ folder',
+    );
+  return requested ?? real;
+}
+
+/** Every file under a project's public/ folder as an asset (served at its path below public/), checked; [] when there is none. */
+function readAssetsDir(dir: string): AssetFile[] {
+  if (!existsSync(dir)) return [];
+  const out: AssetFile[] = [];
+  const walk = (folder: string) => {
+    for (const name of readdirSync(folder).sort()) {
+      const full = join(folder, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else out.push({ path: `/${slash(relative(dir, full))}`, content: new Uint8Array(readFileSync(full)) });
+    }
+  };
+  walk(dir);
+  checkAssets(out);
+  return out;
 }
 
 /** A `node:*` import (static, re-export or dynamic) left in bundled code: the Worker then needs nodejs_compat. */
@@ -99,6 +158,11 @@ export interface BundleWorkerOptions {
    * repository root does not depend on). Off by default: the proof scripts keep resolving through node_modules.
    */
   resolveRepoBricks?: boolean;
+  /**
+   * Story 3.1: serve /api and GET /healthz without the access key. Defaults to "the project's identity (project.json) is not
+   * the stub". true with the stub identity is refused (PublicModeRefusedError); false keeps the gate for every request.
+   */
+  publicMode?: boolean;
 }
 
 function repoBrickAliases(): Record<string, string> {
@@ -116,7 +180,11 @@ export async function bundleWorker(options: BundleWorkerOptions): Promise<Worker
   const { build } = await import("esbuild");
   const projectDir = resolve(options.projectDir);
   if (!existsSync(join(projectDir, "src", "index.ts"))) throw new Error(`${projectDir} has no src/index.ts: assemble the project first`);
-  const demoHtml = options.demoHtml ?? (await buildDemoPage());
+  // Story 3.1: the project's public/ folder (static assets) and whether the gate runs in public mode.
+  const assets = readAssetsDir(join(projectDir, "public"));
+  const publicMode = resolvePublicMode(projectIdentity(projectDir), options.publicMode, assets.length > 0);
+  // The demo page is not served in public mode, so it is not built either.
+  const demoHtml = options.demoHtml ?? (publicMode ? "" : await buildDemoPage());
   const gate = slash(join(repoRoot, "packages", "deploy", "src", "worker", "gate.ts"));
   const worker = (file: string) => JSON.stringify(slash(join(repoRoot, "packages", "deploy", "src", "worker", file)));
   // The Workflow and the routes run the real catalog registry and executors (story 1.1); fixtures only when a test asks.
@@ -135,7 +203,7 @@ export async function bundleWorker(options: BundleWorkerOptions): Promise<Worker
     ...(fixtures ? [`import { fixtureExecutors, fixtureManifests } from ${fixtures};`] : []),
     `const bricks = createDeployBricks({ ${deployOptions} });`,
     `export class ${WORKFLOW_CLASS} extends createGraphRunner(bricks) {}`,
-    `export default createGatedWorker({ app, demoHtml: ${JSON.stringify(demoHtml)}, extra: createProofRoutes({ registry: bricks.registry, executors: bricks.executors }) });`,
+    `export default createGatedWorker({ app, demoHtml: ${JSON.stringify(demoHtml)}, extra: createProofRoutes({ registry: bricks.registry, executors: bricks.executors })${publicMode ? ", publicMode: true" : ""} });`,
   ].join("\n");
 
   const result = await build({
@@ -173,6 +241,8 @@ export async function bundleWorker(options: BundleWorkerOptions): Promise<Worker
     })),
     limit: sizeLimitReport(bytes),
     compatibilityFlags: compatibilityFlagsFor(code),
+    publicMode,
+    ...(assets.length > 0 ? { assets, assetsHash: await assetsHashOf(assets) } : {}),
   };
 }
 

@@ -19,9 +19,12 @@ import {
   EntityDefinitionSchema,
   IDENTIFIER_PATTERN,
   NODE_ID_PATTERN,
+  STUDIO_ASSETS_MAX_BYTES,
+  STUDIO_ASSETS_MAX_FILES,
   WORKFLOW_ID_PATTERN,
   isValidSecretRefHandle,
   normalizeBlueprintState,
+  studioAssetsProblem,
   toSdkEntity,
 } from "./schema.ts";
 import type { BlueprintMetadata, BlueprintState, SettingValue, Workflow, WorkflowEdge, WorkflowNode } from "./schema.ts";
@@ -1524,6 +1527,32 @@ export function applyOp(state: BlueprintState, rawOp: unknown, catalog: Catalog,
             replace: true,
           },
         ],
+      };
+    }
+
+    case "set_assets": {
+      // Story 3.1: the whole asset set at once, within what Studio's state can hold. The assembler checks the deploy rules.
+      const tooLarge = studioAssetsProblem(op.assets);
+      if (tooLarge) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "ASSETS_TOO_LARGE",
+              path: "assets",
+              message: tooLarge,
+              suggestedFix: `Keep a Studio project's assets to ${STUDIO_ASSETS_MAX_FILES} files and ${STUDIO_ASSETS_MAX_BYTES / 1024} KiB of text; deploy a larger site from files`,
+            },
+          ],
+        };
+      }
+      const previousAssets = { ...state.assets };
+      const { assets: _previous, ...rest } = state;
+      const nextState = normalizeBlueprintState(Object.keys(op.assets).length > 0 ? { ...rest, assets: { ...op.assets } } : rest);
+      return {
+        ok: true,
+        state: nextState,
+        inverseOps: [{ opId: `${op.opId}:inv`, type: "set_assets", assets: previousAssets }],
       };
     }
   }

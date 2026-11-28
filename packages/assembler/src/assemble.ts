@@ -1,6 +1,14 @@
 import { BlueprintSchema, capabilityReference, entryBindingClash, formatIssues, secretNames } from "./schemas.ts";
 import type { ObservabilityConfig } from "./schemas.ts";
 import { lintMigration } from "../../deploy/src/migration-lint.ts";
+import {
+  ASSETS_BINDING,
+  ASSETS_CONFIG,
+  MAX_ASSET_COUNT,
+  MAX_ASSET_FILE_BYTES,
+  MAX_ASSETS_TOTAL_BYTES,
+  assetPathProblem,
+} from "../../deploy/src/provisioner/assets.ts";
 import { PX_RATE_LIMITS_DDL, entityDdl, parseEntities, tableName } from "@poc/sdk";
 import type { Entity } from "@poc/sdk";
 import type { BrickManifestFile, Catalog, ProjectLock, SettingCondition, SettingDefinition, ValueExpr } from "./schemas.ts";
@@ -419,6 +427,8 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
       };
     }
   }
+  // Story 3.1: static assets are served without the access key, so only a project with a real identity guard ships them.
+  const assets = checkBlueprintAssets(blueprint.assets ?? {}, blueprint.identity, errors);
   if (errors.length > 0) return { ok: false, errors };
 
   // 3. Dependency order, with ties broken by brick id so the order never depends on how the blueprint was written.
@@ -653,7 +663,9 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     isolatedServices,
     blueprint.observability,
     hasBinaryPayloads,
+    assets.length > 0,
   );
+  for (const [path, text] of assets) files[`public/${path}`] = text;
   if (blueprint.observability?.alerts) {
     const webhookSecret = blueprint.observability.alerts.webhookSecret ?? "PX_ALERT_WEBHOOK_URL";
     files["tail/src/index.ts"] = renderTailWorker(blueprint.project, webhookSecret);
@@ -694,6 +706,33 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     files: sortKeys(files),
     ...(settingsUpgradeResult ? { warnings: settingsUpgradeResult.warnings, settingsUpgrade: settingsUpgradeResult } : {}),
   };
+}
+
+/**
+ * Story 3.1: a blueprint's static assets, checked (served path, size, count, total) with the deploy tool's own rules, in
+ * path order. Refused outright with the stub identity: they are served without the access key.
+ */
+function checkBlueprintAssets(raw: Record<string, string>, identity: string, errors: string[]): Array<[string, string]> {
+  const entries = Object.entries(raw).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (entries.length === 0) return [];
+  if (identity === "stub") {
+    errors.push(
+      'assets are served without the access key, so they need a real identity guard: identity "stub" cannot ship them (choose a brick that provides user identity)',
+    );
+    return [];
+  }
+  if (entries.length > MAX_ASSET_COUNT) errors.push(`assets: ${entries.length} files is more than the ${MAX_ASSET_COUNT} a deploy uploads`);
+  const encoder = new TextEncoder();
+  let total = 0;
+  for (const [path, text] of entries) {
+    const problem = assetPathProblem(`/${path}`);
+    if (problem) errors.push(`assets: ${problem}`);
+    const size = encoder.encode(text).byteLength;
+    if (size > MAX_ASSET_FILE_BYTES) errors.push(`assets: "${path}" is ${size} bytes; the limit is ${MAX_ASSET_FILE_BYTES} bytes (25 MiB) per file`);
+    total += size;
+  }
+  if (total > MAX_ASSETS_TOTAL_BYTES) errors.push(`assets: ${total} bytes in all, more than the ${MAX_ASSETS_TOTAL_BYTES} bytes (50 MiB) a deploy uploads`);
+  return entries;
 }
 
 function canonicalizeJson<T>(value: T): T {
@@ -1382,6 +1421,7 @@ function renderWrangler(
   services: Array<{ binding: string; service: string }> = [],
   observability?: ObservabilityConfig,
   needsIntegrationBlobs = false,
+  hasAssets = false,
 ): string {
   return (
     "// Assembled by @poc/assembler. database_id is filled in when the project is deployed.\n" +
@@ -1390,6 +1430,8 @@ function renderWrangler(
       main: "src/index.ts",
       compatibility_date: COMPATIBILITY_DATE,
       ...(nodejsCompat ? { compatibility_flags: ["nodejs_compat"] } : {}),
+      // Story 3.1: public/ is served by Cloudflare in front of the Worker; a path with no file goes on to the Worker.
+      ...(hasAssets ? { assets: { directory: "public", binding: ASSETS_BINDING, ...ASSETS_CONFIG } } : {}),
       d1_databases: [{ binding: DB_BINDING, database_name: project, database_id: "REPLACE_AT_DEPLOY", migrations_dir: "migrations" }],
       ...(needsIntegrationBlobs
         ? {

@@ -84,11 +84,11 @@ describe("Story 8.1 — Starter templates, layout coordinate persistence, and on
     await ensureDefaultTestAuth(studioEnv);
   });
 
-  test("GET /api/templates returns all 4 one-click starter templates with persisted node layout positions", async () => {
+  test("GET /api/templates returns all 5 one-click starter templates with persisted node layout positions", async () => {
     const res = await studioReq("/api/templates");
     expect(res.status).toBe(200);
     const body = (await res.json()) as { templates: StarterTemplateDescriptor[] };
-    expect(body.templates.map((t) => t.id)).toEqual(["ai-credits-saas", "b2b-workspace-app", "marketplace", "stripe-discord-ops"]);
+    expect(body.templates.map((t) => t.id)).toEqual(["ai-credits-saas", "b2b-workspace-app", "marketplace", "stripe-discord-ops", "reference-ai-saas"]);
 
     for (const tpl of body.templates) {
       expect(tpl.bricks.length).toBeGreaterThanOrEqual(4);

@@ -75,7 +75,7 @@ export function createGuardedFetch(params: {
         .map((e) => e.id!),
     );
   /** Binding types that address no other resource. */
-  const PLAIN_BINDINGS = new Set(["plain_text", "secret_text", "secret_key", "json", "version_metadata"]);
+  const PLAIN_BINDINGS = new Set(["plain_text", "secret_text", "secret_key", "json", "version_metadata", "assets"]);
   /** What an upload binds to must be this run's own: a ledgered database, its own Workflow, Worker or queue. */
   const inspectUploadMetadata = (metadata: Record<string, unknown>) => {
     const bindings = Array.isArray(metadata.bindings) ? (metadata.bindings as Array<Record<string, unknown>>) : [];
@@ -117,6 +117,8 @@ export function createGuardedFetch(params: {
     { method: "PUT", sub: /^\/schedules$/ },
     { method: "POST", sub: /^\/subdomain$/ },
     { method: "PATCH", sub: /^\/settings$/ },
+    // Story 3.1: the static-assets upload session of this run's own Worker.
+    { method: "POST", sub: /^\/assets-upload-session$/ },
   ];
   /** A write's JSON body; one that does not parse (or is not an object) is a guard refusal, never a SyntaxError. */
   const jsonBody = <T extends object>(body: string, shown: string): T => {
@@ -209,6 +211,10 @@ export function createGuardedFetch(params: {
         created = { kind: "queue", name: name as string };
       } else if ((m = path.match(/^\/queues\/([^/]+)$/))) {
         if (!knownQueueIds.has(m[1]!)) refuse(`queue id ${m[1]} is not one of this run's queues`);
+      } else if (path === "/workers/assets/upload" && method === "POST") {
+        // Story 3.1: an assets bucket. It carries no name: it is authorised by the upload token of a session this guard only
+        // let this run open for its own Worker, so it can only fill that Worker's assets.
+        if (url.searchParams.get("base64") !== "true") refuse(`${method} ${shown} must be the base64 upload`);
       } else {
         refuse(`${method} ${shown} is not a write this proof makes`);
       }
@@ -331,10 +337,20 @@ export async function connectStudioOwner(params: {
 
 export type TeardownRecord = Omit<TeardownResult, "unledgered"> & { leftBehind: Array<{ kind: string; name: string }> };
 
-/** Removes exactly what the ledger lists, then reads the account to check nothing of the run's is left. */
-export async function teardownAndVerify(rest: Client, ledger: ReturnType<typeof openLedger>): Promise<TeardownRecord> {
+/** "kind name" of a resource, the key a foreign-resource list is matched on. */
+export const resourceKey = (r: { kind: string; name: string }) => `${r.kind} ${r.name}`;
+
+/**
+ * Removes exactly what the ledger lists, then reads the account to check nothing of the run's is left. `foreign` lists
+ * resources another live run's ledger owns (--foreign-ledger): they are never touched and are not counted as left behind.
+ */
+export async function teardownAndVerify(
+  rest: Client,
+  ledger: ReturnType<typeof openLedger>,
+  foreign: ReadonlySet<string> = new Set(),
+): Promise<TeardownRecord> {
   const removed = await teardown(rest, ledger, STUDIO_TEST_NAME_POLICY);
-  const leftBehind = await findUnledgered(rest, ledger, STUDIO_TEST_NAME_POLICY);
+  const leftBehind = (await findUnledgered(rest, ledger, STUDIO_TEST_NAME_POLICY)).filter((u) => !foreign.has(resourceKey(u)));
   const stillListed = ledger
     .entries()
     .filter((e) => e.status !== "removed")

@@ -115,6 +115,8 @@ export function summarizeProposalOps(ops: ReadonlyArray<Op>): string {
         return `Unbind secret ${op.secretName} on ${op.targetId}`;
       case "set_metadata":
         return "Update blueprint metadata";
+      case "set_assets":
+        return `Set ${Object.keys(op.assets).length} static asset(s)`;
     }
   };
   if (ops.length === 1) {

@@ -37,6 +37,7 @@ export function getBootBlueprints() {
     readPreset("b2b-workspace-app"),
     readPreset("marketplace"),
     readPreset("stripe-discord-ops"),
+    readPreset("reference-ai-saas"),
     {
       project: maxSet.project,
       bricks: maxSet.bricks,

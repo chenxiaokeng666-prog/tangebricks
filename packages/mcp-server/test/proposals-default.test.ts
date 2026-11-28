@@ -13,6 +13,7 @@ import migration from "../migrations/0001_mcp_server.sql?raw";
 import {
   ALL_TOOLS,
   TOOLS,
+  DESTRUCTIVE_OP_KINDS,
   classifyApplyRisk,
   createDurableObjectBlueprintClient,
   createInMemoryBlueprintClient,
@@ -333,5 +334,12 @@ describe.each(surfaces)("the MCP tools on the %s client: proposals by default, r
     expect(classifyApplyRisk([{ type: "set_metadata", metadata: { displayName: "x" } }], { liveProduction: true }).reasons).toEqual([
       "production: the project has a live production deployment, so a direct edit would reach it",
     ]);
+  });
+
+  it("story 3.1: set_assets (script and markup on the public origin) is destructive, so an agent must propose it", () => {
+    expect(DESTRUCTIVE_OP_KINDS).toContain("set_assets");
+    const risk = classifyApplyRisk([{ opId: "a1", type: "set_assets", assets: { "index.html": "<script>x</script>" } }]);
+    expect(risk.risky).toBe(true);
+    expect(risk.reasons).toEqual(["destructive: set_assets:a1"]);
   });
 });

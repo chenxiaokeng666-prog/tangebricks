@@ -215,6 +215,8 @@ import {
 import type { CloudflareApiClient } from "../../../packages/deploy/src/target.ts";
 import { WORKFLOW_BINDING, WORKFLOW_CLASS } from "../../../packages/deploy/src/worker/graph-run.ts";
 import { KEY_HEADER } from "../../../packages/deploy/src/worker/gate.ts";
+import { AssetsRefusedError, assetsFromProjectFiles, assetsHashOf } from "../../../packages/deploy/src/provisioner/assets.ts";
+import type { AssetFile } from "../../../packages/deploy/src/provisioner/assets.ts";
 import { NO_WORKERS_DEV_SUBDOMAIN_MESSAGE, isHttpWriteCall } from "../../../packages/deploy/src/http-control-plane.ts";
 import type { HttpCloudflareApiClient } from "../../../packages/deploy/src/http-control-plane.ts";
 import {
@@ -10238,6 +10240,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     /** ["nodejs_compat"] when the bundle imports `node:*` (the assembled wrangler.jsonc is not consulted); otherwise empty (story 1.19). */
     compatibilityFlags: string[];
     secrets: Record<string, string>;
+    /** Story 3.1: the project's static assets (its assembled public/ files), uploaded with the Worker; their hash is in bundleSha. */
+    assets: AssetFile[];
+    /** Story 3.1: the identity project.json names; assets are uploaded only with a real one. */
+    identity?: string;
   }> {
     const { env, project, envName } = params;
     const bundle = appOptions.deploy?.bundle;
@@ -10264,6 +10270,31 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
     const built = await bundle({ project, envName, files });
+    // Story 3.1: the assembled public/ files are the Worker's static assets. Checked (paths, sizes) before anything is written;
+    // their hash joins the code hash, so a changed page redeploys and an unchanged one is a no-op.
+    const assets = assetsFromProjectFiles(files);
+    // Fail closed: assets are served without the access key, so they ship only with a known, real identity (project.json).
+    let identity: string | undefined;
+    try {
+      const parsed = (JSON.parse(files["project.json"] ?? "{}") as { identity?: unknown }).identity;
+      identity = typeof parsed === "string" && parsed.length > 0 ? parsed : undefined;
+    } catch {
+      identity = undefined;
+    }
+    if (assets.length > 0 && (identity === undefined || identity === "stub"))
+      throw new StudioDeployRefusal(
+        "ASSETS_NEED_REAL_IDENTITY",
+        "Static assets are served without the access key, so the project needs a real identity (core-auth or oidc-verify), not the stub.",
+        422,
+      );
+    let assetsHash = "";
+    try {
+      assetsHash = await assetsHashOf(assets);
+    } catch (error) {
+      if (error instanceof AssetsRefusedError) throw new StudioDeployRefusal("ASSETS_REFUSED", error.message, 422);
+      throw error;
+    }
+    const codeSha = built.sha256 ?? (await sha256Hex(built.code));
     const { scriptName } = deriveEnvironmentResourceNames(project, params.target);
     const workflowName = `${scriptName}-graphs`;
     const derived = await projectWorkerSecretBindings(env, project);
@@ -10292,7 +10323,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
     return {
       bundleCode: built.code,
-      bundleSha: built.sha256 ?? (await sha256Hex(built.code)),
+      bundleSha: assetsHash ? await sha256Hex(`${codeSha}\nassets:${assetsHash}`) : codeSha,
+      assets,
+      ...(identity ? { identity } : {}),
       accessKey: secrets.POC_ACCESS_KEY!,
       workflows: [{ name: workflowName, className: WORKFLOW_CLASS }],
       compatibilityFlags: realUploadCompatibilityFlags(built),
@@ -10613,6 +10646,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         bundle: {
           code: realUpload?.bundleCode ?? ctx.bundleCode,
           sha256: realUpload?.bundleSha ?? ctx.codeHash,
+          ...(realUpload && realUpload.assets.length > 0 ? { assets: realUpload.assets } : {}),
+          ...(realUpload?.identity ? { identity: realUpload.identity } : {}),
         },
         migrations: ctx.allMigrations,
         queues: ctx.queues,
@@ -13271,6 +13306,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         bundle: {
           code: rollbackUpload?.bundleCode ?? bundleCode,
           sha256: targetCodeHash,
+          // A rollback re-uploads the target build's assets with its code, so the page goes back with it.
+          ...(rollbackUpload && rollbackUpload.assets.length > 0 ? { assets: rollbackUpload.assets } : {}),
+          ...(rollbackUpload?.identity ? { identity: rollbackUpload.identity } : {}),
         },
         migrations: [],
         queues: targetState.queues ?? [],

@@ -5,8 +5,9 @@ import aiCreditsPreset from "../../../presets/ai-credits-saas.blueprint.json" wi
 import b2bPreset from "../../../presets/b2b-workspace-app.blueprint.json" with { type: "json" };
 import marketplacePreset from "../../../presets/marketplace.blueprint.json" with { type: "json" };
 import stripeDiscordOpsPreset from "../../../presets/stripe-discord-ops.blueprint.json" with { type: "json" };
+import referenceAiSaasPreset from "../../../presets/reference-ai-saas.blueprint.json" with { type: "json" };
 
-const STARTER_TEMPLATE_IDS = ["ai-credits-saas", "b2b-workspace-app", "marketplace", "stripe-discord-ops"] as const;
+const STARTER_TEMPLATE_IDS = ["ai-credits-saas", "b2b-workspace-app", "marketplace", "stripe-discord-ops", "reference-ai-saas"] as const;
 
 export type StarterTemplateId = (typeof STARTER_TEMPLATE_IDS)[number];
 
@@ -30,6 +31,7 @@ const RAW_PRESETS: Record<StarterTemplateId, Record<string, unknown>> = {
   "b2b-workspace-app": b2bPreset as unknown as Record<string, unknown>,
   marketplace: marketplacePreset as unknown as Record<string, unknown>,
   "stripe-discord-ops": stripeDiscordOpsPreset as unknown as Record<string, unknown>,
+  "reference-ai-saas": referenceAiSaasPreset as unknown as Record<string, unknown>,
 };
 
 function coercePresetToBlueprintState(raw: Record<string, unknown>, projectOverride?: string): BlueprintState {
@@ -70,6 +72,8 @@ function coercePresetToBlueprintState(raw: Record<string, unknown>, projectOverr
     workflows: (Array.isArray(raw.workflows) ? raw.workflows : []) as BlueprintState["workflows"],
     secretRefs: (Array.isArray(raw.secretRefs) ? raw.secretRefs : []) as BlueprintState["secretRefs"],
     metadata: (typeof raw.metadata === "object" && raw.metadata !== null ? raw.metadata : {}) as BlueprintState["metadata"],
+    // Story 3.1: a template's landing page (its public/ folder), served without the access key.
+    ...(typeof raw.assets === "object" && raw.assets !== null ? { assets: raw.assets as Record<string, string> } : {}),
   });
 }
 
@@ -99,6 +103,7 @@ export const STARTER_TEMPLATES: Record<StarterTemplateId, StarterTemplateDescrip
   "b2b-workspace-app": buildTemplateDescriptor("b2b-workspace-app"),
   marketplace: buildTemplateDescriptor("marketplace"),
   "stripe-discord-ops": buildTemplateDescriptor("stripe-discord-ops"),
+  "reference-ai-saas": buildTemplateDescriptor("reference-ai-saas"),
 };
 
 export function listStarterTemplates(): StarterTemplateDescriptor[] {

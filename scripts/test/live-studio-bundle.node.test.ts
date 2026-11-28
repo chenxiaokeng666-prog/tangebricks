@@ -26,7 +26,7 @@ afterAll(async () => {
 
 describe("the live script's real bundle", () => {
   test(
-    "Studio's assembled files for the live blueprint bundle with esbuild, and the bundle answers /healthz behind the key in workerd",
+    "Studio's assembled files for the live blueprint bundle with esbuild, and the bundle answers /healthz in public mode and keeps /readyz behind the key in workerd",
     { timeout: 300_000 },
     async () => {
       const fake = createFakeCloudflare({
@@ -118,8 +118,12 @@ describe("the live script's real bundle", () => {
         await mf.ready;
         const withKey = (await mf.dispatchFetch("http://deployed.invalid/healthz", { headers: { [KEY_HEADER]: accessKey } })) as unknown as Response;
         expect(withKey.status, await withKey.clone().text()).toBe(200);
+        // Story 3.1: the live blueprint's identity is a real guard, so public mode serves /healthz without the key, while
+        // key-only paths (/readyz, /__px/*) still refuse a request without it.
         const without = (await mf.dispatchFetch("http://deployed.invalid/healthz")) as unknown as Response;
-        expect(without.status).toBe(401);
+        expect(without.status).toBe(200);
+        const keyOnly = (await mf.dispatchFetch("http://deployed.invalid/readyz")) as unknown as Response;
+        expect(keyOnly.status).toBe(401);
       } finally {
         studio.close();
       }

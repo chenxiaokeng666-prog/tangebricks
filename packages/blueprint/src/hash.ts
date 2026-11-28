@@ -118,6 +118,8 @@ export function canonicalSemanticPayload(state: BlueprintState) {
     project: normalized.project,
     secretRefs: normalized.secretRefs,
     workflows: stripNodeLayoutPositions(normalized.workflows),
+    // Story 3.1: a changed landing page is a changed blueprint; a project without assets hashes exactly as before.
+    ...(normalized.assets ? { assets: normalized.assets } : {}),
   };
 }
 
@@ -141,6 +143,7 @@ export interface BlueprintHashInput {
   workflows?: ReadonlyArray<unknown>;
   secretRefs?: ReadonlyArray<unknown>;
   metadata?: Record<string, unknown>;
+  assets?: Record<string, string>;
 }
 
 function coerceBlueprintState(state: BlueprintHashInput): BlueprintState {
@@ -152,6 +155,7 @@ function coerceBlueprintState(state: BlueprintHashInput): BlueprintState {
     workflows: [...((state.workflows ?? []) as BlueprintState["workflows"])],
     secretRefs: [...((state.secretRefs ?? []) as BlueprintState["secretRefs"])],
     metadata: (state.metadata ?? {}) as BlueprintState["metadata"],
+    ...(state.assets ? { assets: state.assets } : {}),
   };
 }
 

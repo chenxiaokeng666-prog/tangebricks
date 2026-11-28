@@ -10,6 +10,8 @@ import type { CallRecord, Client } from "./cloudflare.ts";
 import type { Ledger } from "./ledger.ts";
 import type { ResourceNames } from "./names.ts";
 import { KEY_HEADER } from "../worker/gate.ts";
+import { ASSETS_BINDING_METADATA, assetsHashOf, assetsMetadata, checkAssets, uploadAssets } from "./assets.ts";
+import type { AssetFile } from "./assets.ts";
 
 // Deploys one assembled project to the owner's account by converging: read what exists, do only what is missing, and say
 // what was done. A second run with nothing changed does nothing and says so.
@@ -111,6 +113,12 @@ export interface DeployInput {
    * never bound to a Worker; the URL is never bound without the others.
    */
   telemetryWebhook?: TelemetryWebhookConfig;
+  /**
+   * Story 3.1: the project's static assets (its public/ folder), uploaded with Cloudflare's direct-upload flow and attached
+   * to the script upload. Their hash is part of the fingerprint, so a changed page redeploys and an unchanged one does not.
+   * Nothing about them is ledgered: they belong to the script version and go with it.
+   */
+  assets?: AssetFile[];
 }
 
 export interface TelemetryWebhookConfig {
@@ -263,6 +271,7 @@ export function uploadMetadata(input: DeployInput, databaseId: string, withWorkf
       });
     }
   }
+  if (input.assets && input.assets.length > 0) bindings.push({ ...ASSETS_BINDING_METADATA });
   if (input.brickWorkers && input.brickWorkers.length > 0) {
     for (const bw of input.brickWorkers) {
       bindings.push({
@@ -296,11 +305,21 @@ function versionMatchesTarget(v: { id: string; metadata?: Record<string, unknown
   return annotations["workers/message"] === expectedAnnotation;
 }
 
-/** A fingerprint of what an upload would send, with the access key replaced by its digest so the key itself is never stored. */
-export function fingerprintOf(input: DeployInput, databaseId: string): string {
+/**
+ * A fingerprint of what an upload would send, with the access key replaced by its digest so the key itself is never stored.
+ * With static assets, their hash (assetsHashOf) is part of it; without, the fingerprint is exactly what it was before.
+ */
+export function fingerprintOf(input: DeployInput, databaseId: string, assetsHash = ""): string {
   const metadata = uploadMetadata(input, databaseId, true);
   const shaped = { ...metadata, bindings: metadata.bindings.map((b) => (b.type === "secret_text" ? { ...b, text: sha256(String(b.text)) } : b)) };
-  return sha256(JSON.stringify({ code: input.bundle.sha256, metadata: shaped }));
+  return sha256(JSON.stringify({ code: input.bundle.sha256, metadata: shaped, ...(assetsHash ? { assets: assetsHash } : {}) }));
+}
+
+/** The upload metadata with the assets attached: uploads them first (direct upload) when the deploy has any. */
+async function metadataWithAssets(input: DeployInput, metadata: ReturnType<typeof uploadMetadata>): Promise<Record<string, unknown>> {
+  if (!input.assets || input.assets.length === 0) return metadata;
+  const uploaded = await uploadAssets(input.client, input.names.script, input.assets);
+  return { ...metadata, ...assetsMetadata(uploaded.completionJwt) };
 }
 
 export async function deploy(input: DeployInput): Promise<DeployResult> {
@@ -309,6 +328,20 @@ export async function deploy(input: DeployInput): Promise<DeployResult> {
   const changes: Change[] = [];
   if (input.environment === "production" && input.lock?.identity === "stub") {
     throw new DeployError('identity "stub" is for tests only; choose core-auth or oidc-verify');
+  }
+  // Story 3.1: assets are checked (paths, sizes, count) before anything is written. Fail closed: they are served without the
+  // access key, so they ship only when the lock names a real identity (a missing lock or identity is refused like the stub).
+  if (input.assets && input.assets.length > 0) {
+    const identity = input.lock?.identity;
+    if (typeof identity !== "string" || identity.length === 0 || identity === "stub")
+      throw new DeployError(
+        `static assets are served without the access key, so they need a real identity guard: ${identity === "stub" ? 'identity "stub" cannot ship them' : "the deploy has no lock naming its identity"}`,
+      );
+    try {
+      checkAssets(input.assets);
+    } catch (error) {
+      throw new DeployError(error instanceof Error ? error.message : String(error));
+    }
   }
   let startupTimeMs: number | undefined;
 
@@ -479,7 +512,7 @@ export async function deploy(input: DeployInput): Promise<DeployResult> {
   }
 
   // 4. the Worker
-  const fingerprint = fingerprintOf(input, databaseId);
+  const fingerprint = fingerprintOf(input, databaseId, await assetsHashOf(input.assets));
   const versionsBefore = await client.listVersions(names.script);
   const isInitialDeploy = versionsBefore === null || versionsBefore.length === 0;
   const [deployRow] = await client.queryDatabase(databaseId, [
@@ -763,6 +796,11 @@ async function storeLock(client: Client, databaseId: string, lock: ProjectLock, 
   ]);
 }
 
+/** Upload metadata without the assets binding: for the throw-away control upload, which has no assets attached. */
+function withoutAssets(metadata: ReturnType<typeof uploadMetadata>): ReturnType<typeof uploadMetadata> {
+  return { ...metadata, bindings: metadata.bindings.filter((b) => b.type !== ASSETS_BINDING_METADATA.type) };
+}
+
 /**
  * Uploads the Worker. If the upload carries a Workflow binding and Cloudflare refuses it, the same script is uploaded once
  * more WITHOUT that binding under a throw-away name, and the answer decides what the refusal means: only "the plain upload
@@ -771,8 +809,15 @@ async function storeLock(client: Client, databaseId: string, lock: ProjectLock, 
  */
 async function uploadWithDiagnosis(input: DeployInput, databaseId: string, fingerprint?: string): Promise<{ startupTimeMs?: number }> {
   const { client, names } = input;
-  const send = (name: string, withWorkflow: boolean) =>
-    client.uploadScript(name, { mainModule: MAIN_MODULE, code: input.bundle.code, metadata: uploadMetadata(input, databaseId, withWorkflow, fingerprint) });
+  // The assets go only with the real upload; the throw-away control upload (a diagnosis) carries none.
+  const send = async (name: string, withWorkflow: boolean) => {
+    const metadata = uploadMetadata(input, databaseId, withWorkflow, fingerprint);
+    return client.uploadScript(name, {
+      mainModule: MAIN_MODULE,
+      code: input.bundle.code,
+      metadata: name === names.script ? await metadataWithAssets(input, metadata) : withoutAssets(metadata),
+    });
+  };
   try {
     return await send(names.script, true);
   } catch (error) {
@@ -816,12 +861,14 @@ async function uploadWithDiagnosis(input: DeployInput, databaseId: string, finge
 
 async function uploadVersionWithDiagnosis(input: DeployInput, databaseId: string, fingerprint?: string): Promise<{ id: string; number?: number }> {
   const { client, names } = input;
-  const send = (name: string, withWorkflow: boolean) =>
-    client.uploadVersion(name, {
+  const send = async (name: string, withWorkflow: boolean) => {
+    const metadata = uploadMetadata(input, databaseId, withWorkflow, fingerprint);
+    return client.uploadVersion(name, {
       mainModule: MAIN_MODULE,
       code: input.bundle.code,
-      metadata: uploadMetadata(input, databaseId, withWorkflow, fingerprint),
+      metadata: name === names.script ? await metadataWithAssets(input, metadata) : withoutAssets(metadata),
     });
+  };
   try {
     return await send(names.script, Boolean(input.workflow));
   } catch (error) {
