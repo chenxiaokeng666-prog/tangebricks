@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "03d09051a47fc8bb72b879cb4cf5e50a6db4cf78df0245dd4e5625cfaf647aa6",
+  "catalogVersion": "d376c2a117a34b642ff0ec986e98f5fc27943a37547f0eba09a8cd1fd2c1d1e9",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -523,8 +523,7 @@ export const catalog: Catalog = {
           "displayName": "Core Authentication",
           "category": "identity",
           "summary": "Better Auth email/password and GitHub OAuth authentication with D1 sessions and bearer tokens.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/better-auth.test.ts",
           "keywords": [
             "login",
@@ -1564,8 +1563,7 @@ export const catalog: Catalog = {
           "displayName": "Edge Traffic Armor",
           "category": "governance",
           "summary": "Rate limiting, IP rules, bot checks, and incident logs.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/armor.test.ts"
         },
         "globalTables": [
@@ -1861,8 +1859,7 @@ export const catalog: Catalog = {
           "displayName": "In-App Notification Center",
           "category": "communication",
           "summary": "In-app notification feed, unread badges, and alerts.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/notifications.test.ts"
         },
         "privacy": {
@@ -2370,8 +2367,7 @@ export const catalog: Catalog = {
           "displayName": "Metered Usage & Event Ingestion",
           "category": "billing",
           "summary": "Usage event counters, windows, and overage tracking.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/metering.test.ts"
         },
         "globalTables": [
@@ -3066,8 +3062,7 @@ export const catalog: Catalog = {
           "displayName": "Platform Operator Console",
           "category": "governance",
           "summary": "Audited operator actions across workspaces: credit grants, suspension, flag overrides and user approval.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/platform-admin.test.ts"
         },
         "globalTables": [
@@ -3298,8 +3293,7 @@ export const catalog: Catalog = {
           "displayName": "Public API Key Infrastructure",
           "category": "developer",
           "summary": "Workspace SHA-256 API keys with scopes and revocation.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/keys.test.ts"
         },
         "privacy": {
@@ -3470,8 +3464,7 @@ export const catalog: Catalog = {
           "displayName": "RBAC & ABAC Policy Engine",
           "category": "identity",
           "summary": "Workspace role-based access control and permissions.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/rbac.test.ts"
         },
         "globalTables": [
@@ -3847,8 +3840,7 @@ export const catalog: Catalog = {
           "displayName": "Subscription & Plan Entitlements",
           "category": "billing",
           "summary": "Subscription plan catalog, tier changes, and limits.",
-          "maturity": "beta",
-          "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+          "maturity": "production",
           "behaviourTest": "test/plans.test.ts",
           "keywords": [
             "plans",

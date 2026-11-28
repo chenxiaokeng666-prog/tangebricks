@@ -28,9 +28,8 @@
     "displayName": "Metered Usage & Event Ingestion",
     "category": "billing",
     "summary": "Usage event counters, windows, and overage tracking.",
-    "maturity": "beta",
-    "behaviourTest": "test/metering.test.ts",
-    "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it."
+    "maturity": "production",
+    "behaviourTest": "test/metering.test.ts"
   },
   "globalTables": [
     {

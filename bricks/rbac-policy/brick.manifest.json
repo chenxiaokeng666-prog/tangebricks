@@ -32,9 +32,8 @@
     "displayName": "RBAC & ABAC Policy Engine",
     "category": "identity",
     "summary": "Workspace role-based access control and permissions.",
-    "maturity": "beta",
-    "behaviourTest": "test/rbac.test.ts",
-    "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it."
+    "maturity": "production",
+    "behaviourTest": "test/rbac.test.ts"
   },
   "globalTables": [
     {

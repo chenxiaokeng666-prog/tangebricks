@@ -52,10 +52,15 @@
     "displayName": "Subscription & Plan Entitlements",
     "category": "billing",
     "summary": "Subscription plan catalog, tier changes, and limits.",
-    "keywords": ["plans", "pricing", "tiers", "subscriptions", "limits"],
-    "maturity": "beta",
-    "behaviourTest": "test/plans.test.ts",
-    "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it."
+    "keywords": [
+      "plans",
+      "pricing",
+      "tiers",
+      "subscriptions",
+      "limits"
+    ],
+    "maturity": "production",
+    "behaviourTest": "test/plans.test.ts"
   },
   "triggers": {
     "schedules": [

@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "03d09051a47fc8bb72b879cb4cf5e50a6db4cf78df0245dd4e5625cfaf647aa6",
+  "catalogVersion": "d376c2a117a34b642ff0ec986e98f5fc27943a37547f0eba09a8cd1fd2c1d1e9",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -39,8 +39,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -127,8 +127,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -215,8 +215,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 29
         }
       },
@@ -317,8 +317,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 32
         }
       },
@@ -429,8 +429,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 42
         }
       },
@@ -537,8 +537,7 @@
         "displayName": "Core Authentication",
         "category": "identity",
         "summary": "Better Auth email/password and GitHub OAuth authentication with D1 sessions and bearer tokens.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/better-auth.test.ts",
         "keywords": [
           "login",
@@ -548,13 +547,11 @@
           "oauth",
           "github"
         ],
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 126
         }
       },
@@ -849,8 +846,8 @@
           "DEFAULT_ADAPTER_FAKE"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 235
         }
       },
@@ -1049,8 +1046,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 135
         }
       },
@@ -1145,8 +1142,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -1218,8 +1215,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 72
         }
       },
@@ -1320,8 +1317,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 56
         }
       },
@@ -1417,8 +1414,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -1550,8 +1547,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 119
         }
       },
@@ -1608,16 +1605,13 @@
         "displayName": "Edge Traffic Armor",
         "category": "governance",
         "summary": "Rate limiting, IP rules, bot checks, and incident logs.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/armor.test.ts",
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 49
         }
       },
@@ -1713,8 +1707,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 59
         }
       },
@@ -1805,8 +1799,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 60
         }
       },
@@ -1915,17 +1909,14 @@
         "displayName": "In-App Notification Center",
         "category": "communication",
         "summary": "In-app notification feed, unread badges, and alerts.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/notifications.test.ts",
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
-          "assertionCount": 46
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
+          "assertionCount": 51
         }
       },
       "privacy": {
@@ -2019,8 +2010,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 74
         }
       },
@@ -2116,8 +2107,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 48
         }
       },
@@ -2247,8 +2238,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 48
         }
       },
@@ -2355,8 +2346,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -2443,16 +2434,13 @@
         "displayName": "Metered Usage & Event Ingestion",
         "category": "billing",
         "summary": "Usage event counters, windows, and overage tracking.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/metering.test.ts",
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 76
         }
       },
@@ -2557,8 +2545,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 111
         }
       },
@@ -2655,8 +2643,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -2822,8 +2810,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 87
         }
       },
@@ -2929,8 +2917,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 307
         }
       },
@@ -3069,8 +3057,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 62
         }
       },
@@ -3161,16 +3149,13 @@
         "displayName": "Platform Operator Console",
         "category": "governance",
         "summary": "Audited operator actions across workspaces: credit grants, suspension, flag overrides and user approval.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/platform-admin.test.ts",
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 454
         }
       },
@@ -3324,8 +3309,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 26
         }
       },
@@ -3401,16 +3386,13 @@
         "displayName": "Public API Key Infrastructure",
         "category": "developer",
         "summary": "Workspace SHA-256 API keys with scopes and revocation.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/keys.test.ts",
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 92
         }
       },
@@ -3487,8 +3469,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 51
         }
       },
@@ -3578,16 +3560,13 @@
         "displayName": "RBAC & ABAC Policy Engine",
         "category": "identity",
         "summary": "Workspace role-based access control and permissions.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/rbac.test.ts",
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 78
         }
       },
@@ -3682,8 +3661,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -3792,8 +3771,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -3879,8 +3858,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 28
         }
       },
@@ -3972,8 +3951,7 @@
         "displayName": "Subscription & Plan Entitlements",
         "category": "billing",
         "summary": "Subscription plan catalog, tier changes, and limits.",
-        "maturity": "beta",
-        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
+        "maturity": "production",
         "behaviourTest": "test/plans.test.ts",
         "keywords": [
           "plans",
@@ -3982,14 +3960,12 @@
           "subscriptions",
           "limits"
         ],
-        "derivedTier": "beta",
-        "blockers": [
-          "CONFORMANCE_KIT_MISSING"
-        ],
+        "derivedTier": "production",
+        "blockers": [],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
-          "assertionCount": 75
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
+          "assertionCount": 76
         }
       },
       "triggers": {
@@ -4127,8 +4103,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 36
         }
       },
@@ -4210,8 +4186,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 34
         }
       },
@@ -4293,8 +4269,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 31
         }
       },
@@ -4377,8 +4353,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 39
         }
       },
@@ -4440,8 +4416,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 33
         }
       },
@@ -4549,8 +4525,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 76
         }
       },
@@ -4696,8 +4672,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-          "runAt": "2026-11-28T20:54:41.947Z",
+          "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+          "runAt": "2026-11-28T22:09:15.408Z",
           "assertionCount": 0
         }
       },
@@ -5370,8 +5346,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-            "runAt": "2026-11-28T20:54:41.961Z",
+            "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+            "runAt": "2026-11-28T22:09:15.420Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -6782,8 +6758,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-            "runAt": "2026-11-28T20:54:41.961Z",
+            "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+            "runAt": "2026-11-28T22:09:15.420Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -8454,8 +8430,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-            "runAt": "2026-11-28T20:54:41.961Z",
+            "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+            "runAt": "2026-11-28T22:09:15.420Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -10129,8 +10105,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-            "runAt": "2026-11-28T20:54:41.961Z",
+            "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+            "runAt": "2026-11-28T22:09:15.420Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -11424,8 +11400,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
-            "runAt": "2026-11-28T20:54:41.961Z",
+            "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+            "runAt": "2026-11-28T22:09:15.420Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
