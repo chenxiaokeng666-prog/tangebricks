@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "platform-admin",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "platform-admin"
@@ -95,8 +95,7 @@
     "displayName": "Platform Operator Console",
     "category": "governance",
     "summary": "Audited operator actions across workspaces: credit grants, suspension, flag overrides and user approval.",
-    "maturity": "beta",
-    "maturityReason": "NEW_BRICK: Operator routes are covered by the attack suite; promotion to production needs the shared conformance kit (UC5.3).",
+    "maturity": "production",
     "behaviourTest": "test/platform-admin.test.ts"
   },
   "globalTables": [

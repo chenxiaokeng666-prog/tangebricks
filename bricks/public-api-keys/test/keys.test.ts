@@ -37,6 +37,7 @@ async function resetDb(): Promise<void> {
 async function mint(input: Parameters<ApiKeyService["createKey"]>[1], ws = WS_A) {
   const created = await new ApiKeyService(db).createKey(ws, input);
   if (!created.ok) throw new Error(`create failed: ${created.error}`);
+  if (created.replayed) throw new Error("create replayed an earlier key");
   return created;
 }
 
@@ -222,7 +223,7 @@ describe("API Key Middleware & Route Protection", () => {
     expect((await fetchApp("/api/whoami", { headers: { "X-API-Key": readKey.rawKey } })).status).toBe(200);
     const write = await fetchApp("/api/whoami", { method: "POST", headers: { "X-API-Key": readKey.rawKey } });
     expect(write.status).toBe(403);
-    expect(((await write.json()) as { code: string }).code).toBe("API_KEY_SCOPE");
+    expect(((await write.json()) as { error: { code: string } }).error.code).toBe("API_KEY_SCOPE");
     expect((await fetchApp("/api/whoami", { method: "POST", headers: { "X-API-Key": fullKey.rawKey } })).status).toBe(200);
   });
 
@@ -246,7 +247,7 @@ describe("API Key Middleware & Route Protection", () => {
     ]) {
       const res = await fetchApp("/api/whoami", { headers: { ...session, ...headers } });
       expect(res.status, JSON.stringify(headers)).toBe(401);
-      expect(((await res.json()) as { code: string }).code).toBe("INVALID_API_KEY");
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_API_KEY");
     }
     await service.revokeKey(WS_A, key.key.id);
     const revoked = await fetchApp("/api/whoami", { headers: { ...session, "X-API-Key": key.rawKey } });
@@ -282,7 +283,7 @@ describe("API Key Middleware & Route Protection", () => {
     await db.prepare("DROP TABLE key_api_keys").run();
     const down = await fetchApp("/api/whoami", { headers: { "X-API-Key": key.rawKey, "x-user": "alice", "x-role": "owner" } });
     expect(down.status).toBe(503);
-    expect(((await down.json()) as { code: string }).code).toBe("API_KEY_AUTH_UNAVAILABLE");
+    expect(((await down.json()) as { error: { code: string } }).error.code).toBe("API_KEY_AUTH_UNAVAILABLE");
   });
 
   it("key management: owner/admin sessions only; a key can never call /api-keys; the role ceiling applies", async () => {
@@ -319,7 +320,7 @@ describe("API Key Middleware & Route Protection", () => {
     ] as const) {
       const res = await fetchApp(path, { method, headers: keyHeaders, ...(method === "POST" ? { body: JSON.stringify({ name: "y", role: "member" }) } : {}) });
       expect(res.status, `${method} ${path}`).toBe(403);
-      expect(((await res.json()) as { code: string }).code).toBe("API_KEY_FORBIDDEN");
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("API_KEY_FORBIDDEN");
     }
 
     // Owners list and revoke.

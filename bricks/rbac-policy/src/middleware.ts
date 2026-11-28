@@ -33,7 +33,9 @@ export const rbacMiddleware: MiddlewareHandler<RbacEnv> = async (c, next) => {
 };
 
 /**
- * Guards a route: requires that the authenticated caller has the specified permission in the active workspace.
+ * Guards a route: requires that the authenticated caller has the specified permission in the active workspace. Refuses
+ * with 401 `UNAUTHORIZED`, 400 `MISSING_WORKSPACE_CONTEXT` or 403 `{ error: { code: "PERMISSION_DENIED", message },
+ * required: "resource:action" }`.
  */
 export function requirePermission(resource: string, action: string): MiddlewareHandler<RbacEnv> {
   return async (c, next) => {
@@ -41,10 +43,10 @@ export function requirePermission(resource: string, action: string): MiddlewareH
     const workspace = c.get("workspace");
 
     if (!user) {
-      return c.json({ error: "Unauthorized" }, 401);
+      return c.json({ error: { code: "UNAUTHORIZED", message: "Unauthorized" } }, 401);
     }
     if (!workspace) {
-      return c.json({ error: "Missing workspace context" }, 400);
+      return c.json({ error: { code: "MISSING_WORKSPACE_CONTEXT", message: "Missing workspace context" } }, 400);
     }
 
     // Owner role shortcut: workspace owner always has all permissions
@@ -57,7 +59,7 @@ export function requirePermission(resource: string, action: string): MiddlewareH
     if (!allowed) {
       return c.json(
         {
-          error: "Permission denied",
+          error: { code: "PERMISSION_DENIED", message: "Permission denied" },
           required: `${resource}:${action}`,
         },
         403,

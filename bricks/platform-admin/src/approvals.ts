@@ -162,7 +162,7 @@ export function createApprovalGate(options: { isOperator?: OperatorResolver } = 
     const viaKey = isApiKeyRequest(c);
     const userId = viaKey ? apiKeyCreatorId(c) : authUserId(c.get("user"));
     if (!userId) {
-      if (viaKey) return c.json({ error: "This API key's creator has not been approved", code: "USER_NOT_APPROVED" }, 403);
+      if (viaKey) return c.json({ error: { code: "USER_NOT_APPROVED", message: "This API key's creator has not been approved" } }, 403);
       return await next();
     }
     if ((await resolveOperator(options.isOperator, c.env, userId)) === true) return await next();
@@ -171,10 +171,10 @@ export function createApprovalGate(options: { isOperator?: OperatorResolver } = 
       status = await approvalStatusFor(c.env.DB, userId);
     } catch (error) {
       console.error("requireApprovedUser:", error instanceof Error ? error.message : error);
-      return c.json({ error: "Internal error" }, 500);
+      return c.json({ error: { code: "INTERNAL_ERROR", message: "Internal error" } }, 500);
     }
     if (status !== "approved") {
-      return c.json({ error: "This account has not been approved yet", code: "USER_NOT_APPROVED", status }, 403);
+      return c.json({ error: { code: "USER_NOT_APPROVED", message: "This account has not been approved yet" }, status }, 403);
     }
     return await next();
   };

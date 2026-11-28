@@ -23,7 +23,9 @@ export class RbacService {
   }
 
   /**
-   * Creates a role and its associated permissions within a workspace.
+   * Creates a role and its associated permissions within a workspace. The role row and its permissions are written in
+   * one batch, so a role is never stored without its permissions. With `idempotencyKey` the row carries the key, and a
+   * second insert with the same key in the same workspace fails on the unique index (see `createRoleOnce`).
    */
   async createRole(
     workspaceId: string,
@@ -31,7 +33,8 @@ export class RbacService {
     permissions: Permission[] = [],
     description?: string,
     isSystem = false,
-  ): Promise<{ ok: true; role: RoleRecord } | { ok: false; error: string; code: number }> {
+    idempotencyKey?: string,
+  ): Promise<{ ok: true; role: RoleRecord } | { ok: false; error: string; code: number; duplicateKey?: boolean }> {
     const trimmedName = name.trim();
     if (!trimmedName || trimmedName.length > 64) {
       return { ok: false, error: "Role name must be between 1 and 64 characters", code: 400 };
@@ -40,22 +43,22 @@ export class RbacService {
     const roleId = `role_${crypto.randomUUID().replace(/-/g, "")}`;
 
     try {
-      await scoped(this.db, workspaceId).insert("rbac_roles", {
-        id: roleId,
-        name: trimmedName,
-        description: description?.trim() || null,
-        is_system: isSystem ? 1 : 0,
-      });
-
-      if (permissions.length > 0) {
-        const permStmts = permissions.map((p) =>
+      const statements = [
+        this.db
+          .prepare("INSERT INTO rbac_roles (id, workspace_id, name, description, is_system, idempotency_key) VALUES (?, ?, ?, ?, ?, ?)")
+          .bind(roleId, workspaceId, trimmedName, description?.trim() || null, isSystem ? 1 : 0, idempotencyKey ?? null),
+        ...permissions.map((p) =>
           this.db
             .prepare("INSERT OR IGNORE INTO rbac_permissions (role_id, resource, action) VALUES (?, ?, ?)")
             .bind(roleId, p.resource.toLowerCase().trim(), p.action.toLowerCase().trim()),
-        );
-        await this.db.batch(permStmts);
-      }
+        ),
+      ];
+      await this.db.batch(statements);
     } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (idempotencyKey && /UNIQUE constraint failed: rbac_roles\.workspace_id, rbac_roles\.idempotency_key/.test(msg)) {
+        return { ok: false, error: "Idempotency-Key already used", code: 409, duplicateKey: true };
+      }
       // The DB error text stays in the log; the response body never carries it.
       console.error("rbac-policy: createRole failed", err);
       return { ok: false, error: "Failed to create role", code: 500 };
@@ -73,6 +76,42 @@ export class RbacService {
         created_at: new Date().toISOString(),
       },
     };
+  }
+
+  /**
+   * Creates a role once per `(workspaceId, idempotencyKey)`. A retry with the same name, description and permissions
+   * returns the stored role (`replayed`) and stores nothing; the same key with a different role is `key_reused` and
+   * stores nothing. Racing calls with one key store one role: the unique index from migration 0002 refuses every insert
+   * but the first, and the losers read the winner's role.
+   */
+  async createRoleOnce(
+    workspaceId: string,
+    name: string,
+    permissions: Permission[],
+    description: string | undefined,
+    idempotencyKey: string,
+  ): Promise<{ status: "created" | "replayed" | "key_reused"; role: RoleRecord } | { status: "failed"; error: string; code: number }> {
+    const settle = async (): Promise<{ status: "replayed" | "key_reused"; role: RoleRecord } | null> => {
+      const row = await scoped(this.db, workspaceId).first<RoleRecord>("rbac_roles", "idempotency_key = ?", [idempotencyKey]);
+      if (!row) return null;
+      const stored = (await this.getRolePermissions(workspaceId, row.id)) ?? [];
+      const key = (p: Permission) => `${p.resource.toLowerCase().trim()}:${p.action.toLowerCase().trim()}`;
+      const storedKeys = [...new Set(stored.map(key))].sort().join(",");
+      const askedKeys = [...new Set(permissions.map(key))].sort().join(",");
+      const same = row.name === name.trim() && row.description === (description?.trim() || null) && storedKeys === askedKeys;
+      const { idempotency_key: _key, ...role } = row as RoleRecord & { idempotency_key?: string };
+      return { status: same ? "replayed" : "key_reused", role: { ...role, permissions: stored } };
+    };
+
+    const existing = await settle();
+    if (existing) return existing;
+    const result = await this.createRole(workspaceId, name, permissions, description, false, idempotencyKey);
+    if (result.ok) return { status: "created", role: result.role };
+    if (result.duplicateKey) {
+      const winner = await settle();
+      if (winner) return winner;
+    }
+    return { status: "failed", error: result.error, code: result.code };
   }
 
   /**
@@ -116,26 +155,26 @@ export class RbacService {
       permsByRole.get(p.role_id)!.push({ resource: p.resource, action: p.action });
     }
 
-    return roles.map((r) => ({
+    // The idempotency key (migration 0002) is the creating client's own token; it is not part of the role.
+    return roles.map(({ idempotency_key: _key, ...r }: RoleRow & { idempotency_key?: string | null }) => ({
       ...r,
       permissions: permsByRole.get(r.id) || [],
     }));
   }
 
   /**
-   * Assigns a role to a user within a workspace.
+   * Assigns a role to a user within a workspace. Idempotent: assigning a role the user already holds changes nothing.
    */
   async assignRole(workspaceId: string, userId: string, roleId: string): Promise<boolean> {
     const role = await scoped(this.db, workspaceId).first("rbac_roles", "id = ?", [roleId]);
     if (!role) return false;
 
-    const existing = await scoped(this.db, workspaceId).first("rbac_role_assignments", "user_id = ? AND role_id = ?", [userId, roleId]);
-    if (!existing) {
-      await scoped(this.db, workspaceId).insert("rbac_role_assignments", {
-        user_id: userId,
-        role_id: roleId,
-      });
-    }
+    // INSERT OR IGNORE on the (workspace_id, user_id, role_id) primary key: assigning twice, or two racing assigns,
+    // store one row and both succeed. A check-then-insert let the second of two racing assigns fail with a 500.
+    await this.db
+      .prepare("INSERT OR IGNORE INTO rbac_role_assignments (workspace_id, user_id, role_id) VALUES (?, ?, ?)")
+      .bind(workspaceId, userId, roleId)
+      .run();
 
     return true;
   }

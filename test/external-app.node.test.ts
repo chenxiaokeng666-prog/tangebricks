@@ -347,6 +347,7 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
       "@poc/edge-traffic-armor/migrations/0001_edge_traffic_armor.sql",
       "@poc/edge-traffic-armor/migrations/0002_px_rate_limits.sql",
       "@poc/rbac-policy/migrations/0001_rbac_policy.sql",
+      "@poc/rbac-policy/migrations/0002_role_idempotency.sql",
       "@poc/platform-admin/migrations/0001_platform_admin.sql",
     ]);
     const db = (await mf!.getD1Database("DB")) as unknown as D1Like;
@@ -579,7 +580,7 @@ describe("story 2.8: oidc-verify, rbac-policy, platform-admin and the new worksp
 
     const platform = await call("GET", "/v1/platform/workspaces", { user: OWNER });
     expect(platform.status, platform.text).toBe(403);
-    expect(platform.json.code).toBe("NOT_PLATFORM_OPERATOR");
+    expect(platform.json.error.code).toBe("NOT_PLATFORM_OPERATOR");
     expect((await call("GET", "/v1/platform/workspaces")).status).toBe(401);
   });
 });

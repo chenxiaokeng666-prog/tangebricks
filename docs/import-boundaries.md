@@ -57,8 +57,11 @@ Behaviour-neutral fixes, so these are no longer exceptions:
 
 - **Undeclared packages declared.** Every brick test imports `vitest`, which only the root `package.json`
   declared; it is now a `devDependency` (`5.1.1`, the root's pin) of every brick. Also declared:
-  `@poc/harness` (audit-trail, dynamic-entities, multi-workspace), `@poc/dynamic-entities` and
-  `@poc/multi-workspace` (core-auth), `@poc/assembler` (cron-alarms, data-privacy-gdpr, queue-jobs, workflow-dag),
+  `@poc/harness` (audit-trail, dynamic-entities, multi-workspace, and since story 3.2 core-auth, edge-traffic-armor,
+  in-app-notifications, metered-usage, platform-admin, public-api-keys, rbac-policy and subscription-plans, for their
+  conformance tests), `@poc/dynamic-entities` and
+  `@poc/multi-workspace` (core-auth), `@poc/assembler` (cron-alarms, data-privacy-gdpr, queue-jobs, workflow-dag,
+  platform-admin's conformance test),
   `@poc/runtime` and `@poc/core-nodes` (queue-jobs), `react` and `@testing-library/react` (credit-wallet and
   integration-connections, for the client UI and its tests). integration-connections exports its client UI
   (`"./client"`) and ships it, so `react` is also its `peerDependency`: the app supplies React. credit-wallet's
@@ -84,7 +87,7 @@ Each exception is one source file and the exact files it may import. They are li
 fails if an exception names an import that no longer exists, so the list only shrinks. All are test or demo code; no
 brick `src` and no package `src` other than `packages/deploy/src/h5-hosted.ts` is excepted.
 
-### `brick-no-path-into-other-brick` (30 files)
+### `brick-no-path-into-other-brick` (37 files)
 
 - **multi-workspace test stubs.** `bricks/multi-workspace/test/support/stub-workspace-context.ts` is imported by the tests of
   admin-console, agent-sandbox, audit-trail (3 files), checkout-gateway (2), document-pdf, edge-traffic-armor,
@@ -94,6 +97,13 @@ brick `src` and no package `src` other than `packages/deploy/src/h5-hosted.ts` i
   dynamic-entities' `H8.router.test.ts` and integration-connections' `client/test/connect-account-widget.test.tsx`.
   Why: they are test code, so they are not in `@poc/multi-workspace`'s exports or tarball, and the credit-wallet and
   dynamic-entities copies feed the proof inputsHash.
+- **multi-workspace's conformance stub (story 3.2).** `bricks/multi-workspace/test/support/conformance-context.ts` is
+  imported by the `test/conformance.workerd.test.ts` of edge-traffic-armor, in-app-notifications, metered-usage,
+  platform-admin, public-api-keys, rbac-policy and subscription-plans (one file each). It stands in for the identity and
+  workspace middleware when those bricks run the shared conformance kit: the same user acts in every workspace, so a
+  route that binds only the user is caught. It trusts the `x-workspace-id` header and writes nothing; memberships come
+  from each test's own seed. Why: the same as the other stubs, test code shared by several bricks' tests and not part of
+  `@poc/multi-workspace`'s exports or tarball. Follow-up: a shared test-support package.
 - **credit-wallet's SQLite D1 test adapter.** `bricks/credit-wallet/client/test/support/sqlite-d1.ts` is imported by
   scripting-sandbox's `escape.node.test.ts` and `noninterference.node.test.ts` and by integration-connections'
   `connect-account-widget.test.tsx`. Why: test code, not part of `@poc/credit-wallet`'s exports.

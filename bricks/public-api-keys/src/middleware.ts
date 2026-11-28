@@ -1,4 +1,5 @@
 import type { Context, MiddlewareHandler } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { D1Like, RequestContext } from "@poc/sdk";
 import { API_KEY_AUTHENTICATION, API_KEY_USER_PREFIX, isApiKeyRequest, rateLimit } from "@poc/sdk";
 import { ApiKeyService, scopesAllowMethod } from "./keys.ts";
@@ -18,7 +19,12 @@ export interface ApiKeyEnv {
   };
 }
 
-const INVALID_API_KEY = { error: "Invalid, expired, or revoked API key", code: "INVALID_API_KEY" } as const;
+/** Every error this brick answers has the shared shape `{ error: { code, message } }` (story 3.2). */
+export function apiError(c: Context, status: ContentfulStatusCode, code: string, message: string, extra: Record<string, unknown> = {}): Response {
+  return c.json({ error: { code, message }, ...extra }, status);
+}
+
+const invalidApiKey = (c: Context) => apiError(c, 401, "INVALID_API_KEY", "Invalid, expired, or revoked API key");
 
 /** The limiter every request carrying a key header passes first, per client IP (bad keys never reach D1 unthrottled). */
 export const API_KEY_AUTH_RATE_LIMIT = { bucket: "api-key-auth-ip", limit: 600, windowSeconds: 60, key: "ip" } as const;
@@ -55,8 +61,8 @@ async function authenticateKey(c: Context<ApiKeyEnv>, presented: KeyHeader & { k
   const limited = await keyAuthLimiter(c as never, async () => {
     passed = true;
   });
-  if (!passed) return limited ?? c.json({ error: "Too many requests", code: "RATE_LIMITED" }, 429);
-  if (presented.kind === "invalid") return c.json(INVALID_API_KEY, 401);
+  if (!passed) return limited ?? apiError(c, 429, "RATE_LIMITED", "Too many requests");
+  if (presented.kind === "invalid") return invalidApiKey(c);
 
   const service = new ApiKeyService(c.env.DB);
   let found: Awaited<ReturnType<ApiKeyService["authenticate"]>>;
@@ -64,9 +70,9 @@ async function authenticateKey(c: Context<ApiKeyEnv>, presented: KeyHeader & { k
     found = await service.authenticate(presented.value);
   } catch (error) {
     console.error("api key authentication unavailable:", error);
-    return c.json({ error: "API key authentication unavailable", code: "API_KEY_AUTH_UNAVAILABLE" }, 503);
+    return apiError(c, 503, "API_KEY_AUTH_UNAVAILABLE", "API key authentication unavailable");
   }
-  if (!found) return c.json(INVALID_API_KEY, 401);
+  if (!found) return invalidApiKey(c);
   const { key, workspaceSuspended } = found;
 
   const userId = `${API_KEY_USER_PREFIX}${key.id}`;
@@ -89,7 +95,7 @@ async function authenticateKey(c: Context<ApiKeyEnv>, presented: KeyHeader & { k
   }
 
   if (!scopesAllowMethod(key.scopes, c.req.method)) {
-    return c.json({ error: "This API key may only read", code: "API_KEY_SCOPE" }, 403);
+    return apiError(c, 403, "API_KEY_SCOPE", "This API key may only read");
   }
   return undefined;
 }
@@ -116,7 +122,7 @@ export const apiKeyIdentity: MiddlewareHandler<ApiKeyEnv> = async (c, next) => {
 export const apiKeyMiddleware: MiddlewareHandler<ApiKeyEnv> = async (c, next) => {
   if (isApiKeyRequest(c)) return await next();
   const presented = presentedKey(c);
-  if (presented.kind === "none") return c.json({ error: "Missing or invalid API key", code: "INVALID_API_KEY" }, 401);
+  if (presented.kind === "none") return apiError(c, 401, "INVALID_API_KEY", "Missing or invalid API key");
   const refused = await authenticateKey(c, presented);
   if (refused) return refused;
   return await next();
@@ -128,18 +134,10 @@ export const apiKeyMiddleware: MiddlewareHandler<ApiKeyEnv> = async (c, next) =>
 export function requireScope(scope: string): MiddlewareHandler<ApiKeyEnv> {
   return async (c, next) => {
     const key = c.get("apiKey");
-    if (!key) return c.json({ error: "Unauthorized" }, 401);
+    if (!key) return apiError(c, 401, "UNAUTHORIZED", "Unauthorized");
 
     const hasScope = key.scopes.includes("*") || key.scopes.includes(scope);
-    if (!hasScope) {
-      return c.json(
-        {
-          error: "Insufficient API key permissions",
-          requiredScope: scope,
-        },
-        403,
-      );
-    }
+    if (!hasScope) return apiError(c, 403, "API_KEY_SCOPE", "Insufficient API key permissions", { requiredScope: scope });
 
     await next();
   };

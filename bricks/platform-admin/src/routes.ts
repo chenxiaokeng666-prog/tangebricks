@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import type { AuditStatement, AuthUser, D1Like, WorkspaceGuard } from "@poc/sdk";
 import {
@@ -147,14 +148,17 @@ const flagKeyParam = z.string().trim().min(1).max(64);
 
 type Ctx = Context<PlatformAdminEnv>;
 
-const notConfigured = (c: Ctx, what: string) => c.json({ error: `${what} is not configured in this app`, code: "NOT_CONFIGURED" }, 503);
-const invalid = (c: Ctx, message: string) => c.json({ error: message, code: "VALIDATION_ERROR" }, 400);
-const notFound = (c: Ctx, what: string) => c.json({ error: `${what} not found`, code: "NOT_FOUND" }, 404);
-const deleting = (c: Ctx) => c.json({ error: "This workspace is being deleted", code: "WORKSPACE_DELETING" }, 409);
+/** Every error answer has the shared shape `{ error: { code, message } }`, plus any detail (`auditId`) beside `error`. */
+const fail = (c: Ctx, status: ContentfulStatusCode, code: string, message: string, detail: Record<string, unknown> = {}) =>
+  c.json({ error: { code, message }, ...detail }, status);
+const notConfigured = (c: Ctx, what: string) => fail(c, 503, "NOT_CONFIGURED", `${what} is not configured in this app`);
+const invalid = (c: Ctx, message: string) => fail(c, 400, "VALIDATION_ERROR", message);
+const notFound = (c: Ctx, what: string) => fail(c, 404, "NOT_FOUND", `${what} not found`);
+const deleting = (c: Ctx) => fail(c, 409, "WORKSPACE_DELETING", "This workspace is being deleted");
 // The cause goes to the log, never to the caller.
 const notApplied = (c: Ctx, where: string, error: unknown) => {
   console.error(`platform-admin ${where}:`, error instanceof Error ? error.message : error);
-  return c.json({ error: "The action was not applied", code: "ACTION_NOT_APPLIED" }, 500);
+  return fail(c, 500, "ACTION_NOT_APPLIED", "The action was not applied");
 };
 
 async function readJson(c: Ctx): Promise<{ ok: true; body: unknown } | { ok: false }> {
@@ -185,12 +189,12 @@ export function createPlatformAdminRoutes(options: PlatformAdminRoutesOptions = 
   // and a resolver that fails is 500 OPERATOR_CHECK_FAILED (never admitted).
   app.use("/platform/*", async (c, next) => {
     const userId = authUserId(c.get("user"));
-    if (!userId) return c.json({ error: "Unauthorized" }, 401);
-    const keyRefusal = refuseApiKeyCaller(c);
-    if (keyRefusal) return keyRefusal;
+    if (!userId) return fail(c, 401, "UNAUTHORIZED", "Unauthorized");
+    // The sdk's refusal names the reason; the answer is given in this brick's error shape.
+    if (refuseApiKeyCaller(c)) return fail(c, 403, "API_KEY_FORBIDDEN", "API keys cannot call this route");
     const operator = await resolveOperator(options.isOperator, c.env, userId);
-    if (operator === "failed") return c.json({ error: "The operator check failed", code: "OPERATOR_CHECK_FAILED" }, 500);
-    if (!operator) return c.json({ error: "Platform operators only", code: "NOT_PLATFORM_OPERATOR" }, 403);
+    if (operator === "failed") return fail(c, 500, "OPERATOR_CHECK_FAILED", "The operator check failed");
+    if (!operator) return fail(c, 403, "NOT_PLATFORM_OPERATOR", "Platform operators only");
     c.set("operatorId", userId);
     return await next();
   });
@@ -291,11 +295,11 @@ export function createPlatformAdminRoutes(options: PlatformAdminRoutesOptions = 
       if (!pending.created) earlierOutcome = await audit.latestOutcome(db, id.data, pending.id);
     } catch (error) {
       console.error("platform-admin grant audit:", error instanceof Error ? error.message : error);
-      return c.json({ error: "The audit row could not be written, so nothing was granted", code: "AUDIT_UNAVAILABLE" }, 503);
+      return fail(c, 503, "AUDIT_UNAVAILABLE", "The audit row could not be written, so nothing was granted");
     }
     const auditId = pending.id;
     if (!pending.created && pending.metadata.amount !== amountText) {
-      return c.json({ error: "This idempotency key was used for a different grant", code: "IDEMPOTENCY_KEY_REUSED", auditId }, 409);
+      return fail(c, 409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different grant", { auditId });
     }
 
     // Appends an outcome row naming the pending row, unless the latest outcome already says the same.
@@ -326,9 +330,9 @@ export function createPlatformAdminRoutes(options: PlatformAdminRoutesOptions = 
     );
     if (!result.ok) {
       if (result.code === "IDEMPOTENCY_KEY_REUSED") {
-        return c.json({ error: "This idempotency key was already used for something else in this workspace", code: "IDEMPOTENCY_KEY_REUSED", auditId }, 409);
+        return fail(c, 409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for something else in this workspace", { auditId });
       }
-      return c.json({ error: "This workspace has no wallet and none can be opened (it is suspended or unknown)", code: "WALLET_NOT_FOUND", auditId }, 404);
+      return fail(c, 404, "WALLET_NOT_FOUND", "This workspace has no wallet and none can be opened (it is suspended or unknown)", { auditId });
     }
     return c.json(
       {
@@ -385,10 +389,7 @@ export function createPlatformAdminRoutes(options: PlatformAdminRoutesOptions = 
       if (result.reason === "no_registry") return notConfigured(c, "A workspace registry");
       if (result.reason === "deleting") return deleting(c);
       if (result.reason === "other_suspension") {
-        return c.json(
-          { error: "This workspace is suspended for another reason, which an operator neither overwrites nor lifts", code: "SUSPENDED_OTHERWISE" },
-          409,
-        );
+        return fail(c, 409, "SUSPENDED_OTHERWISE", "This workspace is suspended for another reason, which an operator neither overwrites nor lifts");
       }
       return notFound(c, "Workspace");
     }
@@ -450,12 +451,12 @@ export function createPlatformAdminRoutes(options: PlatformAdminRoutesOptions = 
     // A refusal ran nothing, the audit row included.
     if (!result.ok) {
       if (result.code === "OVERRIDES_DISABLED") {
-        return c.json({ error: "Workspace flag overrides are turned off in this app (allowWorkspaceOverrides)", code: "OVERRIDES_DISABLED" }, 409);
+        return fail(c, 409, "OVERRIDES_DISABLED", "Workspace flag overrides are turned off in this app (allowWorkspaceOverrides)");
       }
       if (result.code === "NOT_APPLIED") {
         // The guarded write matched nothing: the workspace was fenced for deletion, or the override changed meanwhile.
         if ((await findWorkspaceState(db, id.data))?.deleting) return deleting(c);
-        return c.json({ error: "The override changed while this request ran; read it again and retry", code: "CHANGED_CONCURRENTLY" }, 409);
+        return fail(c, 409, "CHANGED_CONCURRENTLY", "The override changed while this request ran; read it again and retry");
       }
       return notFound(c, "Flag");
     }
@@ -482,6 +483,9 @@ export function createPlatformAdminRoutes(options: PlatformAdminRoutesOptions = 
     let applied: boolean;
     try {
       const before = (await findApproval(db, uid.data))?.status ?? null;
+      // Story 3.2: deciding what is already decided changes nothing and writes no audit row, like a suspension or flag
+      // override already in place. Before, a repeated approval rewrote the decision and appended a second audit row.
+      if (before === status) return c.json({ user: await findApproval(db, uid.data), changed: false, auditId: null }, 200);
       const entry = audit.statement(
         db,
         PLATFORM_AUDIT_SCOPE,
@@ -511,8 +515,8 @@ export function createPlatformAdminRoutes(options: PlatformAdminRoutesOptions = 
     } catch (error) {
       return notApplied(c, `user ${status}`, error);
     }
-    if (!applied) return c.json({ error: "This user's approval changed while this request ran; read it again and retry", code: "CHANGED_CONCURRENTLY" }, 409);
-    return c.json({ user: await findApproval(db, uid.data), auditId }, 200);
+    if (!applied) return fail(c, 409, "CHANGED_CONCURRENTLY", "This user's approval changed while this request ran; read it again and retry");
+    return c.json({ user: await findApproval(db, uid.data), changed: true, auditId }, 200);
   };
   app.post("/platform/users/:uid/approve", decide("approved"));
   app.post("/platform/users/:uid/reject", decide("rejected"));

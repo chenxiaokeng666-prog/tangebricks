@@ -72,7 +72,20 @@ export interface CreateKeyInput {
   role?: ApiKeyRole;
   /** The person creating the key and their verified workspace role. Never an API key. */
   creator: { userId: string; role: string };
+  /**
+   * The request's Idempotency-Key (story 3.2). The key is created once per `(workspace, idempotencyKey)`: a retry with
+   * the same name, scopes, role and expiry gets the stored key back without its secret (`replayed`); the same
+   * idempotency key with anything else is refused (`IDEMPOTENCY_KEY_REUSED`, 409), and a retry after the key it made was
+   * revoked is refused too (`IDEMPOTENCY_KEY_USED_BY_REVOKED_KEY`, 409): send a new Idempotency-Key.
+   */
+  idempotencyKey?: string;
 }
+
+/** What `createKey` answers. A replay carries no `rawKey`: the secret is shown on the first answer only. */
+export type CreateKeyResult =
+  | { ok: true; replayed: false; rawKey: string; key: ApiKeyRecord }
+  | { ok: true; replayed: true; rawKey: null; key: ApiKeyRecord }
+  | { ok: false; error: string; code: number; errorCode: string };
 
 interface KeyRow {
   id: string;
@@ -86,6 +99,7 @@ interface KeyRow {
   last_used_at: string | null;
   expires_at: string | null;
   created_at: string;
+  idempotency_request?: string | null;
 }
 
 /** The stored scopes, or null when the stored value is not a JSON array of strings. */
@@ -125,29 +139,53 @@ export class ApiKeyService {
    * Generates a new API key. The rawKey is returned ONLY on creation and never stored; only its SHA-256 hash is.
    * The creator must be an owner or admin of the workspace, and the key's role can never exceed the creator's.
    */
-  async createKey(
-    workspaceId: string,
-    input: CreateKeyInput,
-  ): Promise<{ ok: true; rawKey: string; key: ApiKeyRecord } | { ok: false; error: string; code: number }> {
+  async createKey(workspaceId: string, input: CreateKeyInput): Promise<CreateKeyResult> {
     const name = input.name.trim();
     if (!name || name.length > 100) {
-      return { ok: false, error: "Key name must be between 1 and 100 characters", code: 400 };
+      return { ok: false, error: "Key name must be between 1 and 100 characters", code: 400, errorCode: "VALIDATION_ERROR" };
     }
     const scopes = input.scopes ?? ["*"];
     if (!isAllowedScopeSet(scopes)) {
-      return { ok: false, error: 'Scopes must be ["*"] or ["read"]', code: 400 };
+      return { ok: false, error: 'Scopes must be ["*"] or ["read"]', code: 400, errorCode: "VALIDATION_ERROR" };
     }
     if (input.expiresDays !== undefined && (!Number.isInteger(input.expiresDays) || input.expiresDays < 1 || input.expiresDays > MAX_KEY_EXPIRES_DAYS)) {
-      return { ok: false, error: `expiresDays must be a whole number from 1 to ${MAX_KEY_EXPIRES_DAYS}`, code: 400 };
+      return { ok: false, error: `expiresDays must be a whole number from 1 to ${MAX_KEY_EXPIRES_DAYS}`, code: 400, errorCode: "VALIDATION_ERROR" };
     }
     const role: ApiKeyRole = input.role ?? "member";
-    if (role !== "member" && role !== "admin") return { ok: false, error: "Key role must be member or admin", code: 400 };
+    if (role !== "member" && role !== "admin") return { ok: false, error: "Key role must be member or admin", code: 400, errorCode: "VALIDATION_ERROR" };
     const creatorRank = ROLE_RANK[input.creator.role] ?? 0;
     if (!input.creator.userId || !KEY_MANAGER_ROLES.includes(input.creator.role)) {
-      return { ok: false, error: "Only a workspace owner or admin can create API keys", code: 403 };
+      return { ok: false, error: "Only a workspace owner or admin can create API keys", code: 403, errorCode: "FORBIDDEN" };
     }
     if (ROLE_RANK[role]! > creatorRank) {
-      return { ok: false, error: "A key's role cannot exceed its creator's role", code: 403 };
+      return { ok: false, error: "A key's role cannot exceed its creator's role", code: 403, errorCode: "ROLE_ABOVE_CREATOR" };
+    }
+    if (input.idempotencyKey !== undefined && (input.idempotencyKey.length < 1 || input.idempotencyKey.length > 200)) {
+      return { ok: false, error: "Idempotency-Key must be 1 to 200 characters", code: 400, errorCode: "VALIDATION_ERROR" };
+    }
+
+    // The request's fingerprint: a retry must ask for the same key to get it back.
+    const request = input.idempotencyKey ? await sha256Hex(JSON.stringify([name, scopes, role, input.expiresDays ?? null, input.creator.userId])) : undefined;
+    const settle = (row: KeyRow): CreateKeyResult => {
+      if (row.idempotency_request !== request) {
+        return { ok: false, error: "This Idempotency-Key was already used for a different API key", code: 409, errorCode: "IDEMPOTENCY_KEY_REUSED" };
+      }
+      // The key this Idempotency-Key made has since been revoked. Answering it as a replay would hand back a dead key and
+      // create nothing; the client must send a new Idempotency-Key to get a new key.
+      if (row.revoked === 1) {
+        return {
+          ok: false,
+          error: "The API key made with this Idempotency-Key has been revoked; send a new Idempotency-Key to create another",
+          code: 409,
+          errorCode: "IDEMPOTENCY_KEY_USED_BY_REVOKED_KEY",
+        };
+      }
+      return { ok: true, replayed: true, rawKey: null, key: toRecord(row) };
+    };
+    const findByIdempotencyKey = () => scoped(this.db, workspaceId).first<KeyRow>("key_api_keys", "idempotency_key = ?", [input.idempotencyKey]);
+    if (input.idempotencyKey) {
+      const existing = await findByIdempotencyKey();
+      if (existing) return settle(existing);
     }
 
     const randomBytes = new Uint8Array(24);
@@ -161,21 +199,33 @@ export class ApiKeyService {
     const now = new Date().toISOString();
     const expiresAt = input.expiresDays ? new Date(Date.now() + input.expiresDays * 86400 * 1000).toISOString() : null;
 
-    await scoped(this.db, workspaceId).insert("key_api_keys", {
-      id,
-      key_prefix: keyPrefix,
-      key_hash: keyHash,
-      name,
-      scopes_json: JSON.stringify(scopes),
-      role,
-      created_by: input.creator.userId,
-      revoked: 0,
-      expires_at: expiresAt,
-      created_at: now,
-    });
+    try {
+      await scoped(this.db, workspaceId).insert("key_api_keys", {
+        id,
+        key_prefix: keyPrefix,
+        key_hash: keyHash,
+        name,
+        scopes_json: JSON.stringify(scopes),
+        role,
+        created_by: input.creator.userId,
+        revoked: 0,
+        expires_at: expiresAt,
+        created_at: now,
+        ...(input.idempotencyKey ? { idempotency_key: input.idempotencyKey, idempotency_request: request } : {}),
+      });
+    } catch (err) {
+      // Two racing requests with one Idempotency-Key: the unique index (migration 0003) refuses the second insert, which
+      // then answers with the winner's key.
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!input.idempotencyKey || !/UNIQUE constraint failed: key_api_keys\.workspace_id, key_api_keys\.idempotency_key/.test(msg)) throw err;
+      const winner = await findByIdempotencyKey();
+      if (!winner) throw err;
+      return settle(winner);
+    }
 
     return {
       ok: true,
+      replayed: false,
       rawKey,
       key: {
         id,

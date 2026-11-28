@@ -1,7 +1,35 @@
 # Public API Keys (`@poc/public-api-keys`)
 
 Workspace API keys (`sk_live_…`) for server-to-server calls. Only the SHA-256 hash of a key is stored. The raw key is
-returned once, in the response that creates it.
+returned once, in the response that creates it. Every error this brick answers is `{ error: { code, message } }`.
+
+## Using it
+
+In the Reference AI SaaS template (`presets/reference-ai-saas`) the routes are mounted at `/api` behind the workspace
+guard. Sign in (core-auth sets the session cookie), create a workspace, then act as its owner or admin.
+
+Every cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` below sends `Origin: $APP`: the app's CSRF guard refuses
+a cookie-authenticated write from any other origin (403 `CSRF_ORIGIN_MISMATCH`), and curl sends no `Origin` by itself.
+Reads and API-key (bearer) calls need none.
+
+```sh
+# Create a read-only key. Send an Idempotency-Key so a retried request cannot mint a second key.
+curl -X POST "$APP/api/api-keys" -b cookies.txt -H "Origin: $APP" -H "x-workspace-id: $WS" -H "Content-Type: application/json" -H "Idempotency-Key: ci-reader-2026-11" -d '{"name":"CI reader","scopes":["read"]}'
+# 201 { "rawKey": "sk_live_…", "key": { "id": "key_…", … }, "warning": … }   (the only time the secret is shown)
+# A retry with the same Idempotency-Key and body: 200 { "rawKey": null, "key": { same key }, "replayed": true }.
+# The same Idempotency-Key with another body: 409 { "error": { "code": "IDEMPOTENCY_KEY_REUSED", … } }.
+# A retry after that key was revoked: 409 IDEMPOTENCY_KEY_USED_BY_REVOKED_KEY; send a new Idempotency-Key.
+
+# Call any workspace-guarded route of the app with the key instead of a session.
+curl "$APP/api/meters" -H "Authorization: Bearer sk_live_…"
+
+curl "$APP/api/api-keys" -b cookies.txt -H "x-workspace-id: $WS"                  # list (masked)
+curl -X DELETE "$APP/api/api-keys/key_…" -b cookies.txt -H "Origin: $APP" -H "x-workspace-id: $WS"  # revoke now
+```
+
+An Idempotency-Key (1 to 200 characters) belongs to the workspace. If the first answer was lost, the secret cannot be
+shown again: revoke the key and create a new one with a new Idempotency-Key. Once its key is revoked, the old
+Idempotency-Key answers 409 `IDEMPOTENCY_KEY_USED_BY_REVOKED_KEY` and creates nothing.
 
 ## Authenticating with a key (Story 1.11)
 
@@ -20,11 +48,11 @@ ignored: no authentication and no 401, so those routes behave exactly as they do
   `apikey:<keyId>`. The verified request context is
   `{ userId: "apikey:<keyId>", workspaceId: <the key's workspace>, role: <the key's role> }`. The session identity
   does not run.
-- **Unknown, revoked or expired key, or a creator who lost the rights to it:** `401 { code: "INVALID_API_KEY" }`. The
+- **Unknown, revoked or expired key, or a creator who lost the rights to it:** `401 { error: { code: "INVALID_API_KEY", message } }`. The
   request never falls through to the session, even when a session is sent alongside. A malformed `X-API-Key` header,
   or two different keys in one request, gets the same answer.
 - **Workspace header:** `x-workspace-id` is optional for a key. Naming any other workspace gets
-  `403 { code: "WORKSPACE_MISMATCH" }`.
+  `403 WORKSPACE_MISMATCH` (from the workspace guard).
 - **Suspended workspace:** its keys get `403 WORKSPACE_SUSPENDED` wherever its people do (story 1.10).
 - **Unavailable store:** if the key lookup fails, the answer is `503 API_KEY_AUTH_UNAVAILABLE`, never the session.
 - **Rate limit:** every request carrying a key header is counted per client IP in bucket `api-key-auth-ip`
@@ -61,3 +89,8 @@ Any other scope list is refused with `400`. A brick that wants finer checks can 
 - `scopes` is `["*"]` (the default) or `["read"]`.
 - `role` is `member` or `admin`.
 - `expiresDays` is optional, a whole number from 1 to 3650. An expired key is refused like a revoked one.
+
+## Conformance
+
+`test/conformance.workerd.test.ts` runs the shared brick conformance kit (migrations, tenant isolation, idempotent
+writes, the error contract, secret scope) plus racing-create and racing-revoke tests.

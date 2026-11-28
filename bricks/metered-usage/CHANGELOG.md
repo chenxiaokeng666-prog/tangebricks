@@ -1,3 +1,27 @@
 # Changelog
 
+## 2.0.0 — conformance kit (story 3.2)
+
+### Breaking
+
+- Every error answer has the shared shape `{ error: { code, message } }` (codes `UNAUTHORIZED`, `FORBIDDEN`,
+  `MISSING_WORKSPACE_CONTEXT`, `INVALID_JSON`, `VALIDATION_ERROR`, `METER_NOT_DEFINED`, `INVALID_VALUE`,
+  `IDEMPOTENCY_KEY_REUSED`, `INGEST_FAILED`). Before, `error` was a plain string. Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`.
+- The same idempotency key with a different meter or value is refused with 409 `IDEMPOTENCY_KEY_REUSED` and counts
+  nothing; before it was answered as a duplicate of the first event.
+- A database failure while recording an event answers 500 `INGEST_FAILED` without the database message; before it was a
+  400 carrying the raw message.
+
+### Added
+
+- `POST /events` honours the `Idempotency-Key` header (1 to 128 characters) as the same key as the body's
+  `idempotencyKey`; sending both with different values is a 400. Before, the header was ignored and a retried request
+  counted twice.
+- `ingestEvent` results carry a `code` when `ok` is false.
+- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`), with racing-write tests.
+
+### Changed
+
+- `meterRoute` reads the verified workspace (`ctx`) first, then the older `workspace` variable.
+
 ## 1.0.0 — initial versioned release

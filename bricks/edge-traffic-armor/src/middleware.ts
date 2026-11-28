@@ -46,7 +46,7 @@ export function trafficArmorMiddleware(options: ArmorMiddlewareOptions = {}): Mi
       const action = await service.checkIp(workspace.id, clientIp);
       if (action === "block") {
         await service.logBlockedRequest(workspace.id, clientIp, path, "ip_block", userAgent);
-        return c.json({ error: "Access denied by IP security rule" }, 403);
+        return c.json({ error: { code: "IP_BLOCKED", message: "Access denied by IP security rule" } }, 403);
       }
     }
 

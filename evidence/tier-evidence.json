@@ -64,7 +64,13 @@
       "passed": true,
       "testsRun": 14,
       "testsSkipped": 0,
-      "assertionCount": 126
+      "assertionCount": 126,
+      "skipped": [
+        {
+          "check": "CONF_TENANT_ISOLATION",
+          "reason": "Global routes only (identity, /api/auth; every table is a declared global table); isolation between users is covered by the test 'one user's session never answers for another, and signing out one user leaves the other signed in' below"
+        }
+      ]
     },
     {
       "id": "credit-wallet",
@@ -156,7 +162,8 @@
       "passed": true,
       "testsRun": 11,
       "testsSkipped": 0,
-      "assertionCount": 49
+      "assertionCount": 49,
+      "skipped": []
     },
     {
       "id": "feature-flags",
@@ -184,9 +191,10 @@
       "behaviourTest": "bricks/in-app-notifications/test/notifications.test.ts",
       "executed": true,
       "passed": true,
-      "testsRun": 11,
+      "testsRun": 12,
       "testsSkipped": 0,
-      "assertionCount": 46
+      "assertionCount": 51,
+      "skipped": []
     },
     {
       "id": "integration-connections",
@@ -236,7 +244,8 @@
       "passed": true,
       "testsRun": 17,
       "testsSkipped": 0,
-      "assertionCount": 76
+      "assertionCount": 76,
+      "skipped": []
     },
     {
       "id": "multi-workspace",
@@ -302,7 +311,13 @@
       "passed": true,
       "testsRun": 30,
       "testsSkipped": 0,
-      "assertionCount": 454
+      "assertionCount": 454,
+      "skipped": [
+        {
+          "check": "CONF_TENANT_ISOLATION",
+          "reason": "Global routes only (the platform operator console, /platform); isolation is covered by the test 'a non-operator, acting as owner of workspace B, is refused 403 on every route about workspace A and changes nothing' below"
+        }
+      ]
     },
     {
       "id": "product-analytics",
@@ -322,7 +337,8 @@
       "passed": true,
       "testsRun": 14,
       "testsSkipped": 0,
-      "assertionCount": 92
+      "assertionCount": 92,
+      "skipped": []
     },
     {
       "id": "queue-jobs",
@@ -342,7 +358,8 @@
       "passed": true,
       "testsRun": 22,
       "testsSkipped": 0,
-      "assertionCount": 78
+      "assertionCount": 78,
+      "skipped": []
     },
     {
       "id": "realtime-presence",
@@ -382,7 +399,8 @@
       "passed": true,
       "testsRun": 16,
       "testsSkipped": 0,
-      "assertionCount": 75
+      "assertionCount": 76,
+      "skipped": []
     },
     {
       "id": "tabular-engine",
@@ -506,8 +524,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-11-28T20:50:02.737Z",
-    "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+    "generatedAt": "2026-11-28T22:15:06.129Z",
+    "gitSha": "dd339bb0c9a908762d4103aec2520be3ff9b8c65",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"

@@ -44,42 +44,35 @@ export class TrafficArmorService {
   }
 
   /**
-   * Adds or updates an IP access rule (allow/block/challenge).
+   * Adds or updates an IP access rule (allow/block/challenge). One rule per IP per workspace: adding an IP that already
+   * has a rule changes that rule. Two racing adds of one IP leave one rule (the unique `(workspace_id, ip_or_cidr)` key
+   * refuses the second insert, which then updates the winner's rule instead of failing).
    */
   async addIpRule(workspaceId: string, ipOrCidrRaw: string, action: IpAction, reason?: string): Promise<IpRule> {
-    const id = `rule_${crypto.randomUUID().replace(/-/g, "")}`;
     const ip = ipOrCidrRaw.trim();
-    const now = new Date().toISOString();
-
-    const existing = await scoped(this.db, workspaceId).first<IpRule>("arm_ip_rules", "ip_or_cidr = ?", [ip]);
-    if (existing) {
-      await scoped(this.db, workspaceId).update(
-        "arm_ip_rules",
-        {
-          action,
-          reason: reason?.trim().slice(0, 255) || null,
-        },
-        "id = ?",
-        [existing.id],
-      );
-    } else {
-      await scoped(this.db, workspaceId).insert("arm_ip_rules", {
-        id,
-        ip_or_cidr: ip,
-        action,
-        reason: reason?.trim().slice(0, 255) || null,
-        created_at: now,
-      });
-    }
-
-    return {
-      id: existing ? existing.id : id,
-      workspace_id: workspaceId,
-      ip_or_cidr: ip,
-      action,
-      reason: reason?.trim().slice(0, 255) || null,
-      created_at: existing ? existing.created_at : now,
+    const cleanReason = reason?.trim().slice(0, 255) || null;
+    const db = scoped(this.db, workspaceId);
+    const findRule = () => db.first<IpRule>("arm_ip_rules", "ip_or_cidr = ?", [ip]);
+    const updateRule = async (existing: IpRule): Promise<IpRule> => {
+      await db.update("arm_ip_rules", { action, reason: cleanReason }, "id = ?", [existing.id]);
+      return { ...existing, workspace_id: workspaceId, action, reason: cleanReason };
     };
+
+    const existing = await findRule();
+    if (existing) return updateRule(existing);
+
+    const id = `rule_${crypto.randomUUID().replace(/-/g, "")}`;
+    const now = new Date().toISOString();
+    try {
+      await db.insert("arm_ip_rules", { id, ip_or_cidr: ip, action, reason: cleanReason, created_at: now });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/UNIQUE constraint failed: arm_ip_rules\.workspace_id, arm_ip_rules\.ip_or_cidr/.test(msg)) throw err;
+      const winner = await findRule();
+      if (!winner) throw err;
+      return updateRule(winner);
+    }
+    return { id, workspace_id: workspaceId, ip_or_cidr: ip, action, reason: cleanReason, created_at: now };
   }
 
   /**

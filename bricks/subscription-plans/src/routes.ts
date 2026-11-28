@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { WORKSPACE_ADMIN_ROLES, platformOperatorRefusal, workspaceRoleRefusal } from "@poc/sdk";
 import { PlanService } from "./plans.ts";
@@ -34,6 +35,15 @@ const CreatePlanSchema = z.object({
   features: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).default({}),
 });
 
+type Ctx = Context<PlanEnv>;
+
+/** Every error answer has the shared shape `{ error: { code, message } }`; `extra` fields sit alongside it. */
+const fail = (c: Ctx, status: ContentfulStatusCode, code: string, message: string, extra: Record<string, unknown> = {}) =>
+  c.json({ error: { code, message }, ...extra }, status);
+const refused = (c: Ctx, denied: { status: 401 | 403; body: { error: string } }) =>
+  fail(c, denied.status, denied.status === 401 ? "UNAUTHORIZED" : "FORBIDDEN", denied.body.error);
+const noWorkspace = (c: Ctx) => fail(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context");
+
 export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> {
   const app = new Hono<PlanEnv>();
   const credits: PlanCreditsConfig = {
@@ -56,17 +66,17 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
   // platform operator may write them; no workspace role is enough (audit risk 14).
   app.post("/plans", async (c) => {
     const denied = await platformOperatorRefusal(c.env, c.get("user"), c.get("ctx"));
-    if (denied) return c.json(denied.body, denied.status);
+    if (denied) return refused(c, denied);
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return fail(c, 400, "INVALID_JSON", "Invalid JSON body");
     }
 
     const parsed = CreatePlanSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", parsed.error.issues.map((i) => i.message).join(", "));
     }
 
     const service = planService(c.env.DB);
@@ -77,8 +87,9 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
 
   // Get active subscription for caller's workspace
   app.get("/subscriptions/current", async (c) => {
-    const workspace = c.get("workspace");
-    if (!workspace) return c.json({ error: "Missing workspace context" }, 400);
+    // The verified workspace only (story 3.2): never a workspace the caller named.
+    const workspace = verifiedWorkspace(c);
+    if (!workspace) return noWorkspace(c);
 
     const service = planService(c.env.DB);
     const sub = await service.getSubscription(workspace.id);
@@ -88,26 +99,28 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
   // Upgrade or switch plan. Owner/admin only (audit risk 14); a priced plan needs a paid state (story 0.9).
   app.post("/subscriptions/change", async (c) => {
     const denied = workspaceRoleRefusal(c.get("user"), c.get("ctx"), WORKSPACE_ADMIN_ROLES);
-    if (denied) return c.json(denied.body, denied.status);
-    const workspace = c.get("workspace");
-    if (!workspace) return c.json({ error: "Missing workspace context" }, 400);
+    if (denied) return refused(c, denied);
+    // The verified workspace only (story 3.2): never a workspace the caller named.
+    const workspace = verifiedWorkspace(c);
+    if (!workspace) return noWorkspace(c);
 
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return fail(c, 400, "INVALID_JSON", "Invalid JSON body");
     }
 
     const parsed = ChangePlanSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: "Invalid planId" }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", "Invalid planId");
     }
 
     const service = planService(c.env.DB);
     const changed = await service.changePlan(workspace.id, parsed.data.planId);
     if (!changed.ok) {
-      return c.json({ error: changed.error, code: changed.code }, changed.status);
+      // `code` stays at the top level too, for callers written before the shared error shape (story 3.2).
+      return fail(c, changed.status, changed.code, changed.error, { code: changed.code });
     }
     return c.json({ subscription: changed.subscription }, 200);
   });
@@ -115,9 +128,10 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
   // Cancel subscription. Owner/admin only (story 0.6).
   app.post("/subscriptions/cancel", async (c) => {
     const denied = workspaceRoleRefusal(c.get("user"), c.get("ctx"), WORKSPACE_ADMIN_ROLES);
-    if (denied) return c.json(denied.body, denied.status);
-    const workspace = c.get("workspace");
-    if (!workspace) return c.json({ error: "Missing workspace context" }, 400);
+    if (denied) return refused(c, denied);
+    // The verified workspace only (story 3.2): never a workspace the caller named.
+    const workspace = verifiedWorkspace(c);
+    if (!workspace) return noWorkspace(c);
 
     let body: unknown = {};
     try {
@@ -131,8 +145,15 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
 
     const service = planService(c.env.DB);
     const success = await service.cancelSubscription(workspace.id, immediately);
-    return c.json({ success }, 200);
+    // Story 3.2: the answer also carries the subscription as it now stands.
+    return c.json({ success, subscription: await service.getSubscription(workspace.id) }, 200);
   });
 
   return app;
+}
+
+/** The workspace the workspace middleware verified (`ctx`), or none. */
+function verifiedWorkspace(c: Ctx): { id: string } | undefined {
+  const ctx = c.get("ctx");
+  return ctx ? { id: ctx.workspaceId } : undefined;
 }

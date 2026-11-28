@@ -140,8 +140,8 @@ describe("Subscription Route Handlers & requireFeature Guard", () => {
     const res = await app.fetch(new Request("http://localhost/api/ai/deep-analysis"), { DB: db });
 
     expect(res.status).toBe(403);
-    const json = (await res.json()) as { error: string; requiredFeature: string };
-    expect(json.error).toBe("Feature not available on current plan");
+    const json = (await res.json()) as { error: { code: string; message: string }; requiredFeature: string };
+    expect(json.error).toEqual({ code: "FEATURE_NOT_AVAILABLE", message: "Feature not available on current plan" });
     expect(json.requiredFeature).toBe("deep_ai");
   });
 
@@ -232,9 +232,10 @@ describe("Subscription Route Handlers & requireFeature Guard", () => {
       await service.subscribe(WS_ALPHA, "free");
       const res = await createApp(WS_ALPHA, "owner").fetch(post(JSON.stringify({ planId: "pro" })), { DB: db });
       expect(res.status).toBe(402);
-      const body = (await res.json()) as { code: string; error: string };
+      const body = (await res.json()) as { code: string; error: { code: string; message: string } };
       expect(body.code).toBe("PAYMENT_REQUIRED");
-      expect(body.error).toMatch(/needs an active paid subscription/);
+      expect(body.error.code).toBe("PAYMENT_REQUIRED");
+      expect(body.error.message).toMatch(/needs an active paid subscription/);
       expect((await service.getSubscription(WS_ALPHA)).plan_id).toBe("free");
       expect(await service.hasFeature(WS_ALPHA, "deep_ai")).toBe(false);
     });

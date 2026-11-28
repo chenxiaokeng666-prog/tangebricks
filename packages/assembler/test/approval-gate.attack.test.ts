@@ -33,9 +33,9 @@ describe("user approval gate in an assembled app (story 2.6)", () => {
     const wsA = created.json.workspace.id as string;
     const refused = await api("GET", "/api/wallet", { user: "alice", ws: wsA });
     expect(refused.status).toBe(403);
-    expect(refused.json.code).toBe("USER_NOT_APPROVED");
+    expect(refused.json.error.code).toBe("USER_NOT_APPROVED");
     // The gate runs before the workspace guard: even without a workspace header the answer is the same.
-    expect((await api("GET", "/api/wallet", { user: "bob" })).json.code).toBe("USER_NOT_APPROVED");
+    expect((await api("GET", "/api/wallet", { user: "bob" })).json.error.code).toBe("USER_NOT_APPROVED");
     // No session at all is still the guard's 401.
     expect((await api("GET", "/api/wallet", { ws: wsA })).status).toBe(401);
 
@@ -47,15 +47,15 @@ describe("user approval gate in an assembled app (story 2.6)", () => {
     // A user cannot approve themselves, whatever their workspace role.
     const self = await api("POST", "/api/platform/users/alice/approve", { user: "alice", body: { reason: "me" } });
     expect(self.status).toBe(403);
-    expect(self.json.code).toBe("NOT_PLATFORM_OPERATOR");
+    expect(self.json.error.code).toBe("NOT_PLATFORM_OPERATOR");
 
     expect((await api("POST", "/api/platform/users/alice/approve", { user: OPERATOR, body: { reason: "verified" } })).status).toBe(200);
     expect((await api("GET", "/api/wallet", { user: "alice", ws: wsA })).status).toBe(200);
     expect((await api("GET", "/api/audit/events", { user: "alice", ws: wsA })).status).toBe(200);
-    expect((await api("GET", "/api/wallet", { user: "bob" })).json.code).toBe("USER_NOT_APPROVED");
+    expect((await api("GET", "/api/wallet", { user: "bob" })).json.error.code).toBe("USER_NOT_APPROVED");
 
     expect((await api("POST", "/api/platform/users/alice/reject", { user: OPERATOR, body: { reason: "fraud" } })).status).toBe(200);
-    expect((await api("GET", "/api/wallet", { user: "alice", ws: wsA })).json.code).toBe("USER_NOT_APPROVED");
+    expect((await api("GET", "/api/wallet", { user: "alice", ws: wsA })).json.error.code).toBe("USER_NOT_APPROVED");
 
     // The operator is exempt from the gate in their own workspace.
     const opWs = (await api("POST", "/api/workspaces", { user: OPERATOR, body: { name: "Ops" } })).json.workspace.id as string;
@@ -69,7 +69,7 @@ describe("user approval gate in an assembled app (story 2.6)", () => {
     const key = minted.json.rawKey as string;
     const viaKey = async () => {
       const res = await call(app!, "GET", "/api/wallet", { headers: { "x-api-key": key }, env: operatorEnv });
-      return { status: res.status, code: (JSON.parse(res.text || "{}") as { code?: string }).code };
+      return { status: res.status, code: (JSON.parse(res.text || "{}") as { error?: { code?: string } }).error?.code };
     };
     expect(await viaKey()).toMatchObject({ status: 200 });
     expect((await api("POST", "/api/platform/users/bob/reject", { user: OPERATOR, body: { reason: "fraud" } })).status).toBe(200);

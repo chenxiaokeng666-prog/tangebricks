@@ -71,20 +71,20 @@ describe("rbac-policy grant escalation on the assembled max-compatible app (stor
     for (const perms of [["*:*"], ["billing:refund"], ["roles:read"]]) {
       const res = await createRole(wsA, "carol", `Escalate ${perms.join(",")}`, perms);
       expect(res.status, `create ${perms.join(",")}`).toBe(403);
-      expect(res.json.code).toBe("GRANT_EXCEEDS_CALLER");
+      expect((res.json.error as { code: string }).code).toBe("GRANT_EXCEEDS_CALLER");
     }
 
     // Assigning the *:* role to another member.
     const toDave = await api("POST", "/api/roles/assign", { user: "carol", ws: wsA, body: { userId: "dave", roleId: adminId } });
     expect(toDave.status).toBe(403);
-    expect(toDave.json.code).toBe("GRANT_EXCEEDS_CALLER");
+    expect((toDave.json.error as { code: string }).code).toBe("GRANT_EXCEEDS_CALLER");
     expect(toDave.json.missing).toContain("*:*");
 
     // Self-escalation: any role, including one within her own grants.
     for (const roleId of [adminId, delegateId]) {
       const self = await api("POST", "/api/roles/assign", { user: "carol", ws: wsA, body: { userId: "carol", roleId } });
       expect(self.status).toBe(403);
-      expect(self.json.code).toBe("SELF_ASSIGNMENT_FORBIDDEN");
+      expect((self.json.error as { code: string }).code).toBe("SELF_ASSIGNMENT_FORBIDDEN");
     }
 
     // Revoking a role she could not grant.
@@ -100,7 +100,7 @@ describe("rbac-policy grant escalation on the assembled max-compatible app (stor
     ] as const) {
       const res = await api("POST", "/api/roles/assign", { user: caller, ws: wsA, body: { userId: target, roleId: delegateId } });
       expect(res.status, `${caller} -> ${target}`).toBe(404);
-      expect(res.json.code).toBe("USER_NOT_IN_WORKSPACE");
+      expect((res.json.error as { code: string }).code).toBe("USER_NOT_IN_WORKSPACE");
     }
 
     expect(await rbacSnapshot(wsA)).toBe(before);

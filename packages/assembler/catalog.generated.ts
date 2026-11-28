@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "32213f17d01c8da3ea647a7ad3752c776d89bec1ae34a2e65ba6b8918f22fc94",
+  "catalogVersion": "d376c2a117a34b642ff0ec986e98f5fc27943a37547f0eba09a8cd1fd2c1d1e9",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -491,7 +491,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -523,8 +523,7 @@ export const catalog: Catalog = {
           "displayName": "Core Authentication",
           "category": "identity",
           "summary": "Better Auth email/password and GitHub OAuth authentication with D1 sessions and bearer tokens.",
-          "maturity": "beta",
-          "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+          "maturity": "production",
           "behaviourTest": "test/better-auth.test.ts",
           "keywords": [
             "login",
@@ -1538,7 +1537,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "edge-traffic-armor",
-        "version": "1.1.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -1564,8 +1563,7 @@ export const catalog: Catalog = {
           "displayName": "Edge Traffic Armor",
           "category": "governance",
           "summary": "Rate limiting, IP rules, bot checks, and incident logs.",
-          "maturity": "beta",
-          "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+          "maturity": "production",
           "behaviourTest": "test/armor.test.ts"
         },
         "globalTables": [
@@ -1808,7 +1806,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "in-app-notifications",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -1819,7 +1817,8 @@ export const catalog: Catalog = {
           "workspace-context"
         ],
         "migrations": [
-          "migrations/0001_in_app_notifications.sql"
+          "migrations/0001_in_app_notifications.sql",
+          "migrations/0002_notification_idempotency.sql"
         ],
         "routePrefixes": [
           "notifications"
@@ -1860,8 +1859,7 @@ export const catalog: Catalog = {
           "displayName": "In-App Notification Center",
           "category": "communication",
           "summary": "In-app notification feed, unread badges, and alerts.",
-          "maturity": "beta",
-          "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+          "maturity": "production",
           "behaviourTest": "test/notifications.test.ts"
         },
         "privacy": {
@@ -1898,7 +1896,8 @@ export const catalog: Catalog = {
         }
       },
       "files": {
-        "migrations/0001_in_app_notifications.sql": "-- in-app-notifications 0001: Bell icon alerts, badges, and read status\n-- Modular: No cross-brick foreign key on user_id or workspace_id.\n-- Prefixed with notif_ to avoid schema collision.\n\nCREATE TABLE IF NOT EXISTS notif_notifications (\n  id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 128),\n  workspace_id TEXT CHECK (workspace_id IS NULL OR length(workspace_id) <= 128),\n  user_id TEXT NOT NULL CHECK (length(user_id) BETWEEN 1 AND 128),\n  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 255),\n  body TEXT NOT NULL CHECK (length(body) <= 1024),\n  type TEXT NOT NULL DEFAULT 'info' CHECK (type IN ('info', 'success', 'warning', 'error', 'action_required')),\n  action_url TEXT CHECK (action_url IS NULL OR length(action_url) <= 512),\n  is_read INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),\n  read_at TEXT,\n  metadata_json TEXT CHECK (metadata_json IS NULL OR length(metadata_json) <= 2048),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS notif_user_unread_idx ON notif_notifications(user_id, is_read, created_at DESC);\nCREATE INDEX IF NOT EXISTS notif_user_time_idx ON notif_notifications(user_id, created_at DESC);\n"
+        "migrations/0001_in_app_notifications.sql": "-- in-app-notifications 0001: Bell icon alerts, badges, and read status\n-- Modular: No cross-brick foreign key on user_id or workspace_id.\n-- Prefixed with notif_ to avoid schema collision.\n\nCREATE TABLE IF NOT EXISTS notif_notifications (\n  id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 128),\n  workspace_id TEXT CHECK (workspace_id IS NULL OR length(workspace_id) <= 128),\n  user_id TEXT NOT NULL CHECK (length(user_id) BETWEEN 1 AND 128),\n  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 255),\n  body TEXT NOT NULL CHECK (length(body) <= 1024),\n  type TEXT NOT NULL DEFAULT 'info' CHECK (type IN ('info', 'success', 'warning', 'error', 'action_required')),\n  action_url TEXT CHECK (action_url IS NULL OR length(action_url) <= 512),\n  is_read INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),\n  read_at TEXT,\n  metadata_json TEXT CHECK (metadata_json IS NULL OR length(metadata_json) <= 2048),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS notif_user_unread_idx ON notif_notifications(user_id, is_read, created_at DESC);\nCREATE INDEX IF NOT EXISTS notif_user_time_idx ON notif_notifications(user_id, created_at DESC);\n",
+        "migrations/0002_notification_idempotency.sql": "-- in-app-notifications 0002 (story 3.2): a notification sent with an Idempotency-Key is stored once.\n-- The key belongs to the sending workspace: the same key from another workspace is a different notification.\n-- Rows made before this migration have no key. Platform-wide rows (workspace_id NULL) are never sent with a key.\nALTER TABLE notif_notifications ADD COLUMN idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200);\nCREATE UNIQUE INDEX IF NOT EXISTS notif_workspace_idempotency_idx ON notif_notifications(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;\n"
       }
     },
     "integration-connections": {
@@ -2340,7 +2339,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "metered-usage",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2368,8 +2367,7 @@ export const catalog: Catalog = {
           "displayName": "Metered Usage & Event Ingestion",
           "category": "billing",
           "summary": "Usage event counters, windows, and overage tracking.",
-          "maturity": "beta",
-          "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+          "maturity": "production",
           "behaviourTest": "test/metering.test.ts"
         },
         "globalTables": [
@@ -3027,7 +3025,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "platform-admin",
-        "version": "1.1.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3064,8 +3062,7 @@ export const catalog: Catalog = {
           "displayName": "Platform Operator Console",
           "category": "governance",
           "summary": "Audited operator actions across workspaces: credit grants, suspension, flag overrides and user approval.",
-          "maturity": "beta",
-          "maturityReason": "NEW_BRICK: Operator routes are covered by the attack suite; promotion to production needs the shared conformance kit (UC5.3).",
+          "maturity": "production",
           "behaviourTest": "test/platform-admin.test.ts"
         },
         "globalTables": [
@@ -3269,7 +3266,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "public-api-keys",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3280,7 +3277,8 @@ export const catalog: Catalog = {
         ],
         "migrations": [
           "migrations/0001_public_api_keys.sql",
-          "migrations/0002_key_role_and_creator.sql"
+          "migrations/0002_key_role_and_creator.sql",
+          "migrations/0003_key_idempotency.sql"
         ],
         "routePrefixes": [
           "api-keys"
@@ -3295,8 +3293,7 @@ export const catalog: Catalog = {
           "displayName": "Public API Key Infrastructure",
           "category": "developer",
           "summary": "Workspace SHA-256 API keys with scopes and revocation.",
-          "maturity": "beta",
-          "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+          "maturity": "production",
           "behaviourTest": "test/keys.test.ts"
         },
         "privacy": {
@@ -3336,7 +3333,8 @@ export const catalog: Catalog = {
       },
       "files": {
         "migrations/0001_public_api_keys.sql": "-- public-api-keys 0001: API keys, hash storage, scopes and revocation.\n-- Hardened: 64-hex SHA-256 hashes, prefix bounds, composite indexes to prevent tenant leaks.\n-- Prefixed with key_ to prevent collisions.\n\nCREATE TABLE IF NOT EXISTS key_api_keys (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  key_prefix TEXT NOT NULL CHECK (length(key_prefix) BETWEEN 8 AND 24),\n  key_hash TEXT NOT NULL UNIQUE CHECK (length(key_hash) = 64),\n  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),\n  scopes_json TEXT NOT NULL DEFAULT '[\"*\"]' CHECK (length(scopes_json) <= 4096),\n  revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1)),\n  last_used_at TEXT,\n  expires_at TEXT,\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS key_api_keys_lookup_idx ON key_api_keys(key_prefix, revoked);\nCREATE INDEX IF NOT EXISTS key_api_keys_hash_idx ON key_api_keys(key_hash, revoked);\nCREATE INDEX IF NOT EXISTS key_api_keys_workspace_idx ON key_api_keys(workspace_id);\n",
-        "migrations/0002_key_role_and_creator.sql": "-- public-api-keys 0002 (story 1.11): a key carries a workspace role and the user who created it.\n-- role: the most a key may do in its workspace. Never 'owner'. Keys made before this migration become 'member'.\n-- created_by: the creating user. At authentication the creator must still be a member at or above the key's role,\n-- otherwise the key is refused. Keys made before this migration have no creator and are therefore refused.\n-- last_used_at already exists (0001). The key_hash index is created again only if it is missing.\nALTER TABLE key_api_keys ADD COLUMN role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member', 'admin'));\nALTER TABLE key_api_keys ADD COLUMN created_by TEXT;\nCREATE INDEX IF NOT EXISTS key_api_keys_hash_idx ON key_api_keys(key_hash, revoked);\n"
+        "migrations/0002_key_role_and_creator.sql": "-- public-api-keys 0002 (story 1.11): a key carries a workspace role and the user who created it.\n-- role: the most a key may do in its workspace. Never 'owner'. Keys made before this migration become 'member'.\n-- created_by: the creating user. At authentication the creator must still be a member at or above the key's role,\n-- otherwise the key is refused. Keys made before this migration have no creator and are therefore refused.\n-- last_used_at already exists (0001). The key_hash index is created again only if it is missing.\nALTER TABLE key_api_keys ADD COLUMN role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member', 'admin'));\nALTER TABLE key_api_keys ADD COLUMN created_by TEXT;\nCREATE INDEX IF NOT EXISTS key_api_keys_hash_idx ON key_api_keys(key_hash, revoked);\n",
+        "migrations/0003_key_idempotency.sql": "-- public-api-keys 0003 (story 3.2): a key created with an Idempotency-Key is created once.\n-- idempotency_key: the key the creating request sent; unique within the workspace (another workspace's same key is a\n-- different request). idempotency_request: a SHA-256 of the request's name, scopes, role and expiry, so a retry with\n-- different content is told apart from a true retry. Keys made before this migration, or without the header, have neither.\nALTER TABLE key_api_keys ADD COLUMN idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200);\nALTER TABLE key_api_keys ADD COLUMN idempotency_request TEXT CHECK (idempotency_request IS NULL OR length(idempotency_request) = 64);\nCREATE UNIQUE INDEX IF NOT EXISTS key_api_keys_idempotency_idx ON key_api_keys(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;\n"
       }
     },
     "queue-jobs": {
@@ -3434,7 +3432,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "rbac-policy",
-        "version": "1.0.1",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3444,7 +3442,8 @@ export const catalog: Catalog = {
           "workspace-context"
         ],
         "migrations": [
-          "migrations/0001_rbac_policy.sql"
+          "migrations/0001_rbac_policy.sql",
+          "migrations/0002_role_idempotency.sql"
         ],
         "routePrefixes": [
           "roles",
@@ -3465,8 +3464,7 @@ export const catalog: Catalog = {
           "displayName": "RBAC & ABAC Policy Engine",
           "category": "identity",
           "summary": "Workspace role-based access control and permissions.",
-          "maturity": "beta",
-          "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+          "maturity": "production",
           "behaviourTest": "test/rbac.test.ts"
         },
         "globalTables": [
@@ -3523,7 +3521,8 @@ export const catalog: Catalog = {
         }
       },
       "files": {
-        "migrations/0001_rbac_policy.sql": "-- rbac-policy 0001: Roles, permission matrix, and role assignments.\n-- Hardened: zero foreign keys to external bricks (user_id is plain ID for modular independence).\n-- Prefixed with rbac_ to prevent collisions.\n\nCREATE TABLE IF NOT EXISTS rbac_roles (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64),\n  description TEXT CHECK (description IS NULL OR length(description) <= 255),\n  is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS rbac_roles_workspace_idx ON rbac_roles(workspace_id);\n\nCREATE TABLE IF NOT EXISTS rbac_permissions (\n  role_id TEXT NOT NULL,\n  resource TEXT NOT NULL CHECK (length(resource) BETWEEN 1 AND 64),\n  action TEXT NOT NULL CHECK (length(action) BETWEEN 1 AND 64),\n  PRIMARY KEY (role_id, resource, action),\n  FOREIGN KEY (role_id) REFERENCES rbac_roles(id) ON DELETE CASCADE\n);\n\nCREATE TABLE IF NOT EXISTS rbac_role_assignments (\n  workspace_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  role_id TEXT NOT NULL,\n  assigned_at TEXT NOT NULL DEFAULT (datetime('now')),\n  PRIMARY KEY (workspace_id, user_id, role_id),\n  FOREIGN KEY (role_id) REFERENCES rbac_roles(id) ON DELETE CASCADE\n);\n\nCREATE INDEX IF NOT EXISTS rbac_assignments_user_idx ON rbac_role_assignments(workspace_id, user_id);\n"
+        "migrations/0001_rbac_policy.sql": "-- rbac-policy 0001: Roles, permission matrix, and role assignments.\n-- Hardened: zero foreign keys to external bricks (user_id is plain ID for modular independence).\n-- Prefixed with rbac_ to prevent collisions.\n\nCREATE TABLE IF NOT EXISTS rbac_roles (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64),\n  description TEXT CHECK (description IS NULL OR length(description) <= 255),\n  is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS rbac_roles_workspace_idx ON rbac_roles(workspace_id);\n\nCREATE TABLE IF NOT EXISTS rbac_permissions (\n  role_id TEXT NOT NULL,\n  resource TEXT NOT NULL CHECK (length(resource) BETWEEN 1 AND 64),\n  action TEXT NOT NULL CHECK (length(action) BETWEEN 1 AND 64),\n  PRIMARY KEY (role_id, resource, action),\n  FOREIGN KEY (role_id) REFERENCES rbac_roles(id) ON DELETE CASCADE\n);\n\nCREATE TABLE IF NOT EXISTS rbac_role_assignments (\n  workspace_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  role_id TEXT NOT NULL,\n  assigned_at TEXT NOT NULL DEFAULT (datetime('now')),\n  PRIMARY KEY (workspace_id, user_id, role_id),\n  FOREIGN KEY (role_id) REFERENCES rbac_roles(id) ON DELETE CASCADE\n);\n\nCREATE INDEX IF NOT EXISTS rbac_assignments_user_idx ON rbac_role_assignments(workspace_id, user_id);\n",
+        "migrations/0002_role_idempotency.sql": "-- rbac-policy 0002 (story 3.2): a role created with an Idempotency-Key is stored once.\n-- The key belongs to the workspace: the same key from another workspace is a different role. Roles made before this\n-- migration have no key.\nALTER TABLE rbac_roles ADD COLUMN idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200);\nCREATE UNIQUE INDEX IF NOT EXISTS rbac_roles_workspace_idempotency_idx ON rbac_roles(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;\n"
       }
     },
     "realtime-presence": {
@@ -3789,7 +3788,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "subscription-plans",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3841,8 +3840,7 @@ export const catalog: Catalog = {
           "displayName": "Subscription & Plan Entitlements",
           "category": "billing",
           "summary": "Subscription plan catalog, tier changes, and limits.",
-          "maturity": "beta",
-          "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+          "maturity": "production",
           "behaviourTest": "test/plans.test.ts",
           "keywords": [
             "plans",

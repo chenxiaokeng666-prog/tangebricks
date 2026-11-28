@@ -38,7 +38,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
   router.post("/auth/signup", async (c) => {
     const parsed = SignupBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
-      return c.json({ error: "invalid signup body", issues: parsed.error.issues }, 400);
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "invalid signup body" }, issues: parsed.error.issues }, 400);
     }
 
     const auth = createBetterAuth(c.env, c.req.url, sessionDuration);
@@ -61,7 +61,10 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
         errBody.code === "USER_ALREADY_EXISTS" ||
         errBody.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
         (errBody.message ?? "").toLowerCase().includes("already exists");
-      return c.json({ error: errBody.message ?? "sign-up failed" }, isDuplicate ? 409 : 400);
+      return c.json(
+        { error: { code: isDuplicate ? "USER_ALREADY_EXISTS" : (errBody.code ?? "SIGNUP_FAILED"), message: errBody.message ?? "sign-up failed" } },
+        isDuplicate ? 409 : 400,
+      );
     }
 
     copyAuthHeaders(res.headers, (k, v) => c.header(k, v));
@@ -90,7 +93,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
   router.post("/auth/login", async (c) => {
     const parsed = LoginBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
-      return c.json({ error: "invalid login body", issues: parsed.error.issues }, 400);
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "invalid login body" }, issues: parsed.error.issues }, 400);
     }
 
     const auth = createBetterAuth(c.env, c.req.url, sessionDuration);
@@ -104,7 +107,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
     });
 
     if (!res.ok) {
-      return c.json({ error: "invalid email or password" }, 401);
+      return c.json({ error: { code: "INVALID_CREDENTIALS", message: "invalid email or password" } }, 401);
     }
 
     copyAuthHeaders(res.headers, (k, v) => c.header(k, v));
@@ -157,6 +160,8 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
     });
   });
 
+  // Better Auth's own endpoints (sign-in/up, OAuth, password reset, session management). Their answers, errors included,
+  // keep Better Auth's shape (`{ code, message }`), which its client library reads; the routes above are this brick's.
   router.all("/auth/*", async (c) => {
     const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers);
     const { headers } = normalizeAuthHeaders(c.req.raw.headers);

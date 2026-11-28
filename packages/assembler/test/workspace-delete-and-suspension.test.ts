@@ -462,7 +462,7 @@ describe("operator suspension through platform-admin in the assembled max-compat
     for (const user of ["alice", "carol", "bob"]) {
       const res = await call(app!, "POST", `/api/platform/workspaces/${wsA}/suspend`, { user, body: { reason: "x" }, env: operatorEnv });
       expect(res.status, user).toBe(403);
-      expect((JSON.parse(res.text) as { code: string }).code).toBe("NOT_PLATFORM_OPERATOR");
+      expect((JSON.parse(res.text) as { error: { code: string } }).error.code).toBe("NOT_PLATFORM_OPERATOR");
     }
     // With no operators configured (the suite's env), not even the operator's id gets in.
     expect((await call(app!, "POST", `/api/platform/workspaces/${wsA}/suspend`, { user: OPERATOR, body: { reason: "x" } })).status).toBe(403);
@@ -512,7 +512,7 @@ describe("operator suspension through platform-admin in the assembled max-compat
     for (const action of ["suspend", "unsuspend"]) {
       const res = await asOperator("POST", `/api/platform/workspaces/${wsB}/${action}`, { reason: "x" });
       expect(res.status, action).toBe(409);
-      expect((JSON.parse(res.text) as { code: string }).code).toBe("WORKSPACE_DELETING");
+      expect((JSON.parse(res.text) as { error: { code: string } }).error.code).toBe("WORKSPACE_DELETING");
     }
     expect(await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE workspace_id = ?").bind(wsB).first()).toEqual({ n: 0 });
     expect((await call(app!, "DELETE", `/api/workspaces/${wsB}`, { user: "bob" })).status).toBe(200);

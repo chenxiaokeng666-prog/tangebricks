@@ -43,7 +43,7 @@ export const sessionMiddleware: MiddlewareHandler<AuthAppEnv> = async (c, next) 
   }
 
   if (presentedCredentials) {
-    return c.json({ error: "invalid or expired session" }, 401);
+    return c.json({ error: { code: "INVALID_SESSION", message: "invalid or expired session" } }, 401);
   }
 
   await next();
@@ -72,7 +72,7 @@ export const requireAuth: MiddlewareHandler<AuthAppEnv> = async (c, next) => {
   }
 
   if (presentedCredentials) {
-    return c.json({ error: "invalid or expired session" }, 401);
+    return c.json({ error: { code: "INVALID_SESSION", message: "invalid or expired session" } }, 401);
   }
 
   const existing = c.get("user") as { uid?: string; email?: string; displayName?: string } | undefined;
@@ -81,5 +81,5 @@ export const requireAuth: MiddlewareHandler<AuthAppEnv> = async (c, next) => {
     return;
   }
 
-  return c.json({ error: "unauthenticated" }, 401);
+  return c.json({ error: { code: "UNAUTHENTICATED", message: "unauthenticated" } }, 401);
 };

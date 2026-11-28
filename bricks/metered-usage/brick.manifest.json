@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "metered-usage",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "metering-engine"
@@ -28,9 +28,8 @@
     "displayName": "Metered Usage & Event Ingestion",
     "category": "billing",
     "summary": "Usage event counters, windows, and overage tracking.",
-    "maturity": "beta",
-    "behaviourTest": "test/metering.test.ts",
-    "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit."
+    "maturity": "production",
+    "behaviourTest": "test/metering.test.ts"
   },
   "globalTables": [
     {

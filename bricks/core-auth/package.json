@@ -1,6 +1,6 @@
 {
   "name": "@poc/core-auth",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@poc/dynamic-entities": "workspace:*",
+    "@poc/harness": "workspace:*",
     "@poc/multi-workspace": "workspace:*",
     "vitest": "5.1.1"
   }

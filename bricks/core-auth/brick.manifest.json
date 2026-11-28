@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "core-auth",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "user-identity",
@@ -124,10 +124,16 @@
     "displayName": "Core Authentication",
     "category": "identity",
     "summary": "Better Auth email/password and GitHub OAuth authentication with D1 sessions and bearer tokens.",
-    "keywords": ["login", "signup", "password", "sessions", "oauth", "github"],
-    "maturity": "beta",
-    "behaviourTest": "test/better-auth.test.ts",
-    "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit."
+    "keywords": [
+      "login",
+      "signup",
+      "password",
+      "sessions",
+      "oauth",
+      "github"
+    ],
+    "maturity": "production",
+    "behaviourTest": "test/better-auth.test.ts"
   },
   "secrets": [
     {

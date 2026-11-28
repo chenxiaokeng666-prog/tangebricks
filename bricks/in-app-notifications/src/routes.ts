@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { WORKSPACE_ADMIN_ROLES, scoped, workspaceRoleRefusal } from "@poc/sdk";
 import { NotificationService, type NotificationType } from "./notifications.ts";
@@ -13,6 +14,16 @@ const CreateNotificationSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
+const IdempotencyKeySchema = z.string().min(1).max(200);
+
+type Ctx = Context<NotificationEnv>;
+
+/** Every error answer has the shared shape `{ error: { code, message } }`. */
+const fail = (c: Ctx, status: ContentfulStatusCode, code: string, message: string) => c.json({ error: { code, message } }, status);
+const unauthorized = (c: Ctx) => fail(c, 401, "UNAUTHORIZED", "Unauthorized");
+const noWorkspace = (c: Ctx) => fail(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context");
+const notFound = (c: Ctx) => fail(c, 404, "NOT_FOUND", "Notification not found");
+
 export function createNotificationRoutes(): Hono<NotificationEnv> {
   const app = new Hono<NotificationEnv>();
 
@@ -21,11 +32,9 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
   // GET /notifications - list notifications for authenticated caller
   app.get("/notifications", async (c) => {
     const user = c.get("user");
-    if (!user?.uid) {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
+    if (!user?.uid) return unauthorized(c);
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
 
     const unreadOnly = c.req.query("unreadOnly") === "true";
     const limit = c.req.query("limit") ? parseInt(c.req.query("limit")!, 10) : 20;
@@ -45,11 +54,9 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
   // GET /notifications/unread-count - badge counter
   app.get("/notifications/unread-count", async (c) => {
     const user = c.get("user");
-    if (!user?.uid) {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
+    if (!user?.uid) return unauthorized(c);
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
 
     const service = c.get("notificationService") || new NotificationService(c.env.DB);
     const count = await service.getUnreadCount(user.uid, ctx.workspaceId);
@@ -58,28 +65,34 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
   });
 
   // POST /notifications - dispatch notification. Owner/admin only, checked before the body is read, and the target user
-  // must be a member of the caller's workspace (audit risk 21).
+  // must be a member of the caller's workspace (audit risk 21). With an `Idempotency-Key` header the notification is
+  // stored once per key in the caller's workspace: a retry answers 200 with the stored notification (story 3.2).
   app.post("/notifications", async (c) => {
     const denied = workspaceRoleRefusal(c.get("user"), c.get("ctx"), WORKSPACE_ADMIN_ROLES);
-    if (denied) return c.json(denied.body, denied.status);
+    if (denied) return fail(c, denied.status, denied.status === 401 ? "UNAUTHORIZED" : "FORBIDDEN", denied.body.error);
     const callerUser = c.get("user");
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
+
+    const rawKey = c.req.header("Idempotency-Key");
+    const key = rawKey === undefined ? undefined : IdempotencyKeySchema.safeParse(rawKey);
+    if (key && !key.success) return fail(c, 400, "VALIDATION_ERROR", "Idempotency-Key must be 1 to 200 characters");
+
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return fail(c, 400, "INVALID_JSON", "Invalid JSON body");
     }
 
     const parsed = CreateNotificationSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", parsed.error.issues.map((i) => i.message).join(", "));
     }
 
     const targetUserId = parsed.data.userId || ctx.userId || callerUser?.uid;
     if (!targetUserId) {
-      return c.json({ error: "userId must be provided in body or auth context" }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", "userId must be provided in body or auth context");
     }
 
     // Membership lives in the workspace-context brick's table. If it cannot be read the target is not proven to be a
@@ -92,11 +105,11 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
       isMember = false;
     }
     if (!isMember) {
-      return c.json({ error: "Target user is not a member of this workspace" }, 404);
+      return fail(c, 404, "NOT_A_MEMBER", "Target user is not a member of this workspace");
     }
 
     const service = c.get("notificationService") || new NotificationService(c.env.DB);
-    const notification = await service.create({
+    const input = {
       userId: targetUserId,
       workspaceId: ctx.workspaceId,
       title: parsed.data.title,
@@ -104,25 +117,30 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
       type: parsed.data.type as NotificationType | undefined,
       actionUrl: parsed.data.actionUrl,
       metadata: parsed.data.metadata,
-    });
+    };
+    if (!key) return c.json({ notification: await service.create(input) }, 201);
 
-    return c.json({ notification }, 201);
+    const result = await service.createOnce(input, key.data);
+    if (result.status === "key_reused") {
+      return fail(c, 409, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for a different notification");
+    }
+    return c.json({ notification: result.notification, replayed: result.status === "replayed" }, result.status === "created" ? 201 : 200);
   });
 
   // PATCH /notifications/:id/read - mark single as read
   app.patch("/notifications/:id/read", async (c) => {
     const user = c.get("user");
-    if (!user?.uid) {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
+    if (!user?.uid) return unauthorized(c);
+
+    const ctx = c.get("ctx");
+    if (!ctx) return noWorkspace(c);
 
     const notifId = c.req.param("id");
+    const workspaceId = ctx.workspaceId;
     const service = c.get("notificationService") || new NotificationService(c.env.DB);
-    const changed = await service.markAsRead(notifId, user.uid);
+    const changed = await service.markAsRead(notifId, user.uid, workspaceId);
     // Not changed: either already read, or not the caller's notification. The latter is a 404, never a fake success.
-    if (!changed && !(await service.existsForUser(notifId, user.uid))) {
-      return c.json({ error: "Notification not found" }, 404);
-    }
+    if (!changed && !(await service.existsForUser(notifId, user.uid, workspaceId))) return notFound(c);
 
     return c.json({ ok: true, changed }, 200);
   });
@@ -130,11 +148,9 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
   // POST /notifications/mark-all-read - mark all as read
   app.post("/notifications/mark-all-read", async (c) => {
     const user = c.get("user");
-    if (!user?.uid) {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
+    if (!user?.uid) return unauthorized(c);
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
 
     const service = c.get("notificationService") || new NotificationService(c.env.DB);
     const updatedCount = await service.markAllAsRead(user.uid, ctx.workspaceId);
@@ -145,14 +161,15 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
   // DELETE /notifications/:id - delete notification
   app.delete("/notifications/:id", async (c) => {
     const user = c.get("user");
-    if (!user?.uid) {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
+    if (!user?.uid) return unauthorized(c);
+
+    const ctx = c.get("ctx");
+    if (!ctx) return noWorkspace(c);
 
     const notifId = c.req.param("id");
     const service = c.get("notificationService") || new NotificationService(c.env.DB);
-    const deleted = await service.delete(notifId, user.uid);
-    if (!deleted) return c.json({ error: "Notification not found" }, 404);
+    const deleted = await service.delete(notifId, user.uid, ctx.workspaceId);
+    if (!deleted) return notFound(c);
 
     return c.json({ ok: true, deleted }, 200);
   });
