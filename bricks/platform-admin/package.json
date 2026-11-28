@@ -1,6 +1,6 @@
 {
   "name": "@poc/platform-admin",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -22,9 +22,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@poc/assembler": "workspace:*",
     "@poc/audit-trail": "workspace:*",
     "@poc/credit-wallet": "workspace:*",
     "@poc/feature-flags": "workspace:*",
+    "@poc/harness": "workspace:*",
     "vitest": "5.1.1"
   }
 }

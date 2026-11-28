@@ -249,6 +249,21 @@ export class PlanService {
         error: `There is no plan "${planId}", so the plan was not changed.`,
       };
     }
+    // Story 3.2: a switch to the plan the workspace is already on, active, not set to cancel and inside its period, is a
+    // no-op. A retried request changes nothing: before, it renewed a free plan's period (cutting the default ten years
+    // to thirty days) and reset the plan credit marker.
+    const current = await scoped(this.db, workspaceId).first<{ plan_id: string; status: string; cancel_at_period_end: number; current_period_end: string }>(
+      "sub_subscriptions",
+    );
+    if (
+      current &&
+      current.plan_id === (target?.id ?? planId) &&
+      current.status === "active" &&
+      current.cancel_at_period_end === 0 &&
+      Date.parse(current.current_period_end) > Date.now()
+    ) {
+      return { ok: true, subscription: await this.getSubscription(workspaceId) };
+    }
     if (!target || target.price_cents <= 0) {
       return { ok: true, subscription: await this.subscribe(workspaceId, planId) };
     }

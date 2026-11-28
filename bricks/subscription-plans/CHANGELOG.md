@@ -1,24 +1,42 @@
 # Changelog
 
-## Unreleased (story 1.20: plan credits)
+## 2.0.0 — conformance kit (story 3.2), plan credits (story 1.20)
 
-- Two settings: `planCredits` (`"free:100,pro:1000"`: a plan id and whole credits, up to 20 entries, default `""`) and
-  `creditPeriod` (`month` | `year`, default `month`).
-- With `planCredits` set, a plan grants its credits once per credit period (whole months or years since the
-  subscription's `created_at`, UTC) through credit-wallet's `walletCharger.grant`, which the assembler hands the brick as
-  the `charger` route and schedule option. The ledger key `plan-credits:<plan_id>:<period>` makes each grant happen
-  once; a duplicate or a key used with another amount counts as already granted. `one_time` plans stay in period 0.
-- Grants happen when a subscription is read or created (`getSubscription`, `subscribe`, `changePlan`), and from the
-  per-minute schedule `runPlanCreditSweep` (at most 50 workspaces a run, never-granted first; only real grants are
-  marked). Only `active` and
-  `trialing` subscriptions are granted; nothing is ever taken back on a downgrade or cancel.
+### Breaking
+
+- Every error answer has the shared shape `{ error: { code, message } }` (codes `UNAUTHORIZED`, `FORBIDDEN`,
+  `MISSING_WORKSPACE_CONTEXT`, `INVALID_JSON`, `VALIDATION_ERROR`, `PLAN_NOT_FOUND`, `PAYMENT_REQUIRED`,
+  `FEATURE_NOT_AVAILABLE`). Before, `error` was a plain string. Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`. `POST /subscriptions/change` keeps its
+  top-level `code` alongside for now, and `requireFeature` its `requiredFeature`.
+- The routes read the workspace from the verified context (`ctx`) only, never the older `workspace` variable: a host
+  that sets only `workspace` gets 400 `MISSING_WORKSPACE_CONTEXT` (multi-workspace's `workspaceMiddleware` sets both).
+  The entitlement middleware and `requireFeature` still fall back to `workspace` when no `ctx` is set.
+- `POST /subscriptions/change` refuses a plan id with no plan row (404 `PLAN_NOT_FOUND`) unless it is the default tier;
+  only a platform operator creates plans. Before, the switch created the plan at price 0. (Story 1.20.)
+
+### Added
+
+- `POST /subscriptions/cancel` also answers with the subscription as it now stands (`{ success, subscription }`).
+- Story 1.20, plan credits: two settings, `planCredits` (`"free:100,pro:1000"`: a plan id and whole credits, up to 20
+  entries, default `""`) and `creditPeriod` (`month` | `year`, default `month`). With `planCredits` set, a plan grants
+  its credits once per credit period (whole months or years since the subscription's `created_at`, UTC) through
+  credit-wallet's `walletCharger.grant`, which the assembler hands the brick as the `charger` route and schedule option.
+  The ledger key `plan-credits:<plan_id>:<period>` makes each grant happen once; a duplicate or a key used with another
+  amount counts as already granted. `one_time` plans stay in period 0. Grants happen when a subscription is read or
+  created (`getSubscription`, `subscribe`, `changePlan`), and from the per-minute schedule `runPlanCreditSweep` (at
+  most 50 workspaces a run, never-granted first; only real grants are marked). Only `active` and `trialing`
+  subscriptions are granted; nothing is ever taken back on a downgrade or cancel.
 - Migration 0002 adds two nullable columns to `sub_subscriptions`, `credits_granted_period` (the period last granted;
   a read for that period makes no grant call) and `credits_retry_after` (the sweep retries a failed grant after an
-  hour), and an index.
-- With `planCredits` empty, the only change to an assembled app is that additive migration: no charger, no schedule, no
-  credit-wallet needed, and nothing reads or writes the new columns. With it set, credit-wallet must be enabled; the
-  assembler refuses the blueprint otherwise.
-- `POST /subscriptions/change` refuses a plan id with no plan row (404 `PLAN_NOT_FOUND`) unless it is the default tier;
-  only a platform operator creates plans. Before, the switch created the plan at price 0.
+  hour), and an index. With `planCredits` empty, the only change to an assembled app is that additive migration: no
+  charger, no schedule, no credit-wallet needed, and nothing reads or writes the new columns. With it set, credit-wallet
+  must be enabled; the assembler refuses the blueprint otherwise.
+- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`), with racing-write tests.
+
+### Fixed
+
+- `POST /subscriptions/change` to the plan the workspace already holds (active, not set to cancel, inside its period)
+  is a no-op, so a retried request changes nothing. Before, each retry renewed the period: a retry on the default free
+  plan cut its ten-year period to thirty days, and the plan credit marker was reset.
 
 ## 1.0.0 — initial versioned release

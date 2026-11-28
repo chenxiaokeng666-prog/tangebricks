@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { RequestContext } from "@poc/sdk";
 import { refuseApiKeyCaller } from "@poc/sdk";
 import { ApiKeyService, KEY_MANAGER_ROLES, MAX_KEY_EXPIRES_DAYS, isAllowedScopeSet } from "./keys.ts";
-import type { ApiKeyEnv } from "./middleware.ts";
+import { apiError, type ApiKeyEnv } from "./middleware.ts";
 
 export interface ApiKeyRouteOptions {
   rateLimit?: number;
@@ -22,12 +22,12 @@ const CreateKeySchema = z.object({
  * the caller must be an owner or admin of the workspace, read from the verified `ctx`. Returns the refusal, or the ctx.
  */
 function keyManager(c: Context<ApiKeyEnv>): { ctx: RequestContext } | { failure: Response } {
-  const refused = refuseApiKeyCaller(c);
-  if (refused) return { failure: refused };
+  // The sdk's refusal is answered here in this brick's error shape.
+  if (refuseApiKeyCaller(c)) return { failure: apiError(c, 403, "API_KEY_FORBIDDEN", "API keys cannot call this route") };
   const ctx = c.get("ctx");
-  if (!ctx) return { failure: c.json({ error: "Missing workspace context" }, 400) };
+  if (!ctx) return { failure: apiError(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context") };
   if (!KEY_MANAGER_ROLES.includes(ctx.role)) {
-    return { failure: c.json({ error: "Only a workspace owner or admin can manage API keys", code: "FORBIDDEN" }, 403) };
+    return { failure: apiError(c, 403, "FORBIDDEN", "Only a workspace owner or admin can manage API keys") };
   }
   return { ctx };
 }
@@ -45,7 +45,8 @@ export function createApiKeyRoutes(_options: ApiKeyRouteOptions = {}): Hono<ApiK
     return c.json({ keys }, 200);
   });
 
-  // Create key. The raw key is in this response only.
+  // Create key. The raw key is in this response only. With an `Idempotency-Key` header the key is created once per
+  // header value in the workspace: a retry answers 200 with the stored key and `rawKey: null` (story 3.2).
   app.post("/api-keys", async (c) => {
     const manager = keyManager(c);
     if ("failure" in manager) return manager.failure;
@@ -54,13 +55,14 @@ export function createApiKeyRoutes(_options: ApiKeyRouteOptions = {}): Hono<ApiK
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return apiError(c, 400, "INVALID_JSON", "Invalid JSON body");
     }
 
     const parsed = CreateKeySchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
+      return apiError(c, 400, "VALIDATION_ERROR", parsed.error.issues.map((i) => i.message).join(", "));
     }
+    const idempotencyKey = c.req.header("Idempotency-Key");
 
     const service = new ApiKeyService(c.env.DB);
     const result = await service.createKey(manager.ctx.workspaceId, {
@@ -69,10 +71,22 @@ export function createApiKeyRoutes(_options: ApiKeyRouteOptions = {}): Hono<ApiK
       ...(parsed.data.expiresDays !== undefined ? { expiresDays: parsed.data.expiresDays } : {}),
       role: parsed.data.role,
       creator: { userId: manager.ctx.userId, role: manager.ctx.role },
+      ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
     });
 
     if (!result.ok) {
-      return c.json({ error: result.error }, result.code as 400 | 403 | 500);
+      return apiError(c, result.code as 400 | 403 | 409 | 500, result.errorCode, result.error);
+    }
+    if (result.replayed) {
+      return c.json(
+        {
+          rawKey: null,
+          key: result.key,
+          replayed: true,
+          warning: "This key was already created by an earlier request with this Idempotency-Key; its secret was shown only then.",
+        },
+        200,
+      );
     }
 
     return c.json(
@@ -93,7 +107,7 @@ export function createApiKeyRoutes(_options: ApiKeyRouteOptions = {}): Hono<ApiK
     const service = new ApiKeyService(c.env.DB);
     const revoked = await service.revokeKey(manager.ctx.workspaceId, c.req.param("id"));
 
-    if (!revoked) return c.json({ error: "API key not found" }, 404);
+    if (!revoked) return apiError(c, 404, "NOT_FOUND", "API key not found");
     return c.json({ success: true }, 200);
   });
 

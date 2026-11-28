@@ -1,6 +1,6 @@
 {
   "name": "@poc/rbac-policy",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -22,6 +22,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@poc/harness": "workspace:*",
     "vitest": "5.1.1"
   }
 }

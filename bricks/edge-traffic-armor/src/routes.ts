@@ -1,5 +1,7 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { WORKSPACE_ADMIN_ROLES } from "@poc/sdk";
 import { TrafficArmorService, type IpAction } from "./armor.ts";
 import { trafficArmorMiddleware, type ArmorEnv } from "./middleware.ts";
 
@@ -13,6 +15,15 @@ const RemoveRuleSchema = z.object({
   ipOrCidr: z.string().min(3).max(45),
 });
 
+type Ctx = Context<ArmorEnv>;
+
+/** Every error answer has the shared shape `{ error: { code, message } }`. */
+const fail = (c: Ctx, status: ContentfulStatusCode, code: string, message: string) => c.json({ error: { code, message } }, status);
+const noWorkspace = (c: Ctx) => fail(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context");
+/** Changing the workspace's IP rules is an owner/admin action: a member could otherwise block the owner's own IP. */
+const notAdmin = (c: Ctx) =>
+  WORKSPACE_ADMIN_ROLES.includes(c.get("ctx")?.role ?? "") ? null : fail(c, 403, "FORBIDDEN", "Only a workspace owner or admin can change IP rules");
+
 export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   const app = new Hono<ArmorEnv>();
 
@@ -21,7 +32,7 @@ export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   // GET /armor/rules
   app.get("/armor/rules", async (c) => {
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
     const workspaceId = ctx.workspaceId;
 
     const service = c.get("armorService") || new TrafficArmorService(c.env.DB);
@@ -33,17 +44,19 @@ export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   // POST /armor/rules
   app.post("/armor/rules", async (c) => {
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
+    const denied = notAdmin(c);
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return fail(c, 400, "INVALID_JSON", "Invalid JSON body");
     }
 
     const parsed = AddRuleSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", parsed.error.issues.map((i) => i.message).join(", "));
     }
 
     const workspaceId = ctx.workspaceId;
@@ -57,17 +70,19 @@ export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   // DELETE /armor/rules
   app.delete("/armor/rules", async (c) => {
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
+    const denied = notAdmin(c);
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return fail(c, 400, "INVALID_JSON", "Invalid JSON body");
     }
 
     const parsed = RemoveRuleSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", parsed.error.issues.map((i) => i.message).join(", "));
     }
 
     const workspaceId = ctx.workspaceId;
@@ -76,7 +91,7 @@ export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
     const ok = await service.removeIpRule(workspaceId, parsed.data.ipOrCidr);
 
     if (!ok) {
-      return c.json({ error: "Rule not found" }, 404);
+      return fail(c, 404, "NOT_FOUND", "Rule not found");
     }
 
     return c.json({ ok: true }, 200);
@@ -85,7 +100,7 @@ export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   // GET /armor/incidents
   app.get("/armor/incidents", async (c) => {
     const ctx = c.get("ctx");
-    if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    if (!ctx) return noWorkspace(c);
     const workspaceId = ctx.workspaceId;
 
     const service = c.get("armorService") || new TrafficArmorService(c.env.DB);

@@ -27,6 +27,10 @@ export interface CreateNotificationInput {
   metadata?: Record<string, unknown>;
 }
 
+/** What `createOnce` did with an idempotency key. */
+export type CreateOnceResult =
+  { status: "created"; notification: Notification } | { status: "replayed"; notification: Notification } | { status: "key_reused"; notification: Notification };
+
 interface RawNotificationRow {
   id: string;
   workspace_id: string | null;
@@ -76,7 +80,7 @@ export class NotificationService {
   /**
    * Dispatches a new notification to a specific user.
    */
-  async create(input: CreateNotificationInput): Promise<Notification> {
+  async create(input: CreateNotificationInput, idempotencyKey?: string): Promise<Notification> {
     const id = `ntf_${crypto.randomUUID().replace(/-/g, "")}`;
     const now = new Date().toISOString();
     const type = input.type || "info";
@@ -93,6 +97,7 @@ export class NotificationService {
         is_read: 0,
         metadata_json: meta,
         created_at: now,
+        ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
       });
     } else {
       await global(this.db, "notif_notifications", "global notification create").insert({
@@ -122,6 +127,40 @@ export class NotificationService {
       metadata: input.metadata || {},
       created_at: now,
     };
+  }
+
+  /**
+   * Dispatches a notification once per `(workspaceId, idempotencyKey)`. A retry with the same key and the same content
+   * returns the stored notification (`replayed`) and stores nothing; the same key with different content is
+   * `key_reused` and also stores nothing. Two racing calls with one key store one row: the unique index from migration
+   * 0002 refuses the second insert, which then reads the winner's row.
+   */
+  async createOnce(input: CreateNotificationInput & { workspaceId: string }, idempotencyKey: string): Promise<CreateOnceResult> {
+    const findByKey = async () => scoped(this.db, input.workspaceId).first<RawNotificationRow>("notif_notifications", "idempotency_key = ?", [idempotencyKey]);
+    const settle = (row: RawNotificationRow): CreateOnceResult => {
+      const stored = this.parseRow(row);
+      const same =
+        stored.user_id === input.userId.trim() &&
+        stored.title === input.title.trim().slice(0, 255) &&
+        stored.body === input.body.trim().slice(0, 1024) &&
+        stored.type === (input.type || "info") &&
+        stored.action_url === (input.actionUrl?.trim() || null) &&
+        canonicalJson(stored.metadata) === canonicalJson(input.metadata ?? {});
+      return { status: same ? "replayed" : "key_reused", notification: stored };
+    };
+
+    const existing = await findByKey();
+    if (existing) return settle(existing);
+
+    try {
+      return { status: "created", notification: await this.create(input, idempotencyKey) };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/UNIQUE constraint failed: notif_notifications\.workspace_id, notif_notifications\.idempotency_key/.test(msg)) throw err;
+      const winner = await findByKey();
+      if (!winner) throw err;
+      return settle(winner);
+    }
   }
 
   /**
@@ -179,35 +218,34 @@ export class NotificationService {
   }
 
   /**
-   * Whether a notification with this id belongs to this user. Lets PATCH /notifications/:id/read tell "already read"
-   * from "not yours" (404).
+   * Whether a notification with this id belongs to this user (and, when `workspaceId` is given, to that workspace or to
+   * no workspace). Lets PATCH /notifications/:id/read tell "already read" from "not yours" (404).
    */
-  async existsForUser(notificationId: string, userId: string): Promise<boolean> {
-    // Same binding as markAsRead/delete: random id plus the owner's user_id, on a route without workspace context.
-    // tenant-lint: allow owner-only lookup by notification id on a route without workspace context; user_id is bound
+  async existsForUser(notificationId: string, userId: string, workspaceId: string): Promise<boolean> {
+    // Same binding as markAsRead/delete: random id, the owner's user_id and the caller's workspace (or platform-wide).
+    // tenant-lint: allow owner-only lookup by notification id; user_id and the caller's workspace are bound
     const row = await global(this.db, "notif_notifications", "notification owner check")
-      .raw("SELECT 1 AS found FROM notif_notifications WHERE id = ? AND user_id = ?", [notificationId, userId.trim()])
+      .raw(`SELECT 1 AS found FROM notif_notifications WHERE id = ? AND user_id = ?${IN_WORKSPACE}`, [notificationId, userId.trim(), workspaceId])
       .first<{ found: number }>();
     return row !== null && row !== undefined;
   }
 
   /**
-   * Marks a single notification as read by the owner user.
+   * Marks a single notification as read by the owner user, in the caller's workspace: only a notification of that
+   * workspace or a platform-wide one matches, so a user who belongs to two workspaces cannot reach workspace A's
+   * notification from workspace B (story 3.2).
    */
-  async markAsRead(notificationId: string, userId: string): Promise<boolean> {
+  async markAsRead(notificationId: string, userId: string, workspaceId: string): Promise<boolean> {
     const now = new Date().toISOString();
-    // PATCH/DELETE /notifications/:id carry no workspace context (they are not behind the workspace guard): the row is
-    // matched by its random id and bound to its owner's user_id, so another user's id changes nothing.
-    // tenant-lint: allow owner-only change by notification id on a route without workspace context; user_id is bound
+    // The row is matched by its random id, bound to its owner's user_id and to the caller's workspace (or platform-wide).
+    // tenant-lint: allow owner-only change by notification id; user_id and the caller's workspace are bound
     const res = await global(this.db, "notif_notifications", "mark notification read")
-      .raw(
-        `
-      UPDATE notif_notifications
-      SET is_read = 1, read_at = ?
-      WHERE id = ? AND user_id = ? AND is_read = 0
-    `,
-        [now, notificationId, userId.trim()],
-      )
+      .raw(`UPDATE notif_notifications SET is_read = 1, read_at = ? WHERE id = ? AND user_id = ? AND is_read = 0${IN_WORKSPACE}`, [
+        now,
+        notificationId,
+        userId.trim(),
+        workspaceId,
+      ])
       .run();
 
     return res.meta.changes > 0;
@@ -238,16 +276,33 @@ export class NotificationService {
   }
 
   /**
-   * Deletes a notification by owner user.
+   * Deletes a notification by owner user, in the caller's workspace (or a platform-wide one).
    */
-  async delete(notificationId: string, userId: string): Promise<boolean> {
-    // PATCH/DELETE /notifications/:id carry no workspace context (they are not behind the workspace guard): the row is
-    // matched by its random id and bound to its owner's user_id, so another user's id changes nothing.
-    // tenant-lint: allow owner-only change by notification id on a route without workspace context; user_id is bound
+  async delete(notificationId: string, userId: string, workspaceId: string): Promise<boolean> {
+    // The row is matched by its random id, bound to its owner's user_id and to the caller's workspace (or platform-wide).
+    // tenant-lint: allow owner-only change by notification id; user_id and the caller's workspace are bound
     const res = await global(this.db, "notif_notifications", "delete notification")
-      .raw("DELETE FROM notif_notifications WHERE id = ? AND user_id = ?", [notificationId, userId.trim()])
+      .raw(`DELETE FROM notif_notifications WHERE id = ? AND user_id = ?${IN_WORKSPACE}`, [notificationId, userId.trim(), workspaceId])
       .run();
 
     return res.meta.changes > 0;
   }
+}
+
+/** The SQL that keeps an id-addressed query inside the caller's workspace (or platform-wide rows). Binds one value. */
+const IN_WORKSPACE = " AND (workspace_id = ? OR workspace_id IS NULL)";
+
+/** JSON with object keys sorted at every level, so two equal metadata objects compare equal whatever their key order. */
+function canonicalJson(value: unknown): string {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sort)
+      : v !== null && typeof v === "object"
+        ? Object.fromEntries(
+            Object.keys(v as Record<string, unknown>)
+              .sort()
+              .map((k) => [k, sort((v as Record<string, unknown>)[k])]),
+          )
+        : v;
+  return JSON.stringify(sort(value));
 }

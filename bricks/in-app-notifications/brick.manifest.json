@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "in-app-notifications",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "notification-center"
@@ -12,7 +12,8 @@
     "workspace-context"
   ],
   "migrations": [
-    "migrations/0001_in_app_notifications.sql"
+    "migrations/0001_in_app_notifications.sql",
+    "migrations/0002_notification_idempotency.sql"
   ],
   "routePrefixes": [
     "notifications"
@@ -28,7 +29,7 @@
     "summary": "In-app notification feed, unread badges, and alerts.",
     "maturity": "beta",
     "behaviourTest": "test/notifications.test.ts",
-    "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit."
+    "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it."
   },
   "nodes": [
     {

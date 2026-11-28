@@ -28,12 +28,13 @@ export function meterRoute(meterKey: string, value: number = 1.0): MiddlewareHan
 
     // After response generated, if 2xx and workspace is present, record event
     if (c.res.status >= 200 && c.res.status < 300) {
-      const workspace = c.get("workspace");
-      if (workspace?.id) {
+      // The verified workspace: `ctx` from the workspace middleware, else its older `workspace` variable.
+      const workspaceId = c.get("ctx")?.workspaceId ?? c.get("workspace")?.id;
+      if (workspaceId) {
         const service = c.get("metering") || new MeteringService(c.env.DB);
         try {
           await service.ingestEvent({
-            workspaceId: workspace.id,
+            workspaceId,
             meterKey,
             value,
           });

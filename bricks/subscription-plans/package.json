@@ -1,6 +1,6 @@
 {
   "name": "@poc/subscription-plans",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@poc/credit-wallet": "workspace:*",
+    "@poc/harness": "workspace:*",
     "vitest": "5.1.1"
   }
 }

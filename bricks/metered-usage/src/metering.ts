@@ -27,6 +27,18 @@ export interface MeterUsageAggregate {
   updated_at: string;
 }
 
+/** Why `ingestEvent` did not record an event. */
+export type IngestErrorCode = "METER_NOT_DEFINED" | "INVALID_VALUE" | "IDEMPOTENCY_KEY_REUSED" | "INGEST_FAILED";
+
+/** What `ingestEvent` did. With `ok: false`, `code` and `error` say why nothing was recorded. */
+export interface IngestResult {
+  ok: boolean;
+  duplicate?: boolean;
+  eventId?: string;
+  code?: IngestErrorCode;
+  error?: string;
+}
+
 /** Story 1.9: the largest value one usage event may carry; keeps summed totals finite. */
 export const MAX_METER_EVENT_VALUE = 1e12;
 
@@ -93,21 +105,21 @@ export class MeteringService {
   /**
    * Ingests a single usage event with idempotency protection and atomic aggregation.
    */
-  async ingestEvent(event: MeterEventInput): Promise<{ ok: boolean; duplicate?: boolean; eventId?: string; error?: string }> {
+  async ingestEvent(event: MeterEventInput): Promise<IngestResult> {
     const meter = await this.getMeter(event.meterKey);
     if (!meter) {
-      return { ok: false, error: `Meter '${event.meterKey}' is not defined` };
+      return { ok: false, code: "METER_NOT_DEFINED", error: `Meter '${event.meterKey}' is not defined` };
     }
 
     const eventId = `evt_${crypto.randomUUID().replace(/-/g, "")}`;
     // Story 1.9: usage only ever goes up. A null, negative, NaN, infinite or absurdly large value would lower a billed
     // total, poison it, or (summed) overflow it to Infinity, so each event is bounded.
     if (event.value === null || (event.value !== undefined && typeof event.value !== "number")) {
-      return { ok: false, error: "INVALID_VALUE: usage value must be a number" };
+      return { ok: false, code: "INVALID_VALUE", error: "INVALID_VALUE: usage value must be a number" };
     }
     const value = event.value !== undefined ? event.value : 1.0;
     if (!Number.isFinite(value) || value < 0 || value > MAX_METER_EVENT_VALUE) {
-      return { ok: false, error: `INVALID_VALUE: usage value must be a finite number between 0 and ${MAX_METER_EVENT_VALUE}` };
+      return { ok: false, code: "INVALID_VALUE", error: `INVALID_VALUE: usage value must be a finite number between 0 and ${MAX_METER_EVENT_VALUE}` };
     }
     const timestamp = event.timestamp || new Date().toISOString();
     const windowPeriod = getCurrentWindow(new Date(timestamp));
@@ -115,12 +127,16 @@ export class MeteringService {
 
     // Check idempotency if key provided. Keys belong to a workspace (migration 0002, AD-V2): the same key sent by
     // another workspace is a different event, so the lookup is always by (workspace_id, idempotency_key).
-    const findByKey = async (key: string) => scoped(this.db, event.workspaceId).first<{ id: string }>("meter_events", "idempotency_key = ?", [key]);
+    const findByKey = async (key: string) =>
+      scoped(this.db, event.workspaceId).first<{ id: string; meter_key: string; value: number }>("meter_events", "idempotency_key = ?", [key]);
+    // Story 3.2: a retry is the same event. The same key for another meter or value is a different event, refused.
+    const replay = (existing: { id: string; meter_key: string; value: number }): IngestResult =>
+      existing.meter_key === meter.key && existing.value === value
+        ? { ok: true, duplicate: true, eventId: existing.id }
+        : { ok: false, code: "IDEMPOTENCY_KEY_REUSED", error: "This idempotency key was already used for a different usage event", eventId: existing.id };
     if (event.idempotencyKey) {
       const existing = await findByKey(event.idempotencyKey);
-      if (existing) {
-        return { ok: true, duplicate: true, eventId: existing.id };
-      }
+      if (existing) return replay(existing);
     }
 
     // Story 1.9: the event row and its aggregate change are one atomic batch, and the aggregate is computed by a single
@@ -157,9 +173,10 @@ export class MeteringService {
       // rolled back, so the aggregate was not touched twice).
       if (event.idempotencyKey && /UNIQUE constraint failed: meter_events\.workspace_id, meter_events\.idempotency_key/.test(msg)) {
         const existing = await findByKey(event.idempotencyKey);
-        return { ok: true, duplicate: true, ...(existing ? { eventId: existing.id } : {}) };
+        if (existing) return replay(existing);
+        return { ok: true, duplicate: true };
       }
-      return { ok: false, error: msg };
+      return { ok: false, code: "INGEST_FAILED", error: msg };
     }
 
     return { ok: true, duplicate: false, eventId };

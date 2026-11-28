@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { D1Like, RequestContext } from "@poc/sdk";
 import { PlanService } from "./plans.ts";
 import type { SubscriptionRecord } from "./plans.ts";
@@ -21,13 +21,20 @@ export interface PlanEnv {
   };
 }
 
+/** The verified workspace: `ctx` from the workspace middleware, else its older `workspace` variable (story 3.2). */
+function workspaceOf(c: Context<PlanEnv>): { id: string } | undefined {
+  const ctx = c.get("ctx");
+  if (ctx) return { id: ctx.workspaceId };
+  return c.get("workspace");
+}
+
 /**
  * Attaches the subscription and plan entitlement context to the Hono request. Story 1.20: built with the brick's
  * default tier and plan credit settings, so the read that provisions a workspace's subscription also grants its credits.
  */
 export function createPlanEntitlementMiddleware(defaultTier?: string, credits?: PlanCreditsConfig): MiddlewareHandler<PlanEnv> {
   return async (c, next) => {
-    const workspace = c.get("workspace");
+    const workspace = workspaceOf(c);
     if (workspace) {
       const service = new PlanService(c.env.DB, defaultTier, credits);
       const sub = await service.getSubscription(workspace.id);
@@ -45,7 +52,7 @@ export function createPlanEntitlementMiddleware(defaultTier?: string, credits?: 
  * Attaches the subscription and plan entitlement context to the Hono request (default tier "free", no plan credits).
  */
 export const planEntitlementMiddleware: MiddlewareHandler<PlanEnv> = async (c, next) => {
-  const workspace = c.get("workspace");
+  const workspace = workspaceOf(c);
   if (workspace) {
     const service = new PlanService(c.env.DB);
     const sub = await service.getSubscription(workspace.id);
@@ -63,9 +70,9 @@ export const planEntitlementMiddleware: MiddlewareHandler<PlanEnv> = async (c, n
  */
 export function requireFeature(featureKey: string): MiddlewareHandler<PlanEnv> {
   return async (c, next) => {
-    const workspace = c.get("workspace");
+    const workspace = workspaceOf(c);
     if (!workspace) {
-      return c.json({ error: "Missing workspace context" }, 400);
+      return c.json({ error: { code: "MISSING_WORKSPACE_CONTEXT", message: "Missing workspace context" } }, 400);
     }
 
     const service = new PlanService(c.env.DB);
@@ -73,7 +80,7 @@ export function requireFeature(featureKey: string): MiddlewareHandler<PlanEnv> {
     if (!allowed) {
       return c.json(
         {
-          error: "Feature not available on current plan",
+          error: { code: "FEATURE_NOT_AVAILABLE", message: "Feature not available on current plan" },
           requiredFeature: featureKey,
         },
         403,

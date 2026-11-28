@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyMigration } from "@poc/sdk";
 import type { D1Like } from "@poc/sdk";
 import migration from "../migrations/0001_rbac_policy.sql?raw";
+import migration2 from "../migrations/0002_role_idempotency.sql?raw";
 import mwMigration from "../../multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import { createRbacRoutes, RbacService, requirePermission } from "../src/index.ts";
 import type { Permission, RbacRouteOptions } from "../src/index.ts";
@@ -20,6 +21,7 @@ async function resetDb(): Promise<void> {
     await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
   }
   await applyMigration(db, migration);
+  await applyMigration(db, migration2);
   // The brick requires workspace-context, so an assembled app always carries the multi-workspace membership tables.
   await applyMigration(db, mwMigration);
 }
@@ -145,8 +147,8 @@ describe("RBAC Route Guards & Middleware Integration", () => {
     const res = await app.fetch(new Request("http://localhost/api/reports/financial"), { DB: db });
 
     expect(res.status).toBe(403);
-    const json = (await res.json()) as { error: string; required: string };
-    expect(json.error).toBe("Permission denied");
+    const json = (await res.json()) as { error: { code: string; message: string }; required: string };
+    expect(json.error).toEqual({ code: "PERMISSION_DENIED", message: "Permission denied" });
     expect(json.required).toBe("reports:view_financial");
   });
 
@@ -255,8 +257,8 @@ describe("RBAC grant escalation (story 0.19)", () => {
     const roleId = await makeRole("Admin", [P("*:*")]);
     const res = await post(appFor(USER_1, "member"), "/roles/assign", { userId: MEMBER_U, roleId });
     expect(res.status).toBe(403);
-    const json = JSON.parse(res.text) as { code: string; missing: string[] };
-    expect(json.code).toBe("GRANT_EXCEEDS_CALLER");
+    const json = JSON.parse(res.text) as { error: { code: string }; missing: string[] };
+    expect(json.error.code).toBe("GRANT_EXCEEDS_CALLER");
     expect(json.missing).toContain("*:*");
     expect(await assignmentCount(MEMBER_U)).toBe(0);
   });
@@ -269,7 +271,7 @@ describe("RBAC grant escalation (story 0.19)", () => {
     for (const roleId of [within, admin]) {
       const res = await post(appFor(USER_1, "member"), "/roles/assign", { userId: USER_1, roleId });
       expect(res.status).toBe(403);
-      expect((JSON.parse(res.text) as { code: string }).code).toBe("SELF_ASSIGNMENT_FORBIDDEN");
+      expect((JSON.parse(res.text) as { error: { code: string } }).error.code).toBe("SELF_ASSIGNMENT_FORBIDDEN");
     }
     expect(await assignmentCount(USER_1)).toBe(before);
   });
@@ -285,7 +287,7 @@ describe("RBAC grant escalation (story 0.19)", () => {
     const roleId = await makeRole("Reader", [P("docs:read")]);
     const res = await post(appFor(OWNER, "owner"), "/roles/assign", { userId: OUTSIDER, roleId });
     expect(res.status).toBe(404);
-    expect((JSON.parse(res.text) as { code: string }).code).toBe("USER_NOT_IN_WORKSPACE");
+    expect((JSON.parse(res.text) as { error: { code: string } }).error.code).toBe("USER_NOT_IN_WORKSPACE");
     expect(await assignmentCount(OUTSIDER)).toBe(0);
   });
 
@@ -300,7 +302,7 @@ describe("RBAC grant escalation (story 0.19)", () => {
     await db.prepare("DROP TABLE mw_members").run();
     const res = await post(appFor(OWNER, "owner"), "/roles/assign", { userId: MEMBER_U, roleId });
     expect(res.status).toBe(500);
-    expect(JSON.parse(res.text)).toEqual({ error: "Workspace membership unavailable" });
+    expect(JSON.parse(res.text)).toEqual({ error: { code: "MEMBERSHIP_UNAVAILABLE", message: "Workspace membership unavailable" } });
     expect(res.text).not.toMatch(/mw_members|no such table/i);
     expect(errorSpy).toHaveBeenCalled();
     expect(await assignmentCount(MEMBER_U)).toBe(0);
@@ -312,8 +314,8 @@ describe("RBAC grant escalation (story 0.19)", () => {
     for (const perm of ["*:*", "roles:assign"]) {
       const res = await post(appFor(USER_1, "member"), "/roles", { name: `Escalate ${perm}`, permissions: [P(perm)] });
       expect(res.status).toBe(403);
-      const json = JSON.parse(res.text) as { code: string; missing: string[] };
-      expect(json.code).toBe("GRANT_EXCEEDS_CALLER");
+      const json = JSON.parse(res.text) as { error: { code: string }; missing: string[] };
+      expect(json.error.code).toBe("GRANT_EXCEEDS_CALLER");
       expect(json.missing).toEqual([perm]);
     }
     expect(await roleCount()).toBe(before);
@@ -344,7 +346,7 @@ describe("RBAC grant escalation (story 0.19)", () => {
     ]) {
       const res = await post(appFor(OWNER, "owner"), "/roles", { name: "Bad", permissions: [perm] });
       expect(res.status).toBe(400);
-      expect((JSON.parse(res.text) as { code: string }).code).toBe("INVALID_PERMISSION");
+      expect((JSON.parse(res.text) as { error: { code: string } }).error.code).toBe("INVALID_PERMISSION");
     }
     expect(await roleCount()).toBe(before);
   });
@@ -354,7 +356,7 @@ describe("RBAC grant escalation (story 0.19)", () => {
     for (const perm of ["billing:refund", "*:*"]) {
       const res = await post(appFor(OWNER, "owner", options), "/roles", { name: "Unknown", permissions: [P(perm)] });
       expect(res.status).toBe(400);
-      expect((JSON.parse(res.text) as { code: string }).code).toBe("UNKNOWN_PERMISSION");
+      expect((JSON.parse(res.text) as { error: { code: string } }).error.code).toBe("UNKNOWN_PERMISSION");
     }
     const ok = await post(appFor(OWNER, "owner", options), "/roles", { name: "Docs", permissions: [P("docs:*")] });
     expect(ok.status).toBe(201);
@@ -366,7 +368,7 @@ describe("RBAC grant escalation (story 0.19)", () => {
     await new RbacService(db).assignRole(WS_A, MEMBER_U, admin);
     const res = await post(appFor(USER_1, "member"), "/roles/revoke", { userId: MEMBER_U, roleId: admin });
     expect(res.status).toBe(403);
-    expect((JSON.parse(res.text) as { code: string }).code).toBe("GRANT_EXCEEDS_CALLER");
+    expect((JSON.parse(res.text) as { error: { code: string } }).error.code).toBe("GRANT_EXCEEDS_CALLER");
     expect(await assignmentCount(MEMBER_U)).toBe(1);
 
     // Within their grants, revoking still works.
@@ -381,7 +383,7 @@ describe("RBAC grant escalation (story 0.19)", () => {
     await db.prepare("DROP TABLE rbac_permissions").run();
     const res = await post(appFor(OWNER, "owner"), "/roles", { name: "Broken", permissions: [P("docs:read")] });
     expect(res.status).toBe(500);
-    expect(JSON.parse(res.text)).toEqual({ error: "Failed to create role" });
+    expect(JSON.parse(res.text)).toEqual({ error: { code: "INTERNAL_ERROR", message: "Failed to create role" } });
     expect(res.text).not.toMatch(/rbac_permissions|no such table|SQLITE/i);
     expect(errorSpy).toHaveBeenCalled();
   });

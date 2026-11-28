@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { findWorkspaceMembership } from "@poc/sdk";
 import { RbacService } from "./rbac.ts";
@@ -70,7 +71,18 @@ function validatePermissions(requested: Permission[], known: Set<string> | undef
 /** The workspace owner holds every permission, matching the owner shortcut in `requirePermission`. */
 const isOwner = (workspace: { role?: string }): boolean => workspace.role === "owner";
 
-const grantExceeds = (missing: string[]) => ({ error: "Permission denied", code: "GRANT_EXCEEDS_CALLER", missing });
+const IdempotencyKeySchema = z.string().min(1).max(200);
+
+/** Every error answer has the shared shape `{ error: { code, message } }`, plus any detail fields beside `error`. */
+const fail = (c: Context<RbacEnv>, status: ContentfulStatusCode, code: string, message: string, detail: Record<string, unknown> = {}) =>
+  c.json({ error: { code, message }, ...detail }, status);
+const invalidJson = (c: Context<RbacEnv>) => fail(c, 400, "INVALID_JSON", "Invalid JSON body");
+const roleNotFound = (c: Context<RbacEnv>) => fail(c, 404, "ROLE_NOT_FOUND", "Role not found in this workspace");
+const grantExceeds = (c: Context<RbacEnv>, missing: string[]) => fail(c, 403, "GRANT_EXCEEDS_CALLER", "Permission denied", { missing });
+
+/** A createRole failure: 400 for a bad name, otherwise a generic 500 (the DB error stays in the log). */
+const createFailed = (c: Context<RbacEnv>, code: number, message: string) =>
+  code === 400 ? fail(c, 400, "VALIDATION_ERROR", message) : fail(c, 500, "INTERNAL_ERROR", message);
 
 export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> {
   const app = new Hono<RbacEnv>();
@@ -90,45 +102,55 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
   // Create a new custom role (guarded by roles:write). A non-owner may only put permissions they hold into it.
   app.post("/roles", requirePermission("roles", "write"), async (c) => {
     if (options.customRoles === false) {
-      return c.json({ error: "Custom roles are disabled for this workspace" }, 403);
+      return fail(c, 403, "CUSTOM_ROLES_DISABLED", "Custom roles are disabled for this workspace");
     }
 
     const workspace = c.get("workspace")!;
+    const rawKey = c.req.header("Idempotency-Key");
+    const key = rawKey === undefined ? undefined : IdempotencyKeySchema.safeParse(rawKey);
+    if (key && !key.success) return fail(c, 400, "VALIDATION_ERROR", "Idempotency-Key must be 1 to 200 characters");
+
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return invalidJson(c);
     }
 
     const parsed = CreateRoleSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", parsed.error.issues.map((i) => i.message).join(", "));
     }
 
     const checked = validatePermissions(parsed.data.permissions, known);
     if (!checked.ok) {
-      const error = checked.code === "INVALID_PERMISSION" ? "Invalid permission" : "Unknown permission";
-      return c.json({ error, code: checked.code, invalid: checked.invalid }, 400);
+      const message = checked.code === "INVALID_PERMISSION" ? "Invalid permission" : "Unknown permission";
+      return fail(c, 400, checked.code, message, { invalid: checked.invalid });
     }
 
     const rbac = new RbacService(c.env.DB);
     try {
       if (!isOwner(workspace)) {
         const missing = await rbac.missingGrants(workspace.id, c.get("user")!.uid, checked.permissions);
-        if (missing.length > 0) return c.json(grantExceeds(missing), 403);
+        if (missing.length > 0) return grantExceeds(c, missing);
+      }
+
+      // Story 3.2: with an Idempotency-Key the role is stored once per key in this workspace; a retry answers 200 with
+      // the stored role, and the same key for a different role answers 409.
+      if (key) {
+        const once = await rbac.createRoleOnce(workspace.id, parsed.data.name, checked.permissions, parsed.data.description, key.data);
+        if (once.status === "failed") return createFailed(c, once.code, once.error);
+        if (once.status === "key_reused") return fail(c, 409, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for a different role");
+        return c.json({ role: once.role, replayed: once.status === "replayed" }, once.status === "created" ? 201 : 200);
       }
 
       const result = await rbac.createRole(workspace.id, parsed.data.name, checked.permissions, parsed.data.description);
-
-      if (!result.ok) {
-        return c.json({ error: result.error }, result.code as 400 | 500);
-      }
+      if (!result.ok) return createFailed(c, result.code, result.error);
 
       return c.json({ role: result.role }, 201);
     } catch (err) {
       console.error("rbac-policy: POST /roles failed", err);
-      return c.json({ error: "Failed to create role" }, 500);
+      return fail(c, 500, "INTERNAL_ERROR", "Failed to create role");
     }
   });
 
@@ -140,31 +162,29 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return invalidJson(c);
     }
 
     const parsed = AssignRoleSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: "Invalid userId or roleId" }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", "Invalid userId or roleId");
     }
 
     const { userId, roleId } = parsed.data;
     const callerUid = c.get("user")!.uid;
     const owner = isOwner(workspace);
     if (!owner && userId === callerUid) {
-      return c.json({ error: "You cannot assign a role to yourself", code: "SELF_ASSIGNMENT_FORBIDDEN" }, 403);
+      return fail(c, 403, "SELF_ASSIGNMENT_FORBIDDEN", "You cannot assign a role to yourself");
     }
 
     const rbac = new RbacService(c.env.DB);
     try {
       const rolePermissions = await rbac.getRolePermissions(workspace.id, roleId);
-      if (!rolePermissions) {
-        return c.json({ error: "Role not found in this workspace" }, 404);
-      }
+      if (!rolePermissions) return roleNotFound(c);
 
       if (!owner) {
         const missing = await rbac.missingGrants(workspace.id, callerUid, rolePermissions);
-        if (missing.length > 0) return c.json(grantExceeds(missing), 403);
+        if (missing.length > 0) return grantExceeds(c, missing);
       }
 
       let isMember: boolean;
@@ -173,54 +193,52 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
       } catch (err) {
         // Fail closed: without the membership tables nobody can say who belongs to the workspace.
         console.error("rbac-policy: workspace membership lookup failed", err);
-        return c.json({ error: "Workspace membership unavailable" }, 500);
+        return fail(c, 500, "MEMBERSHIP_UNAVAILABLE", "Workspace membership unavailable");
       }
       if (!isMember) {
-        return c.json({ error: "User is not a member of this workspace", code: "USER_NOT_IN_WORKSPACE" }, 404);
+        return fail(c, 404, "USER_NOT_IN_WORKSPACE", "User is not a member of this workspace");
       }
 
       const assigned = await rbac.assignRole(workspace.id, userId, roleId);
-      if (!assigned) {
-        return c.json({ error: "Role not found in this workspace" }, 404);
-      }
+      if (!assigned) return roleNotFound(c);
 
       return c.json({ success: true }, 200);
     } catch (err) {
       console.error("rbac-policy: POST /roles/assign failed", err);
-      return c.json({ error: "Failed to assign role" }, 500);
+      return fail(c, 500, "INTERNAL_ERROR", "Failed to assign role");
     }
   });
 
-  // Revoke a role from a user. A non-owner may not revoke a role carrying permissions they do not hold.
+  // Revoke a role from a user. A non-owner may not revoke a role carrying permissions they do not hold. A role that does
+  // not exist in the caller's workspace is 404, as for assign (story 3.2: before, it answered 200 `success: false`).
   app.post("/roles/revoke", requirePermission("roles", "assign"), async (c) => {
     const workspace = c.get("workspace")!;
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
+      return invalidJson(c);
     }
 
     const parsed = AssignRoleSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: "Invalid userId or roleId" }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", "Invalid userId or roleId");
     }
 
     const rbac = new RbacService(c.env.DB);
     try {
+      const rolePermissions = await rbac.getRolePermissions(workspace.id, parsed.data.roleId);
+      if (!rolePermissions) return roleNotFound(c);
       if (!isOwner(workspace)) {
-        const rolePermissions = await rbac.getRolePermissions(workspace.id, parsed.data.roleId);
-        if (rolePermissions) {
-          const missing = await rbac.missingGrants(workspace.id, c.get("user")!.uid, rolePermissions);
-          if (missing.length > 0) return c.json(grantExceeds(missing), 403);
-        }
+        const missing = await rbac.missingGrants(workspace.id, c.get("user")!.uid, rolePermissions);
+        if (missing.length > 0) return grantExceeds(c, missing);
       }
 
       const revoked = await rbac.revokeRole(workspace.id, parsed.data.userId, parsed.data.roleId);
       return c.json({ success: revoked }, 200);
     } catch (err) {
       console.error("rbac-policy: POST /roles/revoke failed", err);
-      return c.json({ error: "Failed to revoke role" }, 500);
+      return fail(c, 500, "INTERNAL_ERROR", "Failed to revoke role");
     }
   });
 
@@ -229,13 +247,13 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
     const user = c.get("user");
     const workspace = c.get("workspace");
     if (!user || !workspace) {
-      return c.json({ error: "Unauthorized" }, 401);
+      return fail(c, 401, "UNAUTHORIZED", "Unauthorized");
     }
 
     const resource = c.req.query("resource");
     const action = c.req.query("action");
     if (!resource || !action) {
-      return c.json({ error: "Missing resource or action query parameter" }, 400);
+      return fail(c, 400, "VALIDATION_ERROR", "Missing resource or action query parameter");
     }
 
     if (workspace.role === "owner") {

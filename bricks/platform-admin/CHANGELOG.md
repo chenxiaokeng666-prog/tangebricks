@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.0.0 — conformance kit (story 3.2)
+
+### Breaking
+
+- Every error answer has the shared shape `{ error: { code, message } }`; a grant's refusals keep `auditId` beside
+  `error`, and the approval gate's 403 keeps `status`. Before, `error` was a plain string with `code` beside it. The
+  codes are unchanged; a request with no session is now `UNAUTHORIZED`, a gate failure `INTERNAL_ERROR`, and an API key
+  caller still `API_KEY_FORBIDDEN` (now in the same shape). Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`.
+
+### Added
+
+- A user decision that changes something answers `changed: true`.
+- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`), with tests that a non-operator acting as
+  owner of another workspace is refused on every route and changes nothing, and that racing grants, suspensions and
+  approvals have one effect and one audit row. Tenant isolation is skipped with its reason recorded: every route is the
+  cross-workspace operator console, covered by the non-operator test.
+
+### Fixed
+
+- Approving an already approved user (or rejecting a rejected one) rewrote the decision and appended a second audit
+  row. It now answers 200 `{ user, changed: false, auditId: null }` and writes nothing, as a repeated suspension or flag
+  override already did.
+
 ## 1.1.0 — a host's own operator list, and writes through views (story 2.8)
 
 - `isOperator` option: a host's own operator check, in place of `PX_PLATFORM_OPERATORS`. Only `true` admits; a resolver

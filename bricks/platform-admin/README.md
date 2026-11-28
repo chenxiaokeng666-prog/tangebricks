@@ -16,6 +16,43 @@ with your own operator check), `PLATFORM_AUDIT_SCOPE`, the approval helpers (`fi
 - `resolveOperator(resolver, env, userId)`: whether a user is an operator, by `isOperator` or `PX_PLATFORM_OPERATORS`; `"failed"` when the resolver throws.
 - `OperatorResolver`: the type of `isOperator`, `(env, userId) => boolean | Promise<boolean>`.
 
+Every error answer is `{ error: { code, message } }`; a grant's refusals also carry `auditId` beside `error`. The
+approval gate answers 403 `{ error: { code: "USER_NOT_APPROVED", message }, status }`.
+
+## Using it
+
+Mounted at `/api`, outside the workspace guard, after the identity middleware (the manifest's `worker.routes`). The
+caller must be a platform operator: a user id listed in `PX_PLATFORM_OPERATORS` (or admitted by your `isOperator`).
+
+Every cookie-authenticated `POST`, `PUT`, `PATCH` or `DELETE` below sends `Origin: $APP`: the app's CSRF guard refuses
+a cookie-authenticated write from any other origin (403 `CSRF_ORIGIN_MISMATCH`), and curl sends no `Origin` by itself.
+Reads and API-key (bearer) calls need none.
+
+```sh
+# The app sets PX_PLATFORM_OPERATORS="usr_ops_1,usr_ops_2" (a Worker variable).
+curl "$APP/api/platform/workspaces?limit=50" -b ops-cookies.txt                         # the workspace registry
+curl "$APP/api/platform/workspaces/$WS" -b ops-cookies.txt                              # registry row, wallet, overrides
+
+# Grant 100 credits. The idempotencyKey makes a retry a duplicate (same auditId, no second grant).
+curl -X POST "$APP/api/platform/workspaces/$WS/credits" -b ops-cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"amount":100,"reason":"Goodwill for outage #12","idempotencyKey":"outage-12-goodwill"}'
+
+curl -X POST "$APP/api/platform/workspaces/$WS/suspend" -b ops-cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"reason":"Payment fraud report #881"}'
+curl -X PUT "$APP/api/platform/workspaces/$WS/flags/beta_ui" -b ops-cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"enabled":true,"reason":"Early access"}'
+curl -X POST "$APP/api/platform/users/usr_123/approve" -b ops-cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"reason":"Verified business email"}'
+```
+
+Anyone else, a workspace owner included, gets 403 `NOT_PLATFORM_OPERATOR` on every route and sees nothing of any
+workspace. Repeating a change that is already in place (a grant with the same key, a second suspension, the same flag
+value, an approval of an approved user) changes nothing and writes no second audit row; racing repeats have one effect.
+
+The brick is not part of the Reference AI SaaS template; add it to a blueprint with `multi-workspace` and `audit-trail`
+(and `credit-wallet` / `feature-flags` for grants and overrides). `test/conformance.workerd.test.ts` runs the shared
+brick conformance kit against those bricks' real migrations, plus the isolation and racing-write tests above.
+
 ## Who is an operator
 
 An operator is a user whose id is listed in the `PX_PLATFORM_OPERATORS` env var, comma-separated:
@@ -71,8 +108,8 @@ in its audit row. Every change is rate-limited per operator (bucket `platform-ad
 | `PUT /workspaces/:id/flags/:flagKey` `{ enabled, reason }` | Sets the workspace's override through feature-flags' `flagOverrides`. Setting the current value is a no-op (200 `{ changed: false }`, no audit row); if the override or the workspace's delete fence changes while the request runs, nothing is written and the answer is 409 (`CHANGED_CONCURRENTLY` or `WORKSPACE_DELETING`). It obeys feature-flags' `allowWorkspaceOverrides` setting (story 1.12): when that is off the answer is 409 `OVERRIDES_DISABLED`. An unknown flag is 404. |
 | `DELETE /workspaces/:id/flags/:flagKey` `{ reason }` | Clears the override, under the same rules. Without feature-flags both flag routes answer 503. |
 | `GET /users?status=pending&limit=&after=` | Lists approval records by status (`pending`, `approved` or `rejected`), in pages of at most 100. |
-| `POST /users/:uid/approve` `{ reason }` | Approves a user. This works before they have ever signed in. |
-| `POST /users/:uid/reject` `{ reason }` | Rejects a user. The gate then refuses them again. |
+| `POST /users/:uid/approve` `{ reason }` | Approves a user. This works before they have ever signed in. Already approved: 200 `{ changed: false }`, no audit row. |
+| `POST /users/:uid/reject` `{ reason }` | Rejects a user. The gate then refuses them again. Already rejected: 200 `{ changed: false }`, no audit row. |
 
 An unknown workspace is 404. With no workspace registry (no multi-workspace brick), every workspace route (reads,
 grants, suspension, flags) answers 503 `NOT_CONFIGURED`. A workspace whose delete is in progress (story 1.10's fence,

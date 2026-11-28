@@ -71,13 +71,13 @@ describe("In-App Notification Service Core Logic", () => {
 
     expect(await service.getUnreadCount(USER_ALICE)).toBe(1);
 
-    const changed = await service.markAsRead(n.id, USER_ALICE);
+    const changed = await service.markAsRead(n.id, USER_ALICE, WS_ALPHA);
     expect(changed).toBe(true);
 
     expect(await service.getUnreadCount(USER_ALICE)).toBe(0);
 
     // Calling markAsRead again returns false since it is already read
-    expect(await service.markAsRead(n.id, USER_ALICE)).toBe(false);
+    expect(await service.markAsRead(n.id, USER_ALICE, WS_ALPHA)).toBe(false);
   });
 
   it("marks all notifications as read in a single batch", async () => {
@@ -105,15 +105,15 @@ describe("In-App Notification Service Core Logic", () => {
     expect(bobsList[0]?.title).toBe("Bob Secret");
 
     // Bob cannot mark Alice's notification as read
-    const hackRead = await service.markAsRead(nAlice.id, USER_BOB);
+    const hackRead = await service.markAsRead(nAlice.id, USER_BOB, WS_ALPHA);
     expect(hackRead).toBe(false);
 
     // Bob cannot delete Alice's notification
-    const hackDel = await service.delete(nAlice.id, USER_BOB);
+    const hackDel = await service.delete(nAlice.id, USER_BOB, WS_ALPHA);
     expect(hackDel).toBe(false);
 
     // Alice deletes her notification
-    const aliceDel = await service.delete(nAlice.id, USER_ALICE);
+    const aliceDel = await service.delete(nAlice.id, USER_ALICE, WS_ALPHA);
     expect(aliceDel).toBe(true);
   });
 });
@@ -201,6 +201,7 @@ describe("In-App Notification HTTP API", () => {
     const app = new Hono<NotificationEnv>();
     app.use("*", async (c, next) => {
       c.set("user", { uid: USER_ALICE, email: "alice@example.com" });
+      c.set("ctx", Object.freeze({ userId: USER_ALICE, workspaceId: WS_ALPHA, role: "member" }));
       await next();
     });
     app.route("/api", createNotificationRoutes());
@@ -219,6 +220,27 @@ describe("In-App Notification HTTP API", () => {
     expect(await again.json()).toEqual({ ok: true, changed: false });
     expect((await app.request(`/api/notifications/${nAlice.id}`, { method: "DELETE" }, { DB: db })).status).toBe(200);
     expect((await app.request(`/api/notifications/${nAlice.id}`, { method: "DELETE" }, { DB: db })).status).toBe(404);
+  });
+
+  it("story 3.2: PATCH /:id/read and DELETE /:id need the verified workspace (400 MISSING_WORKSPACE_CONTEXT) and change nothing without it", async () => {
+    const service = new NotificationService(db);
+    const n = await service.create({ userId: USER_ALICE, workspaceId: WS_ALPHA, title: "Alice", body: "A" });
+    const app = new Hono<NotificationEnv>();
+    app.use("*", async (c, next) => {
+      c.set("user", { uid: USER_ALICE, email: "alice@example.com" });
+      await next();
+    });
+    app.route("/api", createNotificationRoutes());
+
+    for (const [path, method] of [
+      [`/api/notifications/${n.id}/read`, "PATCH"],
+      [`/api/notifications/${n.id}`, "DELETE"],
+    ] as const) {
+      const res = await app.request(path, { method }, { DB: db });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("MISSING_WORKSPACE_CONTEXT");
+    }
+    expect(await service.getUnreadCount(USER_ALICE, WS_ALPHA)).toBe(1);
   });
 
   describe("POST /notifications authorisation (story 0.6, audit risk 21)", () => {

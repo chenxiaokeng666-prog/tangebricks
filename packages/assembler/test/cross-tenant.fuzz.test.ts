@@ -682,7 +682,7 @@ function judge(attack: Attack, route: RouteInfo, obs: Observation, secrets: stri
   if (attack === "NOT_OPERATOR" && obs.viaKey) {
     if (obs.status !== 401 && !(obs.status === 403 && /"code":"API_KEY_FORBIDDEN"/.test(obs.body)))
       problems.push(`API key got status ${obs.status}, expected 401 or 403 API_KEY_FORBIDDEN`);
-  } else if (attack === "NOT_OPERATOR" && (obs.status !== 403 || !/"code":"NOT_PLATFORM_OPERATOR"/.test(obs.body))) {
+  } else if (attack === "NOT_OPERATOR" && (obs.status !== 403 || !/"error":{"code":"NOT_PLATFORM_OPERATOR"/.test(obs.body))) {
     problems.push(`non-operator got status ${obs.status}, expected 403 NOT_PLATFORM_OPERATOR`);
   }
   if (attack === "NOT_OPERATOR" && obs.platformAfter !== obs.platformBefore) problems.push("workspace suspension, approval or audit records changed");

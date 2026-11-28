@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "32213f17d01c8da3ea647a7ad3752c776d89bec1ae34a2e65ba6b8918f22fc94",
+  "catalogVersion": "03d09051a47fc8bb72b879cb4cf5e50a6db4cf78df0245dd4e5625cfaf647aa6",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -39,8 +39,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -127,8 +127,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -215,8 +215,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 29
         }
       },
@@ -317,8 +317,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 32
         }
       },
@@ -429,8 +429,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 42
         }
       },
@@ -505,7 +505,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "core-auth",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -538,7 +538,7 @@
         "category": "identity",
         "summary": "Better Auth email/password and GitHub OAuth authentication with D1 sessions and bearer tokens.",
         "maturity": "beta",
-        "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/better-auth.test.ts",
         "keywords": [
           "login",
@@ -553,8 +553,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 126
         }
       },
@@ -849,8 +849,8 @@
           "DEFAULT_ADAPTER_FAKE"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 235
         }
       },
@@ -1049,8 +1049,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 135
         }
       },
@@ -1145,8 +1145,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -1218,8 +1218,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 72
         }
       },
@@ -1320,8 +1320,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 56
         }
       },
@@ -1417,8 +1417,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -1550,8 +1550,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 119
         }
       },
@@ -1582,7 +1582,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "edge-traffic-armor",
-      "version": "1.1.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -1609,15 +1609,15 @@
         "category": "governance",
         "summary": "Rate limiting, IP rules, bot checks, and incident logs.",
         "maturity": "beta",
-        "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/armor.test.ts",
         "derivedTier": "beta",
         "blockers": [
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 49
         }
       },
@@ -1713,8 +1713,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 59
         }
       },
@@ -1805,8 +1805,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 60
         }
       },
@@ -1862,7 +1862,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "in-app-notifications",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -1873,7 +1873,8 @@
         "workspace-context"
       ],
       "migrations": [
-        "migrations/0001_in_app_notifications.sql"
+        "migrations/0001_in_app_notifications.sql",
+        "migrations/0002_notification_idempotency.sql"
       ],
       "routePrefixes": [
         "notifications"
@@ -1915,15 +1916,15 @@
         "category": "communication",
         "summary": "In-app notification feed, unread badges, and alerts.",
         "maturity": "beta",
-        "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/notifications.test.ts",
         "derivedTier": "beta",
         "blockers": [
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 46
         }
       },
@@ -2018,8 +2019,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 74
         }
       },
@@ -2115,8 +2116,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 48
         }
       },
@@ -2246,8 +2247,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 48
         }
       },
@@ -2354,8 +2355,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -2414,7 +2415,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "metered-usage",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -2443,15 +2444,15 @@
         "category": "billing",
         "summary": "Usage event counters, windows, and overage tracking.",
         "maturity": "beta",
-        "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/metering.test.ts",
         "derivedTier": "beta",
         "blockers": [
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 76
         }
       },
@@ -2556,8 +2557,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 111
         }
       },
@@ -2654,8 +2655,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -2821,8 +2822,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 87
         }
       },
@@ -2928,8 +2929,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 307
         }
       },
@@ -3068,8 +3069,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 62
         }
       },
@@ -3123,7 +3124,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "platform-admin",
-      "version": "1.1.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -3161,15 +3162,15 @@
         "category": "governance",
         "summary": "Audited operator actions across workspaces: credit grants, suspension, flag overrides and user approval.",
         "maturity": "beta",
-        "maturityReason": "NEW_BRICK: Operator routes are covered by the attack suite; promotion to production needs the shared conformance kit (UC5.3).",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/platform-admin.test.ts",
         "derivedTier": "beta",
         "blockers": [
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 454
         }
       },
@@ -3323,8 +3324,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 26
         }
       },
@@ -3373,7 +3374,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "public-api-keys",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -3384,7 +3385,8 @@
       ],
       "migrations": [
         "migrations/0001_public_api_keys.sql",
-        "migrations/0002_key_role_and_creator.sql"
+        "migrations/0002_key_role_and_creator.sql",
+        "migrations/0003_key_idempotency.sql"
       ],
       "routePrefixes": [
         "api-keys"
@@ -3400,15 +3402,15 @@
         "category": "developer",
         "summary": "Workspace SHA-256 API keys with scopes and revocation.",
         "maturity": "beta",
-        "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/keys.test.ts",
         "derivedTier": "beta",
         "blockers": [
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 92
         }
       },
@@ -3485,8 +3487,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 51
         }
       },
@@ -3544,7 +3546,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "rbac-policy",
-      "version": "1.0.1",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -3554,7 +3556,8 @@
         "workspace-context"
       ],
       "migrations": [
-        "migrations/0001_rbac_policy.sql"
+        "migrations/0001_rbac_policy.sql",
+        "migrations/0002_role_idempotency.sql"
       ],
       "routePrefixes": [
         "roles",
@@ -3576,15 +3579,15 @@
         "category": "identity",
         "summary": "Workspace role-based access control and permissions.",
         "maturity": "beta",
-        "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/rbac.test.ts",
         "derivedTier": "beta",
         "blockers": [
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 78
         }
       },
@@ -3679,8 +3682,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -3789,8 +3792,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -3876,8 +3879,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 28
         }
       },
@@ -3917,7 +3920,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "subscription-plans",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -3970,7 +3973,7 @@
         "category": "billing",
         "summary": "Subscription plan catalog, tier changes, and limits.",
         "maturity": "beta",
-        "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit.",
+        "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
         "behaviourTest": "test/plans.test.ts",
         "keywords": [
           "plans",
@@ -3984,8 +3987,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 75
         }
       },
@@ -4124,8 +4127,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 36
         }
       },
@@ -4207,8 +4210,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 34
         }
       },
@@ -4290,8 +4293,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 31
         }
       },
@@ -4374,8 +4377,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 39
         }
       },
@@ -4437,8 +4440,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 33
         }
       },
@@ -4546,8 +4549,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 76
         }
       },
@@ -4693,8 +4696,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-          "runAt": "2026-11-28T11:26:15.666Z",
+          "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+          "runAt": "2026-11-28T20:54:41.947Z",
           "assertionCount": 0
         }
       },
@@ -5367,8 +5370,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-            "runAt": "2026-11-28T11:26:15.702Z",
+            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+            "runAt": "2026-11-28T20:54:41.961Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -6779,8 +6782,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-            "runAt": "2026-11-28T11:26:15.702Z",
+            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+            "runAt": "2026-11-28T20:54:41.961Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -8451,8 +8454,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-            "runAt": "2026-11-28T11:26:15.702Z",
+            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+            "runAt": "2026-11-28T20:54:41.961Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -10126,8 +10129,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-            "runAt": "2026-11-28T11:26:15.702Z",
+            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+            "runAt": "2026-11-28T20:54:41.961Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -11421,8 +11424,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "714eab4acaef171a199d37035b00c77b4235195d",
-            "runAt": "2026-11-28T11:26:15.702Z",
+            "gitSha": "b8c857a570f59ef12c131d0c46b97357a622af3f",
+            "runAt": "2026-11-28T20:54:41.961Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {

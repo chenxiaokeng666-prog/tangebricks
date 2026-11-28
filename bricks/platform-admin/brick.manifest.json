@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "platform-admin",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "platform-admin"
@@ -96,7 +96,7 @@
     "category": "governance",
     "summary": "Audited operator actions across workspaces: credit grants, suspension, flag overrides and user approval.",
     "maturity": "beta",
-    "maturityReason": "NEW_BRICK: Operator routes are covered by the attack suite; promotion to production needs the shared conformance kit (UC5.3).",
+    "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it.",
     "behaviourTest": "test/platform-admin.test.ts"
   },
   "globalTables": [

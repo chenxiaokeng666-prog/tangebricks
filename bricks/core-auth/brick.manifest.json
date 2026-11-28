@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "core-auth",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "user-identity",
@@ -127,7 +127,7 @@
     "keywords": ["login", "signup", "password", "sessions", "oauth", "github"],
     "maturity": "beta",
     "behaviourTest": "test/better-auth.test.ts",
-    "maturityReason": "CONFORMANCE_KIT_MISSING: Missing shared brick conformance kit suite (UC5.3); promotion to production requires passing conformance kit."
+    "maturityReason": "PENDING_EVIDENCE_REFRESH: runs the conformance kit since story 3.2 and derives production; declared beta until committed tier evidence records it."
   },
   "secrets": [
     {

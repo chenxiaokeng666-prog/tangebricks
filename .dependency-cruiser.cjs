@@ -21,6 +21,10 @@ const REASON = {
     "multi-workspace's test stubs (stubWorkspaceContext, stubIdentity) are shared by other bricks' tests. They are test " +
     "code, so they are not in @poc/multi-workspace's exports or tarball; the proven bricks' copies of these imports also " +
     "feed the proof inputsHash. Follow-up: a shared test-support package.",
+  conformanceStub:
+    "multi-workspace's conformance stub (conformanceContext) stands in for the identity and workspace middleware when a " +
+    "brick runs the shared conformance kit (story 3.2). Test code shared by several bricks' tests, not in " +
+    "@poc/multi-workspace's exports or tarball. Follow-up: a shared test-support package.",
   sqliteD1:
     "credit-wallet's Node SQLite D1 adapter (client/test/support/sqlite-d1.ts) is test code reused by Node-side tests; it " +
     "is not part of @poc/credit-wallet's exports. Follow-up: move it to a shared test-support package.",
@@ -44,6 +48,7 @@ const REASON = {
 
 const STUB_CTX = "bricks/multi-workspace/test/support/stub-workspace-context.ts";
 const STUB_ID = "bricks/multi-workspace/test/support/stub-identity.ts";
+const CONF_CTX = "bricks/multi-workspace/test/support/conformance-context.ts";
 const SQLITE_D1 = "bricks/credit-wallet/client/test/support/sqlite-d1.ts";
 const EMITTED = "test/support/emitted-worker.ts";
 const BLUEPRINTS = "test/support/blueprints.ts";
@@ -91,6 +96,11 @@ const EXCEPTIONS = {
       to: [STUB_ID, SQLITE_D1],
       reason: `${REASON.stubs} ${REASON.sqliteD1}`,
     },
+    // Story 3.2: the segment bricks' conformance tests share multi-workspace's conformance stub (identity, workspace
+    // context and, optionally, membership in mw_members).
+    ...["edge-traffic-armor", "in-app-notifications", "metered-usage", "platform-admin", "public-api-keys", "rbac-policy", "subscription-plans"].map(
+      (brick) => ({ from: `bricks/${brick}/test/conformance.workerd.test.ts`, to: [CONF_CTX], reason: REASON.conformanceStub }),
+    ),
     { from: "bricks/scripting-sandbox/test/escape.node.test.ts", to: [SQLITE_D1], reason: REASON.sqliteD1 },
     { from: "bricks/scripting-sandbox/test/noninterference.node.test.ts", to: [SQLITE_D1], reason: REASON.sqliteD1 },
   ],

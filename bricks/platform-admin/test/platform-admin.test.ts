@@ -167,7 +167,7 @@ describe("operator gate", () => {
           headers: { "x-platform-operator": "1", "x-px-platform-operators": user },
         });
         expect(res.status, `${user} ${r.method} ${r.path}`).toBe(403);
-        expect(res.json.code, `${user} ${r.method} ${r.path}`).toBe("NOT_PLATFORM_OPERATOR");
+        expect(res.json.error.code, `${user} ${r.method} ${r.path}`).toBe("NOT_PLATFORM_OPERATOR");
       }
     }
     // Refused before the body is read: an invalid body is still 403, not 400.
@@ -183,7 +183,7 @@ describe("operator gate", () => {
       for (const r of ROUTES) {
         const res = await call(app, r.method, r.path, { user: OPERATOR, body: r.body, env: e });
         expect(res.status, `${r.method} ${r.path}`).toBe(403);
-        expect(res.json.code).toBe("NOT_PLATFORM_OPERATOR");
+        expect(res.json.error.code).toBe("NOT_PLATFORM_OPERATOR");
       }
     }
     expect(await suspendedFlag(WS_A)).toBe(0);
@@ -205,7 +205,7 @@ describe("operator gate", () => {
     expect((await auditRows(WS_A)).map((r) => [r.action, r.actor_id])).toEqual([["platform.workspace.suspend", "host-op"]]);
     // The env list no longer counts once a resolver is given, and a truthy non-true answer admits nobody.
     const envListed = await call(app, "GET", "/api/platform/workspaces", { user: OPERATOR, env });
-    expect([envListed.status, envListed.json.code]).toEqual([403, "NOT_PLATFORM_OPERATOR"]);
+    expect([envListed.status, envListed.json.error.code]).toEqual([403, "NOT_PLATFORM_OPERATOR"]);
     const truthy = appWith({ ...FULL, isOperator: () => "yes" as never });
     expect((await call(truthy, "GET", "/api/platform/workspaces", { user: "host-op", env })).status).toBe(403);
     expect(seen).toEqual([
@@ -225,7 +225,7 @@ describe("operator gate", () => {
       for (const r of ROUTES) {
         const res = await call(app, r.method, r.path, { user: OPERATOR, body: r.body });
         expect(res.status, `${r.method} ${r.path}`).toBe(500);
-        expect(res.json).toEqual({ error: "The operator check failed", code: "OPERATOR_CHECK_FAILED" });
+        expect(res.json).toEqual({ error: { code: "OPERATOR_CHECK_FAILED", message: "The operator check failed" } });
       }
       expect((await call(app, "POST", `/api/platform/workspaces/${WS_A}/suspend`, { user: OPERATOR, body: "{not json" })).status).toBe(500);
     }
@@ -241,7 +241,7 @@ describe("operator gate", () => {
       expect((await call(app, r.method, r.path, { body: r.body })).status, `${r.method} ${r.path}`).toBe(401);
       const key = await call(app, r.method, r.path, { user: OPERATOR, body: r.body, headers: { "x-test-api-key": "1" } });
       expect(key.status, `${r.method} ${r.path}`).toBe(403);
-      expect(key.json.code).toBe("API_KEY_FORBIDDEN");
+      expect(key.json.error.code).toBe("API_KEY_FORBIDDEN");
     }
     expect(await auditRows(WS_A)).toEqual([]);
   });
@@ -404,7 +404,7 @@ describe("credit grants", () => {
       body: { amount: 1, reason: "r", idempotencyKey: "k" },
     });
     expect(suspended.status).toBe(404);
-    expect(suspended.json.code).toBe("WALLET_NOT_FOUND");
+    expect(suspended.json.error.code).toBe("WALLET_NOT_FOUND");
     expect((await db.prepare("SELECT COUNT(*) AS n FROM credit_wallets WHERE workspace_id = ?").bind(WS_B).first<{ n: number }>())?.n).toBe(0);
     expect((await auditRows(WS_B)).map((r) => r.metadata.status)).toEqual(["pending", "refused"]);
     expect((await auditRows(WS_B))[1]!.metadata).toMatchObject({ refusal: "WALLET_NOT_FOUND" });
@@ -418,7 +418,7 @@ describe("credit grants", () => {
       body: { amount: 3, reason: "r", idempotencyKey: "same" },
     });
     expect(reused.status).toBe(409);
-    expect(reused.json.code).toBe("IDEMPOTENCY_KEY_REUSED");
+    expect(reused.json.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
     expect(await walletCharger.balanceMilli(db, WS_A)).toBe(2000);
     // The refused reuse added no audit row: one pending row and its applied outcome only.
     expect((await auditRows(WS_A)).map((r) => r.metadata.status)).toEqual(["pending", "applied"]);
@@ -429,7 +429,7 @@ describe("credit grants", () => {
       body: { amount: 1, reason: "r", idempotencyKey: "taken" },
     });
     expect(taken.status).toBe(409);
-    expect(taken.json.code).toBe("IDEMPOTENCY_KEY_REUSED");
+    expect(taken.json.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
 
     const noWallet = appWith({ ...FULL, charger: undefined });
     const res = await call(noWallet, "POST", `/api/platform/workspaces/${WS_A}/credits`, {
@@ -437,7 +437,7 @@ describe("credit grants", () => {
       body: { amount: 1, reason: "r", idempotencyKey: "k2" },
     });
     expect(res.status).toBe(503);
-    expect(res.json.code).toBe("NOT_CONFIGURED");
+    expect(res.json.error.code).toBe("NOT_CONFIGURED");
   });
 });
 
@@ -493,7 +493,7 @@ describe("suspension", () => {
     ] as const) {
       const res = await call(app, method, path, { user: OPERATOR, body });
       expect(res.status, `${method} ${path}`).toBe(409);
-      expect(res.json.code).toBe("WORKSPACE_DELETING");
+      expect(res.json.error.code).toBe("WORKSPACE_DELETING");
     }
     expect(await reasonOf(WS_B)).toEqual({ suspended: 1, suspended_reason: "deleting" });
     expect(await auditRows(WS_B)).toEqual([]);
@@ -506,7 +506,7 @@ describe("suspension", () => {
       for (const action of ["suspend", "unsuspend"]) {
         const res = await call(app, "POST", `/api/platform/workspaces/${WS_A}/${action}`, { user: OPERATOR, body: { reason: "r" } });
         expect(res.status, `${String(reason)} ${action}`).toBe(409);
-        expect(res.json.code).toBe("SUSPENDED_OTHERWISE");
+        expect(res.json.error.code).toBe("SUSPENDED_OTHERWISE");
       }
       expect(await reasonOf(WS_A)).toEqual({ suspended: 1, suspended_reason: reason });
     }
@@ -568,7 +568,7 @@ describe("suspension", () => {
     const noRegistry = { DB: fresh, PX_PLATFORM_OPERATORS: OPERATOR };
     const res = await call(app, "POST", `/api/platform/workspaces/${WS_A}/suspend`, { user: OPERATOR, body: { reason: "r" }, env: noRegistry });
     expect(res.status).toBe(503);
-    expect(res.json.code).toBe("NOT_CONFIGURED");
+    expect(res.json.error.code).toBe("NOT_CONFIGURED");
     expect((await call(app, "GET", "/api/platform/workspaces", { user: OPERATOR, env: noRegistry })).status).toBe(503);
     expect((await call(app, "GET", `/api/platform/workspaces/${WS_A}`, { user: OPERATOR, env: noRegistry })).status).toBe(503);
     for (const [method, path, body] of [
@@ -579,7 +579,7 @@ describe("suspension", () => {
     ] as const) {
       const r = await call(app, method, path, { user: OPERATOR, body, env: noRegistry });
       expect(r.status, `${method} ${path}`).toBe(503);
-      expect(r.json.code).toBe("NOT_CONFIGURED");
+      expect(r.json.error.code).toBe("NOT_CONFIGURED");
     }
     expect(await auditRows(WS_A)).toEqual([]);
     expect((await db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").first<{ n: number }>())?.n).toBe(0);
@@ -611,7 +611,7 @@ describe("feature flag overrides", () => {
     const locked = appWith({ ...FULL, flagOverridesAllowed: false });
     const refused = await call(locked, "PUT", `/api/platform/workspaces/${WS_A}/flags/beta`, { user: OPERATOR, body: { enabled: true, reason: "r" } });
     expect(refused.status).toBe(409);
-    expect(refused.json.code).toBe("OVERRIDES_DISABLED");
+    expect(refused.json.error.code).toBe("OVERRIDES_DISABLED");
     expect((await call(locked, "DELETE", `/api/platform/workspaces/${WS_A}/flags/beta`, { user: OPERATOR, body: { reason: "r" } })).status).toBe(409);
     expect(
       (
@@ -647,7 +647,7 @@ describe("audit guarantee", () => {
       body: { amount: 5, reason: "r", idempotencyKey: "k" },
     });
     expect(grant.status).toBe(503);
-    expect(grant.json.code).toBe("AUDIT_UNAVAILABLE");
+    expect(grant.json.error.code).toBe("AUDIT_UNAVAILABLE");
     expect((await call(app, "POST", `/api/platform/workspaces/${WS_A}/suspend`, { user: OPERATOR, body: { reason: "r" } })).status).toBe(500);
     expect((await call(app, "PUT", `/api/platform/workspaces/${WS_A}/flags/beta`, { user: OPERATOR, body: { enabled: true, reason: "r" } })).status).toBe(500);
     expect((await call(app, "POST", "/api/platform/users/carol/approve", { user: OPERATOR, body: { reason: "r" } })).status).toBe(500);
@@ -721,7 +721,7 @@ describe("user approval gate", () => {
     const app = gatedApp();
     const first = await call(app, "GET", "/api/things", { user: "carol" });
     expect(first.status).toBe(403);
-    expect(first.json.code).toBe("USER_NOT_APPROVED");
+    expect(first.json.error.code).toBe("USER_NOT_APPROVED");
     const pending = await call(app, "GET", "/api/platform/users?status=pending", { user: OPERATOR });
     expect(pending.json).toMatchObject({ approvalGate: true, users: [expect.objectContaining({ userId: "carol", status: "pending", decidedBy: null })] });
 
@@ -734,7 +734,7 @@ describe("user approval gate", () => {
     expect(rejected.status).toBe(200);
     const refused = await call(app, "GET", "/api/things", { user: "carol" });
     expect(refused.status).toBe(403);
-    expect(refused.json).toMatchObject({ code: "USER_NOT_APPROVED", status: "rejected" });
+    expect(refused.json).toMatchObject({ error: { code: "USER_NOT_APPROVED" }, status: "rejected" });
 
     // Decisions are audited in the platform scope (a person, not a workspace).
     expect((await auditRows(PLATFORM_AUDIT_SCOPE)).map((r) => [r.action, r.target_type, r.target_id, r.metadata.before, r.metadata.after])).toEqual([
@@ -751,8 +751,8 @@ describe("user approval gate", () => {
     // An API key is judged by its creator: refused while the creator is pending or rejected, or unknown.
     const viaKey = (creator?: string) =>
       call(app, "GET", "/api/things", { user: "apikey:k1", headers: { "x-test-api-key": "1", ...(creator ? { "x-test-key-creator": creator } : {}) } });
-    expect((await viaKey()).json.code).toBe("USER_NOT_APPROVED");
-    expect((await viaKey("erin")).json.code).toBe("USER_NOT_APPROVED");
+    expect((await viaKey()).json.error.code).toBe("USER_NOT_APPROVED");
+    expect((await viaKey("erin")).json.error.code).toBe("USER_NOT_APPROVED");
     expect((await call(app, "POST", "/api/platform/users/erin/reject", { user: OPERATOR, body: { reason: "fraud" } })).status).toBe(200);
     expect((await viaKey("erin")).status).toBe(403);
     expect((await call(app, "POST", "/api/platform/users/frank/approve", { user: OPERATOR, body: { reason: "ok" } })).status).toBe(200);
@@ -787,7 +787,7 @@ describe("user approval gate", () => {
       throw new Error("down");
     });
     const res = await call(broken, "GET", "/api/things", { user: "host-op", env: { DB: db } });
-    expect([res.status, res.json.code]).toEqual([403, "USER_NOT_APPROVED"]);
+    expect([res.status, res.json.error.code]).toEqual([403, "USER_NOT_APPROVED"]);
   });
 
   test("a decision guarded by a status that changed meanwhile is refused with 409 and writes neither row", async () => {
@@ -808,7 +808,7 @@ describe("user approval gate", () => {
       env: { DB: racing, PX_PLATFORM_OPERATORS: OPERATOR },
     });
     expect(res.status).toBe(409);
-    expect(res.json.code).toBe("CHANGED_CONCURRENTLY");
+    expect(res.json.error.code).toBe("CHANGED_CONCURRENTLY");
     expect(await db.prepare("SELECT status FROM pa_user_approvals WHERE user_id = 'gina'").first()).toEqual({ status: "rejected" });
     expect(await auditRows(PLATFORM_AUDIT_SCOPE)).toEqual([]);
     // A user with no row yet: a concurrent first row makes the guarded insert write nothing either.
