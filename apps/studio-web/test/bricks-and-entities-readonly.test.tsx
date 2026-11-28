@@ -70,7 +70,7 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
 
     // Production badge on dynamic-entities, Beta on core-auth
     expect(screen.getByTestId("enabled-brick-maturity-dynamic-entities").textContent).toBe("Production ✓");
-    expect(screen.getByTestId("enabled-brick-maturity-core-auth").textContent).toBe("Beta ◆");
+    expect(screen.getByTestId("enabled-brick-maturity-core-auth").textContent).toBe("Production ✓"); // production since story 3.2
 
     // Beta badge + maturityReason on llm-gateway (agent-sandbox, used here before, is quarantined since story 0.11)
     expect(screen.getByTestId("enabled-brick-maturity-llm-gateway").textContent).toBe("Beta ◆");
