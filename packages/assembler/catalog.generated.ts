@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "d376c2a117a34b642ff0ec986e98f5fc27943a37547f0eba09a8cd1fd2c1d1e9",
+  "catalogVersion": "32d9855f9d1623e294296f3c073987884e8fb3af81d6d42d8e6e19f473312eae",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -491,7 +491,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -522,7 +522,7 @@ export const catalog: Catalog = {
         "ui": {
           "displayName": "Core Authentication",
           "category": "identity",
-          "summary": "Better Auth email/password and GitHub OAuth authentication with D1 sessions and bearer tokens.",
+          "summary": "Email/password, password reset and sign-in links on Better Auth. The default outbox stores emails; set a real provider to reach inboxes.",
           "maturity": "production",
           "behaviourTest": "test/better-auth.test.ts",
           "keywords": [
@@ -531,7 +531,9 @@ export const catalog: Catalog = {
             "password",
             "sessions",
             "oauth",
-            "github"
+            "github",
+            "password-reset",
+            "magic-link"
           ]
         },
         "secrets": [
@@ -656,6 +658,60 @@ export const catalog: Catalog = {
             "windowSeconds": 3600,
             "key": "field:email",
             "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/sign-in/magic-link",
+            "bucket": "auth-magic-link-ip",
+            "limit": 5,
+            "windowSeconds": 3600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/sign-in/magic-link",
+            "bucket": "auth-magic-link-account",
+            "limit": 3,
+            "windowSeconds": 3600,
+            "key": "field:email",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/reset-password",
+            "bucket": "auth-reset-complete-ip",
+            "limit": 10,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "GET",
+            "path": "/auth/reset-password/:token",
+            "bucket": "auth-reset-link-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "GET",
+            "path": "/auth/magic-link/verify",
+            "bucket": "auth-magic-link-verify-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/magic-link/confirm",
+            "bucket": "auth-magic-link-confirm-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
           }
         ],
         "privacy": {
@@ -674,6 +730,10 @@ export const catalog: Catalog = {
               "options": {
                 "sessionDuration": {
                   "$setting": "sessionDuration"
+                },
+                "mailer": {
+                  "$capability": "transactional-email.transactionalEmail",
+                  "requiredWhen": "provided"
                 }
               },
               "guardPaths": []
@@ -2748,22 +2808,25 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "omnichannel-outbound",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
-          "message-dispatcher"
+          "message-dispatcher",
+          "transactional-email"
         ],
         "requires": [
           "workspace-context"
         ],
         "migrations": [
           "migrations/0001_omnichannel_outbound.sql",
-          "migrations/0002_sender_verification_and_credentials.sql"
+          "migrations/0002_sender_verification_and_credentials.sql",
+          "migrations/0003_outbox.sql"
         ],
         "routePrefixes": [
           "messages",
-          "message-webhooks"
+          "message-webhooks",
+          "message-outbox"
         ],
         "npmDependencies": {
           "hono": "4.13.20",
@@ -2830,11 +2893,36 @@ export const catalog: Catalog = {
           "category": "communication",
           "summary": "Outbound messaging across email, SMS, chat, and Slack.",
           "maturity": "beta",
-          "maturityReason": "Verified senders, sealed credentials, dispatch logs and delivery status in D1; no delivery adapter by default (send answers 503 NOT_CONFIGURED); a host wires provider adapters",
+          "maturityReason": "Verified senders, sealed credentials, dispatch log in D1; the built-in outbox provider stores email in D1 and delivers nothing (wire a real adapter to reach inboxes); conformance kit not run",
           "behaviourTest": "test/dispatcher.test.ts"
         },
         "secrets": [
-          "PX_CHANNEL_CREDENTIALS_KEY"
+          {
+            "name": "PX_CHANNEL_CREDENTIALS_KEY",
+            "optional": true
+          },
+          {
+            "name": "PX_EMAIL_PROVIDER",
+            "optional": true
+          },
+          {
+            "name": "PX_EMAIL_FROM",
+            "optional": true
+          },
+          {
+            "name": "PX_EMAIL_CONFIG",
+            "optional": true
+          },
+          {
+            "name": "PX_EMAIL_CREDENTIALS",
+            "optional": true
+          }
+        ],
+        "globalTables": [
+          {
+            "table": "msg_transactional_outbox",
+            "reason": "The app transactional mail outbox (password reset, sign-in links): one user, no workspace; kept 24 hours"
+          }
         ],
         "rateLimits": [
           {
@@ -2889,6 +2977,19 @@ export const catalog: Catalog = {
               "subject": "workspace",
               "erase": "delete",
               "export": true
+            },
+            "msg_outbox": {
+              "subject": "workspace",
+              "erase": "delete",
+              "export": true
+            },
+            "msg_transactional_outbox": {
+              "subject": "user",
+              "userColumn": "user_id",
+              "erase": "retain",
+              "retainReason": "Transient personal data: each row (an email to one user, with a single-use link) is deleted 24 hours after it is stored, and at most 200 rows are kept; there is no per-user erase hook, so the 24-hour expiry is the bound",
+              "export": true,
+              "platformWide": true
             }
           },
           "hookTables": [
@@ -2902,6 +3003,9 @@ export const catalog: Catalog = {
             },
             {
               "table": "msg_dispatches"
+            },
+            {
+              "table": "msg_outbox"
             }
           ],
           "exempt": [
@@ -2913,6 +3017,11 @@ export const catalog: Catalog = {
         },
         "worker": {
           "package": "@poc/omnichannel-outbound",
+          "capabilityExports": {
+            "transactional-email": [
+              "transactionalEmail"
+            ]
+          },
           "routes": [
             {
               "factory": "createMessageRoutes",
@@ -2933,7 +3042,8 @@ export const catalog: Catalog = {
       },
       "files": {
         "migrations/0001_omnichannel_outbound.sql": "-- omnichannel-outbound 0001: Messaging channels, credentials, and outbound dispatch records.\n-- Hardened: message body capped at 64KB, sender/recipient bounded.\n-- Prefixed with msg_ to prevent collisions.\n\nCREATE TABLE IF NOT EXISTS msg_channels (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  channel_type TEXT NOT NULL CHECK (channel_type IN ('email', 'sms', 'whatsapp', 'slack', 'discord')),\n  provider TEXT NOT NULL CHECK (length(provider) BETWEEN 1 AND 64),\n  sender_address TEXT NOT NULL CHECK (length(sender_address) BETWEEN 1 AND 255),\n  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),\n  config_json TEXT NOT NULL DEFAULT '{}' CHECK (length(config_json) <= 4096),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS msg_channels_workspace_idx ON msg_channels(workspace_id);\n\nCREATE TABLE IF NOT EXISTS msg_dispatches (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  channel_id TEXT NOT NULL,\n  recipient TEXT NOT NULL CHECK (length(recipient) BETWEEN 1 AND 255),\n  subject TEXT CHECK (subject IS NULL OR length(subject) <= 255),\n  body_text TEXT NOT NULL CHECK (length(body_text) <= 65536),\n  status TEXT NOT NULL CHECK (status IN ('queued', 'sent', 'delivered', 'failed')),\n  external_id TEXT CHECK (external_id IS NULL OR length(external_id) <= 255),\n  error_text TEXT CHECK (error_text IS NULL OR length(error_text) <= 2048),\n  created_at TEXT NOT NULL DEFAULT (datetime('now')),\n  sent_at TEXT,\n  FOREIGN KEY (channel_id) REFERENCES msg_channels(id) ON DELETE CASCADE\n);\n\nCREATE INDEX IF NOT EXISTS msg_dispatches_workspace_idx ON msg_dispatches(workspace_id);\nCREATE INDEX IF NOT EXISTS msg_dispatches_status_idx ON msg_dispatches(status);\n",
-        "migrations/0002_sender_verification_and_credentials.sql": "-- omnichannel-outbound 0002 (story 2.4, PROPOSED-9): sender ownership, sealed channel credentials, send attempts and\n-- delivery status.\n--\n-- msg_channels gains:\n--   verified                 0 until the sender is proven to belong to the channel (B8); sending needs 1.\n--   credentials_ciphertext   the channel's secrets, AES-GCM sealed with associated data workspace_id:channel_id (B9).\n--   verify_code_hash         SHA-256 of a pending one-time sender code; the code itself is never stored.\n--   verify_code_expires_at   when that code stops working (15 minutes after it was sent).\n--   verify_code_attempts     confirmations tried against that code (at most 5).\n--   verify_code_sends        codes sent in the current one-hour window (at most 5).\n--   verify_code_window_start when that window started.\n--   workflow_send_allowed    1 when an owner/admin lets workflow runs send through this channel (default 0).\n--\n-- msg_dispatches is rebuilt to add `attempts` and the status `read` (a webhook can move sent -> delivered -> read).\n-- SQLite cannot change a CHECK in place, so the table is created as msg_dispatches_v2, every row copied, the old table\n-- dropped and the new one renamed; every other column, type, default and CHECK of 0001 is kept as it was.\n\nALTER TABLE msg_channels ADD COLUMN verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1));\nALTER TABLE msg_channels ADD COLUMN credentials_ciphertext TEXT CHECK (credentials_ciphertext IS NULL OR length(credentials_ciphertext) <= 16384);\nALTER TABLE msg_channels ADD COLUMN verify_code_hash TEXT CHECK (verify_code_hash IS NULL OR length(verify_code_hash) = 64);\nALTER TABLE msg_channels ADD COLUMN verify_code_expires_at TEXT;\nALTER TABLE msg_channels ADD COLUMN verify_code_attempts INTEGER NOT NULL DEFAULT 0 CHECK (verify_code_attempts >= 0);\nALTER TABLE msg_channels ADD COLUMN verify_code_sends INTEGER NOT NULL DEFAULT 0 CHECK (verify_code_sends >= 0);\nALTER TABLE msg_channels ADD COLUMN verify_code_window_start TEXT;\nALTER TABLE msg_channels ADD COLUMN workflow_send_allowed INTEGER NOT NULL DEFAULT 0 CHECK (workflow_send_allowed IN (0, 1));\n\nCREATE TABLE IF NOT EXISTS msg_dispatches_v2 (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  channel_id TEXT NOT NULL,\n  recipient TEXT NOT NULL CHECK (length(recipient) BETWEEN 1 AND 255),\n  subject TEXT CHECK (subject IS NULL OR length(subject) <= 255),\n  body_text TEXT NOT NULL CHECK (length(body_text) <= 65536),\n  status TEXT NOT NULL CHECK (status IN ('queued', 'sent', 'delivered', 'read', 'failed')),\n  external_id TEXT CHECK (external_id IS NULL OR length(external_id) <= 255),\n  error_text TEXT CHECK (error_text IS NULL OR length(error_text) <= 2048),\n  created_at TEXT NOT NULL DEFAULT (datetime('now')),\n  sent_at TEXT,\n  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),\n  FOREIGN KEY (channel_id) REFERENCES msg_channels(id) ON DELETE CASCADE\n);\n\nINSERT INTO msg_dispatches_v2 (id, workspace_id, channel_id, recipient, subject, body_text, status, external_id, error_text, created_at, sent_at, attempts)\nSELECT id, workspace_id, channel_id, recipient, subject, body_text, status, external_id, error_text, created_at, sent_at,\n  CASE WHEN status = 'queued' THEN 0 ELSE 1 END\nFROM msg_dispatches\nORDER BY rowid;\n\nDROP TABLE msg_dispatches;\n\nALTER TABLE msg_dispatches_v2 RENAME TO msg_dispatches;\n\nCREATE INDEX IF NOT EXISTS msg_dispatches_workspace_idx ON msg_dispatches(workspace_id);\nCREATE INDEX IF NOT EXISTS msg_dispatches_status_idx ON msg_dispatches(status);\nCREATE INDEX IF NOT EXISTS msg_dispatches_external_idx ON msg_dispatches(channel_id, external_id);\n"
+        "migrations/0002_sender_verification_and_credentials.sql": "-- omnichannel-outbound 0002 (story 2.4, PROPOSED-9): sender ownership, sealed channel credentials, send attempts and\n-- delivery status.\n--\n-- msg_channels gains:\n--   verified                 0 until the sender is proven to belong to the channel (B8); sending needs 1.\n--   credentials_ciphertext   the channel's secrets, AES-GCM sealed with associated data workspace_id:channel_id (B9).\n--   verify_code_hash         SHA-256 of a pending one-time sender code; the code itself is never stored.\n--   verify_code_expires_at   when that code stops working (15 minutes after it was sent).\n--   verify_code_attempts     confirmations tried against that code (at most 5).\n--   verify_code_sends        codes sent in the current one-hour window (at most 5).\n--   verify_code_window_start when that window started.\n--   workflow_send_allowed    1 when an owner/admin lets workflow runs send through this channel (default 0).\n--\n-- msg_dispatches is rebuilt to add `attempts` and the status `read` (a webhook can move sent -> delivered -> read).\n-- SQLite cannot change a CHECK in place, so the table is created as msg_dispatches_v2, every row copied, the old table\n-- dropped and the new one renamed; every other column, type, default and CHECK of 0001 is kept as it was.\n\nALTER TABLE msg_channels ADD COLUMN verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1));\nALTER TABLE msg_channels ADD COLUMN credentials_ciphertext TEXT CHECK (credentials_ciphertext IS NULL OR length(credentials_ciphertext) <= 16384);\nALTER TABLE msg_channels ADD COLUMN verify_code_hash TEXT CHECK (verify_code_hash IS NULL OR length(verify_code_hash) = 64);\nALTER TABLE msg_channels ADD COLUMN verify_code_expires_at TEXT;\nALTER TABLE msg_channels ADD COLUMN verify_code_attempts INTEGER NOT NULL DEFAULT 0 CHECK (verify_code_attempts >= 0);\nALTER TABLE msg_channels ADD COLUMN verify_code_sends INTEGER NOT NULL DEFAULT 0 CHECK (verify_code_sends >= 0);\nALTER TABLE msg_channels ADD COLUMN verify_code_window_start TEXT;\nALTER TABLE msg_channels ADD COLUMN workflow_send_allowed INTEGER NOT NULL DEFAULT 0 CHECK (workflow_send_allowed IN (0, 1));\n\nCREATE TABLE IF NOT EXISTS msg_dispatches_v2 (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  channel_id TEXT NOT NULL,\n  recipient TEXT NOT NULL CHECK (length(recipient) BETWEEN 1 AND 255),\n  subject TEXT CHECK (subject IS NULL OR length(subject) <= 255),\n  body_text TEXT NOT NULL CHECK (length(body_text) <= 65536),\n  status TEXT NOT NULL CHECK (status IN ('queued', 'sent', 'delivered', 'read', 'failed')),\n  external_id TEXT CHECK (external_id IS NULL OR length(external_id) <= 255),\n  error_text TEXT CHECK (error_text IS NULL OR length(error_text) <= 2048),\n  created_at TEXT NOT NULL DEFAULT (datetime('now')),\n  sent_at TEXT,\n  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),\n  FOREIGN KEY (channel_id) REFERENCES msg_channels(id) ON DELETE CASCADE\n);\n\nINSERT INTO msg_dispatches_v2 (id, workspace_id, channel_id, recipient, subject, body_text, status, external_id, error_text, created_at, sent_at, attempts)\nSELECT id, workspace_id, channel_id, recipient, subject, body_text, status, external_id, error_text, created_at, sent_at,\n  CASE WHEN status = 'queued' THEN 0 ELSE 1 END\nFROM msg_dispatches\nORDER BY rowid;\n\nDROP TABLE msg_dispatches;\n\nALTER TABLE msg_dispatches_v2 RENAME TO msg_dispatches;\n\nCREATE INDEX IF NOT EXISTS msg_dispatches_workspace_idx ON msg_dispatches(workspace_id);\nCREATE INDEX IF NOT EXISTS msg_dispatches_status_idx ON msg_dispatches(status);\nCREATE INDEX IF NOT EXISTS msg_dispatches_external_idx ON msg_dispatches(channel_id, external_id);\n",
+        "migrations/0003_outbox.sql": "-- omnichannel-outbound 0003 (story 3.3): the outbox, the email provider that works with no configuration.\n--\n-- A message \"sent\" through the outbox is stored here and delivered to nobody. It is read back only through the\n-- key- or operator-gated GET /message-outbox route (and in tests). Rows expire (expires_at: 7 days for msg_outbox, 24 hours for\n-- msg_transactional_outbox) and are capped: older rows are deleted when a new one is stored.\n--\n-- msg_outbox holds a workspace channel's mail (workspace data). The app's own transactional mail (password reset,\n-- sign-in links) belongs to no workspace and goes to msg_transactional_outbox: platform-wide personal data about one\n-- user (user_id when known), holding live links, so it is kept only 24 hours (and at most 200 rows).\n\nCREATE TABLE IF NOT EXISTS msg_outbox (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL CHECK (length(workspace_id) BETWEEN 1 AND 200),\n  channel_id TEXT CHECK (channel_id IS NULL OR length(channel_id) <= 64),\n  kind TEXT NOT NULL CHECK (length(kind) BETWEEN 1 AND 64),\n  sender TEXT CHECK (sender IS NULL OR length(sender) <= 255),\n  recipient TEXT NOT NULL CHECK (length(recipient) BETWEEN 1 AND 255),\n  subject TEXT CHECK (subject IS NULL OR length(subject) <= 255),\n  body_text TEXT NOT NULL CHECK (length(body_text) <= 65536),\n  created_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL\n);\n\nCREATE INDEX IF NOT EXISTS msg_outbox_scope_idx ON msg_outbox(workspace_id, created_at);\nCREATE INDEX IF NOT EXISTS msg_outbox_recipient_idx ON msg_outbox(workspace_id, recipient);\n\nCREATE TABLE IF NOT EXISTS msg_transactional_outbox (\n  id TEXT PRIMARY KEY,\n  user_id TEXT CHECK (user_id IS NULL OR length(user_id) <= 128),\n  kind TEXT NOT NULL CHECK (length(kind) BETWEEN 1 AND 64),\n  recipient TEXT NOT NULL CHECK (length(recipient) BETWEEN 1 AND 255),\n  subject TEXT CHECK (subject IS NULL OR length(subject) <= 255),\n  body_text TEXT NOT NULL CHECK (length(body_text) <= 65536),\n  created_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL\n);\n\nCREATE INDEX IF NOT EXISTS msg_transactional_outbox_created_idx ON msg_transactional_outbox(created_at);\nCREATE INDEX IF NOT EXISTS msg_transactional_outbox_recipient_idx ON msg_transactional_outbox(recipient);\nCREATE INDEX IF NOT EXISTS msg_transactional_outbox_user_idx ON msg_transactional_outbox(user_id);\n"
       }
     },
     "outbound-webhooks": {

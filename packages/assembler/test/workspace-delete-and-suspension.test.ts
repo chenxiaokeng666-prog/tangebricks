@@ -82,7 +82,16 @@ async function keysUnder(prefix: string): Promise<string[]> {
  */
 const NOT_WORKSPACE_SCOPED: ReadonlyArray<{ method: string; path: RegExp; reason: string }> = [
   { method: "GET", path: /^\/(healthz|readyz|openapi\.json)$/, reason: "platform probes and the API description; no workspace" },
-  { method: "*", path: /^\/api\/auth\/[a-z-]+(\/[a-z-]+)?$/, reason: "sign-up, sign-in, session and password routes act for a user, not a workspace" },
+  {
+    method: "*",
+    path: /^\/api\/auth\/[a-z-]+(\/([a-z-]+|:token))?$/,
+    reason: "sign-up, sign-in, session and password (reset link, story 3.3) routes act for a user, not a workspace",
+  },
+  {
+    method: "GET",
+    path: /^\/api\/message-outbox(\/status)?$/,
+    reason: "omnichannel-outbound's outbox read (story 3.3): the deployment's access key or a platform operator only, across workspaces",
+  },
   { method: "*", path: /^\/api\/(me\/(profile|preferences)|users\/:id\/profile)$/, reason: "user-profile: the caller's own account, not workspace data" },
   {
     method: "POST",

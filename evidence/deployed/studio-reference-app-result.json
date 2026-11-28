@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-28T20:29:47.722Z",
-  "finishedAt": "2026-11-28T20:31:33.329Z",
+  "commandStartedAt": "2026-11-28T23:45:47.660Z",
+  "finishedAt": "2026-11-28T23:48:07.284Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-63613bfe",
-  "prefix": "px-tangebricks-test-63613bfe-",
+  "project": "tangebricks-test-73a7981c",
+  "prefix": "px-tangebricks-test-73a7981c-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,7 +31,7 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-63613bfe-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-73a7981c-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "publicClient": {
@@ -40,7 +40,7 @@
         "status": 200,
         "contentType": "text/html",
         "isTemplatePage": true,
-        "bytes": 1958,
+        "bytes": 3152,
         "securityHeaders": {
           "contentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
           "xContentTypeOptions": "nosniff",
@@ -62,11 +62,56 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace fed6"
+        "name": "Reference workspace f800"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
       "readyzWithoutKey": 401
+    },
+    "email": {
+      "accessKeySentByClient": false,
+      "provider": "outbox (stored in the app's D1, delivered to nobody)",
+      "reset": {
+        "requestKnown": 200,
+        "requestUnknown": 200,
+        "sameAnswerForUnknownEmail": true,
+        "outboxReadWithoutKey": 404,
+        "outboxWithoutKeyLikeMissingPath": true,
+        "outboxReadWithKey": 200,
+        "mailFound": true,
+        "linkToAppPage": true,
+        "tokenOnlyInFragment": true,
+        "complete": 200,
+        "secondUseOfToken": 400,
+        "oldPasswordSignIn": 401,
+        "newPasswordSignIn": 200,
+        "meAfterReset": {
+          "status": 200,
+          "sameUser": true
+        },
+        "tokenInAnyAnswer": false
+      },
+      "magicLink": {
+        "request": 200,
+        "mailFound": true,
+        "linkToAppPage": true,
+        "tokenOnlyInFragment": true,
+        "crossSiteConfirm": 403,
+        "firstUse": {
+          "status": 200,
+          "sessionCookie": true
+        },
+        "meByLink": {
+          "status": 200,
+          "sameUser": true
+        },
+        "secondUse": {
+          "status": 400,
+          "refused": true
+        },
+        "passwordStillSignsInAfterLink": 200,
+        "tokenInAnyAnswer": false
+      }
     },
     "redeployUnchanged": {
       "action": "noop",
@@ -83,15 +128,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-63613bfe-preview-graphs"
+        "name": "px-tangebricks-test-73a7981c-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-63613bfe-preview"
+        "name": "px-tangebricks-test-73a7981c-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-63613bfe-preview-db"
+        "name": "px-tangebricks-test-73a7981c-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -100,5 +145,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "d108f097ef6c526e891e4c6ed03aba228ff93d01ed245bab7e0fa2466ad99291"
+  "callsSha256": "c97a61e4e19945f78345695de68aadd39db399a2d7500529d34e7e0036567b2e"
 }

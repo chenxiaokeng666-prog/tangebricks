@@ -18,10 +18,14 @@ declare module "hono" {
 /** What the core-auth middleware and routes read and write on the request context. */
 export type AuthAppEnv = { Bindings: AuthEnv; Variables: { user?: AuthUser } };
 
+/** core-auth's own endpoints, as the assembled app mounts them (`/api/auth/...`). */
+const AUTH_ENDPOINT = /^\/api\/auth\//;
+
 /**
  * Identity middleware mounted on `/api/*` when a blueprint selects `"identity": "core-auth"`.
  * Resolves Better Auth sessions from Bearer tokens or session cookies and populates `c.set("user", ...)`.
- * Forged, modified, or expired credentials presented on any request are rejected with 401.
+ * Forged, modified, or expired credentials presented on any request outside core-auth's own `/api/auth/*` endpoints are
+ * rejected with 401.
  */
 export const sessionMiddleware: MiddlewareHandler<AuthAppEnv> = async (c, next) => {
   const { user, session, presentedCredentials } = await resolveAuthSession(c.env, c.req.raw);
@@ -42,7 +46,10 @@ export const sessionMiddleware: MiddlewareHandler<AuthAppEnv> = async (c, next) 
     return;
   }
 
-  if (presentedCredentials) {
+  // Story 3.3: on core-auth's own endpoints a stale credential (a session a password reset revoked, or one signed out
+  // elsewhere) is ignored, so that browser can still sign in, sign out, ask for a reset or open a link. The endpoints
+  // that need a session check it themselves (`requireAuth` on /auth/me and /auth/logout, Better Auth on its own).
+  if (presentedCredentials && !AUTH_ENDPOINT.test(c.req.path)) {
     return c.json({ error: { code: "INVALID_SESSION", message: "invalid or expired session" } }, 401);
   }
 

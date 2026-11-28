@@ -82,3 +82,35 @@ export interface DeliveryAdapter {
   /** A provider's GET subscription check: the text to echo back, or null to refuse. Optional. */
   answerWebhookChallenge?(query: URLSearchParams, credentials: ChannelCredentials, channel: DeliveryChannel): string | null;
 }
+
+/**
+ * Story 3.3: the `transactional-email` capability. A brick that must mail one person (a password-reset or sign-in link)
+ * takes a sender of this shape as an option, so it never imports the brick that provides it. The provider decides where
+ * the mail goes: a real delivery adapter, or an outbox that stores it in the app's own database and delivers nothing.
+ */
+export interface TransactionalEmail {
+  /** Exactly one address. */
+  to: string;
+  subject: string;
+  /** Plain text. May carry a secret link: a sender never logs it. */
+  text: string;
+  /** What the mail is for, as a short code ("password-reset", "magic-link"): kept with an outbox copy, never secret. */
+  kind: string;
+  /** The user the mail is about, when known: an outbox copy is that user's personal data (privacy export). */
+  userId?: string;
+}
+
+/**
+ * What one transactional send came to. `stored`: kept in the outbox, NOT delivered to any inbox. `sent`: a real provider
+ * accepted it. `failed` / `not-configured`: nothing was sent; `error` is a short code with no secret in it.
+ */
+export type TransactionalEmailResult =
+  | { status: "stored"; id: string; delivered: false }
+  | { status: "sent"; externalId: string; delivered: true }
+  | { status: "failed"; error: string; delivered: false }
+  | { status: "not-configured"; error: string; delivered: false };
+
+export interface TransactionalEmailSender {
+  /** `env` is the Worker env of the request (its `DB` binding, configuration and secrets). Never throws. */
+  send(env: unknown, email: TransactionalEmail): Promise<TransactionalEmailResult>;
+}

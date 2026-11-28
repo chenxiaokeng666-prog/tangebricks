@@ -3,6 +3,17 @@
 `@poc/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
 changes are listed here.
 
+## Story 3.3 — the transactional-email contract
+
+New types in `outbound-delivery`, exported from the package root, for the `transactional-email` capability (a brick
+that mails one person takes a sender of this shape as an option, without importing the brick that provides it):
+
+- `TransactionalEmail`: `{ to, subject, text, kind, userId? }` (one recipient, plain text; `userId` names the user an
+  outbox copy is about).
+- `TransactionalEmailResult`: `stored` (kept in an outbox, `delivered: false`), `sent` (a real provider accepted it,
+  `delivered: true`), `failed` or `not-configured` (with a short `error` code, no secret).
+- `TransactionalEmailSender`: `{ send(env, email): Promise<TransactionalEmailResult> }`; it never throws.
+
 ## Story 2.12 — project status endpoint
 
 New module `project-status`, exported from the package root: an opt-in, read-only status endpoint any brick-using app

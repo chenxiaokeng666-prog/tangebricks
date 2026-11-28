@@ -21,6 +21,7 @@ import {
   sha256HexString,
   unsealJson,
 } from "@poc/sdk";
+import { OUTBOX_NOTE, OUTBOX_PROVIDER, OutboxDeliveryAdapter } from "./outbox.ts";
 
 export type {
   ChannelCredentials,
@@ -79,7 +80,10 @@ export interface SendInput {
 type Failure = { ok: false; error: string; code: number; errorCode?: string };
 
 export interface DispatcherOptions {
-  /** One adapter per provider string; a channel's `provider` selects its adapter. No default. */
+  /**
+   * One adapter per provider string; a channel's `provider` selects its adapter. Story 3.3: the provider "outbox" is
+   * always available (stored in D1, delivered to nobody) unless a host passes its own adapter under that name.
+   */
   adapters?: Readonly<Record<string, DeliveryAdapter>>;
   /** The `PX_CHANNEL_CREDENTIALS_KEY` secret. Without it, channels with credentials cannot be created or used. */
   credentialsKey?: string;
@@ -296,6 +300,7 @@ const STATUS_FROM: Record<DeliveryStatus, string[]> = {
 export class MessageDispatcherService {
   private readonly db: D1Like;
   private readonly adapters: Readonly<Record<string, DeliveryAdapter>>;
+  private readonly outbox: OutboxDeliveryAdapter;
   private readonly credentialsKey: string | undefined;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
@@ -310,10 +315,13 @@ export class MessageDispatcherService {
     this.credentialsKey = options.credentialsKey;
     this.sleep = options.sleep ?? defaultSleep;
     this.now = options.now ?? (() => Date.now());
+    this.outbox = new OutboxDeliveryAdapter(db, this.now);
   }
 
+  /** The host's adapter for a provider, else (story 3.3) the built-in outbox for "outbox". */
   private adapterFor(provider: string): DeliveryAdapter | undefined {
-    return Object.prototype.hasOwnProperty.call(this.adapters, provider) ? this.adapters[provider] : undefined;
+    if (Object.prototype.hasOwnProperty.call(this.adapters, provider)) return this.adapters[provider];
+    return provider === OUTBOX_PROVIDER ? this.outbox : undefined;
   }
 
   private notConfigured(what: string): Failure {
@@ -371,8 +379,9 @@ export class MessageDispatcherService {
     const configJson = JSON.stringify(config);
     if (configJson.length > 4096) return { ok: false, error: "config must be at most 4096 characters of JSON", code: 400 };
 
-    // A provider is known when some adapter serves it. With no adapters at all (the assembled default) the channel can
-    // be recorded, but it stays unverified and sending answers 503 NOT_CONFIGURED.
+    // A provider is known when some adapter serves it (the built-in "outbox" always does). With no host adapters at all
+    // (the assembled default) a channel for another provider can be recorded, but it stays unverified and sending
+    // answers 503 NOT_CONFIGURED.
     const adapter = this.adapterFor(provider);
     if (!adapter && Object.keys(this.adapters).length > 0) return { ok: false, error: `Unknown provider "${provider}"`, code: 400 };
     const configProblem = adapter?.checkConfig?.({ channel_type: channelType, sender_address: sender, config }) ?? null;
@@ -645,7 +654,11 @@ export class MessageDispatcherService {
    * more than one recipient, an unverified sender (409) and a provider without an adapter (503). The outcome is
    * recorded once: `sent` only with the provider's id, otherwise `failed`.
    */
-  async sendMessage(workspaceId: string, channelIdOrType: string, input: SendInput): Promise<{ ok: true; dispatch: DispatchRecord } | Failure> {
+  async sendMessage(
+    workspaceId: string,
+    channelIdOrType: string,
+    input: SendInput,
+  ): Promise<{ ok: true; dispatch: DispatchRecord; outbox?: { delivered: false; note: string } } | Failure> {
     const recipient = input.recipient.trim();
     if (!recipient || recipient.length > 255) return { ok: false, error: "Recipient must be between 1 and 255 characters", code: 400 };
     if (hasHeaderBreak(input.recipient)) return { ok: false, error: "Recipient must not contain CR, LF or NUL", code: 400 };
@@ -727,6 +740,8 @@ export class MessageDispatcherService {
     };
     const { workspace_id: _ws, ...stored } = dispatch;
     await scoped(this.db, workspaceId).insert("msg_dispatches", stored);
+    // Story 3.3: an outbox send is stored, not delivered; the answer says so.
+    if (sent && adapter === this.outbox) return { ok: true, dispatch, outbox: { delivered: false, note: OUTBOX_NOTE } };
     return { ok: true, dispatch };
   }
 

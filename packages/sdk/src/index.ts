@@ -148,6 +148,9 @@ export type {
   OutboundTemplate,
   SenderVerification,
   StatusWebhookResult,
+  TransactionalEmail,
+  TransactionalEmailResult,
+  TransactionalEmailSender,
 } from "./outbound-delivery.ts";
 export { CREDIT_DECIMALS, MILLI_PER_CREDIT, formatMilli, fromMilli, parseMilli, toMilli, toMilliRounded } from "./credits.ts";
 export type { CreditRounding, ToMilliOptions } from "./credits.ts";

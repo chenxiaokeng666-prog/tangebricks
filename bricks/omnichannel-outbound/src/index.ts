@@ -3,26 +3,36 @@ import type { D1Like, DeliveryAdapter, ExecutionContext } from "@poc/sdk";
 import { CHANNEL_CREDENTIALS_KEY_ENV, MessageDispatcherService } from "./dispatcher.ts";
 import type { OutboundTemplate } from "./dispatcher.ts";
 export * from "./dispatcher.ts";
+export * from "./outbox.ts";
 export * from "./routes.ts";
 
 /**
- * The `omnichannel-outbound.send_message` workflow node as assembled. Story 0.9 (B11): an assembled app supplies no
- * delivery adapter, so the node fails NOT_CONFIGURED; it never reports a message as dispatched that was not sent.
- * An app that has adapters builds its executor with `createSendOutboundMessageExecutor`.
+ * The `omnichannel-outbound.send_message` workflow node as assembled. Story 3.3: the assembled app has the built-in
+ * outbox, so a workspace email channel with provider "outbox" works here with no adapter (stored, `delivered: false`).
+ * Any other provider still fails NOT_CONFIGURED (story 0.9, B11): the node never reports a message as dispatched that
+ * was not. A context without the run's workspace and its `DB` binding cannot send at all and fails NOT_CONFIGURED too.
+ * An app with real adapters builds its executor with `createSendOutboundMessageExecutor({ adapters })`.
  */
-export async function executeSendOutboundMessage(ctx: {
-  readonly nodeId: string;
-  readonly data: Readonly<Record<string, unknown>>;
-  readonly inputs: Readonly<Record<string, unknown>>;
-}): Promise<Record<string, unknown>> {
-  const channel = typeof ctx.data.channel === "string" ? ctx.data.channel : "email";
-  throw new NotConfiguredError(
-    `omnichannel-outbound.send_message (${ctx.nodeId}): no delivery adapter is configured for ${channel}; the message was not dispatched.`,
+export async function executeSendOutboundMessage(
+  ctx: {
+    readonly nodeId: string;
+    readonly data: Readonly<Record<string, unknown>>;
+    readonly inputs: Readonly<Record<string, unknown>>;
+  } & Partial<Pick<ExecutionContext, "workspaceId" | "secret" | "binding">>,
+): Promise<Record<string, unknown>> {
+  if (typeof ctx.workspaceId !== "string" || typeof ctx.binding !== "function" || typeof ctx.secret !== "function") {
+    const channel = typeof ctx.data.channel === "string" ? ctx.data.channel : "email";
+    throw new NotConfiguredError(
+      `omnichannel-outbound.send_message (${ctx.nodeId}): no delivery adapter is configured for ${channel}; the message was not dispatched.`,
+    );
+  }
+  return createSendOutboundMessageExecutor({ adapters: {} })(
+    ctx as Pick<ExecutionContext, "nodeId" | "workspaceId" | "data" | "inputs" | "secret" | "binding">,
   );
 }
 
 export interface SendOutboundMessageExecutorOptions {
-  /** One adapter per provider string, as for the routes. Required: with none the node stays NOT_CONFIGURED. */
+  /** One adapter per provider string, as for the routes. May be empty: the built-in outbox (provider "outbox") needs none. */
   adapters: Readonly<Record<string, DeliveryAdapter>>;
   /** Waits between retries. Tests only. */
   sleep?: (ms: number) => Promise<void>;
@@ -51,9 +61,8 @@ function optionalSecret(ctx: Pick<ExecutionContext, "secret">, name: string): st
  * A refusal or a failed delivery throws, so a run never records a message as dispatched that was not.
  */
 export function createSendOutboundMessageExecutor(options: SendOutboundMessageExecutorOptions) {
-  if (!options || !options.adapters || Object.keys(options.adapters).length === 0) {
-    throw new NotConfiguredError("createSendOutboundMessageExecutor needs at least one delivery adapter");
-  }
+  if (!options || !options.adapters)
+    throw new NotConfiguredError("createSendOutboundMessageExecutor needs an adapters map (it may be empty: the outbox is built in)");
   return async (ctx: Pick<ExecutionContext, "nodeId" | "workspaceId" | "data" | "inputs" | "secret" | "binding">): Promise<Record<string, unknown>> => {
     const input = ctx.inputs.in && typeof ctx.inputs.in === "object" ? (ctx.inputs.in as Record<string, unknown>) : {};
     const channel =
@@ -84,6 +93,15 @@ export function createSendOutboundMessageExecutor(options: SendOutboundMessageEx
         `omnichannel-outbound.send_message (${ctx.nodeId}): delivery failed (${dispatch.error_text ?? "unknown"}) after ${dispatch.attempts} attempt(s); dispatch ${dispatch.id}`,
       );
     }
-    return { out: { dispatched: true, dispatchId: dispatch.id, externalId: dispatch.external_id, attempts: dispatch.attempts } };
+    return {
+      out: {
+        dispatched: true,
+        dispatchId: dispatch.id,
+        externalId: dispatch.external_id,
+        attempts: dispatch.attempts,
+        // Story 3.3: through the outbox the message is stored, not delivered.
+        ...(result.outbox ? { delivered: false, note: result.outbox.note } : {}),
+      },
+    };
   };
 }

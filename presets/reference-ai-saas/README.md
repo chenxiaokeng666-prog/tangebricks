@@ -3,12 +3,32 @@
 A starter for an AI SaaS that strangers can sign up to on day one. It is the AI Credits SaaS starter with a real identity
 and a public landing page:
 
-- **Identity:** core-auth (email sign-up and sign-in, cookie sessions). Studio generates `BETTER_AUTH_SECRET` on the first
-  approved preview deploy; GitHub sign-in is optional.
-- **Bricks:** multi-workspace, core-auth, credit-wallet, subscription-plans, metered-usage, vector-memory, public-api-keys,
-  edge-traffic-armor and dynamic-entities, each at production or beta tier.
+- **Identity:** core-auth (email sign-up and sign-in, cookie sessions, password reset and email sign-in links). Studio
+  generates `BETTER_AUTH_SECRET` on the first approved preview deploy; GitHub sign-in is optional.
+- **Bricks:** multi-workspace, core-auth, omnichannel-outbound, credit-wallet, subscription-plans, metered-usage,
+  vector-memory, public-api-keys, edge-traffic-armor and dynamic-entities, each at production or beta tier.
 - **Landing page:** `public/` (`index.html`, `app.js`, `styles.css`): sign-up and sign-in forms that call core-auth on the
-  same origin, then a "create workspace" form that calls multi-workspace.
+  same origin, "forgot password" and "email me a sign-in link" forms, then a "create workspace" form that calls
+  multi-workspace.
+
+## Email: the outbox
+
+omnichannel-outbound provides core-auth's email. With nothing configured, every reset and sign-in mail goes to its
+**outbox**: stored in the app's own database for 24 hours and **delivered to nobody**. Read it with the deployment's access
+key (or as a platform operator):
+
+```
+curl "$APP/api/message-outbox?recipient=ada@example.com" -H "x-poc-key: $POC_ACCESS_KEY"
+```
+
+To reach real inboxes, set a real provider (`PX_EMAIL_PROVIDER=zeptomail` with `PX_EMAIL_FROM`, `PX_EMAIL_CONFIG` and
+`PX_EMAIL_CREDENTIALS`; see omnichannel-outbound's README, "Transactional email").
+
+Links point at the app's own origin, `PX_APP_BASE_URL`, which Studio sets to the Worker's workers.dev address on deploy
+(on a custom domain, set it yourself). The token is in the link's fragment, which the browser never sends to a server:
+a reset link opens `/#reset-token=...`, where the page asks for the new password and posts the token in the body; a
+sign-in link opens `/#magic-token=...`, where the page asks "Finish signing in" and signs in only when the user
+confirms (it posts the token to `/api/auth/magic-link/confirm`).
 
 ## Using it
 

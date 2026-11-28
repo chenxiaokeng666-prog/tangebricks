@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.1.0 — password reset and email sign-in links (story 3.3)
+
+### Added
+
+- Route option `mailer`, the `transactional-email` capability (`$capability: transactional-email.transactionalEmail`,
+  `requiredWhen: "provided"`): wired when an enabled brick provides it, never imported. With it, Better Auth's password
+  reset (`/auth/request-password-reset`, `/auth/reset-password`) and the magic-link plugin are on, plus
+  `POST /auth/magic-link/confirm` (completes a sign-in link from the app's page). Without it nothing changes.
+- Emailed links point at the app's page with the token in the URL fragment (`/#reset-token=`, `/#magic-token=`), never
+  in a server-visible URL. A sign-in link signs in only after the user confirms on the page; the confirm route refuses
+  another `Origin`, and it and `GET /auth/magic-link/verify` refuse `Sec-Fetch-Site: cross-site`/`same-site`.
+- Reset links expire after 30 minutes and sign-in links after 5; both are single-use, and sign-in link tokens are stored
+  hashed. A completed reset ends the user's sessions and marks the email verified. Sign-in links never create an
+  account, and an unknown email gets the same answer as a known one and no mail. Mail is sent after the answer
+  (`waitUntil`) where the Worker has one.
+- `PX_APP_BASE_URL` (optional; Studio binds the workers.dev address): the origin of links in emails only. Unset, the
+  request's origin is used only when it is in `PX_ALLOWED_ORIGINS`; an untrusted origin or a malformed value mails no
+  link (generic 200, logged) and never breaks auth. Better Auth's own base URL stays the request's origin.
+- Rate limits: magic-link requests (5/hour per IP, 3/hour per email), completing a reset (10 per 10 minutes per IP),
+  confirming a sign-in link and opening Better Auth's link routes (20 per 10 minutes per IP).
+- `createBetterAuth` takes a fifth argument, `{ mailer, background }`; `emailLinkOrigin` is exported.
+
+### Changed
+
+- `sessionMiddleware` ignores a stale session (revoked by a password reset, or ended elsewhere) on core-auth's own
+  `/api/auth/*` endpoints instead of answering 401, so a browser still holding that cookie can sign in, sign out, ask
+  for a reset or open a link. `/auth/me` and `/auth/logout` still answer 401 `INVALID_SESSION` to it, and so does every
+  other `/api` route.
+
 ## 2.0.0 — conformance kit (story 3.2)
 
 ### Breaking

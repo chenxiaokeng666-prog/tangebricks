@@ -1,11 +1,29 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { z } from "zod";
-import { createHttpGuard } from "@poc/sdk";
+import { allowedOriginsFromEnv, createHttpGuard, isOriginAllowed } from "@poc/sdk";
+import type { TransactionalEmailSender } from "@poc/sdk";
 import { createBetterAuth, normalizeAuthHeaders } from "./auth.ts";
 import { requireAuth, type AuthAppEnv } from "./middleware.ts";
 
 export interface AuthRoutesOptions {
   sessionDuration?: number;
+  /**
+   * Story 3.3: the `transactional-email` capability (`$capability: transactional-email.transactionalEmail`, wired when an
+   * enabled brick provides it). With it, password reset (`/auth/request-password-reset`, `/auth/reset-password`) and
+   * email sign-in links (`/auth/sign-in/magic-link`, `/auth/magic-link/confirm`) work; without it they are off.
+   */
+  mailer?: TransactionalEmailSender;
+}
+
+/** The Worker's waitUntil, when the request has an execution context (a deployed Worker); undefined in a bare fetch. */
+function waitUntilOf(c: Context<AuthAppEnv>): ((task: Promise<unknown>) => void) | undefined {
+  try {
+    const ctx = c.executionCtx;
+    return typeof ctx?.waitUntil === "function" ? (task) => ctx.waitUntil(task) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const SignupBody = z.object({
@@ -19,6 +37,19 @@ const LoginBody = z.object({
   email: z.string().email().max(255),
   password: z.string().min(1).max(256),
 });
+
+const ConfirmBody = z.object({ token: z.string().min(1).max(256) });
+
+/**
+ * Story 3.3, login CSRF on sign-in links. The rule: a request the browser marks `Sec-Fetch-Site: cross-site` or
+ * `same-site` is refused (403 CROSS_SITE_REFUSED); `same-origin`, `none` (the user opened the address themselves) and no
+ * header at all (a client that is not a browser) pass.
+ */
+function crossSiteRefusal(c: Context<AuthAppEnv>): Response | null {
+  const site = c.req.header("sec-fetch-site")?.trim().toLowerCase();
+  if (site !== "cross-site" && site !== "same-site") return null;
+  return c.json({ error: { code: "CROSS_SITE_REFUSED", message: "sign-in links are completed from the app's own page only" } }, 403);
+}
 
 function copyAuthHeaders(from: Headers, to: (name: string, value: string) => void): void {
   const setCookie = from.get("set-cookie");
@@ -160,10 +191,49 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
     });
   });
 
+  // Story 3.3: Better Auth's GET sign-in link endpoint stays, behind the cross-site rule.
+  router.use("/auth/magic-link/verify", async (c, next) => {
+    const refused = crossSiteRefusal(c);
+    if (refused) return refused;
+    await next();
+  });
+
+  // Story 3.3: completes an emailed sign-in link. The link opens the app's page with the token in the fragment; the user
+  // confirms there, and the page posts the token here from the app's own origin. The token is checked (single use) by
+  // Better Auth's verify, called inside this Worker, so it never appears in a request URL. 400 INVALID_TOKEN for a bad,
+  // expired or used token.
+  router.post("/auth/magic-link/confirm", async (c) => {
+    if (!options.mailer) return c.notFound();
+    const refused = crossSiteRefusal(c);
+    if (refused) return refused;
+    if (!isOriginAllowed(c.req.header("origin"), c.req.url, allowedOriginsFromEnv(c.env))) {
+      return c.json({ error: { code: "ORIGIN_REFUSED", message: "sign-in links are completed from the app's own origin only" } }, 403);
+    }
+    const parsed = ConfirmBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: { code: "VALIDATION_ERROR", message: "token is required" } }, 400);
+    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers, { mailer: options.mailer });
+    const verify = new URL("/api/auth/magic-link/verify", c.req.url);
+    verify.searchParams.set("token", parsed.data.token);
+    const { headers } = normalizeAuthHeaders(c.req.raw.headers);
+    headers.delete("content-type");
+    headers.delete("content-length");
+    const res = await auth.handler(new Request(verify, { method: "GET", headers }));
+    if (res.status !== 200) {
+      return c.json({ error: { code: "INVALID_TOKEN", message: "the sign-in link is invalid, expired or already used" } }, 400);
+    }
+    copyAuthHeaders(res.headers, (k, v) => c.header(k, v));
+    const data = (await res.json()) as { user: { id: string; email: string; name?: string | null } };
+    return c.json({ ok: true, user: { id: data.user.id, email: data.user.email, displayName: data.user.name ?? null } });
+  });
+
   // Better Auth's own endpoints (sign-in/up, OAuth, password reset, session management). Their answers, errors included,
   // keep Better Auth's shape (`{ code, message }`), which its client library reads; the routes above are this brick's.
   router.all("/auth/*", async (c) => {
-    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers);
+    const background = options.mailer ? waitUntilOf(c) : undefined;
+    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers, {
+      ...(options.mailer ? { mailer: options.mailer } : {}),
+      ...(background ? { background } : {}),
+    });
     const { headers } = normalizeAuthHeaders(c.req.raw.headers);
     const req = new Request(c.req.url, {
       method: c.req.method,
