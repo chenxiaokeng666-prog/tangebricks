@@ -8,8 +8,8 @@
   "scored": {
     "session": "the whole invoices project (workspaces, wallet, entities)",
     "toolCalls": 4,
-    "conversationTokens": 2806,
-    "modelVisibleTokens": 2400,
+    "conversationTokens": 2807,
+    "modelVisibleTokens": 2401,
     "firstPartySourceTokens": 57269,
     "generatedFilesOnlyTokens": 11466,
     "ratioPercent": 4.9,
@@ -36,7 +36,7 @@
       {
         "what": "tools/call list_bricks",
         "requestTokens": 31,
-        "responseTokens": 348
+        "responseTokens": 349
       },
       {
         "what": "tools/call apply_ops",
@@ -238,38 +238,38 @@
     "tenBricks": {
       "session": "ten bricks and the invoices table in four calls",
       "toolCalls": 4,
-      "conversationTokens": 3112,
-      "firstPartySourceTokens": 111071,
+      "conversationTokens": 3113,
+      "firstPartySourceTokens": 110966,
       "filesBuilt": 28,
       "ratioPercent": 2.8
     },
     "smallerProject": {
       "session": "workspaces and invoices without the wallet",
       "toolCalls": 4,
-      "conversationTokens": 2328,
+      "conversationTokens": 2329,
       "firstPartySourceTokens": 22325,
       "ratioPercent": 10.4
     },
     "eightTables": {
       "session": "three bricks and eight tables: in four calls with lists, and one item per call",
       "listsToolCalls": 4,
-      "listsConversationTokens": 3123,
+      "listsConversationTokens": 3124,
       "oneItemPerCallToolCalls": 13,
-      "oneItemPerCallConversationTokens": 3982,
+      "oneItemPerCallConversationTokens": 3983,
       "tokensSavedByLists": 859,
       "filesBuilt": 23
     },
     "oneBrickPerCall": {
       "session": "the same project built one brick per call, the way the first version of the tools required",
       "toolCalls": 6,
-      "conversationTokens": 2934,
+      "conversationTokens": 2935,
       "toolListTokens": 1397,
       "ratioPercent": 5.1
     }
   },
   "provenance": {
-    "generatedAt": "2026-11-28T22:05:02.267Z",
-    "gitSha": "c52ef1ce1ba1e31b42852d4002798ac38a55111d",
+    "generatedAt": "2026-11-28T22:15:06.129Z",
+    "gitSha": "dd339bb0c9a908762d4103aec2520be3ff9b8c65",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"
