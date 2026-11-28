@@ -266,3 +266,55 @@ group comes from Analytics Engine (see [Counting who answered](#counting-who-ans
 
 The endpoint sets no CORS headers. Studio fetches it server-side with the key, so a browser never calls it and the
 key never reaches a browser. Do not add CORS for it.
+
+## Connect the app in Studio
+
+Once the app counts who answered and mounts the status endpoint, add it to Studio as a connected project. Studio then
+shows its migration timeline: one row per route group, with where the switch stands (on bricks since the first hour
+the group answered from bricks, shadow with its comparison, or the app), the share of traffic each handler answered,
+the error rate of the brick against the app, and the bricks the app uses, linked to the catalog.
+
+### Steps
+
+1. Make a least-privilege Cloudflare API token on the account that holds the app's Analytics Engine dataset, with
+   only the **Account Analytics: Read** permission. Do not reuse a deploy token for this.
+2. Open **Connected** in Studio's left navigation. Adding a project needs the owner, admin or builder role.
+3. Choose **Add an analytics token** (it opens on its own when the organization has no token yet), and enter the
+   32-character account ID, an optional account name and the token. Studio stores it encrypted in the organization's
+   token vault. This path does not check deploy permissions and connects no project's deploy environments; do not use
+   Connections, Connect Cloudflare for it, which expects a deploy token. A token without Analytics read still saves,
+   but the timeline then shows `ANALYTICS_FORBIDDEN` in place of traffic, and the status part still shows.
+4. Fill in:
+   - a name;
+   - the app's base URL: `https` only, a public host, no user name, password, query or fragment
+     (`https://app.example`, or `https://app.example/prefix` if the app is mounted under a path);
+   - the status key, the value of `TANGEBRICKS_STATUS_KEY`: 1 to 512 visible ASCII characters, no spaces;
+   - the analytics token from the vault;
+   - the dataset name from the app's `analytics_engine_datasets` entry: lower-case letters, digits and underscores,
+     starting with a letter, at most 64 characters.
+5. Choose **Connect app**. The timeline opens. Pick 24h, 7d or 30d for the traffic window, and **Refresh** to read again;
+   it also refreshes on its own at most once a minute while open.
+
+### What Studio does with them
+
+- The status key is encrypted at rest. No response, log or audit entry carries it; the list shows only its last four
+  characters, and only for a key of 12 characters or more.
+- Studio's server, never the browser, fetches `{base URL}/_tangebricks/status` with the key. The request goes only to a
+  public address over https: a host that resolves to a private, local or metadata address is refused, every redirect
+  is checked again, a redirect to plain http is refused, and the key is dropped on a redirect to another origin. It times out after 5 seconds, and an answer over 64 KB
+  is refused. Only the documented fields are kept.
+- The Cloudflare token stays in the vault. Studio decrypts it on the server for each overview, records that read in the
+  token's audit log, and sends two Analytics Engine SQL statements to the token's account: the
+  [Counting who answered](#counting-who-answered) query over the chosen window, grouped by group, handler and status
+  class (at most 200 rows), and the first timestamp of each group as brick and as shadow over the whole 90-day
+  retention (at most 100 groups). An answer over 1 MB shows as `ANALYTICS_TOO_LARGE`. These reads have their own
+  request budget, so they never slow a deploy.
+- Analytics Engine keeps three months of data, so Studio saves the first hour each group was seen answering from bricks
+  (and in shadow), whatever window you are viewing. "On bricks since" comes from that saved hour, which only ever moves
+  earlier, so it outlives the retention.
+- If one side fails, the other still shows: an unreachable or invalid status endpoint shows as a status error next to
+  the traffic, and an Analytics Engine failure shows as a traffic error next to the status.
+
+Removing the project deletes its stored key and saved hours. It changes nothing in the app or in Cloudflare. There is
+no edit yet: to change the status key or the token, remove the project and add it again; flip dates within the last
+three months are recovered from Analytics Engine on the first overview.

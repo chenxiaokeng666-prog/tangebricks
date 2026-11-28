@@ -57,7 +57,7 @@ async function assertZeroCriticalOrSeriousAxeViolations(page: Page, viewLabel: s
 }
 
 test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live Regions", () => {
-  test("AC 1 & AC 2: all 8 Studio views pass axe-core WCAG 2.1 AA audit with 0 critical and 0 serious violations and non-color status indicators", async ({
+  test("AC 1 & AC 2: all 9 Studio views pass axe-core WCAG 2.1 AA audit with 0 critical and 0 serious violations and non-color status indicators", async ({
     page,
   }) => {
     await signInAsAlice(page);
@@ -110,6 +110,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await page.getByTestId("nav-tab-history").click();
     await expect(page.getByTestId("view-history")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "8. History & AI Change Ledger");
+
+    // 9. Connected projects (list and add form; the timeline is audited in connected-projects.spec.ts)
+    await page.getByTestId("nav-tab-connected").click();
+    await expect(page.getByTestId("view-connected")).toBeVisible();
+    await expect(page.getByTestId("connected-add-form")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "9. Connected projects");
   });
 
   test("AC 4: batched aria-live='polite' announces AI/MCP changes without stealing keyboard focus and respects prefers-reduced-motion", async ({ page }) => {

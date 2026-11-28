@@ -222,7 +222,29 @@ import {
   CloudflareMalformedError,
   CloudflareNetworkError,
   RequestGuardError,
+  AnalyticsResponseTooLargeError,
+  queryAnalyticsEngineSql,
 } from "../../../packages/deploy/src/provisioner/cloudflare.ts";
+import {
+  buildFlipDateSql,
+  buildRouteGroupTrafficSql,
+  buildTimeline,
+  checkConnectedProjectBaseUrl,
+  createConnectedProject,
+  deleteConnectedProject,
+  fetchProjectStatus,
+  getConnectedProjectRow,
+  isValidDatasetName,
+  listConnectedProjects,
+  parseConnectedProjectWindow,
+  readStatusKey,
+  recordFlipDates,
+  isValidStatusKey,
+  summarizeFlipRows,
+  summarizeTrafficRows,
+  toConnectedProjectView,
+} from "./connected-projects.ts";
+import type { ConnectedProjectRow, ConnectedProjectWindow, FirstSeen, GroupTraffic, StatusFetchDeps, StatusResult } from "./connected-projects.ts";
 import { createRedactor } from "../../../packages/deploy/src/provisioner/redact.ts";
 import {
   asFakeControlPlane,
@@ -547,6 +569,12 @@ export interface StudioApiAppOptions {
    * bundler. Tests pass a fake Cloudflare's fetch; the live proof script passes the real fetch and the Node bundler.
    */
   readonly deploy?: StudioDeployOptions;
+  /**
+   * Story 2.14: how a connected project's status endpoint is reached. Default: the global fetch through the sdk's egress
+   * guard with its DNS-over-HTTPS resolver. Tests pass a stub fetch and an offline resolver. Analytics Engine queries go
+   * through `deploy.fetch`, like every other Cloudflare call.
+   */
+  readonly connectedProjects?: StatusFetchDeps;
 }
 
 export {
@@ -1399,6 +1427,17 @@ export class StudioDeployRefusal extends Error {
   getResponse(): Response {
     return Response.json({ error: { code: this.code, message: this.message, ...this.detail } }, { status: this.status });
   }
+}
+
+/**
+ * Story 2.14: whether an org token may become a project's deploy target when the project has none. An analytics-only
+ * token (scopes carry "analytics:read" and nothing else outside "analytics:"), saved from the Connected screen, never
+ * does; a token with empty or other scopes stays eligible, as before.
+ */
+function isDeployFallbackToken(token: { status: string; scopes: string[] }): boolean {
+  if (token.status !== "active") return false;
+  const analyticsOnly = token.scopes.includes("analytics:read") && token.scopes.every((scope) => scope.startsWith("analytics:"));
+  return !analyticsOnly;
 }
 
 export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
@@ -8924,6 +8963,238 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     );
   });
 
+  // -------------------------------------------------------------------------------------------------------------------
+  // Story 2.14: connected projects. An existing app that runs bricks, added by a member with token custody. The status
+  // key is sealed at rest and never returned (only a hint); the Cloudflare token stays in the vault and is decrypted for
+  // one Analytics Engine query per overview. Upstream failures are partial: the overview never answers 500 for them.
+  // -------------------------------------------------------------------------------------------------------------------
+
+  const CreateConnectedProjectBodySchema = z.object({
+    name: z.string().trim().min(1).max(120),
+    baseUrl: z.string().min(1).max(2048),
+    statusKey: z.string(),
+    tokenRef: z.string().trim().min(1).max(128),
+    dataset: z.string().max(256),
+  });
+
+  function connectedProjectAudit(
+    db: StudioApiEnv["STUDIO_DB"],
+    caller: StudioCaller,
+    orgId: string,
+    action: "connected_project.create" | "connected_project.delete" | "connected_project.overview",
+    status: "succeeded" | "forbidden" | "rejected" | "not_found" | "invalid_window",
+    details: Record<string, unknown>,
+  ): Promise<void> {
+    return recordStudioAuditLog(db, { orgId, actorType: caller.author.type, actorId: caller.author.id, action, status, details });
+  }
+
+  app.post("/api/orgs/:orgId/connected-projects", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) return c.json({ error: resolved.error }, 401);
+    const caller = resolved.caller;
+    const orgId = c.req.param("orgId");
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+
+    const authz = await authorizeOrgTokenCustody(db, caller, orgId, "connect");
+    if (!authz.ok) {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.create", "forbidden", { code: authz.error.code });
+      return c.json({ error: authz.error }, authz.status);
+    }
+
+    const reject = async (status: 400 | 404 | 409, code: string, message: string) => {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.create", status === 404 ? "not_found" : "rejected", { code });
+      return c.json({ error: { code, message } }, status);
+    };
+
+    // The body's issues are never echoed: a field could be the status key.
+    const parsed = CreateConnectedProjectBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      const fields = [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? "body")))];
+      return reject(400, "INVALID_CONNECTED_PROJECT_BODY", `Check these fields: ${fields.join(", ")}`);
+    }
+    const body = parsed.data;
+    if (!isValidStatusKey(body.statusKey)) {
+      return reject(400, "INVALID_STATUS_KEY", "statusKey must be 1 to 512 visible ASCII characters, with no spaces");
+    }
+    if (!isValidDatasetName(body.dataset)) {
+      return reject(400, "INVALID_DATASET", "dataset must be lower-case letters, digits and underscores, start with a letter, at most 64 characters");
+    }
+    const url = await checkConnectedProjectBaseUrl(body.baseUrl, appOptions.connectedProjects?.resolveHost);
+    if (!url.ok) return reject(400, url.code, url.message);
+
+    const tokenMeta = await getDeployTokenMetadata(db, body.tokenRef, orgId);
+    if (!tokenMeta) return reject(404, "TOKEN_NOT_FOUND", "No Cloudflare token with that reference in this organization");
+    if (tokenMeta.status !== "active") return reject(409, "TOKEN_NOT_ACTIVE", "That Cloudflare token is revoked or expired");
+
+    const project = await createConnectedProject(
+      db,
+      {
+        orgId,
+        name: body.name,
+        baseUrl: url.baseUrl,
+        statusKey: body.statusKey,
+        tokenRef: tokenMeta.tokenRef,
+        dataset: body.dataset,
+        createdBy: caller.author.id,
+      },
+      c.env.PX_VAULT_KEY,
+    );
+    await connectedProjectAudit(db, caller, orgId, "connected_project.create", "succeeded", {
+      connectedProjectId: project.id,
+      name: project.name,
+      baseUrl: project.baseUrl,
+      tokenRef: project.tokenRef,
+      dataset: project.dataset,
+    });
+    return c.json(project, 201);
+  });
+
+  app.get("/api/orgs/:orgId/connected-projects", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) return c.json({ error: resolved.error }, 401);
+    const orgId = c.req.param("orgId");
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+    const authz = await authorizeOrgTokenCustody(db, resolved.caller, orgId, "read");
+    if (!authz.ok) return c.json({ error: authz.error }, authz.status);
+    return c.json({ orgId, projects: await listConnectedProjects(db, orgId) }, 200);
+  });
+
+  app.get("/api/orgs/:orgId/connected-projects/:id", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) return c.json({ error: resolved.error }, 401);
+    const orgId = c.req.param("orgId");
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+    const authz = await authorizeOrgTokenCustody(db, resolved.caller, orgId, "read");
+    if (!authz.ok) return c.json({ error: authz.error }, authz.status);
+    const row = await getConnectedProjectRow(db, orgId, c.req.param("id"));
+    if (!row) return c.json({ error: { code: "CONNECTED_PROJECT_NOT_FOUND", message: "No connected project with that id in this organization" } }, 404);
+    return c.json(toConnectedProjectView(row), 200);
+  });
+
+  app.delete("/api/orgs/:orgId/connected-projects/:id", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) return c.json({ error: resolved.error }, 401);
+    const caller = resolved.caller;
+    const orgId = c.req.param("orgId");
+    const id = c.req.param("id");
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+    const authz = await authorizeOrgTokenCustody(db, caller, orgId, "connect");
+    if (!authz.ok) {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.delete", "forbidden", { connectedProjectId: id, code: authz.error.code });
+      return c.json({ error: authz.error }, authz.status);
+    }
+    const deleted = await deleteConnectedProject(db, orgId, id);
+    await connectedProjectAudit(db, caller, orgId, "connected_project.delete", deleted ? "succeeded" : "not_found", { connectedProjectId: id });
+    if (!deleted) return c.json({ error: { code: "CONNECTED_PROJECT_NOT_FOUND", message: "No connected project with that id in this organization" } }, 404);
+    return c.json({ ok: true, id }, 200);
+  });
+
+  /**
+   * Reads the project's route-group traffic from Analytics Engine with the org's vault token. Every failure is a code:
+   * a token without Analytics read is ANALYTICS_FORBIDDEN; a missing or revoked token TOKEN_UNAVAILABLE; anything else
+   * from Cloudflare ANALYTICS_UNAVAILABLE.
+   */
+  async function readConnectedProjectTraffic(
+    env: StudioApiEnv,
+    row: ConnectedProjectRow,
+    window: ConnectedProjectWindow,
+    actor: string,
+  ): Promise<{ ok: true; groups: GroupTraffic[]; firstSeen: FirstSeen | null } | { ok: false; error: string }> {
+    if (!isValidDatasetName(row.dataset)) return { ok: false, error: "INVALID_DATASET" };
+    // In the explicit test mode, Cloudflare is reachable only through an injected fetch: never the real API by default.
+    if (studioDeployClientMode(env) === "fake" && !appOptions.deploy?.fetch) return { ok: false, error: "ANALYTICS_UNAVAILABLE" };
+    const db = env.STUDIO_DB;
+    const meta = await getDeployTokenMetadata(db, row.token_ref, row.org_id);
+    if (!meta || meta.status !== "active") return { ok: false, error: "TOKEN_UNAVAILABLE" };
+    let token: string;
+    try {
+      token = await decryptToken(db, row.token_ref, { actor, deployId: `connected-project:${row.id}`, action: "analytics.read" }, env);
+    } catch {
+      return { ok: false, error: "TOKEN_UNAVAILABLE" };
+    }
+    // Analytics reads draw on their own per-account budget (the default), never the deploy budget.
+    const query = (sql: string) =>
+      queryAnalyticsEngineSql({ accountId: meta.accountId, token, sql, fetch: appOptions.deploy?.fetch ?? ((request) => fetch(request)) });
+    try {
+      const groups = summarizeTrafficRows(await query(buildRouteGroupTrafficSql(row.dataset, window)));
+      // Flip dates over the whole retention, not the viewer's window. A failure here leaves the traffic shown.
+      let firstSeen: FirstSeen | null = null;
+      try {
+        firstSeen = summarizeFlipRows(await query(buildFlipDateSql(row.dataset)));
+      } catch {
+        firstSeen = null;
+      }
+      return { ok: true, groups, firstSeen };
+    } catch (error) {
+      if (error instanceof AnalyticsResponseTooLargeError) return { ok: false, error: "ANALYTICS_TOO_LARGE" };
+      if (error instanceof CloudflareApiError && (error.status === 401 || error.status === 403)) return { ok: false, error: "ANALYTICS_FORBIDDEN" };
+      if (error instanceof RequestGuardError) return { ok: false, error: "GUARD_REFUSED" };
+      return { ok: false, error: "ANALYTICS_UNAVAILABLE" };
+    }
+  }
+
+  app.get("/api/orgs/:orgId/connected-projects/:id/overview", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) return c.json({ error: resolved.error }, 401);
+    const caller = resolved.caller;
+    const orgId = c.req.param("orgId");
+    const id = c.req.param("id");
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+    const authz = await authorizeOrgTokenCustody(db, caller, orgId, "connect");
+    if (!authz.ok) {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.overview", "forbidden", { connectedProjectId: id, code: authz.error.code });
+      return c.json({ error: authz.error }, authz.status);
+    }
+    const window = parseConnectedProjectWindow(c.req.query("window"));
+    if (!window) {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.overview", "invalid_window", { connectedProjectId: id });
+      return c.json({ error: { code: "INVALID_WINDOW", message: "window must be 24h, 7d or 30d" } }, 400);
+    }
+    const row = await getConnectedProjectRow(db, orgId, id);
+    if (!row) {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.overview", "not_found", { connectedProjectId: id });
+      return c.json({ error: { code: "CONNECTED_PROJECT_NOT_FOUND", message: "No connected project with that id in this organization" } }, 404);
+    }
+
+    const statusPromise = (async (): Promise<StatusResult> => {
+      let key: string;
+      try {
+        key = await readStatusKey(row, c.env.PX_VAULT_KEY);
+      } catch {
+        return { ok: false, error: "STATUS_KEY_UNREADABLE" };
+      }
+      try {
+        return await fetchProjectStatus(row.base_url, key, appOptions.connectedProjects ?? {});
+      } catch {
+        return { ok: false, error: "STATUS_UNAVAILABLE" };
+      }
+    })();
+    const [status, traffic] = await Promise.all([statusPromise, readConnectedProjectTraffic(c.env, row, window, caller.author.id)]);
+    const saved = await recordFlipDates(db, row.id, traffic.ok ? traffic.firstSeen : null);
+
+    await connectedProjectAudit(db, caller, orgId, "connected_project.overview", "succeeded", {
+      connectedProjectId: row.id,
+      window,
+      status: status.ok ? "ok" : status.error,
+      traffic: traffic.ok ? "ok" : traffic.error,
+    });
+    return c.json(
+      {
+        project: toConnectedProjectView(row),
+        window,
+        status: status.ok ? status.body : { error: status.error },
+        traffic: traffic.ok ? { window, groups: traffic.groups } : { error: traffic.error },
+        timeline: buildTimeline(status.ok ? status.body : null, traffic.ok ? traffic.groups : null, saved),
+      },
+      200,
+    );
+  });
+
   app.get("/api/orgs/:orgId/environments", async (c) => {
     const resolved = await resolveStudioCaller(c.env, c.req.raw);
     if (!resolved.ok) {
@@ -9253,7 +9524,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       projectId: project,
     });
     const tokens = await listOrgDeployTokens(db, authz.orgId);
-    const activeToken = tokens.find((t) => t.status === "active") ?? null;
+    const activeToken = tokens.find(isDeployFallbackToken) ?? null;
 
     if (environments.length === 0 && activeToken) {
       environments = await upsertProjectDeployEnvironments(db, {
@@ -9458,7 +9729,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       projectId: project,
     });
     const tokens = await listOrgDeployTokens(db, orgId);
-    const activeToken = tokens.find((t) => t.status === "active") ?? null;
+    const activeToken = tokens.find(isDeployFallbackToken) ?? null;
 
     if (environments.length === 0 && activeToken) {
       environments = await upsertProjectDeployEnvironments(db, {

@@ -11,9 +11,13 @@ import type { Op } from "@poc/blueprint";
 import type { D1Like, D1Result, D1Statement } from "@poc/sdk";
 import { upsertRunRecord } from "../../../packages/telemetry/src/index.ts";
 import tailwindcss from "tailwindcss";
-import { BlueprintDO, app as studioApp, ensureStudioD1Schema } from "../../studio-api/src/index.ts";
+import { BlueprintDO, createStudioApiApp, ensureStudioD1Schema } from "../../studio-api/src/index.ts";
 import type { StudioApiEnv } from "../../studio-api/src/index.ts";
 import tailwindConfig from "../tailwind.config.ts";
+import { e2eConnectedProjectOptions } from "./connected-project-stubs.ts";
+
+// Story 2.14: the app with stubs for a connected project's status endpoint and Cloudflare's Analytics Engine SQL API.
+const studioApp = createStudioApiApp(e2eConnectedProjectOptions);
 
 interface NodeWs {
   readonly readyState: number;

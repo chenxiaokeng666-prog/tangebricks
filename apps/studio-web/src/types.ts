@@ -287,7 +287,7 @@ export interface StudioProjectSummary {
   updatedAt: string;
 }
 
-export type StudioNavTab = "overview" | "bricks" | "data" | "workflows" | "connections" | "history";
+export type StudioNavTab = "overview" | "bricks" | "data" | "workflows" | "connections" | "history" | "connected";
 export type StudioRightDockTab = "inspector" | "ledger";
 export type SyncStatus = "Live" | "Connecting…" | "Offline";
 

@@ -82,7 +82,8 @@ export function StudioApp(props: StudioShellProps = {}) {
             savedNav === "data" ||
             savedNav === "workflows" ||
             savedNav === "connections" ||
-            savedNav === "history"
+            savedNav === "history" ||
+            savedNav === "connected"
           ) {
             useStudioStore.getState().setActiveNav(savedNav);
           }

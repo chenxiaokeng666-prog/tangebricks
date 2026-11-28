@@ -2654,3 +2654,128 @@ export async function decideProjectApproval(
   }
   return { ok: true, approval: data.approval };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 2.14: connected projects. Studio's server fetches the app's status and reads its traffic; the browser only ever
+// talks to Studio, and never sees the status key or the Cloudflare token.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type ConnectedProjectWindow = "24h" | "7d" | "30d";
+type RouteHandlerName = "app" | "brick" | "shadow";
+
+export interface ConnectedProjectSummary {
+  id: string;
+  orgId: string;
+  name: string;
+  baseUrl: string;
+  statusKeyHint: string;
+  tokenRef: string;
+  dataset: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type ConnectedProjectShadowEntry =
+  { group: string; exact: boolean; compared: number; differing: number; checkedAt: string; exactSince?: string } | { group: string; error: true };
+
+export interface ConnectedProjectStatus {
+  version: 1;
+  project?: string;
+  generatedAt: string;
+  bricks: Array<{ id: string; version: string }>;
+  switch: { variable: string; groups: Record<string, RouteHandlerName> };
+  shadow: ConnectedProjectShadowEntry[];
+}
+
+export interface ConnectedProjectGroupTraffic {
+  group: string;
+  handlers: Record<RouteHandlerName, { total: number; errors: number }>;
+}
+
+export interface ConnectedProjectTimelineEntry {
+  group: string;
+  state: RouteHandlerName | "unknown";
+  since: string | null;
+  shadow?: ConnectedProjectShadowEntry;
+}
+
+export interface ConnectedProjectOverview {
+  project: ConnectedProjectSummary;
+  window: ConnectedProjectWindow;
+  status: ConnectedProjectStatus | { error: string };
+  traffic: { window: ConnectedProjectWindow; groups: ConnectedProjectGroupTraffic[] } | { error: string };
+  timeline: ConnectedProjectTimelineEntry[];
+}
+
+class StudioApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "StudioApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function readJsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
+  const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  if (!res.ok) {
+    throw new StudioApiError(res.status, data?.error?.code ?? "REQUEST_FAILED", data?.error?.message ?? `${fallback} (${res.status})`);
+  }
+  return data as T;
+}
+
+const orgPath = (orgId: string) => `/api/orgs/${encodeURIComponent(orgId)}`;
+
+export async function fetchOrgCloudflareTokens(orgId: string): Promise<CloudflareTokenMetadataSummary[]> {
+  const res = await fetch(`${orgPath(orgId)}/cloudflare-tokens`, { credentials: "include" });
+  return (await readJsonOrThrow<{ tokens: CloudflareTokenMetadataSummary[] }>(res, "Failed to load Cloudflare tokens")).tokens ?? [];
+}
+
+/**
+ * Saves a Cloudflare token in the org's vault with the plain token route: no deploy-permission check and no deploy
+ * environment is connected (unlike verify-and-save). For the Connected screen's least-privilege analytics token.
+ */
+export async function saveAnalyticsToken(
+  orgId: string,
+  body: { accountId: string; accountName?: string; token: string },
+): Promise<CloudflareTokenMetadataSummary> {
+  const res = await fetch(`${orgPath(orgId)}/cloudflare-tokens`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ ...body, scopes: ["analytics:read"] }),
+  });
+  return readJsonOrThrow<CloudflareTokenMetadataSummary>(res, "Failed to save the token");
+}
+
+export async function fetchConnectedProjects(orgId: string): Promise<ConnectedProjectSummary[]> {
+  const res = await fetch(`${orgPath(orgId)}/connected-projects`, { credentials: "include" });
+  return (await readJsonOrThrow<{ projects: ConnectedProjectSummary[] }>(res, "Failed to load connected projects")).projects ?? [];
+}
+
+export async function createConnectedProject(
+  orgId: string,
+  body: { name: string; baseUrl: string; statusKey: string; tokenRef: string; dataset: string },
+): Promise<ConnectedProjectSummary> {
+  const res = await fetch(`${orgPath(orgId)}/connected-projects`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(body),
+  });
+  return readJsonOrThrow<ConnectedProjectSummary>(res, "Failed to connect the project");
+}
+
+export async function deleteConnectedProject(orgId: string, id: string): Promise<void> {
+  const res = await fetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "include" });
+  await readJsonOrThrow<{ ok: true }>(res, "Failed to remove the connected project");
+}
+
+export async function fetchConnectedProjectOverview(orgId: string, id: string, window: ConnectedProjectWindow): Promise<ConnectedProjectOverview> {
+  const res = await fetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}/overview?window=${encodeURIComponent(window)}`, {
+    credentials: "include",
+  });
+  return readJsonOrThrow<ConnectedProjectOverview>(res, "Failed to load the overview");
+}

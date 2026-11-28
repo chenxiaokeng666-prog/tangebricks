@@ -8,6 +8,7 @@ import type { StudioNavTab } from "../types.ts";
 import { useLiveProjectSync } from "../useLiveProjectSync.ts";
 import { BricksView } from "./BricksView.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
+import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
 import { EntitiesView } from "./EntitiesView.tsx";
@@ -39,6 +40,7 @@ const NAV_ITEMS: Array<{
   { id: "workflows", label: "Workflows", subtitle: "Graph Canvas", icon: "☍" },
   { id: "connections", label: "Connections", subtitle: "Secrets & Vault", icon: "🔐" },
   { id: "history", label: "History", subtitle: "Revisions & Ledger", icon: "◷" },
+  { id: "connected", label: "Connected", subtitle: "Existing apps on bricks", icon: "⇄" },
 ];
 
 export function StudioShell({ renderOverview, renderBricks, renderData, renderWorkflows, renderConnections, renderHistory }: StudioShellProps = {}) {
@@ -777,6 +779,8 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
             ) : (
               <ConnectionsView />
             )
+          ) : activeNav === "connected" ? (
+            <ConnectedProjectsView />
           ) : renderHistory ? (
             renderHistory()
           ) : (
