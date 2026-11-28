@@ -263,6 +263,13 @@ export type ApplyBatchOutcome =
       };
     };
 
+/** Story 2.14: connected projects and their saved flip dates (see connected-projects.ts and migration 0007). */
+const STUDIO_CONNECTED_PROJECTS_DDL: readonly string[] = [
+  "CREATE TABLE IF NOT EXISTS connected_projects (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, name TEXT NOT NULL, base_url TEXT NOT NULL, status_key_ciphertext TEXT NOT NULL, status_key_iv TEXT NOT NULL, status_key_hint TEXT NOT NULL, token_ref TEXT NOT NULL, dataset TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS connected_projects_org_idx ON connected_projects(org_id, created_at)",
+  `CREATE TABLE IF NOT EXISTS connected_project_groups (project_id TEXT NOT NULL, "group" TEXT NOT NULL, handler TEXT NOT NULL CHECK (handler IN ('brick', 'shadow')), first_seen_at TEXT NOT NULL, PRIMARY KEY (project_id, "group", handler))`,
+];
+
 export const STUDIO_API_MIGRATION_SQL = `
 CREATE TABLE IF NOT EXISTS "user" (
   "id" text NOT NULL PRIMARY KEY,
@@ -721,6 +728,7 @@ CREATE TABLE IF NOT EXISTS studio_sandboxes (
 CREATE INDEX IF NOT EXISTS studio_sandboxes_project_idx ON studio_sandboxes(project_id, status);
 CREATE INDEX IF NOT EXISTS studio_sandboxes_expires_idx ON studio_sandboxes(status, expires_at);
 ${PX_TELEMETRY_MIGRATION_SQL}
+${STUDIO_CONNECTED_PROJECTS_DDL.map((sql) => `${sql};`).join("\n")}
 `;
 
 /** AD-V8: approval requests for destructive actions an MCP agent asks for (see approvals.ts and migration 0006). */
@@ -859,6 +867,7 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     db.prepare("CREATE INDEX IF NOT EXISTS studio_sandboxes_project_idx ON studio_sandboxes(project_id, status)"),
     db.prepare("CREATE INDEX IF NOT EXISTS studio_sandboxes_expires_idx ON studio_sandboxes(status, expires_at)"),
     ...STUDIO_APPROVAL_REQUESTS_DDL.map((sql) => db.prepare(sql)),
+    ...STUDIO_CONNECTED_PROJECTS_DDL.map((sql) => db.prepare(sql)),
   ]);
   await db
     .prepare("ALTER TABLE projects ADD COLUMN org_id TEXT NOT NULL DEFAULT 'org_default'")

@@ -909,3 +909,100 @@ export function createClient(options: ClientOptions): Client {
     },
   };
 }
+
+/** What `queryAnalyticsEngineSql` needs: the account and token from the vault, and how requests reach Cloudflare. */
+export interface AnalyticsEngineSqlOptions {
+  accountId: string;
+  token: string;
+  /** One read-only statement. The caller builds it; any name interpolated into it must already be checked. */
+  sql: string;
+  fetch: (request: Request) => Promise<Response>;
+  /**
+   * The request budget the call draws from. Default: a process-wide analytics budget for this account, kept apart from
+   * the deploy budget (sharedRequestBudget(accountId)), so analytics reads never slow a deploy.
+   */
+  budget?: RequestBudget;
+  /** The largest answer read, in bytes. Default 1 MB; a larger one is an AnalyticsResponseTooLargeError. */
+  maxResponseBytes?: number;
+  base?: string;
+}
+
+const ANALYTICS_MAX_RESPONSE_BYTES = 1024 * 1024;
+
+/** An Analytics Engine answer larger than the cap; nothing past the cap is read. */
+export class AnalyticsResponseTooLargeError extends CloudflareMalformedError {}
+
+async function readTextCapped(response: Response, maxBytes: number): Promise<string | null> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+/**
+ * Runs one statement against the Workers Analytics Engine SQL API (POST /accounts/{id}/analytics_engine/sql, the SQL as
+ * the body) and returns its rows. The answer is not the usual `{ success, result }` envelope but `{ meta, data, rows }`.
+ * Failures are the client's own kinds: a refusal (401/403 for a token without Account Analytics Read) is a
+ * CloudflareApiError, a fetch that throws is a CloudflareNetworkError, and an answer without a `data` list is a
+ * CloudflareMalformedError. The token and the account id are hidden in every message. No retry: the caller shows the
+ * error and the owner refreshes.
+ */
+export async function queryAnalyticsEngineSql(options: AnalyticsEngineSqlOptions): Promise<Record<string, unknown>[]> {
+  const { accountId, token, sql } = options;
+  if (!/^\s*select\b/i.test(sql)) throw new RequestGuardError("only a SELECT may be sent to the Analytics Engine SQL API");
+  const hide = createRedactor([token, accountId]);
+  const shownPath = "/accounts/{account}/analytics_engine/sql";
+  const budget = options.budget ?? sharedRequestBudget(`analytics:${accountId}`);
+  await budget.take();
+  let response: Response;
+  try {
+    response = await options.fetch(
+      new Request(`${options.base ?? API_BASE}/accounts/${accountId}/analytics_engine/sql`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, accept: "application/json", "content-type": "text/plain" },
+        body: sql,
+      }),
+    );
+  } catch (error) {
+    if (error instanceof RequestGuardError) throw error;
+    throw new CloudflareNetworkError("POST", shownPath, hide(error instanceof Error ? error.message : String(error)));
+  }
+  const capped = await readTextCapped(response, options.maxResponseBytes ?? ANALYTICS_MAX_RESPONSE_BYTES);
+  if (capped === null) throw new AnalyticsResponseTooLargeError("POST", shownPath, response.status, "the answer is larger than the cap");
+  const text = capped;
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // handled below
+  }
+  if (!response.ok) {
+    const errors =
+      body && typeof body === "object" && Array.isArray((body as { errors?: unknown }).errors)
+        ? (body as { errors: Array<{ code?: number; message?: string }> }).errors
+        : [];
+    const codes = errors.map((e) => e.code).filter((c): c is number => typeof c === "number");
+    const details = errors.length > 0 ? errors.map((e) => hide(String(e.message ?? ""))).filter(Boolean) : [hide(text).slice(0, 200)].filter(Boolean);
+    throw new CloudflareApiError("POST", shownPath, response.status, codes, details, hide(text).slice(0, 4000));
+  }
+  const data = body && typeof body === "object" ? (body as { data?: unknown }).data : undefined;
+  if (!Array.isArray(data)) throw new CloudflareMalformedError("POST", shownPath, response.status, "no data list");
+  return data.filter((row): row is Record<string, unknown> => row !== null && typeof row === "object" && !Array.isArray(row));
+}
