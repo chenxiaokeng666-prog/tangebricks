@@ -72,7 +72,7 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     render(<StudioApp />);
 
     expect(screen.getByTestId("auth-screen")).toBeDefined();
-    expect(screen.getByText("Sign in to ProjectX Studio")).toBeDefined();
+    expect(screen.getByText("Sign in to Tangebricks Studio")).toBeDefined();
 
     fireEvent.change(screen.getByLabelText("Email address"), {
       target: { value: "asha@example.com" },

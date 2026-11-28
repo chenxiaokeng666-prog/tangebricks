@@ -1,6 +1,6 @@
 # Cohort-1 Design Partner Readiness Runbook (`epic-cp8-private-beta`)
 
-This runbook defines the Cohort-1 design partner composition rules, provisioning workflow, moderated Time-to-First-Deploy (TTFD) session protocol, and `/api/admin/beta-metrics` evaluation for ProjectX Studio's private beta (`R46`, `R47`, Owner Decision `D1`).
+This runbook defines the Cohort-1 design partner composition rules, provisioning workflow, moderated Time-to-First-Deploy (TTFD) session protocol, and `/api/admin/beta-metrics` evaluation for Tangebricks Studio's private beta (`R46`, `R47`, Owner Decision `D1`).
 
 ---
 

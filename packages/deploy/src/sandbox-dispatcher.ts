@@ -1343,7 +1343,7 @@ export class SandboxDispatchPlatform {
       return new SandboxGuardrailError(
         "SANDBOX_EXPIRED",
         410,
-        "This 7-day preview sandbox has expired. Re-deploy or move to your Cloudflare account in ProjectX Studio.",
+        "This 7-day preview sandbox has expired. Re-deploy or move to your Cloudflare account in Tangebricks Studio.",
       ).toResponse();
     }
 

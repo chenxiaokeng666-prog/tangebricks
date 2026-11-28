@@ -8,7 +8,7 @@ describe("Story 5.2 — Cloudflare Scoped Token Template & Per-Permission Verifi
     const template = buildCloudflareTokenTemplateUrl();
     expect(template.templateUrl).toBe(CLOUDFLARE_SCOPED_TOKEN_TEMPLATE_URL);
     expect(template.templateUrl).toContain("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=");
-    expect(template.templateUrl).toContain("name=ProjectX+Studio+Deploy");
+    expect(template.templateUrl).toContain("name=Tangebricks+Studio+Deploy");
     expect(template.explanation).toBe("Your backend runs in your own Cloudflare account. We never host it.");
     expect(template.permissions.map((p) => p.label)).toEqual(["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Queues: Edit"]);
   });

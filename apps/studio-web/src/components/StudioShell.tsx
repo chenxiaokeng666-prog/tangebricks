@@ -297,7 +297,7 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2 font-bold text-sm text-text-primary">
             <span className="text-accent">◆</span>
-            <span>ProjectX Studio</span>
+            <span>Tangebricks Studio</span>
           </div>
 
           <span className="text-border-strong">/</span>

@@ -1003,7 +1003,7 @@ export interface CloudflareTemplateUrlPayload {
 }
 
 export const DEFAULT_CLOUDFLARE_TEMPLATE_URL =
-  "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22queues%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&name=ProjectX+Studio+Deploy";
+  "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22queues%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&name=Tangebricks+Studio+Deploy";
 
 export async function fetchCloudflareTokenTemplate(orgId: string): Promise<CloudflareTemplateUrlPayload> {
   const res = await fetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/template-url`, { credentials: "include" });

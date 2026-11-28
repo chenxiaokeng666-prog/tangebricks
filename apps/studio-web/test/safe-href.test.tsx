@@ -4,7 +4,7 @@ import { safeHref } from "../src/safe-href.ts";
 
 describe("safeHref (PROPOSED-12 / C7): server-supplied hrefs are rendered only when http(s)", () => {
   it("returns http and https URLs unchanged", () => {
-    const cf = "https://dash.cloudflare.com/profile/api-tokens?name=ProjectX+Studio+Deploy";
+    const cf = "https://dash.cloudflare.com/profile/api-tokens?name=Tangebricks+Studio+Deploy";
     expect(safeHref(cf)).toBe(cf);
     expect(safeHref("http://localhost:8787/x")).toBe("http://localhost:8787/x");
     expect(safeHref("HTTPS://EXAMPLE.COM/")).toBe("HTTPS://EXAMPLE.COM/");

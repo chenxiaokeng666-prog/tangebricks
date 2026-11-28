@@ -153,7 +153,7 @@ describe("Story 5.2 — Connect Cloudflare API, Per-Permission Verifier, Environ
       permissions: Array<{ id: string; label: string }>;
     };
     expect(body.templateUrl).toContain("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=");
-    expect(body.templateUrl).toContain("name=ProjectX+Studio+Deploy");
+    expect(body.templateUrl).toContain("name=Tangebricks+Studio+Deploy");
     expect(body.explanation).toBe("Your backend runs in your own Cloudflare account. We never host it.");
     expect(body.permissions.map((p) => p.label)).toEqual(["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Queues: Edit"]);
   });
