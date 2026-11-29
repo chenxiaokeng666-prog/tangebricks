@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { WORKSPACE_ADMIN_ROLES, scoped, workspaceRoleRefusal } from "@poc/sdk";
+import { requirePermission, scoped } from "@poc/sdk";
 import { NotificationService, type NotificationType } from "./notifications.ts";
 import { notificationMiddleware, type NotificationEnv } from "./middleware.ts";
+import { NOTIFICATION_PERMISSIONS } from "./permissions.ts";
 
 const CreateNotificationSchema = z.object({
   userId: z.string().min(1).max(128).optional(),
@@ -64,12 +65,13 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
     return c.json({ unread_count: count }, 200);
   });
 
-  // POST /notifications - dispatch notification. Owner/admin only, checked before the body is read, and the target user
+  // POST /notifications - dispatch notification. Owner/admin by default, checked before the body is read, and the target user
   // must be a member of the caller's workspace (audit risk 21). With an `Idempotency-Key` header the notification is
   // stored once per key in the caller's workspace: a retry answers 200 with the stored notification (story 3.2).
   app.post("/notifications", async (c) => {
-    const denied = workspaceRoleRefusal(c.get("user"), c.get("ctx"), WORKSPACE_ADMIN_ROLES);
-    if (denied) return fail(c, denied.status, denied.status === 401 ? "UNAUTHORIZED" : "FORBIDDEN", denied.body.error);
+    // Owner/admin by default (story 3.4: `notifications.send`).
+    const denied = await requirePermission(c, NOTIFICATION_PERMISSIONS, "notifications.send");
+    if (denied) return denied;
     const callerUser = c.get("user");
     const ctx = c.get("ctx");
     if (!ctx) return noWorkspace(c);
@@ -168,7 +170,7 @@ export function createNotificationRoutes(): Hono<NotificationEnv> {
 
     const notifId = c.req.param("id");
     const service = c.get("notificationService") || new NotificationService(c.env.DB);
-    const deleted = await service.delete(notifId, user.uid, ctx.workspaceId);
+    const deleted = await service.deleteForUser(notifId, user.uid, ctx.workspaceId);
     if (!deleted) return notFound(c);
 
     return c.json({ ok: true, deleted }, 200);

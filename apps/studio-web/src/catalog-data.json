@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "32d9855f9d1623e294296f3c073987884e8fb3af81d6d42d8e6e19f473312eae",
+  "catalogVersion": "6092760094d8410932e66469f4aaee9ea83d87cbdf90f063a1f3b2a4d007176f",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -39,8 +39,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -127,8 +127,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -184,7 +184,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "audit-trail",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -215,8 +215,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 29
         }
       },
@@ -239,6 +239,17 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "audit_events.record",
+          "description": "Record an audit event in the workspace as the caller",
+          "defaultRoles": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        }
+      ],
       "worker": {
         "package": "@poc/audit-trail",
         "capabilityExports": {
@@ -317,8 +328,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 32
         }
       },
@@ -429,8 +440,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 42
         }
       },
@@ -505,7 +516,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "core-auth",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -552,8 +563,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 126
         }
       },
@@ -738,6 +749,38 @@
       "privacy": {
         "tables": {}
       },
+      "permissionExempt": [
+        {
+          "method": "POST",
+          "path": "/auth/signup",
+          "reason": "auth endpoint: creates an account before any session or workspace exists",
+          "guard": "auth.api.signUpEmail"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/login",
+          "reason": "auth endpoint: signs in with a password before any session or workspace exists",
+          "guard": "auth.api.signInEmail"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/logout",
+          "reason": "auth endpoint: ends the caller's own session (requireAuth), outside any workspace",
+          "guard": "requireAuth"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/magic-link/confirm",
+          "reason": "auth endpoint: completes a sign-in link, authorised by its single-use token from the app's own origin",
+          "guard": "crossSiteRefusal"
+        },
+        {
+          "method": "ALL",
+          "path": "/auth/*",
+          "reason": "auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace",
+          "guard": "auth.handler"
+        }
+      ],
       "worker": {
         "package": "@poc/core-auth",
         "guard": {
@@ -906,8 +949,8 @@
           "DEFAULT_ADAPTER_FAKE"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 235
         }
       },
@@ -1106,8 +1149,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 135
         }
       },
@@ -1202,8 +1245,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -1275,8 +1318,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 72
         }
       },
@@ -1377,8 +1420,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 56
         }
       },
@@ -1474,8 +1517,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -1529,7 +1572,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "dynamic-entities",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -1607,14 +1650,49 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 119
         }
       },
       "privacy": {
         "tables": {}
       },
+      "permissions": [
+        {
+          "id": "entities.create",
+          "description": "Create a record of any declared entity",
+          "defaultRoles": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        },
+        {
+          "id": "entities.update",
+          "description": "Update a record of any declared entity",
+          "defaultRoles": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        },
+        {
+          "id": "entities.delete",
+          "description": "Delete a record of any declared entity",
+          "defaultRoles": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        }
+      ],
+      "permissionHelpers": [
+        {
+          "name": "mayWrite",
+          "reason": "checks the entity write permission from the verified context, for every declared entity"
+        }
+      ],
       "worker": {
         "package": "@poc/dynamic-entities",
         "routes": [
@@ -1639,7 +1717,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "edge-traffic-armor",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -1670,8 +1748,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 49
         }
       },
@@ -1709,6 +1787,16 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "ip_rules.write",
+          "description": "Add or remove an IP rule of the workspace",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        }
+      ],
       "worker": {
         "package": "@poc/edge-traffic-armor",
         "routes": [
@@ -1767,8 +1855,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 59
         }
       },
@@ -1859,8 +1947,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 60
         }
       },
@@ -1916,7 +2004,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "in-app-notifications",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -1974,8 +2062,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 51
         }
       },
@@ -1996,6 +2084,36 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "notifications.send",
+          "description": "Send a notification to a member of the workspace",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        }
+      ],
+      "permissionExempt": [
+        {
+          "method": "PATCH",
+          "path": "/notifications/:id/read",
+          "reason": "self-scoped: marks one of the caller's own notifications read; ownership-guarded by user id",
+          "guard": "service.markAsRead(notifId, user.uid"
+        },
+        {
+          "method": "POST",
+          "path": "/notifications/mark-all-read",
+          "reason": "self-scoped: marks the caller's own notifications read; ownership-guarded by user id",
+          "guard": "service.markAllAsRead(user.uid"
+        },
+        {
+          "method": "DELETE",
+          "path": "/notifications/:id",
+          "reason": "self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id",
+          "guard": "service.deleteForUser(notifId, user.uid"
+        }
+      ],
       "worker": {
         "package": "@poc/in-app-notifications",
         "routes": [
@@ -2070,8 +2188,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 74
         }
       },
@@ -2167,8 +2285,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 48
         }
       },
@@ -2298,8 +2416,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 48
         }
       },
@@ -2406,8 +2524,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -2466,7 +2584,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "metered-usage",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -2499,8 +2617,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 76
         }
       },
@@ -2543,6 +2661,25 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "usage.record",
+          "description": "Record a usage event for the workspace",
+          "defaultRoles": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        }
+      ],
+      "permissionExempt": [
+        {
+          "method": "POST",
+          "path": "/meters",
+          "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
+          "guard": "platformOperatorRefusal"
+        }
+      ],
       "worker": {
         "package": "@poc/metered-usage",
         "routes": [
@@ -2567,7 +2704,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "multi-workspace",
-      "version": "1.1.0",
+      "version": "2.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -2605,8 +2742,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 111
         }
       },
@@ -2644,6 +2781,76 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "workspace.delete",
+          "description": "Delete the workspace and all its data",
+          "defaultRoles": [
+            "owner"
+          ]
+        },
+        {
+          "id": "workspace.rename",
+          "description": "Rename the workspace",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        },
+        {
+          "id": "invites.create",
+          "description": "Invite someone to the workspace",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        },
+        {
+          "id": "invites.revoke",
+          "description": "Revoke a pending invite",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        },
+        {
+          "id": "members.remove",
+          "description": "Remove another member from the workspace",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        },
+        {
+          "id": "members.set_role",
+          "description": "Change the role of a member",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ],
+          "delegable": false
+        }
+      ],
+      "permissionExempt": [
+        {
+          "method": "POST",
+          "path": "/workspaces",
+          "reason": "creates a new workspace owned by the caller; there is no workspace yet to hold a role in",
+          "guard": "callerId(user)"
+        },
+        {
+          "method": "POST",
+          "path": "/workspaces/invites/:token/accept",
+          "reason": "self-scoped: joins the caller through a single-use invite token (and email match); the caller is not a member yet",
+          "guard": "isExpired(invite.expires_at)"
+        }
+      ],
+      "permissionHelpers": [
+        {
+          "name": "checkPermission",
+          "reason": "checks a workspace permission from the membership row the route read (these routes are not behind the workspace middleware)"
+        }
+      ],
       "worker": {
         "package": "@poc/multi-workspace",
         "guard": {
@@ -2703,8 +2910,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -2870,8 +3077,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 87
         }
       },
@@ -2980,8 +3187,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 307
         }
       },
@@ -3166,8 +3373,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 62
         }
       },
@@ -3221,7 +3428,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "platform-admin",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -3263,8 +3470,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 454
         }
       },
@@ -3344,6 +3551,50 @@
           }
         }
       },
+      "permissionExempt": [
+        {
+          "method": "POST",
+          "path": "/platform/workspaces/:id/credits",
+          "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+          "guard": "resolveOperator"
+        },
+        {
+          "method": "POST",
+          "path": "/platform/workspaces/:id/suspend",
+          "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+          "guard": "resolveOperator"
+        },
+        {
+          "method": "POST",
+          "path": "/platform/workspaces/:id/unsuspend",
+          "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+          "guard": "resolveOperator"
+        },
+        {
+          "method": "PUT",
+          "path": "/platform/workspaces/:id/flags/:flagKey",
+          "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+          "guard": "resolveOperator"
+        },
+        {
+          "method": "DELETE",
+          "path": "/platform/workspaces/:id/flags/:flagKey",
+          "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+          "guard": "resolveOperator"
+        },
+        {
+          "method": "POST",
+          "path": "/platform/users/:uid/approve",
+          "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+          "guard": "resolveOperator"
+        },
+        {
+          "method": "POST",
+          "path": "/platform/users/:uid/reject",
+          "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+          "guard": "resolveOperator"
+        }
+      ],
       "worker": {
         "package": "@poc/platform-admin",
         "approvalGuard": {
@@ -3418,8 +3669,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 26
         }
       },
@@ -3468,7 +3719,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "public-api-keys",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -3500,8 +3751,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 92
         }
       },
@@ -3521,6 +3772,38 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "api_keys.read",
+          "description": "List the workspace API keys (masked)",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        },
+        {
+          "id": "api_keys.create",
+          "description": "Create an API key",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        },
+        {
+          "id": "api_keys.revoke",
+          "description": "Revoke an API key",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        }
+      ],
+      "permissionHelpers": [
+        {
+          "name": "keyManager",
+          "reason": "refuses API-key callers, then checks the key-management permission, for every key route"
+        }
+      ],
       "worker": {
         "package": "@poc/public-api-keys",
         "identityAlternative": {
@@ -3578,8 +3861,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 51
         }
       },
@@ -3637,18 +3920,20 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "rbac-policy",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
-        "policy-guard"
+        "policy-guard",
+        "permission-resolver"
       ],
       "requires": [
         "workspace-context"
       ],
       "migrations": [
         "migrations/0001_rbac_policy.sql",
-        "migrations/0002_role_idempotency.sql"
+        "migrations/0002_role_idempotency.sql",
+        "migrations/0003_assignment_membership.sql"
       ],
       "routePrefixes": [
         "roles",
@@ -3674,8 +3959,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 78
         }
       },
@@ -3710,8 +3995,35 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "roles.read",
+          "description": "List the workspace custom roles",
+          "defaultRoles": [
+            "owner"
+          ]
+        },
+        {
+          "id": "roles.write",
+          "description": "Create a custom role",
+          "defaultRoles": [
+            "owner"
+          ]
+        },
+        {
+          "id": "roles.assign",
+          "description": "Assign a custom role to a member, or revoke it",
+          "defaultRoles": [
+            "owner"
+          ]
+        }
+      ],
       "worker": {
         "package": "@poc/rbac-policy",
+        "permissionResolver": {
+          "export": "permissionResolverMiddleware",
+          "capability": "permission-resolver"
+        },
         "routes": [
           {
             "factory": "createRbacRoutes",
@@ -3719,6 +4031,9 @@
             "options": {
               "customRoles": {
                 "$setting": "allowCustomRoles"
+              },
+              "permissions": {
+                "$permissions": true
               }
             },
             "guardPaths": [
@@ -3770,8 +4085,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -3880,8 +4195,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -3967,8 +4282,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 28
         }
       },
@@ -4008,7 +4323,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "subscription-plans",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -4072,8 +4387,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 76
         }
       },
@@ -4133,6 +4448,32 @@
           }
         ]
       },
+      "permissions": [
+        {
+          "id": "subscriptions.change",
+          "description": "Switch the workspace to another plan",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        },
+        {
+          "id": "subscriptions.cancel",
+          "description": "Cancel the workspace subscription",
+          "defaultRoles": [
+            "owner",
+            "admin"
+          ]
+        }
+      ],
+      "permissionExempt": [
+        {
+          "method": "POST",
+          "path": "/plans",
+          "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
+          "guard": "platformOperatorRefusal"
+        }
+      ],
       "worker": {
         "package": "@poc/subscription-plans",
         "routes": [
@@ -4212,8 +4553,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 36
         }
       },
@@ -4295,8 +4636,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 34
         }
       },
@@ -4378,8 +4719,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 31
         }
       },
@@ -4462,8 +4803,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 39
         }
       },
@@ -4525,8 +4866,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 33
         }
       },
@@ -4634,8 +4975,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 76
         }
       },
@@ -4781,8 +5122,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-          "runAt": "2026-11-28T23:12:37.634Z",
+          "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+          "runAt": "2026-11-29T00:49:14.985Z",
           "assertionCount": 0
         }
       },
@@ -5455,8 +5796,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-            "runAt": "2026-11-28T23:12:37.671Z",
+            "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+            "runAt": "2026-11-29T00:49:15.021Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -6867,8 +7208,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-            "runAt": "2026-11-28T23:12:37.671Z",
+            "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+            "runAt": "2026-11-29T00:49:15.021Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -8539,8 +8880,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-            "runAt": "2026-11-28T23:12:37.671Z",
+            "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+            "runAt": "2026-11-29T00:49:15.021Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -10214,8 +10555,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-            "runAt": "2026-11-28T23:12:37.671Z",
+            "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+            "runAt": "2026-11-29T00:49:15.021Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -11509,8 +11850,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "0f54a81335514b1233a0bdc645c8e81107ff483f",
-            "runAt": "2026-11-28T23:12:37.671Z",
+            "gitSha": "55dce9af68242368b23c0e803c40898dff5401e3",
+            "runAt": "2026-11-29T00:49:15.021Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {

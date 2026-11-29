@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "32d9855f9d1623e294296f3c073987884e8fb3af81d6d42d8e6e19f473312eae",
+  "catalogVersion": "6092760094d8410932e66469f4aaee9ea83d87cbdf90f063a1f3b2a4d007176f",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -175,7 +175,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "audit-trail",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -223,6 +223,17 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "audit_events.record",
+            "description": "Record an audit event in the workspace as the caller",
+            "defaultRoles": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          }
+        ],
         "worker": {
           "package": "@poc/audit-trail",
           "capabilityExports": {
@@ -488,7 +499,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -714,6 +725,38 @@
         "privacy": {
           "tables": {}
         },
+        "permissionExempt": [
+          {
+            "method": "POST",
+            "path": "/auth/signup",
+            "reason": "auth endpoint: creates an account before any session or workspace exists",
+            "guard": "auth.api.signUpEmail"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/login",
+            "reason": "auth endpoint: signs in with a password before any session or workspace exists",
+            "guard": "auth.api.signInEmail"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/logout",
+            "reason": "auth endpoint: ends the caller's own session (requireAuth), outside any workspace",
+            "guard": "requireAuth"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/magic-link/confirm",
+            "reason": "auth endpoint: completes a sign-in link, authorised by its single-use token from the app's own origin",
+            "guard": "crossSiteRefusal"
+          },
+          {
+            "method": "ALL",
+            "path": "/auth/*",
+            "reason": "auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace",
+            "guard": "auth.handler"
+          }
+        ],
         "worker": {
           "package": "@poc/core-auth",
           "guard": {
@@ -1488,7 +1531,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "dynamic-entities",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -1567,6 +1610,41 @@
         "privacy": {
           "tables": {}
         },
+        "permissions": [
+          {
+            "id": "entities.create",
+            "description": "Create a record of any declared entity",
+            "defaultRoles": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          },
+          {
+            "id": "entities.update",
+            "description": "Update a record of any declared entity",
+            "defaultRoles": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          },
+          {
+            "id": "entities.delete",
+            "description": "Delete a record of any declared entity",
+            "defaultRoles": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          }
+        ],
+        "permissionHelpers": [
+          {
+            "name": "mayWrite",
+            "reason": "checks the entity write permission from the verified context, for every declared entity"
+          }
+        ],
         "worker": {
           "package": "@poc/dynamic-entities",
           "routes": [
@@ -1594,7 +1672,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "edge-traffic-armor",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -1657,6 +1735,16 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "ip_rules.write",
+            "description": "Add or remove an IP rule of the workspace",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          }
+        ],
         "worker": {
           "package": "@poc/edge-traffic-armor",
           "routes": [
@@ -1863,7 +1951,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "in-app-notifications",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -1936,6 +2024,36 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "notifications.send",
+            "description": "Send a notification to a member of the workspace",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          }
+        ],
+        "permissionExempt": [
+          {
+            "method": "PATCH",
+            "path": "/notifications/:id/read",
+            "reason": "self-scoped: marks one of the caller's own notifications read; ownership-guarded by user id",
+            "guard": "service.markAsRead(notifId, user.uid"
+          },
+          {
+            "method": "POST",
+            "path": "/notifications/mark-all-read",
+            "reason": "self-scoped: marks the caller's own notifications read; ownership-guarded by user id",
+            "guard": "service.markAllAsRead(user.uid"
+          },
+          {
+            "method": "DELETE",
+            "path": "/notifications/:id",
+            "reason": "self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id",
+            "guard": "service.deleteForUser(notifId, user.uid"
+          }
+        ],
         "worker": {
           "package": "@poc/in-app-notifications",
           "routes": [
@@ -2396,7 +2514,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "metered-usage",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2466,6 +2584,25 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "usage.record",
+            "description": "Record a usage event for the workspace",
+            "defaultRoles": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          }
+        ],
+        "permissionExempt": [
+          {
+            "method": "POST",
+            "path": "/meters",
+            "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
+            "guard": "platformOperatorRefusal"
+          }
+        ],
         "worker": {
           "package": "@poc/metered-usage",
           "routes": [
@@ -2496,7 +2633,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "multi-workspace",
-        "version": "1.1.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2566,6 +2703,76 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "workspace.delete",
+            "description": "Delete the workspace and all its data",
+            "defaultRoles": [
+              "owner"
+            ]
+          },
+          {
+            "id": "workspace.rename",
+            "description": "Rename the workspace",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          },
+          {
+            "id": "invites.create",
+            "description": "Invite someone to the workspace",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          },
+          {
+            "id": "invites.revoke",
+            "description": "Revoke a pending invite",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          },
+          {
+            "id": "members.remove",
+            "description": "Remove another member from the workspace",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          },
+          {
+            "id": "members.set_role",
+            "description": "Change the role of a member",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ],
+            "delegable": false
+          }
+        ],
+        "permissionExempt": [
+          {
+            "method": "POST",
+            "path": "/workspaces",
+            "reason": "creates a new workspace owned by the caller; there is no workspace yet to hold a role in",
+            "guard": "callerId(user)"
+          },
+          {
+            "method": "POST",
+            "path": "/workspaces/invites/:token/accept",
+            "reason": "self-scoped: joins the caller through a single-use invite token (and email match); the caller is not a member yet",
+            "guard": "isExpired(invite.expires_at)"
+          }
+        ],
+        "permissionHelpers": [
+          {
+            "name": "checkPermission",
+            "reason": "checks a workspace permission from the membership row the route read (these routes are not behind the workspace middleware)"
+          }
+        ],
         "worker": {
           "package": "@poc/multi-workspace",
           "guard": {
@@ -3132,7 +3339,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "platform-admin",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3248,6 +3455,50 @@
             }
           }
         },
+        "permissionExempt": [
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/credits",
+            "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+            "guard": "resolveOperator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/suspend",
+            "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+            "guard": "resolveOperator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/unsuspend",
+            "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+            "guard": "resolveOperator"
+          },
+          {
+            "method": "PUT",
+            "path": "/platform/workspaces/:id/flags/:flagKey",
+            "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+            "guard": "resolveOperator"
+          },
+          {
+            "method": "DELETE",
+            "path": "/platform/workspaces/:id/flags/:flagKey",
+            "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+            "guard": "resolveOperator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/users/:uid/approve",
+            "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+            "guard": "resolveOperator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/users/:uid/reject",
+            "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+            "guard": "resolveOperator"
+          }
+        ],
         "worker": {
           "package": "@poc/platform-admin",
           "approvalGuard": {
@@ -3373,7 +3624,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "public-api-keys",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3419,6 +3670,38 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "api_keys.read",
+            "description": "List the workspace API keys (masked)",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          },
+          {
+            "id": "api_keys.create",
+            "description": "Create an API key",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          },
+          {
+            "id": "api_keys.revoke",
+            "description": "Revoke an API key",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          }
+        ],
+        "permissionHelpers": [
+          {
+            "name": "keyManager",
+            "reason": "refuses API-key callers, then checks the key-management permission, for every key route"
+          }
+        ],
         "worker": {
           "package": "@poc/public-api-keys",
           "identityAlternative": {
@@ -3539,18 +3822,20 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "rbac-policy",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
-          "policy-guard"
+          "policy-guard",
+          "permission-resolver"
         ],
         "requires": [
           "workspace-context"
         ],
         "migrations": [
           "migrations/0001_rbac_policy.sql",
-          "migrations/0002_role_idempotency.sql"
+          "migrations/0002_role_idempotency.sql",
+          "migrations/0003_assignment_membership.sql"
         ],
         "routePrefixes": [
           "roles",
@@ -3605,8 +3890,35 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "roles.read",
+            "description": "List the workspace custom roles",
+            "defaultRoles": [
+              "owner"
+            ]
+          },
+          {
+            "id": "roles.write",
+            "description": "Create a custom role",
+            "defaultRoles": [
+              "owner"
+            ]
+          },
+          {
+            "id": "roles.assign",
+            "description": "Assign a custom role to a member, or revoke it",
+            "defaultRoles": [
+              "owner"
+            ]
+          }
+        ],
         "worker": {
           "package": "@poc/rbac-policy",
+          "permissionResolver": {
+            "export": "permissionResolverMiddleware",
+            "capability": "permission-resolver"
+          },
           "routes": [
             {
               "factory": "createRbacRoutes",
@@ -3614,6 +3926,9 @@
               "options": {
                 "customRoles": {
                   "$setting": "allowCustomRoles"
+                },
+                "permissions": {
+                  "$permissions": true
                 }
               },
               "guardPaths": [
@@ -3629,7 +3944,8 @@
       },
       "files": {
         "migrations/0001_rbac_policy.sql": "-- rbac-policy 0001: Roles, permission matrix, and role assignments.\n-- Hardened: zero foreign keys to external bricks (user_id is plain ID for modular independence).\n-- Prefixed with rbac_ to prevent collisions.\n\nCREATE TABLE IF NOT EXISTS rbac_roles (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64),\n  description TEXT CHECK (description IS NULL OR length(description) <= 255),\n  is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS rbac_roles_workspace_idx ON rbac_roles(workspace_id);\n\nCREATE TABLE IF NOT EXISTS rbac_permissions (\n  role_id TEXT NOT NULL,\n  resource TEXT NOT NULL CHECK (length(resource) BETWEEN 1 AND 64),\n  action TEXT NOT NULL CHECK (length(action) BETWEEN 1 AND 64),\n  PRIMARY KEY (role_id, resource, action),\n  FOREIGN KEY (role_id) REFERENCES rbac_roles(id) ON DELETE CASCADE\n);\n\nCREATE TABLE IF NOT EXISTS rbac_role_assignments (\n  workspace_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  role_id TEXT NOT NULL,\n  assigned_at TEXT NOT NULL DEFAULT (datetime('now')),\n  PRIMARY KEY (workspace_id, user_id, role_id),\n  FOREIGN KEY (role_id) REFERENCES rbac_roles(id) ON DELETE CASCADE\n);\n\nCREATE INDEX IF NOT EXISTS rbac_assignments_user_idx ON rbac_role_assignments(workspace_id, user_id);\n",
-        "migrations/0002_role_idempotency.sql": "-- rbac-policy 0002 (story 3.2): a role created with an Idempotency-Key is stored once.\n-- The key belongs to the workspace: the same key from another workspace is a different role. Roles made before this\n-- migration have no key.\nALTER TABLE rbac_roles ADD COLUMN idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200);\nCREATE UNIQUE INDEX IF NOT EXISTS rbac_roles_workspace_idempotency_idx ON rbac_roles(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;\n"
+        "migrations/0002_role_idempotency.sql": "-- rbac-policy 0002 (story 3.2): a role created with an Idempotency-Key is stored once.\n-- The key belongs to the workspace: the same key from another workspace is a different role. Roles made before this\n-- migration have no key.\nALTER TABLE rbac_roles ADD COLUMN idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200);\nCREATE UNIQUE INDEX IF NOT EXISTS rbac_roles_workspace_idempotency_idx ON rbac_roles(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;\n",
+        "migrations/0003_assignment_membership.sql": "-- rbac-policy 0003 (story 3.4): which membership an assignment was made in.\n-- member_since copies the member's mw_members.joined_at when the role is assigned. A brick permission granted through\n-- the role counts only while the user is still a member with that same joined_at, so removing a member and inviting them\n-- again drops every assignment they had. Assignments made before this migration have no value; for them the grant\n-- counts only if assigned_at is at or after the current membership's joined_at.\nALTER TABLE rbac_role_assignments ADD COLUMN member_since TEXT;\n"
       }
     },
     "realtime-presence": {
@@ -3895,7 +4211,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "subscription-plans",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4013,6 +4329,32 @@
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "subscriptions.change",
+            "description": "Switch the workspace to another plan",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          },
+          {
+            "id": "subscriptions.cancel",
+            "description": "Cancel the workspace subscription",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          }
+        ],
+        "permissionExempt": [
+          {
+            "method": "POST",
+            "path": "/plans",
+            "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
+            "guard": "platformOperatorRefusal"
+          }
+        ],
         "worker": {
           "package": "@poc/subscription-plans",
           "routes": [

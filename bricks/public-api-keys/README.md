@@ -94,3 +94,16 @@ Any other scope list is refused with `400`. A brick that wants finer checks can 
 
 `test/conformance.workerd.test.ts` runs the shared brick conformance kit (migrations, tenant isolation, idempotent
 writes, the error contract, secret scope) plus racing-create and racing-revoke tests.
+
+## Permissions
+
+Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
+decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
+action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
+
+| Permission | What it allows | Default roles | Delegable |
+| --- | --- | --- | --- |
+| `public-api-keys/api_keys.read` | List the workspace API keys (masked) | owner, admin | yes |
+| `public-api-keys/api_keys.create` | Create an API key | owner, admin | yes |
+| `public-api-keys/api_keys.revoke` | Revoke an API key | owner, admin | yes |

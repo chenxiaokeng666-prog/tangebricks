@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+### Breaking
+
+- A caller refused on `POST /notifications` now gets 403 `FORBIDDEN_PERMISSION` (with
+  `permission: "in-app-notifications/notifications.send"`) instead of `FORBIDDEN`. A signed-in caller without a verified
+  workspace context gets 403 `FORBIDDEN_PERMISSION` too. Clients: match the new code; the status is unchanged.
+- `NotificationService.delete` is renamed `deleteForUser` (same arguments and result).
+
+### Added
+
+- `POST /notifications` checks `in-app-notifications/notifications.send` (owner or admin by default, as before) with the
+  sdk's `requirePermission`.
+  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.
+- Manifest `permissions`, and `permissionExempt` (with their guards) for marking read, marking all read and deleting:
+  they act on the caller's own notifications only.
+
 ## 2.0.0 — conformance kit (story 3.2)
 
 ### Breaking

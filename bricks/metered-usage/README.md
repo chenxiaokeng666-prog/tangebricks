@@ -49,3 +49,20 @@ app.post("/api/reports", meterRoute("reports_generated"), handler);
 
 `test/conformance.workerd.test.ts` runs the shared brick conformance kit (migrations, tenant isolation, idempotent
 writes, the error contract, secret scope) plus racing-write tests.
+
+## Permissions
+
+Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
+decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
+action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
+
+| Permission | What it allows | Default roles | Delegable |
+| --- | --- | --- | --- |
+| `metered-usage/usage.record` | Record a usage event for the workspace | owner, admin, member | yes |
+
+These writes check no permission, each for its reason (manifest `permissionExempt`):
+
+| Route | Why | Guarded by |
+| --- | --- | --- |
+| `POST /meters` | platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it | `platformOperatorRefusal` |

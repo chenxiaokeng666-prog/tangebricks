@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "multi-workspace",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "workspace-context"
@@ -24,7 +24,15 @@
     "displayName": "Multi-Tenant Hierarchy",
     "category": "identity",
     "summary": "Multi-tenant workspace partitioning, membership roles, and tenant isolation middleware.",
-    "keywords": ["teams", "tenants", "multitenant", "organizations", "workspaces", "members", "roles"],
+    "keywords": [
+      "teams",
+      "tenants",
+      "multitenant",
+      "organizations",
+      "workspaces",
+      "members",
+      "roles"
+    ],
     "maturity": "production",
     "behaviourTest": "test/multi-workspace.test.ts"
   },
@@ -47,6 +55,76 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "workspace.delete",
+      "description": "Delete the workspace and all its data",
+      "defaultRoles": [
+        "owner"
+      ]
+    },
+    {
+      "id": "workspace.rename",
+      "description": "Rename the workspace",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    },
+    {
+      "id": "invites.create",
+      "description": "Invite someone to the workspace",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    },
+    {
+      "id": "invites.revoke",
+      "description": "Revoke a pending invite",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    },
+    {
+      "id": "members.remove",
+      "description": "Remove another member from the workspace",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    },
+    {
+      "id": "members.set_role",
+      "description": "Change the role of a member",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ],
+      "delegable": false
+    }
+  ],
+  "permissionExempt": [
+    {
+      "method": "POST",
+      "path": "/workspaces",
+      "reason": "creates a new workspace owned by the caller; there is no workspace yet to hold a role in",
+      "guard": "callerId(user)"
+    },
+    {
+      "method": "POST",
+      "path": "/workspaces/invites/:token/accept",
+      "reason": "self-scoped: joins the caller through a single-use invite token (and email match); the caller is not a member yet",
+      "guard": "isExpired(invite.expires_at)"
+    }
+  ],
+  "permissionHelpers": [
+    {
+      "name": "checkPermission",
+      "reason": "checks a workspace permission from the membership row the route read (these routes are not behind the workspace middleware)"
+    }
+  ],
   "worker": {
     "package": "@poc/multi-workspace",
     "routes": [

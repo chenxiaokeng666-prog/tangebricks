@@ -126,12 +126,12 @@ describe("edge-traffic-armor: racing rule writes and roles", () => {
     ]);
   });
 
-  it("a plain member gets 403 FORBIDDEN for POST and DELETE and changes nothing; reading stays open", async () => {
+  it("a plain member gets 403 FORBIDDEN_PERMISSION (story 3.4: ip_rules.write) for POST and DELETE and changes nothing; reading stays open", async () => {
     await addRule({ ipOrCidr: "192.0.2.5", action: "block" });
     const member = { "x-test-role": "member" };
     const post = await addRule({ ipOrCidr: "192.0.2.6", action: "block" }, member);
     expect(post.status).toBe(403);
-    expect(((await post.json()) as { error: { code: string } }).error.code).toBe("FORBIDDEN");
+    expect(((await post.json()) as { error: { code: string } }).error.code).toBe("FORBIDDEN_PERMISSION");
     const del = await app.request(
       "/armor/rules",
       {

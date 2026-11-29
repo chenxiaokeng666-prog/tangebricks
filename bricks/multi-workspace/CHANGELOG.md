@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+### Breaking
+
+- A caller refused by a workspace write now gets 403 `{ error: { code: "FORBIDDEN_PERMISSION", message }, permission }`
+  (for example `"multi-workspace/workspace.delete"`). Before: `FORBIDDEN` with a route-specific message. The rank
+  refusals (`Cannot invite at a role above your own`, and so on) keep `FORBIDDEN`. Clients: match both codes.
+- Rename, invite and set-role check the permission before reading the body: a caller without it now gets 403 rather
+  than 400 for a malformed body.
+- New memberships record `joined_at` to the millisecond (`2026-11-29 06:00:00.123`; before, to the second). The
+  layout is otherwise the same, and older rows are unchanged.
+
+### Added
+
+- Every workspace write checks a declared permission with the sdk's `requirePermission`, from the caller's membership
+  row: `multi-workspace/workspace.delete` (owner), `workspace.rename`, `invites.create`, `invites.revoke`,
+  `members.remove` (removing someone else; leaving is always allowed) and `members.set_role` (owner or admin, not
+  delegable). The defaults are the roles that were allowed before, and the role-rank rules still apply on top.
+  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.
+- Manifest `permissions`, `permissionHelpers` (`checkPermission`) and `permissionExempt` (`POST /workspaces` and invite
+  acceptance, with their reasons and guards).
+
 ## 1.1.0 — emailed and expiring invites, members, roles, rename, invite list and revoke (story 2.8)
 
 - Migration `0002_invite_email_expiry.sql`: `mw_invites` gains nullable `email` (stored lower-cased) and `expires_at`

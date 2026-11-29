@@ -50,6 +50,40 @@ app.post("/api/invoices/:id/refund", requirePermission("billing", "refund"), asy
 The brick is not part of the Reference AI SaaS template; add it to a blueprint after `multi-workspace`.
 `test/conformance.workerd.test.ts` runs the shared brick conformance kit plus racing-write tests.
 
+## Permissions
+
+Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
+decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
+action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
+
+| Permission | What it allows | Default roles | Delegable |
+| --- | --- | --- | --- |
+| `rbac-policy/roles.read` | List the workspace custom roles | owner | no |
+| `rbac-policy/roles.write` | Create a custom role | owner | no |
+| `rbac-policy/roles.assign` | Assign a custom role to a member, or revoke it | owner | no |
+
+### The permission resolver (every brick's permissions)
+
+This brick provides the `permission-resolver` capability. In an assembled app, `permissionResolverMiddleware` is
+mounted on every API route, and every brick's `requirePermission(c, table, "<resource>.<action>")` asks it
+(`decideBrickPermission`). It allows the permission when the caller's workspace role is one of the permission's declared
+default roles, or when all of these hold:
+
+- the permission is delegable: not owner-only, and not declared `delegable: false`;
+- the request was not made with an API key;
+- a custom role assigned to the caller grants exactly `<brick>/<resource>:<action>` (for example resource
+  `subscription-plans/subscriptions`, action `change`). Wildcards (`*:*`, `x:*`, `*:x`) and grants without the brick's
+  name never count for a brick's permission; they keep working for your own `requirePermission(resource, action)`;
+- the caller is still a member, in the membership the role was assigned in. Removing a member and inviting them again
+  drops every grant they had, until a role is assigned again.
+
+So a "billing" role granting `subscription-plans/subscriptions:change` lets a plain member switch the plan; revoking it
+takes that away again. The grants are read once per request; if they cannot be read the request is refused with 503
+`PERMISSION_CHECK_FAILED`, never allowed. `GET /policies/check?permission=subscription-plans/subscriptions.change` answers
+with the same decision. Other bricks never import this one. Each brick's permission ids are in its README and in the
+catalog (`permissions` in its manifest).
+
 ## Using outside the monorepo
 
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow.

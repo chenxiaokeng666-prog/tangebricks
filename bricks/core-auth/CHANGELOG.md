@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+- Manifest `permissionExempt`: the auth endpoints (`POST /auth/signup`, `/auth/login`, `/auth/logout`,
+  `/auth/magic-link/confirm` and Better Auth's `/auth/*`) check no workspace permission, each with its reason and the
+  guard that protects it, so the route-permission gate (`scripts/lint-route-permissions.ts`) accepts them. No behaviour change.
+
 ## 2.1.0 — password reset and email sign-in links (story 3.3)
 
 ### Added

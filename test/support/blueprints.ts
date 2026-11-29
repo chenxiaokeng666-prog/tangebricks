@@ -54,6 +54,26 @@ export const PLAN_CREDITS_BLUEPRINT = {
 } as const;
 
 /**
+ * Story 3.4: the segment bricks whose mutating routes check permissions, with rbac-policy (so its permission resolver is
+ * mounted) and subscription-plans (left out of max-compatible), for the route-permission attack suite
+ * (packages/assembler/test/route-permissions.attack.test.ts).
+ */
+export const ROUTE_PERMISSIONS_BLUEPRINT = {
+  project: "route-permissions",
+  bricks: [
+    "multi-workspace",
+    "core-auth",
+    "rbac-policy",
+    "subscription-plans",
+    "public-api-keys",
+    "edge-traffic-armor",
+    "in-app-notifications",
+    "audit-trail",
+    "metered-usage",
+  ],
+} as const;
+
+/**
  * Story 1.32: an entity graph with required relations (lease -> unit and tenant) and the story 1.18 types (money, date,
  * enum, longtext), plus an entity whose relation is optional (application). The workerd test builds every create from
  * the app's own /openapi.json alone (packages/assembler/src/openapi-sample.ts).

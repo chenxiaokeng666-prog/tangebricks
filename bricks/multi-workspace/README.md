@@ -46,6 +46,29 @@ An app that already keeps workspaces, members and invites in its own tables can 
 views with `INSTEAD OF` triggers instead of applying the migrations, so nothing is copied. See
 [Adopting existing tables](../../docs/adopting-existing-tables.md) and `fixtures/adopt-existing-tables/`.
 
+## Permissions
+
+Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
+decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
+action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
+
+| Permission | What it allows | Default roles | Delegable |
+| --- | --- | --- | --- |
+| `multi-workspace/workspace.delete` | Delete the workspace and all its data | owner | no |
+| `multi-workspace/workspace.rename` | Rename the workspace | owner, admin | yes |
+| `multi-workspace/invites.create` | Invite someone to the workspace | owner, admin | yes |
+| `multi-workspace/invites.revoke` | Revoke a pending invite | owner, admin | yes |
+| `multi-workspace/members.remove` | Remove another member from the workspace | owner, admin | yes |
+| `multi-workspace/members.set_role` | Change the role of a member | owner, admin | no |
+
+These writes check no permission, each for its reason (manifest `permissionExempt`):
+
+| Route | Why | Guarded by |
+| --- | --- | --- |
+| `POST /workspaces` | creates a new workspace owned by the caller; there is no workspace yet to hold a role in | `callerId(user)` |
+| `POST /workspaces/invites/:token/accept` | self-scoped: joins the caller through a single-use invite token (and email match); the caller is not a member yet | `isExpired(invite.expires_at)` |
+
 ## Using outside the monorepo
 
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow, and

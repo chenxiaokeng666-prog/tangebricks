@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "audit-trail",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "trust": "first-party",
   "provides": [
     "audit-logging"
@@ -37,6 +37,17 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "audit_events.record",
+      "description": "Record an audit event in the workspace as the caller",
+      "defaultRoles": [
+        "owner",
+        "admin",
+        "member"
+      ]
+    }
+  ],
   "worker": {
     "package": "@poc/audit-trail",
     "capabilityExports": {

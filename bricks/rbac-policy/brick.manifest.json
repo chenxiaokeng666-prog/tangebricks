@@ -2,17 +2,19 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "rbac-policy",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "trust": "first-party",
   "provides": [
-    "policy-guard"
+    "policy-guard",
+    "permission-resolver"
   ],
   "requires": [
     "workspace-context"
   ],
   "migrations": [
     "migrations/0001_rbac_policy.sql",
-    "migrations/0002_role_idempotency.sql"
+    "migrations/0002_role_idempotency.sql",
+    "migrations/0003_assignment_membership.sql"
   ],
   "routePrefixes": [
     "roles",
@@ -51,8 +53,35 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "roles.read",
+      "description": "List the workspace custom roles",
+      "defaultRoles": [
+        "owner"
+      ]
+    },
+    {
+      "id": "roles.write",
+      "description": "Create a custom role",
+      "defaultRoles": [
+        "owner"
+      ]
+    },
+    {
+      "id": "roles.assign",
+      "description": "Assign a custom role to a member, or revoke it",
+      "defaultRoles": [
+        "owner"
+      ]
+    }
+  ],
   "worker": {
     "package": "@poc/rbac-policy",
+    "permissionResolver": {
+      "export": "permissionResolverMiddleware",
+      "capability": "permission-resolver"
+    },
     "routes": [
       {
         "factory": "createRbacRoutes",
@@ -67,6 +96,9 @@
         "options": {
           "customRoles": {
             "$setting": "allowCustomRoles"
+          },
+          "permissions": {
+            "$permissions": true
           }
         }
       }

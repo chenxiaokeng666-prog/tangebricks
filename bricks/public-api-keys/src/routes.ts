@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { RequestContext } from "@poc/sdk";
-import { refuseApiKeyCaller } from "@poc/sdk";
-import { ApiKeyService, KEY_MANAGER_ROLES, MAX_KEY_EXPIRES_DAYS, isAllowedScopeSet } from "./keys.ts";
+import { refuseApiKeyCaller, requirePermission } from "@poc/sdk";
+import { ApiKeyService, MAX_KEY_EXPIRES_DAYS, isAllowedScopeSet } from "./keys.ts";
 import { apiError, type ApiKeyEnv } from "./middleware.ts";
+import { API_KEY_PERMISSIONS } from "./permissions.ts";
 
 export interface ApiKeyRouteOptions {
   rateLimit?: number;
@@ -19,16 +20,19 @@ const CreateKeySchema = z.object({
 
 /**
  * Key management is for people only: an API key can never list, create or revoke keys (403 `API_KEY_FORBIDDEN`), and
- * the caller must be an owner or admin of the workspace, read from the verified `ctx`. Returns the refusal, or the ctx.
+ * the caller must hold `permission` (owner or admin by default, story 3.4), read from the verified `ctx`. Returns the
+ * refusal, or the ctx.
  */
-function keyManager(c: Context<ApiKeyEnv>): { ctx: RequestContext } | { failure: Response } {
+async function keyManager(
+  c: Context<ApiKeyEnv>,
+  permission: keyof typeof API_KEY_PERMISSIONS.permissions,
+): Promise<{ ctx: RequestContext } | { failure: Response }> {
   // The sdk's refusal is answered here in this brick's error shape.
   if (refuseApiKeyCaller(c)) return { failure: apiError(c, 403, "API_KEY_FORBIDDEN", "API keys cannot call this route") };
   const ctx = c.get("ctx");
   if (!ctx) return { failure: apiError(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context") };
-  if (!KEY_MANAGER_ROLES.includes(ctx.role)) {
-    return { failure: apiError(c, 403, "FORBIDDEN", "Only a workspace owner or admin can manage API keys") };
-  }
+  const denied = await requirePermission(c, API_KEY_PERMISSIONS, permission);
+  if (denied) return { failure: denied };
   return { ctx };
 }
 
@@ -37,7 +41,7 @@ export function createApiKeyRoutes(_options: ApiKeyRouteOptions = {}): Hono<ApiK
 
   // List keys in workspace (masked)
   app.get("/api-keys", async (c) => {
-    const manager = keyManager(c);
+    const manager = await keyManager(c, "api_keys.read");
     if ("failure" in manager) return manager.failure;
 
     const service = new ApiKeyService(c.env.DB);
@@ -48,7 +52,7 @@ export function createApiKeyRoutes(_options: ApiKeyRouteOptions = {}): Hono<ApiK
   // Create key. The raw key is in this response only. With an `Idempotency-Key` header the key is created once per
   // header value in the workspace: a retry answers 200 with the stored key and `rawKey: null` (story 3.2).
   app.post("/api-keys", async (c) => {
-    const manager = keyManager(c);
+    const manager = await keyManager(c, "api_keys.create");
     if ("failure" in manager) return manager.failure;
 
     let body: unknown;
@@ -101,7 +105,7 @@ export function createApiKeyRoutes(_options: ApiKeyRouteOptions = {}): Hono<ApiK
 
   // Revoke key
   app.delete("/api-keys/:id", async (c) => {
-    const manager = keyManager(c);
+    const manager = await keyManager(c, "api_keys.revoke");
     if ("failure" in manager) return manager.failure;
 
     const service = new ApiKeyService(c.env.DB);

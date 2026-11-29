@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+### Breaking
+
+- A member refused on `POST` or `DELETE /armor/rules` now gets 403 `FORBIDDEN_PERMISSION` (with
+  `permission: "edge-traffic-armor/ip_rules.write"`) instead of `FORBIDDEN`. Clients: match the new code; the status is still 403.
+
+### Added
+
+- `POST` and `DELETE /armor/rules` check `edge-traffic-armor/ip_rules.write` (owner or admin by default, as before)
+  with the sdk's `requirePermission`.
+  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.
+- Manifest `permissions`.
+
 ## 2.0.0 — conformance kit (story 3.2)
 
 ### Breaking

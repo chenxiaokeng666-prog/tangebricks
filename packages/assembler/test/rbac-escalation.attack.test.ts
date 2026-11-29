@@ -3,6 +3,8 @@
 // `roles:assign` and `roles:write`. Carol then tries to escalate: create a `*:*` role, assign a `*:*` role, assign any
 // role to herself, and assign a role to someone outside the workspace. Every attempt must be refused and leave the
 // rbac tables of A unchanged. The broad cross-tenant suite (cross-tenant.fuzz.test.ts) still covers every route.
+// Story 3.4: roles.write and roles.assign are owner-only and not delegable, so every attempt is now refused with 403
+// FORBIDDEN_PERMISSION before Carol's grants are read.
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
 import type { D1Like } from "@poc/sdk";
@@ -71,20 +73,20 @@ describe("rbac-policy grant escalation on the assembled max-compatible app (stor
     for (const perms of [["*:*"], ["billing:refund"], ["roles:read"]]) {
       const res = await createRole(wsA, "carol", `Escalate ${perms.join(",")}`, perms);
       expect(res.status, `create ${perms.join(",")}`).toBe(403);
-      expect((res.json.error as { code: string }).code).toBe("GRANT_EXCEEDS_CALLER");
+      // Story 3.4: roles.write is owner-only and not delegable, so the delegate is refused before her grants are read.
+      expect((res.json.error as { code: string }).code).toBe("FORBIDDEN_PERMISSION");
     }
 
     // Assigning the *:* role to another member.
     const toDave = await api("POST", "/api/roles/assign", { user: "carol", ws: wsA, body: { userId: "dave", roleId: adminId } });
     expect(toDave.status).toBe(403);
-    expect((toDave.json.error as { code: string }).code).toBe("GRANT_EXCEEDS_CALLER");
-    expect(toDave.json.missing).toContain("*:*");
+    expect((toDave.json.error as { code: string }).code).toBe("FORBIDDEN_PERMISSION");
 
     // Self-escalation: any role, including one within her own grants.
     for (const roleId of [adminId, delegateId]) {
       const self = await api("POST", "/api/roles/assign", { user: "carol", ws: wsA, body: { userId: "carol", roleId } });
       expect(self.status).toBe(403);
-      expect((self.json.error as { code: string }).code).toBe("SELF_ASSIGNMENT_FORBIDDEN");
+      expect((self.json.error as { code: string }).code).toBe("FORBIDDEN_PERMISSION");
     }
 
     // Revoking a role she could not grant.
@@ -94,7 +96,6 @@ describe("rbac-policy grant escalation on the assembled max-compatible app (stor
     // Assignment to someone outside the workspace (Bob, who owns another workspace, and a made-up id), even by the owner.
     await api("POST", "/api/workspaces", { user: "bob", body: { name: "Workspace B" } });
     for (const [caller, target] of [
-      ["carol", "bob"],
       ["alice", "bob"],
       ["alice", "mallory"],
     ] as const) {
@@ -105,8 +106,10 @@ describe("rbac-policy grant escalation on the assembled max-compatible app (stor
 
     expect(await rbacSnapshot(wsA)).toBe(before);
 
-    // The legitimate paths still work: Carol may hand her own delegate role to another member.
-    const legit = await api("POST", "/api/roles/assign", { user: "carol", ws: wsA, body: { userId: "dave", roleId: delegateId } });
+    // Story 3.4: assigning is the owner's alone now; Carol may not even hand her own delegate role on, and Alice may.
+    const delegated = await api("POST", "/api/roles/assign", { user: "carol", ws: wsA, body: { userId: "dave", roleId: delegateId } });
+    expect((delegated.json.error as { code: string }).code).toBe("FORBIDDEN_PERMISSION");
+    const legit = await api("POST", "/api/roles/assign", { user: "alice", ws: wsA, body: { userId: "dave", roleId: delegateId } });
     expect(legit.status).toBe(200);
   }, 120_000);
 });

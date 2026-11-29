@@ -112,3 +112,15 @@ curl -X POST "$APP/api/auth/magic-link/confirm" -H "Origin: $APP" -H "Content-Ty
 `test/conformance.workerd.test.ts` runs the shared brick conformance kit (migrations, idempotent writes, the error
 contract, secret scope; tenant isolation has no workspace data to probe, so the routes are declared global) plus racing
 sign-up tests and user-to-user session isolation tests.
+
+## Permissions
+
+These writes check no workspace permission, each for its reason (manifest `permissionExempt`):
+
+| Route | Why | Guarded by |
+| --- | --- | --- |
+| `POST /auth/signup` | auth endpoint: creates an account before any session or workspace exists | `auth.api.signUpEmail` |
+| `POST /auth/login` | auth endpoint: signs in with a password before any session or workspace exists | `auth.api.signInEmail` |
+| `POST /auth/logout` | auth endpoint: ends the caller's own session (requireAuth), outside any workspace | `requireAuth` |
+| `POST /auth/magic-link/confirm` | auth endpoint: completes a sign-in link, authorised by its single-use token from the app's own origin | `crossSiteRefusal` |
+| `ALL /auth/*` | auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace | `auth.handler` |

@@ -1,11 +1,13 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { findWorkspaceMembership } from "@poc/sdk";
+import { findWorkspaceMembership, isApiKeyRequest, parsePermissionId, requirePermission } from "@poc/sdk";
+import type { RequestContext } from "@poc/sdk";
 import { RbacService } from "./rbac.ts";
 import type { Permission } from "./rbac.ts";
-import { requirePermission, rbacMiddleware } from "./middleware.ts";
+import { decideBrickPermission, rbacMiddleware } from "./middleware.ts";
 import type { RbacEnv } from "./middleware.ts";
+import { RBAC_PERMISSIONS } from "./permissions.ts";
 
 export interface RbacRouteOptions {
   customRoles?: boolean;
@@ -16,10 +18,22 @@ export interface RbacRouteOptions {
    * `*` or match `[a-z][a-z0-9_.-]{0,63}` after lower-casing and trimming.
    */
   knownPermissions?: string[];
+  /**
+   * Story 3.4: every permission the app's bricks declare, as the assembler passes it (`$permissions`). `GET
+   * /policies/check?permission=<brick>/<resource>.<action>` answers for these with the same decision every brick's
+   * `requirePermission` makes.
+   */
+  permissions?: ReadonlyArray<{ brick: string; id: string; defaultRoles: readonly string[]; delegable?: boolean }>;
 }
 
 /** One side of a permission: a literal `*`, or a lower-case name. Checked after lower-casing and trimming. */
 const PERMISSION_PART = /^(\*|[a-z][a-z0-9_.-]{0,63})$/;
+/**
+ * Story 3.4: the resource of a grant for one brick's permission, `<brick>/<resource>` (at most 64 characters). Its action
+ * must be literal: a brick permission is granted exactly, never through a wildcard.
+ */
+const BRICK_RESOURCE = /^(?=.{1,64}$)[a-z][a-z0-9-]{0,39}\/[a-z][a-z0-9_-]{0,31}$/;
+const BRICK_ACTION = /^[a-z][a-z0-9_-]{0,31}$/;
 
 const CreateRoleSchema = z.object({
   name: z.string().min(1).max(64),
@@ -53,7 +67,10 @@ function validatePermissions(requested: Permission[], known: Set<string> | undef
     const resource = p.resource.toLowerCase().trim();
     const action = p.action.toLowerCase().trim();
     const key = `${resource}:${action}`;
-    if (!PERMISSION_PART.test(resource) || !PERMISSION_PART.test(action)) {
+    const wellFormed = resource.includes("/")
+      ? BRICK_RESOURCE.test(resource) && BRICK_ACTION.test(action)
+      : PERMISSION_PART.test(resource) && PERMISSION_PART.test(action);
+    if (!wellFormed) {
       malformed.push(key);
       continue;
     }
@@ -84,6 +101,18 @@ const grantExceeds = (c: Context<RbacEnv>, missing: string[]) => fail(c, 403, "G
 const createFailed = (c: Context<RbacEnv>, code: number, message: string) =>
   code === 400 ? fail(c, 400, "VALIDATION_ERROR", message) : fail(c, 500, "INTERNAL_ERROR", message);
 
+/**
+ * Story 3.4: the caller's verified context, or the refusal (401 no session, 400 no workspace, as before). The workspace
+ * guard sets `ctx`; mounted without it (this brick's own tests), the guard's `workspace` and `user` give the same values.
+ */
+function verifiedContext(c: Context<RbacEnv>): { ctx: RequestContext } | { failure: Response } {
+  const user = c.get("user");
+  const workspace = c.get("workspace");
+  if (!user) return { failure: fail(c, 401, "UNAUTHORIZED", "Unauthorized") };
+  if (!workspace) return { failure: fail(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context") };
+  return { ctx: c.get("ctx") ?? { userId: user.uid, workspaceId: workspace.id, role: workspace.role ?? "" } };
+}
+
 export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> {
   const app = new Hono<RbacEnv>();
   const known = options.knownPermissions ? new Set(options.knownPermissions.map((p) => p.toLowerCase().trim())) : undefined;
@@ -92,7 +121,11 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
   app.use("*", rbacMiddleware);
 
   // List all roles in the current workspace
-  app.get("/roles", requirePermission("roles", "read"), async (c) => {
+  app.get("/roles", async (c) => {
+    const verified = verifiedContext(c);
+    if ("failure" in verified) return verified.failure;
+    const refused = await requirePermission(c, RBAC_PERMISSIONS, "roles.read", { ctx: verified.ctx });
+    if (refused) return refused;
     const workspace = c.get("workspace")!;
     const rbac = new RbacService(c.env.DB);
     const roles = await rbac.getRoles(workspace.id);
@@ -100,7 +133,11 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
   });
 
   // Create a new custom role (guarded by roles:write). A non-owner may only put permissions they hold into it.
-  app.post("/roles", requirePermission("roles", "write"), async (c) => {
+  app.post("/roles", async (c) => {
+    const verified = verifiedContext(c);
+    if ("failure" in verified) return verified.failure;
+    const refused = await requirePermission(c, RBAC_PERMISSIONS, "roles.write", { ctx: verified.ctx });
+    if (refused) return refused;
     if (options.customRoles === false) {
       return fail(c, 403, "CUSTOM_ROLES_DISABLED", "Custom roles are disabled for this workspace");
     }
@@ -156,7 +193,11 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
 
   // Assign a role to a workspace member. A non-owner may not assign to themselves, nor assign a role carrying
   // permissions they do not hold.
-  app.post("/roles/assign", requirePermission("roles", "assign"), async (c) => {
+  app.post("/roles/assign", async (c) => {
+    const verified = verifiedContext(c);
+    if ("failure" in verified) return verified.failure;
+    const refused = await requirePermission(c, RBAC_PERMISSIONS, "roles.assign", { ctx: verified.ctx });
+    if (refused) return refused;
     const workspace = c.get("workspace")!;
     let body: unknown;
     try {
@@ -211,7 +252,11 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
 
   // Revoke a role from a user. A non-owner may not revoke a role carrying permissions they do not hold. A role that does
   // not exist in the caller's workspace is 404, as for assign (story 3.2: before, it answered 200 `success: false`).
-  app.post("/roles/revoke", requirePermission("roles", "assign"), async (c) => {
+  app.post("/roles/revoke", async (c) => {
+    const verified = verifiedContext(c);
+    if ("failure" in verified) return verified.failure;
+    const refused = await requirePermission(c, RBAC_PERMISSIONS, "roles.assign", { ctx: verified.ctx });
+    if (refused) return refused;
     const workspace = c.get("workspace")!;
     let body: unknown;
     try {
@@ -242,12 +287,39 @@ export function createRbacRoutes(options: RbacRouteOptions = {}): Hono<RbacEnv> 
     }
   });
 
-  // Check current user's capability
+  // Check the current user's capability. `?permission=<brick>/<resource>.<action>` asks about a brick's permission and
+  // answers with the decision its route makes (story 3.4); `?resource=&action=` asks about a builder's own check, as before.
   app.get("/policies/check", async (c) => {
     const user = c.get("user");
     const workspace = c.get("workspace");
     if (!user || !workspace) {
       return fail(c, 401, "UNAUTHORIZED", "Unauthorized");
+    }
+
+    const permission = c.req.query("permission");
+    if (permission !== undefined) {
+      const slash = permission.indexOf("/");
+      const brick = permission.slice(0, slash);
+      const id = permission.slice(slash + 1);
+      const parts = slash > 0 ? parsePermissionId(id) : undefined;
+      const declared = parts ? options.permissions?.find((p) => p.brick === brick && p.id === id) : undefined;
+      if (!parts || !declared) return fail(c, 404, "UNKNOWN_PERMISSION", "No enabled brick declares this permission");
+      const ctx: RequestContext = c.get("ctx") ?? { userId: user.uid, workspaceId: workspace.id, role: workspace.role ?? "" };
+      try {
+        const allowed = await decideBrickPermission(c.env.DB, {
+          ctx,
+          brick,
+          resource: parts.resource,
+          action: parts.action,
+          defaultRoles: declared.defaultRoles,
+          ...(declared.delegable === false ? { delegable: false } : {}),
+          apiKey: isApiKeyRequest(c),
+        });
+        return c.json({ allowed, permission }, 200);
+      } catch (err) {
+        console.error("rbac-policy: GET /policies/check failed", err);
+        return fail(c, 503, "PERMISSION_CHECK_FAILED", "The permission check failed");
+      }
     }
 
     const resource = c.req.query("resource");

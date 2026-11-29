@@ -8,6 +8,7 @@ import mwMigration from "../../multi-workspace/migrations/0001_multi_workspace.s
 import mw0002 from "../../multi-workspace/migrations/0002_invite_email_expiry.sql?raw";
 import m0001 from "../migrations/0001_rbac_policy.sql?raw";
 import m0002 from "../migrations/0002_role_idempotency.sql?raw";
+import m0003 from "../migrations/0003_assignment_membership.sql?raw";
 import { createRbacRoutes, RbacService } from "../src/index.ts";
 
 // The routes read the user and workspace from the verified context only; conformanceContext stands in for the identity
@@ -36,6 +37,7 @@ runBrickConformance({
   migrations: {
     "migrations/0001_rbac_policy.sql": m0001,
     "migrations/0002_role_idempotency.sql": m0002,
+    "migrations/0003_assignment_membership.sql": m0003,
     "zz-multi-workspace/0001_multi_workspace.sql": mwMigration,
     "zz-multi-workspace/0002_invite_email_expiry.sql": mw0002,
   },
@@ -110,6 +112,7 @@ describe("rbac-policy: racing writes and cross-workspace ids", () => {
     }
     await applyMigration(db, m0001);
     await applyMigration(db, m0002);
+    await applyMigration(db, m0003);
     await applyMigration(db, mwMigration);
     await applyMigration(db, mw0002);
     await seedWorkspace(db, WS, [TARGET]);

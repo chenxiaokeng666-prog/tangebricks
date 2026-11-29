@@ -52,3 +52,10 @@ export function refuseApiKeyCaller(c: unknown): Response | undefined {
     headers: { "content-type": "application/json; charset=UTF-8" },
   });
 }
+
+/**
+ * Story 3.4: the request variable that holds the permission resolver (`PermissionResolver` in permission.ts), set by the
+ * brick that provides the `permission-resolver` capability. `requirePermission` asks it when it is set, and uses each
+ * permission's declared default roles when it is not.
+ */
+export const PERMISSION_RESOLVER_VAR = "permissionResolver";

@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import type { D1Like } from "@poc/sdk";
+import { PERMISSION_RESOLVER_VAR, isApiKeyRequest, isDelegable } from "@poc/sdk";
+import type { D1Like, PermissionResolver, RequestContext } from "@poc/sdk";
 import { RbacService } from "./rbac.ts";
 
 export interface RbacContext {
@@ -12,8 +13,79 @@ export interface RbacEnv {
     user?: { uid: string; email?: string };
     workspace?: { id: string; role?: string; suspended?: boolean };
     rbac?: RbacContext;
+    ctx?: RequestContext;
+    permissionResolver?: PermissionResolver;
   };
 }
+
+/** One brick permission, asked for one caller (the shape of the sdk's resolver query this brick needs). */
+export interface BrickPermissionQuestion {
+  ctx: RequestContext;
+  /** The brick that declared the permission. */
+  brick: string;
+  resource: string;
+  action: string;
+  defaultRoles: readonly string[];
+  /** As declared (`delegable: false`); an owner-only permission is never delegable whatever this says. */
+  delegable?: boolean;
+  /** The request was authenticated by an API key. */
+  apiKey?: boolean;
+}
+
+/** The grant that carries one brick permission: resource `<brick>/<resource>`, action `<action>`, exactly. */
+export function brickGrant(brick: string, resource: string, action: string): string {
+  return `${brick}/${resource}:${action}`.toLowerCase();
+}
+
+/**
+ * Story 3.4: the one decision for a brick permission, used by the resolver every brick's `requirePermission` asks and
+ * by `GET /policies/check`. Allowed when:
+ * - the caller's workspace role is one of the permission's declared default roles; or
+ * - the permission is delegable (not owner-only, not declared `delegable: false`), the request was not made with an API
+ *   key, and a custom role assigned to the caller grants exactly `<brick>/<resource>:<action>`. Wildcard grants
+ *   (`*:*`, `x:*`, `*:x`) never cover a brick permission; they keep working for a builder's own `requirePermission`.
+ *   An assignment counts only while the user is a member, and only if it was made during the current membership
+ *   (`RbacService.memberGrants`).
+ * `grants` reads the caller's grants (once per request, when the resolver caches it). A read that fails rejects.
+ */
+export async function decideBrickPermission(
+  db: D1Like,
+  q: BrickPermissionQuestion,
+  grants: () => Promise<Set<string>> = () => new RbacService(db).memberGrants(q.ctx.workspaceId, q.ctx.userId),
+): Promise<boolean> {
+  if (q.defaultRoles.includes(q.ctx.role)) return true;
+  if (q.delegable === false || !isDelegable({ defaultRoles: q.defaultRoles })) return false;
+  if (q.apiKey) return false;
+  return (await grants()).has(brickGrant(q.brick, q.resource, q.action));
+}
+
+/**
+ * Story 3.4: the permission resolver this brick provides (the `permission-resolver` capability), for one request. It
+ * decides with `decideBrickPermission`. The caller's grants are read once per request and kept for that request only.
+ * A database error rejects, and `requirePermission` then refuses with 503: never allowed.
+ */
+export function createPermissionResolver(db: D1Like, options: { apiKey?: boolean } = {}): PermissionResolver {
+  const held = new Map<string, Promise<Set<string>>>();
+  return ({ ctx, brick, resource, action, defaultRoles, delegable }) =>
+    decideBrickPermission(db, { ctx, brick, resource, action, defaultRoles, delegable, apiKey: options.apiKey === true }, () => {
+      const key = JSON.stringify([ctx.workspaceId, ctx.userId]);
+      let grants = held.get(key);
+      if (!grants) {
+        grants = new RbacService(db).memberGrants(ctx.workspaceId, ctx.userId);
+        held.set(key, grants);
+      }
+      return grants;
+    });
+}
+
+/**
+ * Story 3.4: sets the request's permission resolver (sdk `PERMISSION_RESOLVER_VAR`). The assembler mounts it on every API
+ * route of an app that includes this brick (`worker.permissionResolver`). It reads nothing until a route asks.
+ */
+export const permissionResolverMiddleware: MiddlewareHandler<RbacEnv> = async (c, next) => {
+  c.set(PERMISSION_RESOLVER_VAR, createPermissionResolver(c.env.DB, { apiKey: isApiKeyRequest(c) }));
+  await next();
+};
 
 /**
  * Attaches the RBAC context to the Hono request, providing `c.get("rbac").can(...)`.
@@ -22,6 +94,8 @@ export const rbacMiddleware: MiddlewareHandler<RbacEnv> = async (c, next) => {
   const user = c.get("user");
   const workspace = c.get("workspace");
 
+  // Story 3.4: this brick's own routes ask the resolver too, also when they are mounted without the assembler.
+  if (!c.get(PERMISSION_RESOLVER_VAR)) c.set(PERMISSION_RESOLVER_VAR, createPermissionResolver(c.env.DB, { apiKey: isApiKeyRequest(c) }));
   if (user && workspace) {
     const rbac = new RbacService(c.env.DB);
     c.set("rbac", {
@@ -33,9 +107,10 @@ export const rbacMiddleware: MiddlewareHandler<RbacEnv> = async (c, next) => {
 };
 
 /**
- * Guards a route: requires that the authenticated caller has the specified permission in the active workspace. Refuses
- * with 401 `UNAUTHORIZED`, 400 `MISSING_WORKSPACE_CONTEXT` or 403 `{ error: { code: "PERMISSION_DENIED", message },
- * required: "resource:action" }`.
+ * Guards a builder's own route: requires that the authenticated caller has the specified permission in the active
+ * workspace. Refuses with 401 `UNAUTHORIZED`, 400 `MISSING_WORKSPACE_CONTEXT` or 403 `{ error: { code:
+ * "PERMISSION_DENIED", message }, required: "resource:action" }`. Unchanged by story 3.4: the owner always passes, and
+ * wildcard grants count. Bricks' own permissions go through the sdk's `requirePermission` instead.
  */
 export function requirePermission(resource: string, action: string): MiddlewareHandler<RbacEnv> {
   return async (c, next) => {

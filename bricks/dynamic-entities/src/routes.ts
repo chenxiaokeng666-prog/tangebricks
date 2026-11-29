@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import { MONEY_CURRENCY_SUFFIX, fieldColumns, parseEntities, tableName } from "@poc/sdk";
-import type { D1Like, Entity, EntityField } from "@poc/sdk";
+import { MONEY_CURRENCY_SUFFIX, fieldColumns, parseEntities, requirePermission, tableName } from "@poc/sdk";
+import type { D1Like, Entity, EntityField, RequestContext } from "@poc/sdk";
+import { ENTITY_PERMISSIONS } from "./permissions.ts";
 
 // Create, list, read, update and delete for any declared entity, interpreted at run time from the declaration. No code
 // is written for any entity: the validation and the SQL are built here, once, from the same declaration the assembler
@@ -16,7 +17,7 @@ import type { D1Like, Entity, EntityField } from "@poc/sdk";
 /** The Hono environment the routes expect. Matches what the workspace guard sets, written out so bricks stay independent. */
 export interface EntityEnv {
   Bindings: { DB: D1Like };
-  Variables: { user?: { uid: string }; workspace?: { id: string; role: string; suspended: boolean } };
+  Variables: { user?: { uid: string }; workspace?: { id: string; role: string; suspended: boolean }; ctx?: RequestContext };
 }
 
 type Ctx = Context<EntityEnv>;
@@ -114,6 +115,11 @@ export function createEntityRoutes(options: EntityRoutesOptions): Hono<EntityEnv
     if (!workspace) return { failure: c.json({ error: { code: "MISSING_WORKSPACE", message: "Missing workspace context" } }, 400) } as const;
     return { user, workspace } as const;
   };
+  // Story 3.4: the permission check for a write, from the verified context (`ctx`, or the same guard's `workspace`).
+  const mayWrite = (c: Ctx, ctx: { user: { uid: string }; workspace: { id: string; role: string } }, permission: keyof typeof ENTITY_PERMISSIONS.permissions) =>
+    requirePermission(c, ENTITY_PERMISSIONS, permission, {
+      ctx: c.get("ctx") ?? { userId: ctx.user.uid, workspaceId: ctx.workspace.id, role: ctx.workspace.role },
+    });
   const failed = (c: Ctx, where: string, error: unknown) => {
     console.error(where, error);
     return c.json({ error: "Internal error" }, 500);
@@ -159,6 +165,8 @@ export function createEntityRoutes(options: EntityRoutesOptions): Hono<EntityEnv
     router.post(base, async (c) => {
       const ctx = needWorkspace(c);
       if ("failure" in ctx) return ctx.failure;
+      const denied = await mayWrite(c, ctx, "entities.create");
+      if (denied) return denied;
       const body = createSchema.safeParse(await c.req.json().catch(() => undefined));
       if (!body.success) return c.json({ error: { code: "VALIDATION_ERROR", message: describeIssues(body.error) } }, 400);
       const id = crypto.randomUUID();
@@ -209,6 +217,8 @@ export function createEntityRoutes(options: EntityRoutesOptions): Hono<EntityEnv
     router.patch(`${base}/:id`, async (c) => {
       const ctx = needWorkspace(c);
       if ("failure" in ctx) return ctx.failure;
+      const denied = await mayWrite(c, ctx, "entities.update");
+      if (denied) return denied;
       const id = c.req.param("id");
       if (!UUID.test(id)) return c.json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404);
       const body = updateSchema.safeParse(await c.req.json().catch(() => undefined));
@@ -234,6 +244,8 @@ export function createEntityRoutes(options: EntityRoutesOptions): Hono<EntityEnv
     router.delete(`${base}/:id`, async (c) => {
       const ctx = needWorkspace(c);
       if ("failure" in ctx) return ctx.failure;
+      const denied = await mayWrite(c, ctx, "entities.delete");
+      if (denied) return denied;
       const id = c.req.param("id");
       if (!UUID.test(id)) return c.json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404);
       try {

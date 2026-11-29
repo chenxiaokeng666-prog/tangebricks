@@ -109,11 +109,11 @@ describe("In-App Notification Service Core Logic", () => {
     expect(hackRead).toBe(false);
 
     // Bob cannot delete Alice's notification
-    const hackDel = await service.delete(nAlice.id, USER_BOB, WS_ALPHA);
+    const hackDel = await service.deleteForUser(nAlice.id, USER_BOB, WS_ALPHA);
     expect(hackDel).toBe(false);
 
     // Alice deletes her notification
-    const aliceDel = await service.delete(nAlice.id, USER_ALICE, WS_ALPHA);
+    const aliceDel = await service.deleteForUser(nAlice.id, USER_ALICE, WS_ALPHA);
     expect(aliceDel).toBe(true);
   });
 });
