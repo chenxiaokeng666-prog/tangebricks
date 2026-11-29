@@ -20,8 +20,12 @@ export async function executeSendOutboundMessage(
     readonly inputs: Readonly<Record<string, unknown>>;
   } & Partial<Pick<ExecutionContext, "workspaceId" | "secret" | "binding">>,
 ): Promise<Record<string, unknown>> {
-  if (typeof ctx.workspaceId !== "string" || typeof ctx.binding !== "function" || typeof ctx.secret !== "function") {
-    const channel = typeof ctx.data.channel === "string" ? ctx.data.channel : "email";
+  const inputChannel = (ctx.inputs.in as { channel?: unknown } | undefined)?.channel;
+  const channel =
+    typeof inputChannel === "string" && inputChannel.length > 0 ? inputChannel : typeof ctx.data.channel === "string" ? ctx.data.channel : "email";
+  // The default node has no adapters: only email through the built-in outbox can send, so any other channel answers
+  // NOT_CONFIGURED before its input is read, as it did before the outbox existed.
+  if (channel !== "email" || typeof ctx.workspaceId !== "string" || typeof ctx.binding !== "function" || typeof ctx.secret !== "function") {
     throw new NotConfiguredError(
       `omnichannel-outbound.send_message (${ctx.nodeId}): no delivery adapter is configured for ${channel}; the message was not dispatched.`,
     );

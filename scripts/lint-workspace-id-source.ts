@@ -46,6 +46,12 @@ const WORKFLOW_INPUT =
 
 export const EXEMPTIONS: readonly Exemption[] = [
   {
+    file: "bricks/omnichannel-outbound/src/routes.ts",
+    rule: "query",
+    reason:
+      "GET /message-outbox (story 3.3): readable only with the deployment key or by a platform operator (checked first, everyone else gets the app's 404); the operator names which workspace's outbox to read, so the id is a deliberate cross-workspace selector, validated against the workspace-id pattern",
+  },
+  {
     file: "bricks/multi-workspace/src/foreign-workspace.ts",
     rule: "query",
     reason:
