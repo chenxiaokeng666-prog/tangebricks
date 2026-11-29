@@ -2768,6 +2768,24 @@ export async function createConnectedProject(
   return readJsonOrThrow<ConnectedProjectSummary>(res, "Failed to connect the project");
 }
 
+/**
+ * Story 3.10: replaces a connected project's status key and/or analytics token reference in place; its saved flip dates
+ * stay. Only the fields given change. The answer carries the new key hint, never the key.
+ */
+export async function updateConnectedProjectSecrets(
+  orgId: string,
+  id: string,
+  body: { statusKey?: string; tokenRef?: string },
+): Promise<ConnectedProjectSummary> {
+  const res = await fetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(body),
+  });
+  return readJsonOrThrow<ConnectedProjectSummary>(res, "Failed to replace the key or token");
+}
+
 export async function deleteConnectedProject(orgId: string, id: string): Promise<void> {
   const res = await fetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "include" });
   await readJsonOrThrow<{ ok: true }>(res, "Failed to remove the connected project");

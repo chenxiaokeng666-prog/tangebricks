@@ -245,6 +245,7 @@ import {
   summarizeFlipRows,
   summarizeTrafficRows,
   toConnectedProjectView,
+  updateConnectedProject,
 } from "./connected-projects.ts";
 import type { ConnectedProjectRow, ConnectedProjectWindow, FirstSeen, GroupTraffic, StatusFetchDeps, StatusResult } from "./connected-projects.ts";
 import { createRedactor } from "../../../packages/deploy/src/provisioner/redact.ts";
@@ -8983,7 +8984,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     db: StudioApiEnv["STUDIO_DB"],
     caller: StudioCaller,
     orgId: string,
-    action: "connected_project.create" | "connected_project.delete" | "connected_project.overview",
+    action: "connected_project.create" | "connected_project.update" | "connected_project.delete" | "connected_project.overview",
     status: "succeeded" | "forbidden" | "rejected" | "not_found" | "invalid_window",
     details: Record<string, unknown>,
   ): Promise<void> {
@@ -9074,6 +9075,86 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const row = await getConnectedProjectRow(db, orgId, c.req.param("id"));
     if (!row) return c.json({ error: { code: "CONNECTED_PROJECT_NOT_FOUND", message: "No connected project with that id in this organization" } }, 404);
     return c.json(toConnectedProjectView(row), 200);
+  });
+
+  // Story 3.10: replace a project's status key and/or analytics token reference in place, so its saved flip dates (older
+  // than Analytics Engine's 90 days) survive a rotation. Same custody, key rule and same-org token rule as create; the
+  // audit row names the fields that changed, never their values, and the answer carries only the new key hint.
+  const UpdateConnectedProjectBodySchema = z
+    .object({
+      statusKey: z.string().optional(),
+      tokenRef: z.string().trim().min(1).max(128).optional(),
+    })
+    .strict();
+
+  app.patch("/api/orgs/:orgId/connected-projects/:id", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) return c.json({ error: resolved.error }, 401);
+    const caller = resolved.caller;
+    const orgId = c.req.param("orgId");
+    const id = c.req.param("id");
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+
+    const authz = await authorizeOrgTokenCustody(db, caller, orgId, "connect");
+    if (!authz.ok) {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.update", "forbidden", { connectedProjectId: id, code: authz.error.code });
+      return c.json({ error: authz.error }, authz.status);
+    }
+
+    const reject = async (status: 400 | 404 | 409, code: string, message: string) => {
+      await connectedProjectAudit(db, caller, orgId, "connected_project.update", status === 404 ? "not_found" : "rejected", { connectedProjectId: id, code });
+      return c.json({ error: { code, message } }, status);
+    };
+
+    const row = await getConnectedProjectRow(db, orgId, id);
+    if (!row) return reject(404, "CONNECTED_PROJECT_NOT_FOUND", "No connected project with that id in this organization");
+
+    // The body's issues are never echoed: a field could be the status key.
+    const parsed = UpdateConnectedProjectBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      const fields = [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? "body")))];
+      return reject(400, "INVALID_CONNECTED_PROJECT_BODY", `Only statusKey and tokenRef can be replaced. Check these fields: ${fields.join(", ")}`);
+    }
+    const body = parsed.data;
+    if (body.statusKey === undefined && body.tokenRef === undefined) {
+      return reject(400, "INVALID_CONNECTED_PROJECT_BODY", "Give a new statusKey, a new tokenRef, or both");
+    }
+    if (body.statusKey !== undefined && !isValidStatusKey(body.statusKey)) {
+      return reject(400, "INVALID_STATUS_KEY", "statusKey must be 1 to 512 visible ASCII characters, with no spaces");
+    }
+    // A token change is only recorded when the reference actually differs; the same token again changes nothing.
+    let tokenRef: string | undefined;
+    if (body.tokenRef !== undefined) {
+      const tokenMeta = await getDeployTokenMetadata(db, body.tokenRef, orgId);
+      if (!tokenMeta) return reject(404, "TOKEN_NOT_FOUND", "No Cloudflare token with that reference in this organization");
+      if (tokenMeta.status !== "active") return reject(409, "TOKEN_NOT_ACTIVE", "That Cloudflare token is revoked or expired");
+      if (tokenMeta.tokenRef !== row.token_ref) {
+        // The dataset lives in the current token's account: a token of another account would silently read another
+        // account's dataset of the same name.
+        const currentMeta = await getDeployTokenMetadata(db, row.token_ref, orgId);
+        if (currentMeta && currentMeta.accountId.toLowerCase() !== tokenMeta.accountId.toLowerCase()) {
+          return reject(409, "TOKEN_ACCOUNT_MISMATCH", "That Cloudflare token is for another account than the one that holds this project's dataset");
+        }
+        tokenRef = tokenMeta.tokenRef;
+      }
+    }
+
+    const result = await updateConnectedProject(
+      db,
+      orgId,
+      id,
+      { ...(body.statusKey !== undefined ? { statusKey: body.statusKey } : {}), ...(tokenRef !== undefined ? { tokenRef } : {}) },
+      c.env.PX_VAULT_KEY,
+    );
+    if (!result.ok) {
+      return result.reason === "token_not_active"
+        ? reject(409, "TOKEN_NOT_ACTIVE", "That Cloudflare token is revoked or expired")
+        : reject(404, "CONNECTED_PROJECT_NOT_FOUND", "No connected project with that id in this organization");
+    }
+    const changed = [...(body.statusKey !== undefined ? ["statusKey"] : []), ...(tokenRef !== undefined ? ["tokenRef"] : [])];
+    await connectedProjectAudit(db, caller, orgId, "connected_project.update", "succeeded", { connectedProjectId: result.project.id, changed });
+    return c.json(result.project, 200);
   });
 
   app.delete("/api/orgs/:orgId/connected-projects/:id", async (c) => {

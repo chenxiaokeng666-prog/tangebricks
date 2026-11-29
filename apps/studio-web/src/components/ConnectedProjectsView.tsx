@@ -8,6 +8,7 @@ import {
   fetchConnectedProjects,
   fetchOrgCloudflareTokens,
   saveAnalyticsToken,
+  updateConnectedProjectSecrets,
 } from "../api.ts";
 import type {
   ConnectedProjectGroupTraffic,
@@ -34,14 +35,14 @@ const STATUS_ERROR_TEXT: Record<string, string> = {
   STATUS_REFUSED: "Refused: the status URL, or a redirect from it, points at a private or local address.",
   STATUS_INVALID: "The status endpoint answered with something that is not the documented status shape.",
   STATUS_TOO_LARGE: "The status endpoint's answer is larger than 64 KB.",
-  STATUS_KEY_UNREADABLE: "Studio could not read the stored status key. Remove and add the project again; flip dates within the last 3 months are recovered.",
+  STATUS_KEY_UNREADABLE: "Studio could not read the stored status key. Enter it again with Replace key or token; the project and its flip dates stay.",
 };
 
 const TRAFFIC_ERROR_TEXT: Record<string, string> = {
   ANALYTICS_FORBIDDEN: "The Cloudflare token cannot read Analytics Engine. Give it the Account Analytics: Read permission.",
   ANALYTICS_UNAVAILABLE: "Cloudflare's Analytics Engine did not answer. Try refreshing in a minute.",
   TOKEN_UNAVAILABLE:
-    "The Cloudflare token for this project was revoked or removed. Remove the project and add it again with an active token; flip dates within the last 3 months are recovered.",
+    "The Cloudflare token for this project was revoked or removed. Choose an active token with Replace key or token; the project and its flip dates stay.",
   ANALYTICS_TOO_LARGE: "Analytics Engine answered with more than 1 MB. The dataset has too many distinct route groups to show.",
   INVALID_DATASET: "The stored dataset name is not valid.",
   GUARD_REFUSED: "Studio refused to send the query.",
@@ -475,7 +476,9 @@ function AddConnectedProjectForm({ orgId, onAdded }: { orgId: string; onAdded: (
             id={ids.statusKey}
             data-testid="connected-input-status-key"
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
+            data-1p-ignore="true"
+            data-lpignore="true"
             required
             value={statusKey}
             onChange={(e) => setStatusKey(e.target.value)}
@@ -537,6 +540,155 @@ function AddConnectedProjectForm({ orgId, onAdded }: { orgId: string; onAdded: (
   );
 }
 
+/** A token saved with only Analytics scopes (the Connected screen's least-privilege token); it is never a deploy target. */
+function isAnalyticsOnlyToken(token: { scopes: string[] }): boolean {
+  return token.scopes.includes("analytics:read") && token.scopes.every((scope) => scope.startsWith("analytics:"));
+}
+
+/**
+ * Story 3.10: replaces a connected project's status key and/or its analytics token in place, so the project keeps its
+ * saved flip dates. Both fields are write-only: the key on file is never shown, only its hint after a save. Leaving a
+ * field empty keeps what is on file.
+ */
+function ReplaceSecretsForm({ orgId, project, onClose }: { orgId: string; project: ConnectedProjectSummary; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [statusKey, setStatusKey] = useState("");
+  const [tokenRef, setTokenRef] = useState("");
+  const [emptyError, setEmptyError] = useState(false);
+  const [savedHint, setSavedHint] = useState<string | null>(null);
+  const ids = { statusKey: useId(), token: useId(), keyHelp: useId() };
+
+  const tokensQuery = useQuery({ queryKey: ["org-cloudflare-tokens", orgId], queryFn: () => fetchOrgCloudflareTokens(orgId) });
+  // Analytics-only tokens (saved from this screen) first: they are the least-privilege choice for reading traffic.
+  const activeTokens = (tokensQuery.data ?? [])
+    .filter((t) => t.status === "active")
+    .sort((a, b) => Number(isAnalyticsOnlyToken(b)) - Number(isAnalyticsOnlyToken(a)));
+
+  const mutation = useMutation({
+    mutationFn: (body: { statusKey?: string; tokenRef?: string }) => updateConnectedProjectSecrets(orgId, project.id, body),
+    onSuccess: async (updated) => {
+      setStatusKey("");
+      setTokenRef("");
+      setSavedHint(updated.statusKeyHint);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["connected-projects", orgId] }),
+        queryClient.invalidateQueries({ queryKey: ["connected-project-overview", orgId, project.id] }),
+      ]);
+    },
+  });
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setSavedHint(null);
+    const body = { ...(statusKey ? { statusKey } : {}), ...(tokenRef ? { tokenRef } : {}) };
+    if (!body.statusKey && !body.tokenRef) {
+      setEmptyError(true);
+      return;
+    }
+    setEmptyError(false);
+    mutation.mutate(body);
+  };
+
+  const inputClass = "w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-xs text-text-primary";
+  return (
+    <form
+      data-testid={`connected-replace-form-${project.id}`}
+      aria-label={`Replace key or token for ${project.name}`}
+      onSubmit={onSubmit}
+      className="w-full grid grid-cols-2 gap-3 p-3 rounded border border-border bg-surface-base"
+    >
+      <p className="col-span-2 text-[11px] text-text-muted">
+        Replace the status key, the analytics token, or both. A field left empty keeps what is on file. The project and its flip dates stay.
+      </p>
+      <div>
+        <label htmlFor={ids.statusKey} className="block text-xs font-semibold text-text-secondary mb-1">
+          New status key
+        </label>
+        <input
+          id={ids.statusKey}
+          data-testid={`connected-replace-status-key-${project.id}`}
+          type="password"
+          autoComplete="new-password"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          aria-describedby={ids.keyHelp}
+          value={statusKey}
+          onChange={(e) => {
+            setStatusKey(e.target.value);
+            setEmptyError(false);
+          }}
+          className={`${inputClass} font-mono`}
+        />
+        <p id={ids.keyHelp} className="mt-1 text-[11px] text-text-muted">
+          Key on file: {project.statusKeyHint}. Leave empty to keep it.
+        </p>
+      </div>
+      <div>
+        <label htmlFor={ids.token} className="block text-xs font-semibold text-text-secondary mb-1">
+          Analytics token (from the vault)
+        </label>
+        <select
+          id={ids.token}
+          data-testid={`connected-replace-token-${project.id}`}
+          value={tokenRef}
+          onChange={(e) => {
+            setTokenRef(e.target.value);
+            setEmptyError(false);
+          }}
+          className={inputClass}
+        >
+          <option value="">Keep the current token</option>
+          {activeTokens.map((t) => (
+            <option key={t.tokenRef} value={t.tokenRef}>
+              {t.accountName} (…{t.tokenLast4}){isAnalyticsOnlyToken(t) ? " · analytics only" : ""}
+              {t.tokenRef === project.tokenRef ? " (current)" : ""}
+            </option>
+          ))}
+        </select>
+        {tokensQuery.isError ? (
+          <div role="alert" data-testid={`connected-replace-tokens-error-${project.id}`} className="mt-1 text-[11px] text-rose-200">
+            {tokensQuery.error instanceof Error ? tokensQuery.error.message : "Failed to load Cloudflare tokens"}
+          </div>
+        ) : null}
+      </div>
+      {emptyError ? (
+        <div
+          role="alert"
+          data-testid={`connected-replace-empty-${project.id}`}
+          className="col-span-2 p-3 rounded border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200"
+        >
+          Enter a new status key, choose another token, or both.
+        </div>
+      ) : null}
+      {mutation.isError ? (
+        <div
+          role="alert"
+          data-testid={`connected-replace-error-${project.id}`}
+          className="col-span-2 p-3 rounded border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200"
+        >
+          {mutation.error instanceof Error ? mutation.error.message : "Failed to replace the key or token"}
+        </div>
+      ) : null}
+      <div role="status" data-testid={`connected-replace-saved-${project.id}`} className="col-span-2 text-xs text-text-secondary">
+        {savedHint ? `Replaced. Key on file: ${savedHint}.` : ""}
+      </div>
+      <div className="col-span-2 flex items-center gap-2">
+        <button
+          type="submit"
+          data-testid={`connected-replace-submit-${project.id}`}
+          disabled={mutation.isPending}
+          className="px-3 py-1.5 rounded bg-accent text-surface-base text-xs font-bold disabled:opacity-60"
+        >
+          {mutation.isPending ? "Replacing…" : "Replace"}
+        </button>
+        <button type="button" onClick={onClose} className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-secondary">
+          Close
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function ConnectedProjectsView() {
   const orgs = useStudioStore((s) => s.orgs);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
@@ -547,6 +699,7 @@ export function ConnectedProjectsView() {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [replaceId, setReplaceId] = useState<string | null>(null);
 
   const listQuery = useQuery({
     queryKey: ["connected-projects", orgId],
@@ -618,6 +771,17 @@ export function ConnectedProjectsView() {
                   <span className="sr-only"> for {p.name}</span>
                 </button>
                 {canConnect ? (
+                  <button
+                    type="button"
+                    data-testid={`connected-replace-${p.id}`}
+                    aria-expanded={replaceId === p.id}
+                    onClick={() => setReplaceId(replaceId === p.id ? null : p.id)}
+                    className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-primary hover:bg-surface-control"
+                  >
+                    Replace key or token<span className="sr-only"> for {p.name}</span>
+                  </button>
+                ) : null}
+                {canConnect ? (
                   confirmRemoveId === p.id ? (
                     <>
                       <button
@@ -649,6 +813,7 @@ export function ConnectedProjectsView() {
                   )
                 ) : null}
               </div>
+              {canConnect && replaceId === p.id ? <ReplaceSecretsForm orgId={orgId} project={p} onClose={() => setReplaceId(null)} /> : null}
             </li>
           ))}
         </ul>

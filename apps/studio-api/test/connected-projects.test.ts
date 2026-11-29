@@ -29,6 +29,10 @@ const TEST_ENV: StudioApiEnv = {
 };
 
 const STATUS_KEY = "status-key-canary-7f3a9c21e5b84d06";
+/** Story 3.10: the key a rotation replaces STATUS_KEY with. */
+const ROTATED_STATUS_KEY = "rotated-status-key-canary-41d7e0b9a2c3";
+const ROTATED_CF_TOKEN = "cf-token-canary-rotated-5e6f7a8b9c0d1e2f";
+const ROTATED_ACCOUNT_ID = "abcdef0123456789abcdef0123456789";
 const CF_TOKEN = "cf-token-canary-0a1b2c3d4e5f6a7b8c9d";
 const OTHER_CF_TOKEN = "cf-token-canary-other-org-99887766";
 const ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
@@ -59,10 +63,12 @@ const statusBody = {
 };
 
 const statusCalls: Array<{ url: string; authorization: string | null }> = [];
+/** The key the made-up app accepts; a rotation test changes it, as an app owner rotating TANGEBRICKS_STATUS_KEY would. */
+let acceptedStatusKey = STATUS_KEY;
 async function statusFetch(request: Request): Promise<Response> {
   statusCalls.push({ url: request.url, authorization: request.headers.get("authorization") });
   const url = new URL(request.url);
-  if (request.headers.get("authorization") !== `Bearer ${STATUS_KEY}`) return new Response("not found", { status: 404 });
+  if (request.headers.get("authorization") !== `Bearer ${acceptedStatusKey}`) return new Response("not found", { status: 404 });
   switch (url.hostname) {
     case "shop.example":
       return Response.json(statusBody);
@@ -125,7 +131,10 @@ const app = createStudioApiApp({
 // ---------------------------------------------------------------------------------------------------------------------
 
 const answers: string[] = [];
-async function call(path: string, options: { method?: string; token?: string; body?: unknown } = {}): Promise<{ status: number; json: any; text: string }> {
+async function call(
+  path: string,
+  options: { method?: string; token?: string; body?: unknown; env?: StudioApiEnv } = {},
+): Promise<{ status: number; json: any; text: string }> {
   const headers = new Headers();
   if (options.token) headers.set("authorization", `Bearer ${options.token}`);
   let body: string | undefined;
@@ -135,7 +144,7 @@ async function call(path: string, options: { method?: string; token?: string; bo
   }
   const res = await app.fetch(
     new Request(`https://example.test${path}`, { method: options.method ?? (body !== undefined ? "POST" : "GET"), headers, body }),
-    TEST_ENV,
+    options.env ?? TEST_ENV,
   );
   const text = await res.text();
   answers.push(text);
@@ -184,6 +193,7 @@ beforeEach(async () => {
   answers.length = 0;
   logged.length = 0;
   aeMode = "ok";
+  acceptedStatusKey = STATUS_KEY;
   aeRows = [
     { grp: "auth", handler: "brick", status: "2xx", requests: "900" },
     { grp: "auth", handler: "brick", status: "5xx", requests: 9 },
@@ -615,6 +625,301 @@ describe("overview", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Rotate (story 3.10): replace the status key and/or the analytics token in place
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe("rotate", () => {
+  async function rotate(id: string, body: unknown, token = owner.token) {
+    return call(`/api/orgs/${orgId}/connected-projects/${id}`, { method: "PATCH", token, body });
+  }
+  async function storedRow(id: string) {
+    return studioDb.prepare("SELECT * FROM connected_projects WHERE id = ?").bind(id).first<Record<string, unknown>>();
+  }
+  async function flipDates(id: string) {
+    return (
+      (
+        await studioDb
+          .prepare(`SELECT "group" AS grp, handler, first_seen_at FROM connected_project_groups WHERE project_id = ? ORDER BY grp, handler`)
+          .bind(id)
+          .all()
+      ).results ?? []
+    );
+  }
+  async function updateAudits() {
+    return (await auditRows()).filter((a) => a.action === "connected_project.update");
+  }
+  async function saveSecondToken(): Promise<string> {
+    const res = await call(`/api/orgs/${orgId}/cloudflare-tokens`, { token: owner.token, body: { accountId: ACCOUNT_ID, token: ROTATED_CF_TOKEN } });
+    expect(res.status).toBe(201);
+    return res.json.tokenRef;
+  }
+  /**
+   * STUDIO_DB as the route sees it, with `beforeWrite` run once just before the project's UPDATE: what another request
+   * does between the route's checks and its write.
+   */
+  function racingEnv(beforeWrite: () => Promise<void>): StudioApiEnv {
+    let fired = false;
+    const real = studioDb as any;
+    const db = new Proxy(real, {
+      get(target, prop) {
+        if (prop !== "prepare") {
+          const value = target[prop];
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (sql: string) => {
+          const stmt = target.prepare(sql);
+          if (fired || !sql.trimStart().startsWith("UPDATE connected_projects")) return stmt;
+          return {
+            bind: (...args: unknown[]) => {
+              const bound = stmt.bind(...args);
+              return {
+                run: async () => {
+                  fired = true;
+                  await beforeWrite();
+                  return bound.run();
+                },
+              };
+            },
+          };
+        };
+      },
+    });
+    return { ...TEST_ENV, STUDIO_DB: db };
+  }
+
+  test("a new status key: 200 with the new hint, every other field and the flip dates kept, audited without the key", async () => {
+    const created = (await connect()).json;
+    const id = created.id;
+    await overview(id);
+    const datesBefore = await flipDates(id);
+    expect(datesBefore.length).toBe(2);
+
+    // The app owner rotates TANGEBRICKS_STATUS_KEY: the stored key no longer opens the status endpoint.
+    acceptedStatusKey = ROTATED_STATUS_KEY;
+    expect((await overview(id)).json.status).toEqual({ error: "STATUS_UNAVAILABLE" });
+
+    const res = await rotate(id, { statusKey: ROTATED_STATUS_KEY });
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ ...created, statusKeyHint: `••••${ROTATED_STATUS_KEY.slice(-4)}` });
+    expect(res.text).not.toContain(ROTATED_STATUS_KEY);
+    expect(Object.keys(res.json)).not.toContain("statusKey");
+    expect(JSON.stringify(await storedRow(id))).not.toContain(ROTATED_STATUS_KEY);
+    expect(await flipDates(id)).toEqual(datesBefore);
+
+    const audits = await updateAudits();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.status).toBe("succeeded");
+    expect(JSON.parse(audits[0]!.details_json!)).toEqual({ connectedProjectId: id, changed: ["statusKey"] });
+
+    // The overview reads the status with the new key; with Analytics Engine past the old dates, the saved ones still show.
+    statusCalls.length = 0;
+    flipRows = [{ grp: "auth", handler: "brick", first_seen: "2026-11-28 08:00:00" }];
+    const after = await overview(id);
+    expect(statusCalls.map((c) => c.authorization)).toEqual([`Bearer ${ROTATED_STATUS_KEY}`]);
+    expect(after.json.status.switch.groups).toEqual({ auth: "brick", wallet: "shadow" });
+    expect(after.json.timeline[0]).toMatchObject({ group: "auth", state: "brick", since: "2026-11-20T09:00:00.000Z" });
+    expect(after.json.project.id).toBe(id);
+  });
+
+  test("a new token reference from the same org: 200, the overview uses the new token, the key and flip dates kept", async () => {
+    const created = (await connect()).json;
+    const id = created.id;
+    await overview(id);
+    const datesBefore = await flipDates(id);
+    const rowBefore = await storedRow(id);
+
+    // The old token is revoked: the overview cannot read traffic until the project points at a new one.
+    await call(`/api/orgs/${orgId}/cloudflare-tokens/${tokenRef}`, { method: "DELETE", token: owner.token });
+    expect((await overview(id)).json.traffic).toEqual({ error: "TOKEN_UNAVAILABLE" });
+
+    const newRef = await saveSecondToken();
+    const res = await rotate(id, { tokenRef: newRef });
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ ...created, tokenRef: newRef });
+    expect(res.text).not.toContain(ROTATED_CF_TOKEN);
+    const rowAfter = await storedRow(id);
+    expect({ ...rowAfter, token_ref: rowBefore!.token_ref }).toEqual(rowBefore);
+    expect(await flipDates(id)).toEqual(datesBefore);
+    expect(JSON.parse((await updateAudits())[0]!.details_json!)).toEqual({ connectedProjectId: id, changed: ["tokenRef"] });
+
+    aeCalls.length = 0;
+    const after = await overview(id);
+    expect(after.json.traffic.groups).toHaveLength(2);
+    expect(aeCalls.length).toBeGreaterThan(0);
+    for (const callMade of aeCalls) {
+      expect(callMade.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/analytics_engine/sql`);
+      expect(callMade.authorization).toBe(`Bearer ${ROTATED_CF_TOKEN}`);
+    }
+    expect(after.json.timeline[0]).toMatchObject({ group: "auth", since: "2026-11-20T09:00:00.000Z" });
+  });
+
+  test("both at once: both change, audited as both", async () => {
+    const id = (await connect()).json.id;
+    const newRef = await saveSecondToken();
+    const res = await rotate(id, { statusKey: ROTATED_STATUS_KEY, tokenRef: newRef });
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ tokenRef: newRef, statusKeyHint: `••••${ROTATED_STATUS_KEY.slice(-4)}` });
+    expect(JSON.parse((await updateAudits())[0]!.details_json!)).toEqual({ connectedProjectId: id, changed: ["statusKey", "tokenRef"] });
+  });
+
+  test("a token reference from another org is 404 TOKEN_NOT_FOUND, and nothing changes", async () => {
+    const id = (await connect()).json.id;
+    const before = await storedRow(id);
+    const res = await rotate(id, { tokenRef: otherTokenRef });
+    expect(res.status).toBe(404);
+    expect(res.json.error.code).toBe("TOKEN_NOT_FOUND");
+    expect(res.text).not.toContain("fedcba9876543210fedcba9876543210");
+    expect(await storedRow(id)).toEqual(before);
+    expect(await updateAudits()).toMatchObject([{ status: "not_found" }]);
+  });
+
+  test("a revoked token is 409 TOKEN_NOT_ACTIVE, and nothing changes", async () => {
+    const id = (await connect()).json.id;
+    const newRef = await saveSecondToken();
+    await call(`/api/orgs/${orgId}/cloudflare-tokens/${newRef}`, { method: "DELETE", token: owner.token });
+    const before = await storedRow(id);
+    const res = await rotate(id, { tokenRef: newRef });
+    expect(res.status).toBe(409);
+    expect(res.json.error.code).toBe("TOKEN_NOT_ACTIVE");
+    expect(await storedRow(id)).toEqual(before);
+  });
+
+  test("a token of another Cloudflare account is 409 TOKEN_ACCOUNT_MISMATCH: the dataset stays read from its own account", async () => {
+    const id = (await connect()).json.id;
+    const before = await storedRow(id);
+    const foreignAccount = await call(`/api/orgs/${orgId}/cloudflare-tokens`, {
+      token: owner.token,
+      body: { accountId: ROTATED_ACCOUNT_ID, token: "cf-token-canary-other-account-1234" },
+    });
+    const res = await rotate(id, { tokenRef: foreignAccount.json.tokenRef });
+    expect(res.status).toBe(409);
+    expect(res.json.error.code).toBe("TOKEN_ACCOUNT_MISMATCH");
+    expect(await storedRow(id)).toEqual(before);
+    expect(await updateAudits()).toMatchObject([{ status: "rejected" }]);
+  });
+
+  test("the token already in use is no change: 200, nothing written, audited with changed []; with a key, only the key changes", async () => {
+    const created = (await connect()).json;
+    const id = created.id;
+    const before = await storedRow(id);
+    const res = await rotate(id, { tokenRef });
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual(created);
+    expect(await storedRow(id)).toEqual(before);
+    expect(JSON.parse((await updateAudits())[0]!.details_json!)).toEqual({ connectedProjectId: id, changed: [] });
+
+    const withKey = await rotate(id, { tokenRef, statusKey: ROTATED_STATUS_KEY });
+    expect(withKey.status).toBe(200);
+    expect(JSON.parse((await updateAudits())[1]!.details_json!)).toEqual({ connectedProjectId: id, changed: ["statusKey"] });
+  });
+
+  test("race: a token rotation landing during a key rotation is kept; each writes only its own columns", async () => {
+    const id = (await connect()).json.id;
+    const newRef = await saveSecondToken();
+    // The key rotation has passed its checks; before its write, another request rotates the token.
+    const env = racingEnv(async () => {
+      expect((await rotate(id, { tokenRef: newRef })).status).toBe(200);
+    });
+    const res = await call(`/api/orgs/${orgId}/connected-projects/${id}`, {
+      method: "PATCH",
+      token: owner.token,
+      body: { statusKey: ROTATED_STATUS_KEY },
+      env,
+    });
+    expect(res.status).toBe(200);
+    // The answer is the row as stored after the write: both rotations.
+    expect(res.json).toMatchObject({ tokenRef: newRef, statusKeyHint: `••••${ROTATED_STATUS_KEY.slice(-4)}` });
+    expect(await storedRow(id)).toMatchObject({ token_ref: newRef, status_key_hint: `••••${ROTATED_STATUS_KEY.slice(-4)}` });
+  });
+
+  test("race: the project removed between the checks and the write is 404, audited not_found", async () => {
+    const id = (await connect()).json.id;
+    const env = racingEnv(async () => {
+      expect((await call(`/api/orgs/${orgId}/connected-projects/${id}`, { method: "DELETE", token: owner.token })).status).toBe(200);
+    });
+    const res = await call(`/api/orgs/${orgId}/connected-projects/${id}`, {
+      method: "PATCH",
+      token: owner.token,
+      body: { statusKey: ROTATED_STATUS_KEY },
+      env,
+    });
+    expect(res.status).toBe(404);
+    expect(res.json.error.code).toBe("CONNECTED_PROJECT_NOT_FOUND");
+    expect(await storedRow(id)).toBeNull();
+    expect(await updateAudits()).toMatchObject([{ status: "not_found" }]);
+  });
+
+  test("race: the new token revoked between the checks and the write is 409 TOKEN_NOT_ACTIVE, and nothing changes", async () => {
+    const id = (await connect()).json.id;
+    const newRef = await saveSecondToken();
+    const before = await storedRow(id);
+    const env = racingEnv(async () => {
+      expect((await call(`/api/orgs/${orgId}/cloudflare-tokens/${newRef}`, { method: "DELETE", token: owner.token })).status).toBe(200);
+    });
+    const res = await call(`/api/orgs/${orgId}/connected-projects/${id}`, {
+      method: "PATCH",
+      token: owner.token,
+      body: { tokenRef: newRef, statusKey: ROTATED_STATUS_KEY },
+      env,
+    });
+    expect(res.status).toBe(409);
+    expect(res.json.error.code).toBe("TOKEN_NOT_ACTIVE");
+    expect(await storedRow(id)).toEqual(before);
+  });
+
+  test.each([
+    ["an empty key", ""],
+    ["a key over 512 bytes", "k".repeat(513)],
+    ["a key with an inner space", "status key with spaces 1234"],
+    ["a non-ASCII key", "statusschlüssel-ключ-0001"],
+    ["a key with a control character", "status-key\twith-tab-0001"],
+  ])("%s is 400 INVALID_STATUS_KEY, never echoed, and nothing changes", async (_label, statusKey) => {
+    const id = (await connect()).json.id;
+    const before = await storedRow(id);
+    const res = await rotate(id, { statusKey });
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe("INVALID_STATUS_KEY");
+    if (statusKey) expect(res.text).not.toContain(statusKey);
+    expect(await storedRow(id)).toEqual(before);
+  });
+
+  test.each([
+    ["an empty body", {}],
+    ["no JSON body", undefined],
+    ["a null body", null],
+    ["a field that cannot be replaced", { name: "Renamed" }],
+    ["a replaceable field next to one that cannot be", { statusKey: ROTATED_STATUS_KEY, baseUrl: "https://other.example" }],
+    ["a non-string key", { statusKey: 12345 }],
+    ["an empty token reference", { tokenRef: "" }],
+  ])("%s is 400, never echoes the key, and nothing changes", async (_label, body) => {
+    const id = (await connect()).json.id;
+    const before = await storedRow(id);
+    const res = await rotate(id, body);
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe("INVALID_CONNECTED_PROJECT_BODY");
+    expect(res.text).not.toContain(ROTATED_STATUS_KEY);
+    expect(await storedRow(id)).toEqual(before);
+  });
+
+  test("a caller without custody is 403 (viewer, non-member), no credentials 401; another org's project is 404", async () => {
+    const id = (await connect()).json.id;
+    const before = await storedRow(id);
+    expect((await rotate(id, { statusKey: ROTATED_STATUS_KEY }, viewer.token)).status).toBe(403);
+    expect((await rotate(id, { statusKey: ROTATED_STATUS_KEY }, other.token)).status).toBe(403);
+    expect((await call(`/api/orgs/${orgId}/connected-projects/${id}`, { method: "PATCH", body: { statusKey: ROTATED_STATUS_KEY } })).status).toBe(401);
+    expect(await storedRow(id)).toEqual(before);
+    expect((await updateAudits()).filter((a) => a.status === "forbidden").length).toBeGreaterThanOrEqual(1);
+
+    const foreign = await call(`/api/orgs/${otherOrgId}/connected-projects`, { token: other.token, body: { ...validBody(), tokenRef: otherTokenRef } });
+    const foreignBefore = await storedRow(foreign.json.id);
+    const res = await rotate(foreign.json.id, { statusKey: ROTATED_STATUS_KEY });
+    expect(res.status).toBe(404);
+    expect(res.json.error.code).toBe("CONNECTED_PROJECT_NOT_FOUND");
+    expect(await storedRow(foreign.json.id)).toEqual(foreignBefore);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Units
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -681,6 +986,27 @@ describe("an analytics-only token is never a deploy target", () => {
     expect(aeCalls).toHaveLength(0);
   });
 
+  test("a project rotated onto an analytics-only token: the token still never becomes a deploy target", async () => {
+    const analyticsOrg = (await call("/api/orgs", { token: owner.token, body: { name: "Rotate Org", slug: slug("rotate-org") } })).json.id;
+    const firstRef = await saveAnalyticsToken(analyticsOrg, "cf-analytics-only-token-0003");
+    const connected = await call(`/api/orgs/${analyticsOrg}/connected-projects`, { token: owner.token, body: validBody({ tokenRef: firstRef }) });
+    expect(connected.status).toBe(201);
+    const secondRef = await saveAnalyticsToken(analyticsOrg, "cf-analytics-only-token-0004");
+    const rotated = await call(`/api/orgs/${analyticsOrg}/connected-projects/${connected.json.id}`, {
+      method: "PATCH",
+      token: owner.token,
+      body: { tokenRef: secondRef },
+    });
+    expect(rotated.status).toBe(200);
+    expect(rotated.json.tokenRef).toBe(secondRef);
+
+    const project = slug("cp-fallback");
+    expect((await call(`/api/orgs/${analyticsOrg}/projects`, { token: owner.token, body: { project } })).status).toBe(201);
+    const plan = await call(`/api/projects/${project}/environments/preview/plan?orgId=${analyticsOrg}`, { token: owner.token, body: {} });
+    expect(plan.status).toBe(422);
+    expect(plan.json.error.code).toBe("DEPLOY_TARGET_NOT_CONNECTED");
+  });
+
   test("with an analytics token newer than a deploy token, the deploy token is chosen", async () => {
     const analyticsRef = await saveAnalyticsToken(orgId, "cf-analytics-only-token-0002");
     // Newest first decides the fallback: make the analytics token unambiguously the newer one.
@@ -716,6 +1042,21 @@ describe("the status key and the Cloudflare token never leak", () => {
     await overview(slow);
     const redirect = (await connect({ baseUrl: "https://redirect.example" })).json.id;
     await overview(redirect);
+    // Story 3.10: every rotate path, accepted and refused, with the old and the new secrets.
+    const patch = (body: unknown, token = owner.token) => call(`/api/orgs/${orgId}/connected-projects/${id}`, { method: "PATCH", token, body });
+    const rotatedRef = (await call(`/api/orgs/${orgId}/cloudflare-tokens`, { token: owner.token, body: { accountId: ACCOUNT_ID, token: ROTATED_CF_TOKEN } }))
+      .json.tokenRef;
+    await patch({ statusKey: ROTATED_STATUS_KEY });
+    await patch({ tokenRef: rotatedRef });
+    await patch({ statusKey: STATUS_KEY, tokenRef });
+    await patch({ statusKey: `${ROTATED_STATUS_KEY} with a space` });
+    await patch({ statusKey: ROTATED_STATUS_KEY, name: "Renamed" });
+    await patch({ tokenRef: otherTokenRef });
+    await patch({});
+    await patch({ statusKey: ROTATED_STATUS_KEY }, viewer.token);
+    acceptedStatusKey = ROTATED_STATUS_KEY;
+    await patch({ statusKey: ROTATED_STATUS_KEY, tokenRef: rotatedRef });
+    await overview(id);
     await call(`/api/orgs/${orgId}/connected-projects/${id}`, { method: "DELETE", token: owner.token });
 
     const audit = JSON.stringify([
@@ -732,7 +1073,7 @@ describe("the status key and the Cloudflare token never leak", () => {
     ]);
     const everything = [...answers, audit, ...logged].join("\n");
     expect(answers.length).toBeGreaterThan(10);
-    for (const secret of [STATUS_KEY, CF_TOKEN, OTHER_CF_TOKEN]) {
+    for (const secret of [STATUS_KEY, CF_TOKEN, OTHER_CF_TOKEN, ROTATED_STATUS_KEY, ROTATED_CF_TOKEN]) {
       expect(everything).not.toContain(secret);
       expect(everything).not.toContain(encodeURIComponent(secret));
     }

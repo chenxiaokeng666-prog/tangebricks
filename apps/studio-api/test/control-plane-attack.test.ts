@@ -1454,6 +1454,8 @@ describe("control-plane attack suite: every studio-api route (story 16)", () => 
     expect(routes.length).toBeGreaterThan(80);
     expect(routes.some((r) => r.method === "ALL")).toBe(false);
     expect(new Set(routes.map((r) => `${r.method} ${r.path}`)).size).toBe(routes.length);
+    // Story 3.10: the connected-project rotate route is attacked like every other org route.
+    expect(routes).toContainEqual({ method: "PATCH", path: "/api/orgs/:orgId/connected-projects/:id" });
     for (const attack of ROUTE_MATRIX_ATTACKS) expect(ALL_ATTACKS, attack).toContain(attack);
   });
 

@@ -315,6 +315,17 @@ the error rate of the brick against the app, and the bricks the app uses, linked
 - If one side fails, the other still shows: an unreachable or invalid status endpoint shows as a status error next to
   the traffic, and an Analytics Engine failure shows as a traffic error next to the status.
 
-Removing the project deletes its stored key and saved hours. It changes nothing in the app or in Cloudflare. There is
-no edit yet: to change the status key or the token, remove the project and add it again; flip dates within the last
-three months are recovered from Analytics Engine on the first overview.
+### Replace the status key or the token
+
+When you rotate `TANGEBRICKS_STATUS_KEY` in the app, or the analytics token is revoked or replaced, choose **Replace key
+or token** on the project in **Connected** (owner, admin or builder). Enter the new status key, choose another active
+analytics token from the organization's vault, or both; a field left empty keeps what is on file. The key on file is
+never shown: the form and the list show only its hint. The project, its other settings and its saved flip dates stay,
+so "On bricks since" keeps hours older than Analytics Engine's three months.
+
+The same rules as adding apply: the new key must be 1 to 512 visible ASCII characters with no spaces and is stored
+encrypted; the token must be an active token of the same organization and of the Cloudflare account that holds the
+dataset (`TOKEN_ACCOUNT_MISMATCH` otherwise), and a token saved from this screen is still never used for deploys. The audit log records which of the two changed, never the values. Use this when the timeline
+shows `TOKEN_UNAVAILABLE` or `STATUS_KEY_UNREADABLE`.
+
+Removing the project deletes its stored key and saved hours. It changes nothing in the app or in Cloudflare.
