@@ -16,6 +16,11 @@ export interface AuditEvent {
   user_agent: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
+  /**
+   * Story 3.8: true for a row written through the `auditRecorder` capability (by the app itself, never through
+   * `POST /audit/events`). Reserved actions (`platform.*`, `audit.*`, `mcp.*`) only ever appear on such rows.
+   */
+  via_capability: boolean;
 }
 
 export interface CreateAuditEventInput {
@@ -53,6 +58,7 @@ interface RawAuditRow {
   user_agent: string | null;
   metadata_json: string | null;
   created_at: string;
+  via_capability?: number | null;
 }
 
 export class AuditTrailService {
@@ -85,6 +91,7 @@ export class AuditTrailService {
       user_agent: row.user_agent,
       metadata: meta,
       created_at: row.created_at,
+      via_capability: row.via_capability === 1,
     };
   }
 
@@ -124,6 +131,7 @@ export class AuditTrailService {
       user_agent: input.userAgent || null,
       metadata: input.metadata || {},
       created_at: now,
+      via_capability: false,
     };
   }
 

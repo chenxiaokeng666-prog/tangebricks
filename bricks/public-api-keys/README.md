@@ -107,3 +107,12 @@ action `<action>`), and only for a delegable permission: never for an owner-only
 | `public-api-keys/api_keys.read` | List the workspace API keys (masked) | owner, admin | yes |
 | `public-api-keys/api_keys.create` | Create an API key | owner, admin | yes |
 | `public-api-keys/api_keys.revoke` | Revoke an API key | owner, admin | yes |
+
+## The app's MCP endpoint (Story 3.8)
+
+With audit-trail enabled too, the assembled app serves an MCP server at `/mcp` for other AI agents, authenticated by
+these keys only (`Authorization: Bearer sk_live_…`; a cookie is never read). `apiKeyMcpAuthenticator` (manifest
+`worker.mcpAuthenticator`) checks the key exactly as `apiKeyIdentity` does, behind the same per-IP limiter. Each tool is
+one of the app's workspace routes, and a tool call is sent back into the app with the same header, so the key's
+workspace, role and scopes apply as over HTTP: a `["read"]` key lists read tools only and its writes are refused (403
+`API_KEY_SCOPE`). This brick's own key routes are never tools. See `docs/mcp-on-your-app.md`.

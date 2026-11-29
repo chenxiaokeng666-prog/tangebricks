@@ -8,6 +8,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { catalog } from "../../packages/assembler/catalog.generated.ts";
 import { generateOpenApiSpec } from "../../packages/assembler/src/openapi.ts";
+import { deriveMcpTools } from "../../packages/assembler/src/mcp-tools.ts";
+import { PX_RATE_LIMITS_DDL, createAppMcpHandler } from "../../packages/sdk/src/index.ts";
+import { openSqliteD1 } from "../lib/sqlite-d1.ts";
 import { sampleValue, updatedValue } from "../../packages/assembler/src/openapi-sample.ts";
 import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
 import { memoryStore } from "../../packages/deploy/src/provisioner/index.ts";
@@ -94,27 +97,70 @@ afterEach(() => {
  * `freeCredits`, also subscription-plans and credit-wallet: a workspace's first subscription read (plan free) grants
  * that many credits once, and GET /api/wallet answers the balance.
  */
-function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number } = {}) {
+function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; mcp?: boolean } = {}) {
   const workspaces = new Map<string, string>();
   const balances = new Map<string, number>();
   const rows = new Map<string, Map<string, Record<string, unknown>>>();
-  return async (request: Request): Promise<Response> => {
+  // Story 3.8: with `mcp`, the app also has public-api-keys and audit-trail: keys are minted by a workspace's owner, act
+  // in that workspace (a read key may only GET), and /mcp is the real sdk handler over this simulator.
+  const apiKeys = new Map<string, { id: string; ws: string; scopes: string[] }>();
+  const audited: string[] = [];
+  const mcpDb = openSqliteD1(":memory:");
+  const mcpReady = mcpDb.prepare(PX_RATE_LIMITS_DDL).run();
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const mcpHandler = createAppMcpHandler({
+    tools: deriveMcpTools(generateOpenApiSpec({ project: "sim", bricks: BRICKS, entities: [ENTITY] } as never, catalog as never), {
+      routes: [
+        { method: "GET", path: `/api/${ENTITY.name}` },
+        { method: "POST", path: `/api/${ENTITY.name}` },
+        ...["GET", "PATCH", "DELETE"].map((method) => ({ method, path: `/api/${ENTITY.name}/{id}` })),
+      ],
+    }),
+    authenticate: async (token) => {
+      const k = apiKeys.get(token);
+      if (!k) return { ok: false, status: 401, code: "INVALID_API_KEY", message: "Invalid API key" };
+      return { ok: true, caller: { keyId: k.id, workspaceId: k.ws, actorId: `apikey:${k.id}`, allowsMethod: (m) => k.scopes.includes("*") || m === "GET" } };
+    },
+    audit: { record: async (_db, _ws, entry) => audited.push(`${entry.targetId}:${String(entry.metadata?.status)}`) },
+    dispatch: (request) => handle(request, true),
+    db: () => mcpDb,
+  });
+  const handle = async (request: Request, internal = false): Promise<Response> => {
     const url = new URL(request.url);
     const script = url.hostname.split(".")[0]!;
-    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     const key = fake.secretOf(script, "POC_ACCESS_KEY");
-    if (!key || request.headers.get(KEY_HEADER) !== key) return json(401, { error: "unauthorized" });
+    if (!internal && (!key || request.headers.get(KEY_HEADER) !== key)) return json(401, { error: "unauthorized" });
     if (url.pathname === "/healthz") return json(200, { ok: true });
     if (url.pathname === "/openapi.json")
       return json(200, generateOpenApiSpec({ project: script, bricks: BRICKS, entities: [ENTITY] } as never, catalog as never));
-    const user = request.headers.get("x-test-user");
+    if (url.pathname === "/mcp") {
+      if (!options.mcp) return json(404, {});
+      await mcpReady;
+      return mcpHandler({ req: { raw: request }, env: {} });
+    }
+    const bearer = /^Bearer (sk_live_\w+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    const apiKey = options.mcp && bearer ? apiKeys.get(bearer) : undefined;
+    if (bearer && options.mcp && !apiKey) return json(401, { error: { code: "INVALID_API_KEY" } });
+    if (apiKey && !apiKey.scopes.includes("*") && request.method !== "GET")
+      return json(403, { error: { code: "API_KEY_SCOPE", message: "This API key may only read" } });
+    const user = apiKey ? `apikey:${apiKey.id}` : request.headers.get("x-test-user");
     if (!user) return json(401, { error: "unauthenticated" });
+    if (apiKey) workspaces.set(apiKey.ws, workspaces.get(apiKey.ws) ?? user);
+    if (options.mcp && url.pathname === "/api/api-keys" && request.method === "POST" && !apiKey) {
+      const ws = request.headers.get("x-workspace-id") ?? "";
+      if (workspaces.get(ws) !== user) return json(403, { error: "workspace" });
+      const body = (await request.json()) as { scopes?: string[] };
+      const rawKey = `sk_live_${randomBytes(24).toString("hex")}`;
+      const id = `key_${randomBytes(6).toString("hex")}`;
+      apiKeys.set(rawKey, { id, ws, scopes: body.scopes ?? ["*"] });
+      return json(201, { rawKey, key: { id } });
+    }
     if (url.pathname === "/api/workspaces" && request.method === "POST") {
       const id = `ws_${randomBytes(6).toString("hex")}`;
       workspaces.set(id, user);
       return json(201, { workspace: { id } });
     }
-    const ws = request.headers.get("x-workspace-id") ?? "";
+    const ws = apiKey ? apiKey.ws : (request.headers.get("x-workspace-id") ?? "");
     if (options.freeCredits !== undefined && (url.pathname === "/api/subscriptions/current" || url.pathname === "/api/wallet")) {
       if (workspaces.get(ws) !== user) return json(403, { error: "workspace" });
       if (url.pathname === "/api/wallet") return json(200, { currentBalanceMilli: balances.get(ws) ?? 0 });
@@ -123,7 +169,7 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number }
     }
     const m = url.pathname.match(/^\/api\/([a-z_]+)(?:\/([^/]+))?$/);
     if (!m || m[1] !== ENTITY.name) return json(404, {});
-    if (workspaces.get(ws) !== user) return json(403, { error: "workspace" });
+    if (!apiKey && workspaces.get(ws) !== user) return json(403, { error: "workspace" });
     const table = rows.get(ws) ?? new Map<string, Record<string, unknown>>();
     rows.set(ws, table);
     const id = m[2] ? decodeURIComponent(m[2]) : null;
@@ -148,6 +194,7 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number }
     }
     return json(405, {});
   };
+  return Object.assign((request: Request) => handle(request), { audited });
 }
 
 const testBundle = async (input: { project: string; envName: string; files: Record<string, string> }) => ({
@@ -338,6 +385,32 @@ const outcome = (record: RunRecord, line: number) => record.checks!.find((c) => 
 
 describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare", () => {
   test(
+    "story 3.8: line 12 passes when a second agent operates the preview through the app's own MCP server with scoped keys",
+    { timeout: 120_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      const worker = workerSimulator(fake, { mcp: true });
+      const cli = fakeCli(async (agent) => {
+        await build(agent);
+        const deployed = await deployPreview(agent);
+        expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
+      });
+      const record = await runAgentBench(deps(cli, { workerFetch: worker }));
+      expect(record.incompleteReason, lines.join("\n")).toBeNull();
+      const line12 = record.checks!.find((c) => c.line === 12)!;
+      expect(line12.outcome, line12.evidence).toBe("pass");
+      expect(line12.evidence).toMatch(/second agent over the app's \/mcp \(MCP 2025-11-25, scoped API key\)/);
+      expect(line12.evidence).toContain("create_books 201, get_books 200 (same row)");
+      expect(line12.evidence).toContain("a read-only key lists");
+      expect(line12.evidence).toContain("refused 403 API_KEY_SCOPE");
+      expect(worker.audited).toEqual(expect.arrayContaining(["create_books:201", "get_books:200", "create_books:403"]));
+      expect(record.score!.passes).toBe(7);
+      expect(JSON.stringify(record)).not.toMatch(/sk_live_[0-9a-f]{8}/);
+      expectNothingLeft(fake, record);
+    },
+  );
+
+  test(
     "a full brief run: a schema-valid record with all 12 checks, the CLI's own numbers, owner reviews, and everything torn down",
     { timeout: 120_000 },
     async () => {
@@ -406,6 +479,7 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       for (const line of [4, 5, 6, 7, 9, 10]) expect(outcome(record, line), JSON.stringify(record.checks)).toBe("pass");
       expect(outcome(record, 2)).toBe("partial");
       expect(outcome(record, 12)).toBe("partial");
+      expect(record.checks!.find((c) => c.line === 12)!.evidence).toContain("no API key for a second agent");
       for (const line of [1, 3, 8, 11]) expect(outcome(record, line)).toBe("n/a");
       expect(record.score).toEqual({ passes: 6, partials: 2, notApplicable: 4, fails: 0, applicable: 8 });
       expect(record.blueprint).toBeTruthy();

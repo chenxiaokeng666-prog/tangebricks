@@ -79,19 +79,22 @@
       "method": "PATCH",
       "path": "/notifications/:id/read",
       "reason": "self-scoped: marks one of the caller's own notifications read; ownership-guarded by user id",
-      "guard": "service.markAsRead(notifId, user.uid"
+      "guard": "service.markAsRead(notifId, user.uid",
+      "kind": "self"
     },
     {
       "method": "POST",
       "path": "/notifications/mark-all-read",
       "reason": "self-scoped: marks the caller's own notifications read; ownership-guarded by user id",
-      "guard": "service.markAllAsRead(user.uid"
+      "guard": "service.markAllAsRead(user.uid",
+      "kind": "self"
     },
     {
       "method": "DELETE",
       "path": "/notifications/:id",
       "reason": "self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id",
-      "guard": "service.deleteForUser(notifId, user.uid"
+      "guard": "service.deleteForUser(notifId, user.uid",
+      "kind": "self"
     }
   ],
   "worker": {

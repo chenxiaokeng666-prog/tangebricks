@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.1.0 — the app's MCP endpoint (story 3.8)
+
+### Added
+
+- `apiKeyMcpAuthenticator` (sdk `AppMcpAuthenticator`): authenticates the bearer key of a request to the assembled app's
+  MCP endpoint (`/mcp`) with the same checks as `apiKeyIdentity` (the per-IP key limiter, hash, revocation, expiry, the
+  creator re-check). It answers the key id, its workspace and its scope rule; it sets nothing on the request. Each tool
+  call is sent back into the app with the same `Authorization` header, so `apiKeyIdentity` and the route's own checks
+  decide it.
+- `apiKeyIdentity` does not count a tool call the MCP handler sends back into the app (sdk `isAppMcpSubrequest`, an
+  in-process mark no header can set) against the per-IP key limiter: the MCP request was counted once already, so one
+  tool call costs one.
+- Manifest `worker.mcpAuthenticator` (`export: "apiKeyMcpAuthenticator"`, `auditWith: "audit-logging.auditRecorder"`).
+  With it and an enabled provider of that export (audit-trail), the assembler mounts `/mcp`; without one it mounts
+  nothing and says why. The brick's own key-management routes are never MCP tools (a key can never manage keys).
+
+No route, response or stored row changes.
+
 ## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
 
 ### Breaking

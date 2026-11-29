@@ -15,6 +15,7 @@ import type { BrickManifestFile, Catalog, ProjectLock, SettingCondition, Setting
 import { compare, parse, satisfies } from "./semver.ts";
 import { IDENTITY_STUB_SOURCE } from "./identity-stub.ts";
 import { generateOpenApiSpec } from "./openapi.ts";
+import { deriveMcpTools } from "./mcp-tools.ts";
 import { sha256Sync } from "./hash.ts";
 import { renderTailWorker, renderTailWrangler } from "./tail-worker.ts";
 import { enabledSchedules, settingConditionHolds } from "./schedules.ts";
@@ -40,6 +41,15 @@ const API_PREFIX = "/api";
 const DB_BINDING = "DB";
 const COMPATIBILITY_DATE = "2026-10-01";
 const IDENTITY_CAPABILITY = ["user", "identity"].join("-");
+/** Story 3.8: what the entry mounts at /mcp, or undefined when the app has no MCP server. */
+interface McpMount {
+  authPkg: string;
+  authExport: string;
+  auditPkg: string;
+  auditExport: string;
+  /** The brick that authenticates MCP callers; its own routes are never tools. */
+  authBrick: string;
+}
 
 const PX_SCHEDULES_DDL = [
   "CREATE TABLE IF NOT EXISTS px_schedules (",
@@ -441,6 +451,9 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
   }
   // Story 3.1: static assets are served without the access key, so only a project with a real identity guard ships them.
   const assets = checkBlueprintAssets(blueprint.assets ?? {}, blueprint.identity, errors);
+  // Story 3.8: the app's MCP server, mounted when a brick authenticates MCP callers and an audit recorder is enabled.
+  const mcpWarnings: string[] = [];
+  const mcp = resolveMcpMount(chosen, providerOf, catalog, errors, mcpWarnings);
   if (errors.length > 0) return { ok: false, errors };
 
   // 3. Dependency order, with ties broken by brick id so the order never depends on how the blueprint was written.
@@ -593,7 +606,8 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
   }
   // The shared rate limiter's counters (story 0.21), only when an enabled brick declares a rate-limited route, so a
   // blueprint without one assembles exactly as before.
-  if (ordered.some((b) => (b.manifest.rateLimits ?? []).length > 0)) {
+  // Story 3.8: the MCP endpoint's per-key limiter counts there too.
+  if (ordered.some((b) => (b.manifest.rateLimits ?? []).length > 0) || mcp) {
     counter += 1;
     const fileName = `${String(counter).padStart(4, "0")}_shell__px_rate_limits.sql`;
     const name = `migrations/${fileName}`;
@@ -637,7 +651,18 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     }),
   );
 
-  files["openapi.json"] = json(generateOpenApiSpec(blueprint, ordered, entities));
+  const openapi = generateOpenApiSpec(blueprint, ordered, entities);
+  files["openapi.json"] = json(openapi);
+  if (mcp) {
+    // Story 3.8: the tools, computed once here from the same document the app serves, and only for routes known to be
+    // real and reachable with a key (mcpRoutes); operator routes are excluded by their declared kind.
+    const operatorRoutes = ordered.flatMap((b) => {
+      const mount = (b.manifest.worker.routes[0]?.mountAt ?? API_PREFIX).replace(/\/+$/, "");
+      return (b.manifest.permissionExempt ?? []).filter((e) => e.kind === "operator").map((e) => ({ method: e.method, path: mount + e.path }));
+    });
+    const routes = mcpRoutes(ordered, entities, mcp);
+    files["mcp-tools.json"] = json(deriveMcpTools(openapi, { routes, excludeBricks: [mcp.authBrick], operatorRoutes }));
+  }
   try {
     files["src/index.ts"] = renderEntry(
       ordered,
@@ -650,6 +675,7 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
       identityGuard,
       workspaceData,
       workspaceObjects,
+      mcp,
     );
   } catch (error) {
     if (error instanceof ImportConflictError) return { ok: false, errors: error.conflicts };
@@ -711,12 +737,91 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     ...(secretRefs ? { secretRefs } : {}),
   });
 
+  const warnings = [...(settingsUpgradeResult?.warnings ?? []), ...mcpWarnings];
   return {
     ok: true,
     project: blueprint.project,
     order: ordered.map((b) => b.id),
     files: sortKeys(files),
-    ...(settingsUpgradeResult ? { warnings: settingsUpgradeResult.warnings, settingsUpgrade: settingsUpgradeResult } : {}),
+    ...(settingsUpgradeResult || warnings.length > 0 ? { warnings } : {}),
+    ...(settingsUpgradeResult ? { settingsUpgrade: settingsUpgradeResult } : {}),
+  };
+}
+
+/**
+ * Story 3.8: the real routes an MCP tool may call. Today these are the declared entities' CRUD routes of the brick that
+ * serves them (its own route factory mounts exactly these), kept only when its workspace guard covers them, so the
+ * API-key identity (mounted on every guarded path) runs there. A brick's other routes are not declared route by route in
+ * its manifest, so none of them becomes a tool.
+ */
+function mcpRoutes(ordered: Chosen[], entities: Entity[], mcp: McpMount): Array<{ method: string; path: string }> {
+  const keyBrick = ordered.find((b) => b.id === mcp.authBrick);
+  if (!keyBrick?.manifest.worker.identityAlternative) return [];
+  const entityBrick = ordered.find((b) => takesEntities(b.manifest));
+  if (!entityBrick) return [];
+  const route = entityBrick.manifest.worker.routes.find((r) => Object.values(r.options).some((v) => typeof v === "object" && v !== null && "$entities" in v));
+  if (!route?.guardWith) return [];
+  const mount = route.mountAt.replace(/\/+$/, "");
+  const guarded = route.guardPaths.flatMap((p) => expandGuardPath(p, entities));
+  const covers = (concrete: string) => guarded.some((g) => g === concrete || (g.endsWith("/*") && concrete.startsWith(g.slice(0, -1))));
+  const out: Array<{ method: string; path: string }> = [];
+  for (const entity of entities) {
+    const collection = `${mount}/${entity.name}`;
+    if (covers(collection)) out.push({ method: "GET", path: collection }, { method: "POST", path: collection });
+    if (covers(`${collection}/x`)) for (const method of ["GET", "PATCH", "DELETE"]) out.push({ method, path: `${collection}/{id}` });
+  }
+  return out;
+}
+
+/**
+ * Story 3.8: whether the app gets an MCP server at /mcp. Only when an enabled brick declares `worker.mcpAuthenticator`
+ * (it authenticates the bearer API key of each MCP request) and an enabled first-party brick offers the export its
+ * `auditWith` names (`<capability>.<export>`), so every tool call is audited. Without an authenticator nothing is mounted
+ * and nothing is said; with one but no such audit provider, nothing is mounted and a warning says why.
+ */
+function resolveMcpMount(
+  chosen: Chosen[],
+  providerOf: Map<string, { brickId: string; version: string }>,
+  catalog: Catalog,
+  errors: string[],
+  warnings: string[],
+): McpMount | undefined {
+  const authenticators = chosen.filter((b) => b.manifest.worker.mcpAuthenticator);
+  if (authenticators.length === 0) return undefined;
+  if (authenticators.length > 1) {
+    errors.push(`${authenticators.map((b) => b.id).join(" and ")} both authenticate MCP callers (worker.mcpAuthenticator); enable only one`);
+    return undefined;
+  }
+  const auth = authenticators[0]!;
+  if (auth.manifest.trust !== "first-party" || auth.manifest.isolation === "dispatch" || isQuarantinedManifest(auth.manifest)) {
+    errors.push(`${auth.id}: worker.mcpAuthenticator is refused: only a first-party, non-isolated, non-quarantined brick may authenticate MCP callers`);
+    return undefined;
+  }
+  const audit = capabilityReference(auth.manifest.worker.mcpAuthenticator!.auditWith);
+  const provider = providerOf.get(audit.capability);
+  const auditBrick = provider ? chosen.find((b) => b.id === provider.brickId) : undefined;
+  const auditUsable =
+    auditBrick !== undefined &&
+    auditBrick.manifest.trust === "first-party" &&
+    auditBrick.manifest.isolation !== "dispatch" &&
+    !isQuarantinedManifest(auditBrick.manifest) &&
+    (auditBrick.manifest.worker.capabilityExports?.[audit.capability] ?? []).includes(audit.export);
+  if (!auditUsable) {
+    const offers = Object.keys(catalog.bricks)
+      .sort()
+      .filter((id) => (catalog.bricks[id]!.manifest.worker.capabilityExports?.[audit.capability] ?? []).includes(audit.export));
+    warnings.push(
+      `mcp: /mcp is not mounted: ${auth.id} can authenticate MCP callers, but every tool call must be audited and no enabled first-party brick provides "${audit.capability}" (${audit.export})` +
+        (offers.length > 0 ? ` (enable one of: ${offers.join(", ")})` : ""),
+    );
+    return undefined;
+  }
+  return {
+    authPkg: auth.manifest.worker.package,
+    authExport: auth.manifest.worker.mcpAuthenticator!.export,
+    auditPkg: auditBrick!.manifest.worker.package,
+    auditExport: audit.export,
+    authBrick: auth.id,
   };
 }
 
@@ -1055,6 +1160,7 @@ function renderEntry(
   identityGuard?: { pkg: string; export: string },
   workspaceData: WorkspaceDataTable[] = [],
   workspaceObjects: WorkspaceObjectPrefix[] = [],
+  mcp?: McpMount,
 ): string {
   const imports = new Map<string, Set<string>>();
   // Story 1.13: one identifier may be imported from one package only; two would be a duplicate binding in the entry.
@@ -1077,6 +1183,11 @@ function renderEntry(
   // Story 1.10: one suspension check per guard capability that has one, keyed by capability.
   const suspensionChecks = new Map<string, { name: string; suspension: string }>();
   if (identityGuard) use(identityGuard.pkg, identityGuard.export);
+  // Story 3.8: the MCP caller's authenticator and the audit recorder every tool call is written through.
+  if (mcp) {
+    use(mcp.authPkg, mcp.authExport);
+    use(mcp.auditPkg, mcp.auditExport);
+  }
   // Story 1.11: alternative identities (credentials other than the session), in install order.
   const identityAlternatives: string[] = [];
   // Every concrete path a guard is mounted at: alternative identities are mounted only there (story 1.11).
@@ -1280,17 +1391,26 @@ function renderEntry(
     [
       "// Assembled by @poc/assembler. Do not edit: change the blueprint and assemble again.",
       'import { Hono } from "hono";',
-      `import { createHttpGuard${hasRateLimits ? ", rateLimit" : ""}${purgeEntities ? ", tableName" : ""} } from "@poc/sdk";`,
+      `import { ${mcp ? "createAppMcpHandler, " : ""}createHttpGuard${hasRateLimits ? ", rateLimit" : ""}${purgeEntities ? ", tableName" : ""} } from "@poc/sdk";`,
       ...importLines,
       ...(identityGuard ? [] : ['import { stubIdentity } from "./identity.stub.ts";']),
       ...(needsEntities ? ['import entities from "./entities.json";'] : []),
       ...(needsPrivacy ? ['import { eraseTenant, exportTenant } from "./privacy.generated.ts";'] : []),
       ...(needsWorkspaceData ? ['import type { D1Like } from "@poc/sdk";'] : []),
       'import openapiSpec from "../openapi.json";',
+      ...(mcp ? ['import mcpTools from "../mcp-tools.json";'] : []),
       "",
       "const app = new Hono();",
       "",
       'app.get("/openapi.json", (c) => c.json(openapiSpec, 200, { "Cache-Control": "public, max-age=60", "Content-Type": "application/json; charset=utf-8" }));',
+      ...(mcp
+        ? [
+            "",
+            "// Story 3.8: the app's MCP server. Bearer API keys only; each tool is an OpenAPI operation, called back into this app",
+            "// with the caller's own bearer header (so every guard applies), audited, and rate-limited per key.",
+            `app.all("/mcp", createAppMcpHandler({ tools: mcpTools as never, authenticate: ${mcp.authExport}, audit: ${mcp.auditExport}, dispatch: (request, env, ctx) => app.fetch(request, env as never, ctx as never) }));`,
+          ]
+        : []),
       "",
       `const MIGRATIONS: ReadonlyArray<{ name: string; sha256: string }> = ${JSON.stringify(migrations, null, 2)};`,
       `const REQUIRED_BINDINGS: ReadonlyArray<string> = ${JSON.stringify(requiredBindings)};`,

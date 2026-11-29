@@ -5,7 +5,7 @@ import { PX_RATE_LIMITS_DDL, applyMigration } from "@poc/sdk";
 import type { D1Like, RequestContext } from "@poc/sdk";
 import migration from "../migrations/0001_public_api_keys.sql?raw";
 import roleAndCreator from "../migrations/0002_key_role_and_creator.sql?raw";
-import { createApiKeyRoutes, ApiKeyService, apiKeyIdentity, apiKeyMiddleware, requireScope } from "../src/index.ts";
+import { createApiKeyRoutes, ApiKeyService, apiKeyIdentity, apiKeyMcpAuthenticator, apiKeyMiddleware, requireScope } from "../src/index.ts";
 import type { ApiKeyEnv } from "../src/middleware.ts";
 
 const db = env.DB as D1Like;
@@ -327,5 +327,46 @@ describe("API Key Middleware & Route Protection", () => {
     const list = await fetchApp("/api/api-keys", asSession("owner"));
     expect(((await list.json()) as { keys: unknown[] }).keys).toHaveLength(1);
     expect((await fetchApp(`/api/api-keys/${created.key.id}`, asSession("owner", { method: "DELETE" }))).status).toBe(200);
+  });
+});
+
+describe("apiKeyMcpAuthenticator (story 3.8)", () => {
+  const authenticateFor = async (token: string, ip = "203.0.113.20", extraEnv: Record<string, unknown> = {}) => {
+    const app = new Hono<ApiKeyEnv>();
+    let answer: Awaited<ReturnType<typeof apiKeyMcpAuthenticator>> | undefined;
+    app.post("/mcp", async (c) => {
+      answer = await apiKeyMcpAuthenticator(token, c as never);
+      return c.text("done");
+    });
+    await app.fetch(new Request("https://app.example/mcp", { method: "POST", headers: { "cf-connecting-ip": ip } }), { DB: db, ...extraEnv });
+    return answer!;
+  };
+
+  it("names the key, its workspace and the scope rule; refuses bad keys; limits attempts per IP; 503 when the store fails", async () => {
+    const full = await mint({ name: "full", creator: OWNER });
+    const reader = await mint({ name: "reader", scopes: ["read"], creator: OWNER }, WS_B);
+    const ok = await authenticateFor(full.rawKey);
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect(ok.caller).toMatchObject({ keyId: full.key.id, workspaceId: WS_A, actorId: `apikey:${full.key.id}` });
+    expect(ok.caller.allowsMethod("POST")).toBe(true);
+    const readOnly = await authenticateFor(reader.rawKey);
+    expect(readOnly.ok && readOnly.caller.workspaceId).toBe(WS_B);
+    expect(readOnly.ok && [readOnly.caller.allowsMethod("GET"), readOnly.caller.allowsMethod("POST"), readOnly.caller.allowsMethod("DELETE")]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(await authenticateFor(`sk_live_${"3".repeat(48)}`)).toMatchObject({ ok: false, status: 401, code: "INVALID_API_KEY" });
+    await new ApiKeyService(db).revokeKey(WS_A, full.key.id);
+    expect(await authenticateFor(full.rawKey)).toMatchObject({ ok: false, status: 401 });
+
+    const limits = { PX_RATE_LIMITS: JSON.stringify({ "api-key-auth-ip": { limit: 2, windowSeconds: 60 } }) };
+    await authenticateFor("sk_live_x", "203.0.113.30", limits);
+    await authenticateFor("sk_live_x", "203.0.113.30", limits);
+    expect(await authenticateFor("sk_live_x", "203.0.113.30", limits)).toMatchObject({ ok: false, status: 429, code: "RATE_LIMITED" });
+
+    await db.prepare("DROP TABLE key_api_keys").run();
+    expect(await authenticateFor(reader.rawKey)).toMatchObject({ ok: false, status: 503, code: "API_KEY_AUTH_UNAVAILABLE" });
   });
 });

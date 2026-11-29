@@ -40,7 +40,7 @@ export const ASSETS_CONFIG = { html_handling: "auto-trailing-slash", not_found_h
  * Served paths an asset may not take: Cloudflare serves a matching asset before the Worker runs, so an asset there would
  * shadow the project's API, its probes, or the deploy's own gated routes.
  */
-const RESERVED_ASSET_PREFIXES: readonly string[] = ["/api", "/__px", "/poc", "/healthz", "/readyz", "/demo", "/openapi.json"];
+const RESERVED_ASSET_PREFIXES: readonly string[] = ["/api", "/__px", "/poc", "/healthz", "/readyz", "/demo", "/openapi.json", "/mcp"];
 
 /** An asset set this tool refuses before anything is uploaded (too large, too many, a bad or reserved path). */
 export class AssetsRefusedError extends Error {

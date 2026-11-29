@@ -109,43 +109,50 @@
       "method": "POST",
       "path": "/platform/workspaces/:id/credits",
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-      "guard": "resolveOperator"
+      "guard": "resolveOperator",
+      "kind": "operator"
     },
     {
       "method": "POST",
       "path": "/platform/workspaces/:id/suspend",
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-      "guard": "resolveOperator"
+      "guard": "resolveOperator",
+      "kind": "operator"
     },
     {
       "method": "POST",
       "path": "/platform/workspaces/:id/unsuspend",
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-      "guard": "resolveOperator"
+      "guard": "resolveOperator",
+      "kind": "operator"
     },
     {
       "method": "PUT",
       "path": "/platform/workspaces/:id/flags/:flagKey",
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-      "guard": "resolveOperator"
+      "guard": "resolveOperator",
+      "kind": "operator"
     },
     {
       "method": "DELETE",
       "path": "/platform/workspaces/:id/flags/:flagKey",
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-      "guard": "resolveOperator"
+      "guard": "resolveOperator",
+      "kind": "operator"
     },
     {
       "method": "POST",
       "path": "/platform/users/:uid/approve",
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-      "guard": "resolveOperator"
+      "guard": "resolveOperator",
+      "kind": "operator"
     },
     {
       "method": "POST",
       "path": "/platform/users/:uid/reject",
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-      "guard": "resolveOperator"
+      "guard": "resolveOperator",
+      "kind": "operator"
     }
   ],
   "worker": {

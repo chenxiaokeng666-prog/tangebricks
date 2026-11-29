@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "6092760094d8410932e66469f4aaee9ea83d87cbdf90f063a1f3b2a4d007176f",
+  "catalogVersion": "5208c331576471c8196a13ff94f4513f2730dea38809ff0b20b26ebcf07eeeb4",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -178,7 +178,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "audit-trail",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -733,31 +733,36 @@ export const catalog: Catalog = {
             "method": "POST",
             "path": "/auth/signup",
             "reason": "auth endpoint: creates an account before any session or workspace exists",
-            "guard": "auth.api.signUpEmail"
+            "guard": "auth.api.signUpEmail",
+            "kind": "auth"
           },
           {
             "method": "POST",
             "path": "/auth/login",
             "reason": "auth endpoint: signs in with a password before any session or workspace exists",
-            "guard": "auth.api.signInEmail"
+            "guard": "auth.api.signInEmail",
+            "kind": "auth"
           },
           {
             "method": "POST",
             "path": "/auth/logout",
             "reason": "auth endpoint: ends the caller's own session (requireAuth), outside any workspace",
-            "guard": "requireAuth"
+            "guard": "requireAuth",
+            "kind": "auth"
           },
           {
             "method": "POST",
             "path": "/auth/magic-link/confirm",
             "reason": "auth endpoint: completes a sign-in link, authorised by its single-use token from the app's own origin",
-            "guard": "crossSiteRefusal"
+            "guard": "crossSiteRefusal",
+            "kind": "auth"
           },
           {
             "method": "ALL",
             "path": "/auth/*",
             "reason": "auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace",
-            "guard": "auth.handler"
+            "guard": "auth.handler",
+            "kind": "auth"
           }
         ],
         "worker": {
@@ -2042,19 +2047,22 @@ export const catalog: Catalog = {
             "method": "PATCH",
             "path": "/notifications/:id/read",
             "reason": "self-scoped: marks one of the caller's own notifications read; ownership-guarded by user id",
-            "guard": "service.markAsRead(notifId, user.uid"
+            "guard": "service.markAsRead(notifId, user.uid",
+            "kind": "self"
           },
           {
             "method": "POST",
             "path": "/notifications/mark-all-read",
             "reason": "self-scoped: marks the caller's own notifications read; ownership-guarded by user id",
-            "guard": "service.markAllAsRead(user.uid"
+            "guard": "service.markAllAsRead(user.uid",
+            "kind": "self"
           },
           {
             "method": "DELETE",
             "path": "/notifications/:id",
             "reason": "self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id",
-            "guard": "service.deleteForUser(notifId, user.uid"
+            "guard": "service.deleteForUser(notifId, user.uid",
+            "kind": "self"
           }
         ],
         "worker": {
@@ -2603,7 +2611,8 @@ export const catalog: Catalog = {
             "method": "POST",
             "path": "/meters",
             "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
-            "guard": "platformOperatorRefusal"
+            "guard": "platformOperatorRefusal",
+            "kind": "operator"
           }
         ],
         "worker": {
@@ -2761,13 +2770,15 @@ export const catalog: Catalog = {
             "method": "POST",
             "path": "/workspaces",
             "reason": "creates a new workspace owned by the caller; there is no workspace yet to hold a role in",
-            "guard": "callerId(user)"
+            "guard": "callerId(user)",
+            "kind": "self"
           },
           {
             "method": "POST",
             "path": "/workspaces/invites/:token/accept",
             "reason": "self-scoped: joins the caller through a single-use invite token (and email match); the caller is not a member yet",
-            "guard": "isExpired(invite.expires_at)"
+            "guard": "isExpired(invite.expires_at)",
+            "kind": "self"
           }
         ],
         "permissionHelpers": [
@@ -3463,43 +3474,50 @@ export const catalog: Catalog = {
             "method": "POST",
             "path": "/platform/workspaces/:id/credits",
             "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-            "guard": "resolveOperator"
+            "guard": "resolveOperator",
+            "kind": "operator"
           },
           {
             "method": "POST",
             "path": "/platform/workspaces/:id/suspend",
             "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-            "guard": "resolveOperator"
+            "guard": "resolveOperator",
+            "kind": "operator"
           },
           {
             "method": "POST",
             "path": "/platform/workspaces/:id/unsuspend",
             "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-            "guard": "resolveOperator"
+            "guard": "resolveOperator",
+            "kind": "operator"
           },
           {
             "method": "PUT",
             "path": "/platform/workspaces/:id/flags/:flagKey",
             "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-            "guard": "resolveOperator"
+            "guard": "resolveOperator",
+            "kind": "operator"
           },
           {
             "method": "DELETE",
             "path": "/platform/workspaces/:id/flags/:flagKey",
             "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-            "guard": "resolveOperator"
+            "guard": "resolveOperator",
+            "kind": "operator"
           },
           {
             "method": "POST",
             "path": "/platform/users/:uid/approve",
             "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-            "guard": "resolveOperator"
+            "guard": "resolveOperator",
+            "kind": "operator"
           },
           {
             "method": "POST",
             "path": "/platform/users/:uid/reject",
             "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
-            "guard": "resolveOperator"
+            "guard": "resolveOperator",
+            "kind": "operator"
           }
         ],
         "worker": {
@@ -3627,7 +3645,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "public-api-keys",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3709,6 +3727,10 @@ export const catalog: Catalog = {
           "package": "@poc/public-api-keys",
           "identityAlternative": {
             "export": "apiKeyIdentity"
+          },
+          "mcpAuthenticator": {
+            "export": "apiKeyMcpAuthenticator",
+            "auditWith": "audit-logging.auditRecorder"
           },
           "routes": [
             {
@@ -4355,7 +4377,8 @@ export const catalog: Catalog = {
             "method": "POST",
             "path": "/plans",
             "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
-            "guard": "platformOperatorRefusal"
+            "guard": "platformOperatorRefusal",
+            "kind": "operator"
           }
         ],
         "worker": {

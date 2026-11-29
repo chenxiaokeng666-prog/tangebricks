@@ -17,6 +17,9 @@
 // security headers below added (Cloudflare's `_headers` file does not apply to responses a Worker returns, and its
 // direct-upload handling is not documented). A path with no asset falls through to the key check, as before. The stub identity can never be deployed in public mode: bundle.ts refuses it.
 //
+// Story 3.8: the app's MCP endpoint (exactly /mcp) is public in public mode too. It accepts nothing but a bearer API key
+// and sends each tool call back into the app, where the identity guard and every route check apply.
+//
 // Runs in workerd. It imports nothing from Node.
 
 export const KEY_HEADER = "x-poc-key";
@@ -24,6 +27,8 @@ export const DEMO_PATH = "/demo";
 /** In public mode, the paths that skip the key: the API prefix (and everything under it) and the liveness probe. */
 export const PUBLIC_API_PREFIX = "/api";
 export const PUBLIC_HEALTH_PATH = "/healthz";
+/** Story 3.8: the app's MCP endpoint, public in public mode (exactly this path). */
+export const PUBLIC_MCP_PATH = "/mcp";
 /** A key shorter than this is treated as "not configured", so a weak or empty value can never open the project. */
 export const MIN_KEY_LENGTH = 16;
 
@@ -97,12 +102,13 @@ const DEMO_HEADERS = {
 export type ExtraRoutes = (request: Request, env: never) => Promise<Response | null>;
 
 /**
- * Whether a request may skip the key in public mode: a path under /api (exactly "/api" or starting with "/api/"), or GET
- * (or HEAD) /healthz. Compared on the path the URL parser gives, so "/API", "/api.json", "/apix" or "//api" are not it.
+ * Whether a request may skip the key in public mode: a path under /api (exactly "/api" or starting with "/api/"), exactly
+ * /mcp (story 3.8: the app's MCP endpoint, bearer API keys only), or GET (or HEAD) /healthz. Compared on the path the URL parser gives, so "/API", "/api.json", "/apix" or "//api" are not it.
  */
 export function isPublicRequest(request: Request, url: URL): boolean {
   const path = url.pathname;
   if (path === PUBLIC_API_PREFIX || path.startsWith(`${PUBLIC_API_PREFIX}/`)) return true;
+  if (path === PUBLIC_MCP_PATH) return true;
   return path === PUBLIC_HEALTH_PATH && (request.method === "GET" || request.method === "HEAD");
 }
 

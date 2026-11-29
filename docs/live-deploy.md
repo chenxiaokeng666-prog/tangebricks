@@ -124,6 +124,14 @@ It proves that a stranger can open a deployed app and sign up, with no access ke
    - signs up with a fresh email, signs out, signs in (a session cookie), reads `/api/auth/me`, creates a workspace and
      sees it listed;
    - is refused on the graph Workflow trigger (`POST /__px/workflow-runs`) and on `/readyz` (401: they keep the key);
+   - story 3.8 (step 4a): creates a full and a read-only API key in its workspace with its cookie session. A second agent
+     (the official MCP client, holding only a key, never the access key or a cookie) connects to the app's `/mcp`, lists
+     the tools, creates a `usage_ledgers` row through `create_usage_ledgers` and reads it back through
+     `get_usage_ledgers`; with the read-only key it sees no write tool and its create is refused (403 `API_KEY_SCOPE`).
+     This is benchmark line 12, judged by the same code (`scripts/lib/mcp-second-agent.ts`), and it must pass. The same
+     read over plain HTTP with the key must answer the same; `/mcp` with no key, or with only the session cookie, must
+     answer 401; the owner's audit log, counting only the rows the app wrote itself (`via_capability`), must hold an
+     `mcp.tool_call` attempt row and an outcome row (tool, status, key id) for each call, and never a key. Both keys join the secrets the evidence is checked against;
    - story 3.3: asks for a password reset (an unknown email must get the same answer). The script reads the reset mail
      from the app's outbox (`GET /api/message-outbox`, omnichannel-outbound) with the preview's access key; without the
      key the read must answer exactly like a path that does not exist. Each emailed link must be the app's page with the
@@ -163,7 +171,9 @@ A deployed app normally sits behind the access-key gate (`packages/deploy/src/wo
 oidc-verify) is bundled in **public mode** instead (`bundleWorker` reads the identity from the assembled `project.json`):
 
 - **Without the key:** everything under `/api` (each brick route runs behind the identity guard, which answers 401 to a
-  caller with no session; core-auth's `/api/auth/*` signs users up and in), `GET /healthz`, and the app's static assets.
+  caller with no session; core-auth's `/api/auth/*` signs users up and in), `GET /healthz`, the app's static assets,
+  and (story 3.8) exactly `/mcp`, the app's MCP server, which accepts only a bearer API key
+  ([MCP on your app](mcp-on-your-app.md)).
 - **Still with the key:** the signed `/__px/*` control-plane routes (the graph Workflow trigger among them), the `/poc/*`
   proof routes, `/readyz`, `/openapi.json` and every other path. The demo page is not served.
 - **The stub identity is never public.** `bundleWorker` refuses `publicMode: true` with it, and the assembler and the deploy
@@ -190,7 +200,8 @@ Assets ship only with a known, real identity: the CLI provisioner refuses them w
 refuses them (422 `ASSETS_NEED_REAL_IDENTITY`) when the build's `project.json` names none or the stub.
 
 - Deploy limits: a file over 25 MiB, more than 50 MiB in all, more than 1,000 files, or a path that would shadow a Worker
-  route (`/api`, `/__px`, `/poc`, `/healthz`, `/readyz`, `/demo`, `/openapi.json`) is refused before anything is uploaded.
+  route (`/api`, `/__px`, `/poc`, `/healthz`, `/readyz`, `/demo`, `/openapi.json`, `/mcp`) is refused before anything is
+  uploaded.
 - Studio limit, separate and smaller: a Studio project's blueprint state is one stored row, so its assets are capped at 50
   files and 512 KiB of text in all; a larger `set_assets` is refused with `ASSETS_TOO_LARGE`. A bigger site is deployed from
   files with the CLI provisioner.

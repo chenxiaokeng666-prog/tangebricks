@@ -118,6 +118,8 @@ const ENTRY_BINDINGS = new Set([
   "app",
   "entities",
   "openapiSpec",
+  "mcpTools",
+  "createAppMcpHandler",
   "exportTenant",
   "eraseTenant",
   "purgeWorkspaceData",
@@ -1284,6 +1286,12 @@ export const permissionExemptDefinition = z.strictObject({
   reason: z.string().min(10).max(200).regex(SAFE_TEXT),
   /** The check that guards the route instead (for example `platformOperatorRefusal`); the gate finds it in the route. */
   guard: z.string().min(2).max(120),
+  /**
+   * Story 3.8: what kind of route it is, so tools can exclude it by type, not by reading free text: `operator` (platform
+   * operators only), `owner` (the caller's own account or workspace ownership), `auth` (sign-in and sessions), `webhook`
+   * (signed ingress), `public` (no caller), `self` (acts only on the caller's own rows).
+   */
+  kind: z.enum(["operator", "owner", "auth", "webhook", "public", "self"]),
 });
 export type PermissionExemption = z.infer<typeof permissionExemptDefinition>;
 
@@ -1344,6 +1352,13 @@ export const ManifestSchema = z
        * a request without that credential passes through it unchanged, and the session identity then runs as before.
        */
       identityAlternative: z.strictObject({ export: identifier }).optional(),
+      /**
+       * Story 3.8: an export (sdk `AppMcpAuthenticator`) that authenticates the bearer key of a request to the app's MCP
+       * endpoint, and `auditWith`, the `<capability>.<export>` every tool call is audited through (an object with the sdk
+       * `AppMcpAuditRecorder` shape). With an enabled provider of that export the assembler mounts `/mcp`, whose tools are
+       * the app's OpenAPI operations; each tool call is sent back into the app with the caller's own bearer header.
+       */
+      mcpAuthenticator: z.strictObject({ export: identifier, auditWith: z.string().regex(CAPABILITY_EXPORT) }).optional(),
       /**
        * Story 2.6: a middleware export that refuses a signed-in user the brick has not approved. The assembler mounts it
        * on every workspace-guarded path, after the identity steps and before the workspace guard, and only while the
@@ -1433,6 +1448,16 @@ export const ManifestSchema = z
         problem(`worker.approvalGuard setting "${gate.setting}" must be a boolean setting of this brick`, ["worker", "approvalGuard", "setting"]);
       const clash = entryBindingClash(gate.export);
       if (clash) problem(`worker.approvalGuard "${gate.export}" cannot be imported into the assembled entry: ${clash}`, ["worker", "approvalGuard", "export"]);
+    }
+    if (m.worker.mcpAuthenticator) {
+      if (m.trust !== "first-party" || m.isolation !== "none")
+        problem("worker.mcpAuthenticator is for a first-party, non-isolated brick only", ["worker", "mcpAuthenticator"]);
+      const clash = entryBindingClash(m.worker.mcpAuthenticator.export);
+      if (clash)
+        problem(`worker.mcpAuthenticator "${m.worker.mcpAuthenticator.export}" cannot be imported into the assembled entry: ${clash}`, [
+          "worker",
+          "mcpAuthenticator",
+        ]);
     }
     if (m.worker.permissionResolver) {
       const resolverCap = m.worker.permissionResolver.capability;

@@ -1,0 +1,165 @@
+import type { AppMcpTool, AppMcpToolSet } from "@poc/sdk";
+import type { OpenApiSpec } from "./openapi.ts";
+
+// Story 3.8: the tools of an assembled app's MCP server (`/mcp`), derived from the app's own OpenAPI document at assembly
+// and written to `mcp-tools.json` beside `openapi.json`. A pure function: the same document gives the same bytes.
+//
+// One tool per real route an API key can call: the assembler passes the routes it knows are mounted behind the workspace
+// guard and the API-key identity (today the declared entities' CRUD routes), and the operation's security must name the
+// workspace header too. A brick-level placeholder operation of the OpenAPI document is never a tool. Never a tool either:
+//   - an operation outside the workspace-guarded routes (sign-in, workspace management, webhook ingress: a key is
+//     ignored there);
+//   - a path under an internal prefix (MCP_TOOL_DENYLIST), whatever the document says;
+//   - a route a brick declares as operator-guarded (`permissionExempt` with an operator guard);
+//   - a route of the brick that authenticates the MCP caller (key management never accepts a key).
+// The input schema has the path parameters, the query parameters and, when the operation takes one, `body` (the
+// request body schema, its component references resolved). The workspace header is never an argument: the key decides
+// the workspace.
+
+/** Internal path prefixes that are never tools (matched on whole segments). */
+export const MCP_TOOL_DENYLIST: readonly string[] = Object.freeze([
+  "/api/auth",
+  "/api/platform",
+  "/api/message-outbox",
+  "/api/mcp",
+  "/platform",
+  "/__px",
+  "/poc",
+  "/mcp",
+]);
+
+const METHODS = ["get", "post", "put", "patch", "delete"] as const;
+const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+
+export interface DeriveMcpToolsOptions {
+  /**
+   * The app's real routes a key can call: `{ method, path }` (`{param}` or `:param`), each one actually mounted, behind
+   * the workspace guard and the API-key identity. Only an operation listed here can be a tool, so a brick-level
+   * placeholder in the OpenAPI document (`GET`/`POST /api/<prefix>`) never is. With no list, there are no tools.
+   */
+  routes?: ReadonlyArray<{ method: string; path: string }>;
+  /** Bricks whose operations are never tools (the brick that authenticates MCP callers). */
+  excludeBricks?: readonly string[];
+  /** Operator-guarded routes, `{ method, path }` with the full path (`:param` or `{param}`); method "ALL" is every method. */
+  operatorRoutes?: ReadonlyArray<{ method: string; path: string }>;
+}
+
+const underPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+
+/** Whether a path is internal and never a tool. */
+export function isDeniedMcpPath(path: string): boolean {
+  return MCP_TOOL_DENYLIST.some((prefix) => underPrefix(path, prefix));
+}
+
+const normalisePath = (path: string) => path.replace(/:([A-Za-z0-9_]+)/g, "{$1}").replace(/\/+$/, "");
+
+function resolveRefs(value: unknown, schemas: Record<string, unknown>, depth = 0): unknown {
+  if (depth > 20) return {};
+  if (Array.isArray(value)) return value.map((v) => resolveRefs(v, schemas, depth + 1));
+  if (typeof value !== "object" || value === null) return value;
+  const record = value as Record<string, unknown>;
+  if (typeof record.$ref === "string") {
+    const name = /^#\/components\/schemas\/(.+)$/.exec(record.$ref)?.[1];
+    return name && schemas[name] !== undefined ? resolveRefs(schemas[name], schemas, depth + 1) : {};
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(record).sort()) out[key] = resolveRefs(record[key], schemas, depth + 1);
+  return out;
+}
+
+function workspaceGuarded(operation: Record<string, unknown>): boolean {
+  const security = operation.security;
+  return Array.isArray(security) && security.some((s) => typeof s === "object" && s !== null && "BearerAuth" in s && "WorkspaceHeader" in s);
+}
+
+function toolNameFor(method: string, path: string, operationId: unknown): string {
+  if (typeof operationId === "string" && TOOL_NAME.test(operationId)) return operationId;
+  const fromPath = `${method}_${path}`
+    .replace(/[{}]/g, "")
+    .replace(/[^A-Za-z0-9_.-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/_$/, "");
+  return fromPath.slice(0, 128);
+}
+
+/** The MCP tools of an app, from its OpenAPI document. Sorted by name; a name used twice gets a numeric suffix. */
+export function deriveMcpTools(spec: OpenApiSpec, options: DeriveMcpToolsOptions = {}): AppMcpToolSet {
+  const exclude = new Set(options.excludeBricks ?? []);
+  const real = new Set((options.routes ?? []).map((r) => `${r.method.toUpperCase()} ${normalisePath(r.path)}`));
+  const operator = (options.operatorRoutes ?? []).map((r) => ({ method: r.method.toUpperCase(), path: normalisePath(r.path) }));
+  const schemas = (spec.components?.schemas ?? {}) as Record<string, unknown>;
+  const tools: AppMcpTool[] = [];
+  for (const path of Object.keys(spec.paths).sort()) {
+    if (isDeniedMcpPath(path)) continue;
+    const item = spec.paths[path] as Record<string, unknown>;
+    for (const method of METHODS) {
+      const operation = item[method] as Record<string, unknown> | undefined;
+      if (!operation || typeof operation !== "object") continue;
+      const upper = method.toUpperCase() as AppMcpTool["method"];
+      if (!real.has(`${upper} ${normalisePath(path)}`)) continue;
+      if (!workspaceGuarded(operation)) continue;
+      const brick = typeof operation["x-px-brick"] === "string" ? operation["x-px-brick"] : undefined;
+      if (brick && exclude.has(brick)) continue;
+      if (operator.some((r) => (r.method === "ALL" || r.method === upper) && r.path === normalisePath(path))) continue;
+
+      const parameters = Array.isArray(operation.parameters) ? (operation.parameters as Array<Record<string, unknown>>) : [];
+      const properties: Record<string, unknown> = {};
+      const required: string[] = [];
+      const pathParams: string[] = [];
+      const queryParams: string[] = [];
+      for (const param of parameters) {
+        const name = typeof param.name === "string" ? param.name : "";
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || name === "body") continue;
+        if (param.in === "path") pathParams.push(name);
+        else if (param.in === "query") queryParams.push(name);
+        else continue; // headers (the workspace header among them) are never arguments
+        properties[name] = {
+          ...(resolveRefs(param.schema ?? { type: "string" }, schemas) as Record<string, unknown>),
+          ...(typeof param.description === "string" ? { description: param.description } : {}),
+        };
+        if (param.in === "path" || param.required === true) required.push(name);
+      }
+      const requestBody = operation.requestBody as { required?: boolean; content?: Record<string, { schema?: unknown }> } | undefined;
+      const bodySchema = requestBody?.content?.["application/json"]?.schema;
+      const body: AppMcpTool["body"] = bodySchema === undefined ? "none" : requestBody?.required === true ? "required" : "optional";
+      if (body !== "none") {
+        properties.body = { ...(resolveRefs(bodySchema, schemas) as Record<string, unknown>), description: "The JSON request body" };
+        if (body === "required") required.push("body");
+      }
+      const summary = typeof operation.summary === "string" ? operation.summary : `${upper} ${path}`;
+      tools.push({
+        name: toolNameFor(method, path, operation.operationId),
+        title: summary,
+        description: `${summary}. Calls ${upper} ${path} with your API key and answers the route's HTTP status and JSON body.`,
+        method: upper,
+        path,
+        pathParams,
+        queryParams,
+        body,
+        readOnly: upper === "GET",
+        ...(brick ? { brick } : {}),
+        inputSchema: {
+          type: "object",
+          properties,
+          ...(required.length > 0 ? { required: [...new Set(required)] } : {}),
+          additionalProperties: false,
+        },
+      });
+    }
+  }
+  tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  // A name taken already gets the first free numeric suffix (never one another tool already has).
+  const taken = new Set(tools.map((t) => t.name));
+  const seen = new Set<string>();
+  for (const tool of tools) {
+    if (seen.has(tool.name)) {
+      let n = 2;
+      while (taken.has(`${tool.name.slice(0, 120)}_${n}`)) n += 1;
+      tool.name = `${tool.name.slice(0, 120)}_${n}`;
+      taken.add(tool.name);
+    }
+    seen.add(tool.name);
+  }
+  if (new Set(tools.map((t) => t.name)).size !== tools.length) throw new Error("mcp-tools: two tools have the same name");
+  return { version: 1, tools };
+}

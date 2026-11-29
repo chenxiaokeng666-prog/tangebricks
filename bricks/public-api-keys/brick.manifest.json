@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "public-api-keys",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "trust": "first-party",
   "provides": [
     "api-key-auth"
@@ -73,6 +73,10 @@
     "package": "@poc/public-api-keys",
     "identityAlternative": {
       "export": "apiKeyIdentity"
+    },
+    "mcpAuthenticator": {
+      "export": "apiKeyMcpAuthenticator",
+      "auditWith": "audit-logging.auditRecorder"
     },
     "routes": [
       {

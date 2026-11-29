@@ -126,10 +126,11 @@ to assemble and run a project. Why: the harness is repo tooling, not a package t
 integration tests that drive the Studio API end to end. They live in `packages/*/test`, which feeds the proof
 inputsHash, so moving them under `apps/` is a separate change. No package `src` imports an app.
 
-### `package-no-path-into-brick` (15 files)
+### `package-no-path-into-brick` (16 files)
 
-- Package tests that import brick source by path: `packages/assembler/test/llm-gateway-billing.test.ts` and
-  `oidc-denial.test.ts`, `packages/core-nodes/test/core-nodes.conformance.test.ts`,
+- Package tests that import brick source by path: `packages/assembler/test/llm-gateway-billing.test.ts`,
+  `oidc-denial.test.ts`, `app-mcp.attack.test.ts` (audit-trail's `auditRecorder` and public-api-keys'
+  `apiKeyMcpAuthenticator`, to build a handler against the assembled app), `packages/core-nodes/test/core-nodes.conformance.test.ts`,
   `packages/integrations/test/pack-v1-contract.workerd.test.ts`, `packages/mcp-server/test/mcp.test.ts`,
   `packages/runtime/test/case-a-connections.test.ts`. Why: `packages/*/test` feeds the proof inputsHash; switching
   them to `@poc/<brick>` is a separate change with an evidence refresh.

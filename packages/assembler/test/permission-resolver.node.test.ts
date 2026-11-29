@@ -35,7 +35,9 @@ describe("manifest permission fields (story 3.4)", () => {
           { id: "things.delete", description: "Delete things", defaultRoles: ["owner"] },
           { id: "things.create", description: "Create things", defaultRoles: ["owner", "admin", "member"] },
         ],
-        permissionExempt: [{ method: "POST", path: "/things/webhook", reason: "signed webhook: verified by its signature", guard: "verifySignature" }],
+        permissionExempt: [
+          { method: "POST", path: "/things/webhook", reason: "signed webhook: verified by its signature", guard: "verifySignature", kind: "webhook" },
+        ],
         permissionHelpers: [{ name: "thingGuard", reason: "checks the thing permission for every route" }],
       }),
     ).toEqual([]);
@@ -55,6 +57,11 @@ describe("manifest permission fields (story 3.4)", () => {
     expect(issues({ permissions: [perm({ delegable: true })] }).length).toBeGreaterThan(0);
     expect(issues({ permissions: [perm({ defaultRoles: ["owner", "admin"], delegable: false })] })).toEqual([]);
     expect(issues({ permissionExempt: [{ method: "GET", path: "/x", reason: "reads are never mutating" }] }).length).toBeGreaterThan(0);
+    // Story 3.8: every exemption says what kind of route it is, from a fixed list.
+    const exempt = { method: "POST", path: "/x", reason: "operators only, by the operator check", guard: "platformOperatorRefusal" };
+    expect(issues({ permissionExempt: [exempt] }).length).toBeGreaterThan(0);
+    expect(issues({ permissionExempt: [{ ...exempt, kind: "admin-ish" }] }).length).toBeGreaterThan(0);
+    expect(issues({ permissionExempt: [{ ...exempt, kind: "operator" }] })).toEqual([]);
   });
 
   test("worker.permissionResolver names a capability this brick provides", () => {
