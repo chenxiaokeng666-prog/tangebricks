@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { platformOperatorRefusal } from "@poc/sdk";
+import { platformOperatorRefusal, requirePermission } from "@poc/sdk";
 import { MAX_METER_EVENT_VALUE, MeteringService, type MeterAggregation } from "./metering.ts";
 import { meteringMiddleware, type MeterEnv } from "./middleware.ts";
+import { METERING_PERMISSIONS } from "./permissions.ts";
 
 const DefineMeterSchema = z.object({
   key: z.string().min(1).max(64),
@@ -66,6 +67,9 @@ export function createMeteringRoutes(): Hono<MeterEnv> {
   app.post("/events", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return fail(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context");
+    // Story 3.4: every member by default (`usage.record`).
+    const denied = await requirePermission(c, METERING_PERMISSIONS, "usage.record");
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();

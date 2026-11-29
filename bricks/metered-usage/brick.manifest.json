@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "metered-usage",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "trust": "first-party",
   "provides": [
     "metering-engine"
@@ -53,6 +53,25 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "usage.record",
+      "description": "Record a usage event for the workspace",
+      "defaultRoles": [
+        "owner",
+        "admin",
+        "member"
+      ]
+    }
+  ],
+  "permissionExempt": [
+    {
+      "method": "POST",
+      "path": "/meters",
+      "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
+      "guard": "platformOperatorRefusal"
+    }
+  ],
   "worker": {
     "package": "@poc/metered-usage",
     "routes": [

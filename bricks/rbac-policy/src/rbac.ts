@@ -171,9 +171,16 @@ export class RbacService {
 
     // INSERT OR IGNORE on the (workspace_id, user_id, role_id) primary key: assigning twice, or two racing assigns,
     // store one row and both succeed. A check-then-insert let the second of two racing assigns fail with a 500.
+    // Story 3.4: the assignment records the membership it was made in (`member_since`, the member's joined_at), and
+    // assigning again refreshes it, so re-assigning after the user left and came back restores the role.
     await this.db
-      .prepare("INSERT OR IGNORE INTO rbac_role_assignments (workspace_id, user_id, role_id) VALUES (?, ?, ?)")
-      .bind(workspaceId, userId, roleId)
+      .prepare(
+        "INSERT INTO rbac_role_assignments (workspace_id, user_id, role_id, member_since) VALUES (?, ?, ?, " +
+          "(SELECT joined_at FROM mw_members WHERE workspace_id = ? AND user_id = ?)) " +
+          "ON CONFLICT (workspace_id, user_id, role_id) DO UPDATE SET member_since = excluded.member_since, assigned_at = datetime('now') " +
+          "WHERE rbac_role_assignments.member_since IS NOT excluded.member_since",
+      )
+      .bind(workspaceId, userId, roleId, workspaceId, userId)
       .run();
 
     return true;
@@ -222,6 +229,29 @@ export class RbacService {
       set.add(`${r.resource.toLowerCase()}:${r.action.toLowerCase()}`);
     }
     return set;
+  }
+
+  /**
+   * Story 3.4: the "resource:action" grants of the user's roles in the workspace that count for brick permissions: only
+   * while the user is a member (multi-workspace's `mw_members`), and only from assignments made during the current
+   * membership (`member_since` equal to its `joined_at`; for an assignment older than migration 0003, `assigned_at` at
+   * or after it). Removing a member and inviting them again therefore drops every grant they had.
+   */
+  async memberGrants(workspaceId: string, userId: string): Promise<Set<string>> {
+    const rows = (
+      await this.db
+        .prepare(
+          "SELECT DISTINCT p.resource AS resource, p.action AS action FROM rbac_role_assignments a " +
+            "JOIN mw_members m ON m.workspace_id = a.workspace_id AND m.user_id = a.user_id " +
+            "JOIN rbac_roles r ON r.id = a.role_id AND r.workspace_id = a.workspace_id " +
+            "JOIN rbac_permissions p ON p.role_id = a.role_id " +
+            "WHERE a.workspace_id = ? AND a.user_id = ? " +
+            "AND (a.member_since = m.joined_at OR (a.member_since IS NULL AND julianday(a.assigned_at) >= julianday(m.joined_at)))",
+        )
+        .bind(workspaceId, userId)
+        .all<{ resource: string; action: string }>()
+    ).results;
+    return new Set(rows.map((r) => `${r.resource}:${r.action}`.toLowerCase()));
   }
 
   /**

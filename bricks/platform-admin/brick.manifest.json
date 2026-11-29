@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "platform-admin",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "trust": "first-party",
   "provides": [
     "platform-admin"
@@ -102,6 +102,50 @@
     {
       "table": "pa_user_approvals",
       "reason": "Platform-wide by design: approval is a decision about a person across every workspace, keyed by user id; only the operator routes and the approval gate read or write it"
+    }
+  ],
+  "permissionExempt": [
+    {
+      "method": "POST",
+      "path": "/platform/workspaces/:id/credits",
+      "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+      "guard": "resolveOperator"
+    },
+    {
+      "method": "POST",
+      "path": "/platform/workspaces/:id/suspend",
+      "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+      "guard": "resolveOperator"
+    },
+    {
+      "method": "POST",
+      "path": "/platform/workspaces/:id/unsuspend",
+      "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+      "guard": "resolveOperator"
+    },
+    {
+      "method": "PUT",
+      "path": "/platform/workspaces/:id/flags/:flagKey",
+      "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+      "guard": "resolveOperator"
+    },
+    {
+      "method": "DELETE",
+      "path": "/platform/workspaces/:id/flags/:flagKey",
+      "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+      "guard": "resolveOperator"
+    },
+    {
+      "method": "POST",
+      "path": "/platform/users/:uid/approve",
+      "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+      "guard": "resolveOperator"
+    },
+    {
+      "method": "POST",
+      "path": "/platform/users/:uid/reject",
+      "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
+      "guard": "resolveOperator"
     }
   ],
   "worker": {

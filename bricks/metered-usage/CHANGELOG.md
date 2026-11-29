@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+- `POST /events` checks `metered-usage/usage.record` (every member by default, as before) with the sdk's `requirePermission`.
+- Manifest `permissions`, and `permissionExempt` for `POST /meters` (a platform-operator route, guard `platformOperatorRefusal`).
+  No behaviour change.
+
 ## 2.0.0 — conformance kit (story 3.2)
 
 ### Breaking

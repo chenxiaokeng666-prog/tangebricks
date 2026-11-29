@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { requirePermission } from "@poc/sdk";
 import { AuditTrailService } from "./audit.ts";
 import { auditContextMiddleware, type AuditEnv } from "./middleware.ts";
+import { AUDIT_PERMISSIONS } from "./permissions.ts";
 import { RESERVED_AUDIT_ACTION } from "./recorder.ts";
 
 const RecordEventSchema = z.object({
@@ -26,6 +28,9 @@ export function createAuditRoutes(): Hono<AuditEnv> {
     const user = c.get("user");
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: { code: "MISSING_WORKSPACE_CONTEXT", message: "Missing workspace context" } }, 400);
+    // Story 3.4: every member by default (`audit_events.record`).
+    const denied = await requirePermission(c, AUDIT_PERMISSIONS, "audit_events.record");
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();

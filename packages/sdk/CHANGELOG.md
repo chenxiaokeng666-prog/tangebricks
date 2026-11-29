@@ -3,6 +3,27 @@
 `@poc/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
 changes are listed here.
 
+## Story 3.4 — one permission check for every mutating route
+
+New module `permission`, exported from the package root (still 0.0.0):
+
+- `requirePermission(c, table, permission, { ctx? })`: checks a declared permission from the verified context only
+  (`ctx`, or one a route built from a membership row it read). `table` is the brick's `PermissionTable`,
+  `{ brick, permissions: { "<resource>.<action>": { description, defaultRoles, delegable? } } }`; across an app the
+  permission is named `<brick>/<resource>.<action>` (`qualifiedPermissionId`). Returns the refusal or undefined:
+  401 `UNAUTHORIZED` with no session, 403 `FORBIDDEN_PERMISSION` without the permission (or without a verified
+  context), 503 `PERMISSION_CHECK_FAILED` when the resolver throws (never allows), each as
+  `{ error: { code, message }, permission: "<brick>/<resource>.<action>" }`. `requirePermissionMiddleware(table,
+  permission)` is the same as Hono middleware.
+- The declared `defaultRoles` always allow. Beyond them, only a resolver on the request (`PERMISSION_RESOLVER_VAR`,
+  set by the brick providing the `permission-resolver` capability, rbac-policy) may allow, and only for a delegable
+  permission (`isDelegable`: not owner-only and not `delegable: false`); otherwise the resolver is not asked. Types
+  `PermissionDefinition`, `PermissionTable`, `PermissionQuery` (with `brick`, `qualified` and `delegable`),
+  `PermissionResolver`, `RequirePermissionOptions`; helpers `parsePermissionId`, `qualifiedPermissionId`,
+  `isDefaultRoleSet`, `isDelegable`, `allowedByDefault`, `permissionResolverOf`; constants `PERMISSION_ID`,
+  `BUILT_IN_ROLES`, `DEFAULT_ROLE_SETS`.
+- `workspaceRoleRefusal` and the role constants stay for the bricks not yet moved to permissions.
+
 ## Story 3.3 — the transactional-email contract
 
 New types in `outbound-delivery`, exported from the package root, for the `transactional-email` capability (a brick

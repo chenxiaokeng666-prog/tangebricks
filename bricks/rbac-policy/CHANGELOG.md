@@ -1,5 +1,37 @@
 # Changelog
 
+## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+### Breaking
+
+- `POST /roles`, `/roles/assign` and `/roles/revoke` are the workspace owner's alone: `rbac-policy/roles.write` and
+  `roles.assign` are owner-only and not delegable. A member holding `roles:write` or `roles:assign` (a delegate) is
+  now refused with 403 `FORBIDDEN_PERMISSION` (before, a delegate could create and assign roles within their own
+  grants). `GET /roles` likewise checks `roles.read` (owner only). Clients: match `FORBIDDEN_PERMISSION`, whose
+  detail field is `permission` (the qualified id), not `required`.
+- Role permissions with a namespaced resource (`<brick>/<resource>`) must have a literal action: `*` there, or a
+  malformed namespaced resource, is 400 `INVALID_PERMISSION`.
+- Migration 0003 must be applied before this version runs (an assembled app applies it with the rest).
+
+### Added
+
+- Provides the `permission-resolver` capability: `permissionResolverMiddleware` (manifest `worker.permissionResolver`,
+  mounted by the assembler on every API route) sets the resolver every brick's `requirePermission` asks. It decides
+  with `decideBrickPermission`: the caller's workspace role is one of the declared default roles, or the permission
+  is delegable (not owner-only, not `delegable: false`), the request was not made with an API key, and a custom role
+  assigned to the caller grants exactly `<brick>/<resource>:<action>`. Wildcard and unqualified grants never cover a
+  brick permission (they still work for a builder's own `requirePermission(resource, action)`). Grants are read once
+  per request; a database error refuses (503 `PERMISSION_CHECK_FAILED`), never allows.
+- An assignment counts for brick permissions only while the user is a member, and only if it was made during the
+  current membership: migration 0003 adds `rbac_role_assignments.member_since` (the member's `joined_at` when the role
+  was assigned; assigning again refreshes it). Removing a member and inviting them again drops their grants.
+- `GET /policies/check?permission=<brick>/<resource>.<action>` answers with the same decision, for every permission
+  the app's bricks declare (route option `permissions`, from the assembler's `$permissions`); an unknown one is 404
+  `UNKNOWN_PERMISSION`. `?resource=&action=` answers for a builder's own check, as before.
+- New exports `createPermissionResolver`, `permissionResolverMiddleware`, `decideBrickPermission`, `brickGrant` and
+  `RbacService.memberGrants`. `requirePermission(resource, action)` is unchanged.
+- Manifest `permissions`.
+
 ## 2.0.0 — conformance kit (story 3.2)
 
 ### Breaking

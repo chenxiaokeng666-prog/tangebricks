@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "subscription-plans",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "trust": "first-party",
   "provides": [
     "plan-entitlements"
@@ -109,6 +109,32 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "subscriptions.change",
+      "description": "Switch the workspace to another plan",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    },
+    {
+      "id": "subscriptions.cancel",
+      "description": "Cancel the workspace subscription",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    }
+  ],
+  "permissionExempt": [
+    {
+      "method": "POST",
+      "path": "/plans",
+      "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
+      "guard": "platformOperatorRefusal"
+    }
+  ],
   "worker": {
     "package": "@poc/subscription-plans",
     "routes": [

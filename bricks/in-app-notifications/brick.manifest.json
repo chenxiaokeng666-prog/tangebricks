@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "in-app-notifications",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "trust": "first-party",
   "provides": [
     "notification-center"
@@ -64,6 +64,36 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "notifications.send",
+      "description": "Send a notification to a member of the workspace",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    }
+  ],
+  "permissionExempt": [
+    {
+      "method": "PATCH",
+      "path": "/notifications/:id/read",
+      "reason": "self-scoped: marks one of the caller's own notifications read; ownership-guarded by user id",
+      "guard": "service.markAsRead(notifId, user.uid"
+    },
+    {
+      "method": "POST",
+      "path": "/notifications/mark-all-read",
+      "reason": "self-scoped: marks the caller's own notifications read; ownership-guarded by user id",
+      "guard": "service.markAllAsRead(user.uid"
+    },
+    {
+      "method": "DELETE",
+      "path": "/notifications/:id",
+      "reason": "self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id",
+      "guard": "service.deleteForUser(notifId, user.uid"
+    }
+  ],
   "worker": {
     "package": "@poc/in-app-notifications",
     "routes": [

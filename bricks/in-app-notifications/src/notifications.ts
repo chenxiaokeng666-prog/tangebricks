@@ -278,7 +278,7 @@ export class NotificationService {
   /**
    * Deletes a notification by owner user, in the caller's workspace (or a platform-wide one).
    */
-  async delete(notificationId: string, userId: string, workspaceId: string): Promise<boolean> {
+  async deleteForUser(notificationId: string, userId: string, workspaceId: string): Promise<boolean> {
     // The row is matched by its random id, bound to its owner's user_id and to the caller's workspace (or platform-wide).
     // tenant-lint: allow owner-only change by notification id; user_id and the caller's workspace are bound
     const res = await global(this.db, "notif_notifications", "delete notification")

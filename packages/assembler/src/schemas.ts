@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isForbiddenIntegrationHost } from "@poc/sdk";
+import { PERMISSION_ID, isDefaultRoleSet, isForbiddenIntegrationHost } from "@poc/sdk";
 import { compare } from "./semver.ts";
 
 // Everything the assembler reads is checked here first, and everything it writes into source text comes from a value
@@ -72,6 +72,11 @@ export const valueExpr = z.union([
   /** The entities the owner declared, passed in as data (the assembler writes them to entities.json). */
   z.strictObject({ $entities: z.literal(true) }),
   z.strictObject({ $privacy: z.enum(["exportTenant", "eraseTenant"]) }),
+  /**
+   * Story 3.4: every permission the app's enabled bricks declare, as `[{ brick, id, defaultRoles, delegable? }]` (for a
+   * brick that answers questions about other bricks' permissions, such as a permission resolver's check route).
+   */
+  z.strictObject({ $permissions: z.literal(true) }),
   /**
    * The assembled app's generated workspace-data purge (story 1.10): `purgeWorkspaceData(env, workspaceId)` deletes a
    * workspace's objects under every declared prefix and its rows in every declared table.
@@ -1256,6 +1261,32 @@ export function secretNames(manifest: { secrets?: readonly SecretDeclaration[] |
   return secretDeclarations(manifest).map((d) => d.name);
 }
 
+/** Story 3.4: one permission a brick's routes check (`requirePermission`), with the built-in roles allowed by default. */
+export const permissionDefinition = z.strictObject({
+  id: z.string().regex(PERMISSION_ID),
+  description: z.string().min(1).max(200).regex(SAFE_TEXT),
+  defaultRoles: z
+    .array(z.enum(["owner", "admin", "member"]))
+    .refine(isDefaultRoleSet, { message: 'defaultRoles must be ["owner"], ["owner", "admin"] or ["owner", "admin", "member"]' }),
+  /** `false`: no grant ever extends the permission beyond its default roles (an owner-only one never is either). */
+  delegable: z.literal(false).optional(),
+});
+export type PermissionDeclaration = z.infer<typeof permissionDefinition>;
+
+/** Story 3.4: a mutating route that checks no permission, and why (the route-permission gate reads these). */
+export const permissionExemptDefinition = z.strictObject({
+  method: z.enum(["POST", "PUT", "PATCH", "DELETE", "ALL"]),
+  path: z
+    .string()
+    .min(1)
+    .max(120)
+    .regex(/^\/[A-Za-z0-9/_:*.{}$-]{0,119}$/),
+  reason: z.string().min(10).max(200).regex(SAFE_TEXT),
+  /** The check that guards the route instead (for example `platformOperatorRefusal`); the gate finds it in the route. */
+  guard: z.string().min(2).max(120),
+});
+export type PermissionExemption = z.infer<typeof permissionExemptDefinition>;
+
 export const ManifestSchema = z
   .strictObject({
     manifestVersion: z.literal(2),
@@ -1288,6 +1319,18 @@ export const ManifestSchema = z
     privacy: privacyDefinition.optional(),
     /** Tables holding per-workspace rows, removed when a workspace is deleted (story 1.10). */
     workspaceData: workspaceDataDefinition.optional(),
+    /** Story 3.4: the permissions this brick's routes check, listed in the catalog. Ids are unique within the brick. */
+    permissions: z.array(permissionDefinition).max(100).optional(),
+    /** Story 3.4: the mutating routes that check no permission, each with its reason. */
+    permissionExempt: z.array(permissionExemptDefinition).max(100).optional(),
+    /**
+     * Story 3.4: the brick's own functions that check a permission for a route (they call `requirePermission` and pass
+     * its refusal back). The route-permission gate accepts a route that calls one with a declared permission id.
+     */
+    permissionHelpers: z
+      .array(z.strictObject({ name: identifier, reason: z.string().min(10).max(200).regex(SAFE_TEXT) }))
+      .max(20)
+      .optional(),
     worker: z.strictObject({
       package: z.string().regex(PACKAGE_NAME),
       /**
@@ -1312,6 +1355,12 @@ export const ManifestSchema = z
        * it provides). A reference to an export not listed here is refused at assembly.
        */
       capabilityExports: z.record(capability, z.array(identifier).min(1).max(20)).optional(),
+      /**
+       * Story 3.4: a middleware export that sets the request's permission resolver (sdk `PERMISSION_RESOLVER_VAR`), and
+       * the capability (one this brick provides) it stands for. The assembler mounts it on every API route, before any
+       * brick's routes, and refuses an app in which more than one enabled brick declares one.
+       */
+      permissionResolver: z.strictObject({ export: identifier, capability }).optional(),
       routes: z.array(routeDefinition).default([]),
       privacy: workerPrivacyDefinition.optional(),
     }),
@@ -1384,6 +1433,32 @@ export const ManifestSchema = z
         problem(`worker.approvalGuard setting "${gate.setting}" must be a boolean setting of this brick`, ["worker", "approvalGuard", "setting"]);
       const clash = entryBindingClash(gate.export);
       if (clash) problem(`worker.approvalGuard "${gate.export}" cannot be imported into the assembled entry: ${clash}`, ["worker", "approvalGuard", "export"]);
+    }
+    if (m.worker.permissionResolver) {
+      const resolverCap = m.worker.permissionResolver.capability;
+      const providesResolver = m.provides.some((p) => (p.includes("@") ? p.slice(0, p.indexOf("@")) : p) === resolverCap);
+      if (!providesResolver) problem(`worker.permissionResolver capability "${resolverCap}" is not listed in provides`, ["worker", "permissionResolver"]);
+      if (m.trust !== "first-party" || m.isolation !== "none")
+        problem("worker.permissionResolver is for a first-party, non-isolated brick only", ["worker", "permissionResolver"]);
+      const clash = entryBindingClash(m.worker.permissionResolver.export);
+      if (clash)
+        problem(`worker.permissionResolver "${m.worker.permissionResolver.export}" cannot be imported into the assembled entry: ${clash}`, [
+          "worker",
+          "permissionResolver",
+        ]);
+    }
+    {
+      const ids = new Set<string>();
+      for (const p of m.permissions ?? []) {
+        if (ids.has(p.id)) problem(`permission "${p.id}" is declared more than once`, ["permissions"]);
+        ids.add(p.id);
+      }
+      const exempt = new Set<string>();
+      for (const e of m.permissionExempt ?? []) {
+        const key = `${e.method} ${e.path}`;
+        if (exempt.has(key)) problem(`permissionExempt lists ${key} more than once`, ["permissionExempt"]);
+        exempt.add(key);
+      }
     }
     if (m.worker.guard) {
       const guardCap = m.worker.guard.capability;

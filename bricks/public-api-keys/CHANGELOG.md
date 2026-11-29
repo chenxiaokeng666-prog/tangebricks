@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+### Breaking
+
+- A caller who may not manage keys now gets 403 `FORBIDDEN_PERMISSION` (with `permission`, for example
+  `"public-api-keys/api_keys.create"`) instead of `FORBIDDEN`. Clients: match `FORBIDDEN_PERMISSION`; the status is still 403.
+
+### Added
+
+- Key management checks `public-api-keys/api_keys.read`, `api_keys.create` and `api_keys.revoke` (owner or admin by
+  default, as before) with the sdk's `requirePermission`. Creating a key still needs the creator to be an owner or admin,
+  whatever a resolver allows: a key never acts above its creator.
+  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.
+- Manifest `permissions` and `permissionHelpers` (`keyManager`).
+
 ## 2.0.0 — conformance kit (story 3.2)
 
 ### Breaking

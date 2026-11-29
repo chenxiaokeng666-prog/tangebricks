@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+### Breaking
+
+- A caller refused on `POST /subscriptions/change` or `/subscriptions/cancel` now gets 403
+  `{ error: { code: "FORBIDDEN_PERMISSION", message }, permission: "subscription-plans/subscriptions.change" }` (or
+  `.cancel`). Before: `FORBIDDEN`. Clients: match `FORBIDDEN_PERMISSION` (the status is still 403). A signed-in caller
+  without a verified workspace context still gets 403, with the new code.
+
+### Added
+
+- The two routes check `subscription-plans/subscriptions.change` and `subscription-plans/subscriptions.cancel` (owner or
+  admin by default, as before) with the sdk's `requirePermission`.
+  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.
+- Manifest `permissions`, and `permissionExempt` for `POST /plans` (a platform-operator route, guard `platformOperatorRefusal`).
+
 ## 2.0.0 — conformance kit (story 3.2), plan credits (story 1.20)
 
 ### Breaking

@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { refuseApiKeyCaller, systemScope } from "@poc/sdk";
+import { refuseApiKeyCaller, requirePermission, systemScope } from "@poc/sdk";
 import type { D1Like } from "@poc/sdk";
 import type { AuthUser, WorkspaceEnv, WorkspaceRole } from "./middleware.ts";
+import { WORKSPACE_PERMISSIONS } from "./permissions.ts";
 
 const CreateWorkspaceSchema = z.object({ name: z.string().trim().min(1).max(100) });
 /** The longest an invite may live: 90 days. */
@@ -29,6 +30,13 @@ const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** `suspended_reason` while a delete is in progress (story 1.10): the fence that lets only the delete itself retry. */
 const DELETING = "deleting";
+
+/**
+ * Story 3.4: a membership's `joined_at`, to the millisecond (`2026-11-29 06:00:00.123`, the same layout as before with a
+ * fraction). It tells two memberships of one user apart, so grants made during an earlier one (rbac-policy's role
+ * assignments) never carry over to a membership that began after the user was removed.
+ */
+const JOINED_NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
 /** Role order for invites and member removal. */
 const ROLE_RANK: Record<WorkspaceRole, number> = { member: 1, admin: 2, owner: 3 };
@@ -63,6 +71,14 @@ function isExpired(expiresAt: string | null | undefined, now = Date.now()): bool
   if (expiresAt === null || expiresAt === undefined || expiresAt === "") return false;
   const at = Date.parse(expiresAt);
   return !Number.isFinite(at) || at <= now;
+}
+
+/**
+ * Story 3.4: the permission check for a workspace route. These routes are not behind the workspace middleware: the
+ * verified context is the membership row the route just read for the caller.
+ */
+function checkPermission(c: unknown, permission: keyof typeof WORKSPACE_PERMISSIONS.permissions, userId: string, workspaceId: string, role: WorkspaceRole) {
+  return requirePermission(c, WORKSPACE_PERMISSIONS, permission, { ctx: { userId, workspaceId, role } });
 }
 
 /** The caller's role in a workspace and whether it is suspended, or null for a non-member (or no such workspace). */
@@ -142,7 +158,7 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
     try {
       await c.env.DB.batch([
         c.env.DB.prepare("INSERT INTO mw_workspaces (id, name, owner_id) VALUES (?, ?, ?)").bind(id, body.data.name, uid),
-        c.env.DB.prepare("INSERT INTO mw_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')").bind(id, uid),
+        c.env.DB.prepare(`INSERT INTO mw_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ${JOINED_NOW})`).bind(id, uid),
       ]);
       return c.json({ workspace: { id, name: body.data.name, ownerId: uid, suspended: false, role: "owner" as const } }, 201);
     } catch (error) {
@@ -204,7 +220,7 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
         // tenant-lint: allow consumes the same single-use token just looked up, before the invitee is a member
         c.env.DB.prepare("UPDATE mw_invites SET used = 1, used_by = ? WHERE token = ? AND used = 0").bind(uid, token),
         c.env.DB.prepare(
-          "INSERT INTO mw_members (workspace_id, user_id, role) SELECT ?, ?, ? " +
+          `INSERT INTO mw_members (workspace_id, user_id, role, joined_at) SELECT ?, ?, ?, ${JOINED_NOW} ` +
             "WHERE EXISTS (SELECT 1 FROM mw_invites WHERE token = ? AND workspace_id = ? AND used = 1 AND used_by = ?) " +
             "AND NOT EXISTS (SELECT 1 FROM mw_members WHERE workspace_id = ? AND user_id = ?)",
         ).bind(invite.workspace_id, uid, invite.role, token, invite.workspace_id, uid, invite.workspace_id, uid),
@@ -322,9 +338,9 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
       // A workspace suspended by a delete that failed part-way may be deleted again (the retry); any other suspension
       // refuses.
       if (membership.suspended && membership.suspended_reason !== DELETING) return c.json(SUSPENDED, 403);
-      if (membership.role !== "owner") {
-        return c.json(err("FORBIDDEN", "Only workspace owner can delete workspace"), 403);
-      }
+      // Story 3.4: `workspace.delete`, the owner by default.
+      const denied = await checkPermission(c, "workspace.delete", uid, workspaceId, membership.role);
+      if (denied) return denied;
 
       // The fence: from here on the suspension checks refuse every new request for this workspace. Story 2.6: it applies
       // only while the workspace is still unsuspended (or already fenced by an earlier delete), so a suspension that
@@ -357,8 +373,6 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
     const uid = callerId(user);
     if (!user || !uid) return c.json(err("UNAUTHORIZED", "Unauthorized"), 401);
     const workspaceId = c.req.param("id");
-    const body = InviteSchema.safeParse(await c.req.json().catch(() => ({})));
-    if (!body.success) return c.json(err("VALIDATION_ERROR", "Invalid invite parameters"), 400);
 
     try {
       const membership = await systemScope(c.env.DB, "workspace invite permission check")
@@ -369,9 +383,11 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
         .first<{ role: WorkspaceRole; suspended: number }>();
       if (!membership) return c.json(err("NOT_FOUND", "Workspace not found"), 404);
       if (membership.suspended) return c.json(SUSPENDED, 403);
-      if (membership.role !== "owner" && membership.role !== "admin") {
-        return c.json(err("FORBIDDEN", "Only owner or admin can create invites"), 403);
-      }
+      // Story 3.4: `invites.create`, owner or admin by default; checked before the body is read.
+      const denied = await checkPermission(c, "invites.create", uid, workspaceId, membership.role);
+      if (denied) return denied;
+      const body = InviteSchema.safeParse(await c.req.json().catch(() => ({})));
+      if (!body.success) return c.json(err("VALIDATION_ERROR", "Invalid invite parameters"), 400);
       // Story 1.10: no invite above the inviter's own role (an admin cannot mint an owner invite).
       if (ROLE_RANK[body.data.role] > ROLE_RANK[membership.role]) {
         return c.json(err("FORBIDDEN", "Cannot invite at a role above your own"), 403);
@@ -408,6 +424,11 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
         .first<{ role: WorkspaceRole; suspended: number }>();
       if (!callerMembership) return c.json(err("NOT_FOUND", "Workspace not found"), 404);
       if (callerMembership.suspended) return c.json(SUSPENDED, 403);
+      // Story 3.4: removing someone else needs `members.remove` (owner or admin by default); leaving is always allowed.
+      if (uid !== targetUserId) {
+        const denied = await checkPermission(c, "members.remove", uid, workspaceId, callerMembership.role);
+        if (denied) return denied;
+      }
       const target = await systemScope(c.env.DB, "member removal target check")
         .raw("SELECT role FROM mw_members WHERE workspace_id = ? AND user_id = ?", [workspaceId, targetUserId])
         .first<{ role: WorkspaceRole }>();
@@ -461,13 +482,15 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
     const uid = callerId(user);
     if (!user || !uid) return c.json(err("UNAUTHORIZED", "Unauthorized"), 401);
     const workspaceId = c.req.param("id");
-    const body = CreateWorkspaceSchema.safeParse(await c.req.json().catch(() => ({})));
-    if (!body.success) return c.json(err("VALIDATION_ERROR", "Name required (1 to 100 characters)"), 400);
     try {
       const membership = await membershipOf(c.env.DB, workspaceId, uid, "workspace rename permission check");
       if (!membership) return c.json(err("NOT_FOUND", "Workspace not found"), 404);
       if (membership.suspended) return c.json(SUSPENDED, 403);
-      if (ROLE_RANK[membership.role] < ROLE_RANK.admin) return c.json(err("FORBIDDEN", "Only owner or admin can rename the workspace"), 403);
+      // Story 3.4: `workspace.rename`, owner or admin by default; checked before the body is read.
+      const denied = await checkPermission(c, "workspace.rename", uid, workspaceId, membership.role);
+      if (denied) return denied;
+      const body = CreateWorkspaceSchema.safeParse(await c.req.json().catch(() => ({})));
+      if (!body.success) return c.json(err("VALIDATION_ERROR", "Name required (1 to 100 characters)"), 400);
       // Only while unsuspended, so a suspension that lands after the check above is not written past.
       await c.env.DB.prepare("UPDATE mw_workspaces SET name = ? WHERE id = ? AND suspended = 0").bind(body.data.name, workspaceId).run();
       const row = await systemScope(c.env.DB, "workspace rename read back")
@@ -500,12 +523,16 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
     if (!user || !uid) return c.json(err("UNAUTHORIZED", "Unauthorized"), 401);
     const workspaceId = c.req.param("id");
     const targetUserId = c.req.param("userId");
-    const body = SetRoleSchema.safeParse(await c.req.json().catch(() => ({})));
-    if (!body.success) return c.json(err("VALIDATION_ERROR", "role must be owner, admin or member"), 400);
     try {
       const membership = await membershipOf(c.env.DB, workspaceId, uid, "member role permission check");
       if (!membership) return c.json(err("NOT_FOUND", "Workspace not found"), 404);
       if (membership.suspended) return c.json(SUSPENDED, 403);
+      // Story 3.4: `members.set_role`, owner or admin by default; checked before the body is read. The rank rule below
+      // still applies.
+      const denied = await checkPermission(c, "members.set_role", uid, workspaceId, membership.role);
+      if (denied) return denied;
+      const body = SetRoleSchema.safeParse(await c.req.json().catch(() => ({})));
+      if (!body.success) return c.json(err("VALIDATION_ERROR", "role must be owner, admin or member"), 400);
       const target = await systemScope(c.env.DB, "member role target check")
         .raw("SELECT role FROM mw_members WHERE workspace_id = ? AND user_id = ?", [workspaceId, targetUserId])
         .first<{ role: WorkspaceRole }>();
@@ -582,7 +609,9 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions = {}): Hon
       const membership = await membershipOf(c.env.DB, workspaceId, uid, "invite revoke permission check");
       if (!membership) return c.json(err("NOT_FOUND", "Workspace not found"), 404);
       if (membership.suspended) return c.json(SUSPENDED, 403);
-      if (ROLE_RANK[membership.role] < ROLE_RANK.admin) return c.json(err("FORBIDDEN", "Only owner or admin can revoke invites"), 403);
+      // Story 3.4: `invites.revoke`, owner or admin by default.
+      const denied = await checkPermission(c, "invites.revoke", uid, workspaceId, membership.role);
+      if (denied) return denied;
       const invite = await systemScope(c.env.DB, "invite revoke lookup")
         .raw("SELECT token FROM mw_invites WHERE token = ? AND workspace_id = ? AND used = 0", [token, workspaceId])
         .first<{ token: string }>();

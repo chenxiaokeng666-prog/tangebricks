@@ -213,6 +213,20 @@ non-quarantined brick may declare a `platformWide` table, and only one of its ow
 - Optional: credit-wallet for grants, and feature-flags for overrides. Each is wired when it is enabled. The routes that
   need one that is missing answer 503 `NOT_CONFIGURED`.
 
+## Permissions
+
+These writes check no workspace permission, each for its reason (manifest `permissionExempt`):
+
+| Route | Why | Guarded by |
+| --- | --- | --- |
+| `POST /platform/workspaces/:id/credits` | platform-operator route: the platform middleware admits platform operators only, never a workspace role | `resolveOperator` |
+| `POST /platform/workspaces/:id/suspend` | platform-operator route: the platform middleware admits platform operators only, never a workspace role | `resolveOperator` |
+| `POST /platform/workspaces/:id/unsuspend` | platform-operator route: the platform middleware admits platform operators only, never a workspace role | `resolveOperator` |
+| `PUT /platform/workspaces/:id/flags/:flagKey` | platform-operator route: the platform middleware admits platform operators only, never a workspace role | `resolveOperator` |
+| `DELETE /platform/workspaces/:id/flags/:flagKey` | platform-operator route: the platform middleware admits platform operators only, never a workspace role | `resolveOperator` |
+| `POST /platform/users/:uid/approve` | platform-operator route: the platform middleware admits platform operators only, never a workspace role | `resolveOperator` |
+| `POST /platform/users/:uid/reject` | platform-operator route: the platform middleware admits platform operators only, never a workspace role | `resolveOperator` |
+
 ## Using outside the monorepo
 
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow.

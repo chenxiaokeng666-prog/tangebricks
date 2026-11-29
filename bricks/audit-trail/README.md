@@ -22,6 +22,17 @@ separates capability rows from rows members post through that route; it does not
 bricks, which run in the same worker with the same D1 binding and are trusted code (the sdk's `auditStatement` builder
 is public for that reason).
 
+## Permissions
+
+Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
+decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
+action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
+
+| Permission | What it allows | Default roles | Delegable |
+| --- | --- | --- | --- |
+| `audit-trail/audit_events.record` | Record an audit event in the workspace as the caller | owner, admin, member | yes |
+
 ## Using outside the monorepo
 
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow, and

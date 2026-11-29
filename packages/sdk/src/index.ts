@@ -74,6 +74,7 @@ export {
   API_KEY_CREATOR_VAR,
   API_KEY_USER_PREFIX,
   AUTHENTICATED_BY_VAR,
+  PERMISSION_RESOLVER_VAR,
   apiKeyCreatorId,
   isApiKeyRequest,
   refuseApiKeyCaller,
@@ -81,6 +82,20 @@ export {
 export { PLATFORM_OPERATORS_ENV, isPlatformOperator, platformOperatorIds } from "./platform-operator.ts";
 export { WORKSPACE_ADMIN_ROLES, WORKSPACE_OWNER_ROLES, authUserId, platformOperatorRefusal, workspaceRoleRefusal } from "./authorise.ts";
 export type { AuthRefusal } from "./authorise.ts";
+export {
+  BUILT_IN_ROLES,
+  DEFAULT_ROLE_SETS,
+  PERMISSION_ID,
+  allowedByDefault,
+  isDefaultRoleSet,
+  isDelegable,
+  parsePermissionId,
+  permissionResolverOf,
+  qualifiedPermissionId,
+  requirePermission,
+  requirePermissionMiddleware,
+} from "./permission.ts";
+export type { PermissionDefinition, PermissionQuery, PermissionResolver, PermissionTable, RequirePermissionOptions } from "./permission.ts";
 export {
   ALLOWED_ORIGINS_ENV,
   CSRF_ORIGIN_MISMATCH,

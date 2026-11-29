@@ -17,6 +17,7 @@ import {
   INVOICE_FLOW_BLUEPRINT,
   PLAN_CREDITS_BLUEPRINT,
   PRIVACY_PRESENCE_BLUEPRINT,
+  ROUTE_PERMISSIONS_BLUEPRINT,
   TWO_BRICK_BLUEPRINT,
   WORKFLOW_SHELL_BLUEPRINT,
 } from "./blueprints.ts";
@@ -77,6 +78,7 @@ export default async function setup(): Promise<() => Promise<void>> {
     APPROVAL_GATE_BLUEPRINT,
     PLAN_CREDITS_BLUEPRINT,
     ENTITY_GRAPH_BLUEPRINT,
+    ROUTE_PERMISSIONS_BLUEPRINT,
   ]) {
     const project = blueprint.project;
     const result = assemble(blueprint, catalog);

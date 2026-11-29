@@ -348,6 +348,7 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
       "@poc/edge-traffic-armor/migrations/0002_px_rate_limits.sql",
       "@poc/rbac-policy/migrations/0001_rbac_policy.sql",
       "@poc/rbac-policy/migrations/0002_role_idempotency.sql",
+      "@poc/rbac-policy/migrations/0003_assignment_membership.sql",
       "@poc/platform-admin/migrations/0001_platform_admin.sql",
     ]);
     const db = (await mf!.getD1Database("DB")) as unknown as D1Like;

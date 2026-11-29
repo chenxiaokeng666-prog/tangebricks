@@ -487,10 +487,12 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "package.json": "c9446d18c11331be16e33709dfedeaa73710f0da02f82d5392b71a330699ffbc",
       // Stories 2.9 and 2.11: credit-wallet 1.1.0, then 1.2.0 (version bumps) change project.json (which records brick
       // versions) and the entry (its BUILD_SHA).
-      "project.json": "e6039b6fab8d62751b955f51d5ce3df8bba7aae403759462e896f907500ade89",
+      // Story 3.4: multi-workspace 2.0.0 (a version bump only; no permission resolver in this app) changes project.json
+      // and the entry's BUILD_SHA again.
+      "project.json": "2df5bc57a8c14058d63778ddde9bbbeb9499166efaa16531d637946ad9f94ae0",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (the workspace-data purge, the suspension check and its app.use lines).
-      "src/index.ts": "d16f9acfcc8ce81e3a8389d0d26510d12f36366b1b3c40ad1626407d85fc0b98",
+      "src/index.ts": "10f3de7e420e075afc37ec0aeec6430199a634b36f734dd13ac1e6308e39eb71",
       "src/privacy.generated.ts": "ba26b34aa0ccb0c17252bd363257922513fec8cd5e9f0524960cab369667d1cb",
       "wrangler.jsonc": "d678c83f4dd70ff4bfc1dc7e2e75953a9a8d0e0216061d82308bd562c1f4625b",
     });
@@ -511,11 +513,13 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "openapi.json": "fc78a27cbc505836cef15723d4c63e5feed04a53f4071a2ef1f7868d8a7fe902",
       "package.json": "58b30a29bfd0e01247373021a5a6073c63b86dbd13d1c34355c4324abb134c50",
       // Story 2.11: credit-wallet 1.2.0 changes project.json and the entry (BUILD_SHA), as above.
-      "project.json": "796177b0f0e733915f65284c93261984e3d729fab186b6d39c24f8577593c299",
+      // Story 3.4: multi-workspace 2.0.0 and dynamic-entities 1.1.0 (version bumps only; no permission resolver in this
+      // app) change project.json and the entry's BUILD_SHA.
+      "project.json": "ec323a1faa339419a2cf828feedde3582be081f05c7cdf966e314fa2a4fe8830",
       "src/entities.json": "5b153446783e693c0ada62b9c2626071e38f3e3e9bb047dd5a3a39c24179ba0a",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (purge, including the declared entity's table, and the suspension check).
-      "src/index.ts": "322f6361b4d23a2d552cc30c73b3c2ba10843682122845f9163a7ee1dd7001df",
+      "src/index.ts": "68121f76d10f269ee4a932812004937033babc849d475130f77f46e29b7b923e",
       "src/privacy.generated.ts": "bc55b8ec274212576be78816651cd415ba40a3bc82e750fd25267acc576917dd",
       "wrangler.jsonc": "d7c0046626c2da81eca662bc64f38619da75b0d48f4978b1dc37ecf5eb8c3c0b",
     });
@@ -540,9 +544,10 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "migrations/0007_shell__px_schedules.sql": "5876bb9226cf588bb29d757b10c46b24ed970f60e1d0964964b734285e11e752",
       "openapi.json": "c3964d819bb933d81d0c6e576db76ab8e01a0c3ff8ce7ebc94b36d87b7f8956c",
       "package.json": "44606884d6a042dad2cb29c771257621676d21cb0e390e8b1ef12ba833426bef",
-      "project.json": "8c1e776eabccdaf678debcf8e4af3cf112fbe57bad9e3c7629a4276fff0ebae2",
+      // Story 3.4: multi-workspace 2.0.0 and audit-trail 1.1.0 (version bumps only) change project.json and BUILD_SHA.
+      "project.json": "3a182b05a21bba95257b5e285d114f851f0333ae4f5f961ff39997c108d1f792",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
-      "src/index.ts": "09540ad54f1cf0ef4570fc392dea4bb625407ab6646a4e890dc805b17ac40b05",
+      "src/index.ts": "0eacf20eff7a077f4d6dd820bf8944244cac04b60e83853b68baa9d428e7b8c6",
       "src/privacy.generated.ts": "7f4322f58ee6a55f3804d2083a792725f779a951b2694709249a8e20159bfe3d",
       "wrangler.jsonc": "85a0ab37dcde7ee01d8eba1e1549a27580973cbc6620000388435027176f298c",
     });

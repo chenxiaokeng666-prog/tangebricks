@@ -194,6 +194,18 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     errors.push(`entities are declared but no enabled brick handles them${offers.length > 0 ? ` (enable one of: ${offers.join(", ")})` : ""}`);
   }
   if (handlers.length > 1) errors.push(`${handlers.map((b) => b.id).join(" and ")} both handle entities; enable only one`);
+  // Story 3.4: one permission resolver per app, mounted on every API route.
+  const resolvers = chosen.filter((b) => b.manifest.worker.permissionResolver);
+  if (resolvers.length > 1) errors.push(`${resolvers.map((b) => b.id).join(" and ")} both provide a permission resolver; enable only one`);
+  // Story 3.4: a permission is named <brick>/<resource>.<action> across the app; no two may share a name.
+  const qualifiedIds = new Set<string>();
+  for (const b of chosen) {
+    for (const p of b.manifest.permissions ?? []) {
+      const qualified = `${b.id}/${p.id}`;
+      if (qualifiedIds.has(qualified)) errors.push(`permission ${qualified} is declared more than once`);
+      qualifiedIds.add(qualified);
+    }
+  }
   if (errors.length > 0) return { ok: false, errors };
 
   // 2. Does every needed capability have exactly one provider among the chosen bricks?
@@ -970,6 +982,7 @@ function expression(value: ValueExpr, settings: Record<string, SettingValue>): s
     if ("$workspaceData" in value) return value.$workspaceData;
     if ("$capability" in value) return capabilityReference(value.$capability).export; // imported by renderEntry
     if ("$capabilitySetting" in value) throw new Error("a $capabilitySetting option is rendered by renderEntry"); // needs the provider's settings
+    if ("$permissions" in value) throw new Error("a $permissions option is rendered by renderEntry"); // needs every enabled brick
     return `${value.$call}()`;
   }
   return JSON.stringify(value);
@@ -1093,6 +1106,14 @@ function renderEntry(
     use(brick.manifest.worker.package, gate.export);
     approvalGates.push(gate.export);
   }
+  // Story 3.4: the permission resolver (assemble() allows at most one), mounted on every API route.
+  let permissionResolver: string | undefined;
+  for (const brick of ordered) {
+    const resolver = brick.manifest.worker.permissionResolver;
+    if (!resolver) continue;
+    use(brick.manifest.worker.package, resolver.export);
+    permissionResolver = resolver.export;
+  }
   const guardOf = new Map<string, { pkg: string; export: string; suspension?: string }>();
   for (const brick of ordered) {
     const guard = brick.manifest.worker.guard;
@@ -1111,6 +1132,18 @@ function renderEntry(
   const renderOptions = (options: Record<string, ValueExpr>, pkg: string, settings: Record<string, SettingValue>): string[] =>
     Object.entries(options).flatMap(([name, value]) => {
       if (typeof value === "object" && value !== null && "$setting" in value && value.requiredWhen && !conditionHolds(value.requiredWhen, settings)) return [];
+      if (typeof value === "object" && value !== null && "$permissions" in value) {
+        // Story 3.4: every enabled brick's declared permissions, as a literal.
+        const declared = ordered.flatMap((b) =>
+          (b.manifest.permissions ?? []).map((p) => ({
+            brick: b.id,
+            id: p.id,
+            defaultRoles: p.defaultRoles,
+            ...(p.delegable === false ? { delegable: false } : {}),
+          })),
+        );
+        return `${name}: ${JSON.stringify(declared)}`;
+      }
       if (typeof value === "object" && value !== null && "$capabilitySetting" in value) {
         // Story 2.6: the provider's resolved setting, as a literal; left out with no provider enabled.
         const ref = capabilityReference(value.$capabilitySetting);
@@ -1323,6 +1356,12 @@ function renderEntry(
       `app.use(${JSON.stringify(API_PREFIX + "/*")}, createHttpGuard({ exemptPaths: ${JSON.stringify([API_PREFIX + "/webhooks/in/", API_PREFIX + "/webhooks/ingress/"])} }));`,
       ...renderIdentity(identityGuard?.export, identityAlternatives, guardedPaths),
       ...renderApprovalGates(approvalGates, guardedPaths),
+      ...(permissionResolver
+        ? [
+            "// Story 3.4: the permission resolver every brick's requirePermission asks; it reads the verified context lazily.",
+            `app.use(${JSON.stringify(API_PREFIX + "/*")}, ${permissionResolver});`,
+          ]
+        : []),
       "",
       ...(needsWorkspaceData ? renderWorkspaceDataPurge(workspaceData, workspaceObjects, purgeEntities) : []),
       ...(suspensionChecks.size > 0 ? renderSuspensionChecks([...suspensionChecks.values()]) : []),

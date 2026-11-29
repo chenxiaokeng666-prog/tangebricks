@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "core-auth",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "trust": "first-party",
   "provides": [
     "user-identity",
@@ -221,6 +221,38 @@
     {
       "table": "verification",
       "reason": "Global Better Auth OAuth state and verification tokens created before workspace context exists."
+    }
+  ],
+  "permissionExempt": [
+    {
+      "method": "POST",
+      "path": "/auth/signup",
+      "reason": "auth endpoint: creates an account before any session or workspace exists",
+      "guard": "auth.api.signUpEmail"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "reason": "auth endpoint: signs in with a password before any session or workspace exists",
+      "guard": "auth.api.signInEmail"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/logout",
+      "reason": "auth endpoint: ends the caller's own session (requireAuth), outside any workspace",
+      "guard": "requireAuth"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/magic-link/confirm",
+      "reason": "auth endpoint: completes a sign-in link, authorised by its single-use token from the app's own origin",
+      "guard": "crossSiteRefusal"
+    },
+    {
+      "method": "ALL",
+      "path": "/auth/*",
+      "reason": "auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace",
+      "guard": "auth.handler"
     }
   ],
   "worker": {

@@ -50,3 +50,21 @@ app.post("/api/ai/deep-analysis", requireFeature("deep_ai"), handler); // 403 FE
 
 `test/conformance.workerd.test.ts` runs the shared brick conformance kit (migrations, tenant isolation, idempotent
 writes, the error contract, secret scope) plus racing-write tests.
+
+## Permissions
+
+Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
+decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
+action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
+
+| Permission | What it allows | Default roles | Delegable |
+| --- | --- | --- | --- |
+| `subscription-plans/subscriptions.change` | Switch the workspace to another plan | owner, admin | yes |
+| `subscription-plans/subscriptions.cancel` | Cancel the workspace subscription | owner, admin | yes |
+
+These writes check no permission, each for its reason (manifest `permissionExempt`):
+
+| Route | Why | Guarded by |
+| --- | --- | --- |
+| `POST /plans` | platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it | `platformOperatorRefusal` |

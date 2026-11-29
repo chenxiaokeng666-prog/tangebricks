@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "dynamic-entities",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "trust": "first-party",
   "provides": [
     "dynamic-entities"
@@ -21,7 +21,14 @@
     "displayName": "Dynamic Entity CRUD",
     "category": "data",
     "summary": "Dynamic entity CRUD router compiling JSON schemas into row-level tenant-isolated REST endpoints.",
-    "keywords": ["database", "tables", "crud", "records", "schema", "rest"],
+    "keywords": [
+      "database",
+      "tables",
+      "crud",
+      "records",
+      "schema",
+      "rest"
+    ],
     "maturity": "production",
     "behaviourTest": "test/dynamic-entities.test.ts"
   },
@@ -68,6 +75,41 @@
       "executor": "executeEntityCreateRecord",
       "durable": true,
       "sideEffects": "write"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "entities.create",
+      "description": "Create a record of any declared entity",
+      "defaultRoles": [
+        "owner",
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "id": "entities.update",
+      "description": "Update a record of any declared entity",
+      "defaultRoles": [
+        "owner",
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "id": "entities.delete",
+      "description": "Delete a record of any declared entity",
+      "defaultRoles": [
+        "owner",
+        "admin",
+        "member"
+      ]
+    }
+  ],
+  "permissionHelpers": [
+    {
+      "name": "mayWrite",
+      "reason": "checks the entity write permission from the verified context, for every declared entity"
     }
   ],
   "worker": {

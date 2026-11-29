@@ -1,11 +1,12 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { WORKSPACE_ADMIN_ROLES, platformOperatorRefusal, workspaceRoleRefusal } from "@poc/sdk";
+import { platformOperatorRefusal, requirePermission } from "@poc/sdk";
 import { PlanService } from "./plans.ts";
 import { createPlanEntitlementMiddleware } from "./middleware.ts";
 import type { PlanEnv } from "./middleware.ts";
 import type { CreditPeriod, PlanCreditCharger, PlanCreditsConfig } from "./credits.ts";
+import { PLAN_PERMISSIONS } from "./permissions.ts";
 
 export interface PlanRouteOptions {
   defaultTier?: "free" | "pro" | "enterprise";
@@ -96,10 +97,11 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
     return c.json({ subscription: sub }, 200);
   });
 
-  // Upgrade or switch plan. Owner/admin only (audit risk 14); a priced plan needs a paid state (story 0.9).
+  // Upgrade or switch plan. Owner/admin by default (audit risk 14; story 3.4: `subscriptions.change`); a priced plan
+  // needs a paid state (story 0.9).
   app.post("/subscriptions/change", async (c) => {
-    const denied = workspaceRoleRefusal(c.get("user"), c.get("ctx"), WORKSPACE_ADMIN_ROLES);
-    if (denied) return refused(c, denied);
+    const denied = await requirePermission(c, PLAN_PERMISSIONS, "subscriptions.change");
+    if (denied) return denied;
     // The verified workspace only (story 3.2): never a workspace the caller named.
     const workspace = verifiedWorkspace(c);
     if (!workspace) return noWorkspace(c);
@@ -125,10 +127,10 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
     return c.json({ subscription: changed.subscription }, 200);
   });
 
-  // Cancel subscription. Owner/admin only (story 0.6).
+  // Cancel subscription. Owner/admin by default (story 0.6; story 3.4: `subscriptions.cancel`).
   app.post("/subscriptions/cancel", async (c) => {
-    const denied = workspaceRoleRefusal(c.get("user"), c.get("ctx"), WORKSPACE_ADMIN_ROLES);
-    if (denied) return refused(c, denied);
+    const denied = await requirePermission(c, PLAN_PERMISSIONS, "subscriptions.cancel");
+    if (denied) return denied;
     // The verified workspace only (story 3.2): never a workspace the caller named.
     const workspace = verifiedWorkspace(c);
     if (!workspace) return noWorkspace(c);

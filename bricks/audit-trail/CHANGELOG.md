@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 — permissions (story 3.4: rbac-policy on every mutating route)
+
+- `POST /audit/events` checks `audit-trail/audit_events.record` (every member by default, as before) with the sdk's
+  `requirePermission`. Manifest `permissions`. No behaviour change.
+
 ## Unreleased (story 2.6: declared audit capability)
 
 - `auditRecorder`, declared in `worker.capabilityExports` for `audit-logging`, so other bricks write audit rows through

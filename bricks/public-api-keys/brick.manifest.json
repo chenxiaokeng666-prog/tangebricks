@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "public-api-keys",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "trust": "first-party",
   "provides": [
     "api-key-auth"
@@ -37,6 +37,38 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "api_keys.read",
+      "description": "List the workspace API keys (masked)",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    },
+    {
+      "id": "api_keys.create",
+      "description": "Create an API key",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    },
+    {
+      "id": "api_keys.revoke",
+      "description": "Revoke an API key",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    }
+  ],
+  "permissionHelpers": [
+    {
+      "name": "keyManager",
+      "reason": "refuses API-key callers, then checks the key-management permission, for every key route"
+    }
+  ],
   "worker": {
     "package": "@poc/public-api-keys",
     "identityAlternative": {

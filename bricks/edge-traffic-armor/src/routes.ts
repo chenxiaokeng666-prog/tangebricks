@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { WORKSPACE_ADMIN_ROLES } from "@poc/sdk";
+import { requirePermission } from "@poc/sdk";
 import { TrafficArmorService, type IpAction } from "./armor.ts";
 import { trafficArmorMiddleware, type ArmorEnv } from "./middleware.ts";
+import { ARMOR_PERMISSIONS } from "./permissions.ts";
 
 const AddRuleSchema = z.object({
   ipOrCidr: z.string().min(3).max(45),
@@ -20,9 +21,6 @@ type Ctx = Context<ArmorEnv>;
 /** Every error answer has the shared shape `{ error: { code, message } }`. */
 const fail = (c: Ctx, status: ContentfulStatusCode, code: string, message: string) => c.json({ error: { code, message } }, status);
 const noWorkspace = (c: Ctx) => fail(c, 400, "MISSING_WORKSPACE_CONTEXT", "Missing workspace context");
-/** Changing the workspace's IP rules is an owner/admin action: a member could otherwise block the owner's own IP. */
-const notAdmin = (c: Ctx) =>
-  WORKSPACE_ADMIN_ROLES.includes(c.get("ctx")?.role ?? "") ? null : fail(c, 403, "FORBIDDEN", "Only a workspace owner or admin can change IP rules");
 
 export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   const app = new Hono<ArmorEnv>();
@@ -45,7 +43,8 @@ export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   app.post("/armor/rules", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return noWorkspace(c);
-    const denied = notAdmin(c);
+    // Owner/admin by default (story 3.4: `ip_rules.write`): a member could otherwise block the owner's own IP.
+    const denied = await requirePermission(c, ARMOR_PERMISSIONS, "ip_rules.write");
     if (denied) return denied;
     let body: unknown;
     try {
@@ -71,7 +70,8 @@ export function createTrafficArmorRoutes(): Hono<ArmorEnv> {
   app.delete("/armor/rules", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return noWorkspace(c);
-    const denied = notAdmin(c);
+    // Owner/admin by default (story 3.4: `ip_rules.write`): a member could otherwise block the owner's own IP.
+    const denied = await requirePermission(c, ARMOR_PERMISSIONS, "ip_rules.write");
     if (denied) return denied;
     let body: unknown;
     try {

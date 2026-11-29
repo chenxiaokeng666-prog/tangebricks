@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "edge-traffic-armor",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "trust": "first-party",
   "provides": [
     "waf-protection"
@@ -49,6 +49,16 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "ip_rules.write",
+      "description": "Add or remove an IP rule of the workspace",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    }
+  ],
   "worker": {
     "package": "@poc/edge-traffic-armor",
     "routes": [

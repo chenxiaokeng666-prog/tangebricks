@@ -53,3 +53,22 @@ The brick is not part of the Reference AI SaaS template; add it to a blueprint a
 
 `test/conformance.workerd.test.ts` runs the shared brick conformance kit (migrations, tenant isolation, idempotent
 writes, the error contract, secret scope) plus racing-write tests.
+
+## Permissions
+
+Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
+decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
+action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
+
+| Permission | What it allows | Default roles | Delegable |
+| --- | --- | --- | --- |
+| `in-app-notifications/notifications.send` | Send a notification to a member of the workspace | owner, admin | yes |
+
+These writes check no permission, each for its reason (manifest `permissionExempt`):
+
+| Route | Why | Guarded by |
+| --- | --- | --- |
+| `PATCH /notifications/:id/read` | self-scoped: marks one of the caller's own notifications read; ownership-guarded by user id | `service.markAsRead(notifId, user.uid` |
+| `POST /notifications/mark-all-read` | self-scoped: marks the caller's own notifications read; ownership-guarded by user id | `service.markAllAsRead(user.uid` |
+| `DELETE /notifications/:id` | self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id | `service.deleteForUser(notifId, user.uid` |
