@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-29T05:26:16.739Z",
-  "finishedAt": "2026-11-29T05:28:58.751Z",
+  "commandStartedAt": "2026-11-29T05:53:42.637Z",
+  "finishedAt": "2026-11-29T05:56:27.373Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-594e5a2d",
-  "prefix": "px-tangebricks-test-594e5a2d-",
+  "project": "tangebricks-test-351d8369",
+  "prefix": "px-tangebricks-test-351d8369-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,7 +31,7 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-594e5a2d-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-351d8369-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "deployedLlmCaps": {
@@ -67,7 +67,7 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace c00e"
+        "name": "Reference workspace 41cc"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
@@ -273,15 +273,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-594e5a2d-preview-graphs"
+        "name": "px-tangebricks-test-351d8369-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-594e5a2d-preview"
+        "name": "px-tangebricks-test-351d8369-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-594e5a2d-preview-db"
+        "name": "px-tangebricks-test-351d8369-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -290,5 +290,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "99ee1521b12d54cbb2596b9fa1828140dc65317de7d4ac38defea1bf0f16bf53"
+  "callsSha256": "3a8b905987aec43fd6ace43fe8292c684693beb19f251675ef945209d0a6588d"
 }

@@ -88,6 +88,11 @@
       "runTimestamp": "2026-11-29T03:33:20.391Z",
       "status": "recorded"
     },
+    "evidence/deployed/attempts/2026-11-29T05-26-16-739Z-studio-reference-app-result.json": {
+      "sha256": "35f3d4587eeca24adcdf35a3a984764db1f1c2ea90ae3c3c5e012eb93e937f04",
+      "runTimestamp": "2026-11-29T05:26:16.739Z",
+      "status": "recorded"
+    },
     "evidence/deployed/h10-result.json": {
       "sha256": "f68a215c1a4aa8460a98e057a3bd3a86d12558e72ff1acbdf94f17e5705a89c6",
       "runTimestamp": "2026-10-21T03:23:00.872Z",
@@ -130,8 +135,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-reference-app-result.json": {
-      "sha256": "35f3d4587eeca24adcdf35a3a984764db1f1c2ea90ae3c3c5e012eb93e937f04",
-      "runTimestamp": "2026-11-29T05:26:16.739Z",
+      "sha256": "09ecb330001468c1ade242921ace1de1c3c13cf5d41da56f2980cce8fca255d3",
+      "runTimestamp": "2026-11-29T05:53:42.637Z",
       "status": "recorded"
     }
   }
