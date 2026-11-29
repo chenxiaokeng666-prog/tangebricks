@@ -83,9 +83,10 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
   the workspace guard (the manifest's `guardPaths` leave it out). It reads the raw body (at most 64 KiB, else 413), asks the
   gateway to verify the signature (401 when it does not hold, nothing credited; 200 `ignored` for a correctly signed
   event that names no order), then confirms the order as above. It answers 200 for
-  credited, already processed, not paid yet or an order this wallet does not know (so the provider stops retrying; an
+  credited, already processed or an order this wallet does not know (so the provider stops retrying; an
   unknown order is logged at error level with its id and provider reference),
-  409 for a mismatch and 502 when the provider could not be asked (so it retries). A repeated delivery credits once.
+  409 for a mismatch, 409 `PAYMENT_NOT_CONFIRMED` for an order the provider does not show paid yet (story 3.7: its
+  webhook can arrive first, so it retries) and 502 when the provider could not be asked (so it retries). A repeated delivery credits once.
   The manifest rate-limits it per IP (`wallet-webhook`). Point the provider's webhook at
   `<your prefix>/payments/webhook`.
 
@@ -151,7 +152,8 @@ secrets do it; nothing is on by default.
   field's name only. A provider outage is 502, so the provider retries. If the order's ledger key is already held by
   another operation, nothing is credited, the answer is 500 `LEDGER_KEY_CONFLICT` (so the provider retries) and an
   error line is logged. Client idempotency keys starting with `order:` are refused (400 `IDEMPOTENCY_KEY_RESERVED`) on
-  `/wallet/deduct`, `/wallet/charge` and `/wallet/transfer`, so a client cannot take an order's key. A Stripe intent
+  `/wallet/deduct`, `/wallet/charge` and `/wallet/transfer`, so a client cannot take an order's key. Story 3.7: so are
+  keys starting with `plan-credits:`, which subscription-plans grants plan credits under. A Stripe intent
   counts as paid only when its `amount_received` equals its `amount`.
 - **Two modes; only the configured one is webhook-only.**
   - *Configured* (an assembled app: `paymentProvider` set, no `gateway` passed): the wallet is credited only by the

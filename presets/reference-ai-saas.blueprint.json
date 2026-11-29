@@ -7,7 +7,13 @@
     "audit-trail",
     "omnichannel-outbound",
     "credit-wallet",
-    "subscription-plans",
+    {
+      "id": "subscription-plans",
+      "config": {
+        "planCatalog": "free:0:month,pro:100:month",
+        "planCredits": "free:100,pro:1000"
+      }
+    },
     "metered-usage",
     "vector-memory",
     "public-api-keys",

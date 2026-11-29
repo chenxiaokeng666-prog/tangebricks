@@ -1,5 +1,63 @@
 # Changelog
 
+## 4.0.0 — paid plan changes only after a verified payment (story 3.7)
+
+### Breaking
+
+- A priced plan's credits (`planCredits`) are no longer granted on read, on a plan change or by the sweep. They are
+  granted only when a verified payment applies the plan, once per paid order (ledger key
+  `plan-credits:<plan>:order:<orderId>`). A plan priced 0 is granted per credit period as before
+  (`plan-credits:<plan>:<period>`). Before, a workspace that reached a priced plan by any path got its credits each
+  period, paid or not. This includes a switch to a cheaper priced plan through `POST /subscriptions/change`: it still
+  works for a paid workspace and keeps the period end, but grants no credits.
+- The 402 `PAYMENT_REQUIRED` message of `POST /subscriptions/change` now points at `POST /subscriptions/checkout`. The
+  status and code are unchanged.
+- A priced plan whose paid period has ended falls back to the default tier on the next read. That covers a renewal that
+  was not paid and a plan set to cancel at period end. The row is rewritten (active, ten years) and the lapse is audited
+  as `subscription.plan_lapsed`. Before, a priced plan kept its features after its period ended.
+- A default tier priced above 0 is refused: the routes do not build when `planCatalog` prices it, and provisioning
+  refuses such a plan and inserts nothing.
+
+### Added
+
+- `POST /subscriptions/checkout { planId, customerPhone? }` (owner or admin: `subscription-plans/subscriptions.change`)
+  records a pending plan order for the plan's price and creates the provider order. Nothing about the subscription
+  changes. 201 `{ order, order_id, payment_session_id }`; 404 `PLAN_NOT_FOUND`; 400 `PLAN_NOT_PRICED` (a free plan:
+  use `/subscriptions/change`); 409 `CHECKOUT_PENDING` (a checkout for that plan has waited less than 30 minutes); 400
+  `CUSTOMER_DETAILS_REQUIRED` (Cashfree without a phone); 503 `NOT_CONFIGURED` or `NOTIFY_URL_UNAVAILABLE`; 502 for a
+  provider error.
+- `POST /plans/webhook`, the provider's notification (outside the workspace guard; manifest `permissionExempt` kind
+  `webhook`, rate limit `plans-webhook`). It switches the plan only when the signature holds and the order re-fetched
+  from the provider is `PAID` with the stored order id, amount, currency and customer. The order is applied at its
+  stored price, even if the plan was repriced since. One D1 batch claims the order and switches the subscription, so a
+  replayed or concurrent delivery switches it once and grants its credits once. A renewal of the plan held extends
+  from the end of its running period; a month is a calendar month, clamped to the month's last day. Answers:
+  - 401: forged, unsigned or stale;
+  - 409 `PAYMENT_NOT_CONFIRMED`: the provider does not show the order paid yet, so it retries;
+  - 200 `verification_mismatch`: a paid order that differs from its row, or whose plan is gone. It is marked
+    `mismatch` once (terminal), audited as `subscription.plan_payment_mismatch`, and never applied;
+  - 502: provider unreachable (it retries);
+  - 200: otherwise.
+- Settings, all empty by default: `planCatalog` (`"free:0:month,pro:100:month"`: plan id, price in the currency's minor
+  unit, interval; declared plans exist with that price and `POST /plans` answers 409 `PLAN_CONFIGURED` for them),
+  `paymentProvider`, `paymentEnvironment`, `paymentCurrency` and `publicOrigin` (as credit-wallet's). Optional Worker
+  secrets `PX_PAYMENT_KEY_ID`, `PX_PAYMENT_SECRET_KEY`, `PX_PAYMENT_WEBHOOK_SECRET` and `PX_PLANS_WEBHOOK_SECRET` (this
+  brick's Stripe endpoint secret).
+- Optional `auditRecorder` (`audit-logging.auditRecorder`): each paid upgrade (`subscription.plan_upgraded`) and each
+  real credit grant (`subscription.plan_credits_granted`) is audited once; every one is also logged.
+- The sweep retries the credits of an applied paid order whose grant failed (`refills` in its result), each failed
+  order waiting an hour (`refill_retry_after`) so stuck ones cannot block newer ones. A grant whose key another operation
+  holds is a failure (logged `plan_refill_key_reused`), never counted as granted.
+- Migration 0003: `sub_plan_orders`. Its `user_id` is anonymized on a user's erasure (manifest privacy `anonymize`), and
+  the rows are kept.
+- README: free-plan credits plus llm-gateway's caps mean free users can use up the global daily AI cap (per-plan caps:
+  story 3.11).
+
+### Fixed
+
+- The first read of a workspace provisions the default tier by insert only. Before, a read racing another write could
+  overwrite that write with the default tier.
+
 ## Unreleased — story 3.8
 
 - Manifest only: each `permissionExempt` entry names its `kind` (`"operator"`), so the app's MCP tools exclude routes by type

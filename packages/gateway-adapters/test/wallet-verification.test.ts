@@ -158,12 +158,12 @@ describe.each(providers)("wallet verification with the %s gateway", (_name, make
     expect(await balance()).toBe(0);
   });
 
-  it("a webhook for an unpaid order is 200 and credits nothing", async () => {
+  it("a webhook for an order the provider does not show paid yet is 409 (so the provider retries) and credits nothing", async () => {
     const { provider, webhook, newOrder } = setup();
     const orderId = await newOrder();
     const res = await webhook(await provider.signedWebhook(orderId));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ credited: false });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "PAYMENT_NOT_CONFIRMED", credited: false });
     expect(await balance()).toBe(0);
   });
 

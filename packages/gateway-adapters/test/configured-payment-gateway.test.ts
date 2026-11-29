@@ -374,12 +374,16 @@ describe.each(["cashfree", "stripe"] as const)("credit-wallet with the configure
     expect(await balanceMilli()).toBe(1_500_000);
   });
 
-  it("an unpaid order is acknowledged and credits nothing", async () => {
+  it("an order the provider does not show paid yet is 409 (so the provider retries) and credits nothing; once paid, the retry credits it", async () => {
     const { world, newOrder, deliver } = setup(name);
     const orderId = await newOrder();
     const res = await deliver(await world.signed(orderId));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "PAYMENT_NOT_CONFIRMED", credited: false });
     expect(await balanceMilli()).toBe(0);
+    world.markPaid(orderId);
+    expect((await deliver(await world.signed(orderId))).status).toBe(200);
+    expect(await balanceMilli()).toBe(1_500_000);
   });
 
   it("missing secrets are 503 NOT_CONFIGURED on every payment route, naming the secret and never a value", async () => {
@@ -547,13 +551,23 @@ describe("review fixes (story 3.6)", () => {
     expect((await deliver(await world.signed(orderId))).status).toBe(200);
   });
 
-  it("a client idempotency key starting with order: is refused on deduct (body or header), charge and transfer", async () => {
+  it("a client idempotency key starting with order: or plan-credits: is refused on deduct (body or header), charge and transfer", async () => {
     const { call } = setup("cashfree");
     const key = "order:0123456789abcdef";
     for (const [path, body] of [
       ["/api/wallet/deduct", { amount: 1, idempotencyKey: key }],
       ["/api/wallet/charge", { action: "email.send", idempotencyKey: "ORDER:x" }],
       ["/api/wallet/transfer", { toWorkspaceId: "ws-b", amount: 1, idempotencyKey: key }],
+    ] as const) {
+      const res = await call("POST", path, body);
+      expect(res.status, path).toBe(400);
+      expect(await res.json(), path).toMatchObject({ code: "IDEMPOTENCY_KEY_RESERVED" });
+    }
+    // Story 3.7: subscription-plans' grant keys (per period and per paid plan order) are reserved too.
+    for (const [path, body] of [
+      ["/api/wallet/deduct", { amount: 1, idempotencyKey: "plan-credits:free:0" }],
+      ["/api/wallet/charge", { action: "email.send", idempotencyKey: "Plan-Credits:pro:order:plan_0123456789abcdef01234567" }],
+      ["/api/wallet/transfer", { toWorkspaceId: "ws-b", amount: 1, idempotencyKey: "plan-credits:pro:0" }],
     ] as const) {
       const res = await call("POST", path, body);
       expect(res.status, path).toBe(400);
@@ -613,7 +627,7 @@ describe("review fixes (story 3.6)", () => {
     world.markPaid(orderId);
     world.tamper(orderId, { received: 14_999 });
     const short = await deliver(await world.signed(orderId));
-    expect(short.status).toBe(200);
+    expect(short.status).toBe(409);
     expect(await short.json()).toMatchObject({ status: "AMOUNT_NOT_RECEIVED", credited: false });
     expect(await balanceMilli()).toBe(0);
     world.tamper(orderId, { received: undefined });

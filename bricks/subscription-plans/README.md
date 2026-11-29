@@ -5,7 +5,8 @@ workspace (provisioned on the default tier the first time it is read), feature a
 credits granted through credit-wallet once per period.
 
 Exports: `createPlanRoutes`, `createPlanEntitlementMiddleware`, `planEntitlementMiddleware`, `requireFeature`,
-`PlanService`, `runPlanCreditSweep` and the types. Tables: `sub_plans` (global), `sub_subscriptions`. Every error answer
+`PlanService`, `runPlanCreditSweep`, `confirmPlanOrder`, `parsePlanCatalog` and the types. Tables: `sub_plans` (global),
+`sub_subscriptions`, `sub_plan_orders`. Every error answer
 is `{ error: { code, message } }`.
 
 ## Using it
@@ -42,9 +43,123 @@ app.post("/api/ai/deep-analysis", requireFeature("deep_ai"), handler); // 403 FE
 ```
 
 - A switch to a priced plan needs a paid state and may not cost more than the current plan (402 `PAYMENT_REQUIRED`);
-  a plan id with no plan row is 404 `PLAN_NOT_FOUND`.
-- With the `planCredits` setting (`"free:100,pro:1000"`) and credit-wallet enabled, each plan's credits are granted once
-  per `creditPeriod`, on read and by the per-minute sweep.
+  a plan id with no plan row is 404 `PLAN_NOT_FOUND`. An upgrade is paid for through `POST /subscriptions/checkout`
+  (below).
+- With the `planCredits` setting (`"free:100,pro:1000"`) and credit-wallet enabled, each free plan's credits (a plan
+  priced 0) are granted once per `creditPeriod`, on read and by the per-minute sweep. A priced plan's credits are
+  granted only with a verified payment (story 3.7, below).
+
+## Paid plan changes (story 3.7)
+
+A plan upgrade, and the credits that come with it, happen only after the payment provider confirms the payment through
+a signed webhook. No client call, return URL, "verify" call, plan-change route or MCP tool upgrades a plan or grants a
+priced plan's credits.
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `planCatalog` | `plan:price:interval` entries, such as `free:0:month,pro:100:month` (price in the currency's minor unit) | empty |
+| `paymentProvider` | `cashfree`, `stripe`, or empty (no provider) | empty |
+| `paymentEnvironment` | `sandbox` or `production`; must be set with a provider | empty |
+| `paymentCurrency` | an ISO 4217 code, such as `INR` | empty |
+| `publicOrigin` | the app's public address, `https://host[:port]` | empty: the request's host, over https |
+
+The Worker secrets are credit-wallet's (`PX_PAYMENT_KEY_ID`, `PX_PAYMENT_SECRET_KEY`; see its README), plus for Stripe
+this brick's own endpoint signing secret `PX_PLANS_WEBHOOK_SECRET` (falling back to `PX_PAYMENT_WEBHOOK_SECRET`). The
+assembler then passes `resolvePaymentGateway` from `@poc/gateway-adapters/configured`; the brick never imports a provider
+package. A host can pass its own `gateway` route option instead.
+
+```sh
+# Owner or admin (subscription-plans/subscriptions.change). Records a pending order for the plan's price; the plan does
+# not change here. Cashfree needs customerPhone.
+curl -X POST "$APP/api/subscriptions/checkout" -b cookies.txt -H "Origin: $APP" -H "x-workspace-id: $WS" \
+  -H "Content-Type: application/json" -d '{"planId":"pro","customerPhone":"9999999999"}'
+# -> 201 { "order": { "orderId", "planId", "amountMinor", "currency", "status": "pending" }, "order_id", "payment_session_id" }
+```
+
+- **Plans by configuration.** Each `planCatalog` entry makes that plan exist with exactly that price and interval (its
+  name and features are kept as an operator set them). `POST /plans` answers 409 `PLAN_CONFIGURED` for a declared plan;
+  change the setting instead.
+- **Default tier.** The default tier (`defaultTier`) must be a free plan. The routes refuse to build when `planCatalog`
+  prices it above 0. Provisioning refuses a default plan priced above 0 and inserts nothing, so no workspace is ever put
+  on a priced plan without a payment.
+- **Checkout.** `POST /subscriptions/checkout { planId, customerPhone? }` records a pending plan order
+  (`sub_plan_orders`) with the plan's current price, the configured currency and the caller. It then creates the
+  provider order for exactly that amount. Nothing about the subscription changes. Renewing the plan the workspace holds
+  is allowed.
+
+  | Answer | When |
+  | --- | --- |
+  | 404 `PLAN_NOT_FOUND` | the plan does not exist |
+  | 400 `PLAN_NOT_PRICED` | a free plan: use `/subscriptions/change` |
+  | 409 `CHECKOUT_PENDING` | a checkout for the same plan has waited less than 30 minutes for its payment. An older one no longer blocks, and is still applied if its payment arrives. |
+  | 400 `CUSTOMER_DETAILS_REQUIRED` | Cashfree without a phone number |
+  | 503 `NOT_CONFIGURED` or `NOTIFY_URL_UNAVAILABLE` | no payment configuration, or no public address (set `publicOrigin`) |
+  | 502 | a provider error |
+
+- **The verified webhook.** `POST /plans/webhook` is the provider's endpoint.
+  - Cashfree is told to notify `https://<app>/api/plans/webhook` on each order. For Stripe, add an endpoint for that
+    URL with `payment_intent.succeeded`.
+  - It is outside the workspace guard, has no user, and is rate-limited per IP (`plans-webhook`).
+
+  It answers each delivery as follows:
+
+  | Situation | Answer | Effect |
+  | --- | --- | --- |
+  | Missing, forged or stale signature | 401 | Nothing changes. A warning is logged with no header, body or secret. |
+  | Order this brick did not create or record (another brick's, or unknown) | 200 | Nothing changes. |
+  | Provider does not show the order `PAID` yet (its webhook can arrive first) | 409 `PAYMENT_NOT_CONFIRMED` | Nothing changes. The provider retries. |
+  | Provider unreachable | 502 | Nothing changes. The provider retries. |
+  | Re-fetched order differs from the stored one (id, amount, currency or customer), or its plan no longer exists | 200 `verification_mismatch` | Order marked `mismatch` once: terminal, audited (`subscription.plan_payment_mismatch`). The log names the field only. It is never applied, and the provider is not asked to retry. |
+  | Paid and matches | 200 | Applied at the price stored with the order, which is what the provider charged, even if the plan was repriced since. |
+
+  Applying is one D1 batch. It claims the order (`pending` to `applied`, with a fresh token) and switches the
+  subscription only if the claim is this call's. The subscription gets:
+  - the plan and status `active`, not set to cancel;
+  - a paid period of one calendar month (clamped: Jan 31 plus a month is the end of February) or year. For a
+    `one_time` plan, ten years.
+
+  A renewal of the plan the workspace holds extends from the end of its running period; anything else starts now. A
+  replayed or concurrent delivery finds the order claimed and answers 200 `already_processed`.
+- **The credit refill.** After the switch, the plan's `planCredits` are granted through credit-wallet under the ledger
+  key `plan-credits:<plan>:order:<orderId>`, so each paid order adds its credits once however often the webhook
+  arrives. credit-wallet refuses client idempotency keys starting with `plan-credits:` (400
+  `IDEMPOTENCY_KEY_RESERVED`).
+
+  A grant can fail: the workspace has no wallet and is not live, or the key is held by another operation (logged
+  `plan_refill_key_reused`). The order then stays unrefilled. It is retried by a replayed webhook, and by the
+  per-minute sweep after an hour (`refill_retry_after`). Stuck orders, such as a workspace that is gone, wait out their
+  delay and cannot block newer ones. A plan with no credits grants nothing.
+- **When a paid period ends.** A priced plan whose period has ended falls back to the default tier on the next read of
+  the subscription. This covers a renewal that was not paid and a plan set to cancel at period end; a plan set to cancel
+  keeps its features until then.
+  - The row is rewritten to the default tier: `active`, ten years, not set to cancel.
+  - The lapse is audited once (`subscription.plan_lapsed`).
+  - Every entitlement read goes through that path: `GET /subscriptions/current`, the entitlement middleware,
+    `requireFeature`, `hasFeature` and `getQuota`.
+  - The write is conditional on the period end it read, so a renewal applied meanwhile is never undone.
+  - No credit is taken back. Getting the plan back needs a new payment.
+- **Free plans.** A new workspace on a plan priced 0 gets its credits once per period (`plan-credits:<plan>:<period>`),
+  at most once even under concurrent reads and repeated sweeps.
+- **Free credits and the AI cap.** Free-plan credits are real credits. With llm-gateway's caps, the free users together
+  can use up the app's global daily AI call cap (`dailyCallCap`), leaving none for paying workspaces that day. The
+  per-workspace cap bounds each one. Separate caps per plan are not built yet (story 3.11).
+- **Priced plans reached another way.** A paid workspace may still switch to a cheaper priced plan with
+  `POST /subscriptions/change` (the period end is kept), but that plan's credits are not granted: a priced plan's
+  credits come only with its own verified payment. A subscription that host code or an operator puts on a priced plan
+  gets no credits either.
+- **Audit.** With audit-trail enabled (`auditRecorder`, optional), each of these is written once, as a system action,
+  keyed by the order, the ledger key or the lapsed period:
+  - a paid upgrade (`subscription.plan_upgraded`);
+  - a mismatched payment (`subscription.plan_payment_mismatch`);
+  - a lapse (`subscription.plan_lapsed`);
+  - each real credit grant, periodic or paid (`subscription.plan_credits_granted`).
+
+  Without audit-trail, the same events are log lines.
+- **Erasure.** A user's erasure anonymizes `sub_plan_orders.user_id`; the order rows, the money record, are kept. An
+  anonymized order that is still pending can never be applied: its customer no longer matches.
+- **Downgrades and cancellations** do what they did before: no refund, no credit taken back (refunds are epic 5).
+- **MCP.** The app's MCP tools are its workspace-guarded API routes called with an API key, under the same checks: a
+  key can start a checkout but cannot apply one. The webhook is not a tool.
 
 ## Conformance
 
@@ -68,3 +183,4 @@ These writes check no permission, each for its reason (manifest `permissionExemp
 | Route | Why | Guarded by |
 | --- | --- | --- |
 | `POST /plans` | platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it | `platformOperatorRefusal` |
+| `POST /plans/webhook` | payment provider webhook: no caller and no workspace; authenticated by the provider's signature over the raw body (verifyWebhook) | `verifyWebhook` |

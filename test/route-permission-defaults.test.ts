@@ -163,7 +163,21 @@ const PINS: Record<string, Pin | "exempt"> = {
     noCtx: 403,
     app: plan,
   },
+  // Story 3.7: starting a paid plan change is the same permission as switching plans; without a payment gateway it is
+  // 503 NOT_CONFIGURED for the roles that pass.
+  "subscription-plans POST /subscriptions/checkout": {
+    path: "/subscriptions/checkout",
+    body: { planId: "pro" },
+    permission: "subscriptions.change",
+    allowed: OWNER_ADMIN,
+    apiKey: "defaults",
+    noSession: 401,
+    noCtx: 403,
+    app: plan,
+  },
   "subscription-plans POST /plans": "exempt",
+  // Story 3.7: the payment provider's webhook (no caller, no workspace); its guard is the signature check.
+  "subscription-plans POST /plans/webhook": "exempt",
   "metered-usage POST /events": {
     path: "/events",
     body: { meterKey: "m", value: 1 },

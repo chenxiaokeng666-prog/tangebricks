@@ -14,6 +14,7 @@ import wallet0003 from "../../credit-wallet/migrations/0003_order_currency.sql?r
 import wallet0004 from "../../credit-wallet/migrations/0004_milli_credits.sql?raw";
 import migration0001 from "../migrations/0001_subscription_plans.sql?raw";
 import migration0002 from "../migrations/0002_plan_credits.sql?raw";
+import migration0003 from "../migrations/0003_plan_orders.sql?raw";
 import {
   PLAN_CREDIT_RETRY_DELAY_MS,
   PLAN_CREDIT_SWEEP_LIMIT,
@@ -38,6 +39,7 @@ const DAY = 86_400_000;
 
 async function reset(): Promise<void> {
   for (const t of [
+    "sub_plan_orders",
     "sub_subscriptions",
     "sub_plans",
     "credit_ledger",
@@ -50,7 +52,7 @@ async function reset(): Promise<void> {
   ]) {
     await db.prepare(`DROP TABLE IF EXISTS ${t}`).run();
   }
-  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, migration0001, migration0002]) await applyMigration(db, sql);
+  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, migration0001, migration0002, migration0003]) await applyMigration(db, sql);
   for (const id of [WS_A, WS_B]) await registerWorkspace(id);
 }
 
@@ -292,7 +294,7 @@ describe("the per-minute sweep (story 1.20)", () => {
     const service = new PlanService(db, "free", CREDITS);
     await service.getSubscription(WS_A);
     const first = await runPlanCreditSweep({ env: { DB: db }, options: CREDITS });
-    expect(first).toEqual({ scanned: 0, granted: 0, alreadyGranted: 0, failed: 0 }); // A's period 0 is marked
+    expect(first).toEqual({ scanned: 0, granted: 0, alreadyGranted: 0, failed: 0, refills: 0 }); // A's period 0 is marked
     expect(await db.prepare("SELECT COUNT(*) AS n FROM sub_subscriptions").first<{ n: number }>()).toEqual({ n: 1 });
 
     const nextMonth = Date.now() + 35 * DAY;
@@ -328,7 +330,7 @@ describe("the per-minute sweep (story 1.20)", () => {
     expect(firstRun.granted).toBe(PLAN_CREDIT_SWEEP_LIMIT - 1);
     expect(firstRun.failed).toBe(1); // suspended with no wallet: credit-wallet opens none
     const secondRun = await runPlanCreditSweep({ env: { DB: db }, options: CREDITS });
-    expect(secondRun).toEqual({ scanned: 5, granted: 5, alreadyGranted: 0, failed: 0 }); // the failed one is waiting to retry
+    expect(secondRun).toEqual({ scanned: 5, granted: 5, alreadyGranted: 0, failed: 0, refills: 0 }); // the failed one is waiting to retry
     expect(await marker(ids[0]!)).toBeNull();
     expect(await balance(ids[0]!)).toBe(0);
     expect(await balance(ids[1]!)).toBe(100_000);

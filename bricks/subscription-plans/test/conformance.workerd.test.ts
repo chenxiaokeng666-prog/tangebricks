@@ -6,6 +6,7 @@ import { runBrickConformance } from "@poc/harness/conformance";
 import { conformanceContext } from "../../multi-workspace/test/support/conformance-context.ts";
 import m0001 from "../migrations/0001_subscription_plans.sql?raw";
 import m0002 from "../migrations/0002_plan_credits.sql?raw";
+import m0003 from "../migrations/0003_plan_orders.sql?raw";
 import { createPlanRoutes, PlanService } from "../src/index.ts";
 
 // The routes read the workspace from the verified context only; conformanceContext stands in for the identity and
@@ -85,6 +86,9 @@ runBrickConformance({
       headers: { "x-workspace-id": "ws_conf_err", "x-test-role": "member", "Content-Type": "application/json" },
       body: { planId: "free" },
     },
+    // Story 3.7: no identity; and the provider webhook with no payment configured (503 NOT_CONFIGURED).
+    { method: "POST", path: "/subscriptions/checkout", body: { planId: "pro" } },
+    { method: "POST", path: "/plans/webhook", body: { order_id: "plan_000000000000000000000000" } },
     // A workspace owner who is not a platform operator cannot write the global catalog.
     {
       method: "POST",
@@ -105,6 +109,7 @@ describe("subscription-plans: racing writes and replays", () => {
     await db.prepare("DROP TABLE IF EXISTS sub_plans").run();
     await applyMigration(db, m0001);
     await applyMigration(db, m0002);
+    await applyMigration(db, m0003);
   });
 
   const call = async (path: string, body?: unknown, headers: Record<string, string> = {}) =>

@@ -53,8 +53,9 @@ per IP (`checkout-webhook`).
   the signature (401 when it does not hold; 200 `ignored` for a correctly signed event that names no order). It then finds the session by its id, re-fetches the provider order, and requires it to be `PAID`
   with the session's id, exactly its total, its currency and its customer. A difference answers 409 and changes
   nothing. A match marks the session completed and issues one invoice (numbered `INV-<session id>`, with the session's
-  line items) in one batch; a repeated delivery answers 200 `already_processed` and issues nothing. 200 also answers a
-  session that is not paid yet, and a session the brick never recorded (logged at error level with the order id and
+  line items) in one batch; a repeated delivery answers 200 `already_processed` and issues nothing. Story 3.7: an order
+  the provider does not show paid yet answers 409 `PAYMENT_NOT_CONFIRMED` (its webhook can arrive first, so it
+  retries) and the session stays pending. 200 also answers a session the brick never recorded (logged at error level with the order id and
   provider reference, for reconciliation); 502 means the provider could not be asked, so it retries.
 
 ## Taking real payments by configuration (story 3.6)

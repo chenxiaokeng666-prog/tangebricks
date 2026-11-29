@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — story 3.7
+
+- `POST /checkout/webhook` answers 409 `PAYMENT_NOT_CONFIRMED` (was 200) when the order re-fetched from the provider is
+  not paid yet, so the provider retries a webhook that arrived before the payment shows. The session stays pending. The
+  version is unchanged.
+
 ## 1.1.0 — payments by configuration
 
 ### Story 3.6: test-mode checkout
