@@ -6616,8 +6616,8 @@
     "notes": []
   },
   "provenance": {
-    "generatedAt": "2026-11-29T05:57:04.826Z",
-    "gitSha": "0a19cfaf1b7d87f389082f525f0a1e8b2ec4fce0",
+    "generatedAt": "2026-11-29T07:24:55.422Z",
+    "gitSha": "e7c7df1864a91f25bcddece0950fb9dd3d9648bc",
     "gitDirty": false,
     "generator": "scripts/measure-importer-fidelity.ts",
     "inputKind": "measured"
