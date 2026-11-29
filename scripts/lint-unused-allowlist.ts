@@ -85,7 +85,7 @@ export const UNUSED_ALLOWLIST: readonly UnusedAllowance[] = [
   {
     file: "package.json",
     kind: "devDependencies",
-    names: ["@poc/dynamic-entities", "@poc/integration-connections", "@poc/integrations", "@poc/studio-api", "@poc/studio-web"],
+    names: ["@poc/dynamic-entities", "@poc/gateway-adapters", "@poc/integration-connections", "@poc/integrations", "@poc/studio-api", "@poc/studio-web"],
     reason: REASON.rootWorkspaceLinks,
   },
   { file: "packages/blueprint/src/issues.ts", kind: "exports", names: ["missingSecretsRemediation"], reason: REASON.proofInput },

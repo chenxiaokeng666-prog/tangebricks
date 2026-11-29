@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "c3d0d750035076962ddc384329a915408e1c43d7f29b59009707aab2c14ad090",
+  "catalogVersion": "7df39be6aadc6c0286f100dee695e2fc3ecb6ea6c86ffb65598c1f64da3fe05c",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -388,7 +388,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "checkout-gateway",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -415,6 +415,27 @@ export const catalog: Catalog = {
             "example": "INR",
             "maxLength": 3,
             "default": ""
+          },
+          "paymentProvider": {
+            "type": "string",
+            "pattern": "^(|cashfree|stripe)$",
+            "example": "cashfree",
+            "maxLength": 8,
+            "default": ""
+          },
+          "paymentEnvironment": {
+            "type": "string",
+            "pattern": "^(|sandbox|production)$",
+            "example": "sandbox",
+            "maxLength": 10,
+            "default": ""
+          },
+          "publicOrigin": {
+            "type": "string",
+            "pattern": "^(|https://[a-z0-9.-]+(:[0-9]{1,5})?)$",
+            "example": "https://app.example.com",
+            "maxLength": 200,
+            "default": ""
           }
         },
         "nodes": [],
@@ -423,7 +444,7 @@ export const catalog: Catalog = {
           "category": "billing",
           "summary": "Multi-gateway checkout sessions, tax, and invoicing.",
           "maturity": "beta",
-          "maturityReason": "Sessions, tax and invoices persist in D1. Provider orders go through a passed PaymentGateway (Stripe, Cashfree adapters exist); none is wired by default, so a session gets a synthetic placeholder URL",
+          "maturityReason": "Sessions, tax and invoices persist in D1. Stripe, Cashfree adapters are wired by configuration (paymentProvider plus secrets); none is wired by default, so a session gets a synthetic placeholder URL",
           "behaviourTest": "test/checkout.test.ts",
           "keywords": [
             "payments",
@@ -434,6 +455,24 @@ export const catalog: Catalog = {
             "tax"
           ]
         },
+        "secrets": [
+          {
+            "name": "PX_PAYMENT_KEY_ID",
+            "optional": true
+          },
+          {
+            "name": "PX_PAYMENT_SECRET_KEY",
+            "optional": true
+          },
+          {
+            "name": "PX_PAYMENT_WEBHOOK_SECRET",
+            "optional": true
+          },
+          {
+            "name": "PX_CHECKOUT_WEBHOOK_SECRET",
+            "optional": true
+          }
+        ],
         "rateLimits": [
           {
             "method": "POST",
@@ -487,6 +526,35 @@ export const catalog: Catalog = {
               "options": {
                 "currency": {
                   "$setting": "paymentCurrency"
+                },
+                "paymentProvider": {
+                  "$setting": "paymentProvider",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "paymentEnvironment": {
+                  "$setting": "paymentEnvironment",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "gatewayResolver": {
+                  "$import": "@poc/gateway-adapters/configured",
+                  "export": "resolvePaymentGateway",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "publicOrigin": {
+                  "$setting": "publicOrigin",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
                 }
               },
               "guardPaths": [
@@ -807,7 +875,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "credit-wallet",
-        "version": "1.2.0",
+        "version": "1.3.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -855,6 +923,27 @@ export const catalog: Catalog = {
             "pattern": "^(|[a-z][a-z0-9_.:-]{0,63}:[0-9]{1,6}([.][0-9]{1,3})?(,[a-z][a-z0-9_.:-]{0,63}:[0-9]{1,6}([.][0-9]{1,3})?)*)$",
             "example": "email.send:0.2,message.send:0.5",
             "maxLength": 512,
+            "default": ""
+          },
+          "paymentProvider": {
+            "type": "string",
+            "pattern": "^(|cashfree|stripe)$",
+            "example": "cashfree",
+            "maxLength": 8,
+            "default": ""
+          },
+          "paymentEnvironment": {
+            "type": "string",
+            "pattern": "^(|sandbox|production)$",
+            "example": "sandbox",
+            "maxLength": 10,
+            "default": ""
+          },
+          "publicOrigin": {
+            "type": "string",
+            "pattern": "^(|https://[a-z0-9.-]+(:[0-9]{1,5})?)$",
+            "example": "https://app.example.com",
+            "maxLength": 200,
             "default": ""
           }
         },
@@ -932,7 +1021,7 @@ export const catalog: Catalog = {
           "category": "billing",
           "summary": "Atomic double-entry credit ledger, balance invariant engine, and idempotency keys.",
           "maturity": "beta",
-          "maturityReason": "NO_DEFAULT_ADAPTER: Provider adapters exist (@poc/gateway-adapters) but none is wired by default; payment routes answer 503 NOT_CONFIGURED until a host passes a gateway and a currency.",
+          "maturityReason": "Cashfree and Stripe are wired by configuration (paymentProvider plus secrets); none is set by default, so payment routes answer 503 until one is.",
           "behaviourTest": "test/credit-wallet.test.ts",
           "keywords": [
             "credits",
@@ -943,6 +1032,24 @@ export const catalog: Catalog = {
             "topup"
           ]
         },
+        "secrets": [
+          {
+            "name": "PX_PAYMENT_KEY_ID",
+            "optional": true
+          },
+          {
+            "name": "PX_PAYMENT_SECRET_KEY",
+            "optional": true
+          },
+          {
+            "name": "PX_PAYMENT_WEBHOOK_SECRET",
+            "optional": true
+          },
+          {
+            "name": "PX_WALLET_WEBHOOK_SECRET",
+            "optional": true
+          }
+        ],
         "rateLimits": [
           {
             "method": "POST",
@@ -996,7 +1103,7 @@ export const catalog: Catalog = {
         "adapters": {
           "paymentGateway": {
             "default": "fake",
-            "reason": "No gateway is wired by default (payment routes answer 503 NOT_CONFIGURED); the fake is test-only. Marked fake so the derived tier stays below production until a real adapter exists."
+            "reason": "No provider by default: payment routes answer 503 NOT_CONFIGURED until paymentProvider, paymentCurrency and the provider's secrets are set (story 3.6). Marked fake so the derived tier stays below production until the live sandbox proof is recorded."
           }
         },
         "privacy": {
@@ -1081,6 +1188,35 @@ export const catalog: Catalog = {
                 },
                 "defaultActionCosts": {
                   "$setting": "defaultActionCosts"
+                },
+                "paymentProvider": {
+                  "$setting": "paymentProvider",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "paymentEnvironment": {
+                  "$setting": "paymentEnvironment",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "gatewayResolver": {
+                  "$import": "@poc/gateway-adapters/configured",
+                  "export": "resolvePaymentGateway",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "publicOrigin": {
+                  "$setting": "publicOrigin",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
                 }
               },
               "guardPaths": [

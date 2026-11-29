@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0 — payments by configuration, credited only by the verified webhook
+
+### Story 3.6: test-mode checkout
+
+- New settings `paymentProvider` (`cashfree`, `stripe`, or empty, the default) and `paymentEnvironment` (`sandbox` or
+  `production`, empty by default: either one must be set explicitly, neither is assumed). With a provider set, the assembler passes
+  `resolvePaymentGateway` from `@poc/gateway-adapters/configured`, and the routes build that provider's gateway per
+  request from the optional Worker secrets `PX_PAYMENT_KEY_ID`, `PX_PAYMENT_SECRET_KEY` and `PX_PAYMENT_WEBHOOK_SECRET`.
+  A missing secret, an unknown provider or a Stripe key for the other environment answers 503 `NOT_CONFIGURED`. Without
+  a provider nothing changes, and the assembled entry is the same apart from the version.
+- With a configured gateway the wallet is credited only by the verified webhook. `POST /payments/verify` (the client's
+  return path) then reports the stored order's state (`pending` or `PAID`, always `credited: false`) and never credits. A
+  host that passes its own `gateway` keeps the earlier verify behaviour.
+- `POST /payments/create-order` takes an optional `customerPhone` (8 to 15 digits, optional leading +). It is passed to
+  the provider and never stored. Cashfree refuses an order without one (400 `CUSTOMER_DETAILS_REQUIRED`). The provider is
+  told to notify this brick's own `/payments/webhook` (Cashfree's `order_meta.notify_url`).
+- A refused webhook (missing, forged or stale signature) now writes a warning log line. The line holds no header, body
+  or secret.
+- New setting `publicOrigin` (the app's public `https://` address) and optional secret `PX_WALLET_WEBHOOK_SECRET` (this
+  brick's own Stripe endpoint secret, falling back to `PX_PAYMENT_WEBHOOK_SECRET`). The notify URL is `publicOrigin`,
+  else the request's host over https; a host no provider can reach is 503 `NOTIFY_URL_UNAVAILABLE`.
+- Client idempotency keys starting with `order:` are refused (400 `IDEMPOTENCY_KEY_RESERVED`) on `/wallet/deduct`,
+  `/wallet/charge` and `/wallet/transfer`. When an order's ledger key is held by anything but that order's top-up,
+  `confirmOrder` returns `ledger_key_conflict` (500 on the routes, logged) instead of `already_processed`.
+
 ## 1.2.0 — shadow report
 
 ### Story 2.11: migration switch

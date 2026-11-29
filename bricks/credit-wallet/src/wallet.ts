@@ -47,7 +47,7 @@ export type ConfirmResult =
   | { status: "already_processed"; credited: false }
   /** Story 2.3: the provider's order differs from the stored one in `field`. Nothing was credited. */
   | { status: "verification_mismatch"; credited: false; field: PaymentMismatchField; workspaceId: string }
-  | { status: "order_not_found" | "wallet_not_found" | "gateway_error" | "invalid_amount"; credited: false }
+  | { status: "order_not_found" | "wallet_not_found" | "gateway_error" | "invalid_amount" | "ledger_key_conflict"; credited: false }
   | { status: string; credited: false };
 
 export interface OrderRow {
@@ -471,7 +471,16 @@ export function createWallet(db: D1Like, gateway: PaymentGateway | undefined, op
         const balanceAfterMilli = (await ledgerRowFor(order.workspace_id, key))?.balance_after_milli ?? 0;
         return { status: "PAID", credited: true, creditsMilli, amount: order.amount, balanceAfterMilli };
       } catch (error) {
-        if (isDuplicateKey(error)) return { status: "already_processed", credited: false };
+        if (isDuplicateKey(error)) {
+          // Story 3.6: already processed only when the row under the key is this order's own top-up (a concurrent
+          // confirmation that won). Anything else under `order:<id>` is a key collision: nothing was credited, and it
+          // is an error, so the provider retries and someone looks, never a silent "already processed".
+          const existing = await ledgerRowFor(order.workspace_id, key);
+          const meta = parseMetadata(existing?.metadata ?? null);
+          if (existing?.type === "topup" && meta !== null && meta.order_id === orderId) return { status: "already_processed", credited: false };
+          console.error(`credit-wallet: the ledger key of a paid order is held by another operation; nothing was credited (order ${orderId})`);
+          return { status: "ledger_key_conflict", credited: false };
+        }
         throw error;
       }
     },

@@ -109,6 +109,7 @@
     "@poc/blueprint": "workspace:*",
     "@poc/credit-wallet": "workspace:*",
     "@poc/dynamic-entities": "workspace:*",
+    "@poc/gateway-adapters": "workspace:*",
     "@poc/harness": "workspace:*",
     "@poc/integration-connections": "workspace:*",
     "@poc/integrations": "workspace:*",

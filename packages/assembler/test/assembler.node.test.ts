@@ -90,6 +90,10 @@ describe("the two-brick blueprint", () => {
       minOrderAmount: 100,
       paymentCurrency: "",
       defaultActionCosts: "",
+      // Story 3.6: the payment provider settings (no provider and no environment by default).
+      paymentProvider: "",
+      paymentEnvironment: "",
+      publicOrigin: "",
     });
   });
 
@@ -170,7 +174,7 @@ describe("a blueprint that cannot be assembled is refused with a reason that nam
     [
       "an unknown setting",
       { project: "p", bricks: ["multi-workspace", { id: "credit-wallet", config: { creditPerUnit: 2 } }] },
-      /credit-wallet: unknown setting "creditPerUnit" \(known: creditsPerUnit, defaultActionCosts, minOrderAmount, paymentCurrency\)/,
+      /credit-wallet: unknown setting "creditPerUnit" \(known: creditsPerUnit, defaultActionCosts, minOrderAmount, paymentCurrency, paymentEnvironment, paymentProvider, publicOrigin\)/,
     ],
     [
       "a setting of the wrong type",
@@ -489,10 +493,11 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // versions) and the entry (its BUILD_SHA).
       // Story 3.4: multi-workspace 2.0.0 (a version bump only; no permission resolver in this app) changes project.json
       // and the entry's BUILD_SHA again.
-      "project.json": "2df5bc57a8c14058d63778ddde9bbbeb9499166efaa16531d637946ad9f94ae0",
+      // Story 3.6: credit-wallet 1.3.0 (three new payment settings, default off) changes project.json and the entry's BUILD_SHA.
+      "project.json": "213d4cf838151d258f5109cce1b509023bfc7236d6a681059412e56711e9d12e",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (the workspace-data purge, the suspension check and its app.use lines).
-      "src/index.ts": "10f3de7e420e075afc37ec0aeec6430199a634b36f734dd13ac1e6308e39eb71",
+      "src/index.ts": "d0de613f133596f0139acdf9d2aeaa79cd3f577adce49aba6c2244c2b9e757de",
       "src/privacy.generated.ts": "ba26b34aa0ccb0c17252bd363257922513fec8cd5e9f0524960cab369667d1cb",
       "wrangler.jsonc": "d678c83f4dd70ff4bfc1dc7e2e75953a9a8d0e0216061d82308bd562c1f4625b",
     });
@@ -515,11 +520,12 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // Story 2.11: credit-wallet 1.2.0 changes project.json and the entry (BUILD_SHA), as above.
       // Story 3.4: multi-workspace 2.0.0 and dynamic-entities 1.1.0 (version bumps only; no permission resolver in this
       // app) change project.json and the entry's BUILD_SHA.
-      "project.json": "ec323a1faa339419a2cf828feedde3582be081f05c7cdf966e314fa2a4fe8830",
+      // Story 3.6: credit-wallet 1.3.0 changes project.json and the entry's BUILD_SHA, as above.
+      "project.json": "52370d9ce45665590deef20aa0411b1dd19a3a4d6f766151ba107a8ed2780c1f",
       "src/entities.json": "5b153446783e693c0ada62b9c2626071e38f3e3e9bb047dd5a3a39c24179ba0a",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (purge, including the declared entity's table, and the suspension check).
-      "src/index.ts": "68121f76d10f269ee4a932812004937033babc849d475130f77f46e29b7b923e",
+      "src/index.ts": "dba989360315433b78f9959500c9d05cbfb59d31d128476a276d7b2ab213d963",
       "src/privacy.generated.ts": "bc55b8ec274212576be78816651cd415ba40a3bc82e750fd25267acc576917dd",
       "wrangler.jsonc": "d7c0046626c2da81eca662bc64f38619da75b0d48f4978b1dc37ecf5eb8c3c0b",
     });

@@ -64,6 +64,7 @@ export {
   isPaymentCurrency,
   minorUnitExponent,
   readBoundedText,
+  paymentNotifyUrl,
   toMinorUnits,
 } from "./payment-gateway.ts";
 export type { ExpectedPayment, GatewayOrder, PaymentCheck, PaymentGateway, PaymentMismatchField, WebhookVerification } from "./payment-gateway.ts";

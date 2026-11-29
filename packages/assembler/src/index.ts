@@ -25,6 +25,7 @@ export {
   IntegrationRateLimitSchema,
   IntegrationTriggerSchema,
   IntegrationUiSchema,
+  IMPORTABLE_MODULES,
   ManifestSchema,
   NODE_PORT_DATA_TYPES,
   NodePackManifestSchema,

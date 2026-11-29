@@ -6,3 +6,5 @@ export { createZeptoMailAdapter } from "./zeptomail.ts";
 export type { ZeptoMailAdapterOptions } from "./zeptomail.ts";
 export { createMetaWhatsAppAdapter } from "./meta-whatsapp.ts";
 export type { MetaWhatsAppAdapterOptions } from "./meta-whatsapp.ts";
+export { resolvePaymentGateway } from "./configured-payment-gateway.ts";
+export type { PaymentGatewayRequest, PaymentGatewayResolver } from "./configured-payment-gateway.ts";

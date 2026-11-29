@@ -7,6 +7,7 @@
 //   pnpm live:studio-deploy -- --state-dir <folder> --blueprint core-auth  story 1.19: the core-auth preview proof (below)
 //   pnpm live:studio-deploy -- --state-dir <folder> --blueprint reference-ai-saas  story 3.1: the public reference app (below)
 //   pnpm live:studio-deploy -- --state-dir <folder> --blueprint reference-ai-saas --llm-check  story 3.5: plus the charged model call
+//   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --payment-check  story 3.6: plus one Cashfree sandbox payment
 //   (SIGINT or SIGTERM during any run tears down what the ledger lists before the process exits.)
 //
 // --blueprint core-auth (story 1.19) proves the safe secrets path instead: a core-auth project whose only secret value is
@@ -33,6 +34,14 @@
 // one charged call that debits the funded wallet once, and one over the workspace cap (429, never reaches the model).
 // Without --llm-check the test deploy runs with dailyCallCap 0, so no model call can happen at all. The deployment is torn
 // down at the end as always.
+//
+// --payment-check (story 3.6, opt-in, reference-ai-saas only): the test deploy's credit-wallet takes INR payments through
+// Cashfree's SANDBOX (checked in the deployed build before any order); the sandbox keys come from CASHFREE_SANDBOX_APP_ID
+// and CASHFREE_SANDBOX_SECRET_KEY and are stored in Studio's vault as the Worker secrets PX_PAYMENT_KEY_ID and
+// PX_PAYMENT_SECRET_KEY. In a fresh workspace the app creates one sandbox order (at most 2 per run, 1 rupee), a forged and
+// an unsigned webhook are refused, the order is paid with the sandbox's success UPI id through Cashfree's order pay API
+// (the script's Cashfree requests may only reach https://sandbox.cashfree.com), and the wallet must be credited exactly
+// once, by the verified webhook alone, within the timeout. Torn down at the end as always.
 //
 // Env (from an env file OUTSIDE the repositories, never printed): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (the scoped
 // deploy token), PX_TELEMETRY_SECRET (Studio's root secret; the Workers get only values derived from it).
@@ -123,6 +132,76 @@ export function referenceLlmCapsOps(llmCheck: boolean): Array<Record<string, unk
     },
   ];
 }
+/** Story 3.6 (--payment-check): the most Cashfree sandbox orders one run creates, whatever happens. */
+export const LIVE_PAYMENT_MAX_ORDERS = 2;
+/** Story 3.6: the order's amount, in whole rupees (the wallet's unit): one rupee. */
+export const LIVE_PAYMENT_AMOUNT = 1;
+/** Story 3.6: credits per rupee in the reference app (credit-wallet's default), so one rupee credits 1000 milli-credits. */
+export const LIVE_PAYMENT_CREDITED_MILLI = LIVE_PAYMENT_AMOUNT * 1000;
+/** Story 3.6: a placeholder phone number for the sandbox customer (Cashfree requires one). */
+export const LIVE_PAYMENT_CUSTOMER_PHONE = "9999999999";
+/** Story 3.6: Cashfree's sandbox UPI id that always succeeds. */
+export const CASHFREE_SANDBOX_UPI_SUCCESS = "testsuccess@gocash";
+/** Story 3.6: the only Cashfree host the live proof (and its tests) may ever reach. */
+export const CASHFREE_SANDBOX_HOST = "sandbox.cashfree.com";
+/** Story 3.6: the Cashfree API version the payment step speaks (the adapter's own). */
+const CASHFREE_API_VERSION = "2023-08-01";
+
+/**
+ * Story 3.6: the credit-wallet settings of the reference app's live test deploy. With --payment-check the deployed app
+ * takes INR payments through Cashfree's SANDBOX; without it, nothing changes (no provider, payments answer 503).
+ */
+export function referencePaymentOps(paymentCheck: boolean): Array<Record<string, unknown>> {
+  if (!paymentCheck) return [];
+  return [
+    {
+      opId: "payment-live-sandbox",
+      type: "configure_brick",
+      brickId: "credit-wallet",
+      config: { paymentProvider: "cashfree", paymentEnvironment: "sandbox", paymentCurrency: "INR" },
+    },
+  ];
+}
+
+/**
+ * Story 3.6: the payment configuration a built app runs with, read from its assembled entry (the createWalletRoutes
+ * options the build bakes in), or null when the entry has no such call.
+ */
+export function paymentConfigFromEntry(
+  entry: string,
+): { provider: string | null; environment: string | null; currency: string | null; resolver: boolean } | null {
+  const options = /createWalletRoutes\(\{([^)]*)\}\)/.exec(entry)?.[1];
+  if (options === undefined) return null;
+  const read = (name: string) => new RegExp(`(?:^|[\\s,{])${name}: "([^"]*)"`).exec(options)?.[1] ?? null;
+  return {
+    provider: read("paymentProvider"),
+    environment: read("paymentEnvironment"),
+    currency: read("currency"),
+    resolver: /(?:^|[\s,{])gatewayResolver: [A-Za-z_$][\w$]*/.test(options),
+  };
+}
+
+/** Story 3.6: refuses (before anything is sent) any URL that is not https://sandbox.cashfree.com/... */
+export function assertCashfreeSandboxUrl(url: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new LiveProofRefusal("a Cashfree request with no valid URL was refused; nothing was sent");
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== CASHFREE_SANDBOX_HOST || parsed.port !== "" || parsed.username !== "" || parsed.password !== "")
+    throw new LiveProofRefusal(`a Cashfree request to ${parsed.host} was refused: only https://${CASHFREE_SANDBOX_HOST} is allowed; nothing was sent`);
+  return parsed;
+}
+
+/** Story 3.6: the way the payment step reaches Cashfree: the sandbox host only, never a redirect. */
+export function createCashfreeSandboxFetch(fetchImpl: (request: Request) => Promise<Response>): (request: Request) => Promise<Response> {
+  return async (request) => {
+    assertCashfreeSandboxUrl(request.url);
+    return fetchImpl(new Request(request, { redirect: "error" }));
+  };
+}
+
 export type LiveBlueprint = "invoice-flow" | "core-auth" | "reference-ai-saas";
 export const GRAPH_ID = "wf-debit";
 export const DEBIT_AMOUNT = 5;
@@ -223,6 +302,17 @@ export interface LiveStudioDeployDeps {
   llmCheck?: boolean;
   /** Story 3.5: reads the assembled entry of the build deployed to preview (default: Studio's own record of it). */
   readDeployedEntry?: (studio: { env: StudioApiEnv }, project: string) => Promise<string | null>;
+  /**
+   * Story 3.6 (--payment-check, reference-ai-saas only): one Cashfree SANDBOX payment credits the app's wallet through
+   * its verified webhook (at most LIVE_PAYMENT_MAX_ORDERS orders), and a forged webhook is refused.
+   */
+  paymentCheck?: boolean;
+  /** Story 3.6: the Cashfree sandbox keys (from the operator's env file), stored in Studio's vault for the test deploy. */
+  paymentKeys?: { appId: string; secretKey: string };
+  /** Story 3.6: how the payment step reaches Cashfree's sandbox (wrapped so only the sandbox host is ever reached). */
+  cashfreeFetch?: (request: Request) => Promise<Response>;
+  /** Story 3.6: how long to wait for the webhook to credit the wallet (default 180 s). */
+  paymentTimeoutMs?: number;
 }
 
 export interface LiveStudioDeployResult {
@@ -254,6 +344,15 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   }
   if (deps.llmCheck && deps.blueprint !== "reference-ai-saas")
     throw new LiveProofRefusal("--llm-check runs only with --blueprint reference-ai-saas; nothing was sent");
+  if (deps.paymentCheck && deps.blueprint !== "reference-ai-saas")
+    throw new LiveProofRefusal("--payment-check runs only with --blueprint reference-ai-saas; nothing was sent");
+  if (
+    deps.paymentCheck &&
+    (!deps.paymentKeys || deps.paymentKeys.appId.trim().length < 4 || deps.paymentKeys.secretKey.trim().length < 8 || !deps.cashfreeFetch)
+  )
+    throw new LiveProofRefusal(
+      "--payment-check needs CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY (pass the env file with node --env-file); nothing was sent",
+    );
   if (typeof deps.rootSecret !== "string" || deps.rootSecret.trim().length < 16)
     throw new LiveProofRefusal("PX_TELEMETRY_SECRET (Studio's root secret, 16+ characters) is required");
 
@@ -286,6 +385,7 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     controlPlaneSecret,
     webhookSecret,
     ...(deps.revokedToken ? { revokedToken: deps.revokedToken } : {}),
+    ...(deps.paymentCheck && deps.paymentKeys ? { cashfreeAppId: deps.paymentKeys.appId, cashfreeSecretKey: deps.paymentKeys.secretKey } : {}),
   };
   // secrets grows (brick secrets are generated below), so the redactor is rebuilt from it each time
   const hide = (text: string) => createRedactor(Object.values(secrets))(text);
@@ -424,6 +524,14 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
           readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
           accessKey: accessKeys.preview,
           llmCheck: deps.llmCheck === true,
+          payment:
+            deps.paymentCheck && deps.paymentKeys && deps.cashfreeFetch
+              ? {
+                  keys: deps.paymentKeys,
+                  cashfreeFetch: createCashfreeSandboxFetch(deps.cashfreeFetch),
+                  timeoutMs: deps.paymentTimeoutMs ?? 180_000,
+                }
+              : null,
           readDeployedEntry: () => (deps.readDeployedEntry ?? readDeployedPreviewEntry)(studio, project),
           queryPreviewDatabase: async (statements) => {
             const dbName = `${ownPrefix}preview-db`;
@@ -1032,6 +1140,8 @@ async function runReferenceAppProof(p: {
   accessKey: string;
   /** Story 3.5: run the charged Workers AI step (--llm-check). */
   llmCheck: boolean;
+  /** Story 3.6 (--payment-check): the sandbox keys and the sandbox-only way to Cashfree; null without the flag. */
+  payment: { keys: { appId: string; secretKey: string }; cashfreeFetch: (request: Request) => Promise<Response>; timeoutMs: number } | null;
   /** Story 3.5: the assembled entry of the build deployed to preview, to check the llm-gateway caps it runs with. */
   readDeployedEntry: () => Promise<string | null>;
   /** Story 3.5: a D1 query on this run's own preview database (the guarded client). */
@@ -1046,9 +1156,34 @@ async function runReferenceAppProof(p: {
   const templateAssets = template!.state.assets ?? {};
   must("the template carries a landing page", typeof templateAssets["index.html"] === "string", { assets: Object.keys(templateAssets) });
   // Story 3.5: the test deploy's own llm-gateway caps (generation off, or the tiny --llm-check caps) go in with the template.
-  const ops = [...buildImportOps(template!.state, undefined, "reference"), ...referenceLlmCapsOps(p.llmCheck)];
+  // Story 3.6: with --payment-check, credit-wallet takes INR payments through Cashfree's sandbox.
+  const ops = [...buildImportOps(template!.state, undefined, "reference"), ...referenceLlmCapsOps(p.llmCheck), ...referencePaymentOps(p.payment !== null)];
   const opsRes = await call("POST", `/api/projects/${project}/ops`, { summary: "Live reference app proof (story 3.1)", ops }, session, orgId);
   must("applying the reference-ai-saas template", opsRes.status === 200, opsRes);
+  if (p.payment) {
+    // Story 3.6: the sandbox keys go into Studio's vault, bound to credit-wallet, so the deploy binds them as Worker
+    // secrets. They are in the run's secrets (hidden from every log line and refused in every evidence file).
+    for (const [name, value] of [
+      ["PX_PAYMENT_KEY_ID", p.payment.keys.appId],
+      ["PX_PAYMENT_SECRET_KEY", p.payment.keys.secretKey],
+    ] as const) {
+      const sec = await call(
+        "POST",
+        `/api/projects/${project}/secrets`,
+        {
+          ref: `sec_${name.toLowerCase()}`,
+          kind: "brick_secret",
+          label: name,
+          appOrBrick: "credit-wallet",
+          value,
+          bindTarget: { targetKind: "brick", targetId: "credit-wallet", secretName: name },
+        },
+        session,
+        orgId,
+      );
+      must(`storing the ${name} brick secret`, sec.status === 200, { status: sec.status, error: sec.body.error });
+    }
+  }
   say(
     `2. project ${project}: template ${REFERENCE_TEMPLATE_ID} (${template!.state.bricks.map((b) => b.id).join(", ")}; identity ${template!.state.identity}; ${Object.keys(templateAssets).length} public files)`,
   );
@@ -1088,6 +1223,17 @@ async function runReferenceAppProof(p: {
     "the deployed build runs llm-gateway with the caps this run configured",
     deployedCaps !== null && Object.entries(expectedCaps).every(([k, v]) => deployedCaps[k as keyof typeof deployedCaps] === v),
     { expected: expectedCaps, deployed: deployedCaps },
+  );
+  // Story 3.6: before any Cashfree order, the deployed build must take payments through Cashfree's SANDBOX in INR (never
+  // production); without --payment-check it must have no provider at all.
+  const deployedPayment = deployedEntry ? paymentConfigFromEntry(deployedEntry) : null;
+  steps.deployedPayment = deployedPayment;
+  must(
+    p.payment ? "the deployed build takes payments through Cashfree's sandbox in INR" : "the deployed build has no payment provider",
+    p.payment
+      ? deployedPayment?.provider === "cashfree" && deployedPayment.environment === "sandbox" && deployedPayment.currency === "INR" && deployedPayment.resolver
+      : deployedPayment !== null && deployedPayment.provider === null && !deployedPayment.resolver,
+    { deployed: deployedPayment },
   );
   must("preview /healthz without the key", health === 200, { health });
   say(`3. preview deployed by the owner -> ${url} (/healthz without the key: ${health})`);
@@ -1182,6 +1328,15 @@ async function runReferenceAppProof(p: {
     await runLlmCheck({ ...p, browser, workspaceId });
   } else {
     steps.llm = { ran: false, deployedDailyCallCap: 0 };
+  }
+
+  // ---- 4-pay. story 3.6 (--payment-check): one Cashfree sandbox payment credits a fresh workspace's wallet, only
+  // through the app's verified webhook
+  if (p.payment) {
+    p.setPhase("payment");
+    await runPaymentCheck({ ...p, payment: p.payment, browser, origin });
+  } else {
+    steps.payment = { ran: false };
   }
 
   // ---- 4a. story 3.8: a second agent operates the app through the app's own MCP server, with scoped API keys; story 3.9:
@@ -1373,6 +1528,210 @@ async function runLlmCheck(p: {
   );
   say(
     `4-llm. Workers AI: no credit ${broke.status}, charged ${charged.status} (${String(result.costCredits)} credit(s), ${String(result.model)}), over the cap ${overCap.status}; ${sent} requests sent, ${modelCallsUsed} reached the model`,
+  );
+}
+
+/**
+ * Story 3.6 (--payment-check): one Cashfree SANDBOX payment on the live reference app, credited only through the app's
+ * verified webhook. The deployed build was checked to run Cashfree's sandbox in INR before this step. Then:
+ *
+ *   1. a fresh workspace; the app creates one Cashfree sandbox order for LIVE_PAYMENT_AMOUNT rupee(s) (its notify_url is
+ *      the app's own /api/payments/webhook); at most LIVE_PAYMENT_MAX_ORDERS orders per run;
+ *   2. the client's verify path answers "pending" and credits nothing;
+ *   3. a forged webhook (a signature made with no key) and one with no signature are refused (401), nothing credited;
+ *   4. the order is paid in the sandbox without a browser (Cashfree's order pay API, UPI collect, the sandbox's success
+ *      UPI id), through a fetch that only ever reaches https://sandbox.cashfree.com;
+ *   5. the wallet balance (GET /api/wallet) is polled until the webhook credits it, within the timeout;
+ *   6. exactly one ledger row for the order, by exactly the order's credits, and still one after a settle wait (Cashfree
+ *      may deliver again); a forged webhook after the credit is still 401; the client path still credits nothing.
+ *
+ * The evidence keeps statuses, counts and amounts; never a key, the order id, the payment session or the payment id.
+ */
+async function runPaymentCheck(p: {
+  steps: Record<string, unknown>;
+  secrets: Record<string, string>;
+  say: (line: string) => void;
+  must: (what: string, ok: boolean, detail: unknown) => void;
+  randomHex: (bytes: number) => string;
+  sleep: (ms: number) => Promise<void>;
+  pollIntervalMs: number;
+  workerFetch: (request: Request) => Promise<Response>;
+  browser: ReturnType<typeof createCookieClient>;
+  origin: string;
+  payment: { keys: { appId: string; secretKey: string }; cashfreeFetch: (request: Request) => Promise<Response>; timeoutMs: number };
+  queryPreviewDatabase: (statements: Array<{ sql: string; params?: unknown[] }>) => Promise<Array<{ results: Record<string, unknown>[] }>>;
+}): Promise<void> {
+  const { browser, must, say, payment } = p;
+  const record: Record<string, unknown> = { ran: true, amount: LIVE_PAYMENT_AMOUNT, currency: "INR", host: CASHFREE_SANDBOX_HOST };
+  p.steps.payment = record;
+
+  // 1. a fresh workspace, then one sandbox order created by the app
+  const ws = await browser.request("POST", "/api/workspaces", { name: `Payment proof ${p.randomHex(2)}` });
+  const workspaceId = (ws.json.workspace as { id?: string } | undefined)?.id ?? "";
+  record.workspaceCreated = ws.status;
+  must("creating a fresh workspace for the payment", ws.status === 201 && workspaceId.length > 0, { status: ws.status });
+  const inWorkspace = { "x-workspace-id": workspaceId };
+  const walletBalance = async () => {
+    const res = await browser.request("GET", "/api/wallet", undefined, inWorkspace);
+    return { status: res.status, milli: typeof res.json.currentBalanceMilli === "number" ? res.json.currentBalanceMilli : null };
+  };
+  const opened = await walletBalance();
+  record.walletBefore = opened;
+  must("the fresh workspace's wallet reads 0", opened.status === 200 && opened.milli === 0, opened);
+
+  let ordersCreated = 0;
+  const createOrder = async () => {
+    if (ordersCreated >= LIVE_PAYMENT_MAX_ORDERS)
+      throw new LiveProofRefusal(`the payment step would create more than ${LIVE_PAYMENT_MAX_ORDERS} sandbox orders; nothing more was sent`);
+    ordersCreated += 1;
+    return browser.request("POST", "/api/payments/create-order", { amount: LIVE_PAYMENT_AMOUNT, customerPhone: LIVE_PAYMENT_CUSTOMER_PHONE }, inWorkspace);
+  };
+  const created = await createOrder();
+  record.ordersCreated = ordersCreated;
+  const orderId = typeof created.json.order_id === "string" ? created.json.order_id : "";
+  const sessionId = typeof created.json.payment_session_id === "string" ? created.json.payment_session_id : "";
+  // The ids never reach a log line or the evidence.
+  if (orderId) p.secrets.paymentOrderId = orderId;
+  if (sessionId) p.secrets.paymentSessionId = sessionId;
+  record.createOrder = { status: created.status, orderIdIsWalletFormat: /^order_[0-9a-f]{16}$/.test(orderId), paymentSession: sessionId.length > 0 };
+  must("the app creates a Cashfree sandbox order", created.status === 200 && /^order_[0-9a-f]{16}$/.test(orderId) && sessionId.length > 0, {
+    status: created.status,
+    error: created.json.error,
+  });
+
+  const readOrder = async () => {
+    const [wallet, ledger, order] = await p.queryPreviewDatabase([
+      { sql: "SELECT balance_milli FROM credit_wallets WHERE workspace_id = ?", params: [workspaceId] },
+      {
+        sql: "SELECT COUNT(*) AS n, COALESCE(SUM(amount_milli), 0) AS total FROM credit_ledger WHERE workspace_id = ? AND idempotency_key = ?",
+        params: [workspaceId, `order:${orderId}`],
+      },
+      { sql: "SELECT processed FROM credit_orders WHERE order_id = ?", params: [orderId] },
+    ]);
+    return {
+      balanceMilli: wallet?.results[0] ? Number(wallet.results[0].balance_milli) : null,
+      orderLedgerRows: Number(ledger?.results[0]?.n ?? NaN),
+      orderLedgerMilli: Number(ledger?.results[0]?.total ?? NaN),
+      orderProcessed: order?.results[0] ? Number(order.results[0].processed) === 1 : null,
+    };
+  };
+  const verify = async () => {
+    const res = await browser.request("POST", "/api/payments/verify", { order_id: orderId });
+    return { status: res.status, reported: typeof res.json.status === "string" ? res.json.status : null, credited: res.json.credited === true };
+  };
+  // A webhook as anyone could send it: no cookie, no key; a Cashfree-shaped body naming the order.
+  const webhook = async (headers: Record<string, string>) => {
+    const body = JSON.stringify({
+      type: "PAYMENT_SUCCESS_WEBHOOK",
+      event_time: new Date().toISOString(),
+      data: { order: { order_id: orderId, order_amount: LIVE_PAYMENT_AMOUNT, order_currency: "INR" }, payment: { payment_status: "SUCCESS" } },
+    });
+    const res = await p.workerFetch(
+      new Request(`${p.origin}/api/payments/webhook`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body,
+        redirect: "manual",
+      }),
+    );
+    await res.body?.cancel().catch(() => {});
+    return res.status;
+  };
+  const forgedHeaders = () => ({ "x-webhook-timestamp": String(Date.now()), "x-webhook-signature": Buffer.from(p.randomHex(32), "hex").toString("base64") });
+
+  // 2. the client path credits nothing
+  const verifyBefore = await verify();
+  // 3. forged and unsigned webhooks are refused
+  const forged = await webhook(forgedHeaders());
+  const unsigned = await webhook({});
+  const afterForged = await readOrder();
+  record.beforePayment = { clientVerify: verifyBefore, forgedWebhook: forged, unsignedWebhook: unsigned, after: afterForged };
+  must(
+    "the client verify path reports pending and credits nothing",
+    verifyBefore.status === 200 && verifyBefore.reported === "pending" && !verifyBefore.credited,
+    verifyBefore,
+  );
+  must(
+    "a forged and an unsigned webhook are refused (401) and credit nothing",
+    forged === 401 && unsigned === 401 && afterForged.balanceMilli === 0 && afterForged.orderLedgerRows === 0 && afterForged.orderProcessed === false,
+    record.beforePayment,
+  );
+
+  // 4. pay the order in the sandbox, without a browser (UPI collect with the sandbox's success UPI id)
+  const pay = await payment.cashfreeFetch(
+    new Request(`https://${CASHFREE_SANDBOX_HOST}/pg/orders/sessions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        "x-api-version": CASHFREE_API_VERSION,
+        // Cashfree's docs do not say whether order pay needs the keys; the passing live run (story 3.6) sent them, so
+        // they stay until a sandbox run without them is recorded. Sandbox host only (the fetch refuses any other).
+        "x-client-id": payment.keys.appId,
+        "x-client-secret": payment.keys.secretKey,
+      },
+      body: JSON.stringify({ payment_session_id: sessionId, payment_method: { upi: { channel: "collect", upi_id: CASHFREE_SANDBOX_UPI_SUCCESS } } }),
+    }),
+  );
+  let payBody: Record<string, unknown> = {};
+  try {
+    payBody = (await pay.json()) as Record<string, unknown>;
+  } catch {
+    payBody = {};
+  }
+  if (typeof payBody.cf_payment_id === "string" || typeof payBody.cf_payment_id === "number") p.secrets.paymentId = String(payBody.cf_payment_id);
+  record.pay = {
+    status: pay.status,
+    action: typeof payBody.action === "string" ? payBody.action : null,
+    paymentMethod: typeof payBody.payment_method === "string" ? payBody.payment_method : null,
+    // Cashfree's error code only (never its message, which may echo request values)
+    code: typeof payBody.code === "string" ? payBody.code : null,
+  };
+  must("Cashfree's sandbox accepts the UPI collect payment", pay.status >= 200 && pay.status < 300, record.pay);
+
+  // 5. wait for the verified webhook to credit the wallet (polling the app's own balance)
+  const started = Date.now();
+  let balance = { status: 0, milli: null as number | null };
+  for (; Date.now() - started < payment.timeoutMs; await p.sleep(p.pollIntervalMs)) {
+    balance = await walletBalance();
+    if (balance.milli !== null && balance.milli >= LIVE_PAYMENT_CREDITED_MILLI) break;
+  }
+  const credited = await readOrder();
+  // 6. a settle wait: a repeated delivery must not credit again; a forged webhook and the client path still credit nothing
+  await p.sleep(Math.min(p.pollIntervalMs * 3, 15_000));
+  const forgedAfter = await webhook(forgedHeaders());
+  const verifyAfter = await verify();
+  const settled = await readOrder();
+  const balanceAfter = await walletBalance();
+  record.afterPayment = {
+    waitedMs: Date.now() - started,
+    walletPolled: balance,
+    credited,
+    settled,
+    walletAfterSettle: balanceAfter,
+    forgedWebhookAfterCredit: forgedAfter,
+    clientVerify: verifyAfter,
+  };
+  must("the verified webhook credits the wallet within the timeout", balance.milli === LIVE_PAYMENT_CREDITED_MILLI, record.afterPayment);
+  must(
+    "the wallet is credited exactly once, by the order's amount, and only through the order's ledger row",
+    credited.orderLedgerRows === 1 &&
+      credited.orderLedgerMilli === LIVE_PAYMENT_CREDITED_MILLI &&
+      credited.balanceMilli === LIVE_PAYMENT_CREDITED_MILLI &&
+      credited.orderProcessed === true &&
+      settled.orderLedgerRows === 1 &&
+      settled.balanceMilli === LIVE_PAYMENT_CREDITED_MILLI &&
+      balanceAfter.milli === LIVE_PAYMENT_CREDITED_MILLI,
+    record.afterPayment,
+  );
+  must("a forged webhook after the credit is refused (401)", forgedAfter === 401, record.afterPayment);
+  must(
+    "the client verify path reports PAID but never credits",
+    verifyAfter.status === 200 && verifyAfter.reported === "PAID" && !verifyAfter.credited,
+    record.afterPayment,
+  );
+  say(
+    `4-pay. Cashfree sandbox: ${ordersCreated} order(s); forged ${forged}, unsigned ${unsigned}; paid ${pay.status}; credited ${String(credited.balanceMilli)} milli-credits through the webhook in ${Math.round((Date.now() - started) / 1000)} s, ${settled.orderLedgerRows} ledger row; forged after ${forgedAfter}`,
   );
 }
 
@@ -1798,6 +2157,20 @@ async function main(argv: string[]): Promise<number> {
     console.error("--llm-check runs only with --blueprint reference-ai-saas");
     return 2;
   }
+  // Story 3.6: the Cashfree sandbox payment step is opt-in, only for the reference app, and needs the sandbox keys from
+  // the operator's env file (never printed).
+  const paymentCheck = argv.includes("--payment-check");
+  if (paymentCheck && blueprintArg !== "reference-ai-saas") {
+    console.error("--payment-check runs only with --blueprint reference-ai-saas");
+    return 2;
+  }
+  const paymentKeys = paymentCheck
+    ? { appId: process.env.CASHFREE_SANDBOX_APP_ID?.trim() ?? "", secretKey: process.env.CASHFREE_SANDBOX_SECRET_KEY?.trim() ?? "" }
+    : undefined;
+  if (paymentKeys && (!paymentKeys.appId || !paymentKeys.secretKey)) {
+    console.error("--payment-check needs CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY in the environment (node --env-file=<file>)");
+    return 2;
+  }
   // --foreign-ledger <file>: another live run's ledger; the resources it lists as created are left alone (never written to).
   const foreignArg = arg("--foreign-ledger");
   let foreignResources: Array<{ kind: string; name: string }> = [];
@@ -1826,6 +2199,8 @@ async function main(argv: string[]): Promise<number> {
     ...(foreignResources.length > 0 ? { foreignResources } : {}),
     blueprint: blueprintArg,
     ...(llmCheck ? { llmCheck } : {}),
+    // The Cashfree fetch is wrapped again inside the run (sandbox host only); a redirect is never followed.
+    ...(paymentCheck && paymentKeys ? { paymentCheck, paymentKeys, cashfreeFetch: realFetch } : {}),
     credentials,
     rootSecret,
     ...(revokedToken ? { revokedToken } : {}),
