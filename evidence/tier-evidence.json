@@ -26,9 +26,9 @@
       "behaviourTest": "bricks/audit-trail/test/audit.test.ts",
       "executed": true,
       "passed": true,
-      "testsRun": 6,
+      "testsRun": 8,
       "testsSkipped": 0,
-      "assertionCount": 29,
+      "assertionCount": 51,
       "skipped": [
         {
           "check": "CONF_IDEMPOTENT_WRITE",
@@ -524,8 +524,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-11-29T02:46:56.157Z",
-    "gitSha": "7772b884853ecf31cc9d7dc6411e039f063e504b",
+    "generatedAt": "2026-11-29T04:00:32.334Z",
+    "gitSha": "cdec1af51a7c5b810afcb149f85c0aa49f8d7ec2",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"
