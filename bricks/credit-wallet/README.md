@@ -97,7 +97,7 @@ secrets do it; nothing is on by default.
 | Setting | Values | Default |
 |---------|--------|---------|
 | `paymentProvider` | `cashfree`, `stripe`, or empty (no provider) | empty |
-| `paymentEnvironment` | `sandbox` (test mode) or `production` (live) | `sandbox` |
+| `paymentEnvironment` | `sandbox` (test mode) or `production` (live); must be set with a provider | empty |
 | `paymentCurrency` | an ISO 4217 code, such as `INR` | empty |
 | `publicOrigin` | the app's public address, `https://host[:port]` (no path) | empty: the request's host, over https |
 
@@ -117,7 +117,7 @@ secrets do it; nothing is on by default.
   log lines or responses. A missing secret, an unknown provider, or an environment that is neither `sandbox` nor
   `production` answers 503 `NOT_CONFIGURED` and names only what is missing.
 - **Sandbox vs production.** Cashfree's `sandbox` calls `https://sandbox.cashfree.com/pg` and `production` calls
-  `https://api.cashfree.com/pg`. Production must be set explicitly. For Stripe the key's own mode must match:
+  `https://api.cashfree.com/pg`. Neither is assumed: with a provider and no environment the routes answer 503. For Stripe the key's own mode must match:
   a `sk_live_` key is refused under `sandbox`, and a `sk_test_` key under `production`.
 - **Create an order.** `POST /payments/create-order { amount, customerPhone? }`. Cashfree requires the customer's
   phone number (8 to 15 digits, optional +); without it the answer is 400 `CUSTOMER_DETAILS_REQUIRED` and nothing is

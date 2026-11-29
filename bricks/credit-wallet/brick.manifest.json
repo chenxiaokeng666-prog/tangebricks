@@ -128,10 +128,10 @@
     },
     "paymentEnvironment": {
       "type": "string",
-      "pattern": "^(sandbox|production)$",
+      "pattern": "^(|sandbox|production)$",
       "example": "sandbox",
       "maxLength": 10,
-      "default": "sandbox"
+      "default": ""
     },
     "publicOrigin": {
       "type": "string",

@@ -621,3 +621,127 @@ describe("review fixes (story 3.6)", () => {
     expect(await balanceMilli()).toBe(1_500_000);
   });
 });
+
+describe("resolvePaymentGateway directly: every refusal and odd provider answer (story 3.6)", () => {
+  const answer = (status: number, body: string) => async () => new Response(body, { status, headers: { "content-type": "application/json" } });
+  const stripeEnv = { PX_PAYMENT_SECRET_KEY: "rk_test_restricted_key_0001", PX_PAYMENT_WEBHOOK_SECRET: STRIPE_WHSEC };
+  const stripe = (fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>, extra: Partial<PaymentGatewayRequest> = {}) =>
+    resolvePaymentGateway({
+      provider: "stripe",
+      environment: "sandbox",
+      env: stripeEnv,
+      notifyUrl: `${ORIGIN}/hook`,
+      fetch: fetchImpl,
+      resolveHost: null,
+      ...extra,
+    });
+  const order = { orderId: "order_0123456789abcdef", amountMinor: 500, currency: "USD", customerId: "user-a" };
+  const stripeSigned = async (body: string, header?: (sig: string, t: string) => string) => {
+    const t = String(Math.floor(Date.now() / 1000));
+    const sig = toHex(await hmacSha256(STRIPE_WHSEC, `${t}.${body}`));
+    return new Headers({ "stripe-signature": header ? header(sig, t) : `t=${t},v1=${sig}` });
+  };
+
+  it("no provider, no environment, or an env that is not an object is NOT_CONFIGURED", () => {
+    expect(() => resolvePaymentGateway({ provider: undefined, environment: "sandbox", env: {}, notifyUrl: `${ORIGIN}/h` })).toThrow(
+      /paymentProvider setting is empty/,
+    );
+    expect(() => resolvePaymentGateway({ provider: "cashfree", environment: undefined, env: {}, notifyUrl: `${ORIGIN}/h` })).toThrow(/sandbox" or "production/);
+    expect(() => resolvePaymentGateway({ provider: "cashfree", environment: "sandbox", env: null, notifyUrl: `${ORIGIN}/h` })).toThrow(
+      /PX_PAYMENT_KEY_ID, PX_PAYMENT_SECRET_KEY/,
+    );
+  });
+
+  it("a brick's own webhook secret name is used when set, else the shared one; a malformed name is ignored; a missing one is named", () => {
+    const env = { PX_PAYMENT_SECRET_KEY: STRIPE_KEY };
+    expect(() =>
+      resolvePaymentGateway({ provider: "stripe", environment: "sandbox", env, notifyUrl: `${ORIGIN}/h`, webhookSecretName: "PX_OWN_WEBHOOK_SECRET" }),
+    ).toThrow(/PX_OWN_WEBHOOK_SECRET \(or PX_PAYMENT_WEBHOOK_SECRET\)/);
+    expect(() => resolvePaymentGateway({ provider: "stripe", environment: "sandbox", env, notifyUrl: `${ORIGIN}/h`, webhookSecretName: "not a name" })).toThrow(
+      /Stripe needs the Worker secret\(s\) PX_PAYMENT_WEBHOOK_SECRET$/,
+    );
+    expect(() =>
+      resolvePaymentGateway({
+        provider: "stripe",
+        environment: "sandbox",
+        env: { ...env, PX_OWN: "whsec_x" },
+        notifyUrl: `${ORIGIN}/h`,
+        webhookSecretName: "PX_OWN",
+      }),
+    ).not.toThrow();
+  });
+
+  it("Stripe createOrder: a non-2xx, a 2xx without an intent id, a body that is not JSON and an unreachable API are PROVIDER_ERROR", async () => {
+    await expect(stripe(answer(402, "{}")).createOrder(order)).rejects.toMatchObject({ code: "PROVIDER_ERROR", status: 402 });
+    await expect(stripe(answer(200, "{}")).createOrder(order)).rejects.toThrow(/no payment intent id/);
+    await expect(stripe(answer(200, "not json")).createOrder(order)).rejects.toThrow(/no payment intent id/);
+    await expect(
+      stripe(async () => {
+        throw new TypeError("network down");
+      }).createOrder(order),
+    ).rejects.toThrow(/could not be reached/);
+    await expect(stripe(answer(200, "{}")).createOrder({ ...order, currency: "HUF" })).rejects.toThrow(/NOT_SUPPORTED/);
+  });
+
+  it("Stripe createOrder without a client secret answers with the intent id; the restricted test key and the idempotency key are sent", async () => {
+    const sent: Headers[] = [];
+    const created = await stripe(async (_url, init) => {
+      sent.push(new Headers(init?.headers));
+      return new Response(JSON.stringify({ id: "pi_only" }), { status: 200 });
+    }).createOrder(order);
+    expect(created).toEqual({ paymentSessionId: "pi_only", orderId: order.orderId, providerRef: "pi_only" });
+    expect(sent[0]!.get("idempotency-key")).toBe(`order:${order.orderId}`);
+    expect(sent[0]!.get("authorization")).toBe("Bearer rk_test_restricted_key_0001");
+  });
+
+  it("Stripe fetchOrder: odd answers never read as a match; an error answer or no stored intent id fails", async () => {
+    const odd = await stripe(answer(200, JSON.stringify({ amount: "500", currency: 7 }))).fetchOrder(order.orderId, "pi_1");
+    expect(odd).toEqual({ orderId: "", status: "", amountMinor: Number.NaN, currency: "", customerId: "" });
+    await expect(stripe(answer(404, "{}")).fetchOrder(order.orderId, "pi_1")).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    await expect(stripe(answer(200, "{}")).fetchOrder(order.orderId, undefined)).rejects.toThrow(/no Stripe payment intent id/);
+  });
+
+  it("Stripe webhooks: malformed signature headers are invalid; signed bodies that are not an order event are ignored", async () => {
+    const gw = stripe(answer(200, "{}"));
+    const body = JSON.stringify({ type: "payment_intent.succeeded", data: { object: { metadata: { order_id: "order_0123456789abcdef" } } } });
+    expect(await gw.verifyWebhook(body, await stripeSigned(body, (sig, t) => `junk,t=${t},v0=abc,v1=${sig}`))).toEqual({
+      kind: "order",
+      orderId: "order_0123456789abcdef",
+    });
+    expect(await gw.verifyWebhook(body, await stripeSigned(body, (_sig, t) => `t=${t}`))).toEqual({ kind: "invalid" });
+    expect(await gw.verifyWebhook(body, new Headers())).toEqual({ kind: "invalid" });
+    for (const other of ["not json", JSON.stringify({ type: "payment_intent.succeeded", data: { object: {} } }), JSON.stringify({ type: "charge.refunded" })])
+      expect(await gw.verifyWebhook(other, await stripeSigned(other)), other).toEqual({ kind: "ignored" });
+  });
+
+  it("Cashfree: odd create, fetch and webhook answers are refused or ignored, never matched", async () => {
+    const cashfree = (fetchImpl: (url: string | URL, init?: RequestInit) => Promise<Response>) =>
+      resolvePaymentGateway({
+        provider: "cashfree",
+        environment: "sandbox",
+        env: { PX_PAYMENT_KEY_ID: CASHFREE_KEY_ID, PX_PAYMENT_SECRET_KEY: CASHFREE_SECRET },
+        notifyUrl: `${ORIGIN}/hook`,
+        customerPhone: "9999999999",
+        fetch: fetchImpl,
+        resolveHost: null,
+      });
+    const inr = { ...order, currency: "INR" };
+    await expect(cashfree(answer(200, "[1]")).createOrder(inr)).rejects.toThrow(/returned no JSON object/);
+    expect(await cashfree(answer(200, JSON.stringify({ payment_session_id: "s", cf_order_id: 42 }))).createOrder(inr)).toMatchObject({ providerRef: "42" });
+    expect(await cashfree(answer(200, JSON.stringify({ payment_session_id: "s" }))).createOrder(inr)).toMatchObject({ providerRef: inr.orderId });
+    expect(await cashfree(answer(200, JSON.stringify({ order_status: 3, order_amount: "1e3" }))).fetchOrder(inr.orderId, undefined)).toEqual({
+      orderId: "",
+      status: "",
+      amountMinor: Number.NaN,
+      currency: "",
+      customerId: "",
+    });
+    const gw = cashfree(answer(200, "{}"));
+    const sign = async (body: string, ts = String(Date.now())) =>
+      new Headers({ "x-webhook-timestamp": ts, "x-webhook-signature": toBase64(await hmacSha256(CASHFREE_SECRET, ts + body)) });
+    const named = JSON.stringify({ data: { order: { order_id: "order_0123456789abcdef" } } });
+    expect(await gw.verifyWebhook(named, await sign(named))).toEqual({ kind: "order", orderId: "order_0123456789abcdef" });
+    expect(await gw.verifyWebhook("not json", await sign("not json"))).toEqual({ kind: "ignored" });
+    expect(await gw.verifyWebhook(named, await sign(named, "12:00"))).toEqual({ kind: "invalid" });
+  });
+});

@@ -90,9 +90,9 @@ describe("the two-brick blueprint", () => {
       minOrderAmount: 100,
       paymentCurrency: "",
       defaultActionCosts: "",
-      // Story 3.6: the payment provider settings (no provider by default; sandbox unless production is chosen).
+      // Story 3.6: the payment provider settings (no provider and no environment by default).
       paymentProvider: "",
-      paymentEnvironment: "sandbox",
+      paymentEnvironment: "",
       publicOrigin: "",
     });
   });
@@ -494,7 +494,7 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // Story 3.4: multi-workspace 2.0.0 (a version bump only; no permission resolver in this app) changes project.json
       // and the entry's BUILD_SHA again.
       // Story 3.6: credit-wallet 1.3.0 (three new payment settings, default off) changes project.json and the entry's BUILD_SHA.
-      "project.json": "eebfb5a6eaac7d9931c7de56017d1739a229b16409073ec591ad283b458299aa",
+      "project.json": "213d4cf838151d258f5109cce1b509023bfc7236d6a681059412e56711e9d12e",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (the workspace-data purge, the suspension check and its app.use lines).
       "src/index.ts": "d0de613f133596f0139acdf9d2aeaa79cd3f577adce49aba6c2244c2b9e757de",
@@ -521,7 +521,7 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // Story 3.4: multi-workspace 2.0.0 and dynamic-entities 1.1.0 (version bumps only; no permission resolver in this
       // app) change project.json and the entry's BUILD_SHA.
       // Story 3.6: credit-wallet 1.3.0 changes project.json and the entry's BUILD_SHA, as above.
-      "project.json": "a1cc967e54027d9c87ed86f31b6e56e238a92fca3ce7f4bdbd67a1f20da8e449",
+      "project.json": "52370d9ce45665590deef20aa0411b1dd19a3a4d6f766151ba107a8ed2780c1f",
       "src/entities.json": "5b153446783e693c0ada62b9c2626071e38f3e3e9bb047dd5a3a39c24179ba0a",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (purge, including the declared entity's table, and the suspension check).

@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "2e1b436cd8e8f68e72d0c4248dc90e178e3c20591000b6ff37174f99ebf00c84",
+  "catalogVersion": "7df39be6aadc6c0286f100dee695e2fc3ecb6ea6c86ffb65598c1f64da3fe05c",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -422,10 +422,10 @@
           },
           "paymentEnvironment": {
             "type": "string",
-            "pattern": "^(sandbox|production)$",
+            "pattern": "^(|sandbox|production)$",
             "example": "sandbox",
             "maxLength": 10,
-            "default": "sandbox"
+            "default": ""
           },
           "publicOrigin": {
             "type": "string",
@@ -441,7 +441,7 @@
           "category": "billing",
           "summary": "Multi-gateway checkout sessions, tax, and invoicing.",
           "maturity": "beta",
-          "maturityReason": "Sessions, tax and invoices persist in D1. Cashfree or Stripe is wired by configuration (paymentProvider plus secrets); none by default, so a session gets a synthetic placeholder URL",
+          "maturityReason": "Sessions, tax and invoices persist in D1. Stripe, Cashfree adapters are wired by configuration (paymentProvider plus secrets); none is wired by default, so a session gets a synthetic placeholder URL",
           "behaviourTest": "test/checkout.test.ts",
           "keywords": [
             "payments",
@@ -931,10 +931,10 @@
           },
           "paymentEnvironment": {
             "type": "string",
-            "pattern": "^(sandbox|production)$",
+            "pattern": "^(|sandbox|production)$",
             "example": "sandbox",
             "maxLength": 10,
-            "default": "sandbox"
+            "default": ""
           },
           "publicOrigin": {
             "type": "string",

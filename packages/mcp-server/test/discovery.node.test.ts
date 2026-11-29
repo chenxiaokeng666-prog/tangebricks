@@ -246,7 +246,7 @@ describe("compact, paged discovery and get_brick (AC 1, AC 2, AC 3)", () => {
         paymentCurrency: 'text, e.g. INR, default ""',
         // Story 3.6: the configured payment provider (none by default) and its environment.
         paymentProvider: 'text, e.g. cashfree, default ""',
-        paymentEnvironment: 'text, e.g. sandbox, default "sandbox"',
+        paymentEnvironment: 'text, e.g. sandbox, default ""',
         publicOrigin: 'text, e.g. https://app.example.com, default ""',
         defaultActionCosts: 'text, e.g. email.send:0.2,message.send:0.5, default ""',
       },

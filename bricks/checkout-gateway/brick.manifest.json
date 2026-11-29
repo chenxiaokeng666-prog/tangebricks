@@ -74,10 +74,10 @@
     },
     "paymentEnvironment": {
       "type": "string",
-      "pattern": "^(sandbox|production)$",
+      "pattern": "^(|sandbox|production)$",
       "example": "sandbox",
       "maxLength": 10,
-      "default": "sandbox"
+      "default": ""
     },
     "publicOrigin": {
       "type": "string",
@@ -93,7 +93,7 @@
     "summary": "Multi-gateway checkout sessions, tax, and invoicing.",
     "keywords": ["payments", "stripe", "cashfree", "checkout", "invoices", "tax"],
     "maturity": "beta",
-    "maturityReason": "Sessions, tax and invoices persist in D1. Cashfree or Stripe is wired by configuration (paymentProvider plus secrets); none by default, so a session gets a synthetic placeholder URL",
+    "maturityReason": "Sessions, tax and invoices persist in D1. Stripe, Cashfree adapters are wired by configuration (paymentProvider plus secrets); none is wired by default, so a session gets a synthetic placeholder URL",
     "behaviourTest": "test/checkout.test.ts"
   },
   "workspaceData": {

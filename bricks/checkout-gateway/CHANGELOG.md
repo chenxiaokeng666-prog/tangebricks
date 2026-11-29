@@ -4,8 +4,8 @@
 
 ### Story 3.6: test-mode checkout
 
-- New settings `paymentProvider` (`cashfree`, `stripe`, or empty, the default) and `paymentEnvironment` (`sandbox`, the
-  default, or `production`, set explicitly), and the optional Worker secrets `PX_PAYMENT_KEY_ID`,
+- New settings `paymentProvider` (`cashfree`, `stripe`, or empty, the default) and `paymentEnvironment` (`sandbox` or
+  `production`, empty by default and set explicitly), and the optional Worker secrets `PX_PAYMENT_KEY_ID`,
   `PX_PAYMENT_SECRET_KEY` and `PX_PAYMENT_WEBHOOK_SECRET`. With a provider set, sessions create the provider's order
   through `resolvePaymentGateway` (`@poc/gateway-adapters/configured`), and the provider is told to notify
   `/checkout/webhook`. A missing secret answers 503 `NOT_CONFIGURED`. Without a provider nothing changes.

@@ -60,7 +60,7 @@ per IP (`checkout-webhook`).
 ## Taking real payments by configuration (story 3.6)
 
 In an assembled app, set `paymentProvider` (`cashfree` or `stripe`; empty by default), `paymentEnvironment`
-(`sandbox` by default; `production` must be set explicitly), `paymentCurrency` and optionally `publicOrigin` (the
+(`sandbox` or `production`, empty by default and always set explicitly), `paymentCurrency` and optionally `publicOrigin` (the
 app's public `https://` address; empty means the request's host, over https), and store the provider's keys as the
 Worker secrets `PX_PAYMENT_KEY_ID` and `PX_PAYMENT_SECRET_KEY`, plus for Stripe this brick's endpoint signing secret
 `PX_CHECKOUT_WEBHOOK_SECRET` (falling back to the shared `PX_PAYMENT_WEBHOOK_SECRET` when unset). The rules are
