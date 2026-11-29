@@ -57,6 +57,27 @@ per IP (`checkout-webhook`).
   session that is not paid yet, and a session the brick never recorded (logged at error level with the order id and
   provider reference, for reconciliation); 502 means the provider could not be asked, so it retries.
 
+## Taking real payments by configuration (story 3.6)
+
+In an assembled app, set `paymentProvider` (`cashfree` or `stripe`; empty by default), `paymentEnvironment`
+(`sandbox` by default; `production` must be set explicitly), `paymentCurrency` and optionally `publicOrigin` (the
+app's public `https://` address; empty means the request's host, over https), and store the provider's keys as the
+Worker secrets `PX_PAYMENT_KEY_ID` and `PX_PAYMENT_SECRET_KEY`, plus for Stripe this brick's endpoint signing secret
+`PX_CHECKOUT_WEBHOOK_SECRET` (falling back to the shared `PX_PAYMENT_WEBHOOK_SECRET` when unset). The rules are
+credit-wallet's (see its README, including "Both bricks on Stripe": each brick's Stripe endpoint has its own secret). The assembler then passes `resolvePaymentGateway` from
+`@poc/gateway-adapters/configured`, and every session creates the provider's order as described above.
+
+- **Webhook setup.** Cashfree is told to notify `https://<app>/api/checkout/webhook` on each order
+  (`order_meta.notify_url`). For Stripe, add an endpoint for that URL with `payment_intent.succeeded` and store its
+  signing secret. A session is completed, and its invoice issued once, only by a webhook whose signature and timestamp
+  hold and whose re-fetched order matches the session's id, total, currency and customer.
+- `POST /checkout/sessions` takes an optional `customerPhone`. Cashfree requires one (400 `CUSTOMER_DETAILS_REQUIRED`
+  without it). It is passed on and never stored.
+- A host no provider can reach (localhost, an IP address) answers 503 `NOTIFY_URL_UNAVAILABLE` before any order is
+  created: set `publicOrigin`.
+- A missing secret or setting answers 503 `NOT_CONFIGURED`. A refused webhook writes a warning log line with no header,
+  body or secret.
+
 ## Migrations
 
 Apply `migrations/0001_checkout_gateway.sql` and `migrations/0002_verified_payments.sql` in order. 0002 adds the

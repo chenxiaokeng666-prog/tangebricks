@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +22,12 @@ import {
   REFERENCE_APP_CALLS_FILE,
   REFERENCE_APP_RESULT_FILE,
   LIVE_LLM_FUNDED_MILLI,
+  LIVE_PAYMENT_CREDITED_MILLI,
+  LIVE_PAYMENT_MAX_ORDERS,
+  assertCashfreeSandboxUrl,
+  createCashfreeSandboxFetch,
+  paymentConfigFromEntry,
+  referencePaymentOps,
   LIVE_LLM_MAX_GENERATE_REQUESTS,
   LIVE_LLM_REQUEST_MAX_TOKENS,
   LIVE_PROOF_USER_ID,
@@ -50,6 +56,23 @@ const TOKEN = "cfut_LiveStudioProofOfflineTokenR53aaaaaaaaaaaaaaaaaaaa";
 const REVOKED = "cfut_RevokedStudioProofOfflineTokenR53bbbbbbbbbbbbbbbbbb";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const ROOT_SECRET = "offline-root-secret-r53-0123456789abcdef";
+
+/** Story 3.6: the payment state the fake reference app and the fake Cashfree sandbox share. */
+interface PaymentWorld {
+  orders: Map<string, { ws: string; user: string; amount: number; sessionId: string; paid: boolean; script: string; origin: string }>;
+  ordersCreated: number;
+  webhooks: number;
+  cashfreeUrls: string[];
+  /** The fake app credits this instead of the order's amount (a broken app). */
+  creditMilli?: number;
+  /** Cashfree refuses the payment. */
+  payFails?: boolean;
+  /** Cashfree never delivers the webhook. */
+  noWebhook?: boolean;
+}
+const paymentWorld = (patch: Partial<PaymentWorld> = {}): PaymentWorld => ({ orders: new Map(), ordersCreated: 0, webhooks: 0, cashfreeUrls: [], ...patch });
+const CASHFREE_APP_ID = "TEST_offline_cashfree_app_id_3_6";
+const CASHFREE_SECRET_KEY = "cfsk_ma_test_offline_secret_key_story_3_6";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -687,7 +710,11 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
    * routes WITHOUT the key; anything else needs the key, as the real gate does. Story 3.3: password reset and sign-in
    * links through an outbox that only the access key reads (anyone else gets the same 404 as a missing path).
    */
-  function referenceWorker(fake: FakeCloudflare, ai: { modelCalls: number; uploadBindings: unknown[] } = { modelCalls: 0, uploadBindings: [] }) {
+  function referenceWorker(
+    fake: FakeCloudflare,
+    ai: { modelCalls: number; uploadBindings: unknown[] } = { modelCalls: 0, uploadBindings: [] },
+    pay: PaymentWorld = paymentWorld(),
+  ) {
     const users = new Map<string, string>();
     const sessions = new Map<string, string>();
     const workspaces = new Map<string, string[]>();
@@ -743,6 +770,36 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         return mcpHandler({ req: { raw: request }, env: {} });
       }
       if (!fake.secretOf(script, "BETTER_AUTH_SECRET")) return json(500, { error: "Missing required secret BETTER_AUTH_SECRET" });
+      // Story 3.6: credit-wallet's webhook, as the deployed app runs it: the provider calls it with no session and no
+      // origin; only a Cashfree signature made with the Worker's PX_PAYMENT_SECRET_KEY counts, and it credits once.
+      if (url.pathname === "/api/payments/webhook" && request.method === "POST") {
+        pay.webhooks += 1;
+        const secret = fake.secretOf(script, "PX_PAYMENT_SECRET_KEY");
+        if (!secret) return json(503, { code: "NOT_CONFIGURED" });
+        const raw = await request.text();
+        const ts = request.headers.get("x-webhook-timestamp") ?? "";
+        const expected = createHmac("sha256", secret)
+          .update(ts + raw)
+          .digest("base64");
+        if (request.headers.get("x-webhook-signature") !== expected || Math.abs(Date.now() - Number(ts)) > 300_000)
+          return json(401, { error: "Invalid webhook signature" });
+        const orderId = (JSON.parse(raw) as { data?: { order?: { order_id?: string } } }).data?.order?.order_id ?? "";
+        const order = pay.orders.get(orderId);
+        if (!order) return json(200, { status: "ignored" });
+        const dbName = `${script}-db`;
+        const row = fake.rows(dbName, `SELECT processed FROM credit_orders WHERE order_id = '${orderId}'`)[0];
+        if (!order.paid || Number(row?.processed) === 1) return json(200, { status: "already_processed" });
+        const credit = pay.creditMilli ?? order.amount * 1000;
+        const balance = Number(fake.rows(dbName, `SELECT balance_milli FROM credit_wallets WHERE workspace_id = '${order.ws}'`)[0]?.balance_milli ?? 0);
+        fake.exec(dbName, "UPDATE credit_wallets SET balance_milli = ? WHERE workspace_id = ?", [balance + credit, order.ws]);
+        fake.exec(
+          dbName,
+          "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, idempotency_key) VALUES (?, ?, ?, 'topup', ?, ?, 'payment', ?)",
+          [randomBytes(6).toString("hex"), order.ws, order.user, credit, balance + credit, `order:${orderId}`],
+        );
+        fake.exec(dbName, "UPDATE credit_orders SET processed = 1 WHERE order_id = ?", [orderId]);
+        return json(200, { status: "PAID", credited: true });
+      }
       const bearer = /^Bearer (sk_live_\w+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
       if (!bearer && request.method !== "GET" && request.headers.get("origin") !== url.origin) return json(403, { code: "CSRF_ORIGIN_MISMATCH" });
       const apiKey = bearer ? apiKeys.get(bearer) : undefined;
@@ -868,6 +925,34 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           { "set-cookie": `better-auth.session_token=${session}; Path=/; HttpOnly; Secure; SameSite=Lax` },
         );
       }
+      // Story 3.6: the wallet balance and credit-wallet's payment routes (Cashfree's sandbox, the provider the test deploy
+      // is configured with), on the fake's own preview D1.
+      if (["/api/wallet", "/api/payments/create-order", "/api/payments/verify"].includes(url.pathname)) {
+        if (!user) return json(401, { error: "Unauthorized" });
+        const dbName = `${script}-db`;
+        const ws = request.headers.get("x-workspace-id") ?? "";
+        if (url.pathname === "/api/payments/verify") {
+          const orderId = (body as { order_id?: string }).order_id ?? "";
+          const row = fake.rows(dbName, `SELECT processed FROM credit_orders WHERE order_id = '${orderId}'`)[0];
+          if (!row) return json(404, { error: "Order not found" });
+          return json(200, { status: Number(row.processed) === 1 ? "PAID" : "pending", credited: false, processed: Number(row.processed) === 1 });
+        }
+        if (!/^[0-9a-f-]{36}$/.test(ws)) return json(400, { error: "Missing workspace context" });
+        fake.exec(dbName, "INSERT INTO credit_wallets (workspace_id, balance_milli) VALUES (?, 0) ON CONFLICT(workspace_id) DO NOTHING", [ws]);
+        if (url.pathname === "/api/wallet")
+          return json(200, {
+            currentBalanceMilli: Number(fake.rows(dbName, `SELECT balance_milli FROM credit_wallets WHERE workspace_id = '${ws}'`)[0]!.balance_milli),
+          });
+        if (!fake.secretOf(script, "PX_PAYMENT_KEY_ID") || !fake.secretOf(script, "PX_PAYMENT_SECRET_KEY")) return json(503, { code: "NOT_CONFIGURED" });
+        const amount = (body as { amount?: number }).amount ?? 0;
+        if ((body as { customerPhone?: string }).customerPhone === undefined) return json(400, { code: "CUSTOMER_DETAILS_REQUIRED" });
+        const orderId = `order_${randomBytes(8).toString("hex")}`;
+        const sessionId = `session_${randomBytes(12).toString("hex")}`;
+        fake.exec(dbName, "INSERT INTO credit_orders (order_id, workspace_id, user_id, amount, processed) VALUES (?, ?, ?, ?, 0)", [orderId, ws, user, amount]);
+        pay.orders.set(orderId, { ws, user, amount, sessionId, paid: false, script, origin: url.origin });
+        pay.ordersCreated += 1;
+        return json(200, { payment_session_id: sessionId, order_id: orderId });
+      }
       if (!["/api/auth/me", "/api/workspaces", "/api/api-keys", "/api/audit/events"].includes(url.pathname)) return json(404, {});
       if (!user) return json(401, { error: { code: "UNAUTHORIZED" } });
       if (url.pathname === "/api/api-keys" && request.method === "POST") {
@@ -888,6 +973,48 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       return json(404, {});
     };
     return handle;
+  }
+  /**
+   * Story 3.6: Cashfree's sandbox as the payment step reaches it (POST /pg/orders/sessions, the order pay API). Paying an
+   * order marks it paid and delivers the signed webhook to the app twice (Cashfree may deliver more than once), signed
+   * with the key Studio bound to the Worker. Every request's URL is recorded; nothing leaves the process.
+   */
+  function fakeCashfree(pay: PaymentWorld, app: (request: Request) => Promise<Response>, fake: FakeCloudflare) {
+    return async (request: Request): Promise<Response> => {
+      pay.cashfreeUrls.push(request.url);
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      const url = new URL(request.url);
+      if (url.pathname !== "/pg/orders/sessions" || request.method !== "POST") return json(404, { code: "not_found" });
+      if (request.headers.get("x-api-version") !== "2023-08-01") return json(400, { code: "api_version_missing" });
+      const sent = (await request.json()) as { payment_session_id?: string; payment_method?: { upi?: { channel?: string; upi_id?: string } } };
+      const entry = [...pay.orders.entries()].find(([, o]) => o.sessionId === sent.payment_session_id);
+      if (!entry || sent.payment_method?.upi?.upi_id !== "testsuccess@gocash") return json(400, { code: "payment_failed" });
+      const [orderId, order] = entry;
+      if (pay.payFails) return json(400, { code: "request_failed", message: `echo ${orderId}` });
+      order.paid = true;
+      const deliver = async () => {
+        const body = JSON.stringify({
+          type: "PAYMENT_SUCCESS_WEBHOOK",
+          data: { order: { order_id: orderId, order_amount: order.amount, order_currency: "INR" } },
+        });
+        const ts = String(Date.now());
+        const signature = createHmac("sha256", fake.secretOf(order.script, "PX_PAYMENT_SECRET_KEY") ?? "")
+          .update(ts + body)
+          .digest("base64");
+        await app(
+          new Request(`${order.origin}/api/payments/webhook`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-webhook-timestamp": ts, "x-webhook-signature": signature },
+            body,
+          }),
+        );
+      };
+      if (!pay.noWebhook) {
+        await deliver();
+        await deliver();
+      }
+      return json(200, { cf_payment_id: 7845123001, payment_method: "upi", channel: "collect", action: "custom" });
+    };
   }
   const assetBundle = async (input: { project: string; envName: string; files: Record<string, string> }) => ({
     code: `import { randomBytes } from "node:crypto";\n// bundled ${input.project} ${input.envName}\nexport class GraphRunner {}\nexport default { fetch() { return new Response(String(randomBytes(1).length)); } };`,
@@ -1189,6 +1316,195 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     await expect(runLiveStudioDeploy({ ...deps, llmCheck: true })).rejects.toThrow(/--llm-check runs only with --blueprint reference-ai-saas/);
     await expect(runLiveStudioDeploy({ ...deps, blueprint: "core-auth", llmCheck: true })).rejects.toThrow(/reference-ai-saas/);
     expect(fake.requests.length).toBe(before);
+  });
+
+  /** Story 3.6: a --payment-check run against the fake Cloudflare, the fake reference app and the fake Cashfree sandbox. */
+  function paymentRun(patch: Partial<PaymentWorld> = {}) {
+    const { fake, root, lines, deps } = world();
+    const pay = paymentWorld(patch);
+    const app = referenceWorker(fake, undefined, pay);
+    const cashfree = fakeCashfree(pay, app, fake);
+    const run = (extra: Partial<Parameters<typeof runLiveStudioDeploy>[0]> = {}) =>
+      runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        bundle: assetBundle,
+        workerFetch: app,
+        paymentCheck: true,
+        paymentKeys: { appId: CASHFREE_APP_ID, secretKey: CASHFREE_SECRET_KEY },
+        cashfreeFetch: cashfree,
+        paymentTimeoutMs: 2_000,
+        ...extra,
+      });
+    return { fake, root, lines, pay, run };
+  }
+
+  test(
+    "story 3.6 --payment-check: a fresh workspace's sandbox order is credited exactly once by the verified webhook; forged and unsigned webhooks are refused; the client path never credits; keys and ids stay out of the evidence",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, root, lines, pay, run } = paymentRun();
+      const result = await run();
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect(result.completed).toBe(true);
+      const steps = result.steps as Record<string, Record<string, unknown>>;
+      // Read back from the build Studio deployed, before any order.
+      expect(steps.deployedPayment).toEqual({ provider: "cashfree", environment: "sandbox", currency: "INR", resolver: true });
+      expect(steps.payment).toMatchObject({
+        ran: true,
+        amount: 1,
+        currency: "INR",
+        host: "sandbox.cashfree.com",
+        ordersCreated: 1,
+        walletBefore: { status: 200, milli: 0 },
+        createOrder: { status: 200, orderIdIsWalletFormat: true, paymentSession: true },
+        beforePayment: {
+          clientVerify: { status: 200, reported: "pending", credited: false },
+          forgedWebhook: 401,
+          unsignedWebhook: 401,
+          after: { balanceMilli: 0, orderLedgerRows: 0, orderProcessed: false },
+        },
+        pay: { status: 200, action: "custom", paymentMethod: "upi" },
+        afterPayment: {
+          credited: { balanceMilli: LIVE_PAYMENT_CREDITED_MILLI, orderLedgerRows: 1, orderLedgerMilli: LIVE_PAYMENT_CREDITED_MILLI, orderProcessed: true },
+          settled: { balanceMilli: LIVE_PAYMENT_CREDITED_MILLI, orderLedgerRows: 1 },
+          forgedWebhookAfterCredit: 401,
+          clientVerify: { status: 200, reported: "PAID", credited: false },
+        },
+      });
+      // Studio bound the sandbox keys to the Worker as secrets; the app's own webhook was reached by Cashfree twice.
+      expect(pay.ordersCreated).toBe(1);
+      expect(pay.webhooks).toBe(2 + 3); // forged, unsigned, two deliveries, forged after
+      expect(pay.cashfreeUrls).toEqual(["https://sandbox.cashfree.com/pg/orders/sessions"]);
+      expect(result.teardown!.leftBehind).toEqual([]);
+      expect(fake.state().scripts).toEqual([]);
+      const [orderId] = [...pay.orders.keys()];
+      const evidence = [
+        readFileSync(join(root, "evidence", "deployed", REFERENCE_APP_RESULT_FILE), "utf8"),
+        readFileSync(join(root, "evidence", "deployed", REFERENCE_APP_CALLS_FILE), "utf8"),
+        lines.join("\n"),
+      ];
+      for (const text of evidence)
+        for (const secret of [CASHFREE_APP_ID, CASHFREE_SECRET_KEY, orderId!, pay.orders.get(orderId!)!.sessionId, "7845123001"])
+          expect(text).not.toContain(secret);
+      expect(lines.join("\n")).toMatch(/4-pay\. Cashfree sandbox: 1 order\(s\); forged 401, unsigned 401; paid 200; credited 1000 milli-credits/);
+    },
+  );
+
+  test(
+    "story 3.6 --payment-check: a webhook that never arrives stops the proof after the bounded wait, and it still tears down",
+    { timeout: 180_000 },
+    async () => {
+      const { lines, run } = paymentRun({ noWebhook: true });
+      const result = await run();
+      expect(result.completed).toBe(false);
+      expect(result.stoppedBecause, lines.join("\n")).toMatch(/the verified webhook credits the wallet within the timeout/);
+      expect(result.teardown!.leftBehind).toEqual([]);
+    },
+  );
+
+  test("story 3.6 --payment-check: an app that credits the wrong amount stops the proof", { timeout: 180_000 }, async () => {
+    const { lines, run } = paymentRun({ creditMilli: 2 * LIVE_PAYMENT_CREDITED_MILLI });
+    const result = await run();
+    expect(result.completed).toBe(false);
+    expect(result.stoppedBecause, lines.join("\n")).toMatch(/the verified webhook credits the wallet within the timeout|credited exactly once/);
+    expect(result.teardown!.leftBehind).toEqual([]);
+  });
+
+  test(
+    "story 3.6 --payment-check: a refused sandbox payment stops the proof; Cashfree's message (which may echo ids) is not kept",
+    { timeout: 180_000 },
+    async () => {
+      const { root, lines, pay, run } = paymentRun({ payFails: true });
+      const result = await run();
+      expect(result.completed).toBe(false);
+      expect(result.stoppedBecause, lines.join("\n")).toMatch(/Cashfree's sandbox accepts the UPI collect payment/);
+      const attempts = readdirSync(join(root, "evidence", "deployed", "attempts"));
+      const [orderId] = [...pay.orders.keys()];
+      for (const name of attempts) expect(readFileSync(join(root, "evidence", "deployed", "attempts", name), "utf8")).not.toContain(orderId!);
+      expect(result.teardown!.leftBehind).toEqual([]);
+    },
+  );
+
+  test(
+    "story 3.6 --payment-check: without the flag the deployed build has no payment provider and no Cashfree request is made",
+    { timeout: 180_000 },
+    async () => {
+      const { lines, pay, run } = paymentRun();
+      const result = await run({ paymentCheck: false });
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      const steps = result.steps as Record<string, unknown>;
+      expect(steps.payment).toEqual({ ran: false });
+      expect(steps.deployedPayment).toEqual({ provider: null, environment: null, currency: "", resolver: false });
+      expect(pay.cashfreeUrls).toEqual([]);
+      expect(referencePaymentOps(false)).toEqual([]);
+    },
+  );
+
+  test("story 3.6 --payment-check: refused before anything is sent for another blueprint or without the sandbox keys", async () => {
+    const { fake, deps } = world();
+    const before = fake.requests.length;
+    const keys = { appId: CASHFREE_APP_ID, secretKey: CASHFREE_SECRET_KEY };
+    const cashfreeFetch = async () => new Response("{}");
+    await expect(runLiveStudioDeploy({ ...deps, paymentCheck: true, paymentKeys: keys, cashfreeFetch })).rejects.toThrow(
+      /--payment-check runs only with --blueprint reference-ai-saas/,
+    );
+    await expect(runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", paymentCheck: true, cashfreeFetch })).rejects.toThrow(
+      /CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY/,
+    );
+    await expect(
+      runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", paymentCheck: true, paymentKeys: { appId: "", secretKey: "" }, cashfreeFetch }),
+    ).rejects.toThrow(/CASHFREE_SANDBOX_APP_ID/);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("story 3.6: only https://sandbox.cashfree.com is ever reached; the production host and anything else are refused before sending", async () => {
+    const sent: string[] = [];
+    const guarded = createCashfreeSandboxFetch(async (request) => {
+      sent.push(request.url);
+      return new Response("{}");
+    });
+    await guarded(new Request("https://sandbox.cashfree.com/pg/orders/sessions", { method: "POST", body: "{}" }));
+    for (const url of [
+      "https://api.cashfree.com/pg/orders/sessions",
+      "http://sandbox.cashfree.com/pg/orders/sessions",
+      "https://sandbox.cashfree.com.evil.test/pg",
+      "https://sandbox.cashfree.com:8443/pg",
+    ]) {
+      await expect(guarded(new Request(url))).rejects.toBeInstanceOf(LiveProofRefusal);
+      expect(() => assertCashfreeSandboxUrl(url)).toThrow(/only https:\/\/sandbox\.cashfree\.com is allowed|nothing was sent/);
+    }
+    // A URL with credentials cannot even be made into a Request; the check refuses it on its own too.
+    expect(() => assertCashfreeSandboxUrl("https://user:pw@sandbox.cashfree.com/pg")).toThrow(LiveProofRefusal);
+    expect(sent).toEqual(["https://sandbox.cashfree.com/pg/orders/sessions"]);
+  });
+
+  test("story 3.6: the deployed build's payment configuration is read from its createWalletRoutes options; at most 2 orders a run", () => {
+    expect(
+      paymentConfigFromEntry(
+        'app.route("/api", createWalletRoutes({ creditsPerUnit: 1, currency: "INR", paymentProvider: "cashfree", paymentEnvironment: "sandbox", gatewayResolver: resolvePaymentGateway }));',
+      ),
+    ).toEqual({ provider: "cashfree", environment: "sandbox", currency: "INR", resolver: true });
+    expect(paymentConfigFromEntry('createWalletRoutes({ paymentProvider: "cashfree", paymentEnvironment: "production" })')).toMatchObject({
+      environment: "production",
+      resolver: false,
+    });
+    expect(paymentConfigFromEntry("no wallet")).toBeNull();
+    const configured = assemble(
+      {
+        ...referencePreset,
+        bricks: referencePreset.bricks.map((b) => (b === "credit-wallet" ? { id: "credit-wallet", config: referencePaymentOps(true)[0]!.config } : b)),
+      },
+      catalog,
+    );
+    if (!configured.ok) throw new Error(configured.errors.join("; "));
+    expect(paymentConfigFromEntry(configured.files["src/index.ts"]!)).toEqual({
+      provider: "cashfree",
+      environment: "sandbox",
+      currency: "INR",
+      resolver: true,
+    });
+    expect(LIVE_PAYMENT_MAX_ORDERS).toBe(2);
   });
 
   test("--foreign-ledger accepts only another run's ledger: suffix, own-prefixed names, not this run's suffix", () => {

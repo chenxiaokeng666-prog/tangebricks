@@ -8,7 +8,8 @@
     "./stripe": "./src/stripe-payment-gateway.ts",
     "./cashfree": "./src/cashfree-payment-gateway.ts",
     "./zeptomail": "./src/zeptomail.ts",
-    "./meta-whatsapp": "./src/meta-whatsapp.ts"
+    "./meta-whatsapp": "./src/meta-whatsapp.ts",
+    "./configured": "./src/configured-payment-gateway.ts"
   },
   "scripts": {
     "test": "cd ../.. && vitest run packages/gateway-adapters/test"

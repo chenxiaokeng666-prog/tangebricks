@@ -8,6 +8,7 @@ import {
   fromMilli,
   isPaymentCurrency,
   parseMilli,
+  paymentNotifyUrl,
   readBoundedText,
   refuseApiKeyCaller,
   scoped,
@@ -71,9 +72,49 @@ export interface WalletRoutesOptions {
    * 503 NOT_CONFIGURED.
    */
   currency?: string;
+  /**
+   * Story 3.6: builds a real provider's gateway per request from configuration (the assembler passes
+   * `resolvePaymentGateway` from `@poc/gateway-adapters/configured` when `paymentProvider` is set). Used only when no
+   * `gateway` is passed. Its keys come from the Worker's secrets in `env`, never from options.
+   */
+  gatewayResolver?: PaymentGatewayResolver;
+  /** Story 3.6: the provider the resolver builds ("cashfree" or "stripe"); empty means none (503 NOT_CONFIGURED). */
+  paymentProvider?: string;
+  /** Story 3.6: "sandbox" (test mode) or "production" (live keys). Production is never assumed. */
+  paymentEnvironment?: string;
+  /**
+   * Story 3.6: the app's public origin (`https://app.example.com`) the provider is told to notify. Empty: the request's
+   * host, always over https.
+   */
+  publicOrigin?: string;
 }
 
-const CreateOrderSchema = z.object({ amount: z.number().int().positive().max(1_000_000_000) });
+/** Story 3.6: this brick's own Worker secret for a Stripe webhook endpoint's signing secret (falls back to the shared one). */
+const WEBHOOK_SECRET_NAME = "PX_WALLET_WEBHOOK_SECRET";
+
+/**
+ * Story 3.6: what the wallet hands a configured gateway resolver for one request. Written out here (structurally the
+ * same as `@poc/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
+ */
+interface PaymentGatewayRequest {
+  provider: string | undefined;
+  environment: string | undefined;
+  env: unknown;
+  notifyUrl: string;
+  customerPhone?: string | undefined;
+  webhookSecretName?: string | undefined;
+}
+type PaymentGatewayResolver = (request: PaymentGatewayRequest) => PaymentGateway;
+
+const CreateOrderSchema = z.object({
+  amount: z.number().int().positive().max(1_000_000_000),
+  // Story 3.6: some providers (Cashfree) refuse an order without the customer's phone. A contact detail only: it is
+  // passed to the provider and never stored.
+  customerPhone: z
+    .string()
+    .regex(/^\+?[0-9]{8,15}$/)
+    .optional(),
+});
 const VerifySchema = z.object({ order_id: z.string().min(1).max(200) });
 /** The most credits one deduction or transfer may move. */
 const MAX_CREDITS = 1_000_000_000;
@@ -114,6 +155,13 @@ const TransferSchema = z.object({
 
 type Ctx = Context<WalletEnv>;
 
+/**
+ * Story 3.6: ledger keys the wallet writes itself (`order:<id>`, an order's top-up). A client's idempotency key may never
+ * take one, or it could hold an order's key before the order is paid and keep the payment from being credited.
+ */
+const isReservedKey = (key: string | undefined): boolean => typeof key === "string" && key.toLowerCase().startsWith("order:");
+const reservedKey = (c: Ctx) => c.json({ error: 'Idempotency keys starting with "order:" are reserved', code: "IDEMPOTENCY_KEY_RESERVED" }, 400);
+
 /** The order ids `createOrder` generates; a provider event naming anything else is another brick's. */
 const WALLET_ORDER_ID = /^order_[0-9a-f]{16}$/;
 
@@ -125,9 +173,35 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
   const defaultCosts = parseDefaultActionCosts(options.defaultActionCosts);
   const router = new Hono<WalletEnv>();
   // Payments need both a provider and a currency; either one missing is NOT_CONFIGURED, never a guessed default.
-  const paymentsConfigured = Boolean(options.gateway) && isPaymentCurrency(options.currency);
-  const walletFor = (c: Ctx) =>
-    createWallet(c.env.DB, options.gateway, {
+  const configuredProvider = typeof options.paymentProvider === "string" && options.paymentProvider.trim().length > 0;
+  const paymentsConfigured = (Boolean(options.gateway) || (Boolean(options.gatewayResolver) && configuredProvider)) && isPaymentCurrency(options.currency);
+  // Story 3.6: with a gateway built from configuration (an assembled app), the wallet is credited only by the verified
+  // webhook: `POST /payments/verify`, the client's return path, then only reports the stored order's state. A host that
+  // passes its own `gateway` keeps the earlier behaviour (verify re-fetches the order and may credit it).
+  const clientVerifyCredits = Boolean(options.gateway);
+  /**
+   * The gateway for this request: the host's own, or (story 3.6) one built from configuration and the Worker's secrets,
+   * told to notify this brick's own webhook. Throws NotConfiguredError when the configuration or a secret is missing.
+   */
+  const gatewayFor = (c: Ctx, forOrder?: { customerPhone: string | undefined }): PaymentGateway | undefined => {
+    if (options.gateway) return options.gateway;
+    if (!options.gatewayResolver || !configuredProvider) return undefined;
+    const webhookPath = new URL(c.req.url).pathname.replace(/\/payments\/[^/]+$/, "/payments/webhook");
+    const notifyUrl = paymentNotifyUrl(c.req.url, webhookPath, options.publicOrigin);
+    // Only a new order sends the notify URL; without a usable one no order is created.
+    if (forOrder && notifyUrl === null) throw Object.assign(new Error("no public https origin to notify"), { code: "NOTIFY_URL_UNAVAILABLE" });
+    return options.gatewayResolver({
+      provider: options.paymentProvider,
+      environment: options.paymentEnvironment,
+      env: c.env,
+      // Verifying a webhook or fetching an order never sends it, so a placeholder stands in when the host is unusable.
+      notifyUrl: notifyUrl ?? `https://notify-url.invalid${webhookPath}`,
+      webhookSecretName: WEBHOOK_SECRET_NAME,
+      ...(forOrder?.customerPhone !== undefined ? { customerPhone: forOrder.customerPhone } : {}),
+    });
+  };
+  const walletFor = (c: Ctx, gateway: PaymentGateway | undefined = options.gateway) =>
+    createWallet(c.env.DB, gateway, {
       creditsPerUnit: options.creditsPerUnit ?? 1,
       minOrderAmount,
       ...(options.currency !== undefined ? { currency: options.currency } : {}),
@@ -225,6 +299,7 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
     if (!body.success) return c.json({ error: "Invalid amount (above zero, at most three decimals)" }, 400);
     const amountMilli = body.data.amount;
     const idempotencyKey = c.req.header("Idempotency-Key") || c.req.header("idempotency-key") || body.data.idempotencyKey;
+    if (isReservedKey(idempotencyKey)) return reservedKey(c);
     try {
       const result = await walletFor(c).deduct({
         workspaceId: ctx.workspace.id,
@@ -345,6 +420,7 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
     if (!body.success) {
       return c.json({ error: `Invalid charge: an action name, a quantity from 1 to ${MAX_CHARGE_QUANTITY}, and an idempotencyKey` }, 400);
     }
+    if (isReservedKey(body.data.idempotencyKey)) return reservedKey(c);
     try {
       const result = await chargeAction(c.env.DB, ctx.workspace.id, {
         userId: ctx.user.uid,
@@ -403,6 +479,7 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
     if (!body.success) {
       return c.json({ error: "Invalid transfer: a toWorkspaceId, an amount above zero with at most three decimals, and an idempotencyKey" }, 400);
     }
+    if (isReservedKey(body.data.idempotencyKey)) return reservedKey(c);
     if (body.data.toWorkspaceId === ctx.workspace.id) return c.json({ error: "A workspace cannot transfer to itself", code: "SAME_WORKSPACE" }, 400);
     try {
       const wallet = walletFor(c);
@@ -464,7 +541,7 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
     if (!body.success) return c.json({ error: "Invalid amount" }, 400);
     if (body.data.amount < minOrderAmount) return c.json({ error: `Minimum recharge amount is Rs. ${minOrderAmount}` }, 400);
     try {
-      const wallet = walletFor(c);
+      const wallet = walletFor(c, gatewayFor(c, { customerPhone: body.data.customerPhone }));
       await wallet.openWallet(ctx.workspace.id);
       const order = await wallet.createOrder({ workspaceId: ctx.workspace.id, userId: ctx.user.uid, amount: body.data.amount });
       await loggerFor(c, ctx.workspace.id)?.info("Payment order created", {
@@ -475,6 +552,12 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
       });
       return c.json({ payment_session_id: order.paymentSessionId, order_id: order.orderId });
     } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      // Story 3.6: a configured provider missing a secret or a setting is NOT_CONFIGURED, never a guess.
+      if (code === "NOT_CONFIGURED") return gatewayNotConfigured(c);
+      if (code === "CUSTOMER_DETAILS_REQUIRED") return c.json({ error: "customerPhone is required by the payment provider", code }, 400);
+      if (code === "NOTIFY_URL_UNAVAILABLE")
+        return c.json({ error: "The app has no public https address for the payment provider to notify: set publicOrigin", code }, 503);
       console.error("POST /payments/create-order:", error);
       await loggerFor(c, ctx.workspace.id)?.error("Payment gateway error", {
         brickId: "credit-wallet",
@@ -500,8 +583,11 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
       // Ownership is checked before the gateway is asked anything. Another user's order answers exactly like a missing
       // one (ID_READ_FOREIGN, story 0.7), so the reply never says whether an order id exists.
       if (!order || order.userId !== user.uid) return c.json({ error: "Order not found" }, 404);
+      // Story 3.6: when the app credits only from the verified webhook, the client's return path never credits; it says
+      // whether the webhook has credited the order yet, from the stored order alone.
+      if (!clientVerifyCredits) return c.json({ status: order.processed ? "PAID" : "pending", credited: false, processed: order.processed });
 
-      const result = await wallet.confirmOrder(orderId);
+      const result = await walletFor(c, gatewayFor(c)).confirmOrder(orderId);
       switch (result.status) {
         case "PAID": {
           const paid = result as { amount: number; creditsMilli: number };
@@ -515,6 +601,9 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
           return c.json({ error: "Workspace not found" }, 404);
         case "gateway_error":
           return c.json({ error: "Could not verify with payment gateway" }, 502);
+        case "ledger_key_conflict":
+          // Story 3.6: the order's ledger key is held by another operation; nothing was credited. Non-2xx, so the provider retries.
+          return c.json({ error: "Payment could not be credited", code: "LEDGER_KEY_CONFLICT", credited: false }, 500);
         case "invalid_amount":
           return c.json({ error: "Payment verification failed" }, 500);
         case "verification_mismatch":
@@ -524,6 +613,7 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
           return c.json({ status: result.status, credited: false });
       }
     } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === "NOT_CONFIGURED") return gatewayNotConfigured(c);
       console.error("POST /payments/verify:", error);
       return c.json({ error: "Payment verification failed" }, 500);
     }
@@ -537,19 +627,27 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
   // provider stops retrying); 401 for a bad or stale signature; 409 for a mismatch; 502 when the provider could not
   // be asked (the provider retries later).
   router.post("/payments/webhook", async (c) => {
-    if (!paymentsConfigured || !options.gateway) return gatewayNotConfigured(c);
+    if (!paymentsConfigured) return gatewayNotConfigured(c);
     // Bounded before any HMAC: a declared or actual body over 64 KiB is refused.
     const rawBody = await readBoundedText(c.req.raw);
     if (rawBody === null) return c.json({ error: "Webhook body too large" }, 413);
     let verified: WebhookVerification;
+    let gateway: PaymentGateway | undefined;
     try {
-      verified = await options.gateway.verifyWebhook(rawBody, c.req.raw.headers);
+      gateway = gatewayFor(c);
+      if (!gateway) return gatewayNotConfigured(c);
+      verified = await gateway.verifyWebhook(rawBody, c.req.raw.headers);
     } catch (error) {
       if (error instanceof NotConfiguredError) return gatewayNotConfigured(c);
       console.error("POST /payments/webhook: signature check failed:", error instanceof Error ? error.name : "error");
       return c.json({ error: "Webhook verification failed" }, 500);
     }
-    if (verified.kind === "invalid") return c.json({ error: "Invalid webhook signature" }, 401);
+    if (verified.kind === "invalid") {
+      // Story 3.6: every refused webhook leaves a log row, holding no header, body or secret.
+      console.warn("credit-wallet: payment webhook refused: missing, forged or stale signature");
+      await loggerFor(c)?.warn("Payment webhook refused", { brickId: "credit-wallet", reason: "invalid_signature" });
+      return c.json({ error: "Invalid webhook signature" }, 401);
+    }
     // Correctly signed but not about an order: acknowledged, so the provider stops retrying.
     if (verified.kind === "ignored") return c.json({ received: true, status: "ignored", credited: false });
     const orderId = verified.orderId;
@@ -557,7 +655,7 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
     // say): not ours, so acknowledged quietly.
     if (!WALLET_ORDER_ID.test(orderId)) return c.json({ received: true, status: "ignored", credited: false });
     try {
-      const result = await walletFor(c).confirmOrder(orderId);
+      const result = await walletFor(c, gateway).confirmOrder(orderId);
       switch (result.status) {
         case "PAID":
           return c.json({ received: true, status: "PAID", credited: true });
@@ -576,6 +674,9 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
           return c.json({ error: "Workspace not found" }, 404);
         case "gateway_error":
           return c.json({ error: "Could not verify with payment gateway" }, 502);
+        case "ledger_key_conflict":
+          // Story 3.6: the order's ledger key is held by another operation; nothing was credited. Non-2xx, so the provider retries.
+          return c.json({ error: "Payment could not be credited", code: "LEDGER_KEY_CONFLICT", credited: false }, 500);
         case "invalid_amount":
           return c.json({ error: "Payment verification failed" }, 500);
         case "verification_mismatch":

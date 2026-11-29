@@ -1,0 +1,23 @@
+{
+  "id": "evt_test_fixture_0001",
+  "object": "event",
+  "api_version": "2024-06-20",
+  "created": 1795600800,
+  "livemode": false,
+  "type": "payment_intent.succeeded",
+  "data": {
+    "object": {
+      "id": "pi_REPLACED_BY_THE_TEST",
+      "object": "payment_intent",
+      "amount": 15000,
+      "amount_received": 15000,
+      "currency": "usd",
+      "livemode": false,
+      "status": "succeeded",
+      "metadata": {
+        "order_id": "REPLACED_BY_THE_TEST",
+        "customer_id": "REPLACED_BY_THE_TEST"
+      }
+    }
+  }
+}

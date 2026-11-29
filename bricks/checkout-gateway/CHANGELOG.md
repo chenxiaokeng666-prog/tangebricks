@@ -1,3 +1,17 @@
 # Changelog
 
+## 1.1.0 — payments by configuration
+
+### Story 3.6: test-mode checkout
+
+- New settings `paymentProvider` (`cashfree`, `stripe`, or empty, the default) and `paymentEnvironment` (`sandbox`, the
+  default, or `production`, set explicitly), and the optional Worker secrets `PX_PAYMENT_KEY_ID`,
+  `PX_PAYMENT_SECRET_KEY` and `PX_PAYMENT_WEBHOOK_SECRET`. With a provider set, sessions create the provider's order
+  through `resolvePaymentGateway` (`@poc/gateway-adapters/configured`), and the provider is told to notify
+  `/checkout/webhook`. A missing secret answers 503 `NOT_CONFIGURED`. Without a provider nothing changes.
+- `POST /checkout/sessions` takes an optional `customerPhone` for providers that require one (Cashfree).
+- A refused webhook now writes a warning log line. The line holds no header, body or secret.
+- New setting `publicOrigin` and optional secret `PX_CHECKOUT_WEBHOOK_SECRET` (this brick's own Stripe endpoint secret,
+  falling back to `PX_PAYMENT_WEBHOOK_SECRET`). A host no provider can reach is 503 `NOTIFY_URL_UNAVAILABLE`.
+
 ## 1.0.0 — initial versioned release

@@ -232,6 +232,8 @@ export function stripeProvider(): TestProvider & { sentAmounts: number[] } {
         object: "payment_intent",
         status: order.status,
         amount: order.amount,
+        // Story 3.6: Stripe reports what it received; a succeeded intent received its whole amount.
+        amount_received: order.status === "succeeded" ? order.amount : 0,
         currency: order.currency,
         metadata: { order_id: order.orderId, customer_id: order.customerId },
       });

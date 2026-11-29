@@ -237,13 +237,17 @@ describe("compact, paged discovery and get_brick (AC 1, AC 2, AC 3)", () => {
       category: "billing",
       maturity: "beta",
       maturityReason:
-        "NO_DEFAULT_ADAPTER: Provider adapters exist (@poc/gateway-adapters) but none is wired by default; payment routes answer 503 NOT_CONFIGURED until a host passes a gateway and a currency.",
+        "Cashfree and Stripe are wired by configuration (paymentProvider plus secrets); none is set by default, so payment routes answer 503 until one is.",
       provides: ["credit-wallet"],
       needs: ["workspace-context"],
       settings: {
         creditsPerUnit: "whole number 1 to 1000000, default 1",
         minOrderAmount: "whole number 1 to 1000000000, default 1",
         paymentCurrency: 'text, e.g. INR, default ""',
+        // Story 3.6: the configured payment provider (none by default) and its environment.
+        paymentProvider: 'text, e.g. cashfree, default ""',
+        paymentEnvironment: 'text, e.g. sandbox, default "sandbox"',
+        publicOrigin: 'text, e.g. https://app.example.com, default ""',
         defaultActionCosts: 'text, e.g. email.send:0.2,message.send:0.5, default ""',
       },
       servesEntities: false,

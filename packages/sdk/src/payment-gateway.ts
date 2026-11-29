@@ -170,3 +170,31 @@ export async function readBoundedText(request: Request, maxBytes: number = MAX_W
   }
   return new TextDecoder().decode(all);
 }
+
+/** Story 3.6: an app origin a payment provider can call back: `https://host[:port]`, no path, no credentials. */
+const PUBLIC_ORIGIN = /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/;
+
+/**
+ * Story 3.6: the https URL a payment provider is told to notify (`webhookPath` on the app's public origin), or null
+ * when there is none to give. A configured `publicOrigin` (the app's own address) wins; otherwise the request's host is
+ * used, always over https. A host a provider cannot reach (localhost, an IP address, a name without a dot) is null, and
+ * so is a malformed `publicOrigin`.
+ */
+export function paymentNotifyUrl(requestUrl: string, webhookPath: string, publicOrigin?: string): string | null {
+  const configured = (publicOrigin ?? "").trim().toLowerCase();
+  let host: string;
+  if (configured !== "") {
+    if (!PUBLIC_ORIGIN.test(configured)) return null;
+    host = configured.slice("https://".length);
+  } else {
+    try {
+      host = new URL(requestUrl).host.toLowerCase();
+    } catch {
+      return null;
+    }
+  }
+  const hostname = host.replace(/:[0-9]+$/, "");
+  if (!hostname.includes(".") || hostname === "localhost" || hostname.endsWith(".localhost") || /^[0-9.]+$/.test(hostname) || hostname.startsWith("["))
+    return null;
+  return `https://${host}${webhookPath}`;
+}

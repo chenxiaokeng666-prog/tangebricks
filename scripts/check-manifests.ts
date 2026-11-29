@@ -711,7 +711,8 @@ export function checkBrickConformance(brickDir: string, brickName = brickDir.spl
           "$workspaceData" in optVal ||
           "$capability" in optVal ||
           "$capabilitySetting" in optVal ||
-          "$permissions" in optVal)
+          "$permissions" in optVal ||
+          "$import" in optVal)
       ) {
         nonSettingOptions.add(optName);
       } else if (typeof optVal === "object" && "$setting" in optVal) {

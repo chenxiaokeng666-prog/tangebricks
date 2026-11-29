@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "checkout-gateway",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "trust": "first-party",
   "provides": [
     "checkout-engine"
@@ -35,6 +35,24 @@
       "key": "ip"
     }
   ],
+  "secrets": [
+    {
+      "name": "PX_PAYMENT_KEY_ID",
+      "optional": true
+    },
+    {
+      "name": "PX_PAYMENT_SECRET_KEY",
+      "optional": true
+    },
+    {
+      "name": "PX_PAYMENT_WEBHOOK_SECRET",
+      "optional": true
+    },
+    {
+      "name": "PX_CHECKOUT_WEBHOOK_SECRET",
+      "optional": true
+    }
+  ],
   "npmDependencies": {
     "hono": "4.13.20",
     "zod": "4.6.7"
@@ -46,6 +64,27 @@
       "example": "INR",
       "maxLength": 3,
       "default": ""
+    },
+    "paymentProvider": {
+      "type": "string",
+      "pattern": "^(|cashfree|stripe)$",
+      "example": "cashfree",
+      "maxLength": 8,
+      "default": ""
+    },
+    "paymentEnvironment": {
+      "type": "string",
+      "pattern": "^(sandbox|production)$",
+      "example": "sandbox",
+      "maxLength": 10,
+      "default": "sandbox"
+    },
+    "publicOrigin": {
+      "type": "string",
+      "pattern": "^(|https://[a-z0-9.-]+(:[0-9]{1,5})?)$",
+      "example": "https://app.example.com",
+      "maxLength": 200,
+      "default": ""
     }
   },
   "ui": {
@@ -54,7 +93,7 @@
     "summary": "Multi-gateway checkout sessions, tax, and invoicing.",
     "keywords": ["payments", "stripe", "cashfree", "checkout", "invoices", "tax"],
     "maturity": "beta",
-    "maturityReason": "Sessions, tax and invoices persist in D1. Provider orders go through a passed PaymentGateway (Stripe, Cashfree adapters exist); none is wired by default, so a session gets a synthetic placeholder URL",
+    "maturityReason": "Sessions, tax and invoices persist in D1. Cashfree or Stripe is wired by configuration (paymentProvider plus secrets); none by default, so a session gets a synthetic placeholder URL",
     "behaviourTest": "test/checkout.test.ts"
   },
   "workspaceData": {
@@ -86,6 +125,35 @@
         "options": {
           "currency": {
             "$setting": "paymentCurrency"
+          },
+          "paymentProvider": {
+            "$setting": "paymentProvider",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
+          },
+          "paymentEnvironment": {
+            "$setting": "paymentEnvironment",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
+          },
+          "gatewayResolver": {
+            "$import": "@poc/gateway-adapters/configured",
+            "export": "resolvePaymentGateway",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
+          },
+          "publicOrigin": {
+            "$setting": "publicOrigin",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
           }
         }
       }

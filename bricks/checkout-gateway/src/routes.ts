@@ -4,6 +4,7 @@ import {
   NotConfiguredError,
   checkGatewayOrder,
   isPaymentCurrency,
+  paymentNotifyUrl,
   readBoundedText,
   type GatewayOrder,
   type PaymentGateway,
@@ -26,7 +27,36 @@ export interface CheckoutRoutesOptions {
    * answer 503 NOT_CONFIGURED. A request body's currency must equal it.
    */
   currency?: string;
+  /**
+   * Story 3.6: builds a real provider's gateway per request from configuration (the assembler passes
+   * `resolvePaymentGateway` from `@poc/gateway-adapters/configured` when `paymentProvider` is set). Used only when no
+   * `gateway` is passed. Its keys come from the Worker's secrets in `env`, never from options.
+   */
+  gatewayResolver?: PaymentGatewayResolver;
+  /** Story 3.6: the provider the resolver builds ("cashfree" or "stripe"); empty means none. */
+  paymentProvider?: string;
+  /** Story 3.6: "sandbox" (test mode) or "production" (live keys). Production is never assumed. */
+  paymentEnvironment?: string;
+  /** Story 3.6: the app's public origin the provider is told to notify. Empty: the request's host, always over https. */
+  publicOrigin?: string;
 }
+
+/** Story 3.6: this brick's own Worker secret for a Stripe webhook endpoint's signing secret (falls back to the shared one). */
+const WEBHOOK_SECRET_NAME = "PX_CHECKOUT_WEBHOOK_SECRET";
+
+/**
+ * Story 3.6: what checkout hands a configured gateway resolver for one request, written out here (structurally the same
+ * as `@poc/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
+ */
+interface PaymentGatewayRequest {
+  provider: string | undefined;
+  environment: string | undefined;
+  env: unknown;
+  notifyUrl: string;
+  customerPhone?: string | undefined;
+  webhookSecretName?: string | undefined;
+}
+type PaymentGatewayResolver = (request: PaymentGatewayRequest) => PaymentGateway;
 
 /** The most line items one gateway session may have (sessions without a gateway are not capped, as before). */
 const MAX_LINE_ITEMS = 50;
@@ -58,13 +88,38 @@ const CreateSessionSchema = z.object({
     .record(z.string(), z.unknown())
     .refine((m) => JSON.stringify(m).length <= 2048, "metadata is too large (at most 2048 characters of JSON)")
     .optional(),
+  // Story 3.6: some providers (Cashfree) refuse an order without the customer's phone; passed on, never stored.
+  customerPhone: z
+    .string()
+    .regex(/^\+?[0-9]{8,15}$/)
+    .optional(),
 });
 
 export function createCheckoutRoutes(options: CheckoutRoutesOptions = {}): Hono<CheckoutEnv> {
   const app = new Hono<CheckoutEnv>();
-  const paymentGateway = options.gateway;
+  const configuredProvider = typeof options.paymentProvider === "string" && options.paymentProvider.trim().length > 0;
+  // A host's own gateway, or (story 3.6) one built per request from configuration and the Worker's secrets.
+  const hasGateway = Boolean(options.gateway) || (Boolean(options.gatewayResolver) && configuredProvider);
   // With a gateway, payments also need a configured currency; either missing is NOT_CONFIGURED, never a default.
-  const paymentsConfigured = Boolean(paymentGateway) && isPaymentCurrency(options.currency);
+  const paymentsConfigured = hasGateway && isPaymentCurrency(options.currency);
+  /** Throws NotConfiguredError when the configured provider is missing a secret or a setting. */
+  const gatewayFor = (c: Context<CheckoutEnv>, forOrder?: { customerPhone: string | undefined }): PaymentGateway | undefined => {
+    if (options.gateway) return options.gateway;
+    if (!options.gatewayResolver || !configuredProvider) return undefined;
+    const webhookPath = new URL(c.req.url).pathname.replace(/\/checkout\/[^/]+$/, "/checkout/webhook");
+    const notifyUrl = paymentNotifyUrl(c.req.url, webhookPath, options.publicOrigin);
+    // Only a new order sends the notify URL; without a usable one no order is created.
+    if (forOrder && notifyUrl === null) throw Object.assign(new Error("no public https origin to notify"), { code: "NOTIFY_URL_UNAVAILABLE" });
+    return options.gatewayResolver({
+      provider: options.paymentProvider,
+      environment: options.paymentEnvironment,
+      env: c.env,
+      // Verifying a webhook or fetching an order never sends it, so a placeholder stands in when the host is unusable.
+      notifyUrl: notifyUrl ?? `https://notify-url.invalid${webhookPath}`,
+      webhookSecretName: WEBHOOK_SECRET_NAME,
+      ...(forOrder?.customerPhone !== undefined ? { customerPhone: forOrder.customerPhone } : {}),
+    });
+  };
 
   app.use("*", checkoutMiddleware);
 
@@ -75,19 +130,26 @@ export function createCheckoutRoutes(options: CheckoutRoutesOptions = {}): Hono<
   // Answers: 200 for recorded, already processed, not paid yet or an unknown session; 401 bad signature; 409 mismatch;
   // 502 when the provider could not be asked.
   app.post("/checkout/webhook", async (c) => {
-    if (!paymentGateway || !paymentsConfigured) return notConfigured(c);
+    if (!paymentsConfigured) return notConfigured(c);
     // Bounded before any HMAC: a declared or actual body over 64 KiB is refused.
     const rawBody = await readBoundedText(c.req.raw);
     if (rawBody === null) return c.json({ error: "Webhook body too large" }, 413);
     let verified: WebhookVerification;
+    let paymentGateway: PaymentGateway | undefined;
     try {
+      paymentGateway = gatewayFor(c);
+      if (!paymentGateway) return notConfigured(c);
       verified = await paymentGateway.verifyWebhook(rawBody, c.req.raw.headers);
     } catch (error) {
       if (error instanceof NotConfiguredError) return notConfigured(c);
       console.error("POST /checkout/webhook: signature check failed:", error instanceof Error ? error.name : "error");
       return c.json({ error: "Webhook verification failed" }, 500);
     }
-    if (verified.kind === "invalid") return c.json({ error: "Invalid webhook signature" }, 401);
+    if (verified.kind === "invalid") {
+      // Story 3.6: every refused webhook leaves a log row, holding no header, body or secret.
+      console.warn("checkout-gateway: payment webhook refused: missing, forged or stale signature");
+      return c.json({ error: "Invalid webhook signature" }, 401);
+    }
     // Correctly signed but not about an order: acknowledged, so the provider stops retrying.
     if (verified.kind === "ignored") return c.json({ received: true, status: "ignored" }, 200);
     // An id that is not a checkout session id is another brick's order on the same provider account (the wallet's,
@@ -148,7 +210,8 @@ export function createCheckoutRoutes(options: CheckoutRoutesOptions = {}): Hono<
     const workspaceId = ctx.workspaceId;
     let currency = parsed.data.currency;
     let amountCents = parsed.data.amountCents;
-    if (paymentGateway) {
+    let paymentGateway: PaymentGateway | undefined;
+    if (hasGateway) {
       // Story 2.3: the currency is the configured one, never the client's; a body currency must agree with it.
       if (!paymentsConfigured) return notConfigured(c);
       if (currency !== undefined && currency.toUpperCase() !== options.currency) return c.json({ error: `currency must be ${options.currency}` }, 400);
@@ -163,6 +226,18 @@ export function createCheckoutRoutes(options: CheckoutRoutesOptions = {}): Hono<
       // The provider is asked for a safe, positive whole amount or nothing at all.
       const total = Number.isSafeInteger(subtotal) ? subtotal + calculateTax(subtotal, parsed.data.countryCode).taxCents : Number.NaN;
       if (!Number.isSafeInteger(total) || total <= 0) return c.json({ error: "The session total must be a positive whole amount" }, 400);
+      try {
+        paymentGateway = gatewayFor(c, { customerPhone: parsed.data.customerPhone });
+      } catch (error) {
+        if (error instanceof NotConfiguredError) return notConfigured(c);
+        if ((error as { code?: unknown } | null)?.code === "NOTIFY_URL_UNAVAILABLE") {
+          return c.json(
+            { error: "The app has no public https address for the payment provider to notify: set publicOrigin", code: "NOTIFY_URL_UNAVAILABLE" },
+            503,
+          );
+        }
+        throw error;
+      }
     }
 
     const service = c.get("checkoutService") || new CheckoutService(c.env.DB);
@@ -184,6 +259,9 @@ export function createCheckoutRoutes(options: CheckoutRoutesOptions = {}): Hono<
       );
     } catch (error) {
       if (!paymentGateway) throw error;
+      if ((error as { code?: unknown } | null)?.code === "CUSTOMER_DETAILS_REQUIRED") {
+        return c.json({ error: "customerPhone is required by the payment provider", code: "CUSTOMER_DETAILS_REQUIRED" }, 400);
+      }
       // The provider's own text (and anything secret in it) never reaches the client; no session was recorded.
       console.error("POST /checkout/sessions: payment gateway error:", error instanceof Error ? error.name : "error");
       return c.json({ error: "Payment gateway error" }, 502);

@@ -25,6 +25,7 @@ bricks refuse webhook bodies over 64 KiB with 413 before any signature check.
 |--------|----------|
 | `@poc/gateway-adapters/cashfree` | Cashfree Payment Gateway (PG API): `createCashfreePaymentGateway` |
 | `@poc/gateway-adapters/stripe` | Stripe Payment Intents through the Stripe integration manifest: `createStripePaymentGateway` |
+| `@poc/gateway-adapters/configured` | Story 3.6: Cashfree or Stripe chosen by configuration and Worker secrets: `resolvePaymentGateway` |
 | `@poc/gateway-adapters/zeptomail` | ZeptoMail email delivery: `createZeptoMailAdapter` |
 | `@poc/gateway-adapters/meta-whatsapp` | WhatsApp Cloud API delivery: `createMetaWhatsAppAdapter` |
 
@@ -109,6 +110,34 @@ integration manifest's `createPaymentIntent` and `getPaymentIntent` operations.
   `verifyWebhook` fails `NOT_CONFIGURED`. The `Stripe-Signature` header (`t=...,v1=...`) must hold an HMAC-SHA256 of
   `${t}.${rawBody}` with that secret, within five minutes; a `payment_intent.*` event names its intent's
   `metadata.order_id` and its intent id. Any other correctly signed event is `ignored` (the route answers 200).
+
+## Configured gateway (story 3.6)
+
+`@poc/gateway-adapters/configured` exports `resolvePaymentGateway(request)`, which builds a Cashfree or Stripe gateway
+for one request from configuration: `{ provider, environment, env, notifyUrl, customerPhone? }`. The assembler hands it
+to credit-wallet and checkout-gateway (a `$import` route option) when their `paymentProvider` setting is set. The
+bricks call it per request with their own settings, the Worker's `env`, their own webhook URL and the customer's
+phone.
+
+- The keys come only from `env`: `PX_PAYMENT_KEY_ID` and `PX_PAYMENT_SECRET_KEY` for Cashfree, and
+  `PX_PAYMENT_SECRET_KEY` plus a webhook signing secret for Stripe. The brick names its own signing-secret binding
+  (`webhookSecretName`: `PX_WALLET_WEBHOOK_SECRET`, `PX_CHECKOUT_WEBHOOK_SECRET`), and `PX_PAYMENT_WEBHOOK_SECRET` is the
+  fallback when that one is unset, so two Stripe endpoints can each have their own secret. A missing one, an unknown provider, or an
+  environment that is neither `sandbox` nor `production` throws `NOT_CONFIGURED`, naming what is missing and never a
+  value.
+- Cashfree uses API version `2023-08-01` and the environment's host. A missing or malformed phone number is
+  `CUSTOMER_DETAILS_REQUIRED` before any request.
+- Stripe: the key's mode must match the environment (`sk_test_` or `rk_test_` for `sandbox`, `sk_live_` or `rk_live_`
+  for `production`). Requests go straight to `https://api.stripe.com/v1/payment_intents` through the SDK's egress guard
+  (form body, `Idempotency-Key`, no redirect), not through `@poc/runtime`. A `succeeded` intent is reported paid only
+  when `amount_received` equals `amount`. Going direct keeps the
+  integration runtime out of an app's Worker. The order, fetch and webhook rules are the same Stripe core (`stripe-core.ts`) the
+  integration-manifest adapter uses.
+- `test/configured-payment-gateway.test.ts` runs the attack suite through credit-wallet's routes for both providers:
+  forged, missing and stale signatures, replayed and concurrent deliveries, a wrong amount or currency, an unknown
+  order, another workspace's customer, a provider outage, and missing configuration. The providers are fakes behind the
+  injected fetch, which refuses any Cashfree host but the sandbox. Stripe webhooks are the signed fixture in
+  `test/fixtures/stripe/`.
 
 ## Outbound delivery adapters (story 2.4)
 

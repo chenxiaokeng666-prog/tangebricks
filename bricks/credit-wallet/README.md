@@ -89,6 +89,79 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
   The manifest rate-limits it per IP (`wallet-webhook`). Point the provider's webhook at
   `<your prefix>/payments/webhook`.
 
+## Taking real payments by configuration (story 3.6)
+
+In an assembled app the wallet takes payments through Cashfree or Stripe with no host code. A few settings and Worker
+secrets do it; nothing is on by default.
+
+| Setting | Values | Default |
+|---------|--------|---------|
+| `paymentProvider` | `cashfree`, `stripe`, or empty (no provider) | empty |
+| `paymentEnvironment` | `sandbox` (test mode) or `production` (live) | `sandbox` |
+| `paymentCurrency` | an ISO 4217 code, such as `INR` | empty |
+| `publicOrigin` | the app's public address, `https://host[:port]` (no path) | empty: the request's host, over https |
+
+| Worker secret (optional) | Cashfree | Stripe |
+|--------------------------|----------|--------|
+| `PX_PAYMENT_KEY_ID` | the App ID (`x-client-id`) | not used |
+| `PX_PAYMENT_SECRET_KEY` | the secret key, which also signs Cashfree's webhooks | the secret key (`sk_test_...` or `sk_live_...`) |
+| `PX_WALLET_WEBHOOK_SECRET` | not used | this brick's webhook endpoint's signing secret (`whsec_...`) |
+| `PX_PAYMENT_WEBHOOK_SECRET` | not used | the shared fallback, used when `PX_WALLET_WEBHOOK_SECRET` is unset |
+
+- **How it is wired.** With `paymentProvider` set, the assembler passes `resolvePaymentGateway` from
+  `@poc/gateway-adapters/configured` as the `gatewayResolver` route option (with the provider and environment), and adds
+  that package to the app. With it empty the assembled entry has none of this, and the payment routes answer 503
+  `NOT_CONFIGURED` as before. The brick itself never imports a provider package.
+- **Keys are Worker secrets.** Set them in Studio (Connections, secrets, bound to `credit-wallet`) or with
+  `wrangler secret put`. They are read from the request's `env` for each request. They are never settings, vars,
+  log lines or responses. A missing secret, an unknown provider, or an environment that is neither `sandbox` nor
+  `production` answers 503 `NOT_CONFIGURED` and names only what is missing.
+- **Sandbox vs production.** Cashfree's `sandbox` calls `https://sandbox.cashfree.com/pg` and `production` calls
+  `https://api.cashfree.com/pg`. Production must be set explicitly. For Stripe the key's own mode must match:
+  a `sk_live_` key is refused under `sandbox`, and a `sk_test_` key under `production`.
+- **Create an order.** `POST /payments/create-order { amount, customerPhone? }`. Cashfree requires the customer's
+  phone number (8 to 15 digits, optional +); without it the answer is 400 `CUSTOMER_DETAILS_REQUIRED` and nothing is
+  sent. The phone is passed to the provider and never stored. The answer carries the provider's `payment_session_id`,
+  which the client opens Cashfree's checkout with (or a Stripe PaymentIntent `client_secret`).
+- **Webhook setup.** Cashfree: nothing to set up. Each order carries `order_meta.notify_url`, this brick's own
+  `https://<app>/api/payments/webhook`. `<app>` is `publicOrigin` when it is set, otherwise the request's host, always
+  over https. A host no provider can reach (localhost, an IP address, a name without a dot) is refused with 503
+  `NOTIFY_URL_UNAVAILABLE` before any order is created: set `publicOrigin`. Stripe: add an endpoint for
+  `https://<app>/api/payments/webhook` with the `payment_intent.succeeded` event, and store its signing secret as
+  `PX_WALLET_WEBHOOK_SECRET`.
+- **Both bricks on Stripe.** Stripe gives every endpoint its own signing secret, so credit-wallet and checkout-gateway
+  need one each: `PX_WALLET_WEBHOOK_SECRET` for `/api/payments/webhook` and `PX_CHECKOUT_WEBHOOK_SECRET` for
+  `/api/checkout/webhook`. `PX_PAYMENT_WEBHOOK_SECRET` is only a fallback for a brick whose own secret is unset; with
+  one secret for both, one endpoint's events are refused (401) and Stripe keeps retrying them. Each endpoint receives
+  every payment intent event of the account; a brick acknowledges and ignores the other brick's orders. Cashfree needs
+  none of this: its webhooks are signed with the account's secret key, and each order names its own brick's URL.
+- **Credited only by the verified webhook.** With a configured provider, `POST /payments/verify` (the client's return
+  path) never credits. It answers `{ status: "pending" | "PAID", credited: false }` from the stored order. The wallet
+  is credited only when a webhook passes every check:
+  - the provider's signature over the exact raw body (Cashfree: base64 HMAC-SHA256 of `x-webhook-timestamp` + body
+    with the secret key; Stripe: `Stripe-Signature` `v1` HMAC-SHA256 of `t.body` with the endpoint secret);
+  - a timestamp within five minutes of now;
+  - an order id in the wallet's own format that the wallet recorded;
+  - the order re-fetched from the provider: `PAID`, with the same order id, exactly the stored amount, the stored
+    currency and the customer who created it.
+
+  The credit goes to the workspace stored with the order, never one named by the request. Each order is applied
+  once (ledger key `order:<id>`), however often or however concurrently the provider delivers. A forged, unsigned or
+  stale webhook is 401 and writes a warning log line with no header, body or secret. A mismatch is 409 and logs the
+  field's name only. A provider outage is 502, so the provider retries. If the order's ledger key is already held by
+  another operation, nothing is credited, the answer is 500 `LEDGER_KEY_CONFLICT` (so the provider retries) and an
+  error line is logged. Client idempotency keys starting with `order:` are refused (400 `IDEMPOTENCY_KEY_RESERVED`) on
+  `/wallet/deduct`, `/wallet/charge` and `/wallet/transfer`, so a client cannot take an order's key. A Stripe intent
+  counts as paid only when its `amount_received` equals its `amount`.
+- **Two modes; only the configured one is webhook-only.**
+  - *Configured* (an assembled app: `paymentProvider` set, no `gateway` passed): the wallet is credited only by the
+    verified webhook; `POST /payments/verify` never credits.
+  - *Host-passed gateway* (`createWalletRoutes({ gateway })` in your own code): `POST /payments/verify` still credits,
+    after re-fetching the order from the provider and checking it exactly as the webhook does, as it did before story
+    3.6. The client path is then a second way to credit. Kept so existing hosts do not break; it is due to change in a
+    later refactor.
+- Refunds are not part of this (epic 5).
+
 ## Credits, action costs and transfers (story 2.5)
 
 - **Units.** Every credit amount is stored as a whole number of thousandths of a credit ("milli-credits"): 1 credit is

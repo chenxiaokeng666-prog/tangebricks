@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "credit-wallet",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "trust": "first-party",
   "provides": [
     "credit-wallet"
@@ -70,6 +70,24 @@
       "key": "ip"
     }
   ],
+  "secrets": [
+    {
+      "name": "PX_PAYMENT_KEY_ID",
+      "optional": true
+    },
+    {
+      "name": "PX_PAYMENT_SECRET_KEY",
+      "optional": true
+    },
+    {
+      "name": "PX_PAYMENT_WEBHOOK_SECRET",
+      "optional": true
+    },
+    {
+      "name": "PX_WALLET_WEBHOOK_SECRET",
+      "optional": true
+    }
+  ],
   "npmDependencies": {
     "hono": "4.13.20",
     "zod": "4.6.7"
@@ -100,6 +118,27 @@
       "example": "email.send:0.2,message.send:0.5",
       "maxLength": 512,
       "default": ""
+    },
+    "paymentProvider": {
+      "type": "string",
+      "pattern": "^(|cashfree|stripe)$",
+      "example": "cashfree",
+      "maxLength": 8,
+      "default": ""
+    },
+    "paymentEnvironment": {
+      "type": "string",
+      "pattern": "^(sandbox|production)$",
+      "example": "sandbox",
+      "maxLength": 10,
+      "default": "sandbox"
+    },
+    "publicOrigin": {
+      "type": "string",
+      "pattern": "^(|https://[a-z0-9.-]+(:[0-9]{1,5})?)$",
+      "example": "https://app.example.com",
+      "maxLength": 200,
+      "default": ""
     }
   },
   "ui": {
@@ -108,13 +147,13 @@
     "summary": "Atomic double-entry credit ledger, balance invariant engine, and idempotency keys.",
     "keywords": ["credits", "billing", "balance", "ledger", "payments", "topup"],
     "maturity": "beta",
-    "maturityReason": "NO_DEFAULT_ADAPTER: Provider adapters exist (@poc/gateway-adapters) but none is wired by default; payment routes answer 503 NOT_CONFIGURED until a host passes a gateway and a currency.",
+    "maturityReason": "Cashfree and Stripe are wired by configuration (paymentProvider plus secrets); none is set by default, so payment routes answer 503 until one is.",
     "behaviourTest": "test/credit-wallet.test.ts"
   },
   "adapters": {
     "paymentGateway": {
       "default": "fake",
-      "reason": "No gateway is wired by default (payment routes answer 503 NOT_CONFIGURED); the fake is test-only. Marked fake so the derived tier stays below production until a real adapter exists."
+      "reason": "No provider by default: payment routes answer 503 NOT_CONFIGURED until paymentProvider, paymentCurrency and the provider's secrets are set (story 3.6). Marked fake so the derived tier stays below production until the live sandbox proof is recorded."
     }
   },
   "nodes": [
@@ -237,6 +276,35 @@
           },
           "defaultActionCosts": {
             "$setting": "defaultActionCosts"
+          },
+          "paymentProvider": {
+            "$setting": "paymentProvider",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
+          },
+          "paymentEnvironment": {
+            "$setting": "paymentEnvironment",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
+          },
+          "gatewayResolver": {
+            "$import": "@poc/gateway-adapters/configured",
+            "export": "resolvePaymentGateway",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
+          },
+          "publicOrigin": {
+            "$setting": "publicOrigin",
+            "requiredWhen": {
+              "setting": "paymentProvider",
+              "notEquals": ""
+            }
           }
         },
         "guardWith": "workspace-context",

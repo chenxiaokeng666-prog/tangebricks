@@ -1,4 +1,4 @@
-import { BlueprintSchema, capabilityReference, entryBindingClash, formatIssues, secretNames } from "./schemas.ts";
+import { BlueprintSchema, IMPORTABLE_MODULES, capabilityReference, entryBindingClash, formatIssues, secretNames } from "./schemas.ts";
 import type { ObservabilityConfig } from "./schemas.ts";
 import { lintMigration } from "../../deploy/src/migration-lint.ts";
 import {
@@ -324,6 +324,20 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     ];
     for (const route of optionSets) {
       for (const [name, value] of Object.entries(route.options)) {
+        if (typeof value === "object" && value !== null && "$import" in value) {
+          // Story 3.6: first-party code imported into the entry; only a first-party brick in the main worker takes it.
+          // An option whose requiredWhen does not hold is neither checked nor wired.
+          if (value.requiredWhen && !conditionHolds(value.requiredWhen, brick.settings)) continue;
+          const where = `${brick.id}: option "${name}" of ${route.factory} imports ${value.export} from ${value.$import}`;
+          if (brick.manifest.isolation === "dispatch" || brick.manifest.trust !== "first-party") {
+            errors.push(`${where}, which only a first-party, non-isolated brick may take`);
+          } else if (!IMPORTABLE_MODULES.includes(value.$import)) {
+            errors.push(`${where}, which is not an importable module`);
+          } else if (entryBindingClash(value.export)) {
+            errors.push(`${where}, which cannot be imported into the assembled entry: ${entryBindingClash(value.export)}`);
+          }
+          continue;
+        }
         if (typeof value === "object" && value !== null && "$capabilitySetting" in value) {
           // Story 2.6: a provider's setting value, under the same trust rule as a `$capability` export. Checked first, so
           // an isolated brick is refused here with a clear message.
@@ -741,6 +755,8 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     dependencies: sortKeys({
       ...Object.fromEntries(ordered.map((b) => [b.manifest.worker.package, "workspace:*"])),
       ...(blueprint.observability?.alerts ? { "@poc/telemetry": "workspace:*" } : {}),
+      // Story 3.6: the first-party packages a brick's wired `$import` options name.
+      ...Object.fromEntries(importedPackages(ordered).map((name) => [name, "workspace:*"])),
       ...dependencies,
     }),
   });
@@ -1113,6 +1129,7 @@ function expression(value: ValueExpr, settings: Record<string, SettingValue>): s
     if ("$workspaceData" in value) return value.$workspaceData;
     if ("$capability" in value) return capabilityReference(value.$capability).export; // imported by renderEntry
     if ("$capabilitySetting" in value) throw new Error("a $capabilitySetting option is rendered by renderEntry"); // needs the provider's settings
+    if ("$import" in value) return value.export; // imported by renderEntry
     if ("$permissions" in value) throw new Error("a $permissions option is rendered by renderEntry"); // needs every enabled brick
     return `${value.$call}()`;
   }
@@ -1122,6 +1139,28 @@ function expression(value: ValueExpr, settings: Record<string, SettingValue>): s
 /** Whether a brick's routes are given the declared entities (so the brick is the one that serves them). */
 function takesEntities(manifest: BrickManifestFile): boolean {
   return manifest.worker.routes.some((route) => Object.values(route.options).some((v) => typeof v === "object" && "$entities" in v));
+}
+
+/**
+ * Story 3.6: the first-party packages (without a subpath) that the bricks' wired `$import` route and schedule options
+ * name, sorted. An option whose `requiredWhen` does not hold adds nothing.
+ */
+function importedPackages(ordered: Chosen[]): string[] {
+  const names = new Set<string>();
+  for (const brick of ordered) {
+    const optionSets = [
+      ...brick.manifest.worker.routes.map((route) => route.options),
+      ...enabledSchedules(brick.manifest, brick.settings).map((sched) => sched.options ?? {}),
+    ];
+    for (const options of optionSets) {
+      for (const value of Object.values(options)) {
+        if (typeof value !== "object" || value === null || !("$import" in value)) continue;
+        if (value.requiredWhen && !conditionHolds(value.requiredWhen, brick.settings)) continue;
+        names.add(value.$import.split("/").slice(0, 2).join("/"));
+      }
+    }
+  }
+  return [...names].sort();
 }
 
 /** One `app.on(method, path, rateLimit(rule))` line per rate-limited route the brick declares, in manifest order. */
@@ -1269,6 +1308,11 @@ function renderEntry(
   const renderOptions = (options: Record<string, ValueExpr>, pkg: string, settings: Record<string, SettingValue>): string[] =>
     Object.entries(options).flatMap(([name, value]) => {
       if (typeof value === "object" && value !== null && "$setting" in value && value.requiredWhen && !conditionHolds(value.requiredWhen, settings)) return [];
+      if (typeof value === "object" && value !== null && "$import" in value) {
+        // Story 3.6: left out (and its package not imported) while its requiredWhen does not hold.
+        if (value.requiredWhen && !conditionHolds(value.requiredWhen, settings)) return [];
+        use(value.$import, value.export);
+      }
       if (typeof value === "object" && value !== null && "$permissions" in value) {
         // Story 3.4: every enabled brick's declared permissions, as a literal.
         const declared = ordered.flatMap((b) =>

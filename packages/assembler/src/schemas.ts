@@ -12,6 +12,13 @@ const CAPABILITY = /^[a-z][a-z0-9-]{0,39}$/;
 const PROVIDES_ITEM = /^[a-z][a-z0-9-]{0,39}(?:@\d+\.\d+\.\d+)?$/;
 const REQUIRES_ITEM = /^[a-z][a-z0-9-]{0,39}(?:@(?:\*|\^?\d+\.\d+\.\d+|~?\d+\.\d+\.\d+|>=?\d+\.\d+\.\d+|<=?\d+\.\d+\.\d+|>|\^|~|>=|<=|<))?$/;
 const PACKAGE_NAME = /^(@[a-z0-9][a-z0-9-]{0,39}\/)?[a-z0-9][a-z0-9-]{0,39}$/;
+/** Story 3.6: a first-party package, or one of its subpath exports, a `$import` option names (`@poc/name` or `@poc/name/sub`). */
+const IMPORT_SPECIFIER = /^@poc\/[a-z0-9][a-z0-9-]{0,39}(\/[a-z0-9][a-z0-9-]{0,39})?$/;
+/**
+ * Story 3.6: the only modules a `$import` option may name. Each is a package subpath written to be handed to bricks (it
+ * reads its keys from the Worker's env and holds no state); adding one is a reviewed change here.
+ */
+export const IMPORTABLE_MODULES: readonly string[] = Object.freeze(["@poc/gateway-adapters/configured"]);
 const MOUNT_PATH = /^\/[A-Za-z0-9/_*-]{0,100}$/;
 // A guard path may also contain the token {entity}, which stands for each declared entity's name in turn.
 const GUARD_PATH = /^\/(?:[A-Za-z0-9/_*-]|\{entity\}){0,100}$/;
@@ -69,6 +76,14 @@ export const valueExpr = z.union([
    */
   z.strictObject({ $setting: z.string().regex(IDENTIFIER), requiredWhen: settingCondition.optional() }),
   z.strictObject({ $call: identifier }),
+  /**
+   * Story 3.6: a named export of a first-party `@poc/*` package (or one of its subpath exports), passed as it is (not
+   * called). The assembler imports it into the entry and adds the package to the app's dependencies; it is how a brick
+   * takes code it must not depend on itself (a provider adapter). With `requiredWhen`, the option is passed (and the
+   * package added) only while that condition on the brick's settings holds. Refused for an isolated or non-first-party
+   * brick.
+   */
+  z.strictObject({ $import: z.string().regex(IMPORT_SPECIFIER), export: identifier, requiredWhen: settingCondition.optional() }),
   /** The entities the owner declared, passed in as data (the assembler writes them to entities.json). */
   z.strictObject({ $entities: z.literal(true) }),
   z.strictObject({ $privacy: z.enum(["exportTenant", "eraseTenant"]) }),
@@ -1507,9 +1522,16 @@ export const ManifestSchema = z
       for (const [name, value] of Object.entries(options)) {
         if (typeof value === "object" && "$setting" in value && !(value.$setting in m.settings))
           problem(`${owner} option ${name} uses unknown setting "${value.$setting}"`);
+        if (typeof value === "object" && "$import" in value) {
+          // Story 3.6: checked whatever the brick's settings, so a manifest that could ever import code is refused here.
+          if (!IMPORTABLE_MODULES.includes(value.$import))
+            problem(`${owner} option ${name} imports from ${value.$import}, which is not an importable module (${IMPORTABLE_MODULES.join(", ")})`);
+          if (m.trust !== "first-party" || m.isolation === "dispatch")
+            problem(`${owner} option ${name} imports from ${value.$import}, which only a first-party, non-isolated brick may do`);
+        }
         if (
           typeof value === "object" &&
-          ("$capability" in value || "$setting" in value) &&
+          ("$capability" in value || "$setting" in value || "$import" in value) &&
           typeof value.requiredWhen === "object" &&
           !(value.requiredWhen.setting in m.settings)
         ) {
