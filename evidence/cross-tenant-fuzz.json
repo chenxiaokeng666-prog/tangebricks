@@ -538,6 +538,12 @@
     },
     {
       "method": "ALL",
+      "route": "/mcp",
+      "attack": "*",
+      "reason": "catch-all handler with no fixed path to attack"
+    },
+    {
+      "method": "ALL",
       "route": "/api/*",
       "attack": "*",
       "reason": "middleware (anonymous), not an endpoint"
@@ -3481,8 +3487,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-11-29T01:31:31.337Z",
-    "gitSha": "52109cfac246212c9d26f6174d546814663a2945",
+    "generatedAt": "2026-11-29T02:46:56.157Z",
+    "gitSha": "7772b884853ecf31cc9d7dc6411e039f063e504b",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"
