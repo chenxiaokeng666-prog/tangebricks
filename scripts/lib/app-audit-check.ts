@@ -32,14 +32,30 @@ export interface AuditCliReport {
   keys: AuditCliKeyReport[];
 }
 
-/** `tool status` for a call the agent made; a call that got no status back is `tool refused`. */
-const knownLabel = (c: KnownToolCall) => `${c.tool} ${c.status > 0 ? c.status : "refused"}`;
+/** `tool status` for a call the agent made; `tool ?` when no status came back (it matches any listing of that tool). */
+const knownLabel = (c: KnownToolCall) => `${c.tool} ${c.status ?? "?"}`;
 
 const listedLabel = (c: Extract<AppAuditResult, { ok: true }>["calls"][number]) =>
   `${c.tool} ${c.result === "answered" && c.status !== null ? c.status : c.result === "refused" ? "refused" : "no-outcome"}`;
 
 const sorted = (list: string[]) => [...list].sort();
-const sameMultiset = (a: string[], b: string[]) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+/**
+ * Whether the listed calls are exactly the known ones: each known call with a status takes the same listed label; each
+ * one without (`tool ?`) then takes any remaining listing of its tool (a status, `refused` or `no-outcome`).
+ */
+function sameCalls(listed: string[], known: string[]): boolean {
+  if (listed.length !== known.length) return false;
+  const left = [...listed];
+  const take = (match: (label: string) => boolean) => {
+    const i = left.findIndex(match);
+    if (i < 0) return false;
+    left.splice(i, 1);
+    return true;
+  };
+  for (const k of known.filter((l) => !l.endsWith(" ?"))) if (!take((l) => l === k)) return false;
+  for (const k of known.filter((l) => l.endsWith(" ?"))) if (!take((l) => l.startsWith(k.slice(0, -1)))) return false;
+  return left.length === 0;
+}
 
 /**
  * Runs `pnpm app:audit --json <origin>` for each key (APP_API_KEY; APP_ACCESS_KEY when the preview keeps every path behind
@@ -77,7 +93,7 @@ export async function auditCliCheck(options: {
       exitCode,
       listed: sorted(listed),
       known: sorted(known),
-      match: exitCode === 0 && err.length === 0 && sameMultiset(listed, known),
+      match: exitCode === 0 && err.length === 0 && sameCalls(listed, known),
       error: err.length > 0 ? err.join(" ").slice(0, 300) : null,
     });
   }

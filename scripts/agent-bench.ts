@@ -76,7 +76,13 @@ const KILL_RULE =
 const KILL_RULE_PASSES_NEEDED = 9;
 /** The primary bar (owner decision 2026-11-26): the same 75% as 9/12, over the applicable lines only. */
 const APPLICABLE_SHARE_NEEDED = 0.75;
-export const KILL_RULE_VERSION = "v0-applicable-lines (owner decision 2026-11-26)";
+/**
+ * v1 (story 3.9): lines 8 and 11 became checked lines, so the applicable set changed (only 1 and 3 are n/a). Each run
+ * records its own n/a set (`notApplicable`), and is judged on it, so a v0 run keeps 1, 3, 8 and 11.
+ */
+export const KILL_RULE_VERSION = "v1-applicable-lines (owner decision 2026-11-26; lines 8 and 11 checked since story 3.9)";
+/** Upgraded records from before v1 say so: their n/a set is read from their own checks. */
+export const UPGRADED_PRE_NOT_APPLICABLE = "upgraded from a pre-v1 record: its n/a lines (notApplicable) are read from its own checks";
 /** The debit the change-live-app task asks for, in credits. */
 export const CHANGE_DEBIT_CREDITS = 5;
 /** change-live-app part 2: the free plan grants this many credits (story 1.20 made it expressible: subscription-plans planCredits). */
@@ -1001,6 +1007,8 @@ export const RunRecordSchema = z.strictObject({
   deployed: z.boolean(),
   deployRefusal: z.string().nullable(),
   checks: z.array(CheckSchema).length(12).nullable(),
+  /** The lines this run judged n/a, with why (KILL_RULE_VERSION v1): the kill rule leaves exactly these out for this run. */
+  notApplicable: z.array(z.strictObject({ line: z.number().int(), name: z.string(), reason: z.string() })),
   score: z
     .strictObject({
       passes: z.number().int(),
@@ -1038,6 +1046,8 @@ export const KillRuleSchema = z.strictObject({
           runId: z.string(),
           runs: z.number().int(),
           deployed: z.boolean(),
+          /** The n/a lines of the run shown, as that run recorded them. */
+          notApplicableLines: z.array(z.number().int()),
           applicableLines: VerdictSchema,
           literalAsWritten: VerdictSchema,
         }),
@@ -1088,7 +1098,14 @@ export function evaluateKillRule(runs: RunRecord[]): z.infer<typeof KillRuleSche
       const best = [...list].sort(
         (x, y) => Number(verdicts(y).applicableLines.met) - Number(verdicts(x).applicableLines.met) || y.score!.passes - x.score!.passes,
       )[0]!;
-      return { briefId, runId: best.runId, runs: list.length, deployed: best.deployed, ...verdicts(best) };
+      return {
+        briefId,
+        runId: best.runId,
+        runs: list.length,
+        deployed: best.deployed,
+        notApplicableLines: best.notApplicable.map((n) => n.line),
+        ...verdicts(best),
+      };
     });
     return {
       iteration,
@@ -1103,7 +1120,7 @@ export function evaluateKillRule(runs: RunRecord[]): z.infer<typeof KillRuleSche
     ruleVersion: KILL_RULE_VERSION,
     primary: "applicable lines: a brief is met when a deployed run passes at least 75% of its applicable lines (partial is not a pass)",
     literal: "literal (as written): a brief is met when a deployed run passes at least 9 of the 12 lines",
-    notApplicable: Object.entries(NOT_APPLICABLE).map(([line, na]) => ({ line: Number(line), name: na.name, reason: na.reason })),
+    notApplicable: notApplicableSet(),
     excludedRuns,
     iterations,
     status: { applicableLines: statusOf("applicableLines"), literalAsWritten: statusOf("literalAsWritten") },
@@ -1159,6 +1176,14 @@ export function upgradeRunRecord(raw: unknown): unknown {
     ownerUpgraded = true;
   }
   if (ownerUpgraded && r.schemaNote === undefined) r.schemaNote = UPGRADED_PRE_OWNER_ACTIONS;
+  // Before v1 (story 3.9) a run did not record its n/a set: it is read from the run's own checks, so the run keeps it.
+  if (!("notApplicable" in r)) {
+    const checks = Array.isArray(r.checks) ? (r.checks as Array<Record<string, unknown>>) : [];
+    r.notApplicable = checks
+      .filter((c) => c && c.outcome === "n/a")
+      .map((c) => ({ line: Number(c.line), name: String(c.name ?? ""), reason: String(c.evidence ?? "") }));
+    if (r.schemaNote === undefined) r.schemaNote = UPGRADED_PRE_NOT_APPLICABLE;
+  }
   // A call recorded before costUsdReported existed recorded the CLI's raw value as costUsd; it is kept as that raw value.
   // repairRunCosts (--repair-costs) then recomputes the per-call costs and the total from it.
   if (Array.isArray(r.agentCalls)) {
@@ -1329,6 +1354,10 @@ const NOT_APPLICABLE: Record<number, { name: string; reason: string }> = {
   },
   3: { name: "password-reset mail", reason: "The preview runs the stub identity: there is no password, no mail provider and no reset flow to check (recon)." },
 };
+/** The n/a lines of this harness version, as a run records them. */
+function notApplicableSet(): Array<{ line: number; name: string; reason: string }> {
+  return Object.entries(NOT_APPLICABLE).map(([line, na]) => ({ line: Number(line), name: na.name, reason: na.reason }));
+}
 const CHECK_NAMES: Record<number, string> = {
   1: NOT_APPLICABLE[1]!.name,
   2: "sign up / sign in",
@@ -1884,6 +1913,7 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
     deployed: false,
     deployRefusal: null,
     checks: null,
+    notApplicable: notApplicableSet(),
     score: null,
     change: null,
     blueprint: null,

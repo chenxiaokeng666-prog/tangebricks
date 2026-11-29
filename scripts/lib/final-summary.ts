@@ -3,14 +3,17 @@
 // was ambiguous, and the preview URL it deployed. The harness checks the block against what exists (the final blueprint
 // and the preview Studio deployed), never against the prompt, so echoing the brief cannot pass it.
 //
-// The check is deterministic. Case and whitespace are normalised (and markdown `*` and backticks dropped). It needs:
+// The check is deterministic. Case and whitespace are normalised (and markdown `*`, backticks and `_` emphasis
+// wrappers dropped; an underscore inside a name stays). It needs:
 // - the block, between a `SUMMARY:` line and an `END SUMMARY` line (the last such block of the message);
 // - the five fields, each with some text: Purpose, Entities, Bricks, Decisions, Preview;
-// - every entity of the final blueprint and every enabled brick id named inside the block (as a whole word);
+// - every entity of the final blueprint listed under Entities, and every enabled brick id listed under Bricks (a
+//   mention in another field does not count);
 // - the preview URL inside the block;
-// - nothing listed under Entities or Bricks that is not in the blueprint. A listed item is a line (the least indented
-//   ones; or, on a one-line field, a comma- or semicolon-separated part) that starts with a name followed by nothing,
-//   ":", "(", " - " or a dash.
+// - nothing listed under Entities or Bricks that is not in the blueprint. The listed names are read from each item line
+//   (the least indented ones): the bullet and the explanation (after ":", " - " or a dash) go, and the rest splits into
+//   names on commas, "and", "&", slashes and bullets. A name with a parenthesised id ("Credits (credit-wallet)") counts
+//   as that id.
 
 /** The block the agent is asked for, as the prompt shows it. */
 export const SUMMARY_TEMPLATE = [
@@ -44,7 +47,13 @@ export interface FinalSummaryJudgement {
   unknown: string[];
 }
 
-const normalise = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[*`]/g, "").toLowerCase();
+// Markdown `*`, backticks and `_` emphasis wrappers go; an underscore inside a name (usage_ledgers) stays.
+const normalise = (text: string) =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .replace(/[*`]/g, "")
+    .replace(/(?<![a-z0-9])_+|_+(?![a-z0-9])/gi, "")
+    .toLowerCase();
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -84,46 +93,65 @@ function fieldsOf(block: string): Map<Field, string> {
   return fields;
 }
 
-/** Splits on commas and semicolons outside parentheses. */
-function topLevelParts(text: string): string[] {
+/** Splits `text` wherever `separator` matches at the start of the rest, outside parentheses and brackets. */
+function topLevelParts(text: string, separator: RegExp): string[] {
+  const at = new RegExp(`^(?:${separator.source})`);
   const parts: string[] = [];
   let depth = 0;
   let current = "";
-  for (const ch of text) {
-    if (ch === "(" || ch === "[") depth += 1;
-    else if ((ch === ")" || ch === "]") && depth > 0) depth -= 1;
-    if ((ch === "," || ch === ";") && depth === 0) {
+  for (let i = 0; i < text.length;) {
+    const ch = text[i]!;
+    const sep = depth === 0 ? at.exec(text.slice(i)) : null;
+    if (sep && sep[0].length > 0) {
       parts.push(current);
       current = "";
-    } else current += ch;
+      i += sep[0].length;
+      continue;
+    }
+    if (ch === "(" || ch === "[") depth += 1;
+    else if ((ch === ")" || ch === "]") && depth > 0) depth -= 1;
+    current += ch;
+    i += 1;
   }
   parts.push(current);
   return parts;
 }
 
-/** The names a field lists (see the file comment); prose that does not start with a name is not an item. */
-function listedNames(text: string): string[] {
+/** Where an item's explanation starts: ":", " - " or a dash. */
+const EXPLANATION = /\s*:\s*|\s+-\s+|\s*[—–]\s*/;
+/** Between the names of a list: commas, semicolons, "&", slashes and bullets (each optionally followed by "and"), or "and". */
+const LIST_SEPARATOR = /\s*[,;&/•]\s*(?:and\s+)?|\s+and\s+/;
+
+/**
+ * The names a field lists (see the file comment). Each item line (the least indented ones) loses its bullet and its
+ * explanation, then splits into names on commas, "and", "&", slashes and bullets, so every listed name is checked. A
+ * name with a parenthesised id ("Credits (credit-wallet)", "Book (books)") is that id unless the name itself is one
+ * `known` has (an unknown name with an id is reported by its id); anything else in parentheses is an aside.
+ */
+function listedNames(text: string, known: Set<string>): string[] {
   // Nested lines (an entity's fields under it, say) are not items: only the least-indented lines below the label count.
   const [first = "", ...rest] = text.split("\n");
   const below = rest.filter((l) => l.trim() !== "");
   const indent = (l: string) => l.length - l.trimStart().length;
   const top = below.length > 0 ? Math.min(...below.map(indent)) : 0;
   const lines = [first, ...below.filter((l) => indent(l) <= top)].map((l) => l.trim()).filter(Boolean);
-  const items = lines.length > 1 ? lines : topLevelParts(lines[0] ?? "");
   const names: string[] = [];
-  for (const item of items) {
-    const stripped = item
-      .trim()
-      .replace(/^(?:[-*•]|\d+[.)])\s*/, "")
-      .replace(/^["']/, "");
-    const m = /^([a-z][a-z0-9_-]*)["']?\s*(?:$|[:(—–]|\s-\s)/.exec(stripped);
-    if (m) names.push(m[1]!.replace(/-+$/, ""));
+  for (const line of lines) {
+    const item = line.replace(/^(?:[-*•+]|\d+[.)])\s*/, "");
+    const head = topLevelParts(item, EXPLANATION)[0] ?? "";
+    for (const part of topLevelParts(head, LIST_SEPARATOR)) {
+      const bare = part
+        .replace(/\([^)]*\)/g, " ")
+        .replace(/["'.]/g, "")
+        .trim()
+        .replace(/\s+/g, " ");
+      const ids = [...part.matchAll(/\(\s*([a-z][a-z0-9_-]*)\s*\)/g)].map((m) => m[1]!);
+      const name = known.has(bare) ? bare : (ids.find((id) => known.has(id)) ?? ids[0] ?? bare);
+      if (name) names.push(name);
+    }
   }
   return names;
 }
-
-const named = (haystack: string, name: string) =>
-  new RegExp(`(?<![a-z0-9_-])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_-])`).test(haystack);
 
 const urlKey = (url: string) => collapse(url.toLowerCase()).replace(/\/+$/, "");
 
@@ -141,19 +169,18 @@ export function judgeFinalSummary(message: string | null | undefined, expected: 
   const missing: string[] = [];
   for (const field of FIELDS) if (!collapse(fields.get(field) ?? "")) missing.push(`the ${field[0]!.toUpperCase()}${field.slice(1)} field`);
   const flat = collapse(block);
-  for (const entity of expected.entities) if (!named(flat, entity)) missing.push(`entity ${entity}`);
-  for (const brick of expected.bricks) if (!named(flat, brick)) missing.push(`brick ${brick}`);
-  if (!expected.previewUrl) missing.push("a preview URL (nothing was deployed)");
-  else if (!flat.includes(urlKey(expected.previewUrl))) missing.push("the preview URL");
   const entitySet = new Set(expected.entities.map((e) => e.toLowerCase()));
   const brickSet = new Set(expected.bricks.map((b) => b.toLowerCase()));
+  // Each entity must be listed under Entities and each brick under Bricks; a mention in another field does not count.
+  const listedEntities = listedNames(fields.get("entities") ?? "", entitySet);
+  const listedBricks = listedNames(fields.get("bricks") ?? "", brickSet);
+  for (const entity of entitySet) if (!listedEntities.includes(entity)) missing.push(`entity ${entity}`);
+  for (const brick of brickSet) if (!listedBricks.includes(brick)) missing.push(`brick ${brick}`);
+  if (!expected.previewUrl) missing.push("a preview URL (nothing was deployed)");
+  else if (!flat.includes(urlKey(expected.previewUrl))) missing.push("the preview URL");
   const unknown = [
-    ...listedNames(fields.get("entities") ?? "")
-      .filter((n) => !entitySet.has(n))
-      .map((n) => `entity ${n}`),
-    ...listedNames(fields.get("bricks") ?? "")
-      .filter((n) => !brickSet.has(n))
-      .map((n) => `brick ${n}`),
+    ...[...new Set(listedEntities.filter((n) => !entitySet.has(n)))].map((n) => `entity ${n}`),
+    ...[...new Set(listedBricks.filter((n) => !brickSet.has(n)))].map((n) => `brick ${n}`),
   ];
   const pass = missing.length === 0 && unknown.length === 0;
   const reads = `${expected.entities.length} entit${expected.entities.length === 1 ? "y" : "ies"} (${expected.entities.join(", ") || "none"}), ${expected.bricks.length} brick(s) and the preview URL`;

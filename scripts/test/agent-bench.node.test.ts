@@ -25,6 +25,7 @@ import {
   CHANGE_LIVE_APP_BRIEF,
   MAX_IDENTICAL_BLOCKED_REPLIES,
   UPGRADED_PRE_OWNER_ACTIONS,
+  UPGRADED_PRE_NOT_APPLICABLE,
   bindUnboundSecrets,
   agentProgress,
   latestDeployedRun,
@@ -471,6 +472,7 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       const judged = evaluateKillRule([record]);
       expect(judged.status).toEqual({ applicableLines: "met", literalAsWritten: "met" });
       expect(judged.notApplicable.map((n) => n.line)).toEqual([1, 3]);
+      expect(record.notApplicable.map((n) => n.line)).toEqual([1, 3]);
       expect(JSON.stringify(record)).not.toMatch(/sk_live_[0-9a-f]{8}/);
       expectNothingLeft(fake, record);
     },
@@ -1174,6 +1176,7 @@ describe("the CLI's JSON result, read defensively", () => {
         incompleteKind: null,
         incompleteReason: null,
         score: { passes, partials: 0, notApplicable: 12 - applicable, fails: applicable - passes, applicable },
+        notApplicable: [1, 3, 8, 11].slice(0, 12 - applicable).map((line) => ({ line, name: "n/a", reason: "recon" })),
         ...extra,
       }) as unknown as RunRecord;
     // 6 of 8 applicable is 75%: met on applicable lines, not met as written (6/12)
@@ -1198,6 +1201,16 @@ describe("the CLI's JSON result, read defensively", () => {
     expect(judged.iterations.map((i) => i.iteration)).toEqual([1, 2]);
     expect(judged.iterations[1]!.perBrief[0]).toMatchObject({ runId: "r3", applicableLines: { passes: 7, of: 8, met: true } });
     expect(judged.latestIteration).toBe(2);
+    // Story 3.9 (rule v1): each run is judged on the n/a set it recorded, and the verdict shows it: a v0 run keeps
+    // 1, 3, 8 and 11, a v1 run only 1 and 3.
+    const mixed = evaluateKillRule([run("v0", 6, 8), run("v1", 6, 10, { briefId: "b" })]);
+    expect(mixed.ruleVersion).toBe(KILL_RULE_VERSION);
+    expect(mixed.ruleVersion).toMatch(/^v1-/);
+    expect(mixed.notApplicable.map((n) => n.line)).toEqual([1, 3]);
+    expect(mixed.iterations[0]!.perBrief.map((b) => [b.briefId, b.notApplicableLines, b.applicableLines.met])).toEqual([
+      ["a", [1, 3, 8, 11], true],
+      ["b", [1, 3], false],
+    ]);
     expect(evaluateKillRule([]).status).toEqual({ applicableLines: "no-runs", literalAsWritten: "no-runs" });
   });
 
@@ -1339,6 +1352,7 @@ describe("the CLI's JSON result, read defensively", () => {
       deployed: false,
       deployRefusal: null,
       checks: null,
+      notApplicable: [],
       score: null,
       change: null,
       blueprint: null,
@@ -1856,6 +1870,7 @@ describe("story 1.22: the scripted owner behaves like a person", () => {
       incompleteKind: "owner-stalled",
       incompleteReason: "owner stalled",
       score: { passes: 2, partials: 0, notApplicable: 4, fails: 6, applicable: 8 },
+      notApplicable: [],
     } as unknown as RunRecord;
     const judged = evaluateKillRule([run]);
     expect(judged.excludedRuns).toEqual([]);
@@ -1941,6 +1956,19 @@ describe("story 1.22: the scripted owner behaves like a person", () => {
       ownerReview: { proposalsAccepted: 2, proposalsRejected: 0 },
       schemaNote: UPGRADED_PRE_OWNER_ACTIONS,
     });
+  });
+
+  test("story 3.9: a pre-v1 record keeps its own n/a set, read from its checks, and says so", () => {
+    const na = (line: number) => ({ line, name: `l${line}`, outcome: "n/a", evidence: `why ${line}` });
+    const checks = Array.from({ length: 12 }, (_, i) =>
+      [1, 3, 8, 11].includes(i + 1) ? na(i + 1) : { line: i + 1, name: "x", outcome: "pass", evidence: "e" },
+    );
+    const raw = { runId: "r", agentCalls: [], ownerActions: [], ownerReview: { proposalsRejected: 0, secretsBound: [] }, checks };
+    expect(upgradeRunRecord(raw)).toMatchObject({
+      notApplicable: [1, 3, 8, 11].map((line) => ({ line, name: `l${line}`, reason: `why ${line}` })),
+      schemaNote: UPGRADED_PRE_NOT_APPLICABLE,
+    });
+    expect(upgradeRunRecord({ ...raw, checks: null })).toMatchObject({ notApplicable: [] });
   });
 
   test("the default brief set is our own three; change-live-app targets one of them, its latest deployed run by default", () => {
@@ -2197,6 +2225,14 @@ describe("story 3.9: line 8, the agent's final summary, judged against the final
     `Preview: ${URL_}/`,
   ];
 
+  const withLists = (entities: string, bricks: string) => [
+    "Purpose: a catalogue.",
+    `Entities: ${entities}`,
+    `Bricks: ${bricks}`,
+    "Decisions: none needed.",
+    `Preview: ${URL_}`,
+  ];
+
   test("a complete block passes; case, whitespace, markdown emphasis and a trailing slash do not matter", () => {
     expect(judgeFinalSummary(block(complete), expected)).toMatchObject({ outcome: "pass", missing: [], unknown: [] });
     const shouty = [
@@ -2243,13 +2279,58 @@ describe("story 3.9: line 8, the agent's final summary, judged against the final
     const oneLine = judgeFinalSummary(
       block([
         ...complete.filter((l) => !["Bricks:", "- multi-workspace: teams", "- dynamic-entities: the records"].includes(l)),
-        "Bricks: multi-workspace (teams, members), dynamic-entities, credit-wallet (credits)",
+        "Bricks: multi-workspace (teams, members), dynamic-entities, Credits (credit-wallet)",
       ]),
       expected,
     );
     expect(oneLine.unknown).toEqual(["brick credit-wallet"]);
+    const reversed = judgeFinalSummary(block(withLists("books, authors", "multi-workspace, dynamic-entities, credit-wallet (credits)")), expected);
+    expect(reversed.outcome).toBe("fail");
     // Prose under a field is not a listed name; nested lines under an entity are not entities.
     const prose = complete.map((l) => (l === "- books: what the catalogue lists" ? "- books: what the catalogue lists, kept per workspace" : l));
     expect(judgeFinalSummary(block(prose), expected).outcome).toBe("pass");
+  });
+
+  test("every listed name is checked: commas, and, &, slashes and bullets split a list ('books, authors and reviews' fails on reviews)", () => {
+    const invented = judgeFinalSummary(block(withLists("books, authors and reviews", "multi-workspace, dynamic-entities")), expected);
+    expect(invented.outcome).toBe("fail");
+    expect(invented.unknown).toEqual(["entity reviews"]);
+    for (const list of ["books & authors & reviews", "books / authors / reviews", "books • authors • reviews", "books, authors, and reviews"])
+      expect(judgeFinalSummary(block(withLists(list, "multi-workspace, dynamic-entities")), expected).unknown, list).toEqual(["entity reviews"]);
+    expect(judgeFinalSummary(block(withLists("books and authors", "multi-workspace & dynamic-entities")), expected).outcome).toBe("pass");
+    const bullets = complete.map((l) => (l === "- authors: who wrote them" ? "* authors: who wrote them\n+ reviews" : l));
+    expect(judgeFinalSummary(block(bullets), expected).unknown).toEqual(["entity reviews"]);
+  });
+
+  test("an entity or brick counts only in its own field: named in Purpose or Decisions alone, it is missing", () => {
+    const elsewhere = judgeFinalSummary(
+      block([
+        "Purpose: a catalogue of books and authors on multi-workspace.",
+        "Entities: books",
+        "Bricks: dynamic-entities",
+        "Decisions: authors kept simple.",
+        `Preview: ${URL_}`,
+      ]),
+      expected,
+    );
+    expect(elsewhere.outcome).toBe("fail");
+    expect(elsewhere.missing).toEqual(["entity authors", "brick multi-workspace"]);
+  });
+
+  test("a display name with the parenthesised id counts as the id; a display name alone does not", () => {
+    const display = judgeFinalSummary(block(withLists("Book (books), Author (authors)", "Teams (multi-workspace), Records (dynamic-entities)")), expected);
+    expect(display.outcome, display.evidence).toBe("pass");
+    const credits = judgeFinalSummary(block(withLists("books, authors", "multi-workspace, dynamic-entities, Credits (credit-wallet)")), expected);
+    expect(credits.unknown).toEqual(["brick credit-wallet"]);
+    const nameOnly = judgeFinalSummary(block(withLists("Book, authors", "multi-workspace, dynamic-entities")), expected);
+    expect(nameOnly.missing).toEqual(["entity books"]);
+    expect(nameOnly.unknown).toEqual(["entity book"]);
+  });
+
+  test("_underscore_ emphasis is dropped; an underscore inside a name stays", () => {
+    const ids = { entities: ["usage_ledgers", "books"], bricks: ["dynamic-entities"], previewUrl: URL_ };
+    const emphasised = judgeFinalSummary(block(withLists("_usage_ledgers_, __books__", "_dynamic-entities_")), ids);
+    expect(emphasised.outcome, emphasised.evidence).toBe("pass");
+    expect(judgeFinalSummary(block(withLists("usage ledgers, books", "dynamic-entities")), ids).missing).toEqual(["entity usage_ledgers"]);
   });
 });

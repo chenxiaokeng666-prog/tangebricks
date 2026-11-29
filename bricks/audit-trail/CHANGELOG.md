@@ -13,6 +13,12 @@
   `requirePermission`. Its default roles are every member, which is what both routes allowed before, so no caller's
   access changes. Minor: one query value and one permission are added; the request and answer shapes do not change.
 
+### Changed
+
+- `GET /audit/events` (and the CSV export) order rows by `created_at DESC, id DESC`: rows with the same timestamp come in
+  a fixed order, so `limit`/`offset` paging neither repeats nor skips one. The order of rows with different timestamps
+  does not change.
+
 ## 1.2.0 — the app's MCP server audits through this brick (story 3.8)
 
 ### Changed (public route behaviour)

@@ -268,4 +268,18 @@ describe("Audit Trail HTTP API", () => {
     expect((await get("?actor=apikey:key_2", "apikey:key_1", "member")).status).toBe(400);
     expect((await get("?actor=self&actorId=apikey:key_2", "apikey:key_1", "member")).status).toBe(400);
   });
+
+  it("story 3.9: rows with the same timestamp page deterministically (created_at, then id): offset paging repeats and skips none", async () => {
+    const service = new AuditTrailService(db);
+    for (let i = 0; i < 7; i += 1)
+      await service.record({ workspaceId: WS_ALPHA, actorId: "apikey:key_1", action: "mcp.tool_call", targetType: "mcp_tool", targetId: `t${i}` });
+    await db.prepare("UPDATE audit_events SET created_at = ? WHERE workspace_id = ?").bind("2026-11-29T00:00:00.000Z", WS_ALPHA).run();
+    const all = (await service.list(WS_ALPHA, { limit: 50 })).map((e) => e.id);
+    expect(all).toEqual([...all].sort().reverse());
+    for (const size of [1, 2, 3]) {
+      const paged: string[] = [];
+      for (let offset = 0; offset < 7; offset += size) paged.push(...(await service.list(WS_ALPHA, { limit: size, offset })).map((e) => e.id));
+      expect(paged, `page size ${size}`).toEqual(all);
+    }
+  });
 });

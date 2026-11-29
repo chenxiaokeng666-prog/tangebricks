@@ -6,7 +6,9 @@
 // 1.3.0), with the key as `Authorization: Bearer`. `actor=self` means the key's own actor (`apikey:<keyId>`), so a
 // read-only key is enough and no other actor's events are ever asked for. The key's MCP tool calls (`mcp.tool_call`
 // rows the app wrote itself, `via_capability`) are paired into calls: the tool, the HTTP status (or why it was refused)
-// and the time. Any other event the key caused is listed beside them.
+// and the time. Any other event the key caused is listed beside them. Every row must be the key's own actor: an app whose
+// audit-trail is older than 1.3.0 ignores `actor=self` and answers every actor's rows, and the CLI then refuses (exit 1)
+// instead of listing them as the key's. Rows are de-duplicated by id across pages, and a redirect is never followed.
 //
 // The key comes from the APP_API_KEY environment variable, never from an argument, and is never printed. Only https
 // URLs are accepted, except loopback (localhost, 127.0.0.0/8, [::1]) for a local app. APP_ACCESS_KEY, when set, is sent
@@ -19,6 +21,8 @@ const ACCESS_KEY_HEADER = "x-poc-key";
 const PAGE_SIZE = 100;
 const DEFAULT_MAX_EVENTS = 1000;
 const MCP_ACTION = "mcp.tool_call";
+/** An API key's audit actor is `apikey:<keyId>` (public-api-keys). */
+const API_KEY_ACTOR_PREFIX = "apikey:";
 
 export interface AuditedCall {
   /** When the call started (its attempt row), else when its outcome or refusal was written. */
@@ -49,7 +53,7 @@ export type AppAuditResult =
       workspaceId: string | null;
       calls: AuditedCall[];
       otherEvents: AuditedEvent[];
-      /** Rows read; true when `maxEvents` stopped the read before the last page. */
+      /** Rows read (each row id once); `truncated` is true only when a row beyond `maxEvents` exists. */
       rowsRead: number;
       truncated: boolean;
     }
@@ -70,10 +74,10 @@ export interface AppAuditOptions {
   maxEvents?: number;
 }
 
-/** Whether `hostname` (as `URL.hostname` gives it) is a loopback address. */
-export function isLoopbackHost(hostname: string): boolean {
+/** Whether `hostname` (as `URL.hostname` gives it) is a loopback address: localhost, 127.0.0.0/8 or [::1], nothing else. */
+function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost") || host === "[::1]") return true;
+  if (host === "localhost" || host === "[::1]") return true;
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
@@ -101,6 +105,7 @@ const errorCodeOf = (body: unknown): string | null => {
 };
 
 interface Row {
+  id?: unknown;
   actor_id?: unknown;
   workspace_id?: unknown;
   action?: unknown;
@@ -169,18 +174,24 @@ export async function auditApiKey(options: AppAuditOptions): Promise<AppAuditRes
   const route = `${checked.url.origin}${basePath}${prefix}/audit/events`;
   const maxEvents = Math.max(1, options.maxEvents ?? DEFAULT_MAX_EVENTS);
   const rows: Row[] = [];
+  const seen = new Set<string>();
   let truncated = false;
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    if (rows.length >= maxEvents) {
-      truncated = true;
-      break;
-    }
-    const url = `${route}?actor=self&limit=${PAGE_SIZE}&offset=${offset}`;
+  for (let offset = 0; ;) {
+    // One row more than --max allows is asked for, so `truncated` means a row beyond --max exists.
+    const remaining = maxEvents - rows.length;
+    const limit = Math.min(PAGE_SIZE, remaining + 1);
+    const url = `${route}?actor=self&limit=${limit}&offset=${offset}`;
     let res: Response;
     try {
-      res = await doFetch(new Request(url, { headers: { ...options.headers, accept: "application/json", authorization: `Bearer ${options.key}` } }));
+      // A redirect is never followed: it would carry the key (and an access key) to wherever it points.
+      res = await doFetch(
+        new Request(url, { redirect: "manual", headers: { ...options.headers, accept: "application/json", authorization: `Bearer ${options.key}` } }),
+      );
     } catch (error) {
       return { ok: false, error: hide(`could not reach ${checked.url.origin}: ${error instanceof Error ? error.message : String(error)}`), status: null };
+    }
+    if ((res.status >= 300 && res.status < 400) || res.type === "opaqueredirect") {
+      return { ok: false, error: `the app answered with a redirect (${res.status}); refusing to follow it with the key`, status: res.status };
     }
     const text = await res.text();
     let body: unknown = null;
@@ -203,10 +214,32 @@ export async function auditApiKey(options: AppAuditOptions): Promise<AppAuditRes
     }
     const events = (body as { events?: unknown } | null)?.events;
     if (!Array.isArray(events)) return { ok: false, error: "the audit route answered without an events list", status: res.status };
-    rows.push(...(events as Row[]));
-    if (events.length < PAGE_SIZE) break;
+    offset += events.length;
+    // Offset paging can repeat a row if rows arrive meanwhile: each row id is kept once.
+    for (const row of events as Row[]) {
+      const id = str(row.id);
+      if (id !== null && seen.has(id)) continue;
+      if (id !== null) seen.add(id);
+      if (rows.length >= maxEvents) {
+        truncated = true;
+        break;
+      }
+      rows.push(row);
+    }
+    if (truncated || events.length < limit) break;
   }
-  const kept = rows.slice(0, maxEvents);
+  // audit-trail before 1.3.0 ignores actor=self and answers every actor's rows: never attribute those to the key.
+  const actors = new Set(rows.map((r) => str(r.actor_id)));
+  const actor = rows.length > 0 ? str(rows[0]!.actor_id) : null;
+  const keyId = actor?.startsWith(API_KEY_ACTOR_PREFIX) ? actor.slice(API_KEY_ACTOR_PREFIX.length) : null;
+  const foreignMcpRow = rows.some((r) => {
+    const rowKey = (r.metadata as { keyId?: unknown } | undefined)?.keyId;
+    return r.action === MCP_ACTION && typeof rowKey === "string" && rowKey !== keyId;
+  });
+  if (rows.length > 0 && (actors.size !== 1 || !keyId || foreignMcpRow)) {
+    return { ok: false, error: "this app's audit-trail is older than 1.3.0 (no actor=self); upgrade", status: 200 };
+  }
+  const kept = rows;
   const otherEvents = kept
     .filter((r) => r.action !== MCP_ACTION)
     .map((r) => ({ time: str(r.created_at) ?? "", action: str(r.action) ?? "", targetType: str(r.target_type) ?? "", targetId: str(r.target_id) ?? "" }))
@@ -268,10 +301,21 @@ export interface AppAuditIo {
   fetch?: (request: Request) => Promise<Response>;
 }
 
+/** What an API key looks like on a command line: an `sk_` key, or a bearer header. */
+const KEY_LIKE = /sk_[A-Za-z0-9_]|bearer\s/i;
+/** A path prefix: segments of URL-safe characters (never "." or ".."), nothing else. */
+const PATH_PREFIX = /^\/?(?:(?!\.+(?:\/|$))[A-Za-z0-9._~-]+\/?)*$/;
+
 /** The command: returns the exit code (0 listed, 1 refused or failed, 2 usage). */
 export async function main(argv: string[], env: Record<string, string | undefined>, io: AppAuditIo): Promise<number> {
   const key = env.APP_API_KEY?.trim() ?? "";
-  const hide = (text: string) => (key ? text.split(key).join("[api key]") : text);
+  const accessKey = env.APP_ACCESS_KEY?.trim();
+  // Before anything else: a key anywhere on the command line (an argument, an option, an option's value) ends up in
+  // shell history and process lists. Refuse it, and never echo it.
+  if (argv.some((a) => KEY_LIKE.test(a) || (key !== "" && a.includes(key)) || (accessKey && a.includes(accessKey)))) {
+    io.err(`refusing an API key on the command line: put it in APP_API_KEY\n${USAGE}`);
+    return 2;
+  }
   let json = false;
   let max: number | undefined;
   let prefix: string | undefined;
@@ -292,19 +336,22 @@ export async function main(argv: string[], env: Record<string, string | undefine
           io.err(`--max must be a positive integer\n${USAGE}`);
           return 2;
         }
-      } else prefix = value;
+      } else {
+        if (!PATH_PREFIX.test(value)) {
+          io.err(`--prefix must be a path prefix such as /api\n${USAGE}`);
+          return 2;
+        }
+        prefix = value;
+      }
     } else if (arg === "--help" || arg === "-h") {
       io.out(USAGE);
       return 0;
-    } else if (arg.startsWith("--")) {
-      io.err(`unknown option ${hide(arg)}\n${USAGE}`);
+    } else if (arg.startsWith("-")) {
+      // Only the option's name is shown, never a value given with it.
+      const name = /^--?[a-z][a-z-]{0,30}(?==|$)/i.exec(arg)?.[0];
+      io.err(`unknown option${name ? ` ${name}` : ""}\n${USAGE}`);
       return 2;
     } else positional.push(arg);
-  }
-  // A key on the command line ends up in shell history and process lists: refuse it, and never echo it.
-  if (positional.some((p) => /^(?:Bearer\s+)?sk_/i.test(p) || (key !== "" && p.includes(key)))) {
-    io.err(`refusing an API key as an argument: put it in APP_API_KEY\n${USAGE}`);
-    return 2;
   }
   if (positional.length !== 1) {
     io.err(USAGE);
@@ -314,7 +361,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     io.err(`APP_API_KEY is not set\n${USAGE}`);
     return 1;
   }
-  const accessKey = env.APP_ACCESS_KEY?.trim();
+  const hide = (text: string) => (key ? text.split(key).join("[api key]") : text);
   const result = await auditApiKey({
     baseUrl: positional[0]!,
     key,

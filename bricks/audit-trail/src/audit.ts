@@ -161,7 +161,8 @@ export class AuditTrailService {
 
     const where = whereClauses.length > 0 ? whereClauses.join(" AND ") : undefined;
     const rows = await scoped(this.db, workspaceId).select<RawAuditRow>("audit_events", where, params, {
-      orderBy: "created_at DESC",
+      // Story 3.9: id breaks ties, so offset paging over rows with the same timestamp neither repeats nor skips one.
+      orderBy: "created_at DESC, id DESC",
       limit: filter.limit || 50,
       offset: filter.offset || 0,
     });

@@ -181,6 +181,10 @@ describe("pnpm app:audit (story 3.9)", () => {
     expect(sent).toBe(0);
     for (const ok of ["http://localhost:8787", "http://127.0.0.1:8787", "http://[::1]:8787", "https://app.example"]) expect(checkBaseUrl(ok).ok, ok).toBe(true);
     expect(checkBaseUrl("http://10.0.0.1").ok).toBe(false);
+    // Only localhost itself, 127.0.0.0/8 and [::1]: a *.localhost name is not loopback here.
+    for (const notLoopback of ["http://app.localhost:8787", "http://localhost.evil.example", "http://128.0.0.1"])
+      expect(checkBaseUrl(notLoopback).ok, notLoopback).toBe(false);
+    expect(checkBaseUrl("http://127.9.8.7").ok).toBe(true);
     expect((await runCli(["http://127.0.0.1:8787"], { APP_API_KEY: READ }, counting)).code).toBe(0);
     expect(sent).toBe(1);
   });
@@ -189,12 +193,47 @@ describe("pnpm app:audit (story 3.9)", () => {
     const app = makeApp();
     const asArg = await runCli([ORIGIN, READ], {}, app.fetch);
     expect(asArg.code).toBe(2);
-    expect(asArg.err).toContain("refusing an API key as an argument");
+    expect(asArg.err).toContain("refusing an API key on the command line");
     expect(asArg.err).not.toContain(READ);
     const missing = await runCli([ORIGIN], {}, app.fetch);
     expect(missing.code).toBe(1);
     expect(missing.err).toContain("APP_API_KEY is not set");
     expect((await runCli([], { APP_API_KEY: READ }, app.fetch)).code).toBe(2);
+    // A key in any option or option value is refused before anything else, and never echoed or sent.
+    let sent = 0;
+    const counting = async (request: Request) => {
+      sent += 1;
+      return app.fetch(request);
+    };
+    for (const argv of [
+      [`--api-key=${READ}`, ORIGIN],
+      ["--api-key", READ, ORIGIN],
+      ["--prefix", `/api/${READ}`, ORIGIN],
+      [`--prefix=${READ}`, ORIGIN],
+      ["--json", ORIGIN, `Bearer ${READ}`],
+      [`${ORIGIN}/?k=${READ}`],
+      ["--prefix", "/x/sk_live_anything", ORIGIN],
+    ]) {
+      const run = await runCli(argv, { APP_API_KEY: READ }, counting);
+      expect(run.code, argv.join(" ")).toBe(2);
+      expect(run.err).toContain("refusing an API key on the command line");
+      expect(run.err + run.out).not.toContain(READ);
+      expect(run.err + run.out).not.toContain("sk_live_anything");
+    }
+    expect(sent).toBe(0);
+    // An unknown option is named, never its value; --prefix must be a plain path prefix.
+    const unknown = await runCli(["--token=hunter2-secret", ORIGIN], { APP_API_KEY: READ }, counting);
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toContain("unknown option --token");
+    expect(unknown.err).not.toContain("hunter2-secret");
+    expect((await runCli(["-x", ORIGIN], { APP_API_KEY: READ }, counting)).err).not.toContain("hunter2");
+    for (const prefix of ["/api?actor=x", "/api/../admin", "https://evil.example", "/api#x", "/a b"]) {
+      const run = await runCli(["--prefix", prefix, ORIGIN], { APP_API_KEY: READ }, counting);
+      expect(run.code, prefix).toBe(2);
+      expect(run.err).toContain("--prefix must be a path prefix");
+    }
+    expect(sent).toBe(0);
+    expect((await runCli(["--prefix", "/v1/api", ORIGIN], { APP_API_KEY: READ }, counting)).err).toContain("no audit route at /v1/api/audit/events");
   });
 
   test("an app without audit-trail (404) says so; the preview access key goes in its header and is never printed", async () => {
@@ -210,27 +249,92 @@ describe("pnpm app:audit (story 3.9)", () => {
     expect(run.err).not.toContain("access-key-value-123");
   });
 
-  test("pages through the audit route and stops at --max", async () => {
-    const rows = Array.from({ length: 250 }, (_, i) => ({
-      actor_id: "apikey:k",
+  /** `count` rows of one key, newest first as the route orders them; `limit` and `offset` honoured. */
+  const pagedApp = (count: number, options: { actor?: (i: number) => string; overlap?: number } = {}) => {
+    const rows = Array.from({ length: count }, (_, i) => ({
+      id: `aud_${String(i).padStart(4, "0")}`,
+      actor_id: options.actor?.(i) ?? "apikey:k",
       workspace_id: "ws",
       action: "mcp.tool_call",
       target_id: "list_books",
       created_at: new Date(Date.UTC(2026, 10, 29, 0, 0, i)).toISOString(),
       via_capability: true,
-      metadata: { tool: "list_books", phase: i % 2 === 0 ? "attempt" : "outcome", status: i % 2 === 0 ? undefined : 200 },
+      metadata: { tool: "list_books", keyId: "k", phase: i % 2 === 0 ? "attempt" : "outcome", status: i % 2 === 0 ? undefined : 200 },
     }));
-    const paged = async (request: Request) => {
+    const limits: number[] = [];
+    const fetch = async (request: Request) => {
       const url = new URL(request.url);
-      const offset = Number(url.searchParams.get("offset"));
       const limit = Number(url.searchParams.get("limit"));
+      limits.push(limit);
+      // `overlap` re-sends that many rows of the previous page at the start of each later one (a row arrived meanwhile).
+      const offset = Math.max(0, Number(url.searchParams.get("offset")) - (Number(url.searchParams.get("offset")) > 0 ? (options.overlap ?? 0) : 0));
       return new Response(JSON.stringify({ events: rows.slice(offset, offset + limit) }), { status: 200 });
     };
-    const all = await auditApiKey({ baseUrl: ORIGIN, key: READ, fetch: paged });
-    expect(all.ok && all.rowsRead).toBe(250);
-    expect(all.ok && all.calls.length).toBe(125);
-    const capped = await auditApiKey({ baseUrl: ORIGIN, key: READ, fetch: paged, maxEvents: 100 });
-    expect(capped.ok && capped.truncated).toBe(true);
+    return { fetch, limits };
+  };
+
+  test("pages through the audit route; --max cuts exactly, and truncated means a row beyond --max exists", async () => {
+    const all = await auditApiKey({ baseUrl: ORIGIN, key: READ, fetch: pagedApp(250).fetch });
+    expect(all.ok && [all.rowsRead, all.calls.length, all.truncated]).toEqual([250, 125, false]);
+    const fifty = pagedApp(80);
+    const capped = await auditApiKey({ baseUrl: ORIGIN, key: READ, fetch: fifty.fetch, maxEvents: 50 });
+    expect(capped.ok && [capped.rowsRead, capped.truncated]).toEqual([50, true]);
+    expect(fifty.limits).toEqual([51]);
+    const exact = pagedApp(100);
+    const hundred = await auditApiKey({ baseUrl: ORIGIN, key: READ, fetch: exact.fetch, maxEvents: 100 });
+    expect(hundred.ok && [hundred.rowsRead, hundred.truncated]).toEqual([100, false]);
+    expect(exact.limits).toEqual([100, 1]);
+    const over = await auditApiKey({ baseUrl: ORIGIN, key: READ, fetch: pagedApp(101).fetch, maxEvents: 100 });
+    expect(over.ok && [over.rowsRead, over.truncated]).toEqual([100, true]);
+    const cli = await runCli(["--json", "--max", "50", ORIGIN], { APP_API_KEY: READ }, pagedApp(80).fetch);
+    expect((JSON.parse(cli.out) as { rowsRead: number; truncated: boolean }).truncated).toBe(true);
+  });
+
+  test("a row repeated across a page boundary is listed once (rows are kept by id)", async () => {
+    const overlapping = await auditApiKey({ baseUrl: ORIGIN, key: READ, fetch: pagedApp(230, { overlap: 2 }).fetch });
+    expect(overlapping.ok && overlapping.rowsRead).toBe(230);
+    expect(overlapping.ok && overlapping.calls.length).toBe(115);
+  });
+
+  test("audit-trail older than 1.3.0 (actor=self ignored): rows of other actors are refused, never attributed to the key", async () => {
+    for (const actor of [(i: number) => (i === 7 ? "usr_alice" : "apikey:k"), () => "usr_alice", (i: number) => (i < 5 ? "apikey:k" : "apikey:other")]) {
+      const run = await runCli([ORIGIN], { APP_API_KEY: READ }, pagedApp(10, { actor }).fetch);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("this app's audit-trail is older than 1.3.0 (no actor=self); upgrade");
+      expect(run.out).toBe("");
+    }
+    // One actor, but its MCP rows name another key: refused too.
+    const otherKey = async () =>
+      new Response(
+        JSON.stringify({
+          events: [
+            {
+              id: "a1",
+              actor_id: "apikey:k",
+              action: "mcp.tool_call",
+              via_capability: true,
+              created_at: "2026-11-29T00:00:00.000Z",
+              metadata: { tool: "t", keyId: "x", phase: "refused" },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    expect((await runCli([ORIGIN], { APP_API_KEY: READ }, otherKey)).code).toBe(1);
+  });
+
+  test("a redirect is never followed (it would carry the key): any 3xx is an error", async () => {
+    const modes: string[] = [];
+    for (const status of [301, 302, 307, 308]) {
+      const redirecting = async (request: Request) => {
+        modes.push(request.redirect);
+        return new Response(null, { status, headers: { location: "https://elsewhere.example/steal" } });
+      };
+      const run = await runCli([ORIGIN], { APP_API_KEY: READ, APP_ACCESS_KEY: "access-key-value-123" }, redirecting);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain(`the app answered with a redirect (${status}); refusing to follow it with the key`);
+    }
+    expect(new Set(modes)).toEqual(new Set(["manual"]));
   });
 
   test("pairing: attempt then outcome is one call; a refusal is a call never sent; an attempt alone has no outcome; rows not written by the app are ignored", () => {
@@ -296,5 +400,55 @@ describe("benchmark line 11: pnpm app:audit lists the calls each key made (story
     const none = await auditCliCheck({ origin: ORIGIN, fetch: app.fetch, keys: [{ label: "full key", key: FULL, calls: [] }] });
     expect(none.outcome).toBe("fail");
     expect(none.evidence).toContain("no known call to compare");
+  });
+
+  test("a call with no status back (no structured result) or whose client threw is matched by tool, whatever the audit lists", async () => {
+    const app = makeApp();
+    // A tool error with no structured result (invalid arguments: refused before it is sent).
+    await mcpCall(app.fetch, READ, "get_books", {});
+    await mcpCall(app.fetch, READ, "list_books", {});
+    const loose = [
+      { tool: "get_books", status: null },
+      { tool: "list_books", status: 200 },
+    ];
+    expect((await auditCliCheck({ origin: ORIGIN, fetch: app.fetch, keys: [{ label: "read-only key", key: READ, calls: loose }] })).outcome).toBe("pass");
+    const thrown = [
+      { tool: "get_books", status: null, attempted: true as const },
+      { tool: "list_books", status: 200 },
+    ];
+    expect((await auditCliCheck({ origin: ORIGIN, fetch: app.fetch, keys: [{ label: "read-only key", key: READ, calls: thrown }] })).outcome).toBe("pass");
+    // A wildcard never stands in for another tool, and the counts must still agree.
+    const wrongTool = [
+      { tool: "create_books", status: null },
+      { tool: "list_books", status: 200 },
+    ];
+    expect((await auditCliCheck({ origin: ORIGIN, fetch: app.fetch, keys: [{ label: "read-only key", key: READ, calls: wrongTool }] })).outcome).toBe("fail");
+    expect(
+      (await auditCliCheck({ origin: ORIGIN, fetch: app.fetch, keys: [{ label: "read-only key", key: READ, calls: [{ tool: "list_books", status: 200 }] }] }))
+        .outcome,
+    ).toBe("fail");
+  });
+
+  test("the second agent records a call whose client throws as attempted, and line 11 still matches the rows the app wrote", async () => {
+    const app = makeApp();
+    const report = await secondAgentViaMcp({
+      origin: ORIGIN,
+      key: FULL,
+      fetch: async (request) => {
+        const body = request.method === "POST" ? await request.clone().text() : "";
+        const answer = await app.fetch(request);
+        // The app ran the call and wrote its rows; the answer never reaches the client.
+        if (body.includes('"get_books"')) throw new Error("connection reset after the app answered");
+        return answer;
+      },
+    });
+    expect(report.outcome).toBe("fail");
+    expect(report.detail.calls.full).toEqual([
+      { tool: "create_books", status: 201 },
+      { tool: "get_books", status: null, attempted: true },
+    ]);
+    expect(report.evidence).toContain("a tool call failed");
+    const line11 = await auditCliCheck({ origin: ORIGIN, fetch: app.fetch, keys: [{ label: "full key", key: FULL, calls: report.detail.calls.full }] });
+    expect(line11.outcome, line11.evidence).toBe("pass");
   });
 });

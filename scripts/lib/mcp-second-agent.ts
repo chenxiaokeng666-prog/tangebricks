@@ -19,10 +19,16 @@ interface McpAgentTool {
   description?: string;
 }
 
-/** One tool call the agent made, as the agent saw it: the tool and the route's status (0 when no status came back). */
+/**
+ * One tool call the agent made, as the agent saw it: the tool and the route's HTTP status, or null when no status came
+ * back (a tool error with no structured result, or a call whose client threw: `attempted`). A null status matches
+ * whatever an audit lists for that tool.
+ */
 export interface KnownToolCall {
   tool: string;
-  status: number;
+  status: number | null;
+  /** The client threw (the app may still have written the call's rows). */
+  attempted?: true;
 }
 
 interface McpAgent {
@@ -66,14 +72,16 @@ async function connectMcpAgent(options: McpAgentOptions): Promise<McpAgent> {
     tools,
     calls,
     async call(name, args) {
-      const result = (await client.callTool({ name, arguments: args })) as {
-        structuredContent?: { status?: unknown; body?: unknown };
-        isError?: boolean;
-        content?: Array<{ text?: string }>;
-      };
+      let result: { structuredContent?: { status?: unknown; body?: unknown }; isError?: boolean; content?: Array<{ text?: string }> };
+      try {
+        result = (await client.callTool({ name, arguments: args })) as typeof result;
+      } catch (error) {
+        calls.push({ tool: name, status: null, attempted: true });
+        throw error;
+      }
       const structured = result.structuredContent;
       const status = typeof structured?.status === "number" ? structured.status : 0;
-      calls.push({ tool: name, status });
+      calls.push({ tool: name, status: status > 0 ? status : null });
       const body =
         structured?.body && typeof structured.body === "object" ? (structured.body as Record<string, unknown>) : { text: result.content?.[0]?.text ?? "" };
       return { status, body, isError: result.isError === true };
@@ -200,6 +208,9 @@ export async function secondAgentViaMcp(options: McpAgentOptions & { readKey?: s
       evidence: `second agent over the app's /mcp (MCP ${detail.protocolVersion ?? "?"}, scoped API key): ${agent.tools.length} tools; ${entityTool.name} ${built.status}, ${readTool} ${read.status} (same row)${readOnly}`,
       detail,
     };
+  } catch (error) {
+    // A call that threw (the connection dropped, say) is still in detail.calls, as attempted, for line 11 to match.
+    return fail(`a tool call failed (${error instanceof Error ? error.message.slice(0, 200) : String(error)})`);
   } finally {
     await agent.close().catch(() => {});
   }

@@ -22,18 +22,22 @@ TIME                      TOOL                            STATUS                
 | Option | Meaning |
 |---|---|
 | `--json` | The result as JSON: `actor`, `workspaceId`, `calls` (`time`, `tool`, `method`, `path`, `status`, `result`, `reason`), `otherEvents`, `rowsRead`, `truncated`. |
-| `--max <n>` | The most audit rows read (default 1000, 100 per request). |
-| `--prefix <path>` | Where audit-trail is mounted (default `/api`). |
+| `--max <n>` | The most audit rows read (default 1000, at most 100 per request). It cuts exactly: `truncated` is true only when a row beyond `--max` exists. |
+| `--prefix <path>` | Where audit-trail is mounted (default `/api`): a plain path prefix (URL-safe segments, never `.` or `..`), else exit 2. |
 
 Exit codes: 0 listed, 1 refused or failed (with one line on stderr saying why), 2 usage.
 
 ## How it reads
 
-It sends `GET <prefix>/audit/events?actor=self&limit=100&offset=…` with `Authorization: Bearer <key>`, page by page.
+It sends `GET <prefix>/audit/events?actor=self&limit=…&offset=…` with `Authorization: Bearer <key>`, page by page
+(audit-trail orders by time, then row id, so pages neither repeat nor skip a row; the CLI also keeps each row id once).
 `actor=self` means the caller's own actor, which for a key is `apikey:<keyId>`; audit-trail answers it from the verified
 workspace context alone, so a read-only key can read its own rows. Reading every actor's events, or another actor's
 (`actorId=`), needs audit-trail's `audit_events.read` permission (every member by default, as before 1.3.0), and the CLI
-never asks for it.
+never asks for it. Every row must be the key's own actor (one `apikey:<keyId>`, and MCP rows naming that key): an app
+whose audit-trail is older than 1.3.0 ignores `actor=self` and answers every actor's rows, and the CLI then exits 1 with
+`this app's audit-trail is older than 1.3.0 (no actor=self); upgrade` instead of listing someone else's actions as the
+key's.
 
 The app's MCP server writes two rows for each tool call (an `attempt` before it is sent, an `outcome` with the HTTP
 status after), or one `refused` row for a call it never sent ([MCP on your app](mcp-on-your-app.md)). The CLI pairs
@@ -42,10 +46,14 @@ rows the app wrote itself count (`via_capability`; `mcp.*` is reserved, so nobod
 
 ## Rules
 
-- **The key comes from `APP_API_KEY` only.** An argument that looks like a key (`sk_…`) is refused with exit 2, so a key
-  never lands in shell history or a process list. The key is never printed: not in the output, not in an error.
-- **https only**, except a loopback address (`localhost`, `127.0.0.0/8`, `[::1]`) for an app running locally. A URL with
-  credentials in it is refused. Nothing is sent before the URL is accepted.
+- **The key comes from `APP_API_KEY` only.** Any argument, option or option value that looks like a key (`sk_…`, a
+  `Bearer` header, or the key itself, as in `--api-key=sk_…`) is refused with exit 2 before anything else, and never
+  echoed, so a key never lands in shell history or a process list. An unknown option is named, never its value. The key
+  is never printed: not in the output, not in an error.
+- **https only**, except a loopback address (`localhost` itself, `127.0.0.0/8`, `[::1]`; not `*.localhost`) for an app
+  running locally. A URL with credentials in it is refused. Nothing is sent before the URL is accepted.
+- **No redirect is followed** (`redirect: "manual"`): it would carry the key, and the access key, wherever it points. Any
+  3xx is exit 1.
 - **An invalid, expired or revoked key** is exit 1: `the app refused the key: it is invalid, expired or revoked (401
   INVALID_API_KEY)`. An app without audit-trail is exit 1 too (`404`, "is audit-trail enabled?").
 - **A ProjectX preview with the stub identity** keeps every path behind its access key: put it in `APP_ACCESS_KEY` and
