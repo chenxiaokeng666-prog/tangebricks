@@ -1,6 +1,7 @@
-// Story 3.5: the Workers AI binding goes through the deploy path generically (R11). The assembler writes
-// `"ai": { "binding": "AI" }` into the wrangler.jsonc of any app with a brick that declares an "ai" binding (llm-gateway),
-// and a real upload attaches it as { type: "ai", name: "AI" } (Studio reads it with platformBindingsFromProjectFiles).
+// Story 3.5: the Workers AI binding goes through the deploy path generically (R11). The assembler records
+// `"platformBindings": [{ "type": "ai", "name": "AI" }]` in the lock (project.json) of any app with a brick that declares
+// an "ai" binding (and `"ai": { "binding": "AI" }` in its wrangler.jsonc for local runs); a real upload attaches it as
+// { type: "ai", name: "AI" } (Studio reads it with platformBindingsFromProjectFiles).
 // The reference AI SaaS template enables llm-gateway, charged to the wallet with its caps, and grants no free credits.
 import { describe, expect, test } from "vitest";
 import { assemble } from "@poc/assembler";
@@ -18,41 +19,50 @@ function assembled(blueprint: unknown): Record<string, string> {
 }
 
 describe("Workers AI binding on the deploy path (story 3.5)", () => {
-  test("an app with llm-gateway asks for the AI binding; Studio's upload gets { type: ai, name: AI }", () => {
+  const lockOf = (files: Record<string, string>) => JSON.parse(files["project.json"]!) as { platformBindings?: unknown };
+  const withLock = (platformBindings: unknown) => ({ "project.json": JSON.stringify({ project: "x", platformBindings }) });
+
+  test("an app with llm-gateway records the AI binding in its lock; Studio's upload gets { type: ai, name: AI }", () => {
     const files = assembled({ ...TWO_BRICK_BLUEPRINT, project: "ai-binding-app", bricks: [...TWO_BRICK_BLUEPRINT.bricks, "llm-gateway"] });
+    expect(lockOf(files).platformBindings).toEqual([{ type: "ai", name: "AI" }]);
     expect(JSON.parse(files["wrangler.jsonc"]!.replace(/^\/\/.*\n/, "")).ai).toEqual({ binding: "AI" });
     expect(platformBindingsFromProjectFiles(files)).toEqual([{ type: "ai", name: "AI" }]);
     // /readyz does not need it: without the binding, llm-gateway answers 503 NOT_CONFIGURED on its own.
     expect(files["src/index.ts"]!.match(/const REQUIRED_BINDINGS[^\n]*/)?.[0]).not.toContain('"AI"');
   });
 
-  test("an app without such a brick gets no AI binding", () => {
+  test("an app without such a brick gets no AI binding, and its lock is unchanged", () => {
     const files = assembled(TWO_BRICK_BLUEPRINT);
+    expect(lockOf(files).platformBindings).toBeUndefined();
     expect(JSON.parse(files["wrangler.jsonc"]!.replace(/^\/\/.*\n/, "")).ai).toBeUndefined();
     expect(platformBindingsFromProjectFiles(files)).toEqual([]);
   });
 
-  test("a malformed AI binding is refused rather than uploaded; no wrangler.jsonc means no platform binding", () => {
-    for (const ai of [{ binding: "ai-binding" }, { binding: 42 }, "AI", { binding: "" }]) {
-      expect(() => platformBindingsFromProjectFiles({ "wrangler.jsonc": `// x\n${JSON.stringify({ ai })}` }), JSON.stringify(ai)).toThrow(/Workers AI binding/);
+  test("a malformed platform binding is refused rather than uploaded; no lock means no platform binding", () => {
+    for (const recorded of [
+      [{ type: "ai", name: "ai-binding" }],
+      [{ type: "ai", name: 42 }],
+      [{ type: "ai", name: "" }],
+      [{ type: "kv", name: "AI" }],
+      [{ type: "ai", name: "AI", gateway: "owners" }],
+      [
+        { type: "ai", name: "AI" },
+        { type: "ai", name: "AI2" },
+      ],
+      "AI",
+    ]) {
+      expect(() => platformBindingsFromProjectFiles(withLock(recorded)), JSON.stringify(recorded)).toThrow(/platform binding|Workers AI binding/);
     }
     expect(platformBindingsFromProjectFiles({})).toEqual([]);
-    expect(platformBindingsFromProjectFiles({ "wrangler.jsonc": "not json" })).toEqual([]);
+    expect(platformBindingsFromProjectFiles({ "project.json": "not json" })).toEqual([]);
   });
 
-  test("an AI binding named like a platform binding, or like another binding of the app, is refused", () => {
-    const wrangler = (extra: Record<string, unknown>) => ({ "wrangler.jsonc": `// x\n${JSON.stringify({ ...extra })}` });
-    for (const name of ["DB", "ASSETS", "GRAPH_RUNNER", "POC_ACCESS_KEY", "PX_ENVIRONMENT", "PX_ANYTHING", "BRICK_X"]) {
-      expect(() => platformBindingsFromProjectFiles(wrangler({ ai: { binding: name } })), name).toThrow(/reserves/);
+  test("an AI binding named like a platform binding, or like another binding or secret of the upload, is refused", () => {
+    for (const name of ["DB", "ASSETS", "GRAPH_RUNNER", "POC_ACCESS_KEY", "PX_ENVIRONMENT", "PX_ANYTHING", "BRICK_X", "SCRIPT_DISPATCH"]) {
+      expect(() => platformBindingsFromProjectFiles(withLock([{ type: "ai", name }])), name).toThrow(/reserves/);
     }
-    for (const extra of [
-      { r2_buckets: [{ binding: "AI_STORE" }] },
-      { services: [{ binding: "AI_STORE" }] },
-      { queues: { producers: [{ binding: "AI_STORE" }] } },
-      { vars: { AI_STORE: "" } },
-    ]) {
-      expect(() => platformBindingsFromProjectFiles(wrangler({ ai: { binding: "AI_STORE" }, ...extra })), JSON.stringify(extra)).toThrow(/already uses/);
-    }
+    expect(() => platformBindingsFromProjectFiles(withLock([{ type: "ai", name: "AI" }]), ["STRIPE_KEY", "AI"])).toThrow(/already uses/);
+    expect(platformBindingsFromProjectFiles(withLock([{ type: "ai", name: "AI" }]), ["STRIPE_KEY"])).toEqual([{ type: "ai", name: "AI" }]);
   });
 
   test("the assembler accepts an ai binding only from a first-party brick in the app's Worker, under a free name", () => {

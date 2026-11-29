@@ -3,9 +3,8 @@
 // row, a call-counter slot and an Idempotency-Key claim. A replay with the same key changes nothing (409).
 import { Hono } from "hono";
 import { runBrickConformance } from "@poc/harness/conformance";
-import { conformanceContext } from "../../multi-workspace/test/support/conformance-context.ts";
 import { WorkersAiAdapter, createAiRoutes } from "../src/index.ts";
-import type { AiBindingLike } from "../src/index.ts";
+import type { AiBindingLike, AiEnv } from "../src/index.ts";
 
 let answers = 0;
 const fakeAi: AiBindingLike = {
@@ -15,8 +14,19 @@ const fakeAi: AiBindingLike = {
   },
 };
 
-const app = new Hono();
-app.use("*", conformanceContext());
+// Stands in for the identity and workspace middleware: the kit names the workspace in x-workspace-id (no membership check,
+// test only). The same user acts in every workspace, so a route that bound only the user would show up as a leak.
+const app = new Hono<AiEnv>();
+app.use("*", async (c, next) => {
+  const workspaceId = c.req.header("x-workspace-id");
+  if (workspaceId) {
+    const role = c.req.header("x-test-role") ?? "owner";
+    c.set("user", { uid: "usr_conf_shared" });
+    c.set("workspace", { id: workspaceId, role, suspended: false });
+    c.set("ctx", Object.freeze({ userId: "usr_conf_shared", workspaceId, role }));
+  }
+  await next();
+});
 app.route("/", createAiRoutes({ provider: "workers-ai", adapters: [new WorkersAiAdapter(fakeAi)], billing: "none" }));
 
 runBrickConformance({

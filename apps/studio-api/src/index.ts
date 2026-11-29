@@ -10357,11 +10357,12 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 3.1: the assembled public/ files are the Worker's static assets. Checked (paths, sizes) before anything is written;
     // their hash joins the code hash, so a changed page redeploys and an unchanged one is a no-op.
     const assets = assetsFromProjectFiles(files);
-    // Story 3.5: platform bindings the assembled project asks for (Workers AI), read from its wrangler.jsonc. A malformed
-    // one refuses the deploy before anything is written.
+    // Story 3.5: platform bindings the assembled project asks for (Workers AI), recorded in its lock (project.json). A
+    // malformed one, or one named like the upload's other bindings or the project's secrets, refuses the deploy before
+    // anything is written.
     let platformBindings: Array<Record<string, unknown>>;
     try {
-      platformBindings = platformBindingsFromProjectFiles(files);
+      platformBindings = platformBindingsFromProjectFiles(files, [WORKFLOW_BINDING, ...Object.keys(params.configuredSecretValues)]);
     } catch (error) {
       throw new StudioDeployRefusal("BINDINGS_REFUSED", error instanceof Error ? error.message : String(error), 422);
     }

@@ -1,61 +1,41 @@
 // Story 3.5: bindings a Worker gets from the platform itself, with nothing to create or ledger. Today that is Workers AI:
-// the assembler writes `"ai": { "binding": "AI" }` into the project's wrangler.jsonc when a first-party brick declares an
-// "ai" binding (llm-gateway), and a real upload attaches it as `{ type: "ai", name: "AI" }`. Generic (R11): any assembled
-// project with an ai binding gets it, whichever brick declared it.
+// the assembler records `"platformBindings": [{ "type": "ai", "name": "AI" }]` in the project's lock (project.json) when a
+// first-party brick declares an "ai" binding, and a real upload attaches it as `{ type: "ai", name: "AI" }`. Generic
+// (R11): any assembled project that records one gets it, whichever brick declared it.
 
 const BINDING_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
-/** Names the upload itself uses (the database, the assets, the graph Workflow, the access key, the sandbox). */
-const RESERVED = new Set(["DB", "ASSETS", "GRAPH_RUNNER", "POC_ACCESS_KEY", "INTEGRATION_BLOBS", "SCRIPT_DISPATCH", "SCRIPT_LOADER"]);
-
-/** The assembled wrangler.jsonc as an object: its leading `//` comment lines are dropped, the rest is JSON. */
-function readWrangler(files: Record<string, string>): Record<string, unknown> | null {
-  const text = files["wrangler.jsonc"];
-  if (typeof text !== "string") return null;
-  const body = text
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("//"))
-    .join("\n");
-  try {
-    const parsed = JSON.parse(body) as unknown;
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Every other binding name the wrangler.jsonc declares (databases, buckets, services, namespaces, queues, assets, vars). */
-function otherBindingNames(wrangler: Record<string, unknown>): Set<string> {
-  const names = new Set<string>();
-  const bindingsOf = (list: unknown) => {
-    if (Array.isArray(list))
-      for (const item of list) if (item && typeof (item as { binding?: unknown }).binding === "string") names.add((item as { binding: string }).binding);
-  };
-  for (const key of ["d1_databases", "r2_buckets", "services", "dispatch_namespaces", "kv_namespaces"]) bindingsOf(wrangler[key]);
-  bindingsOf((wrangler.queues as { producers?: unknown } | undefined)?.producers);
-  const assets = wrangler.assets as { binding?: unknown } | undefined;
-  if (typeof assets?.binding === "string") names.add(assets.binding);
-  if (wrangler.vars && typeof wrangler.vars === "object") for (const key of Object.keys(wrangler.vars)) names.add(key);
-  return names;
-}
+/** Names the upload itself uses (the database, the assets, the graph Workflow, the blob store, the script sandbox). */
+const RESERVED = new Set(["DB", "ASSETS", "GRAPH_RUNNER", "INTEGRATION_BLOBS", "SCRIPT_DISPATCH", "SCRIPT_LOADER"]);
+/** Prefixes the platform keeps for itself (its own variables and secrets, isolated bricks' service bindings). */
+const RESERVED_PREFIXES = ["PX_", "POC_", "BRICK_"];
 
 /**
- * The upload bindings the assembled project's wrangler.jsonc asks the platform for: `[{ type: "ai", name }]` when it
- * has a Workers AI binding, otherwise none. A malformed name, a name the platform reserves (DB, ASSETS, GRAPH_RUNNER,
- * POC_ACCESS_KEY, any PX_* or BRICK_* name, ...) or one another binding already uses is refused rather than uploaded.
+ * The platform bindings the assembled project's lock asks for (`[{ type: "ai", name }]`), checked: only the "ai" type, at
+ * most one, a valid upper-case name, not a name the platform reserves, and not one of `takenNames` (the upload's other
+ * bindings and secrets). Anything else is refused rather than uploaded. A project with no lock or none recorded gets none.
  */
-export function platformBindingsFromProjectFiles(files: Record<string, string>): Array<Record<string, unknown>> {
-  const wrangler = readWrangler(files);
-  const ai = wrangler?.ai as { binding?: unknown } | undefined;
-  if (wrangler === null || ai === undefined) return [];
-  if (typeof ai !== "object" || ai === null || typeof ai.binding !== "string" || !BINDING_NAME.test(ai.binding)) {
-    throw new Error("the assembled wrangler.jsonc has a Workers AI binding with no valid name");
+export function platformBindingsFromProjectFiles(files: Record<string, string>, takenNames: Iterable<string> = []): Array<Record<string, unknown>> {
+  const text = files["project.json"];
+  if (typeof text !== "string") return [];
+  let recorded: unknown;
+  try {
+    recorded = (JSON.parse(text) as { platformBindings?: unknown }).platformBindings;
+  } catch {
+    return [];
   }
-  const name = ai.binding;
-  if (RESERVED.has(name) || name.startsWith("PX_") || name.startsWith("BRICK_")) {
-    throw new Error(`the assembled wrangler.jsonc names its Workers AI binding "${name}", a name the platform reserves`);
-  }
-  if (otherBindingNames(wrangler).has(name)) {
-    throw new Error(`the assembled wrangler.jsonc names its Workers AI binding "${name}", which another binding already uses`);
-  }
-  return [{ type: "ai", name }];
+  if (recorded === undefined) return [];
+  if (!Array.isArray(recorded) || recorded.length > 1) throw new Error("the project's lock lists platform bindings that are not one Workers AI binding");
+  const taken = new Set(takenNames);
+  return recorded.map((entry: unknown) => {
+    const b = (typeof entry === "object" && entry !== null ? entry : {}) as { type?: unknown; name?: unknown };
+    if (b.type !== "ai" || Object.keys(b).some((k) => k !== "type" && k !== "name"))
+      throw new Error("the project's lock lists a platform binding that is not Workers AI");
+    if (typeof b.name !== "string" || !BINDING_NAME.test(b.name)) throw new Error("the project's lock has a Workers AI binding with no valid name");
+    const name = b.name;
+    if (RESERVED.has(name) || RESERVED_PREFIXES.some((p) => name.startsWith(p))) {
+      throw new Error(`the project's lock names its Workers AI binding "${name}", a name the platform reserves`);
+    }
+    if (taken.has(name)) throw new Error(`the project's lock names its Workers AI binding "${name}", which another binding already uses`);
+    return { type: "ai", name };
+  });
 }

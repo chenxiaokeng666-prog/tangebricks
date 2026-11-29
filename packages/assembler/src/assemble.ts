@@ -622,7 +622,7 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
 
   const brickBindings = new Set<string>();
   // Story 3.5: Workers AI bindings ("ai" in a brick's bindings). They need no resource, so every deploy attaches them;
-  // they are not in REQUIRED_BINDINGS because a brick without one degrades on its own (llm-gateway answers 503).
+  // they are not in REQUIRED_BINDINGS because a brick without one must degrade on its own (answer 503 NOT_CONFIGURED).
   const aiBindings = new Set<string>();
   for (const brick of ordered) {
     const b = brick.manifest.bindings;
@@ -759,6 +759,8 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     entities: entities.map((entity) => entity.name),
     ...(workflows ? { workflows } : {}),
     ...(secretRefs ? { secretRefs } : {}),
+    // Story 3.5: what the deploy attaches from the platform itself (a Workers AI binding), with nothing to create.
+    ...(aiBindings.size > 0 ? { platformBindings: [...aiBindings].map((name) => ({ type: "ai", name })) } : {}),
   });
 
   const warnings = [...(settingsUpgradeResult?.warnings ?? []), ...mcpWarnings];
@@ -1604,14 +1606,13 @@ const RESERVED_BINDING_NAMES: ReadonlySet<string> = new Set([
   DB_BINDING,
   ASSETS_BINDING,
   "GRAPH_RUNNER",
-  "POC_ACCESS_KEY",
   "INTEGRATION_BLOBS",
   "SCRIPT_DISPATCH",
   "SCRIPT_LOADER",
 ]);
 function aiBindingNameProblem(name: string, otherNames: ReadonlySet<string> = new Set()): string | null {
   if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(name)) return "is not an upper-case binding name";
-  if (RESERVED_BINDING_NAMES.has(name) || name.startsWith("PX_") || name.startsWith("BRICK_")) return "is a name the platform reserves";
+  if (RESERVED_BINDING_NAMES.has(name) || ["PX_", "POC_", "BRICK_"].some((prefix) => name.startsWith(prefix))) return "is a name the platform reserves";
   if (otherNames.has(name)) return "is already used by another binding or secret";
   return null;
 }
@@ -1638,7 +1639,7 @@ function renderWrangler(
       // Story 3.1: public/ is served by Cloudflare in front of the Worker; a path with no file goes on to the Worker.
       ...(hasAssets ? { assets: { directory: "public", binding: ASSETS_BINDING, ...ASSETS_CONFIG } } : {}),
       d1_databases: [{ binding: DB_BINDING, database_name: project, database_id: "REPLACE_AT_DEPLOY", migrations_dir: "migrations" }],
-      // Story 3.5: the Workers AI binding a brick declares (llm-gateway's AI); a deploy attaches it as {type: "ai"}.
+      // Story 3.5: the Workers AI binding a brick declares; a deploy attaches it as {type: "ai"} (project.json platformBindings).
       ...(aiBinding ? { ai: { binding: aiBinding } } : {}),
       ...(needsIntegrationBlobs
         ? {
