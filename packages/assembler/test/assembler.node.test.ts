@@ -545,9 +545,11 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "openapi.json": "c3964d819bb933d81d0c6e576db76ab8e01a0c3ff8ce7ebc94b36d87b7f8956c",
       "package.json": "44606884d6a042dad2cb29c771257621676d21cb0e390e8b1ef12ba833426bef",
       // Story 3.4: multi-workspace 2.0.0 and audit-trail 1.1.0 (version bumps only) change project.json and BUILD_SHA.
-      "project.json": "3a182b05a21bba95257b5e285d114f851f0333ae4f5f961ff39997c108d1f792",
+      // Story 3.8: audit-trail 1.2.0 (a version bump only: mcp.* joins the reserved actions; no public-api-keys here, so no
+      // /mcp) changes project.json and the entry's BUILD_SHA again. Every other file is as before.
+      "project.json": "a0d0dcdfd291336fd24257d875a6050a5d4ad6119bfd64a678a246cb28176ab5",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
-      "src/index.ts": "0eacf20eff7a077f4d6dd820bf8944244cac04b60e83853b68baa9d428e7b8c6",
+      "src/index.ts": "a96d7ae271591f9b40356c0ff828751b1d4931bb2f759f67f75711c10bfd6596",
       "src/privacy.generated.ts": "7f4322f58ee6a55f3804d2083a792725f779a951b2694709249a8e20159bfe3d",
       "wrangler.jsonc": "85a0ab37dcde7ee01d8eba1e1549a27580973cbc6620000388435027176f298c",
     });

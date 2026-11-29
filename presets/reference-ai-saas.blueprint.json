@@ -4,6 +4,7 @@
   "bricks": [
     "multi-workspace",
     "core-auth",
+    "audit-trail",
     "omnichannel-outbound",
     "credit-wallet",
     "subscription-plans",

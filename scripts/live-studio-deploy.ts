@@ -74,6 +74,7 @@ import {
 import type { CallLine, StudioCall, TeardownRecord } from "./lib/live-studio.ts";
 import { recordLiveIntegrity } from "./lib/live-evidence.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
+import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
 export { LiveProofRefusal, createGuardedFetch, nodeBundler, runTeardownOnly } from "./lib/live-studio.ts";
@@ -852,8 +853,9 @@ export function createCookieClient(workerFetch: (request: Request) => Promise<Re
       method: string,
       path: string,
       body?: unknown,
+      extraHeaders: Record<string, string> = {},
     ): Promise<{ status: number; text: string; json: Record<string, unknown>; contentType: string; headers: Headers }> {
-      const headers: Record<string, string> = { accept: "application/json, text/html;q=0.9" };
+      const headers: Record<string, string> = { accept: "application/json, text/html;q=0.9", ...extraHeaders };
       if (jar.size > 0) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
       if (method !== "GET") headers.origin = origin;
       if (body !== undefined) headers["content-type"] = "application/json";
@@ -1018,7 +1020,10 @@ async function runReferenceAppProof(p: {
   );
   must("GET /app.js serves the page's script", script.status === 200 && /javascript/.test(script.contentType), steps.publicClient);
   must("the identity guard refuses a caller with no session (401)", noSession.status === 401, steps.publicClient);
-  must("sign-up without the key", signUp.status === 200, { status: signUp.status, error: signUp.json.message ?? signUp.json.error });
+  must("sign-up without the key", signUp.status === 200, {
+    status: signUp.status,
+    error: signUp.json.message ?? signUp.json.error ?? (signUp.status >= 500 ? signUp.text.slice(0, 200) : undefined),
+  });
   must("sign-in without the key, with a session cookie", signIn.status === 200 && (steps.publicClient as { sessionCookie: boolean }).sessionCookie, {
     status: signIn.status,
     error: signIn.json.message ?? signIn.json.error,
@@ -1033,6 +1038,11 @@ async function runReferenceAppProof(p: {
   say(
     `4. no access key: GET / ${landing.status} (landing page), sign-up ${signUp.status}, sign-in ${signIn.status}, workspace ${created.status}; no session ${noSession.status}; Workflow trigger ${trigger.status}`,
   );
+
+  // ---- 4a. story 3.8: a second agent operates the app through the app's own MCP server, with scoped API keys
+  p.setPhase("mcp");
+  const workspaceId = (created.json.workspace as { id?: string } | undefined)?.id ?? "";
+  await runMcpSecondAgent({ ...p, browser, origin, workspaceId });
 
   // ---- 4b. story 3.3: password reset and an email sign-in link, through the app's outbox (no real mail is sent)
   p.setPhase("email");
@@ -1070,6 +1080,117 @@ async function runReferenceAppProof(p: {
   steps.pageChange = { action: redeploy.dep.body.action, servedStatus: served.status, newPageServed: served.text === changedHtml };
   must("a changed page redeploys and the new HTML is served", redeploy.dep.body.action !== "noop" && served.text === changedHtml, steps.pageChange);
   say(`6. changed page: ${String(redeploy.dep.body.action)}, GET / now serves the new HTML`);
+}
+
+/**
+ * Story 3.8: benchmark line 12 on the live reference app. The signed-in owner (the cookie client) creates two API keys in
+ * its workspace, a full one and a read-only one. A second agent (the official MCP client, nothing but the key) then
+ * connects to the app's /mcp, lists the tools, creates a usage_ledgers row through the create tool and reads it back
+ * through the read tool; with the read-only key it sees no write tool and its create is refused (403). The same read over
+ * plain HTTP with the key must give the same answer. A caller with no key, or with only the session cookie, is refused
+ * (401). The owner then reads the audit log: one mcp.tool_call row per call, with the tool, the status and the key id.
+ * The keys join the secrets every evidence file is checked against.
+ */
+async function runMcpSecondAgent(p: {
+  steps: Record<string, unknown>;
+  secrets: Record<string, string>;
+  say: (line: string) => void;
+  must: (what: string, ok: boolean, detail: unknown) => void;
+  workerFetch: (request: Request) => Promise<Response>;
+  randomHex: (bytes: number) => string;
+  browser: ReturnType<typeof createCookieClient>;
+  origin: string;
+  workspaceId: string;
+}): Promise<void> {
+  const { browser, origin, must, say } = p;
+  const inWorkspace = { "x-workspace-id": p.workspaceId };
+  const fullRes = await browser.request("POST", "/api/api-keys", { name: `second agent ${p.randomHex(2)}`, scopes: ["*"] }, inWorkspace);
+  const readRes = await browser.request("POST", "/api/api-keys", { name: `second agent read ${p.randomHex(2)}`, scopes: ["read"] }, inWorkspace);
+  const fullKey = typeof fullRes.json.rawKey === "string" ? fullRes.json.rawKey : "";
+  const readKey = typeof readRes.json.rawKey === "string" ? readRes.json.rawKey : "";
+  if (fullKey) p.secrets.mcpFullKey = fullKey;
+  if (readKey) p.secrets.mcpReadKey = readKey;
+  const fullKeyId = (fullRes.json.key as { id?: string } | undefined)?.id ?? null;
+  must(
+    "the owner creates a full and a read-only API key for the second agent",
+    fullRes.status === 201 && readRes.status === 201 && Boolean(fullKey && readKey),
+    {
+      full: fullRes.status,
+      read: readRes.status,
+    },
+  );
+
+  const ping = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
+  const noKey = await p.workerFetch(new Request(`${origin}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: ping }));
+  const cookieOnly = await browser.request("POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "ping" });
+
+  const report = await secondAgentViaMcp({ origin, key: fullKey, readKey, fetch: p.workerFetch, clientName: "tangebricks-live-second-agent" });
+  const createdId = report.detail.create?.id ?? null;
+  const viaHttp = createdId
+    ? await p.workerFetch(new Request(`${origin}/api/usage_ledgers/${encodeURIComponent(createdId)}`, { headers: { authorization: `Bearer ${fullKey}` } }))
+    : null;
+  const httpBody = viaHttp ? ((await viaHttp.json().catch(() => ({}))) as { item?: { id?: unknown } }) : {};
+  const audit = await browser.request("GET", "/api/audit/events?action=mcp.tool_call&limit=100", undefined, inWorkspace);
+  const events = (
+    (audit.json.events as
+      Array<{ action?: string; actor_id?: string; target_id?: string; metadata?: Record<string, unknown>; via_capability?: boolean }> | undefined) ?? []
+  ).filter((e) => e.action === "mcp.tool_call" && e.via_capability === true); // only rows the app wrote itself (mcp.* is reserved)
+  const outcomes = events.filter((e) => e.metadata?.phase === "outcome");
+  const attempts = events.filter((e) => e.metadata?.phase === "attempt");
+  const auditText = JSON.stringify(events);
+
+  p.steps.mcp = {
+    accessKeySent: false,
+    keysCreated: { full: fullRes.status, read: readRes.status },
+    withoutKey: noKey.status,
+    cookieOnly: cookieOnly.status,
+    benchmarkLine12: { outcome: report.outcome, evidence: report.evidence },
+    agent: {
+      protocolVersion: report.detail.protocolVersion,
+      toolCount: report.detail.toolCount,
+      entity: report.detail.entity,
+      create: report.detail.create ? { tool: report.detail.create.tool, status: report.detail.create.status } : null,
+      read: report.detail.read,
+      readOnlyKey: report.detail.readOnlyKey,
+    },
+    sameAnswerOverHttp: viaHttp !== null && viaHttp.status === report.detail.read?.status && httpBody.item?.id === createdId,
+    audit: {
+      status: audit.status,
+      toolCallRows: events.length,
+      attemptRows: attempts.length,
+      outcomeRows: outcomes.length,
+      everyAttemptHasOutcome: attempts.length === outcomes.length,
+      rowsNameToolStatusAndKey:
+        outcomes.length > 0 &&
+        outcomes.every((e) => typeof e.target_id === "string" && typeof e.metadata?.status === "number" && typeof e.metadata?.keyId === "string"),
+      fullKeyOutcomeRows: outcomes.filter((e) => e.metadata?.keyId === fullKeyId).length,
+      argumentsOrKeysInRows: [fullKey, readKey].some((k) => k && auditText.includes(k)),
+    },
+  };
+  const step = p.steps.mcp as {
+    audit: { outcomeRows: number; everyAttemptHasOutcome: boolean; rowsNameToolStatusAndKey: boolean; argumentsOrKeysInRows: boolean };
+    sameAnswerOverHttp: boolean;
+  };
+  must("/mcp refuses a caller with no key and a caller with only the session cookie (401)", noKey.status === 401 && cookieOnly.status === 401, p.steps.mcp);
+  must("a second agent creates and reads a row through the app's MCP server (benchmark line 12 passes)", report.outcome === "pass", p.steps.mcp);
+  must(
+    "the read-only key lists no write tool and its write is refused (403)",
+    report.detail.readOnlyKey?.writeToolsListed === 0 && report.detail.readOnlyKey.writeRefusedStatus === 403,
+    p.steps.mcp,
+  );
+  must("the MCP read gives the same answer as the same read over HTTP with the key", step.sameAnswerOverHttp, p.steps.mcp);
+  must(
+    "every tool call is in the audit log, written by the app (mcp.tool_call attempt and outcome rows: tool, status, key id), never a key",
+    audit.status === 200 &&
+      step.audit.outcomeRows >= 3 &&
+      step.audit.everyAttemptHasOutcome &&
+      step.audit.rowsNameToolStatusAndKey &&
+      !step.audit.argumentsOrKeysInRows,
+    p.steps.mcp,
+  );
+  say(
+    `4a. MCP: no key ${noKey.status}, cookie only ${cookieOnly.status}; second agent (MCP ${String(report.detail.protocolVersion)}): ${report.detail.toolCount} tools, ${report.detail.create?.tool} ${report.detail.create?.status}, ${report.detail.read?.tool} ${report.detail.read?.status}; read-only key: ${report.detail.readOnlyKey?.toolCount} tools, write ${report.detail.readOnlyKey?.writeRefusedStatus}; audit rows ${attempts.length} attempts, ${outcomes.length} outcomes; line 12 ${report.outcome}`,
+  );
 }
 
 /** Story 3.3: the one link a mail body carries, or "" when there is none. */

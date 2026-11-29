@@ -228,31 +228,36 @@
       "method": "POST",
       "path": "/auth/signup",
       "reason": "auth endpoint: creates an account before any session or workspace exists",
-      "guard": "auth.api.signUpEmail"
+      "guard": "auth.api.signUpEmail",
+      "kind": "auth"
     },
     {
       "method": "POST",
       "path": "/auth/login",
       "reason": "auth endpoint: signs in with a password before any session or workspace exists",
-      "guard": "auth.api.signInEmail"
+      "guard": "auth.api.signInEmail",
+      "kind": "auth"
     },
     {
       "method": "POST",
       "path": "/auth/logout",
       "reason": "auth endpoint: ends the caller's own session (requireAuth), outside any workspace",
-      "guard": "requireAuth"
+      "guard": "requireAuth",
+      "kind": "auth"
     },
     {
       "method": "POST",
       "path": "/auth/magic-link/confirm",
       "reason": "auth endpoint: completes a sign-in link, authorised by its single-use token from the app's own origin",
-      "guard": "crossSiteRefusal"
+      "guard": "crossSiteRefusal",
+      "kind": "auth"
     },
     {
       "method": "ALL",
       "path": "/auth/*",
       "reason": "auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace",
-      "guard": "auth.handler"
+      "guard": "auth.handler",
+      "kind": "auth"
     }
   ],
   "worker": {

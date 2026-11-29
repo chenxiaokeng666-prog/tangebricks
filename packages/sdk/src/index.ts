@@ -221,3 +221,27 @@ export type {
   ProjectStatusOptions,
   ProjectStatusShadowEntry,
 } from "./project-status.ts";
+export {
+  APP_MCP_AUDIT_ACTION,
+  APP_MCP_LEGACY_VERSIONS,
+  APP_MCP_MAX_BODY_BYTES,
+  APP_MCP_MAX_RESULT_BYTES,
+  APP_MCP_MODERN_VERSIONS,
+  APP_MCP_PATH,
+  APP_MCP_RATE_LIMIT,
+  APP_MCP_SUPPORTED_VERSIONS,
+  buildToolRequest,
+  isAppMcpSubrequest,
+  createAppMcpHandler,
+  decodeMcpHeaderValue,
+} from "./app-mcp.ts";
+export type {
+  AppMcpAuditRecorder,
+  AppMcpAuthResult,
+  AppMcpAuthenticator,
+  AppMcpCaller,
+  AppMcpContext,
+  AppMcpOptions,
+  AppMcpTool,
+  AppMcpToolSet,
+} from "./app-mcp.ts";

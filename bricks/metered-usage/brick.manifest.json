@@ -69,7 +69,8 @@
       "method": "POST",
       "path": "/meters",
       "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
-      "guard": "platformOperatorRefusal"
+      "guard": "platformOperatorRefusal",
+      "kind": "operator"
     }
   ],
   "worker": {

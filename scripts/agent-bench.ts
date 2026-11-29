@@ -49,6 +49,7 @@ import type { Catalog } from "../packages/assembler/src/schemas.ts";
 import { GLOBAL_API_KEY, connectStudioOwner, nodeBundler, openGuardedStudio, runTeardownOnly, teardownAndVerify } from "./lib/live-studio.ts";
 import type { CallLine, StudioCall } from "./lib/live-studio.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
+import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 import { serveStudioOverHttp } from "./lib/studio-http.ts";
 import type { StudioHttpServer } from "./lib/studio-http.ts";
 
@@ -1646,41 +1647,77 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
     `activity: ${revisionEvents} revision and ${proposalEvents} proposal event(s); audit: ${agentRows} agent tool row(s), ${approveRows} approval row(s) for ${ctx.ownerStats.approvalsApproved} approval(s), ${rejectRows} reject row(s) for ${ctx.ownerStats.proposalsRejected} rejected proposal(s); ${ctx.ownerStats.proposalsAccepted} accepted proposal(s)`,
   );
 
-  // ---- 12: a second HTTP client finds the entity routes in /openapi.json, creates a row and reads it back
+  // ---- 12: a second agent operates the app through the app's own MCP server (story 3.8), with a scoped API key. An app
+  // without one (no public-api-keys, or no audit-trail) is judged as before: a plain HTTP client through /openapi.json,
+  // partial at best.
   if (!preview.url || healthz !== 200) set(12, "fail", "the preview does not answer");
   else {
-    const spec = await worker("GET", "/openapi.json", null, null);
-    // The first entity create route the document lists, built from the document alone (story 1.32: x-relation targets first).
-    const route = spec.status === 200 ? [...entityRoutes(spec.body as OpenApiLike).values()][0] : undefined;
-    const createPath = route?.collectionPath;
-    if (spec.status !== 200 || !route || !createPath)
-      set(12, "fail", `GET /openapi.json answered ${spec.status}; ${createPath ? "" : "no entity create route found"}`.trim());
-    else {
-      const ws = await worker("POST", "/api/workspaces", "second-agent", null, { name: "Second agent" });
-      const wsId = (ws.body.workspace as { id?: unknown } | undefined)?.id;
-      let created: { status: number; id: string | null; note: string } = { status: 0, id: null, note: "" };
-      if (typeof wsId === "string") {
-        try {
-          const built = await createFromOpenApi(spec.body as OpenApiLike, route.entity, (path, body) => worker("POST", path, "second-agent", wsId, body), {
-            label: "second agent",
-          });
-          const related = built.prerequisites.map((p) => `${p.entity} ${p.status}`).join(", ");
-          created = { status: built.status, id: built.id, note: related ? ` (related ${related} first)` : "" };
-        } catch (error) {
-          created = { status: 0, id: null, note: ` (${error instanceof Error ? error.message : String(error)})` };
+    const ws = await worker("POST", "/api/workspaces", "second-agent", null, { name: "Second agent" });
+    const wsId = (ws.body.workspace as { id?: unknown } | undefined)?.id;
+    const mint = async (scopes: string[]) =>
+      typeof wsId === "string" ? await worker("POST", "/api/api-keys", "second-agent", wsId, { name: `second agent ${scopes.join(",")}`, scopes }) : null;
+    const full = await mint(["*"]);
+    const fullKey = full?.status === 201 && typeof full.body.rawKey === "string" ? full.body.rawKey : null;
+    const mcpProbe =
+      fullKey !== null
+        ? await ctx
+            .workerFetch(
+              new Request(`${preview.url}/mcp`, {
+                method: "POST",
+                headers: { [KEY_HEADER]: ctx.accessKey, "content-type": "application/json", authorization: `Bearer ${fullKey}` },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "ping" }),
+              }),
+            )
+            .then((r) => r.status)
+            .catch(() => 0)
+        : 0;
+    if (fullKey !== null && mcpProbe !== 404) {
+      const read = await mint(["read"]);
+      const readKey = read?.status === 201 && typeof read.body.rawKey === "string" ? read.body.rawKey : undefined;
+      const report = await secondAgentViaMcp({
+        origin: preview.url,
+        key: fullKey,
+        ...(readKey ? { readKey } : {}),
+        fetch: ctx.workerFetch,
+        headers: { [KEY_HEADER]: ctx.accessKey },
+      });
+      set(12, report.outcome, report.evidence);
+    } else {
+      const why =
+        fullKey === null
+          ? `no API key for a second agent (POST /api/api-keys answered ${full?.status ?? `no workspace: ${ws.status}`})`
+          : "the app serves no MCP server (/mcp answered 404)";
+      const spec = await worker("GET", "/openapi.json", null, null);
+      // The first entity create route the document lists, built from the document alone (story 1.32: x-relation targets first).
+      const route = spec.status === 200 ? [...entityRoutes(spec.body as OpenApiLike).values()][0] : undefined;
+      const createPath = route?.collectionPath;
+      if (spec.status !== 200 || !route || !createPath)
+        set(12, "fail", `${why}; GET /openapi.json answered ${spec.status}${createPath ? "" : "; no entity create route found"}`);
+      else {
+        let created: { status: number; id: string | null; note: string } = { status: 0, id: null, note: "" };
+        if (typeof wsId === "string") {
+          try {
+            const built = await createFromOpenApi(spec.body as OpenApiLike, route.entity, (path, body) => worker("POST", path, "second-agent", wsId, body), {
+              label: "second agent",
+            });
+            const related = built.prerequisites.map((p) => `${p.entity} ${p.status}`).join(", ");
+            created = { status: built.status, id: built.id, note: related ? ` (related ${related} first)` : "" };
+          } catch (error) {
+            created = { status: 0, id: null, note: ` (${error instanceof Error ? error.message : String(error)})` };
+          }
         }
+        const id = created.id;
+        const readBack =
+          typeof id === "string"
+            ? await worker("GET", `${createPath}/${encodeURIComponent(id)}`, "second-agent", wsId as string)
+            : { status: 0, body: {} as Record<string, unknown> };
+        const same = readBack.status === 200 && (readBack.body.item as { id?: unknown } | undefined)?.id === id;
+        set(
+          12,
+          same ? "partial" : "fail",
+          `${why}; openapi.json lists ${createPath}; workspace ${ws.status}, create ${created.status}${created.note}, read back ${readBack.status}${same ? " (same id). Partial: a plain HTTP client with the access key and stub identity, not a second agent over the app's own MCP server" : ""}`,
+        );
       }
-      const id = created.id;
-      const read =
-        typeof id === "string"
-          ? await worker("GET", `${createPath}/${encodeURIComponent(id)}`, "second-agent", wsId as string)
-          : { status: 0, body: {} as Record<string, unknown> };
-      const readBack = read.status === 200 && (read.body.item as { id?: unknown } | undefined)?.id === id;
-      set(
-        12,
-        readBack ? "partial" : "fail",
-        `openapi.json lists ${createPath}; workspace ${ws.status}, create ${created.status}${created.note}, read back ${read.status}${readBack ? " (same id). Partial: a plain HTTP client with the access key and stub identity, not a second agent over the app's own MCP server" : ""}`,
-      );
     }
   }
   return [...checks.values()].sort((a, b) => a.line - b.line);

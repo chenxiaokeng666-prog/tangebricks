@@ -45,7 +45,7 @@ export function createAuditRoutes(): Hono<AuditEnv> {
     // Story 2.6: the action namespaces other bricks write through the auditRecorder capability are not for anyone to
     // post here, so nobody can plant a row that looks like an operator action or an outcome.
     if (RESERVED_AUDIT_ACTION.test(parsed.data.action.trim())) {
-      return c.json({ error: { code: "RESERVED_ACTION", message: "platform.* and audit.* actions are reserved" } }, 400);
+      return c.json({ error: { code: "RESERVED_ACTION", message: "platform.*, audit.* and mcp.* actions are reserved" } }, 400);
     }
 
     // The workspace is the verified one; a workspaceId in the body is stripped by the schema and never read.

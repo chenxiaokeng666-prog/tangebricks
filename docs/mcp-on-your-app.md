@@ -1,0 +1,108 @@
+# MCP on your app
+
+An app assembled with **public-api-keys** and **audit-trail** serves its own MCP server at `/mcp`, so another AI agent
+can use the app the way a person's HTTP client would: with a scoped API key, through the app's own routes and checks.
+This is the app's server, not Studio's (Studio's MCP server builds apps; this one operates a built app).
+
+## When it is mounted
+
+The assembler mounts `/mcp` when an enabled brick declares `worker.mcpAuthenticator` (public-api-keys does) and an
+enabled first-party brick offers the audit export it names (`auditWith: "audit-logging.auditRecorder"`, which audit-trail
+offers). With public-api-keys but no audit-trail, nothing is mounted and assembly says why:
+
+```
+mcp: /mcp is not mounted: public-api-keys can authenticate MCP callers, but every tool call must be audited and no enabled first-party brick provides "audit-logging" (auditRecorder) (enable one of: audit-trail)
+```
+
+Without public-api-keys there is no `/mcp` at all. The reference template (`presets/reference-ai-saas`) has both.
+
+## The tools
+
+At assembly, the tools are derived from the app's `openapi.json` and written beside it as `mcp-tools.json`, in a fixed
+order (the same blueprint always gives the same bytes). One tool per real route a key can call:
+
+- **Included:** only routes the assembler knows are mounted, behind the workspace guard and the API-key identity. Today
+  these are the declared entities' CRUD routes (`list_`, `create_`, `get_`, `update_`, `delete_<entity>`), served by the
+  entity brick and kept only when its workspace guard covers them. The OpenAPI document's brick-level entries
+  (`GET`/`POST /api/<prefix>`) are placeholders, not declared routes, so they are never tools; a brick's own routes become
+  tools once a manifest declares them route by route.
+- **Never included:** sign-in and other routes outside the workspace guard; webhook ingress; any path under `/api/auth`,
+  `/api/platform`, `/api/message-outbox`, `/api/mcp`, `/platform`, `/__px`, `/poc` or `/mcp`; routes a brick declares
+  operator-only (`permissionExempt` with `kind: "operator"`); and the key brick's own key-management routes.
+- **Name:** the operation's `operationId` (`create_usage_ledgers`), or the method and path when it has none. A name used
+  twice gets the first free numeric suffix; names are unique.
+- **Arguments:** the path parameters, the query parameters, and `body` (the request body schema) when the operation takes
+  one. Nothing else is accepted: an unknown argument is a tool error and nothing is sent. The workspace is never an
+  argument; the key decides it. A path parameter is one encoded segment: `.`, `..` or empty are refused, and the built URL
+  must be the tool's own route exactly, so no argument can reach another route.
+
+## What a tool call is
+
+A tool call is re-entered into the app as the HTTP request it stands for, with the caller's own `Authorization: Bearer`
+header and nothing else of the MCP request (no cookie, no workspace header, no other credential). So every guard the
+route has applies unchanged: the key identity, the workspace guard and suspension check, the key's scope, the route's
+permission (`requirePermission`), the route's rate limits. The result is the route's own answer:
+
+```json
+{ "content": [{ "type": "text", "text": "{\"status\":201,\"body\":{...}}" }], "structuredContent": { "status": 201, "body": { ... } } }
+```
+
+with `isError: true` when the status is 400 or above. A read-only key's write is the same 403 `API_KEY_SCOPE` it gets
+over HTTP; a key from workspace A asking for a row of workspace B gets the same 404; a member key on a write its role may
+not do gets the same 403 `FORBIDDEN_PERMISSION`.
+
+## Using it
+
+```sh
+# 1. As a workspace owner or admin, create a key (read-only: "scopes": ["read"]).
+curl -X POST "$APP/api/api-keys" -b cookies.txt -H "Origin: $APP" -H "x-workspace-id: $WS" -H "Content-Type: application/json" -d '{"name":"agent","scopes":["*"]}'
+
+# 2. Point the agent's MCP client at $APP/mcp with the header Authorization: Bearer sk_live_…
+curl "$APP/mcp" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_usage_ledgers","arguments":{"body":{"title":"From the agent"}}}}'
+```
+
+In public app mode (a real identity such as core-auth), `/mcp` needs no access key, like `/api`; with the stub identity it
+stays behind the access key, like every other path.
+
+## Rules
+
+- **Authentication:** `Authorization: Bearer <key>` only. A cookie is never read; no bearer is 401 (`WWW-Authenticate:
+  Bearer`). The key is checked as on every API route (hash, revocation, expiry, its creator still a member at or above
+  the key's role), behind the same per-IP key limiter. That limiter counts the MCP request once: the tool call the
+  handler sends back into the app is marked in-process (not by a header, so it cannot be forged) and is not counted again.
+- **Listing:** `tools/list` shows only the tools whose HTTP method the key's scopes allow: a `["read"]` key sees no write
+  tool.
+- **Audit:** every tool call writes audit-trail rows in the key's workspace, through the app's own recorder
+  (`via_capability`), action `mcp.tool_call`, target the tool's name, actor `apikey:<keyId>`: an `attempt` row before the
+  call is sent (if it cannot be written, the call is refused with a JSON-RPC error and nothing is sent), then an `outcome`
+  row with the HTTP `status`. A call that is never sent (an unknown tool, invalid arguments) writes a `refused` row with its
+  `reason`; a write the key's scopes do not allow is still sent (so the app refuses it exactly as over HTTP) and its rows
+  say `reason: "over-scope"`. Metadata holds the tool, the key id, the phase, the method and path, the status or reason;
+  never the arguments, the body or the key. `mcp.*` is reserved: `POST /api/audit/events` refuses it, so nobody can plant
+  one.
+- **Rate limit:** 120 MCP requests a minute per key, in the shared limiter's `mcp-key` bucket (change it with
+  `PX_RATE_LIMITS='{"mcp-key":{"limit":60,"windowSeconds":60}}'`). Over it: 429 with a JSON-RPC error and `Retry-After`.
+  If the limiter cannot count, the request is refused (503), never let through.
+- **Hardening:** POST only (GET and DELETE answer 405); a 64 KiB body cap (413), counted as the body streams, so a chunked
+  body with no `Content-Length` is cut off too; one JSON-RPC message per request (a batch is 400); JSON answers only, never
+  an SSE stream; a route answer over 1 MiB (also counted as it streams) is a tool error; errors are JSON-RPC errors with no
+  stack trace and always an `id` (`null` when it could not be read). A request with an `Origin` other than the app's own or
+  one in `PX_ALLOWED_ORIGINS` is 403 (the Streamable HTTP DNS-rebinding guidance); a program that sends no `Origin` is not
+  affected. An allowed origin gets its preflight answered (`OPTIONS`: `Access-Control-Allow-Origin` with its exact origin,
+  methods `POST`, headers `authorization, content-type, accept, mcp-protocol-version, mcp-method, mcp-name`) and that
+  `Access-Control-Allow-Origin` on every answer, never with credentials.
+- **Protocol versions:** the initialize-based revisions `2025-11-25`, `2025-06-18` and `2025-03-26` (`initialize`
+  answers with the client's version when it is one of them, else `2025-11-25`; an `MCP-Protocol-Version` header naming
+  another version is 400 `UnsupportedProtocolVersionError`), and the stateless `2026-07-28` revision (the version in each
+  request's `_meta`; `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` must match the body, else 400 `HeaderMismatch`;
+  `server/discover` lists the versions; an unknown method is 404). No session id is ever issued.
+
+## Where it lives
+
+- `packages/sdk/src/app-mcp.ts`: the handler (`createAppMcpHandler`).
+- `packages/assembler/src/mcp-tools.ts`: the tool derivation; `assemble.ts` mounts it.
+- `bricks/public-api-keys/src/middleware.ts`: `apiKeyMcpAuthenticator`.
+- Tests: `packages/sdk/test/app-mcp.test.ts`, `packages/assembler/test/app-mcp.node.test.ts` and the attack suite
+  `packages/assembler/test/app-mcp.attack.test.ts` (cross-tenant, over-scope, permission, cookie-only, origin, oversized,
+  rate limit, audit). The live proof is step 4a of `--blueprint reference-ai-saas` in `docs/live-deploy.md`.

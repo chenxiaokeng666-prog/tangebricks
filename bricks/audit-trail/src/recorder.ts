@@ -56,8 +56,11 @@ export interface AuditRecorder {
 /** The action of an outcome row. */
 export const AUDIT_OUTCOME_ACTION = "audit.outcome";
 
-/** Action namespaces only the capability writes; the public route refuses them. */
-export const RESERVED_AUDIT_ACTION = /^(platform|audit)\./i;
+/**
+ * Action namespaces only the capability writes; the public route refuses them. Story 3.8: `mcp.*` (the app's MCP server
+ * audits every tool call as `mcp.tool_call`), so nobody can plant or fake an agent's tool call.
+ */
+export const RESERVED_AUDIT_ACTION = /^(platform|audit|mcp)\./i;
 
 function parseMetadata(text: string | null): Record<string, unknown> {
   try {

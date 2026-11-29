@@ -89,7 +89,7 @@ describe("public mode: everything else still needs the key", () => {
     expect(await (await call(DEMO_PATH, { headers: { [KEY_HEADER]: KEY } })).text()).not.toBe("<p>demo</p>");
   });
 
-  test("isPublicRequest matches only /api, /api/* and GET or HEAD /healthz", () => {
+  test("isPublicRequest matches only /api, /api/*, exactly /mcp (story 3.8) and GET or HEAD /healthz", () => {
     const check = (method: string, path: string) => isPublicRequest(new Request(`https://x.example${path}`, { method }), new URL(`https://x.example${path}`));
     expect(check("GET", "/api/x")).toBe(true);
     expect(check("GET", "/api")).toBe(true);
@@ -97,6 +97,9 @@ describe("public mode: everything else still needs the key", () => {
     expect(check("GET", "/api%2Fx")).toBe(false);
     expect(check("GET", "/readyz")).toBe(false);
     expect(check("PUT", "/healthz")).toBe(false);
+    expect(check("POST", "/mcp")).toBe(true);
+    expect(check("POST", "/mcp/x")).toBe(false);
+    expect(check("POST", "/mcpx")).toBe(false);
   });
 });
 

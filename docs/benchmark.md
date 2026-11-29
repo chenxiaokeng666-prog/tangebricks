@@ -184,7 +184,7 @@ MVP usable. The harness scores every line itself, from what exists, never from t
 | 8 | interview read-back | The builder confirms what it understood before building. `n/a`: ProjectX has no interview; the answers are in the prompt. |
 | 10 | preview answers | The app is live somewhere a person can reach. `GET /healthz` with the access key answers 200. |
 | 11 | audit CLI | The built app can be audited from the command line. `n/a`: ProjectX ships no command-line tool for the apps it builds; its build log is line 7. |
-| 12 | second agent via MCP | Another agent can use the app. `partial` at best: a second plain HTTP client finds an entity's create route in the preview's `/openapi.json`, creates a row in its own workspace (built from that document alone by the [payload builder](#the-payload-builder)) and reads it back. The app has no MCP server of its own. |
+| 12 | second agent via MCP | Another agent can use the app. Story 3.8: an app with public-api-keys and audit-trail serves its own MCP server at `/mcp` ([MCP on your app](mcp-on-your-app.md)). A stub user creates a workspace and two API keys in it (full and read-only); a second agent (the official MCP client, the full key only) connects to the preview's `/mcp`, lists the tools, creates a row of an entity through its create tool (the payload built from the tool's body schema alone by the [payload builder](#the-payload-builder), relations first through their own create tools) and reads it back through its read tool. With the read-only key it must see no write tool, and its create must be refused (403). All of that is `pass`; without a read-only key (its creation refused) the line is `partial` at best; anything else `fail`, with the step that failed. An app without an MCP server (no key route, or `/mcp` answers 404) is judged as before: a plain HTTP client through `/openapi.json`, `partial` at best. Shared with the live reference app proof: `scripts/lib/mcp-second-agent.ts`. |
 
 ## The payload builder
 
@@ -217,8 +217,9 @@ Rule version `v0-applicable-lines (owner decision 2026-11-26)`, recorded in the 
   reasons and left out of the count.
 - **Beside it: the literal score**, labelled "literal (as written)": passes against all 12 lines, met at 9 or more on a
   deployed run. Both are reported; the result does not choose between them.
-- Partial lines never count as passes. Today a brief run can pass at most 6 of 12 lines, which is 6 of 8 applicable
-  lines (75%): it can meet the primary bar but never the literal one.
+- Partial lines never count as passes. A brief run can pass at most 7 of 12 lines (line 12 passes only when the agent's
+  app has public-api-keys and audit-trail, story 3.8), which is 7 of 8 applicable lines: it can meet the primary bar but
+  never the literal one.
 - Iterations are the explicit `--iteration` numbers recorded on each run, never counted from repeat runs. Each iteration
   is judged on its own; a brief re-run in the same iteration shows its best run.
 - Runs that are incomplete for infra reasons (`incompleteKind: "infra"`) are no evidence about the model: they are left
@@ -235,6 +236,9 @@ proposal accepted, a stray probe rejected with its reason, a refused reject retr
 a named secret bound once and the stop after two identical replies, and the upgrade of older records. Story 1.32 adds
 the payload builder against a strict simulated app (an entity with required relations is created after its targets; an
 entity of only relation, money, enum and date fields gets an update step) and the free-plan credits judgement (done when
-the app grants the configured 100 once; not done when it grants nothing, grants twice, or is not configured or live). They also check
+the app grants the configured 100 once; not done when it grants nothing, grants twice, or is not configured or live). Story 3.8
+adds line 12 over the app's MCP server: the simulated preview mints keys and serves `/mcp` with the real sdk handler and
+the tools the assembler derives, and the line passes (create and read back through MCP, a read-only key refused on the
+write); a preview without `/mcp` stays `partial`. They also check
 that nothing under the private folder is tracked and that no tracked file holds a private brief's, answers' or review
 file's text.

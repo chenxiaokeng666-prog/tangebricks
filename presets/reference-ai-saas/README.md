@@ -5,8 +5,9 @@ and a public landing page:
 
 - **Identity:** core-auth (email sign-up and sign-in, cookie sessions, password reset and email sign-in links). Studio
   generates `BETTER_AUTH_SECRET` on the first approved preview deploy; GitHub sign-in is optional.
-- **Bricks:** multi-workspace, core-auth, omnichannel-outbound, credit-wallet, subscription-plans, metered-usage,
-  vector-memory, public-api-keys, edge-traffic-armor and dynamic-entities, each at production or beta tier.
+- **Bricks:** multi-workspace, core-auth, audit-trail, omnichannel-outbound, credit-wallet, subscription-plans,
+  metered-usage, vector-memory, public-api-keys, edge-traffic-armor and dynamic-entities, each at production or beta tier.
+- **MCP:** another AI agent can operate the app through its own MCP server at `/mcp`, with a scoped API key (below).
 - **Landing page:** `public/` (`index.html`, `app.js`, `styles.css`): sign-up and sign-in forms that call core-auth on the
   same origin, "forgot password" and "email me a sign-in link" forms, then a "create workspace" form that calls
   multi-workspace.
@@ -29,6 +30,24 @@ Links point at the app's own origin, `PX_APP_BASE_URL`, which Studio sets to the
 a reset link opens `/#reset-token=...`, where the page asks for the new password and posts the token in the body; a
 sign-in link opens `/#magic-token=...`, where the page asks "Finish signing in" and signs in only when the user
 confirms (it posts the token to `/api/auth/magic-link/confirm`).
+
+## MCP: a second agent operates the app
+
+public-api-keys and audit-trail are enabled, so the app serves an MCP server at `/mcp` (Streamable HTTP, JSON answers).
+Its tools are the app's own API operations (`mcp-tools.json`, derived from `openapi.json` when the app is assembled): for
+the `usage_ledgers` entity, `create_usage_ledgers`, `get_usage_ledgers`, `list_usage_ledgers`, `update_usage_ledgers` and
+`delete_usage_ledgers`, plus the bricks' workspace routes. A workspace owner or admin creates a key, then gives it to the
+agent:
+
+```
+curl -X POST "$APP/api/api-keys" -b cookies.txt -H "Origin: $APP" -H "x-workspace-id: $WS" -H "Content-Type: application/json" -d '{"name":"agent","scopes":["*"]}'
+# MCP client config: url "$APP/mcp", header "Authorization: Bearer sk_live_…"
+```
+
+The key acts in its own workspace only, at its own role; a `["read"]` key lists and calls read tools only. Every tool call
+is the same request as over HTTP (same status, same body, same checks) and is written to the audit log as
+`mcp.tool_call` with the tool's name, the status and the key id. Cookies are never accepted on `/mcp`. See
+`docs/mcp-on-your-app.md`.
 
 ## Using it
 

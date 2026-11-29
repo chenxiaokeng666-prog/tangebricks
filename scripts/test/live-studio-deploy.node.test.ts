@@ -9,6 +9,11 @@ import { checkControlPlaneSignature, signControlPlaneRequest } from "../../packa
 import { KEY_HEADER, withAssetSecurityHeaders } from "../../packages/deploy/src/worker/gate.ts";
 import { WORKFLOW_RUNS_PATH } from "../../packages/deploy/src/worker/proof-routes.ts";
 import { isTenantWorkspaceId } from "../../packages/deploy/src/worker/graph-run.ts";
+import { assemble } from "../../packages/assembler/src/index.ts";
+import { catalog } from "../../packages/assembler/catalog.generated.ts";
+import { PX_RATE_LIMITS_DDL, createAppMcpHandler } from "../../packages/sdk/src/index.ts";
+import { openSqliteD1 } from "../lib/sqlite-d1.ts";
+import referencePreset from "../../presets/reference-ai-saas.blueprint.json" with { type: "json" };
 import { RequestGuardError, STUDIO_TEST_NAME_POLICY, createClient, memoryStore, openLedger } from "../../packages/deploy/src/provisioner/index.ts";
 import {
   CALLS_FILE,
@@ -680,21 +685,65 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     const outbox: Array<{ kind: string; recipient: string; body: string }> = [];
     const resetTokens = new Map<string, string>();
     const linkTokens = new Map<string, string>();
-    return async (request: Request): Promise<Response> => {
+    // Story 3.8: API keys (minted by a signed-in owner), the usage_ledgers entity behind them, the audit log, and /mcp as
+    // the real sdk handler with the reference template's own derived tools.
+    const apiKeys = new Map<string, { id: string; scopes: string[] }>();
+    const ledgerRows = new Map<string, Record<string, unknown>>();
+    const auditEvents: Array<Record<string, unknown>> = [];
+    const mcpDb = openSqliteD1(":memory:");
+    const mcpReady = mcpDb.prepare(PX_RATE_LIMITS_DDL).run();
+    const referenceAssembly = assemble(referencePreset, catalog);
+    if (!referenceAssembly.ok) throw new Error(referenceAssembly.errors.join("; "));
+    const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+    const mcpHandler = createAppMcpHandler({
+      tools: JSON.parse(referenceAssembly.files["mcp-tools.json"]!),
+      authenticate: async (token) => {
+        const k = apiKeys.get(token);
+        if (!k) return { ok: false, status: 401, code: "INVALID_API_KEY", message: "Invalid API key" };
+        return { ok: true, caller: { keyId: k.id, workspaceId: "ws", actorId: `apikey:${k.id}`, allowsMethod: (m) => k.scopes.includes("*") || m === "GET" } };
+      },
+      audit: {
+        record: async (_db, _ws, entry) =>
+          auditEvents.push({ action: entry.action, actor_id: entry.actorId, target_id: entry.targetId, metadata: entry.metadata ?? {}, via_capability: true }),
+      },
+      dispatch: (request) => handle(request),
+      db: () => mcpDb,
+    });
+    const handle = async (request: Request): Promise<Response> => {
       const url = new URL(request.url);
       const script = url.hostname.split(".")[0]!;
-      const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
       const served = fake.servedAssetsOf(script);
       const assetPath = url.pathname === "/" ? "/index.html" : url.pathname;
       if (request.method === "GET" && served?.[assetPath])
         return withAssetSecurityHeaders(new Response(served[assetPath]!.text, { status: 200, headers: { "content-type": served[assetPath]!.contentType } }));
-      const isPublic = url.pathname.startsWith("/api/") || (url.pathname === "/healthz" && request.method === "GET");
+      const isPublic = url.pathname.startsWith("/api/") || url.pathname === "/mcp" || (url.pathname === "/healthz" && request.method === "GET");
       if (!isPublic)
         return request.headers.get(KEY_HEADER) === fake.secretOf(script, "POC_ACCESS_KEY") ? json(200, { ok: true }) : json(401, { error: "unauthorized" });
       if (url.pathname === "/healthz") return json(200, { ok: true });
+      if (url.pathname === "/mcp") {
+        await mcpReady;
+        return mcpHandler({ req: { raw: request }, env: {} });
+      }
       if (!fake.secretOf(script, "BETTER_AUTH_SECRET")) return json(500, { error: "Missing required secret BETTER_AUTH_SECRET" });
-      if (request.method !== "GET" && request.headers.get("origin") !== url.origin) return json(403, { code: "CSRF_ORIGIN_MISMATCH" });
+      const bearer = /^Bearer (sk_live_\w+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+      if (!bearer && request.method !== "GET" && request.headers.get("origin") !== url.origin) return json(403, { code: "CSRF_ORIGIN_MISMATCH" });
+      const apiKey = bearer ? apiKeys.get(bearer) : undefined;
+      if (url.pathname.startsWith("/api/usage_ledgers")) {
+        if (!apiKey) return json(401, { error: { code: "INVALID_API_KEY" } });
+        if (!apiKey.scopes.includes("*") && request.method !== "GET")
+          return json(403, { error: { code: "API_KEY_SCOPE", message: "This API key may only read" } });
+        const id = url.pathname.split("/")[3];
+        if (!id && request.method === "POST") {
+          const body = (await request.json()) as Record<string, unknown>;
+          if (typeof body.title !== "string") return json(400, { error: { code: "VALIDATION_ERROR" } });
+          const item = { id: randomBytes(8).toString("hex"), ...body };
+          ledgerRows.set(item.id, item);
+          return json(201, { item });
+        }
+        const item = id ? ledgerRows.get(decodeURIComponent(id)) : undefined;
+        return item && request.method === "GET" ? json(200, { item }) : json(404, { error: { code: "NOT_FOUND" } });
+      }
       const cookie = /better-auth\.session_token=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
       const user = cookie ? sessions.get(cookie) : undefined;
       const body = request.method === "GET" ? {} : ((await request.json().catch(() => ({}))) as { email?: string; password?: string; name?: string });
@@ -759,8 +808,17 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           { "set-cookie": `better-auth.session_token=${session}; Path=/; HttpOnly; Secure; SameSite=Lax` },
         );
       }
-      if (!["/api/auth/me", "/api/workspaces"].includes(url.pathname)) return json(404, {});
+      if (!["/api/auth/me", "/api/workspaces", "/api/api-keys", "/api/audit/events"].includes(url.pathname)) return json(404, {});
       if (!user) return json(401, { error: { code: "UNAUTHORIZED" } });
+      if (url.pathname === "/api/api-keys" && request.method === "POST") {
+        const rawKey = `sk_live_${randomBytes(24).toString("hex")}`;
+        const id = `key_${randomBytes(6).toString("hex")}`;
+        apiKeys.set(rawKey, { id, scopes: (body as { scopes?: string[] }).scopes ?? ["*"] });
+        // A row that only looks like the app's (not written through the capability): the proof must not count it.
+        auditEvents.push({ action: "mcp.tool_call", target_id: "forged", metadata: { phase: "outcome", status: 200, keyId: id }, via_capability: false });
+        return json(201, { rawKey, key: { id } });
+      }
+      if (url.pathname === "/api/audit/events") return json(200, { events: auditEvents.filter((e) => e.action === url.searchParams.get("action")) });
       if (url.pathname === "/api/auth/me") return json(200, { user: { email: user } });
       if (url.pathname === "/api/workspaces" && request.method === "POST") {
         workspaces.set(user, [...(workspaces.get(user) ?? []), body.name!]);
@@ -769,6 +827,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       if (url.pathname === "/api/workspaces") return json(200, { workspaces: (workspaces.get(user) ?? []).map((name) => ({ name, role: "owner" })) });
       return json(404, {});
     };
+    return handle;
   }
   const assetBundle = async (input: { project: string; envName: string; files: Record<string, string> }) => ({
     code: `import { randomBytes } from "node:crypto";\n// bundled ${input.project} ${input.envName}\nexport class GraphRunner {}\nexport default { fetch() { return new Response(String(randomBytes(1).length)); } };`,
@@ -834,6 +893,31 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           secondUse: { status: 400, refused: true },
           passwordStillSignsInAfterLink: 200,
           tokenInAnyAnswer: false,
+        },
+      });
+      // Story 3.8: a second agent through the app's MCP server, with scoped keys only.
+      expect(steps.mcp).toMatchObject({
+        accessKeySent: false,
+        keysCreated: { full: 201, read: 201 },
+        withoutKey: 401,
+        cookieOnly: 401,
+        benchmarkLine12: { outcome: "pass" },
+        agent: {
+          protocolVersion: "2025-11-25",
+          entity: "usage_ledgers",
+          create: { tool: "create_usage_ledgers", status: 201 },
+          read: { tool: "get_usage_ledgers", status: 200, sameRow: true },
+          readOnlyKey: { writeToolsListed: 0, writeRefusedStatus: 403, writeRefusedCode: "API_KEY_SCOPE" },
+        },
+        sameAnswerOverHttp: true,
+        audit: {
+          status: 200,
+          attemptRows: 3,
+          outcomeRows: 3,
+          everyAttemptHasOutcome: true,
+          rowsNameToolStatusAndKey: true,
+          fullKeyOutcomeRows: 2,
+          argumentsOrKeysInRows: false,
         },
       });
       expect(steps.redeployUnchanged).toMatchObject({ action: "noop", writeCalls: 0 });

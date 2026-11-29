@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-28T23:45:47.660Z",
-  "finishedAt": "2026-11-28T23:48:07.284Z",
+  "commandStartedAt": "2026-11-29T02:37:31.419Z",
+  "finishedAt": "2026-11-29T02:40:11.799Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-73a7981c",
-  "prefix": "px-tangebricks-test-73a7981c-",
+  "project": "tangebricks-test-9ca95c5b",
+  "prefix": "px-tangebricks-test-9ca95c5b-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,7 +31,7 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-73a7981c-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-9ca95c5b-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "publicClient": {
@@ -62,11 +62,55 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace f800"
+        "name": "Reference workspace 9676"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
       "readyzWithoutKey": 401
+    },
+    "mcp": {
+      "accessKeySent": false,
+      "keysCreated": {
+        "full": 201,
+        "read": 201
+      },
+      "withoutKey": 401,
+      "cookieOnly": 401,
+      "benchmarkLine12": {
+        "outcome": "pass",
+        "evidence": "second agent over the app's /mcp (MCP 2025-11-25, scoped API key): 5 tools; create_usage_ledgers 201, get_usage_ledgers 200 (same row); a read-only key lists 2 read tools only and its create_usage_ledgers is refused 403 API_KEY_SCOPE"
+      },
+      "agent": {
+        "protocolVersion": "2025-11-25",
+        "toolCount": 5,
+        "entity": "usage_ledgers",
+        "create": {
+          "tool": "create_usage_ledgers",
+          "status": 201
+        },
+        "read": {
+          "tool": "get_usage_ledgers",
+          "status": 200,
+          "sameRow": true
+        },
+        "readOnlyKey": {
+          "toolCount": 2,
+          "writeToolsListed": 0,
+          "writeRefusedStatus": 403,
+          "writeRefusedCode": "API_KEY_SCOPE"
+        }
+      },
+      "sameAnswerOverHttp": true,
+      "audit": {
+        "status": 200,
+        "toolCallRows": 6,
+        "attemptRows": 3,
+        "outcomeRows": 3,
+        "everyAttemptHasOutcome": true,
+        "rowsNameToolStatusAndKey": true,
+        "fullKeyOutcomeRows": 2,
+        "argumentsOrKeysInRows": false
+      }
     },
     "email": {
       "accessKeySentByClient": false,
@@ -128,15 +172,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-73a7981c-preview-graphs"
+        "name": "px-tangebricks-test-9ca95c5b-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-73a7981c-preview"
+        "name": "px-tangebricks-test-9ca95c5b-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-73a7981c-preview-db"
+        "name": "px-tangebricks-test-9ca95c5b-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -145,5 +189,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "c97a61e4e19945f78345695de68aadd39db399a2d7500529d34e7e0036567b2e"
+  "callsSha256": "6f168cc7d3fdcdf6109c026450031628c2923c9e79c20612e60087f8f9ab3923"
 }

@@ -3,6 +3,41 @@
 `@poc/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
 changes are listed here.
 
+## Story 3.8 — the MCP server of an assembled app
+
+New module `app-mcp`, exported from the package root (still 0.0.0):
+
+- `createAppMcpHandler({ tools, authenticate, audit, dispatch })`: the `/mcp` handler an assembled app mounts. Tools are
+  the app's OpenAPI operations (`AppMcpToolSet`, written by the assembler to `mcp-tools.json`). A tool call is re-entered
+  into the app through `dispatch` with the caller's own `Authorization` header and nothing else of the request (no
+  cookie, no workspace header), and its result carries the route's own status and JSON body (`structuredContent:
+  { status, body }`, `isError` from 400 up). Only a bearer key is accepted (cookies never); the key is checked by
+  `authenticate` (`AppMcpAuthenticator`); `tools/list` shows only tools whose method the key's scopes allow. Each call is
+  audited through `audit.record` (action `mcp.tool_call`, the tool name, the HTTP status, the key id; never the arguments
+  or the key). A per-key limit in the shared limiter's `mcp-key` bucket (120 a minute; `PX_RATE_LIMITS` overrides it;
+  fails closed), a 64 KiB body cap, no batches, JSON answers only, `Origin` validation (the app's own origin and
+  `PX_ALLOWED_ORIGINS`), and JSON-RPC errors without stack traces.
+- Protocol: the initialize-based revisions 2025-11-25, 2025-06-18 and 2025-03-26 (`initialize` answers with the
+  client's version when supported, else 2025-11-25; an unsupported `MCP-Protocol-Version` header is 400 with
+  `UnsupportedProtocolVersionError` -32022), and the stateless 2026-07-28 revision (per-request `_meta` version,
+  `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` checked against the body with 400 `HeaderMismatch` -32020,
+  `server/discover`, 404 -32601 for an unknown method). No session id is ever issued; GET and DELETE answer 405.
+- Constants `APP_MCP_PATH`, `APP_MCP_MAX_BODY_BYTES`, `APP_MCP_MAX_RESULT_BYTES`, `APP_MCP_RATE_LIMIT`,
+  `APP_MCP_AUDIT_ACTION`, `APP_MCP_MODERN_VERSIONS`, `APP_MCP_LEGACY_VERSIONS`, `APP_MCP_SUPPORTED_VERSIONS`; helpers
+  `buildToolRequest`, `decodeMcpHeaderValue`; types `AppMcpTool`, `AppMcpToolSet`, `AppMcpCaller`, `AppMcpAuthResult`,
+  `AppMcpAuthenticator`, `AppMcpAuditRecorder`, `AppMcpContext`, `AppMcpOptions`.
+
+- Review fixes: every tool call is audited before it is sent (an `attempt` row; if it cannot be written the call is
+  refused with a JSON-RPC error and nothing is sent), then an `outcome` row with the status; calls never sent (unknown
+  tool, invalid arguments) get a `refused` row with the reason, and an over-scope write is marked `over-scope`. Path
+  parameters `.`, `..` and empty are refused and the built URL must be the tool's own route. Request and answer bodies are
+  capped as they stream (chunked bodies included). JSON-RPC errors always carry `id` (`null` when unknown). An allowed
+  browser origin gets its `OPTIONS` preflight and `Access-Control-Allow-Origin` (exact origin, no credentials).
+  `isAppMcpSubrequest(request)`: true only for a request the handler itself built for a tool call (an in-process mark,
+  never a header), so the API-key identity counts an MCP call once against its per-IP limiter.
+
+No existing export changes.
+
 ## Story 3.4 — one permission check for every mutating route
 
 New module `permission`, exported from the package root (still 0.0.0):

@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import type { D1Like, RequestContext } from "@poc/sdk";
-import { API_KEY_AUTHENTICATION, API_KEY_USER_PREFIX, isApiKeyRequest, rateLimit } from "@poc/sdk";
+import type { AppMcpAuthenticator, D1Like, RequestContext } from "@poc/sdk";
+import { API_KEY_AUTHENTICATION, API_KEY_USER_PREFIX, isApiKeyRequest, isAppMcpSubrequest, rateLimit } from "@poc/sdk";
 import { ApiKeyService, scopesAllowMethod } from "./keys.ts";
 import type { ApiKeyRecord } from "./keys.ts";
 
@@ -57,11 +57,15 @@ function presentedKey(c: Context<ApiKeyEnv>): KeyHeader {
  * 403 `API_KEY_SCOPE` when a `read` key makes a request that is not GET, HEAD or OPTIONS.
  */
 async function authenticateKey(c: Context<ApiKeyEnv>, presented: KeyHeader & { kind: "key" | "invalid" }): Promise<Response | undefined> {
-  let passed = false;
-  const limited = await keyAuthLimiter(c as never, async () => {
-    passed = true;
-  });
-  if (!passed) return limited ?? apiError(c, 429, "RATE_LIMITED", "Too many requests");
+  // Story 3.8: a tool call the app's MCP handler sends back into the app was counted once already, when the MCP request's
+  // key was authenticated (apiKeyMcpAuthenticator); it is not counted again. Only that handler can mark a request.
+  if (!isAppMcpSubrequest(c.req.raw)) {
+    let passed = false;
+    const limited = await keyAuthLimiter(c as never, async () => {
+      passed = true;
+    });
+    if (!passed) return limited ?? apiError(c, 429, "RATE_LIMITED", "Too many requests");
+  }
   if (presented.kind === "invalid") return invalidApiKey(c);
 
   const service = new ApiKeyService(c.env.DB);
@@ -142,3 +146,40 @@ export function requireScope(scope: string): MiddlewareHandler<ApiKeyEnv> {
     await next();
   };
 }
+
+/**
+ * Story 3.8: authenticates the bearer key of a request to the app's MCP endpoint (`/mcp`, sdk `createAppMcpHandler`).
+ * The same checks as `apiKeyIdentity`: the per-IP key limiter first (429), then the key's hash, revocation, expiry and the
+ * creator re-check (401 `INVALID_API_KEY`), 503 `API_KEY_AUTH_UNAVAILABLE` when the lookup fails. It only identifies the
+ * key: each tool call is sent back into the app with the same header, where `apiKeyIdentity`, the workspace guard and
+ * the route's own checks run as for any request. `allowsMethod` is the key's scope rule (`scopesAllowMethod`).
+ */
+export const apiKeyMcpAuthenticator: AppMcpAuthenticator = async (token, c) => {
+  const ctx = c as unknown as Context<ApiKeyEnv>;
+  let passed = false;
+  const limited = await keyAuthLimiter(ctx as never, async () => {
+    passed = true;
+  });
+  if (!passed) {
+    const retry = Number(limited?.headers.get("retry-after") ?? 0);
+    return { ok: false, status: 429, code: "RATE_LIMITED", message: "Too many requests", ...(retry > 0 ? { retryAfter: retry } : {}) };
+  }
+  let found: Awaited<ReturnType<ApiKeyService["authenticate"]>>;
+  try {
+    found = await new ApiKeyService(ctx.env.DB).authenticate(token);
+  } catch (error) {
+    console.error("api key authentication unavailable:", error);
+    return { ok: false, status: 503, code: "API_KEY_AUTH_UNAVAILABLE", message: "API key authentication unavailable" };
+  }
+  if (!found) return { ok: false, status: 401, code: "INVALID_API_KEY", message: "Invalid, expired, or revoked API key" };
+  const { key } = found;
+  return {
+    ok: true,
+    caller: {
+      keyId: key.id,
+      workspaceId: key.workspace_id,
+      actorId: `${API_KEY_USER_PREFIX}${key.id}`,
+      allowsMethod: (method: string) => scopesAllowMethod(key.scopes, method),
+    },
+  };
+};

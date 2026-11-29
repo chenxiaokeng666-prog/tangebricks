@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — story 3.8
+
+- Manifest only: each `permissionExempt` entry names its `kind` (`"auth"`), so the app's MCP tools exclude routes by type
+  rather than by reading the guard's text. No route or behaviour change; the version is unchanged.
+
 ## 2.2.0 — permissions (story 3.4: rbac-policy on every mutating route)
 
 - Manifest `permissionExempt`: the auth endpoints (`POST /auth/signup`, `/auth/login`, `/auth/logout`,

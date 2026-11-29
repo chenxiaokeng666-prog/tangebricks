@@ -158,7 +158,8 @@ describe("the public audit route reserves the capability's action namespaces (st
         },
         { DB: db },
       );
-    for (const action of ["platform.credits.grant", "PLATFORM.workspace.suspend", " audit.outcome", "audit.anything"]) {
+    // Story 3.8: mcp.* too, so nobody can forge an agent's tool call.
+    for (const action of ["platform.credits.grant", "PLATFORM.workspace.suspend", " audit.outcome", "audit.anything", "mcp.tool_call", "MCP.tool_call"]) {
       const res = await post(action, { status: "pending", idempotencyKey: "k", amount: "5" });
       expect(res.status, action).toBe(400);
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe("RESERVED_ACTION");

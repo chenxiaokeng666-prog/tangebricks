@@ -110,13 +110,15 @@
       "method": "POST",
       "path": "/workspaces",
       "reason": "creates a new workspace owned by the caller; there is no workspace yet to hold a role in",
-      "guard": "callerId(user)"
+      "guard": "callerId(user)",
+      "kind": "self"
     },
     {
       "method": "POST",
       "path": "/workspaces/invites/:token/accept",
       "reason": "self-scoped: joins the caller through a single-use invite token (and email match); the caller is not a member yet",
-      "guard": "isExpired(invite.expires_at)"
+      "guard": "isExpired(invite.expires_at)",
+      "kind": "self"
     }
   ],
   "permissionHelpers": [
