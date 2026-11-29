@@ -5,6 +5,7 @@ import { applyMigration } from "@poc/sdk";
 import type { D1Like } from "@poc/sdk";
 import migration from "../migrations/0001_llm_gateway.sql?raw";
 import migration0002 from "../migrations/0002_billing_status.sql?raw";
+import migration0003 from "../migrations/0003_daily_call_caps.sql?raw";
 import { createAiRoutes, LlmGatewayService, MockLlmAdapter } from "../src/index.ts";
 import type { AiEnv } from "../src/routes.ts";
 
@@ -14,11 +15,12 @@ const WS_B = "ws_ai_beta";
 const USER_A = "usr_alice";
 
 async function resetDb(): Promise<void> {
-  for (const table of ["ai_generation_logs", "ai_prompt_templates"]) {
+  for (const table of ["ai_generation_logs", "ai_prompt_templates", "ai_daily_call_counters", "ai_request_keys"]) {
     await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
   }
   await applyMigration(db, migration);
   await applyMigration(db, migration0002);
+  await applyMigration(db, migration0003);
 }
 
 beforeEach(async () => {

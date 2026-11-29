@@ -1554,6 +1554,8 @@ export interface ProjectLock {
   entities?: string[];
   workflows?: unknown;
   secretRefs?: unknown;
+  /** Story 3.5: bindings the platform itself provides (a Workers AI binding), attached on deploy with nothing to create. */
+  platformBindings?: Array<{ type: "ai"; name: string }>;
 }
 
 /** The bricks the assembler may choose from: each manifest and the text of the files it lists. */

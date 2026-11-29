@@ -1,0 +1,228 @@
+{
+  "commandStartedAt": "2026-11-29T03:33:20.391Z",
+  "finishedAt": "2026-11-29T03:35:49.594Z",
+  "completed": true,
+  "stoppedBecause": null,
+  "project": "tangebricks-test-f0126694",
+  "prefix": "px-tangebricks-test-f0126694-",
+  "steps": {
+    "foreignResourcesLeftAlone": 2,
+    "connect": {
+      "httpStatus": 201,
+      "status": "active",
+      "permissions": [
+        {
+          "label": "Account Settings: Read",
+          "granted": true
+        },
+        {
+          "label": "Workers Scripts: Edit",
+          "granted": true
+        },
+        {
+          "label": "D1: Edit",
+          "granted": true
+        },
+        {
+          "label": "Queues: Edit",
+          "granted": true
+        }
+      ]
+    },
+    "deploy_preview": {
+      "action": "create",
+      "workerUrl": "https://px-tangebricks-test-f0126694-preview.<account-subdomain>.workers.dev",
+      "healthzWithoutKey": 200
+    },
+    "publicClient": {
+      "accessKeySent": false,
+      "landing": {
+        "status": 200,
+        "contentType": "text/html",
+        "isTemplatePage": true,
+        "bytes": 3152,
+        "securityHeaders": {
+          "contentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+          "xContentTypeOptions": "nosniff",
+          "referrerPolicy": "strict-origin-when-cross-origin"
+        }
+      },
+      "script": {
+        "status": 200,
+        "contentType": "text/javascript"
+      },
+      "noSessionWorkspaces": 401,
+      "signUp": 200,
+      "signOut": 200,
+      "signIn": 200,
+      "sessionCookie": true,
+      "me": {
+        "status": 200,
+        "sameUser": true
+      },
+      "workspaceCreated": {
+        "status": 201,
+        "name": "Reference workspace cf5d"
+      },
+      "workspaceListed": true,
+      "workflowTriggerWithoutKey": 401,
+      "readyzWithoutKey": 401
+    },
+    "mcp": {
+      "accessKeySent": false,
+      "keysCreated": {
+        "full": 201,
+        "read": 201
+      },
+      "withoutKey": 401,
+      "cookieOnly": 401,
+      "benchmarkLine12": {
+        "outcome": "pass",
+        "evidence": "second agent over the app's /mcp (MCP 2025-11-25, scoped API key): 5 tools; create_usage_ledgers 201, get_usage_ledgers 200 (same row); a read-only key lists 2 read tools only and its create_usage_ledgers is refused 403 API_KEY_SCOPE"
+      },
+      "agent": {
+        "protocolVersion": "2025-11-25",
+        "toolCount": 5,
+        "entity": "usage_ledgers",
+        "create": {
+          "tool": "create_usage_ledgers",
+          "status": 201
+        },
+        "read": {
+          "tool": "get_usage_ledgers",
+          "status": 200,
+          "sameRow": true
+        },
+        "readOnlyKey": {
+          "toolCount": 2,
+          "writeToolsListed": 0,
+          "writeRefusedStatus": 403,
+          "writeRefusedCode": "API_KEY_SCOPE"
+        }
+      },
+      "sameAnswerOverHttp": true,
+      "audit": {
+        "status": 200,
+        "toolCallRows": 6,
+        "attemptRows": 3,
+        "outcomeRows": 3,
+        "everyAttemptHasOutcome": true,
+        "rowsNameToolStatusAndKey": true,
+        "fullKeyOutcomeRows": 2,
+        "argumentsOrKeysInRows": false
+      },
+      "auditCli": {
+        "command": "pnpm app:audit --json <app origin> (APP_API_KEY: the key)",
+        "benchmarkLine11": {
+          "outcome": "pass",
+          "evidence": "pnpm app:audit --json <app> with APP_API_KEY (GET /api/audit/events?actor=self): full key: 2 call(s) listed (create_usage_ledgers 201, get_usage_ledgers 200), the calls it made; read-only key: 1 call(s) listed (create_usage_ledgers 403), the calls it made"
+        },
+        "keys": [
+          {
+            "label": "full key",
+            "exitCode": 0,
+            "listed": [
+              "create_usage_ledgers 201",
+              "get_usage_ledgers 200"
+            ],
+            "known": [
+              "create_usage_ledgers 201",
+              "get_usage_ledgers 200"
+            ],
+            "match": true,
+            "error": null
+          },
+          {
+            "label": "read-only key",
+            "exitCode": 0,
+            "listed": [
+              "create_usage_ledgers 403"
+            ],
+            "known": [
+              "create_usage_ledgers 403"
+            ],
+            "match": true,
+            "error": null
+          }
+        ]
+      }
+    },
+    "email": {
+      "accessKeySentByClient": false,
+      "provider": "outbox (stored in the app's D1, delivered to nobody)",
+      "reset": {
+        "requestKnown": 200,
+        "requestUnknown": 200,
+        "sameAnswerForUnknownEmail": true,
+        "outboxReadWithoutKey": 404,
+        "outboxWithoutKeyLikeMissingPath": true,
+        "outboxReadWithKey": 200,
+        "mailFound": true,
+        "linkToAppPage": true,
+        "tokenOnlyInFragment": true,
+        "complete": 200,
+        "secondUseOfToken": 400,
+        "oldPasswordSignIn": 401,
+        "newPasswordSignIn": 200,
+        "meAfterReset": {
+          "status": 200,
+          "sameUser": true
+        },
+        "tokenInAnyAnswer": false
+      },
+      "magicLink": {
+        "request": 200,
+        "mailFound": true,
+        "linkToAppPage": true,
+        "tokenOnlyInFragment": true,
+        "crossSiteConfirm": 403,
+        "firstUse": {
+          "status": 200,
+          "sessionCookie": true
+        },
+        "meByLink": {
+          "status": 200,
+          "sameUser": true
+        },
+        "secondUse": {
+          "status": 400,
+          "refused": true
+        },
+        "passwordStillSignsInAfterLink": 200,
+        "tokenInAnyAnswer": false
+      }
+    },
+    "redeployUnchanged": {
+      "action": "noop",
+      "mutatingCallCount": 0,
+      "writeCalls": 0
+    },
+    "pageChange": {
+      "action": "update",
+      "servedStatus": 200,
+      "newPageServed": true
+    }
+  },
+  "teardown": {
+    "removed": [
+      {
+        "kind": "workflow",
+        "name": "px-tangebricks-test-f0126694-preview-graphs"
+      },
+      {
+        "kind": "worker_script",
+        "name": "px-tangebricks-test-f0126694-preview"
+      },
+      {
+        "kind": "d1_database",
+        "name": "px-tangebricks-test-f0126694-preview-db"
+      }
+    ],
+    "alreadyGone": [],
+    "leftBehind": []
+  },
+  "writesDuringRedeploy": -1,
+  "blueprint": "reference-ai-saas",
+  "callsFile": "studio-reference-app-calls.json",
+  "callsSha256": "60742aab4e4e53bcf9c1806c2004298e34a464d65086ec9883f73690e2654883"
+}

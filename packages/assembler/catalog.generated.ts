@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "75e750fbd40e5561beef8b77658e4c06e2a2c58175c9b196eb9a26d5354197e7",
+  "catalogVersion": "c3d0d750035076962ddc384329a915408e1c43d7f29b59009707aab2c14ad090",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -2301,7 +2301,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "llm-gateway",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2312,7 +2312,8 @@ export const catalog: Catalog = {
         ],
         "migrations": [
           "migrations/0001_llm_gateway.sql",
-          "migrations/0002_billing_status.sql"
+          "migrations/0002_billing_status.sql",
+          "migrations/0003_daily_call_caps.sql"
         ],
         "routePrefixes": [
           "ai"
@@ -2335,15 +2336,15 @@ export const catalog: Catalog = {
           "models": {
             "type": "string",
             "pattern": "^ *[A-Za-z0-9@][A-Za-z0-9@._/:-]{0,63}:[0-9]{1,6}(\\.[0-9]{1,6})?:[0-9]{1,6}(\\.[0-9]{1,6})? *(, *[A-Za-z0-9@][A-Za-z0-9@._/:-]{0,63}:[0-9]{1,6}(\\.[0-9]{1,6})?:[0-9]{1,6}(\\.[0-9]{1,6})? *)*$",
-            "example": "gpt-4o-mini:1:2,@cf/meta/llama-3.1-8b-instruct:0.5:1",
+            "example": "@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5,@cf/qwen/qwen3-30b-a3b-fp8:0.1:0.5",
             "maxLength": 200,
-            "default": "gpt-4o-mini:1:2"
+            "default": "@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5"
           },
           "maxTokens": {
             "type": "integer",
             "min": 1,
-            "max": 131072,
-            "default": 4096
+            "max": 4096,
+            "default": 256
           },
           "billingMode": {
             "type": "enum",
@@ -2359,6 +2360,18 @@ export const catalog: Catalog = {
             "example": "openai,anthropic",
             "maxLength": 200,
             "default": ""
+          },
+          "dailyCallCap": {
+            "type": "integer",
+            "min": 0,
+            "max": 5000,
+            "default": 200
+          },
+          "workspaceDailyCallCap": {
+            "type": "integer",
+            "min": 0,
+            "max": 5000,
+            "default": 50
           }
         },
         "nodes": [],
@@ -2367,9 +2380,18 @@ export const catalog: Catalog = {
           "category": "ai",
           "summary": "Multi-provider LLM router, prompts, and token usage.",
           "maturity": "beta",
-          "maturityReason": "Persists prompt templates and token usage logs in D1; registers no provider adapter by default (generate answers 503 NOT_CONFIGURED); no built-in OpenAI, Anthropic, Gemini or Workers AI adapters",
+          "maturityReason": "Persists prompt templates and token usage logs in D1; the only provider is Workers AI (the AI binding, billed to the deploying account), capped per UTC day; no OpenAI, Anthropic or Gemini adapters",
           "behaviourTest": "test/gateway.test.ts"
         },
+        "bindings": {
+          "AI": "ai"
+        },
+        "globalTables": [
+          {
+            "table": "ai_daily_call_counters",
+            "reason": "Daily model call counters (counts only) for the app-wide and per-workspace cost caps"
+          }
+        ],
         "privacy": {
           "tables": {
             "ai_prompt_templates": {
@@ -2382,6 +2404,12 @@ export const catalog: Catalog = {
               "userColumn": "user_id",
               "erase": "delete",
               "export": true
+            },
+            "ai_request_keys": {
+              "subject": "user",
+              "userColumn": "user_id",
+              "erase": "delete",
+              "export": false
             }
           }
         },
@@ -2392,6 +2420,9 @@ export const catalog: Catalog = {
             },
             {
               "table": "ai_generation_logs"
+            },
+            {
+              "table": "ai_request_keys"
             }
           ]
         },
@@ -2423,6 +2454,12 @@ export const catalog: Catalog = {
                 },
                 "fallbackProviders": {
                   "$setting": "fallbackProviders"
+                },
+                "dailyCallCap": {
+                  "$setting": "dailyCallCap"
+                },
+                "workspaceDailyCallCap": {
+                  "$setting": "workspaceDailyCallCap"
                 }
               },
               "guardPaths": [
@@ -2436,7 +2473,8 @@ export const catalog: Catalog = {
       },
       "files": {
         "migrations/0001_llm_gateway.sql": "-- llm-gateway 0001: Prompt templates, generation sessions, and token telemetry.\n-- Hardened: template bounded to 64KB, cost and tokens checked non-negative.\n-- Prefixed with ai_ to prevent collisions.\n\nCREATE TABLE IF NOT EXISTS ai_prompt_templates (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),\n  template_text TEXT NOT NULL CHECK (length(template_text) <= 65536),\n  default_model TEXT NOT NULL CHECK (length(default_model) <= 64),\n  temperature REAL NOT NULL DEFAULT 0.7 CHECK (temperature BETWEEN 0.0 AND 2.0),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS ai_prompt_workspace_idx ON ai_prompt_templates(workspace_id);\n\nCREATE TABLE IF NOT EXISTS ai_generation_logs (\n  id TEXT PRIMARY KEY,\n  workspace_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  provider TEXT NOT NULL CHECK (length(provider) <= 64),\n  model TEXT NOT NULL CHECK (length(model) <= 64),\n  prompt_tokens INTEGER NOT NULL DEFAULT 0 CHECK (prompt_tokens >= 0),\n  completion_tokens INTEGER NOT NULL DEFAULT 0 CHECK (completion_tokens >= 0),\n  cost_credits INTEGER NOT NULL DEFAULT 0 CHECK (cost_credits >= 0),\n  latency_ms INTEGER NOT NULL DEFAULT 0 CHECK (latency_ms >= 0),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS ai_logs_workspace_idx ON ai_generation_logs(workspace_id);\n",
-        "migrations/0002_billing_status.sql": "-- llm-gateway 0002 (story 1.13): each generation log row says what happened to its money. A call first reserves its\n-- maximum cost from the workspace wallet (key ai:<log id>), writes its row as 'reserved', generates, then refunds what\n-- it did not use (key ai:<log id>:refund) and updates the row.\n--   reserved        the maximum is held and the call has not finished. Still 'reserved' well after the request time\n--                   limit means a cancelled or crashed call whose cost_credits are held: reconcile it;\n--   charged         the text was returned; cost_credits is the actual cost, the rest was refunded;\n--   refund_failed   the text was returned but the refund failed; cost_credits is the whole reservation, still held;\n--   refunded        every provider failed and the whole reservation was refunded; cost_credits is 0;\n--   billing_failed  no text, and credits may still be held (the refund failed, or it is unknown whether the reservation\n--                   was taken); cost_credits is what is held as far as is known;\n--   not_billed      the app runs with billing \"none\", and every row written before 1.13 (nothing was ever charged then).\n\nALTER TABLE ai_generation_logs ADD COLUMN billing_status TEXT NOT NULL DEFAULT 'not_billed' CHECK (billing_status IN ('reserved', 'charged', 'refund_failed', 'refunded', 'billing_failed', 'not_billed'));\n"
+        "migrations/0002_billing_status.sql": "-- llm-gateway 0002 (story 1.13): each generation log row says what happened to its money. A call first reserves its\n-- maximum cost from the workspace wallet (key ai:<log id>), writes its row as 'reserved', generates, then refunds what\n-- it did not use (key ai:<log id>:refund) and updates the row.\n--   reserved        the maximum is held and the call has not finished. Still 'reserved' well after the request time\n--                   limit means a cancelled or crashed call whose cost_credits are held: reconcile it;\n--   charged         the text was returned; cost_credits is the actual cost, the rest was refunded;\n--   refund_failed   the text was returned but the refund failed; cost_credits is the whole reservation, still held;\n--   refunded        every provider failed and the whole reservation was refunded; cost_credits is 0;\n--   billing_failed  no text, and credits may still be held (the refund failed, or it is unknown whether the reservation\n--                   was taken); cost_credits is what is held as far as is known;\n--   not_billed      the app runs with billing \"none\", and every row written before 1.13 (nothing was ever charged then).\n\nALTER TABLE ai_generation_logs ADD COLUMN billing_status TEXT NOT NULL DEFAULT 'not_billed' CHECK (billing_status IN ('reserved', 'charged', 'refund_failed', 'refunded', 'billing_failed', 'not_billed'));\n",
+        "migrations/0003_daily_call_caps.sql": "-- llm-gateway 0003 (story 3.5): hard daily caps on model calls, and request idempotency keys.\n--\n-- ai_daily_call_counters: one row per scope and UTC day. scope is 'global' (the whole app) or 'ws:<workspace id>'.\n-- A call takes a slot with one conditional upsert (calls = calls + 1 WHERE calls < cap) before the model is called, so\n-- parallel calls can never push a counter past its cap. A global table: it holds counts only, never a prompt or output.\nCREATE TABLE IF NOT EXISTS ai_daily_call_counters (\n  scope TEXT NOT NULL CHECK (length(scope) BETWEEN 1 AND 200),\n  day TEXT NOT NULL CHECK (length(day) = 10),\n  calls INTEGER NOT NULL DEFAULT 0 CHECK (calls >= 0),\n  PRIMARY KEY (scope, day)\n);\n\n-- ai_request_keys: a client's Idempotency-Key, claimed once per workspace (status 'pending') before anything is charged\n-- or generated, and marked 'done' when the call delivered text. A repeated key gets 409 (with the first call's log id)\n-- and never reaches the model or the wallet. A call that ends without delivering text releases its key, so it can be\n-- retried. A 'done' key expires after 24 hours, and a 'pending' one left by a crashed call after 10 minutes.\nCREATE TABLE IF NOT EXISTS ai_request_keys (\n  workspace_id TEXT NOT NULL,\n  request_key TEXT NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),\n  log_id TEXT NOT NULL CHECK (length(log_id) <= 64),\n  user_id TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done')),\n  created_at TEXT NOT NULL DEFAULT (datetime('now')),\n  PRIMARY KEY (workspace_id, request_key)\n);\n"
       }
     },
     "marketplace-splits": {

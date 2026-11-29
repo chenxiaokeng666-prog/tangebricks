@@ -177,7 +177,7 @@ describe("schedule options and enabledWhen (story 1.20)", () => {
       filesOf({ project: "ai", bricks: ["multi-workspace", "credit-wallet", { id: "llm-gateway", config: { billingMode } }] }, c)["src/index.ts"]!.match(
         /createAiRoutes\(([^)]*)\)/,
       )![1]!;
-    expect(ai("wallet")).toContain("maxTokens: 4096");
+    expect(ai("wallet")).toContain("maxTokens: 256");
     expect(ai("none")).not.toContain("maxTokens");
   });
 

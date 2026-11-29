@@ -1,8 +1,71 @@
 # LLM Gateway & Prompt Router (`@poc/llm-gateway`)
 
 Prompt templates, text generation through a provider adapter, and per-workspace token usage logs, under `/api/ai`.
-No provider adapter is registered by default: until one is connected, `POST /api/ai/generate` answers
-`503 NOT_CONFIGURED` (story 0.9).
+
+## Workers AI (story 3.5)
+
+The one built-in provider is **Workers AI**, through the Worker's `AI` binding: no key, no external account. The model
+runs on the Cloudflare account the app is deployed to, and **that account pays for every call**. The brick declares the
+binding (`bindings: { "AI": "ai" }`), so every assembled app with llm-gateway gets `"ai": { "binding": "AI" }` in its
+`wrangler.jsonc` and Studio attaches it on deploy. Only a first-party brick running in the app's own Worker
+(`isolation: "none"`) may declare an `ai` binding, and its name may not be one the platform reserves (`DB`, `ASSETS`,
+`GRAPH_RUNNER`, `POC_ACCESS_KEY`, any `PX_*` or `BRICK_*` name) or one another binding uses. When the binding is there, the routes register the adapter as provider
+`workers-ai` (the default `defaultProvider`). Without it, `POST /api/ai/generate` answers `503 NOT_CONFIGURED`, as
+before (story 0.9).
+
+- Each call has a 30-second time limit; a call that runs out of time answers `504 PROVIDER_TIMEOUT`.
+- **The account pays for calls that reached Workers AI.** A call that timed out or came back with no text may still
+  have been billed to the account, so the caller is charged the whole reservation (the row says `charged`, the answer
+  carries `chargedCredits`), not refunded. Other provider errors are refunded in full.
+- Every provider attempt uses its own daily slot: a fallback provider is tried only if a slot is left, and nothing is
+  tried after a timeout (the timed-out call may still be running).
+- The call always carries `max_tokens` (the gateway's clamped value). A call without one is never sent.
+- Neither prompts nor outputs are logged. A Workers AI error is logged only as its class, its code and a short hash of
+  its message, with a correlation id; never the message text.
+- The cost is set by the token usage Workers AI reports. If it reports none, the call is billed its whole reservation.
+- No Cloudflare AI Gateway and no other paid add-on is used.
+
+## Cost caps (story 3.5)
+
+Three limits keep the deploying account from running up a large bill. Each is a setting of the brick; change it in the
+blueprint (`bricks: [{ "id": "llm-gateway", "config": { ... } }]`, or `configure_brick` in Studio) and redeploy.
+
+| Setting                 | Meaning                                                      | Values    | Default |
+| ----------------------- | ------------------------------------------------------------ | --------- | ------- |
+| `dailyCallCap`          | Model calls per UTC day for the whole app (per environment)  | 0 to 5000 | 200     |
+| `workspaceDailyCallCap` | Model calls per UTC day for one workspace                    | 0 to 5000 | 50      |
+| `maxTokens`             | Hard ceiling on a call's completion tokens (see below)       | 1 to 4096 | 256     |
+
+**These are cost decisions for the app's owner.** Raising a cap or `maxTokens`, adding a pricier model to `models`, or
+setting `billingMode` to `none` raises what the deploying account can be billed. The caps apply whatever the billing mode
+is: with `none`, nothing is charged to wallets, but every Workers AI call is still counted and capped.
+
+- **"Global" means per app database.** The `dailyCallCap` counter lives in the app's own D1, and each deployed
+  environment (preview, production) has its own D1, so each environment has its own global cap. Two environments can
+  together make twice `dailyCallCap` calls a day.
+- With billing `wallet`, the wallet's balance is read first: a wallet that cannot cover the call's maximum cost gets
+  `402` without using a slot. The atomic reservation below stays the real check.
+- A call then takes one slot from its workspace's counter and then one from today's app-wide counter **before** the
+  model is called (table `ai_daily_call_counters`, one row per scope and UTC day). Taking a slot is a single conditional
+  upsert (`calls = calls + 1 WHERE calls < cap`), so parallel calls can never go past a cap.
+- Over a cap the call answers `429 DAILY_CAP_REACHED`: nothing is charged and the model is not called. The counters
+  start again at 00:00 UTC.
+- A cap of `0` turns generation off completely: every call answers `429`.
+- **Fail closed:** if the counter cannot be read or updated, the call is refused (`503 DAILY_CAP_UNAVAILABLE`).
+- A call refused before it reaches the model (for example `402 INSUFFICIENT_CREDITS`) gives its slots back. A call that
+  reached the model keeps them, even if the model failed, because the account may have paid for it.
+
+The worst daily cost for the account is about `dailyCallCap` calls at the model's price for a 65536-character prompt
+plus `maxTokens` output tokens. With the defaults (Granite 4.0 H Micro, 200 calls, 256 tokens) that is a few cents.
+
+## Idempotency-Key (story 3.5)
+
+`POST /api/ai/generate` accepts an `Idempotency-Key` header (1 to 128 letters, digits, `_`, `.`, `:` or `-`). The key is
+claimed for the workspace (with the caller's user id) before anything is counted, charged or generated. The same key
+again answers `409 IDEMPOTENCY_KEY_REUSED` with the first call's `logId`, and never reaches the model or the wallet. A
+call that ends without text (refused, or the provider failed) releases its key, so it can be retried with the same key.
+Generated text is not stored, so a repeat does not get the first answer back. A used key expires after 24 hours; a claim
+left by a call that crashed expires after 10 minutes. Expired keys are deleted when the workspace next claims one.
 
 ## Billing (story 1.13)
 
@@ -26,10 +89,12 @@ The setting is passed to the routes as the option `billing`.
 What a call does, in order:
 
 1. The model must be on the allowlist (`models`), or the call gets `400 MODEL_NOT_ALLOWED`.
-2. `maxTokens` must be in range (`400`), and the prompt, typed or hydrated from a template, at most 65536 characters
+2. `maxTokens` must be a whole number of 1 or more (`400`; above the ceiling it is clamped), and the prompt, typed or hydrated from a template, at most 65536 characters
    (`400 PROMPT_TOO_LONG`).
 3. One of the app's providers (`provider`, then its configured `fallbackProviders`) must be connected, or the call gets
    `503 NOT_CONFIGURED`.
+3a. Story 3.5: an `Idempotency-Key` is claimed (`409` on a repeat), then one slot of today's app and workspace call caps
+   is taken (`429 DAILY_CAP_REACHED`; see "Cost caps").
 4. **Reserve.** The most the call can cost is worked out from an upper estimate of the prompt's tokens (its UTF-8
    length in bytes plus 16 for the provider's framing; a byte-level BPE token covers at least one byte) plus
    `maxTokens`, at the model's rates. That amount is debited from the wallet in one atomic step, with the idempotency
@@ -79,9 +144,11 @@ refund under `ai:<log id>:refund`, which pays back at most what the reservation 
 
 | Setting  | Format                                                         | Default           |
 | -------- | -------------------------------------------------------------- | ----------------- |
-| `models` | comma-separated `id:promptCreditsPer1k:completionCreditsPer1k` | `gpt-4o-mini:1:2` |
+| `models` | comma-separated `id:promptCreditsPer1k:completionCreditsPer1k` | `@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5` |
 
-For example, `gpt-4o-mini:1:2,@cf/meta/llama-3.1-8b-instruct:0.5:1`. Each entry is read from the right: the last two
+The default is exactly one small, cheap Workers AI text model: IBM Granite 4.0 H Micro, the cheapest current Workers AI
+text-generation model (the small Llama 3.x models are deprecated on Workers AI). For example,
+`@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5,@cf/qwen/qwen3-30b-a3b-fp8:0.1:0.5`. Each entry is read from the right: the last two
 fields are the rates and the rest is the id, so an id may contain `:`. Rates are 0 to 999999 and may have up to six
 decimals. **The first model is the default**, both for a call that names no model and for a template created without
 one. A model listed twice keeps its first price. The cost of a call is
@@ -99,10 +166,11 @@ refused when the blueprint is assembled (the setting declares a pattern).
 
 | Setting     | Values      | Default |
 | ----------- | ----------- | ------- |
-| `maxTokens` | 1 to 131072 | 4096    |
+| `maxTokens` | 1 to 131072 | 256     |
 
-The setting is the ceiling. A request may send `maxTokens`, a whole number from 1 up to that ceiling. Anything else
-gets `400`. A request without it uses the ceiling. The value is passed to the provider adapter:
+The setting is a hard ceiling. A request may send `maxTokens`, a whole number of 1 or more; more than the ceiling is
+clamped to the ceiling (story 3.5), and anything that is not a whole number of 1 or more gets `400`. A request without
+it uses the ceiling. The value is passed to the provider adapter:
 `adapter.generate(prompt, model, { temperature, maxTokens })`.
 
 ## Providers
@@ -123,6 +191,10 @@ prompt passes that limit, so a template with many placeholders and a large varia
 
 ## Errors
 
+- **Provider timeout** (story 3.5, the last provider ran out of time): `504 { code: "PROVIDER_TIMEOUT", error: "The AI
+  provider did not answer in time", correlationId }`. Refunded like a provider failure.
+- **Daily cap reached:** `429 { code: "DAILY_CAP_REACHED" }`; counter unavailable: `503 { code: "DAILY_CAP_UNAVAILABLE",
+  correlationId }`.
 - **Provider failure** (every provider in the chain failed): `502 { code: "PROVIDER_ERROR", error: "The AI provider
   could not complete the request", correlationId }`. The provider's own message is written only to `console.error`,
   with the same correlation id. It never reaches the caller.

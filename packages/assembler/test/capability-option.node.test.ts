@@ -23,8 +23,11 @@ describe("llm-gateway billing wiring (story 1.13)", () => {
     expect(ai).not.toBeNull();
     expect(ai![1]).toContain("charger: walletCharger");
     expect(ai![1]).toContain('billing: "wallet"');
-    expect(ai![1]).toContain('models: "gpt-4o-mini:1:2"');
-    expect(ai![1]).toContain("maxTokens: 4096");
+    expect(ai![1]).toContain('models: "@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5"');
+    expect(ai![1]).toContain("maxTokens: 256");
+    // Story 3.5: the daily call caps are wired from the settings.
+    expect(ai![1]).toContain("dailyCallCap: 200");
+    expect(ai![1]).toContain("workspaceDailyCallCap: 50");
   });
 
   test('with billing "wallet" (the default) and no credit-wallet, assembly fails and says how to fix it', () => {

@@ -12,7 +12,17 @@
     "vector-memory",
     "public-api-keys",
     "edge-traffic-armor",
-    "dynamic-entities"
+    "dynamic-entities",
+    {
+      "id": "llm-gateway",
+      "config": {
+        "billingMode": "wallet",
+        "dailyCallCap": 200,
+        "maxTokens": 256,
+        "models": "@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5",
+        "workspaceDailyCallCap": 50
+      }
+    }
   ],
   "entities": [
     {
@@ -120,7 +130,7 @@
   ],
   "metadata": {
     "displayName": "Reference AI SaaS",
-    "description": "A live AI SaaS starter: real email sign-up and sign-in (core-auth) with password reset and sign-in links (the default outbox stores emails; configure a real provider to reach inboxes), workspaces, credits, plans, metered usage, vector memory, API keys and a public landing page.",
+    "description": "A live AI SaaS starter: real email sign-up and sign-in (core-auth) with password reset and sign-in links (the default outbox stores emails; configure a real provider to reach inboxes), workspaces, credits, plans, metered usage, AI generation on Workers AI charged to the workspace wallet with daily call caps, vector memory, API keys and a public landing page.",
     "layout": {
       "n_trigger": {
         "x": 120,

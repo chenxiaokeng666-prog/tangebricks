@@ -9,8 +9,10 @@
 //     its balance and has no ledger row.
 //   - Parallel calls on one balance: only those the balance covers reserve and generate; the rest get 402.
 //   - With too little in A's wallet the call answers 402 INSUFFICIENT_CREDITS: nothing is generated or charged.
-//   - An unknown model gets 400 MODEL_NOT_ALLOWED, an out-of-range maxTokens 400, and a provider failure 502 with no
+//   - An unknown model gets 400 MODEL_NOT_ALLOWED, an invalid maxTokens 400, and a provider failure 502 with no
 //     provider text in the body.
+// Story 3.5: the app runs llm-gateway's defaults: the one allowed model is Workers AI's Granite 4.0 H Micro at 0.1:0.5
+// credits per 1000 tokens, and maxTokens has a hard ceiling of 256 (a request asking for more is clamped).
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { D1Like } from "@poc/sdk";
@@ -24,6 +26,9 @@ const entryLoaders = import.meta.glob("../../../out/max-compatible/src/index.ts"
 const app = (await Object.values(entryLoaders)[0]?.())?.default;
 const entrySource = Object.values(
   import.meta.glob("../../../out/max-compatible/src/index.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>,
+)[0];
+const wranglerSource = Object.values(
+  import.meta.glob("../../../out/max-compatible/wrangler.jsonc", { query: "?raw", import: "default", eager: true }) as Record<string, string>,
 )[0];
 const sql = import.meta.glob("../../../out/max-compatible/migrations/*.sql", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const db = env.DB as unknown as D1Like;
@@ -106,42 +111,38 @@ describe("AI generation is billed to the workspace wallet in the assembled max-c
     const provider = new FakeProvider();
     vi.spyOn(LlmGatewayService.prototype, "adapterFor").mockImplementation((name: string) => (name === provider.name ? provider : undefined));
 
-    // Reserve: 5 bytes + 16 overhead = 21 prompt tokens + maxTokens 1000 at gpt-4o-mini's 1:2 -> ceil(0.021 + 2) = 3.
-    // Actual: 21 (capped) prompt and 600 completion tokens -> ceil(0.021 + 1.2) = 2, so 1 is refunded.
+    // maxTokens 1000 is clamped to the 256 ceiling. Reserve: 5 bytes + 16 overhead = 21 prompt tokens + 256 at 0.1:0.5
+    // -> ceil(0.0021 + 0.128) = 1. Actual: 21 (capped) prompt and 256 (capped) completion tokens -> 1, nothing refunded.
     const res = await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello", maxTokens: 1000 } });
     expect(res.status, res.text).toBe(200);
     const result = (JSON.parse(res.text) as { result: { costCredits: number; billed: boolean; text: string } }).result;
-    expect(result).toMatchObject({ costCredits: 2, billed: true, text: "fake answer to hello" });
-    expect(provider.calls).toEqual([{ model: "gpt-4o-mini", maxTokens: 1000 }]);
+    expect(result).toMatchObject({ costCredits: 1, billed: true, text: "fake answer to hello" });
+    expect(provider.calls).toEqual([{ model: "@cf/ibm-granite/granite-4.0-h-micro", maxTokens: 256 }]);
 
     const logs = await aiLogs(wsA);
-    expect(logs).toEqual([{ id: expect.any(String), cost_credits: 2, billing_status: "charged" }]);
-    expect(await ledger(wsA)).toEqual([
-      { amount: -3, idempotency_key: `ai:${logs[0]!.id}`, user_id: "alice" },
-      { amount: 1, idempotency_key: `ai:${logs[0]!.id}:refund`, user_id: "alice" },
-    ]);
-    expect(await balanceOf(wsA)).toBe(48);
+    expect(logs).toEqual([{ id: expect.any(String), cost_credits: 1, billing_status: "charged" }]);
+    expect(await ledger(wsA)).toEqual([{ amount: -1, idempotency_key: `ai:${logs[0]!.id}`, user_id: "alice" }]);
+    expect(await balanceOf(wsA)).toBe(49);
     expect(await balanceOf(wsB)).toBe(50);
     expect(await ledger(wsB)).toEqual([]);
     expect(await aiLogs(wsB)).toEqual([]);
 
-    // Too little in A's wallet: refused before generation, nothing charged or logged.
-    // "hello" -> at most 21 prompt tokens; maxTokens 4096 (the cap) at 1:2 -> ceil(0.021 + 8.192) = 9 credits reserved.
-    await setBalance(wsA, 8);
+    // An empty wallet: refused before generation, nothing charged or logged (the call reserves 1 credit).
+    await setBalance(wsA, 0);
     const short = await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello" } });
     expect(short.status, short.text).toBe(402);
     expect((JSON.parse(short.text) as { code: string }).code).toBe("INSUFFICIENT_CREDITS");
     expect(provider.calls).toHaveLength(1);
-    expect(await balanceOf(wsA)).toBe(8);
-    expect(await ledger(wsA)).toHaveLength(2);
+    expect(await balanceOf(wsA)).toBe(0);
+    expect(await ledger(wsA)).toHaveLength(1);
     expect(await aiLogs(wsA)).toHaveLength(1);
 
-    // Unknown model and out-of-range maxTokens: 400, nothing generated.
+    // Unknown model and an invalid maxTokens: 400, nothing generated.
     await setBalance(wsA, 50);
     const model = await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello", model: "gpt-5-max" } });
     expect(model.status).toBe(400);
     expect((JSON.parse(model.text) as { code: string }).code).toBe("MODEL_NOT_ALLOWED");
-    for (const maxTokens of [0, 4097]) {
+    for (const maxTokens of [0, 1.5]) {
       expect((await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello", maxTokens } })).status).toBe(400);
     }
     expect(provider.calls).toHaveLength(1);
@@ -155,9 +156,9 @@ describe("AI generation is billed to the workspace wallet in the assembled max-c
     expect(failed.text).not.toMatch(/LEAKME|sk-proj|upstream/);
     // The reservation was taken and refunded in full.
     expect(await balanceOf(wsA)).toBe(50);
-    expect((await ledger(wsA)).slice(2).map((r) => r.amount)).toEqual([-9, 9]);
+    expect((await ledger(wsA)).slice(1).map((r) => r.amount)).toEqual([-1, 1]);
     expect((await aiLogs(wsA)).map((l) => [l.cost_credits, l.billing_status])).toEqual([
-      [2, "charged"],
+      [1, "charged"],
       [0, "refunded"],
     ]);
   });
@@ -167,7 +168,7 @@ describe("AI generation is billed to the workspace wallet in the assembled max-c
     await resetAndMigrate(db, sql);
     wsA = await newWorkspace("alice", "Workspace A");
     wsB = await newWorkspace("bob", "Workspace B");
-    await setBalance(wsA, 6); // two reservations of 3
+    await setBalance(wsA, 2); // two reservations of 1
 
     const provider = new FakeProvider();
     let release!: () => void;
@@ -187,10 +188,9 @@ describe("AI generation is billed to the workspace wallet in the assembled max-c
     release();
     const results = await Promise.all(calls);
     expect(results.map((r) => r.status).sort()).toEqual([200, 200, 402, 402, 402]);
-    // Each kept 2 of its 3 credits: 6 - 2 * 2. The wallet never went below zero.
-    expect(await balanceOf(wsA)).toBe(2);
-    expect((await ledger(wsA)).map((r) => r.amount)).toEqual(expect.arrayContaining([-3, -3, 1, 1]));
-    expect(await ledger(wsA)).toHaveLength(4);
+    // Each kept its 1 credit. The wallet never went below zero.
+    expect(await balanceOf(wsA)).toBe(0);
+    expect((await ledger(wsA)).map((r) => r.amount)).toEqual([-1, -1]);
     expect((await aiLogs(wsA)).map((l) => l.billing_status)).toEqual(["charged", "charged"]);
   });
   test("a reservation that commits and then throws, leaving less than a second one, is retried with the real walletCharger and not refused", async () => {
@@ -198,7 +198,7 @@ describe("AI generation is billed to the workspace wallet in the assembled max-c
     await resetAndMigrate(db, sql);
     wsA = await newWorkspace("alice", "Workspace A");
     wsB = await newWorkspace("bob", "Workspace B");
-    await setBalance(wsA, 3); // exactly one reservation of 3
+    await setBalance(wsA, 1); // exactly one reservation of 1
 
     const provider = new FakeProvider();
     vi.spyOn(LlmGatewayService.prototype, "adapterFor").mockImplementation((name: string) => (name === provider.name ? provider : undefined));
@@ -241,13 +241,55 @@ describe("AI generation is billed to the workspace wallet in the assembled max-c
     });
     expect(armed, "the debit batch was interrupted").toBe(false);
     expect(res.status, res.text).toBe(200);
-    expect(JSON.parse(res.text).result).toMatchObject({ costCredits: 2, billed: true });
+    expect(JSON.parse(res.text).result).toMatchObject({ costCredits: 1, billed: true });
     const logs = await aiLogs(wsA);
     expect(logs.map((l) => l.billing_status)).toEqual(["charged"]);
-    expect(await ledger(wsA)).toEqual([
-      { amount: -3, idempotency_key: `ai:${logs[0]!.id}`, user_id: "alice" },
-      { amount: 1, idempotency_key: `ai:${logs[0]!.id}:refund`, user_id: "alice" },
+    expect(await ledger(wsA)).toEqual([{ amount: -1, idempotency_key: `ai:${logs[0]!.id}`, user_id: "alice" }]);
+    expect(await balanceOf(wsA)).toBe(0);
+  });
+
+  test("story 3.5: with the Worker's AI binding (a stand-in), the assembled app generates through Workers AI, charged to the wallet and capped", async () => {
+    expect(app, "out/max-compatible/src/index.ts was not assembled").toBeDefined();
+    expect(wranglerSource, "out/max-compatible/wrangler.jsonc was not assembled").toBeDefined();
+    // The assembler asks the platform for the AI binding, and does not make /readyz depend on it.
+    expect(wranglerSource).toContain('"ai": {\n    "binding": "AI"\n  }');
+    expect(entrySource!.match(/const REQUIRED_BINDINGS[^\n]*/)?.[0]).not.toContain('"AI"');
+    expect(entrySource!.match(/createAiRoutes\(([^)]*)\)/)?.[1]).toMatch(
+      /dailyCallCap: 200.*workspaceDailyCallCap: 50|workspaceDailyCallCap: 50.*dailyCallCap: 200/,
+    );
+
+    await resetAndMigrate(db, sql);
+    wsA = await newWorkspace("alice", "Workspace A");
+    wsB = await newWorkspace("bob", "Workspace B");
+    await setBalance(wsA, 50);
+    const runs: Array<{ model: string; input: Record<string, unknown> }> = [];
+    const ai = {
+      async run(model: string, input: Record<string, unknown>) {
+        runs.push({ model, input });
+        return { response: "Hello from Workers AI", usage: { prompt_tokens: 9, completion_tokens: 4 } };
+      },
+    };
+    const withAi = { ...env, AI: ai };
+    const ok = await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello", maxTokens: 5000 }, env: withAi });
+    expect(ok.status, ok.text).toBe(200);
+    expect(JSON.parse(ok.text).result).toMatchObject({ text: "Hello from Workers AI", provider: "workers-ai", costCredits: 1, billed: true });
+    expect(runs).toEqual([
+      { model: "@cf/ibm-granite/granite-4.0-h-micro", input: { messages: [{ role: "user", content: "hello" }], max_tokens: 256, temperature: 0.7 } },
     ]);
-    expect(await balanceOf(wsA)).toBe(1);
+    expect(await balanceOf(wsA)).toBe(49);
+
+    // Without the binding: 503 NOT_CONFIGURED, nothing charged.
+    const none = await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello" } });
+    expect(none.status).toBe(503);
+    expect(await balanceOf(wsA)).toBe(49);
+
+    // The workspace's daily cap (50) holds: at 50 calls today the next is refused before the model or the wallet.
+    await db.prepare("UPDATE ai_daily_call_counters SET calls = 50 WHERE scope = ?").bind(`ws:${wsA}`).run();
+    const capped = await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello" }, env: withAi });
+    expect(capped.status, capped.text).toBe(429);
+    expect(JSON.parse(capped.text).code).toBe("DAILY_CAP_REACHED");
+    expect(runs).toHaveLength(1);
+    expect(await balanceOf(wsA)).toBe(49);
+    expect(await ledger(wsA)).toHaveLength(1);
   });
 });

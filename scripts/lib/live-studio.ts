@@ -94,6 +94,10 @@ export function createGuardedFetch(params: {
         if (!ownName(b.service)) refuse(`binding ${String(b.name)} names Worker "${String(b.service)}", which is not this run's`);
       } else if (type === "queue") {
         if (!ownName(b.queue_name)) refuse(`binding ${String(b.name)} names queue "${String(b.queue_name)}", which is not this run's`);
+      } else if (type === "ai") {
+        // Story 3.5: Workers AI names no resource (it runs on the pinned account); only { type, name } is accepted, so it
+        // cannot point anywhere else (no AI Gateway or other add-on rides on it).
+        if (Object.keys(b).some((k) => k !== "type" && k !== "name")) refuse(`binding ${String(b.name)} of type ai carries more than a name`);
       } else {
         refuse(`binding ${String(b.name)} of type ${type} is not one this proof uploads`);
       }

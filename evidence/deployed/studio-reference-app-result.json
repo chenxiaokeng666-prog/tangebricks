@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-29T03:33:20.391Z",
-  "finishedAt": "2026-11-29T03:35:49.594Z",
+  "commandStartedAt": "2026-11-29T05:53:42.637Z",
+  "finishedAt": "2026-11-29T05:56:27.373Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-f0126694",
-  "prefix": "px-tangebricks-test-f0126694-",
+  "project": "tangebricks-test-351d8369",
+  "prefix": "px-tangebricks-test-351d8369-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,8 +31,13 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-f0126694-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-351d8369-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
+    },
+    "deployedLlmCaps": {
+      "dailyCallCap": 2,
+      "workspaceDailyCallCap": 1,
+      "maxTokens": 64
     },
     "publicClient": {
       "accessKeySent": false,
@@ -62,11 +67,72 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace cf5d"
+        "name": "Reference workspace 41cc"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
       "readyzWithoutKey": 401
+    },
+    "llm": {
+      "ran": true,
+      "deployedCaps": {
+        "dailyCallCap": 2,
+        "workspaceDailyCallCap": 1,
+        "maxTokens": 64
+      },
+      "generateRequestsSent": 3,
+      "modelCallsUsed": 1,
+      "insufficientCredit": {
+        "status": 402,
+        "code": "INSUFFICIENT_CREDITS",
+        "before": {
+          "balanceMilli": null,
+          "aiLedgerRows": 0,
+          "aiLedgerMilli": 0,
+          "globalCalls": 0,
+          "workspaceCalls": 0,
+          "generationRows": 0
+        },
+        "after": {
+          "balanceMilli": null,
+          "aiLedgerRows": 0,
+          "aiLedgerMilli": 0,
+          "globalCalls": 0,
+          "workspaceCalls": 0,
+          "generationRows": 0
+        }
+      },
+      "charged": {
+        "status": 200,
+        "code": null,
+        "provider": "workers-ai",
+        "model": "@cf/ibm-granite/granite-4.0-h-micro",
+        "billed": true,
+        "costCredits": 1,
+        "completionTokens": 2,
+        "textLength": 5,
+        "fundedMilli": 5000,
+        "after": {
+          "balanceMilli": 4000,
+          "aiLedgerRows": 1,
+          "aiLedgerMilli": -1000,
+          "globalCalls": 1,
+          "workspaceCalls": 1,
+          "generationRows": 1
+        }
+      },
+      "overCap": {
+        "status": 429,
+        "code": "DAILY_CAP_REACHED",
+        "after": {
+          "balanceMilli": 4000,
+          "aiLedgerRows": 1,
+          "aiLedgerMilli": -1000,
+          "globalCalls": 1,
+          "workspaceCalls": 1,
+          "generationRows": 1
+        }
+      }
     },
     "mcp": {
       "accessKeySent": false,
@@ -207,15 +273,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-f0126694-preview-graphs"
+        "name": "px-tangebricks-test-351d8369-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-f0126694-preview"
+        "name": "px-tangebricks-test-351d8369-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-f0126694-preview-db"
+        "name": "px-tangebricks-test-351d8369-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -224,5 +290,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "60742aab4e4e53bcf9c1806c2004298e34a464d65086ec9883f73690e2654883"
+  "callsSha256": "3a8b905987aec43fd6ace43fe8292c684693beb19f251675ef945209d0a6588d"
 }
