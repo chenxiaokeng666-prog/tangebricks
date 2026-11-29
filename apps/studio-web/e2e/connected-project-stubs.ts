@@ -4,6 +4,9 @@
 import type { StudioApiAppOptions } from "../../studio-api/src/index.ts";
 
 export const E2E_CONNECTED_STATUS_KEY = "e2e-made-up-status-key-5be0c1d2";
+/** Story 3.10: the key a project is rotated onto. The app accepts it; a stale key it does not know is refused. */
+export const E2E_CONNECTED_ROTATED_STATUS_KEY = "e2e-made-up-rotated-key-9d3f7a61";
+const ACCEPTED_STATUS_KEYS = new Set([E2E_CONNECTED_STATUS_KEY, E2E_CONNECTED_ROTATED_STATUS_KEY]);
 
 const STATUS = {
   version: 1,
@@ -28,7 +31,8 @@ const ROWS = [
 async function statusFetch(request: Request): Promise<Response> {
   const url = new URL(request.url);
   if (url.hostname !== "shop.example" || url.pathname !== "/_tangebricks/status") return new Response("not found", { status: 404 });
-  if (request.headers.get("authorization") !== `Bearer ${E2E_CONNECTED_STATUS_KEY}`) return new Response("not found", { status: 404 });
+  const bearer = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+  if (!ACCEPTED_STATUS_KEYS.has(bearer)) return new Response("not found", { status: 404 });
   return Response.json(STATUS);
 }
 

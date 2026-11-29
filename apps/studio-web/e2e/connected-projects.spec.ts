@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { E2E_CONNECTED_STATUS_KEY } from "./connected-project-stubs.ts";
+import { E2E_CONNECTED_ROTATED_STATUS_KEY, E2E_CONNECTED_STATUS_KEY } from "./connected-project-stubs.ts";
 import { e2eOwnerApi } from "./project-token.ts";
 
 // Story 2.14: the owner connects a made-up app (https://shop.example) whose stubbed status says auth: brick and
@@ -101,6 +101,89 @@ test.describe("Story 2.14: Connected projects", () => {
       await page.getByTestId(`connected-remove-confirm-${p.id}`).click();
     }
     await expect(page.getByTestId("connected-list-empty")).toBeVisible();
+    const revoked = await e2eOwnerApi(`/api/orgs/${encodeURIComponent(acme.id)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}`, undefined, "DELETE");
+    expect(revoked.status).toBe(200);
+  });
+
+  // Story 3.10: the app's status key was rotated, so Studio's stored one is stale. The owner replaces it in place; the
+  // project and its flip dates stay, and the timeline reads again. Neither key reaches the browser.
+  test("the owner replaces a stale status key in place; the timeline reads again with its flip dates", async ({ page }) => {
+    const staleKey = "e2e-made-up-stale-status-key-77aa";
+    const orgs = (await e2eOwnerApi("/api/orgs")).body.orgs as Array<{ id: string; slug?: string }>;
+    const acme = orgs.find((o) => o.slug === "acme") ?? orgs[0]!;
+    const token = await e2eOwnerApi(`/api/orgs/${encodeURIComponent(acme.id)}/cloudflare-tokens`, {
+      accountId: ACCOUNT_ID,
+      accountName: "E2E Analytics",
+      token: CF_TOKEN,
+    });
+    expect(token.status).toBe(201);
+    const tokenRef = String(token.body.tokenRef);
+    const created = await e2eOwnerApi(`/api/orgs/${encodeURIComponent(acme.id)}/connected-projects`, {
+      name: "Shop rotated",
+      baseUrl: "https://shop.example",
+      statusKey: staleKey,
+      tokenRef,
+      dataset: "shop_route_handlers",
+    });
+    expect(created.status).toBe(201);
+    const id = String(created.body.id);
+
+    const browserBodies: string[] = [];
+    page.on("response", async (res) => {
+      if (!res.url().includes("/api/")) return;
+      browserBodies.push(await res.text().catch(() => ""));
+    });
+
+    await page.goto("/");
+    await page.getByTestId("auth-email-input").fill("alice@example.com");
+    await page.getByTestId("auth-password-input").fill("password12345");
+    await page.getByTestId("auth-submit-button").click();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("nav-tab-connected").click();
+
+    // With the stale key, the status cannot be read; traffic and flip dates still come from Analytics Engine.
+    await page.getByTestId(`connected-open-${id}`).click();
+    await expect(page.getByTestId("connected-status-error")).toBeVisible({ timeout: 15_000 });
+
+    // Replace the key with the keyboard.
+    await page.getByTestId(`connected-replace-${id}`).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId(`connected-replace-${id}`)).toHaveAttribute("aria-expanded", "true");
+    const keyInput = page.getByTestId(`connected-replace-status-key-${id}`);
+    await expect(keyInput).toHaveValue("");
+    await keyInput.fill(E2E_CONNECTED_ROTATED_STATUS_KEY);
+
+    await page.addStyleTag({ content: `*, *::before, *::after { transition: none !important; animation: none !important; }` });
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const serious = results.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+    expect(
+      serious,
+      JSON.stringify(
+        serious.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.html) })),
+        null,
+        2,
+      ),
+    ).toEqual([]);
+
+    await keyInput.press("Enter");
+    await expect(page.getByTestId(`connected-replace-saved-${id}`)).toHaveText(`Replaced. Key on file: ••••${E2E_CONNECTED_ROTATED_STATUS_KEY.slice(-4)}.`);
+    await expect(keyInput).toHaveValue("");
+
+    // The same project now reads its status, with the flip date saved before the rotation.
+    await page.getByTestId("connected-refresh").click();
+    await expect(page.getByTestId("connected-since-auth")).toHaveText("On bricks since 2026-11-20 09:00 UTC", { timeout: 15_000 });
+    await expect(page.getByTestId("connected-status-error")).toHaveCount(0);
+    const list = (await e2eOwnerApi(`/api/orgs/${encodeURIComponent(acme.id)}/connected-projects`)).body.projects as Array<{ id: string }>;
+    expect(list.map((p) => p.id)).toContain(id);
+
+    for (const body of browserBodies) {
+      expect(body).not.toContain(staleKey);
+      expect(body).not.toContain(E2E_CONNECTED_ROTATED_STATUS_KEY);
+      expect(body).not.toContain(CF_TOKEN);
+    }
+
+    // Clean up, as the first test does.
+    expect((await e2eOwnerApi(`/api/orgs/${encodeURIComponent(acme.id)}/connected-projects/${encodeURIComponent(id)}`, undefined, "DELETE")).status).toBe(200);
     const revoked = await e2eOwnerApi(`/api/orgs/${encodeURIComponent(acme.id)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}`, undefined, "DELETE");
     expect(revoked.status).toBe(200);
   });

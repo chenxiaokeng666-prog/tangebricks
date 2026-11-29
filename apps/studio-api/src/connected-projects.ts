@@ -180,6 +180,57 @@ export async function getConnectedProjectRow(db: D1Like, orgId: string, id: stri
   return (await db.prepare("SELECT * FROM connected_projects WHERE org_id = ? AND id = ? LIMIT 1").bind(orgId, id).first<ConnectedProjectRow>()) ?? null;
 }
 
+/** The secrets a connected project's owner may replace in place. Every other field, and its flip dates, stay. */
+export interface ConnectedProjectSecretsUpdate {
+  statusKey?: string;
+  tokenRef?: string;
+}
+
+export type UpdateConnectedProjectResult = { ok: true; project: ConnectedProjectView } | { ok: false; reason: "not_found" | "token_not_active" };
+
+/**
+ * Story 3.10: replaces the status key (sealed again with the vault key, a new hint) and/or the analytics token reference
+ * of one project, in place. The caller validates both first. Only the columns of the fields given are written, so two
+ * concurrent rotations (one of the key, one of the token) never undo each other; the answer is the row read back after
+ * the write. A token change only lands while that token is still active in the project's org (checked in the same
+ * statement), and `connected_project_groups` is never touched, so the saved flip dates survive a rotation.
+ */
+export async function updateConnectedProject(
+  db: D1Like,
+  orgId: string,
+  id: string,
+  update: ConnectedProjectSecretsUpdate,
+  vaultKey: string | undefined,
+): Promise<UpdateConnectedProjectResult> {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  if (update.statusKey !== undefined) {
+    const sealed = await encryptSecretValue(update.statusKey, vaultKey);
+    sets.push("status_key_ciphertext = ?", "status_key_iv = ?", "status_key_hint = ?");
+    values.push(sealed.ciphertextB64, sealed.ivB64, statusKeyHint(update.statusKey));
+  }
+  if (update.tokenRef !== undefined) {
+    sets.push("token_ref = ?");
+    values.push(update.tokenRef);
+  }
+  if (sets.length > 0) {
+    const tokenGuard =
+      update.tokenRef !== undefined ? " AND EXISTS (SELECT 1 FROM deploy_tokens WHERE token_ref = ? AND org_id = ? AND status = 'active')" : "";
+    const binds = [...values, orgId, id, ...(update.tokenRef !== undefined ? [update.tokenRef, orgId] : [])];
+    const result = await db
+      .prepare(`UPDATE connected_projects SET ${sets.join(", ")} WHERE org_id = ? AND id = ?${tokenGuard}`)
+      .bind(...binds)
+      .run();
+    if (Number(result.meta?.changes ?? 0) === 0) {
+      // Removed meanwhile, or the token was revoked between the route's check and this write.
+      const still = await getConnectedProjectRow(db, orgId, id);
+      return { ok: false, reason: still && update.tokenRef !== undefined ? "token_not_active" : "not_found" };
+    }
+  }
+  const row = await getConnectedProjectRow(db, orgId, id);
+  return row ? { ok: true, project: toConnectedProjectView(row) } : { ok: false, reason: "not_found" };
+}
+
 export async function deleteConnectedProject(db: D1Like, orgId: string, id: string): Promise<boolean> {
   const row = await getConnectedProjectRow(db, orgId, id);
   if (!row) return false;

@@ -66,12 +66,13 @@ const tokenRow = (tokenRef: string, accountName: string, status: "active" | "rev
   accountId: "a".repeat(32),
   accountName,
   tokenLast4: last4,
-  scopes: [],
+  scopes: [] as string[],
   status,
   createdAt: "x",
   lastVerifiedAt: null,
 });
 let orgTokens: Array<ReturnType<typeof tokenRow>> = [];
+let tokensFail = false;
 
 function setRole(role: StudioOrgRole) {
   useStudioStore.getState().resetStore({
@@ -95,6 +96,7 @@ beforeEach(() => {
   orgTokens = [tokenRow("tok_ref_1", "Main", "active", "abcd"), tokenRow("tok_ref_old", "Old", "revoked", "zzzz")];
   overviewBody = overview();
   requests.length = 0;
+  tokensFail = false;
   setRole("owner");
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -107,7 +109,10 @@ beforeEach(() => {
       orgTokens = [saved, ...orgTokens];
       return json(saved, 201);
     }
-    if (url.endsWith("/cloudflare-tokens")) return json({ tokens: orgTokens });
+    if (url.endsWith("/cloudflare-tokens")) {
+      if (tokensFail) return json({ error: { code: "TOKENS_DOWN", message: "Cloudflare tokens could not be listed" } }, 500);
+      return json({ tokens: orgTokens });
+    }
     if (url.includes("/overview")) return json(overviewBody);
     if (url.endsWith("/connected-projects") && method === "POST") {
       if (body.dataset === "taken") return json({ error: { code: "INVALID_DATASET", message: "dataset must be lower-case letters" } }, 400);
@@ -116,6 +121,19 @@ beforeEach(() => {
       return json(created, 201);
     }
     if (url.endsWith("/connected-projects")) return json({ orgId: "org_acme", projects });
+    if (method === "PATCH") {
+      if (body.statusKey === "refused key")
+        return json({ error: { code: "INVALID_STATUS_KEY", message: "statusKey must be 1 to 512 visible ASCII characters" } }, 400);
+      const id = url.split("/").pop();
+      const current = projects.find((p) => p.id === id)!;
+      const updated = {
+        ...current,
+        ...(body.statusKey ? { statusKeyHint: `••••${String(body.statusKey).slice(-4)}` } : {}),
+        ...(body.tokenRef ? { tokenRef: body.tokenRef } : {}),
+      };
+      projects = projects.map((p) => (p.id === id ? updated : p));
+      return json(updated);
+    }
     if (method === "DELETE") {
       projects = projects.filter((p) => !url.endsWith(p.id));
       return json({ ok: true });
@@ -250,6 +268,104 @@ describe("Connected projects view", () => {
     expect(requests.some((r) => r.url.includes("/environments"))).toBe(false);
   });
 
+  test("replace key: write-only, sends only the new key, shows the new hint, and the project stays", async () => {
+    renderView();
+    const toggle = await screen.findByTestId("connected-replace-cpj_shop");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    const keyInput = screen.getByTestId("connected-replace-status-key-cpj_shop") as HTMLInputElement;
+    expect(keyInput.type).toBe("password");
+    expect(keyInput.value).toBe("");
+    fireEvent.change(keyInput, { target: { value: "a-made-up-rotated-key-w999" } });
+    fireEvent.submit(screen.getByTestId("connected-replace-form-cpj_shop"));
+
+    await waitFor(() => expect(screen.getByTestId("connected-replace-saved-cpj_shop").textContent).toBe("Replaced. Key on file: ••••w999."));
+    const patch = requests.find((r) => r.method === "PATCH");
+    expect(patch?.url).toBe("/api/orgs/org_acme/connected-projects/cpj_shop");
+    expect(patch?.body).toEqual({ statusKey: "a-made-up-rotated-key-w999" });
+    expect((screen.getByTestId("connected-replace-status-key-cpj_shop") as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(screen.getByTestId("connected-project-cpj_shop").textContent).toContain("key ••••w999"));
+    expect(requests.some((r) => r.method === "DELETE" || (r.method === "POST" && r.url.endsWith("/connected-projects")))).toBe(false);
+  });
+
+  test("replace token: lists active vault tokens, analytics-only first and labelled, marks the current one, and sends only the chosen reference", async () => {
+    orgTokens = [...orgTokens, { ...tokenRow("tok_ref_2", "Rotated", "active", "ef01"), scopes: ["analytics:read"] }];
+    renderView();
+    fireEvent.click(await screen.findByTestId("connected-replace-cpj_shop"));
+    const select = screen.getByTestId("connected-replace-token-cpj_shop") as HTMLSelectElement;
+    await waitFor(() => expect([...select.options].map((o) => o.value)).toEqual(["", "tok_ref_2", "tok_ref_1"]));
+    expect(select.value).toBe("");
+    expect(select.options[1]!.textContent).toBe("Rotated (…ef01) · analytics only");
+    expect(select.options[2]!.textContent).toBe("Main (…abcd) (current)");
+    fireEvent.change(select, { target: { value: "tok_ref_2" } });
+    fireEvent.submit(screen.getByTestId("connected-replace-form-cpj_shop"));
+    await waitFor(() => expect(requests.some((r) => r.method === "PATCH")).toBe(true));
+    expect(requests.find((r) => r.method === "PATCH")?.body).toEqual({ tokenRef: "tok_ref_2" });
+    await waitFor(() => expect(screen.getByTestId("connected-replace-saved-cpj_shop").textContent).toBe("Replaced. Key on file: ••••9c21."));
+  });
+
+  test("replace with nothing entered asks for a value and sends nothing; a refusal from Studio is an alert", async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId("connected-replace-cpj_shop"));
+    fireEvent.submit(screen.getByTestId("connected-replace-form-cpj_shop"));
+    expect((await screen.findByTestId("connected-replace-empty-cpj_shop")).getAttribute("role")).toBe("alert");
+    expect(requests.some((r) => r.method === "PATCH")).toBe(false);
+
+    fireEvent.change(screen.getByTestId("connected-replace-status-key-cpj_shop"), { target: { value: "refused key" } });
+    fireEvent.submit(screen.getByTestId("connected-replace-form-cpj_shop"));
+    const alert = await screen.findByTestId("connected-replace-error-cpj_shop");
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.textContent).toContain("1 to 512 visible ASCII characters");
+    expect(screen.queryByTestId("connected-replace-empty-cpj_shop")).toBeNull();
+  });
+
+  test("the empty-form alert clears once a key is typed or a token chosen", async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId("connected-replace-cpj_shop"));
+    fireEvent.submit(screen.getByTestId("connected-replace-form-cpj_shop"));
+    await screen.findByTestId("connected-replace-empty-cpj_shop");
+    fireEvent.change(screen.getByTestId("connected-replace-status-key-cpj_shop"), { target: { value: "x" } });
+    expect(screen.queryByTestId("connected-replace-empty-cpj_shop")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("connected-replace-status-key-cpj_shop"), { target: { value: "" } });
+    fireEvent.submit(screen.getByTestId("connected-replace-form-cpj_shop"));
+    await screen.findByTestId("connected-replace-empty-cpj_shop");
+    await waitFor(() => expect((screen.getByTestId("connected-replace-token-cpj_shop") as HTMLSelectElement).options.length).toBe(2));
+    fireEvent.change(screen.getByTestId("connected-replace-token-cpj_shop"), { target: { value: "tok_ref_1" } });
+    expect(screen.queryByTestId("connected-replace-empty-cpj_shop")).toBeNull();
+  });
+
+  test("a token list that fails to load shows its error in the replace form", async () => {
+    tokensFail = true;
+    renderView();
+    fireEvent.click(await screen.findByTestId("connected-replace-cpj_shop"));
+    const alert = await screen.findByTestId("connected-replace-tokens-error-cpj_shop", {}, { timeout: 5_000 });
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.textContent).toContain("Cloudflare tokens could not be listed");
+  });
+
+  test("both status-key fields ask password managers not to fill or save them", async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId("connected-replace-cpj_shop"));
+    for (const testId of ["connected-input-status-key", "connected-replace-status-key-cpj_shop"]) {
+      const el = screen.getByTestId(testId);
+      expect(el.getAttribute("autocomplete")).toBe("new-password");
+      expect(el.getAttribute("data-1p-ignore")).toBe("true");
+      expect(el.getAttribute("data-lpignore")).toBe("true");
+    }
+  });
+
+  test("a revoked token or an unreadable key points to Replace key or token, not to removing the project", async () => {
+    overviewBody = overview({ status: { error: "STATUS_KEY_UNREADABLE" }, traffic: { error: "TOKEN_UNAVAILABLE" } });
+    renderView();
+    fireEvent.click(await screen.findByTestId("connected-open-cpj_shop"));
+    expect((await screen.findByTestId("connected-status-error")).textContent).toContain("Replace key or token");
+    expect(screen.getByTestId("connected-traffic-error").textContent).toContain("Replace key or token");
+    expect(screen.getByTestId("connected-traffic-error").textContent).not.toMatch(/remove the project/i);
+  });
+
   test("remove asks for confirmation, then removes", async () => {
     renderView();
     fireEvent.click(await screen.findByTestId("connected-remove-cpj_shop"));
@@ -265,6 +381,7 @@ describe("Connected projects view", () => {
     expect(screen.getByTestId("connected-overview-forbidden")).toBeTruthy();
     expect(screen.queryByTestId("connected-add")).toBeNull();
     expect(screen.queryByTestId("connected-remove-cpj_shop")).toBeNull();
+    expect(screen.queryByTestId("connected-replace-cpj_shop")).toBeNull();
     expect(requests.some((r) => r.url.includes("/overview"))).toBe(false);
   });
 
@@ -283,8 +400,15 @@ describe("Connected projects view", () => {
       expect(el.id).toBeTruthy();
       expect(document.querySelector(`label[for="${CSS.escape(el.id)}"]`)).toBeTruthy();
     }
-    for (const testId of ["connected-open-cpj_shop", "connected-remove-cpj_shop", "connected-add-submit"]) {
+    for (const testId of ["connected-open-cpj_shop", "connected-remove-cpj_shop", "connected-replace-cpj_shop", "connected-add-submit"]) {
       expect(screen.getByTestId(testId).tagName).toBe("BUTTON");
     }
+    fireEvent.click(screen.getByTestId("connected-replace-cpj_shop"));
+    for (const testId of ["connected-replace-status-key-cpj_shop", "connected-replace-token-cpj_shop"]) {
+      const el = screen.getByTestId(testId);
+      expect(el.getAttribute("tabindex")).not.toBe("-1");
+      expect(document.querySelector(`label[for="${CSS.escape(el.id)}"]`)).toBeTruthy();
+    }
+    expect(screen.getByTestId("connected-replace-submit-cpj_shop").tagName).toBe("BUTTON");
   });
 });
