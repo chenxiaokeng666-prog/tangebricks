@@ -19,9 +19,23 @@ interface McpAgentTool {
   description?: string;
 }
 
+/**
+ * One tool call the agent made, as the agent saw it: the tool and the route's HTTP status, or null when no status came
+ * back (a tool error with no structured result, or a call whose client threw: `attempted`). A null status matches
+ * whatever an audit lists for that tool.
+ */
+export interface KnownToolCall {
+  tool: string;
+  status: number | null;
+  /** The client threw (the app may still have written the call's rows). */
+  attempted?: true;
+}
+
 interface McpAgent {
   protocolVersion: string | undefined;
   tools: McpAgentTool[];
+  /** Every tool call this agent made, in order (story 3.9: the calls an audit of the key must list). */
+  calls: KnownToolCall[];
   call(name: string, args: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown>; isError: boolean }>;
   close(): Promise<void>;
 }
@@ -52,17 +66,22 @@ async function connectMcpAgent(options: McpAgentOptions): Promise<McpAgent> {
     cursor = page.nextCursor;
     if (!cursor) break;
   }
+  const calls: KnownToolCall[] = [];
   return {
     protocolVersion: transport.protocolVersion,
     tools,
+    calls,
     async call(name, args) {
-      const result = (await client.callTool({ name, arguments: args })) as {
-        structuredContent?: { status?: unknown; body?: unknown };
-        isError?: boolean;
-        content?: Array<{ text?: string }>;
-      };
+      let result: { structuredContent?: { status?: unknown; body?: unknown }; isError?: boolean; content?: Array<{ text?: string }> };
+      try {
+        result = (await client.callTool({ name, arguments: args })) as typeof result;
+      } catch (error) {
+        calls.push({ tool: name, status: null, attempted: true });
+        throw error;
+      }
       const structured = result.structuredContent;
       const status = typeof structured?.status === "number" ? structured.status : 0;
+      calls.push({ tool: name, status: status > 0 ? status : null });
       const body =
         structured?.body && typeof structured.body === "object" ? (structured.body as Record<string, unknown>) : { text: result.content?.[0]?.text ?? "" };
       return { status, body, isError: result.isError === true };
@@ -103,6 +122,8 @@ export interface SecondAgentReport {
     create: { tool: string; status: number; id: string | null } | null;
     read: { tool: string; status: number; sameRow: boolean } | null;
     readOnlyKey: { toolCount: number; writeToolsListed: number; writeRefusedStatus: number; writeRefusedCode: string | null } | null;
+    /** Story 3.9: every tool call each key made, in order (what `pnpm app:audit` must list for that key). */
+    calls: { full: KnownToolCall[]; readOnly: KnownToolCall[] };
   };
 }
 
@@ -112,7 +133,15 @@ export interface SecondAgentReport {
  * and its write is refused. Without a read-only key the line is partial at best.
  */
 export async function secondAgentViaMcp(options: McpAgentOptions & { readKey?: string }): Promise<SecondAgentReport> {
-  const detail: SecondAgentReport["detail"] = { protocolVersion: null, toolCount: 0, entity: null, create: null, read: null, readOnlyKey: null };
+  const detail: SecondAgentReport["detail"] = {
+    protocolVersion: null,
+    toolCount: 0,
+    entity: null,
+    create: null,
+    read: null,
+    readOnlyKey: null,
+    calls: { full: [], readOnly: [] },
+  };
   const fail = (why: string): SecondAgentReport => ({ outcome: "fail", evidence: `second agent over /mcp: ${why}`, detail });
   let agent: McpAgent;
   try {
@@ -120,6 +149,7 @@ export async function secondAgentViaMcp(options: McpAgentOptions & { readKey?: s
   } catch (error) {
     return fail(`could not connect (${error instanceof Error ? error.message.slice(0, 200) : String(error)})`);
   }
+  detail.calls.full = agent.calls;
   try {
     detail.protocolVersion = agent.protocolVersion ?? null;
     detail.toolCount = agent.tools.length;
@@ -152,6 +182,7 @@ export async function secondAgentViaMcp(options: McpAgentOptions & { readKey?: s
 
     if (options.readKey) {
       const reader = await connectMcpAgent({ ...options, key: options.readKey, clientName: "second-agent-read-only" });
+      detail.calls.readOnly = reader.calls;
       try {
         const writeListed = reader.tools.filter((t) => t.annotations?.readOnlyHint !== true).length;
         const refused = await reader.call(entityTool.name, { body: built.row });
@@ -177,6 +208,9 @@ export async function secondAgentViaMcp(options: McpAgentOptions & { readKey?: s
       evidence: `second agent over the app's /mcp (MCP ${detail.protocolVersion ?? "?"}, scoped API key): ${agent.tools.length} tools; ${entityTool.name} ${built.status}, ${readTool} ${read.status} (same row)${readOnly}`,
       detail,
     };
+  } catch (error) {
+    // A call that threw (the connection dropped, say) is still in detail.calls, as attempted, for line 11 to match.
+    return fail(`a tool call failed (${error instanceof Error ? error.message.slice(0, 200) : String(error)})`);
   } finally {
     await agent.close().catch(() => {});
   }

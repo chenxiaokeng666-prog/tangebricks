@@ -688,6 +688,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     // Story 3.8: API keys (minted by a signed-in owner), the usage_ledgers entity behind them, the audit log, and /mcp as
     // the real sdk handler with the reference template's own derived tools.
     const apiKeys = new Map<string, { id: string; scopes: string[] }>();
+    let auditClock = 0;
     const ledgerRows = new Map<string, Record<string, unknown>>();
     const auditEvents: Array<Record<string, unknown>> = [];
     const mcpDb = openSqliteD1(":memory:");
@@ -705,7 +706,14 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       },
       audit: {
         record: async (_db, _ws, entry) =>
-          auditEvents.push({ action: entry.action, actor_id: entry.actorId, target_id: entry.targetId, metadata: entry.metadata ?? {}, via_capability: true }),
+          auditEvents.push({
+            action: entry.action,
+            actor_id: entry.actorId,
+            target_id: entry.targetId,
+            metadata: entry.metadata ?? {},
+            via_capability: true,
+            created_at: new Date(Date.UTC(2026, 10, 29) + (auditClock += 1)).toISOString(),
+          }),
       },
       dispatch: (request) => handle(request),
       db: () => mcpDb,
@@ -729,6 +737,14 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       const bearer = /^Bearer (sk_live_\w+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
       if (!bearer && request.method !== "GET" && request.headers.get("origin") !== url.origin) return json(403, { code: "CSRF_ORIGIN_MISMATCH" });
       const apiKey = bearer ? apiKeys.get(bearer) : undefined;
+      // Story 3.9: audit-trail's own-events read (actor=self) with a key, as `pnpm app:audit` sends it.
+      if (url.pathname === "/api/audit/events" && bearer) {
+        if (!apiKey) return json(401, { error: { code: "INVALID_API_KEY" } });
+        if (url.searchParams.get("actor") !== "self") return json(403, { error: { code: "FORBIDDEN_PERMISSION" } });
+        const own = auditEvents.filter((e) => e.actor_id === `apikey:${apiKey.id}`).reverse();
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        return json(200, { events: own.slice(offset, offset + Number(url.searchParams.get("limit") ?? 50)) });
+      }
       if (url.pathname.startsWith("/api/usage_ledgers")) {
         if (!apiKey) return json(401, { error: { code: "INVALID_API_KEY" } });
         if (!apiKey.scopes.includes("*") && request.method !== "GET")
@@ -918,6 +934,14 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           rowsNameToolStatusAndKey: true,
           fullKeyOutcomeRows: 2,
           argumentsOrKeysInRows: false,
+        },
+        // Story 3.9: pnpm app:audit, with each key, lists exactly that key's calls.
+        auditCli: {
+          benchmarkLine11: { outcome: "pass" },
+          keys: [
+            { label: "full key", exitCode: 0, listed: ["create_usage_ledgers 201", "get_usage_ledgers 200"], match: true, error: null },
+            { label: "read-only key", exitCode: 0, listed: ["create_usage_ledgers 403"], match: true, error: null },
+          ],
         },
       });
       expect(steps.redeployUnchanged).toMatchObject({ action: "noop", writeCalls: 0 });

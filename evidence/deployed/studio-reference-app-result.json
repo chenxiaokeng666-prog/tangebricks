@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-29T02:37:31.419Z",
-  "finishedAt": "2026-11-29T02:40:11.799Z",
+  "commandStartedAt": "2026-11-29T03:33:20.391Z",
+  "finishedAt": "2026-11-29T03:35:49.594Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-9ca95c5b",
-  "prefix": "px-tangebricks-test-9ca95c5b-",
+  "project": "tangebricks-test-f0126694",
+  "prefix": "px-tangebricks-test-f0126694-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,7 +31,7 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-9ca95c5b-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-f0126694-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "publicClient": {
@@ -62,7 +62,7 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace 9676"
+        "name": "Reference workspace cf5d"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
@@ -110,6 +110,41 @@
         "rowsNameToolStatusAndKey": true,
         "fullKeyOutcomeRows": 2,
         "argumentsOrKeysInRows": false
+      },
+      "auditCli": {
+        "command": "pnpm app:audit --json <app origin> (APP_API_KEY: the key)",
+        "benchmarkLine11": {
+          "outcome": "pass",
+          "evidence": "pnpm app:audit --json <app> with APP_API_KEY (GET /api/audit/events?actor=self): full key: 2 call(s) listed (create_usage_ledgers 201, get_usage_ledgers 200), the calls it made; read-only key: 1 call(s) listed (create_usage_ledgers 403), the calls it made"
+        },
+        "keys": [
+          {
+            "label": "full key",
+            "exitCode": 0,
+            "listed": [
+              "create_usage_ledgers 201",
+              "get_usage_ledgers 200"
+            ],
+            "known": [
+              "create_usage_ledgers 201",
+              "get_usage_ledgers 200"
+            ],
+            "match": true,
+            "error": null
+          },
+          {
+            "label": "read-only key",
+            "exitCode": 0,
+            "listed": [
+              "create_usage_ledgers 403"
+            ],
+            "known": [
+              "create_usage_ledgers 403"
+            ],
+            "match": true,
+            "error": null
+          }
+        ]
       }
     },
     "email": {
@@ -172,15 +207,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-9ca95c5b-preview-graphs"
+        "name": "px-tangebricks-test-f0126694-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-9ca95c5b-preview"
+        "name": "px-tangebricks-test-f0126694-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-9ca95c5b-preview-db"
+        "name": "px-tangebricks-test-f0126694-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -189,5 +224,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "6f168cc7d3fdcdf6109c026450031628c2923c9e79c20612e60087f8f9ab3923"
+  "callsSha256": "60742aab4e4e53bcf9c1806c2004298e34a464d65086ec9883f73690e2654883"
 }

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.0 — a caller reads its own events (story 3.9: the API-key audit CLI)
+
+### Added
+
+- `GET /audit/events?actor=self` lists only the caller's own events: for an API key, the rows whose actor is
+  `apikey:<keyId>` (its MCP `mcp.tool_call` rows among them). It needs nothing beyond the verified workspace context, so
+  a read-only key can audit itself (`pnpm app:audit`). `actorId` naming the caller's own actor is the same read. Any
+  other `actor` value is 400 `VALIDATION_ERROR`, and so is `actor=self` with an `actorId` naming someone else.
+- Permission `audit_events.read` ("Read every actor's audit events in the workspace"): checked by `GET /audit/events`
+  without `actor=self` (all actors, or `actorId` naming another actor) and by `GET /audit/export`, with the sdk's
+  `requirePermission`. Its default roles are every member, which is what both routes allowed before, so no caller's
+  access changes. Minor: one query value and one permission are added; the request and answer shapes do not change.
+
+### Changed
+
+- `GET /audit/events` (and the CSV export) order rows by `created_at DESC, id DESC`: rows with the same timestamp come in
+  a fixed order, so `limit`/`offset` paging neither repeats nor skips one. The order of rows with different timestamps
+  does not change.
+
 ## 1.2.0 — the app's MCP server audits through this brick (story 3.8)
 
 ### Changed (public route behaviour)

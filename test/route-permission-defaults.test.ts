@@ -3,11 +3,12 @@
 // route-permission gate itself (scripts/lib/route-permissions-core.ts, reading the bricks' sources and manifests), and
 // each must have a pin below, or the test fails. A pin types out today's rule by hand (it is not read from the brick)
 // and is compared with the declared `defaultRoles`; then every role, an API-key caller of each key role, a caller with no
-// session and a signed-in caller without a verified workspace context are each sent to the route.
+// session and a signed-in caller without a verified workspace context are each sent to the route. Story 3.9 pins the
+// permissioned read routes (which the gate, listing mutating routes, does not see) by hand at the end.
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { API_KEY_AUTHENTICATION, AUTHENTICATED_BY_VAR, applyMigration, entityDdl, parseEntities } from "@poc/sdk";
+import { API_KEY_AUTHENTICATION, AUTHENTICATED_BY_VAR, PERMISSION_RESOLVER_VAR, applyMigration, entityDdl, parseEntities } from "@poc/sdk";
 import type { D1Like, PermissionTable } from "@poc/sdk";
 import { checkBrick } from "../scripts/lib/route-permissions-core.ts";
 import type { BrickInput, MutatingRoute } from "../scripts/lib/route-permissions-core.ts";
@@ -18,7 +19,7 @@ import { createNotificationRoutes } from "../bricks/in-app-notifications/src/ind
 import { createMeteringRoutes } from "../bricks/metered-usage/src/index.ts";
 import { createWorkspaceRoutes } from "../bricks/multi-workspace/src/index.ts";
 import { createApiKeyRoutes } from "../bricks/public-api-keys/src/index.ts";
-import { createRbacRoutes } from "../bricks/rbac-policy/src/index.ts";
+import { createPermissionResolver, createRbacRoutes } from "../bricks/rbac-policy/src/index.ts";
 import { createPlanRoutes } from "../bricks/subscription-plans/src/index.ts";
 
 const db = env.DB as unknown as D1Like;
@@ -440,6 +441,93 @@ describe("route permission defaults without a resolver (story 3.4)", () => {
       await reset();
       expect((await send(pin, method, "no-session")).status, "no session").toBe(pin.noSession);
       expect((await send(pin, method, "no-ctx")).status, "no verified context").toBe(pin.noCtx);
+    },
+  );
+});
+
+// Story 3.9: permissioned routes that change nothing (the gate lists mutating routes only), pinned by hand the same way.
+// audit-trail's `audit_events.read` guards reading every actor's events; its defaults are every member, as the routes
+// allowed before it existed. A caller's own events (`actor=self`) need no permission.
+const auditApp = (resolver?: "session" | "api-key") =>
+  appOf((app) => {
+    if (resolver)
+      app.use("*", async (c, next) => {
+        c.set(PERMISSION_RESOLVER_VAR as never, createPermissionResolver(db, { apiKey: resolver === "api-key" }) as never);
+        await next();
+      });
+    app.route("/", createAuditRoutes());
+  });
+const READ_PINS: Record<string, Pin & { brick: string; method: "GET" }> = {
+  "audit-trail GET /audit/events": {
+    brick: "audit-trail",
+    method: "GET",
+    path: "/audit/events",
+    permission: "audit_events.read",
+    allowed: EVERYONE,
+    apiKey: "defaults",
+    noSession: 400,
+    noCtx: 400,
+    app: () => auditApp(),
+  },
+  "audit-trail GET /audit/export": {
+    brick: "audit-trail",
+    method: "GET",
+    path: "/audit/export",
+    permission: "audit_events.read",
+    allowed: EVERYONE,
+    apiKey: "defaults",
+    noSession: 400,
+    noCtx: 400,
+    app: () => auditApp(),
+  },
+};
+
+describe("permissioned read routes keep their defaults (story 3.9)", () => {
+  it.each(Object.entries(READ_PINS))(
+    "%s allows exactly today's roles, API keys by their role, and a custom role only through the exact grant",
+    async (_key, pin) => {
+      const table = Object.values(tables[`../bricks/${pin.brick}/src/permissions.ts`] ?? {})[0]!;
+      expect([...table.permissions[pin.permission]!.defaultRoles].sort()).toEqual([...pin.allowed].sort());
+      expect(sources[`../bricks/${pin.brick}/src/routes.ts`]).toContain(`"${pin.permission}"`);
+      for (const role of ROLES) {
+        await reset();
+        expect((await send(pin, pin.method, { role })).status, role).toBe(200);
+        if (role !== "owner") expect((await send(pin, pin.method, { role, apiKey: true })).status, `API key (${role})`).toBe(200);
+      }
+      expect((await send(pin, pin.method, "no-session")).status, "no session").toBe(pin.noSession);
+      expect((await send(pin, pin.method, "no-ctx")).status, "no verified context").toBe(pin.noCtx);
+
+      // A role outside the defaults (a custom one) is refused without a grant; with rbac-policy's resolver it passes
+      // through the exact grant `audit-trail/audit_events:read` only: never a wildcard, never for an API key.
+      const custom = async (resolver: "session" | "api-key" | undefined) => {
+        const res = await auditApp(resolver).request(pin.path, { headers: { "x-test-user": "u_target", "x-test-role": "guest" } }, { DB: db });
+        const body = (await res
+          .text()
+          .then((t) => JSON.parse(t) as unknown)
+          .catch(() => ({}))) as { error?: { code?: string } };
+        return { status: res.status, code: body.error?.code };
+      };
+      const grant = async (resource: string, action: string) => {
+        await db.prepare("DELETE FROM rbac_permissions WHERE role_id = 'role_pin'").run();
+        await db.prepare("INSERT INTO rbac_permissions (role_id, resource, action) VALUES ('role_pin', ?, ?)").bind(resource, action).run();
+      };
+      await reset();
+      expect(await custom(undefined)).toEqual({ status: 403, code: "FORBIDDEN_PERMISSION" });
+      await db.prepare("INSERT INTO rbac_role_assignments (workspace_id, user_id, role_id) VALUES (?, 'u_target', 'role_pin')").bind(WS).run();
+      expect((await custom("session")).status, "assigned role, no grant").toBe(403);
+      await grant("*", "*");
+      expect((await custom("session")).status, "wildcard grant").toBe(403);
+      await grant("audit-trail/audit_events", "*");
+      expect((await custom("session")).status, "wildcard action").toBe(403);
+      await grant("audit-trail/audit_events", "read");
+      expect((await custom("session")).status, "exact grant").toBe(200);
+      expect((await custom("api-key")).status, "exact grant, API key").toBe(403);
+      // Its own events need no permission at all.
+      if (pin.path === "/audit/events") {
+        await db.prepare("DELETE FROM rbac_role_assignments").run();
+        const own = await auditApp().request("/audit/events?actor=self", { headers: { "x-test-user": "u_target", "x-test-role": "guest" } }, { DB: db });
+        expect(own.status).toBe(200);
+      }
     },
   );
 });

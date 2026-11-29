@@ -132,6 +132,12 @@ It proves that a stranger can open a deployed app and sign up, with no access ke
      read over plain HTTP with the key must answer the same; `/mcp` with no key, or with only the session cookie, must
      answer 401; the owner's audit log, counting only the rows the app wrote itself (`via_capability`), must hold an
      `mcp.tool_call` attempt row and an outcome row (tool, status, key id) for each call, and never a key. Both keys join the secrets the evidence is checked against;
+   - story 3.9 (still step 4a): `pnpm app:audit --json <app>` ([the API-key audit CLI](app-audit-cli.md)) runs once with
+     each key in `APP_API_KEY` and must list exactly the calls the second agent made with that key (tool and status:
+     the full key's create and read, the read-only key's refused create), read through the app's own
+     `GET /api/audit/events?actor=self`. This is benchmark line 11, judged by the same code
+     (`scripts/lib/app-audit-check.ts`), and it must pass; the evidence records each key's listing (`steps.mcp.auditCli`),
+     never a key;
    - story 3.3: asks for a password reset (an unknown email must get the same answer). The script reads the reset mail
      from the app's outbox (`GET /api/message-outbox`, omnichannel-outbound) with the preview's access key; without the
      key the read must answer exactly like a path that does not exist. Each emailed link must be the app's page with the

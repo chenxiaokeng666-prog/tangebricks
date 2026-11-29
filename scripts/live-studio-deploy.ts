@@ -75,6 +75,7 @@ import type { CallLine, StudioCall, TeardownRecord } from "./lib/live-studio.ts"
 import { recordLiveIntegrity } from "./lib/live-evidence.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
+import { auditCliCheck } from "./lib/app-audit-check.ts";
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
 export { LiveProofRefusal, createGuardedFetch, nodeBundler, runTeardownOnly } from "./lib/live-studio.ts";
@@ -1039,7 +1040,8 @@ async function runReferenceAppProof(p: {
     `4. no access key: GET / ${landing.status} (landing page), sign-up ${signUp.status}, sign-in ${signIn.status}, workspace ${created.status}; no session ${noSession.status}; Workflow trigger ${trigger.status}`,
   );
 
-  // ---- 4a. story 3.8: a second agent operates the app through the app's own MCP server, with scoped API keys
+  // ---- 4a. story 3.8: a second agent operates the app through the app's own MCP server, with scoped API keys; story 3.9:
+  // then `pnpm app:audit` lists each key's calls (benchmark line 11)
   p.setPhase("mcp");
   const workspaceId = (created.json.workspace as { id?: string } | undefined)?.id ?? "";
   await runMcpSecondAgent({ ...p, browser, origin, workspaceId });
@@ -1089,7 +1091,9 @@ async function runReferenceAppProof(p: {
  * through the read tool; with the read-only key it sees no write tool and its create is refused (403). The same read over
  * plain HTTP with the key must give the same answer. A caller with no key, or with only the session cookie, is refused
  * (401). The owner then reads the audit log: one mcp.tool_call row per call, with the tool, the status and the key id.
- * The keys join the secrets every evidence file is checked against.
+ * The keys join the secrets every evidence file is checked against. Story 3.9: `pnpm app:audit` (the command, run in-process
+ * with each key in APP_API_KEY) then lists what each key did through the app's own audit route (`actor=self`), and must
+ * list exactly the calls the second agent made with it (benchmark line 11).
  */
 async function runMcpSecondAgent(p: {
   steps: Record<string, unknown>;
@@ -1138,6 +1142,14 @@ async function runMcpSecondAgent(p: {
   const outcomes = events.filter((e) => e.metadata?.phase === "outcome");
   const attempts = events.filter((e) => e.metadata?.phase === "attempt");
   const auditText = JSON.stringify(events);
+  const auditCli = await auditCliCheck({
+    origin,
+    fetch: p.workerFetch,
+    keys: [
+      { label: "full key", key: fullKey, calls: report.detail.calls.full },
+      { label: "read-only key", key: readKey, calls: report.detail.calls.readOnly },
+    ],
+  });
 
   p.steps.mcp = {
     accessKeySent: false,
@@ -1166,6 +1178,12 @@ async function runMcpSecondAgent(p: {
       fullKeyOutcomeRows: outcomes.filter((e) => e.metadata?.keyId === fullKeyId).length,
       argumentsOrKeysInRows: [fullKey, readKey].some((k) => k && auditText.includes(k)),
     },
+    // Story 3.9: the CLI's own listing per key (tool and status), next to the calls the key made.
+    auditCli: {
+      command: "pnpm app:audit --json <app origin> (APP_API_KEY: the key)",
+      benchmarkLine11: { outcome: auditCli.outcome, evidence: auditCli.evidence },
+      keys: auditCli.keys.map((k) => ({ label: k.label, exitCode: k.exitCode, listed: k.listed, known: k.known, match: k.match, error: k.error })),
+    },
   };
   const step = p.steps.mcp as {
     audit: { outcomeRows: number; everyAttemptHasOutcome: boolean; rowsNameToolStatusAndKey: boolean; argumentsOrKeysInRows: boolean };
@@ -1188,8 +1206,9 @@ async function runMcpSecondAgent(p: {
       !step.audit.argumentsOrKeysInRows,
     p.steps.mcp,
   );
+  must("pnpm app:audit lists exactly the calls each key made, read-only key included (benchmark line 11 passes)", auditCli.outcome === "pass", p.steps.mcp);
   say(
-    `4a. MCP: no key ${noKey.status}, cookie only ${cookieOnly.status}; second agent (MCP ${String(report.detail.protocolVersion)}): ${report.detail.toolCount} tools, ${report.detail.create?.tool} ${report.detail.create?.status}, ${report.detail.read?.tool} ${report.detail.read?.status}; read-only key: ${report.detail.readOnlyKey?.toolCount} tools, write ${report.detail.readOnlyKey?.writeRefusedStatus}; audit rows ${attempts.length} attempts, ${outcomes.length} outcomes; line 12 ${report.outcome}`,
+    `4a. MCP: no key ${noKey.status}, cookie only ${cookieOnly.status}; second agent (MCP ${String(report.detail.protocolVersion)}): ${report.detail.toolCount} tools, ${report.detail.create?.tool} ${report.detail.create?.status}, ${report.detail.read?.tool} ${report.detail.read?.status}; read-only key: ${report.detail.readOnlyKey?.toolCount} tools, write ${report.detail.readOnlyKey?.writeRefusedStatus}; audit rows ${attempts.length} attempts, ${outcomes.length} outcomes; line 12 ${report.outcome}; app:audit ${auditCli.keys.map((k) => `${k.label} ${k.listed.length} call(s)${k.match ? "" : " (mismatch)"}`).join(", ")}, line 11 ${auditCli.outcome}`,
   );
 }
 

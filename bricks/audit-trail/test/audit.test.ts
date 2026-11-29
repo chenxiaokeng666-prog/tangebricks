@@ -211,4 +211,75 @@ describe("Audit Trail HTTP API", () => {
     expect(events[0]).toMatchObject({ actor_id: "usr_carol", actor_type: "user", actor_email: "carol@example.com" });
     expect(await new AuditTrailService(db).list(WS_ALPHA, { actorId: "usr_ceo" })).toHaveLength(0);
   });
+  it("story 3.9: actor=self lists only the caller's own events; every other actor needs audit_events.read (403 without it)", async () => {
+    const service = new AuditTrailService(db);
+    const row = (actorId: string, action: string, targetId: string, workspaceId = WS_ALPHA) =>
+      service.record({ workspaceId, actorId, action, targetType: "mcp_tool", targetId });
+    await row("apikey:key_1", "mcp.tool_call", "create_books");
+    await row("apikey:key_1", "mcp.tool_call", "get_books");
+    await row("apikey:key_2", "mcp.tool_call", "list_books");
+    await row("usr_alice", "member.invited", "usr_bob");
+    await row("apikey:key_1", "mcp.tool_call", "other_workspace", WS_BETA);
+
+    const app = new Hono<AuditEnv>();
+    app.use("/api/*", stubWorkspaceContext);
+    app.route("/api", createAuditRoutes());
+    const get = async (query: string, user: string, role: string) => {
+      const res = await app.request(
+        `/api/audit/events${query}`,
+        { headers: { "x-workspace-id": WS_ALPHA, "x-test-user": user, "x-test-role": role } },
+        { DB: db },
+      );
+      return { status: res.status, body: (await res.json()) as { events?: Array<{ actor_id: string; target_id: string }>; error?: { code: string } } };
+    };
+
+    // A key (member role by default) reads its own rows only, in its own workspace.
+    const own = await get("?actor=self", "apikey:key_1", "member");
+    expect(own.status).toBe(200);
+    expect(own.body.events!.map((e) => e.target_id).sort()).toEqual(["create_books", "get_books"]);
+    expect(own.body.events!.every((e) => e.actor_id === "apikey:key_1")).toBe(true);
+    // actorId naming the caller's own actor is the same read.
+    expect((await get("?actorId=apikey:key_1", "apikey:key_1", "viewer")).body.events).toHaveLength(2);
+
+    // A caller without audit_events.read (a role outside the defaults, no resolver) still reads its own events...
+    const selfOnly = await get("?actor=self&action=mcp.tool_call", "apikey:key_1", "viewer");
+    expect(selfOnly.status).toBe(200);
+    expect(selfOnly.body.events).toHaveLength(2);
+    // ...but not another actor's, nor every actor's, nor the export.
+    for (const query of ["?actorId=apikey:key_2", "", "?action=mcp.tool_call"]) {
+      const refused = await get(query, "apikey:key_1", "viewer");
+      expect(refused.status, query).toBe(403);
+      expect(refused.body.error?.code).toBe("FORBIDDEN_PERMISSION");
+    }
+    const exported = await app.request(
+      "/api/audit/export",
+      { headers: { "x-workspace-id": WS_ALPHA, "x-test-user": "apikey:key_1", "x-test-role": "viewer" } },
+      { DB: db },
+    );
+    expect(exported.status).toBe(403);
+
+    // The read-all permission's default roles are every member, as the route allowed before.
+    const member = await get("?actorId=apikey:key_2", "apikey:key_1", "member");
+    expect(member.status).toBe(200);
+    expect(member.body.events!.map((e) => e.target_id)).toEqual(["list_books"]);
+    expect((await get("", "usr_alice", "member")).body.events).toHaveLength(4);
+
+    // Only "self" is an actor value, and it cannot be combined with another actor.
+    expect((await get("?actor=apikey:key_2", "apikey:key_1", "member")).status).toBe(400);
+    expect((await get("?actor=self&actorId=apikey:key_2", "apikey:key_1", "member")).status).toBe(400);
+  });
+
+  it("story 3.9: rows with the same timestamp page deterministically (created_at, then id): offset paging repeats and skips none", async () => {
+    const service = new AuditTrailService(db);
+    for (let i = 0; i < 7; i += 1)
+      await service.record({ workspaceId: WS_ALPHA, actorId: "apikey:key_1", action: "mcp.tool_call", targetType: "mcp_tool", targetId: `t${i}` });
+    await db.prepare("UPDATE audit_events SET created_at = ? WHERE workspace_id = ?").bind("2026-11-29T00:00:00.000Z", WS_ALPHA).run();
+    const all = (await service.list(WS_ALPHA, { limit: 50 })).map((e) => e.id);
+    expect(all).toEqual([...all].sort().reverse());
+    for (const size of [1, 2, 3]) {
+      const paged: string[] = [];
+      for (let offset = 0; offset < 7; offset += size) paged.push(...(await service.list(WS_ALPHA, { limit: size, offset })).map((e) => e.id));
+      expect(paged, `page size ${size}`).toEqual(all);
+    }
+  });
 });

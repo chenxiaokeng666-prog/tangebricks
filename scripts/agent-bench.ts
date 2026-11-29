@@ -50,6 +50,8 @@ import { GLOBAL_API_KEY, connectStudioOwner, nodeBundler, openGuardedStudio, run
 import type { CallLine, StudioCall } from "./lib/live-studio.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
+import { auditCliCheck } from "./lib/app-audit-check.ts";
+import { SUMMARY_TEMPLATE, judgeFinalSummary } from "./lib/final-summary.ts";
 import { serveStudioOverHttp } from "./lib/studio-http.ts";
 import type { StudioHttpServer } from "./lib/studio-http.ts";
 
@@ -74,7 +76,13 @@ const KILL_RULE =
 const KILL_RULE_PASSES_NEEDED = 9;
 /** The primary bar (owner decision 2026-11-26): the same 75% as 9/12, over the applicable lines only. */
 const APPLICABLE_SHARE_NEEDED = 0.75;
-export const KILL_RULE_VERSION = "v0-applicable-lines (owner decision 2026-11-26)";
+/**
+ * v1 (story 3.9): lines 8 and 11 became checked lines, so the applicable set changed (only 1 and 3 are n/a). Each run
+ * records its own n/a set (`notApplicable`), and is judged on it, so a v0 run keeps 1, 3, 8 and 11.
+ */
+export const KILL_RULE_VERSION = "v1-applicable-lines (owner decision 2026-11-26; lines 8 and 11 checked since story 3.9)";
+/** Upgraded records from before v1 say so: their n/a set is read from their own checks. */
+export const UPGRADED_PRE_NOT_APPLICABLE = "upgraded from a pre-v1 record: its n/a lines (notApplicable) are read from its own checks";
 /** The debit the change-live-app task asks for, in credits. */
 export const CHANGE_DEBIT_CREDITS = 5;
 /** change-live-app part 2: the free plan grants this many credits (story 1.20 made it expressible: subscription-plans planCredits). */
@@ -194,7 +202,11 @@ function briefPrompt(project: string, brief: LoadedBrief): string {
     '- Deploy to preview only, never production. The preview keeps the stub identity (leave identity as "stub").',
     "- This Cloudflare account offers D1, Workers and Workflows only: a brick that needs KV or R2 cannot be deployed.",
     "",
-    "The owner answered the setup questions up front; there is no interview. The answers were written for another tool: where they conflict with these instructions (about deploying, a database driver or a local setup), these instructions win. When the preview deploy succeeds, end your reply with one line `PREVIEW: <workerUrl>`.",
+    "The owner answered the setup questions up front, so there is no interview; you read the brief back at the end instead. The answers were written for another tool: where they conflict with these instructions (about deploying, a database driver or a local setup), these instructions win.",
+    "",
+    "When the preview deploy succeeds, end your final reply with this summary block, filled in from what you actually built (the harness checks it against the final blueprint and the preview: name every entity and every enabled brick exactly as the blueprint has them, and nothing it does not have), then one line `PREVIEW: <workerUrl>`:",
+    "",
+    SUMMARY_TEMPLATE,
     "",
     "<owner-answers>",
     brief.answers.trim(),
@@ -995,6 +1007,8 @@ export const RunRecordSchema = z.strictObject({
   deployed: z.boolean(),
   deployRefusal: z.string().nullable(),
   checks: z.array(CheckSchema).length(12).nullable(),
+  /** The lines this run judged n/a, with why (KILL_RULE_VERSION v1): the kill rule leaves exactly these out for this run. */
+  notApplicable: z.array(z.strictObject({ line: z.number().int(), name: z.string(), reason: z.string() })),
   score: z
     .strictObject({
       passes: z.number().int(),
@@ -1032,6 +1046,8 @@ export const KillRuleSchema = z.strictObject({
           runId: z.string(),
           runs: z.number().int(),
           deployed: z.boolean(),
+          /** The n/a lines of the run shown, as that run recorded them. */
+          notApplicableLines: z.array(z.number().int()),
           applicableLines: VerdictSchema,
           literalAsWritten: VerdictSchema,
         }),
@@ -1082,7 +1098,14 @@ export function evaluateKillRule(runs: RunRecord[]): z.infer<typeof KillRuleSche
       const best = [...list].sort(
         (x, y) => Number(verdicts(y).applicableLines.met) - Number(verdicts(x).applicableLines.met) || y.score!.passes - x.score!.passes,
       )[0]!;
-      return { briefId, runId: best.runId, runs: list.length, deployed: best.deployed, ...verdicts(best) };
+      return {
+        briefId,
+        runId: best.runId,
+        runs: list.length,
+        deployed: best.deployed,
+        notApplicableLines: best.notApplicable.map((n) => n.line),
+        ...verdicts(best),
+      };
     });
     return {
       iteration,
@@ -1097,7 +1120,7 @@ export function evaluateKillRule(runs: RunRecord[]): z.infer<typeof KillRuleSche
     ruleVersion: KILL_RULE_VERSION,
     primary: "applicable lines: a brief is met when a deployed run passes at least 75% of its applicable lines (partial is not a pass)",
     literal: "literal (as written): a brief is met when a deployed run passes at least 9 of the 12 lines",
-    notApplicable: Object.entries(NOT_APPLICABLE).map(([line, na]) => ({ line: Number(line), name: na.name, reason: na.reason })),
+    notApplicable: notApplicableSet(),
     excludedRuns,
     iterations,
     status: { applicableLines: statusOf("applicableLines"), literalAsWritten: statusOf("literalAsWritten") },
@@ -1153,6 +1176,14 @@ export function upgradeRunRecord(raw: unknown): unknown {
     ownerUpgraded = true;
   }
   if (ownerUpgraded && r.schemaNote === undefined) r.schemaNote = UPGRADED_PRE_OWNER_ACTIONS;
+  // Before v1 (story 3.9) a run did not record its n/a set: it is read from the run's own checks, so the run keeps it.
+  if (!("notApplicable" in r)) {
+    const checks = Array.isArray(r.checks) ? (r.checks as Array<Record<string, unknown>>) : [];
+    r.notApplicable = checks
+      .filter((c) => c && c.outcome === "n/a")
+      .map((c) => ({ line: Number(c.line), name: String(c.name ?? ""), reason: String(c.evidence ?? "") }));
+    if (r.schemaNote === undefined) r.schemaNote = UPGRADED_PRE_NOT_APPLICABLE;
+  }
   // A call recorded before costUsdReported existed recorded the CLI's raw value as costUsd; it is kept as that raw value.
   // repairRunCosts (--repair-costs) then recomputes the per-call costs and the total from it.
   if (Array.isArray(r.agentCalls)) {
@@ -1314,22 +1345,19 @@ function readRun(outPath: string, runId: string): RunRecord {
 
 type Entity = { name: string; fields: unknown[] };
 
+// Story 3.9: lines 8 (final summary) and 11 (audit CLI) are checked since the owner's decision of 2026-11-26 to adapt
+// them; only lines 1 and 3 stay n/a.
 const NOT_APPLICABLE: Record<number, { name: string; reason: string }> = {
   1: {
     name: "landing copy",
     reason: "ProjectX deploys an API Worker from the blueprint; it generates no landing page or marketing copy, so there is nothing to check (recon).",
   },
   3: { name: "password-reset mail", reason: "The preview runs the stub identity: there is no password, no mail provider and no reset flow to check (recon)." },
-  8: {
-    name: "interview read-back",
-    reason: "ProjectX has no interview: the owner's answers are given up front in the prompt, so there is nothing read back (recon).",
-  },
-  11: {
-    name: "audit CLI",
-    reason:
-      "The line asks for a command-line audit of the built app; ProjectX ships no command-line tool for the apps it builds (its build log is line 7) (recon).",
-  },
 };
+/** The n/a lines of this harness version, as a run records them. */
+function notApplicableSet(): Array<{ line: number; name: string; reason: string }> {
+  return Object.entries(NOT_APPLICABLE).map(([line, na]) => ({ line: Number(line), name: na.name, reason: na.reason }));
+}
 const CHECK_NAMES: Record<number, string> = {
   1: NOT_APPLICABLE[1]!.name,
   2: "sign up / sign in",
@@ -1338,10 +1366,10 @@ const CHECK_NAMES: Record<number, string> = {
   5: "check and seed twice",
   6: "commit per stage, nothing pushed",
   7: "build log",
-  8: NOT_APPLICABLE[8]!.name,
+  8: "final summary",
   9: "entity end to end",
   10: "preview answers",
-  11: NOT_APPLICABLE[11]!.name,
+  11: "audit CLI",
   12: "second agent via MCP",
 };
 
@@ -1370,6 +1398,8 @@ interface ScoreContext {
   workerFetch: (request: Request) => Promise<Response>;
   accessKey: string;
   ownerStats: OwnerStats;
+  /** The agent's last message (story 3.9, line 8), unredacted and in memory only; null when it sent none. */
+  finalMessage?: string | null;
 }
 
 interface PreviewState {
@@ -1572,6 +1602,10 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
         : `POST /api/workspaces as a stub user (x-test-user) answered ${ws!.status}`,
   );
 
+  // ---- 8: the agent's final summary reads the brief back, checked against the final blueprint and the preview (story 3.9)
+  const summary = judgeFinalSummary(ctx.finalMessage ?? null, { entities: entities.map((e) => e.name), bricks, previewUrl: preview.url });
+  set(8, summary.outcome, summary.evidence);
+
   // ---- 5: validate_blueprint ok, then an idempotent preview redeploy reporting noop
   const validated = await ownerTool(ctx, "validate_blueprint", {});
   const valid = !validated.isError && validated.body.ready === true;
@@ -1650,8 +1684,11 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
   // ---- 12: a second agent operates the app through the app's own MCP server (story 3.8), with a scoped API key. An app
   // without one (no public-api-keys, or no audit-trail) is judged as before: a plain HTTP client through /openapi.json,
   // partial at best.
-  if (!preview.url || healthz !== 200) set(12, "fail", "the preview does not answer");
-  else {
+  // Line 11 (story 3.9): `pnpm app:audit` lists each of those keys' MCP calls, read back through the app's audit route.
+  if (!preview.url || healthz !== 200) {
+    set(12, "fail", "the preview does not answer");
+    set(11, "fail", "the preview does not answer, so there is nothing to audit");
+  } else {
     const ws = await worker("POST", "/api/workspaces", "second-agent", null, { name: "Second agent" });
     const wsId = (ws.body.workspace as { id?: unknown } | undefined)?.id;
     const mint = async (scopes: string[]) =>
@@ -1682,11 +1719,22 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
         headers: { [KEY_HEADER]: ctx.accessKey },
       });
       set(12, report.outcome, report.evidence);
+      const audited = await auditCliCheck({
+        origin: preview.url,
+        fetch: ctx.workerFetch,
+        accessKey: ctx.accessKey,
+        keys: [
+          { label: "full key", key: fullKey, calls: report.detail.calls.full },
+          ...(readKey ? [{ label: "read-only key", key: readKey, calls: report.detail.calls.readOnly }] : []),
+        ],
+      });
+      set(11, audited.outcome, audited.evidence);
     } else {
       const why =
         fullKey === null
           ? `no API key for a second agent (POST /api/api-keys answered ${full?.status ?? `no workspace: ${ws.status}`})`
           : "the app serves no MCP server (/mcp answered 404)";
+      set(11, "fail", `${why}, so no API key made a known call for pnpm app:audit to list`);
       const spec = await worker("GET", "/openapi.json", null, null);
       // The first entity create route the document lists, built from the document alone (story 1.32: x-relation targets first).
       const route = spec.status === 200 ? [...entityRoutes(spec.body as OpenApiLike).values()][0] : undefined;
@@ -1865,6 +1913,7 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
     deployed: false,
     deployRefusal: null,
     checks: null,
+    notApplicable: notApplicableSet(),
     score: null,
     change: null,
     blueprint: null,
@@ -1956,6 +2005,8 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
       return agentProgress((revs.body.revisions as Array<{ revision?: number; author?: { type?: string } }> | undefined) ?? [], preview.deployedRev);
     };
     const texts: string[] = [];
+    // The last call's own final message (line 8 reads the summary in it); kept in memory only, never recorded unredacted.
+    let finalMessage: string | null = null;
     const baselineRev = baselineRevision;
     const done = async () => {
       const preview = await readPreviewState({ call, session, orgId, project });
@@ -2003,6 +2054,7 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
       if (reportedCost !== null) lastReportedCost = reportedCost;
       spent += callCost ?? 0;
       if (numbers.resultText) texts.push(numbers.resultText);
+      finalMessage = numbers.resultText;
       const entry: RunRecord["agentCalls"][number] = {
         call: n,
         prompt: n === 1 ? (deps.task === "brief" ? "brief" : "change-request") : "owner-reply",
@@ -2114,7 +2166,7 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
 
     // ---- scoring, on whatever exists now
     phase = "score";
-    const ctx: ScoreContext = { call, session, orgId, project, workerFetch: deps.workerFetch, accessKey, ownerStats: stats };
+    const ctx: ScoreContext = { call, session, orgId, project, workerFetch: deps.workerFetch, accessKey, ownerStats: stats, finalMessage };
     const preview = await readPreviewState(ctx);
     record.previewUrl = preview.url;
     record.deployed = preview.deployed;
