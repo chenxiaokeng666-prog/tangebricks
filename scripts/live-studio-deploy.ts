@@ -8,6 +8,7 @@
 //   pnpm live:studio-deploy -- --state-dir <folder> --blueprint reference-ai-saas  story 3.1: the public reference app (below)
 //   pnpm live:studio-deploy -- --state-dir <folder> --blueprint reference-ai-saas --llm-check  story 3.5: plus the charged model call
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --payment-check  story 3.6: plus one Cashfree sandbox payment
+//   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --plan-check     story 3.7: plus one paid plan upgrade
 //   (SIGINT or SIGTERM during any run tears down what the ledger lists before the process exits.)
 //
 // --blueprint core-auth (story 1.19) proves the safe secrets path instead: a core-auth project whose only secret value is
@@ -43,6 +44,15 @@
 // (the script's Cashfree requests may only reach https://sandbox.cashfree.com), and the wallet must be credited exactly
 // once, by the verified webhook alone, within the timeout. Torn down at the end as always.
 //
+// --plan-check (story 3.7, opt-in, reference-ai-saas only; the same sandbox keys, stored the same way): subscription-plans
+// also takes INR payments through Cashfree's SANDBOX (checked in the deployed build). A fresh workspace is on the free
+// plan with its 100 credits; an upgrade to the template's paid plan (pro, 1 rupee) is started and the plan is unchanged,
+// a forged and an unsigned webhook and a direct paid-plan change are refused; the order is paid with the sandbox's success
+// UPI id; the plan must switch and the plan's credits be added exactly once, by the verified webhook alone; a replayed
+// webhook (signed with the sandbox key) changes nothing. With --payment-check too, the run creates at most 2 sandbox
+// orders in all. Then the benchmark's change-live-app task, scripted through Studio's MCP server as an agent: a reports
+// workflow that debits 5 credits and the free plan at 150 credits (not the template's 100, so only the change itself can pass the check), proposed, accepted by the owner, deployed to preview.
+//
 // Env (from an env file OUTSIDE the repositories, never printed): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (the scoped
 // deploy token), PX_TELEMETRY_SECRET (Studio's root secret; the Workers get only values derived from it).
 //
@@ -51,7 +61,7 @@
 // refuses to run if the account already holds px-tangebricks-test-* resources its ledger does not list. Every write Studio or
 // this script sends passes a guard that refuses any name without this run's own prefix, and every create is written to the
 // ledger before it is sent. At the end (and on failure) it tears down exactly what the ledger lists, and checks nothing is left.
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -202,6 +212,110 @@ export function createCashfreeSandboxFetch(fetchImpl: (request: Request) => Prom
   };
 }
 
+/** Story 3.7 (--plan-check): the reference template's paid plan, its price in paise (1 rupee), and the credits involved. */
+export const LIVE_PLAN_ID = "pro";
+export const LIVE_PLAN_PRICE_MINOR = 100;
+/** Story 3.7: the free plan's credits a new workspace gets once (the template's planCredits), in milli-credits. */
+export const LIVE_FREE_PLAN_MILLI = 100_000;
+/** Story 3.7: the paid plan's credits one verified payment adds (the template's planCredits), in milli-credits. */
+export const LIVE_PAID_PLAN_MILLI = 1_000_000;
+
+/**
+ * Story 3.7: the subscription-plans settings of the reference app's live test deploy. With --plan-check the deployed app
+ * takes plan payments through Cashfree's SANDBOX in INR; without it, nothing changes (no provider, checkout answers 503).
+ */
+export function referencePlanOps(planCheck: boolean): Array<Record<string, unknown>> {
+  if (!planCheck) return [];
+  return [
+    {
+      opId: "plan-live-sandbox",
+      type: "configure_brick",
+      brickId: "subscription-plans",
+      config: { paymentProvider: "cashfree", paymentEnvironment: "sandbox", paymentCurrency: "INR" },
+    },
+  ];
+}
+
+/**
+ * Story 3.7: the plan and payment configuration a built app runs with, read from its assembled entry (the
+ * createPlanRoutes options the build bakes in), or null when the entry has no such call.
+ */
+export function planConfigFromEntry(entry: string): {
+  provider: string | null;
+  environment: string | null;
+  currency: string | null;
+  resolver: boolean;
+  planCatalog: string | null;
+  planCredits: string | null;
+} | null {
+  const options = /createPlanRoutes\(\{([^)]*)\}\)/.exec(entry)?.[1];
+  if (options === undefined) return null;
+  const read = (name: string) => new RegExp(`(?:^|[\\s,{])${name}: "([^"]*)"`).exec(options)?.[1] ?? null;
+  return {
+    provider: read("paymentProvider"),
+    environment: read("paymentEnvironment"),
+    currency: read("currency"),
+    resolver: /(?:^|[\s,{])gatewayResolver: [A-Za-z_$][\w$]*/.test(options),
+    planCatalog: read("planCatalog"),
+    planCredits: read("planCredits"),
+  };
+}
+
+/**
+ * Story 3.7: a Cashfree webhook signature, as Cashfree makes it: base64 HMAC-SHA256 of the timestamp and the raw body
+ * with the secret key. The plan check signs one replay of the delivery Cashfree already made, with the sandbox key the
+ * Worker holds, to show a correctly signed repeat changes nothing.
+ */
+export function cashfreeWebhookSignature(secretKey: string, timestamp: string, rawBody: string): string {
+  return createHmac("sha256", secretKey)
+    .update(timestamp + rawBody)
+    .digest("base64");
+}
+
+/** Story 3.7: the debit the benchmark's change-live-app task adds to a reports workflow, in credits. */
+export const CHANGE_LIVE_APP_DEBIT = 5;
+/**
+ * Story 3.7: the free plan's credits the scripted change-live-app step sets. Not the template's 100 (the benchmark's own
+ * value), so the check can only pass if the change itself went live: a new workspace then gets 150, not 100.
+ */
+export const CHANGE_LIVE_APP_FREE_CREDITS = 150;
+/** Story 3.7: the workflow change-live-app adds when the app has no reports workflow (the reference template has none). */
+export const CHANGE_LIVE_APP_WORKFLOW_ID = "reports";
+
+/**
+ * Story 3.7: the benchmark's change-live-app task as Studio ops, sent by an agent through Studio's MCP server
+ * (`apply_ops`): (1) a reports workflow, a manual trigger then a credit-wallet debit of 5 credits; (2) the free plan at
+ * 150 credits (subscription-plans `planCredits`, the paid plan's entry kept). Both touch money, so they come back as a
+ * proposal the owner accepts.
+ */
+export function changeLiveAppOps(planCredits: string): Array<Record<string, unknown>> {
+  const others = planCredits
+    .split(",")
+    .filter((entry) => entry !== "" && entry.slice(0, entry.lastIndexOf(":")) !== "free")
+    .join(",");
+  return [
+    {
+      opId: "change-reports-debit",
+      type: "add_workflow",
+      workflow: {
+        id: CHANGE_LIVE_APP_WORKFLOW_ID,
+        name: "Reports",
+        nodes: [
+          { id: "trigger", type: "trigger.manual", label: "Run report", data: {} },
+          { id: "debit", type: "credit-wallet.debit", label: "Charge 5 credits", data: { amount: CHANGE_LIVE_APP_DEBIT } },
+        ],
+        edges: [{ id: "e1", source: "trigger", target: "debit", sourceHandle: "out", targetHandle: "in" }],
+      },
+    },
+    {
+      opId: "change-free-plan-credits",
+      type: "configure_brick",
+      brickId: "subscription-plans",
+      config: { planCredits: [`free:${CHANGE_LIVE_APP_FREE_CREDITS}`, ...(others ? [others] : [])].join(",") },
+    },
+  ];
+}
+
 export type LiveBlueprint = "invoice-flow" | "core-auth" | "reference-ai-saas";
 export const GRAPH_ID = "wf-debit";
 export const DEBIT_AMOUNT = 5;
@@ -313,6 +427,11 @@ export interface LiveStudioDeployDeps {
   cashfreeFetch?: (request: Request) => Promise<Response>;
   /** Story 3.6: how long to wait for the webhook to credit the wallet (default 180 s). */
   paymentTimeoutMs?: number;
+  /**
+   * Story 3.7 (--plan-check, reference-ai-saas only): one paid plan upgrade through Cashfree's SANDBOX, applied only by
+   * the verified webhook, then the change-live-app task through Studio's MCP server. Uses paymentKeys and cashfreeFetch.
+   */
+  planCheck?: boolean;
 }
 
 export interface LiveStudioDeployResult {
@@ -346,12 +465,14 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     throw new LiveProofRefusal("--llm-check runs only with --blueprint reference-ai-saas; nothing was sent");
   if (deps.paymentCheck && deps.blueprint !== "reference-ai-saas")
     throw new LiveProofRefusal("--payment-check runs only with --blueprint reference-ai-saas; nothing was sent");
+  if (deps.planCheck && deps.blueprint !== "reference-ai-saas")
+    throw new LiveProofRefusal("--plan-check runs only with --blueprint reference-ai-saas; nothing was sent");
   if (
-    deps.paymentCheck &&
+    (deps.paymentCheck || deps.planCheck) &&
     (!deps.paymentKeys || deps.paymentKeys.appId.trim().length < 4 || deps.paymentKeys.secretKey.trim().length < 8 || !deps.cashfreeFetch)
   )
     throw new LiveProofRefusal(
-      "--payment-check needs CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY (pass the env file with node --env-file); nothing was sent",
+      "--payment-check and --plan-check need CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY (pass the env file with node --env-file); nothing was sent",
     );
   if (typeof deps.rootSecret !== "string" || deps.rootSecret.trim().length < 16)
     throw new LiveProofRefusal("PX_TELEMETRY_SECRET (Studio's root secret, 16+ characters) is required");
@@ -385,7 +506,9 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     controlPlaneSecret,
     webhookSecret,
     ...(deps.revokedToken ? { revokedToken: deps.revokedToken } : {}),
-    ...(deps.paymentCheck && deps.paymentKeys ? { cashfreeAppId: deps.paymentKeys.appId, cashfreeSecretKey: deps.paymentKeys.secretKey } : {}),
+    ...((deps.paymentCheck || deps.planCheck) && deps.paymentKeys
+      ? { cashfreeAppId: deps.paymentKeys.appId, cashfreeSecretKey: deps.paymentKeys.secretKey }
+      : {}),
   };
   // secrets grows (brick secrets are generated below), so the redactor is rebuilt from it each time
   const hide = (text: string) => createRedactor(Object.values(secrets))(text);
@@ -525,13 +648,15 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
           accessKey: accessKeys.preview,
           llmCheck: deps.llmCheck === true,
           payment:
-            deps.paymentCheck && deps.paymentKeys && deps.cashfreeFetch
+            (deps.paymentCheck || deps.planCheck) && deps.paymentKeys && deps.cashfreeFetch
               ? {
                   keys: deps.paymentKeys,
                   cashfreeFetch: createCashfreeSandboxFetch(deps.cashfreeFetch),
                   timeoutMs: deps.paymentTimeoutMs ?? 180_000,
                 }
               : null,
+          paymentCheck: deps.paymentCheck === true,
+          planCheck: deps.planCheck === true,
           readDeployedEntry: () => (deps.readDeployedEntry ?? readDeployedPreviewEntry)(studio, project),
           queryPreviewDatabase: async (statements) => {
             const dbName = `${ownPrefix}preview-db`;
@@ -1140,8 +1265,12 @@ async function runReferenceAppProof(p: {
   accessKey: string;
   /** Story 3.5: run the charged Workers AI step (--llm-check). */
   llmCheck: boolean;
-  /** Story 3.6 (--payment-check): the sandbox keys and the sandbox-only way to Cashfree; null without the flag. */
+  /** Story 3.6 (--payment-check, or 3.7's --plan-check): the sandbox keys and the sandbox-only way to Cashfree; null without either flag. */
   payment: { keys: { appId: string; secretKey: string }; cashfreeFetch: (request: Request) => Promise<Response>; timeoutMs: number } | null;
+  /** Story 3.6: run the wallet top-up payment step. */
+  paymentCheck: boolean;
+  /** Story 3.7: run the paid plan upgrade step and the scripted change-live-app task. */
+  planCheck: boolean;
   /** Story 3.5: the assembled entry of the build deployed to preview, to check the llm-gateway caps it runs with. */
   readDeployedEntry: () => Promise<string | null>;
   /** Story 3.5: a D1 query on this run's own preview database (the guarded client). */
@@ -1157,7 +1286,13 @@ async function runReferenceAppProof(p: {
   must("the template carries a landing page", typeof templateAssets["index.html"] === "string", { assets: Object.keys(templateAssets) });
   // Story 3.5: the test deploy's own llm-gateway caps (generation off, or the tiny --llm-check caps) go in with the template.
   // Story 3.6: with --payment-check, credit-wallet takes INR payments through Cashfree's sandbox.
-  const ops = [...buildImportOps(template!.state, undefined, "reference"), ...referenceLlmCapsOps(p.llmCheck), ...referencePaymentOps(p.payment !== null)];
+  // Story 3.7: with --plan-check, subscription-plans takes INR plan payments through Cashfree's sandbox too.
+  const ops = [
+    ...buildImportOps(template!.state, undefined, "reference"),
+    ...referenceLlmCapsOps(p.llmCheck),
+    ...referencePaymentOps(p.payment !== null),
+    ...referencePlanOps(p.planCheck && p.payment !== null),
+  ];
   const opsRes = await call("POST", `/api/projects/${project}/ops`, { summary: "Live reference app proof (story 3.1)", ops }, session, orgId);
   must("applying the reference-ai-saas template", opsRes.status === 200, opsRes);
   if (p.payment) {
@@ -1234,6 +1369,24 @@ async function runReferenceAppProof(p: {
       ? deployedPayment?.provider === "cashfree" && deployedPayment.environment === "sandbox" && deployedPayment.currency === "INR" && deployedPayment.resolver
       : deployedPayment !== null && deployedPayment.provider === null && !deployedPayment.resolver,
     { deployed: deployedPayment },
+  );
+  // Story 3.7: before any plan order, the deployed build must take plan payments through Cashfree's SANDBOX in INR, with
+  // the template's plans and credits; without --plan-check, subscription-plans has no provider at all.
+  const planCheck = p.planCheck && p.payment !== null;
+  const deployedPlans = deployedEntry ? planConfigFromEntry(deployedEntry) : null;
+  const templatePlans = (template!.state.bricks.find((b) => b.id === "subscription-plans")?.config ?? {}) as { planCatalog?: unknown; planCredits?: unknown };
+  steps.deployedPlans = deployedPlans;
+  must(
+    planCheck
+      ? "the deployed build takes plan payments through Cashfree's sandbox in INR, with the template's plans"
+      : "the deployed build's plans take no payment",
+    deployedPlans !== null &&
+      deployedPlans.planCatalog === templatePlans.planCatalog &&
+      deployedPlans.planCredits === templatePlans.planCredits &&
+      (planCheck
+        ? deployedPlans.provider === "cashfree" && deployedPlans.environment === "sandbox" && deployedPlans.currency === "INR" && deployedPlans.resolver
+        : deployedPlans.provider === null && !deployedPlans.resolver),
+    { deployed: deployedPlans },
   );
   must("preview /healthz without the key", health === 200, { health });
   say(`3. preview deployed by the owner -> ${url} (/healthz without the key: ${health})`);
@@ -1332,11 +1485,25 @@ async function runReferenceAppProof(p: {
 
   // ---- 4-pay. story 3.6 (--payment-check): one Cashfree sandbox payment credits a fresh workspace's wallet, only
   // through the app's verified webhook
-  if (p.payment) {
+  // Story 3.7: the sandbox orders of the whole run, across the payment and the plan steps.
+  const orderBudget = { created: 0 };
+  if (p.payment && p.paymentCheck) {
     p.setPhase("payment");
-    await runPaymentCheck({ ...p, payment: p.payment, browser, origin });
+    await runPaymentCheck({ ...p, payment: p.payment, browser, origin, orderBudget });
   } else {
     steps.payment = { ran: false };
+  }
+
+  // ---- 4-plan. story 3.7 (--plan-check): a paid plan upgrade applied only by the verified webhook, then the benchmark's
+  // change-live-app task through Studio's MCP server
+  if (p.payment && planCheck) {
+    p.setPhase("plan");
+    await runPlanCheck({ ...p, payment: p.payment, browser, origin, orderBudget });
+    p.setPhase("change-live-app");
+    await runChangeLiveApp({ ...p, browser, planCredits: String(templatePlans.planCredits ?? "") });
+  } else {
+    steps.plan = { ran: false };
+    steps.changeLiveApp = { ran: false };
   }
 
   // ---- 4a. story 3.8: a second agent operates the app through the app's own MCP server, with scoped API keys; story 3.9:
@@ -1560,6 +1727,8 @@ async function runPaymentCheck(p: {
   origin: string;
   payment: { keys: { appId: string; secretKey: string }; cashfreeFetch: (request: Request) => Promise<Response>; timeoutMs: number };
   queryPreviewDatabase: (statements: Array<{ sql: string; params?: unknown[] }>) => Promise<Array<{ results: Record<string, unknown>[] }>>;
+  /** Story 3.7: the sandbox orders of the whole run (shared with the plan step). */
+  orderBudget: { created: number };
 }): Promise<void> {
   const { browser, must, say, payment } = p;
   const record: Record<string, unknown> = { ran: true, amount: LIVE_PAYMENT_AMOUNT, currency: "INR", host: CASHFREE_SANDBOX_HOST };
@@ -1581,8 +1750,9 @@ async function runPaymentCheck(p: {
 
   let ordersCreated = 0;
   const createOrder = async () => {
-    if (ordersCreated >= LIVE_PAYMENT_MAX_ORDERS)
+    if (p.orderBudget.created >= LIVE_PAYMENT_MAX_ORDERS)
       throw new LiveProofRefusal(`the payment step would create more than ${LIVE_PAYMENT_MAX_ORDERS} sandbox orders; nothing more was sent`);
+    p.orderBudget.created += 1;
     ordersCreated += 1;
     return browser.request("POST", "/api/payments/create-order", { amount: LIVE_PAYMENT_AMOUNT, customerPhone: LIVE_PAYMENT_CUSTOMER_PHONE }, inWorkspace);
   };
@@ -1732,6 +1902,417 @@ async function runPaymentCheck(p: {
   );
   say(
     `4-pay. Cashfree sandbox: ${ordersCreated} order(s); forged ${forged}, unsigned ${unsigned}; paid ${pay.status}; credited ${String(credited.balanceMilli)} milli-credits through the webhook in ${Math.round((Date.now() - started) / 1000)} s, ${settled.orderLedgerRows} ledger row; forged after ${forgedAfter}`,
+  );
+}
+
+/**
+ * Story 3.7 (--plan-check): one paid plan upgrade on the live reference app, applied only through subscription-plans'
+ * verified webhook. The deployed build was checked to take plan payments through Cashfree's sandbox in INR. Then:
+ *
+ *   1. a fresh workspace is on the free plan and has exactly the free plan's 100 credits, granted once;
+ *   2. an upgrade to the paid plan is started (the app creates one Cashfree sandbox order for the plan's price, 1 rupee;
+ *      its notify_url is the app's own /api/plans/webhook), and the plan is unchanged; a forged and an unsigned webhook
+ *      are refused (401), a direct paid-plan change is refused (402), and still nothing changed;
+ *   3. the order is paid in the sandbox (Cashfree's order pay API, UPI collect, the success UPI id), through a fetch that
+ *      only ever reaches https://sandbox.cashfree.com; at most LIVE_PAYMENT_MAX_ORDERS orders in the whole run;
+ *   4. the subscription is polled until the plan switches, within the timeout; the paid plan's credits are added exactly
+ *      once (one ledger row under the order's key), the order is applied once and audited once;
+ *   5. after a settle wait (Cashfree may deliver again), a replay of the webhook signed with the sandbox key the Worker
+ *      holds is acknowledged and changes nothing, and a forged one is still 401.
+ *
+ * The evidence keeps statuses, counts and amounts; never a key, the order id, the payment session or the payment id.
+ */
+async function runPlanCheck(p: {
+  steps: Record<string, unknown>;
+  secrets: Record<string, string>;
+  say: (line: string) => void;
+  must: (what: string, ok: boolean, detail: unknown) => void;
+  randomHex: (bytes: number) => string;
+  sleep: (ms: number) => Promise<void>;
+  pollIntervalMs: number;
+  workerFetch: (request: Request) => Promise<Response>;
+  browser: ReturnType<typeof createCookieClient>;
+  origin: string;
+  payment: { keys: { appId: string; secretKey: string }; cashfreeFetch: (request: Request) => Promise<Response>; timeoutMs: number };
+  queryPreviewDatabase: (statements: Array<{ sql: string; params?: unknown[] }>) => Promise<Array<{ results: Record<string, unknown>[] }>>;
+  orderBudget: { created: number };
+}): Promise<void> {
+  const { browser, must, say, payment } = p;
+  const record: Record<string, unknown> = {
+    ran: true,
+    plan: LIVE_PLAN_ID,
+    priceMinor: LIVE_PLAN_PRICE_MINOR,
+    currency: "INR",
+    host: CASHFREE_SANDBOX_HOST,
+  };
+  p.steps.plan = record;
+
+  // 1. a fresh workspace on the free plan, with its credits granted once
+  const ws = await browser.request("POST", "/api/workspaces", { name: `Plan proof ${p.randomHex(2)}` });
+  const workspaceId = (ws.json.workspace as { id?: string } | undefined)?.id ?? "";
+  record.workspaceCreated = ws.status;
+  must("creating a fresh workspace for the plan upgrade", ws.status === 201 && workspaceId.length > 0, { status: ws.status });
+  const inWorkspace = { "x-workspace-id": workspaceId };
+  const currentPlan = async () => {
+    const res = await browser.request("GET", "/api/subscriptions/current", undefined, inWorkspace);
+    return { status: res.status, plan: (res.json.subscription as { plan_id?: unknown } | undefined)?.plan_id ?? null };
+  };
+  const walletMilli = async () => {
+    const res = await browser.request("GET", "/api/wallet", undefined, inWorkspace);
+    return { status: res.status, milli: typeof res.json.currentBalanceMilli === "number" ? res.json.currentBalanceMilli : null };
+  };
+  const firstReads = [await currentPlan(), await currentPlan()];
+  const freeWallet = await walletMilli();
+  record.freePlan = { reads: firstReads, wallet: freeWallet };
+  must(
+    "a new workspace is on the free plan with its 100 credits",
+    firstReads.every((r) => r.status === 200 && r.plan === "free") && freeWallet.status === 200 && freeWallet.milli === LIVE_FREE_PLAN_MILLI,
+    record.freePlan,
+  );
+
+  // 2. an upgrade started, not paid: the plan is unchanged; forged and unsigned webhooks and a direct change are refused
+  if (p.orderBudget.created >= LIVE_PAYMENT_MAX_ORDERS)
+    throw new LiveProofRefusal(`the plan step would create more than ${LIVE_PAYMENT_MAX_ORDERS} sandbox orders in this run; nothing more was sent`);
+  p.orderBudget.created += 1;
+  const started = await browser.request(
+    "POST",
+    "/api/subscriptions/checkout",
+    { planId: LIVE_PLAN_ID, customerPhone: LIVE_PAYMENT_CUSTOMER_PHONE },
+    inWorkspace,
+  );
+  const orderId = typeof started.json.order_id === "string" ? started.json.order_id : "";
+  const sessionId = typeof started.json.payment_session_id === "string" ? started.json.payment_session_id : "";
+  // The ids never reach a log line or the evidence.
+  if (orderId) p.secrets.planOrderId = orderId;
+  if (sessionId) p.secrets.planPaymentSessionId = sessionId;
+  const startedOrder = (started.json.order ?? {}) as { amountMinor?: unknown; currency?: unknown; status?: unknown };
+  record.checkout = {
+    status: started.status,
+    orderIdIsPlanFormat: /^plan_[0-9a-f]{24}$/.test(orderId),
+    paymentSession: sessionId.length > 0,
+    amountMinor: startedOrder.amountMinor ?? null,
+    currency: startedOrder.currency ?? null,
+    orderStatus: startedOrder.status ?? null,
+    ordersInRun: p.orderBudget.created,
+  };
+  must(
+    "the app starts the upgrade with one Cashfree sandbox order for the plan's price",
+    started.status === 201 &&
+      /^plan_[0-9a-f]{24}$/.test(orderId) &&
+      sessionId.length > 0 &&
+      startedOrder.amountMinor === LIVE_PLAN_PRICE_MINOR &&
+      startedOrder.currency === "INR" &&
+      startedOrder.status === "pending",
+    { status: started.status, error: started.json.error, order: record.checkout },
+  );
+
+  const readPlanState = async () => {
+    const [sub, ledger, order, audit] = await p.queryPreviewDatabase([
+      { sql: "SELECT plan_id FROM sub_subscriptions WHERE workspace_id = ?", params: [workspaceId] },
+      {
+        sql:
+          "SELECT COUNT(*) AS n, COALESCE(SUM(amount_milli), 0) AS total, " +
+          "COALESCE(SUM(CASE WHEN idempotency_key = ? THEN 1 ELSE 0 END), 0) AS paid_rows FROM credit_ledger WHERE workspace_id = ?",
+        params: [`plan-credits:${LIVE_PLAN_ID}:order:${orderId}`, workspaceId],
+      },
+      { sql: "SELECT status, refilled FROM sub_plan_orders WHERE order_id = ?", params: [orderId] },
+      {
+        sql: "SELECT COUNT(*) AS n FROM audit_events WHERE workspace_id = ? AND action = 'subscription.plan_upgraded' AND via_capability = 1",
+        params: [workspaceId],
+      },
+    ]);
+    return {
+      plan: sub?.results[0] ? String(sub.results[0].plan_id) : null,
+      ledgerRows: Number(ledger?.results[0]?.n ?? NaN),
+      ledgerMilli: Number(ledger?.results[0]?.total ?? NaN),
+      paidPeriodRows: Number(ledger?.results[0]?.paid_rows ?? NaN),
+      order: order?.results[0] ? String(order.results[0].status) : null,
+      refilled: order?.results[0] ? Number(order.results[0].refilled) === 1 : null,
+      upgradeAudits: Number(audit?.results[0]?.n ?? NaN),
+    };
+  };
+  // A webhook as anyone could send it: no cookie, no key; a Cashfree-shaped body naming the order.
+  const webhookBody = () =>
+    JSON.stringify({
+      type: "PAYMENT_SUCCESS_WEBHOOK",
+      event_time: new Date().toISOString(),
+      data: { order: { order_id: orderId, order_amount: LIVE_PLAN_PRICE_MINOR / 100, order_currency: "INR" }, payment: { payment_status: "SUCCESS" } },
+    });
+  const webhook = async (headers: (body: string) => Record<string, string>) => {
+    const body = webhookBody();
+    const res = await p.workerFetch(
+      new Request(`${p.origin}/api/plans/webhook`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers(body) },
+        body,
+        redirect: "manual",
+      }),
+    );
+    let json: Record<string, unknown> = {};
+    try {
+      json = (await res.json()) as Record<string, unknown>;
+    } catch {
+      json = {};
+    }
+    return { status: res.status, answer: typeof json.status === "string" ? json.status : null };
+  };
+  const forged = () =>
+    webhook(() => ({ "x-webhook-timestamp": String(Date.now()), "x-webhook-signature": Buffer.from(p.randomHex(32), "hex").toString("base64") }));
+  const unsigned = () => webhook(() => ({}));
+  const signedReplay = () =>
+    webhook((body) => {
+      const timestamp = String(Date.now());
+      return { "x-webhook-timestamp": timestamp, "x-webhook-signature": cashfreeWebhookSignature(payment.keys.secretKey, timestamp, body) };
+    });
+
+  const forgedBefore = await forged();
+  const unsignedBefore = await unsigned();
+  const directChange = await browser.request("POST", "/api/subscriptions/change", { planId: LIVE_PLAN_ID }, inWorkspace);
+  const planBefore = await currentPlan();
+  const walletBefore = await walletMilli();
+  const stateBefore = await readPlanState();
+  record.beforePayment = {
+    forgedWebhook: forgedBefore.status,
+    unsignedWebhook: unsignedBefore.status,
+    directChange: { status: directChange.status, code: (directChange.json.error as { code?: unknown } | undefined)?.code ?? null },
+    plan: planBefore,
+    wallet: walletBefore,
+    state: stateBefore,
+  };
+  must(
+    "before payment: forged and unsigned webhooks are 401, a direct paid-plan change is 402, and the plan, the credits and the order are unchanged",
+    forgedBefore.status === 401 &&
+      unsignedBefore.status === 401 &&
+      directChange.status === 402 &&
+      planBefore.plan === "free" &&
+      walletBefore.milli === LIVE_FREE_PLAN_MILLI &&
+      stateBefore.plan === "free" &&
+      stateBefore.ledgerRows === 1 &&
+      stateBefore.paidPeriodRows === 0 &&
+      stateBefore.order === "pending" &&
+      stateBefore.upgradeAudits === 0,
+    record.beforePayment,
+  );
+
+  // 3. pay the order in the sandbox, without a browser (UPI collect with the sandbox's success UPI id)
+  const pay = await payment.cashfreeFetch(
+    new Request(`https://${CASHFREE_SANDBOX_HOST}/pg/orders/sessions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        "x-api-version": CASHFREE_API_VERSION,
+        // As the payment step sends it (story 3.6); sandbox host only (the fetch refuses any other).
+        "x-client-id": payment.keys.appId,
+        "x-client-secret": payment.keys.secretKey,
+      },
+      body: JSON.stringify({ payment_session_id: sessionId, payment_method: { upi: { channel: "collect", upi_id: CASHFREE_SANDBOX_UPI_SUCCESS } } }),
+    }),
+  );
+  let payBody: Record<string, unknown> = {};
+  try {
+    payBody = (await pay.json()) as Record<string, unknown>;
+  } catch {
+    payBody = {};
+  }
+  if (typeof payBody.cf_payment_id === "string" || typeof payBody.cf_payment_id === "number") p.secrets.planPaymentId = String(payBody.cf_payment_id);
+  record.pay = {
+    status: pay.status,
+    action: typeof payBody.action === "string" ? payBody.action : null,
+    paymentMethod: typeof payBody.payment_method === "string" ? payBody.payment_method : null,
+    // Cashfree's error code only (never its message, which may echo request values)
+    code: typeof payBody.code === "string" ? payBody.code : null,
+  };
+  must("Cashfree's sandbox accepts the UPI collect payment for the plan", pay.status >= 200 && pay.status < 300, record.pay);
+
+  // 4. wait for the verified webhook to switch the plan (polling the app's own subscription)
+  const waitStarted = Date.now();
+  let polled = { status: 0, plan: null as unknown };
+  for (; Date.now() - waitStarted < payment.timeoutMs; await p.sleep(p.pollIntervalMs)) {
+    polled = await currentPlan();
+    if (polled.plan === LIVE_PLAN_ID) break;
+  }
+  const applied = await readPlanState();
+  const walletAfter = await walletMilli();
+  // 5. a settle wait (Cashfree may deliver again), then a correctly signed replay and a forged webhook
+  await p.sleep(Math.min(p.pollIntervalMs * 3, 15_000));
+  const replay = await signedReplay();
+  const forgedAfter = await forged();
+  const settled = await readPlanState();
+  const walletSettled = await walletMilli();
+  const planSettled = await currentPlan();
+  const expectedMilli = LIVE_FREE_PLAN_MILLI + LIVE_PAID_PLAN_MILLI;
+  record.afterPayment = {
+    waitedMs: Date.now() - waitStarted,
+    planPolled: polled,
+    applied,
+    walletAfter,
+    signedReplay: replay,
+    forgedWebhookAfter: forgedAfter.status,
+    settled,
+    walletSettled,
+    planSettled,
+  };
+  must("the verified webhook switches the plan within the timeout", polled.plan === LIVE_PLAN_ID, record.afterPayment);
+  must(
+    "the plan's credits are added exactly once, under the order's own ledger key, and the upgrade is applied and audited once",
+    applied.plan === LIVE_PLAN_ID &&
+      applied.paidPeriodRows === 1 &&
+      applied.ledgerRows === 2 &&
+      applied.ledgerMilli === expectedMilli &&
+      applied.order === "applied" &&
+      applied.refilled === true &&
+      applied.upgradeAudits === 1 &&
+      walletAfter.milli === expectedMilli,
+    record.afterPayment,
+  );
+  must(
+    "a replayed, correctly signed webhook is acknowledged and changes nothing; a forged one is still 401",
+    replay.status === 200 &&
+      replay.answer === "already_processed" &&
+      forgedAfter.status === 401 &&
+      settled.plan === LIVE_PLAN_ID &&
+      settled.paidPeriodRows === 1 &&
+      settled.ledgerRows === 2 &&
+      settled.ledgerMilli === expectedMilli &&
+      settled.upgradeAudits === 1 &&
+      walletSettled.milli === expectedMilli &&
+      planSettled.plan === LIVE_PLAN_ID,
+    record.afterPayment,
+  );
+  say(
+    `4-plan. free plan ${String(freeWallet.milli)} milli-credits; upgrade started (${p.orderBudget.created} sandbox order(s) in the run); forged ${forgedBefore.status}, unsigned ${unsignedBefore.status}, direct change ${directChange.status}; paid ${pay.status}; plan ${String(polled.plan)} in ${Math.round((Date.now() - waitStarted) / 1000)} s, credits ${String(walletSettled.milli)} milli, ${settled.paidPeriodRows} paid-period ledger row; replay ${replay.status} ${String(replay.answer)}`,
+  );
+}
+
+/**
+ * Story 3.7 (--plan-check): the benchmark's change-live-app task, scripted (no model is run). As an agent with a Studio
+ * MCP token (read, edit, deploy), the run sends the two changes through `apply_ops`: a reports workflow that debits 5
+ * credits and the free plan at 150 credits. They touch money, so they come back as one proposal, which the owner
+ * accepts in Studio. The agent then deploys preview with `deploy_apply` (the owner approves if Studio asks). Checked:
+ * the blueprint has the debit and the free plan's 150 credits, preview runs that revision, and the deployed build carries
+ * the planCredits; a new workspace on the free plan gets exactly 150 credits.
+ */
+async function runChangeLiveApp(p: {
+  call: StudioCall;
+  session: string;
+  orgId: string;
+  project: string;
+  steps: Record<string, unknown>;
+  secrets: Record<string, string>;
+  say: (line: string) => void;
+  must: (what: string, ok: boolean, detail: unknown) => void;
+  randomHex: (bytes: number) => string;
+  browser: ReturnType<typeof createCookieClient>;
+  readDeployedEntry: () => Promise<string | null>;
+  planCredits: string;
+}): Promise<void> {
+  const { call, session, orgId, project, must, say } = p;
+  const record: Record<string, unknown> = { ran: true, through: "studio-mcp" };
+  p.steps.changeLiveApp = record;
+  const issued = await call(
+    "POST",
+    `/api/orgs/${orgId}/mcp-tokens`,
+    { clientName: "tangebricks-change-live-app", projectId: project, scopes: ["read", "edit", "deploy"] },
+    session,
+  );
+  must("issuing the change agent's MCP token (read, edit, deploy)", issued.status === 201, { status: issued.status, error: issued.body.error });
+  p.secrets.changeMcpToken = String(issued.body.token);
+  let rpcId = 1;
+  const mcp = async (name: string, args: Record<string, unknown>) => {
+    const res = await call("POST", "/mcp", { jsonrpc: "2.0", id: rpcId++, method: "tools/call", params: { name, arguments: args } }, p.secrets.changeMcpToken);
+    const result = res.body.result as { isError?: boolean; content?: Array<{ text?: string }> } | undefined;
+    let json: Record<string, unknown> = {};
+    try {
+      json = JSON.parse(result?.content?.[0]?.text ?? "{}") as Record<string, unknown>;
+    } catch {
+      json = {};
+    }
+    return { httpStatus: res.status, isError: result?.isError === true, json };
+  };
+  const errorOf = (r: { json: Record<string, unknown> }) => (r.json.error ?? {}) as { code?: string; approvalId?: string };
+
+  // 1 + 2. the change, proposed by the agent and accepted by the owner
+  const applied = await mcp("apply_ops", {
+    project,
+    summary: "Change the live app: a 5-credit reports debit, the free plan at 150 credits",
+    ops: changeLiveAppOps(p.planCredits),
+  });
+  const proposalId = typeof applied.json.proposalId === "string" ? applied.json.proposalId : "";
+  record.applyOps = { isError: applied.isError, mode: applied.json.mode ?? null, status: applied.json.status ?? null, proposal: proposalId.length > 0 };
+  must("the agent proposes the change through Studio's MCP apply_ops", !applied.isError && proposalId.length > 0, record.applyOps);
+  const accepted = await call("POST", `/api/projects/${project}/proposals/${encodeURIComponent(proposalId)}/accept`, {}, session, orgId);
+  record.accepted = accepted.status;
+  must("the owner accepts the proposal in Studio", accepted.status === 200, { status: accepted.status, error: accepted.body.error });
+
+  // 3. the agent makes it live on preview (the owner approves the deploy if Studio asks)
+  let deployed = await mcp("deploy_apply", { project, env: "preview" });
+  let approval: string | null = null;
+  if (errorOf(deployed).code === "APPROVAL_REQUIRED") {
+    const approvalId = String(errorOf(deployed).approvalId ?? "");
+    const approved = await call("POST", `/api/projects/${project}/approvals/${approvalId}/approve`, {}, session, orgId);
+    approval = approved.status === 200 ? "approved" : `refused ${approved.status}`;
+    must("the owner approves the change's deploy", approved.status === 200, { status: approved.status, error: approved.body.error });
+    deployed = await mcp("deploy_apply", { project, env: "preview", approvalId });
+  }
+  record.deploy = { isError: deployed.isError, approval, action: deployed.json.action ?? null, status: deployed.json.status ?? null };
+  must("the agent deploys the change to preview", !deployed.isError, record.deploy);
+
+  // 4. checked by the blueprint and the live preview, never by the agent's word
+  const stateRes = await call("GET", `/api/projects/${project}`, undefined, session, orgId);
+  const state = (stateRes.body.state ?? {}) as {
+    bricks?: Array<string | { id?: string; config?: { planCredits?: unknown } }>;
+    workflows?: Array<{ id?: string; nodes?: Array<{ type?: string; data?: { amount?: unknown } }> }>;
+  };
+  const revision = Number(stateRes.body.revision ?? NaN);
+  const envs = await call("GET", `/api/projects/${project}/environments`, undefined, session, orgId);
+  const preview = ((envs.body.environments as Array<Record<string, unknown>> | undefined) ?? []).find((e) => e.envName === "preview");
+  const withDebit = (state.workflows ?? []).filter((w) =>
+    (w.nodes ?? []).some((n) => n.type === "credit-wallet.debit" && Number(n.data?.amount) === CHANGE_LIVE_APP_DEBIT),
+  );
+  const plans = (state.bricks ?? []).find((b) => typeof b === "object" && b !== null && b.id === "subscription-plans") as
+    { config?: { planCredits?: unknown } } | undefined;
+  const planCredits = typeof plans?.config?.planCredits === "string" ? plans.config.planCredits : null;
+  const entry = await p.readDeployedEntry();
+  const deployedPlans = entry ? planConfigFromEntry(entry) : null;
+  const ws = await p.browser.request("POST", "/api/workspaces", { name: `Change check ${p.randomHex(2)}` });
+  const wsId = (ws.json.workspace as { id?: string } | undefined)?.id ?? "";
+  const inWs = { "x-workspace-id": wsId };
+  const reads = [
+    await p.browser.request("GET", "/api/subscriptions/current", undefined, inWs),
+    await p.browser.request("GET", "/api/subscriptions/current", undefined, inWs),
+  ];
+  const wallet = await p.browser.request("GET", "/api/wallet", undefined, inWs);
+  record.result = {
+    reportsWorkflowWithDebit: withDebit.map((w) => w.id ?? null),
+    planCredits,
+    revision,
+    previewDeployedRev: preview?.deployedRev ?? null,
+    deployedPlanCredits: deployedPlans?.planCredits ?? null,
+    freeWorkspace: {
+      created: ws.status,
+      plans: reads.map((r) => (r.json.subscription as { plan_id?: unknown } | undefined)?.plan_id ?? null),
+      walletMilli: typeof wallet.json.currentBalanceMilli === "number" ? wallet.json.currentBalanceMilli : null,
+    },
+  };
+  const freeWorkspace = (record.result as { freeWorkspace: { plans: unknown[]; walletMilli: unknown } }).freeWorkspace;
+  must(
+    `the reports workflow debits ${CHANGE_LIVE_APP_DEBIT} credits and preview runs that revision`,
+    withDebit.length > 0 && Number.isFinite(revision) && preview?.deployedRev === revision,
+    record.result,
+  );
+  must(
+    `the free plan grants ${CHANGE_LIVE_APP_FREE_CREDITS} credits, deployed and granted once to a new workspace`,
+    typeof planCredits === "string" &&
+      planCredits.split(",").includes(`free:${CHANGE_LIVE_APP_FREE_CREDITS}`) &&
+      deployedPlans?.planCredits === planCredits &&
+      ws.status === 201 &&
+      freeWorkspace.plans.every((plan) => plan === "free") &&
+      freeWorkspace.walletMilli === CHANGE_LIVE_APP_FREE_CREDITS * 1000,
+    record.result,
+  );
+  say(
+    `4-change. change-live-app through Studio's MCP: proposal accepted ${accepted.status}, deploy ${String(deployed.json.action)}${approval ? ` (${approval})` : ""}; reports debit ${CHANGE_LIVE_APP_DEBIT}, free plan ${CHANGE_LIVE_APP_FREE_CREDITS} credits, preview r${String(preview?.deployedRev)}`,
   );
 }
 
@@ -2164,11 +2745,20 @@ async function main(argv: string[]): Promise<number> {
     console.error("--payment-check runs only with --blueprint reference-ai-saas");
     return 2;
   }
-  const paymentKeys = paymentCheck
-    ? { appId: process.env.CASHFREE_SANDBOX_APP_ID?.trim() ?? "", secretKey: process.env.CASHFREE_SANDBOX_SECRET_KEY?.trim() ?? "" }
-    : undefined;
+  // Story 3.7: the paid plan upgrade step is opt-in, only for the reference app, with the same sandbox keys.
+  const planCheck = argv.includes("--plan-check");
+  if (planCheck && blueprintArg !== "reference-ai-saas") {
+    console.error("--plan-check runs only with --blueprint reference-ai-saas");
+    return 2;
+  }
+  const paymentKeys =
+    paymentCheck || planCheck
+      ? { appId: process.env.CASHFREE_SANDBOX_APP_ID?.trim() ?? "", secretKey: process.env.CASHFREE_SANDBOX_SECRET_KEY?.trim() ?? "" }
+      : undefined;
   if (paymentKeys && (!paymentKeys.appId || !paymentKeys.secretKey)) {
-    console.error("--payment-check needs CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY in the environment (node --env-file=<file>)");
+    console.error(
+      `${paymentCheck ? "--payment-check" : "--plan-check"} needs CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY in the environment (node --env-file=<file>)`,
+    );
     return 2;
   }
   // --foreign-ledger <file>: another live run's ledger; the resources it lists as created are left alone (never written to).
@@ -2201,6 +2791,7 @@ async function main(argv: string[]): Promise<number> {
     ...(llmCheck ? { llmCheck } : {}),
     // The Cashfree fetch is wrapped again inside the run (sandbox host only); a redirect is never followed.
     ...(paymentCheck && paymentKeys ? { paymentCheck, paymentKeys, cashfreeFetch: realFetch } : {}),
+    ...(planCheck && paymentKeys ? { planCheck, paymentKeys, cashfreeFetch: realFetch } : {}),
     credentials,
     rootSecret,
     ...(revokedToken ? { revokedToken } : {}),

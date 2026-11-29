@@ -12,6 +12,24 @@ and a public landing page:
   same origin, "forgot password" and "email me a sign-in link" forms, then a "create workspace" form that calls
   multi-workspace.
 
+## Plans and credits
+
+subscription-plans declares two plans by configuration (`planCatalog`): `free` (price 0) and `pro` (price 100 in the
+payment currency's minor unit: ₹1 when the currency is INR). A new workspace is on `free` and gets 100 credits once
+(`planCredits`: `free:100,pro:1000`), then 100 more each month. AI generation is still bounded by llm-gateway's daily
+call caps, whatever the credits. Those caps are shared: free workspaces spending their free credits can use up the
+app's global daily cap (`dailyCallCap` 200) for everyone that day; `workspaceDailyCallCap` (50) bounds each one.
+Separate caps per plan are not built yet (story 3.11).
+
+When a `pro` workspace's paid month ends without a renewal (or after it was set to cancel), it is back on `free` from
+its next request; its credits stay.
+
+Moving to `pro` needs a verified payment. Nothing takes payments by default: set subscription-plans' `paymentProvider`,
+`paymentEnvironment` and `paymentCurrency` (and the provider's Worker secrets, see subscription-plans' README), then
+`POST /api/subscriptions/checkout {"planId":"pro"}` starts a payment. The plan changes, and its 1000 credits are added,
+only when the provider's signed webhook confirms the payment; a direct `POST /api/subscriptions/change` to `pro` answers
+402.
+
 ## Email: the outbox
 
 omnichannel-outbound provides core-auth's email. With nothing configured, every reset and sign-in mail goes to its

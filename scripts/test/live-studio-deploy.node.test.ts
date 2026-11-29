@@ -28,6 +28,15 @@ import {
   createCashfreeSandboxFetch,
   paymentConfigFromEntry,
   referencePaymentOps,
+  CHANGE_LIVE_APP_DEBIT,
+  LIVE_FREE_PLAN_MILLI,
+  LIVE_PAID_PLAN_MILLI,
+  LIVE_PLAN_ID,
+  LIVE_PLAN_PRICE_MINOR,
+  cashfreeWebhookSignature,
+  changeLiveAppOps,
+  planConfigFromEntry,
+  referencePlanOps,
   LIVE_LLM_MAX_GENERATE_REQUESTS,
   LIVE_LLM_REQUEST_MAX_TOKENS,
   LIVE_PROOF_USER_ID,
@@ -59,7 +68,8 @@ const ROOT_SECRET = "offline-root-secret-r53-0123456789abcdef";
 
 /** Story 3.6: the payment state the fake reference app and the fake Cashfree sandbox share. */
 interface PaymentWorld {
-  orders: Map<string, { ws: string; user: string; amount: number; sessionId: string; paid: boolean; script: string; origin: string }>;
+  /** Story 3.7: `webhookPath` is the app's own webhook the order notifies (credit-wallet's unless a plan order). */
+  orders: Map<string, { ws: string; user: string; amount: number; sessionId: string; paid: boolean; script: string; origin: string; webhookPath?: string }>;
   ordersCreated: number;
   webhooks: number;
   cashfreeUrls: string[];
@@ -69,6 +79,14 @@ interface PaymentWorld {
   payFails?: boolean;
   /** Cashfree never delivers the webhook. */
   noWebhook?: boolean;
+  /** Story 3.7: the fake app's plan webhook switches the plan but refills this instead of the plan's credits (a broken app). */
+  planRefillMilli?: number;
+  /** Story 3.7: the fake app's plan webhook applies every delivery again (a broken app with no idempotency). */
+  planNotIdempotent?: boolean;
+  /** Story 3.7: the fake app upgrades on a direct /subscriptions/change (a broken app). */
+  directUpgrade?: boolean;
+  /** Story 3.7: every plan webhook the app received, with its answer. */
+  planWebhooks?: Array<{ status: number; answer: string | null }>;
 }
 const paymentWorld = (patch: Partial<PaymentWorld> = {}): PaymentWorld => ({ orders: new Map(), ordersCreated: 0, webhooks: 0, cashfreeUrls: [], ...patch });
 const CASHFREE_APP_ID = "TEST_offline_cashfree_app_id_3_6";
@@ -770,6 +788,52 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         return mcpHandler({ req: { raw: request }, env: {} });
       }
       if (!fake.secretOf(script, "BETTER_AUTH_SECRET")) return json(500, { error: "Missing required secret BETTER_AUTH_SECRET" });
+      // Story 3.7: subscription-plans' webhook, as the deployed app runs it: only a Cashfree signature made with the
+      // Worker's PX_PAYMENT_SECRET_KEY counts; a paid plan order switches the plan and refills its credits once.
+      if (url.pathname === "/api/plans/webhook" && request.method === "POST") {
+        const answer = (status: number, body: Record<string, unknown>) => {
+          (pay.planWebhooks ??= []).push({ status, answer: typeof body.status === "string" ? body.status : null });
+          return json(status, body);
+        };
+        const secret = fake.secretOf(script, "PX_PAYMENT_SECRET_KEY");
+        if (!secret) return answer(503, { error: { code: "NOT_CONFIGURED" } });
+        const raw = await request.text();
+        const ts = request.headers.get("x-webhook-timestamp") ?? "";
+        const expected = createHmac("sha256", secret)
+          .update(ts + raw)
+          .digest("base64");
+        if (request.headers.get("x-webhook-signature") !== expected || Math.abs(Date.now() - Number(ts)) > 300_000)
+          return answer(401, { error: { code: "INVALID_SIGNATURE" } });
+        const orderId = (JSON.parse(raw) as { data?: { order?: { order_id?: string } } }).data?.order?.order_id ?? "";
+        const order = pay.orders.get(orderId);
+        if (!order || !orderId.startsWith("plan_")) return answer(200, { received: true, status: "ignored" });
+        if (!order.paid) return answer(409, { error: { code: "PAYMENT_NOT_CONFIRMED" }, status: "ACTIVE" });
+        const dbName = `${script}-db`;
+        const row = fake.rows(dbName, `SELECT status FROM sub_plan_orders WHERE order_id = '${orderId}'`)[0];
+        if (row?.status === "applied" && !pay.planNotIdempotent) return answer(200, { received: true, status: "already_processed" });
+        fake.exec(dbName, "UPDATE sub_plan_orders SET status = 'applied', refilled = 1 WHERE order_id = ?", [orderId]);
+        fake.exec(dbName, "UPDATE sub_subscriptions SET plan_id = 'pro' WHERE workspace_id = ?", [order.ws]);
+        const refill = pay.planRefillMilli ?? 1_000_000;
+        const balance = Number(fake.rows(dbName, `SELECT balance_milli FROM credit_wallets WHERE workspace_id = '${order.ws}'`)[0]?.balance_milli ?? 0);
+        fake.exec(dbName, "UPDATE credit_wallets SET balance_milli = ? WHERE workspace_id = ?", [balance + refill, order.ws]);
+        fake.exec(
+          dbName,
+          "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, idempotency_key) VALUES (?, ?, 'system', 'topup', ?, ?, 'plan credits', ?)",
+          [
+            randomBytes(6).toString("hex"),
+            order.ws,
+            refill,
+            balance + refill,
+            `plan-credits:pro:order:${orderId}${pay.planNotIdempotent ? `:${randomBytes(2).toString("hex")}` : ""}`,
+          ],
+        );
+        fake.exec(
+          dbName,
+          "INSERT INTO audit_events (id, workspace_id, actor_id, actor_type, action, target_type, target_id, via_capability) VALUES (?, ?, 'system', 'system', 'subscription.plan_upgraded', 'subscription', 'pro', 1)",
+          [`aud_${randomBytes(8).toString("hex")}`, order.ws],
+        );
+        return answer(200, { received: true, status: "applied", planId: "pro" });
+      }
       // Story 3.6: credit-wallet's webhook, as the deployed app runs it: the provider calls it with no session and no
       // origin; only a Cashfree signature made with the Worker's PX_PAYMENT_SECRET_KEY counts, and it credits once.
       if (url.pathname === "/api/payments/webhook" && request.method === "POST") {
@@ -925,6 +989,63 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           { "set-cookie": `better-auth.session_token=${session}; Path=/; HttpOnly; Secure; SameSite=Lax` },
         );
       }
+      // Story 3.7: subscription-plans as the reference app runs it (free plan 100 credits on the first read, a priced
+      // plan only through checkout and the verified webhook), on the fake's own preview D1.
+      if (["/api/subscriptions/current", "/api/subscriptions/change", "/api/subscriptions/checkout"].includes(url.pathname)) {
+        if (!user) return json(401, { error: { code: "UNAUTHORIZED" } });
+        const dbName = `${script}-db`;
+        const ws = request.headers.get("x-workspace-id") ?? "";
+        if (!/^[0-9a-f-]{36}$/.test(ws)) return json(400, { error: { code: "MISSING_WORKSPACE_CONTEXT" } });
+        if (fake.rows(dbName, `SELECT plan_id FROM sub_subscriptions WHERE workspace_id = '${ws}'`).length === 0) {
+          fake.exec(dbName, "INSERT OR IGNORE INTO sub_plans (id, name, price_cents, billing_interval) VALUES ('free', 'Free', 0, 'month')", []);
+          fake.exec(dbName, "INSERT OR IGNORE INTO sub_plans (id, name, price_cents, billing_interval) VALUES ('pro', 'Pro', 100, 'month')", []);
+          fake.exec(
+            dbName,
+            "INSERT INTO sub_subscriptions (workspace_id, plan_id, status, current_period_end) VALUES (?, 'free', 'active', '2036-01-01T00:00:00.000Z')",
+            [ws],
+          );
+          // The free plan's credits as the build running now grants them: the template's 100, or 150 once the scripted
+          // change-live-app step's build (the preview Worker's second upload) is live.
+          const uploads = fake.requests.filter(
+            (r) =>
+              (r.method === "PUT" && r.path.endsWith(`/workers/scripts/${script}`)) ||
+              (r.method === "POST" && r.path.endsWith(`/workers/scripts/${script}/versions`)),
+          ).length;
+          const free = uploads >= 2 ? 150_000 : 100_000;
+          fake.exec(dbName, "INSERT INTO credit_wallets (workspace_id, balance_milli) VALUES (?, ?) ON CONFLICT(workspace_id) DO NOTHING", [ws, free]);
+          fake.exec(
+            dbName,
+            "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, idempotency_key) VALUES (?, ?, 'system', 'topup', ?, ?, 'plan credits', 'plan-credits:free:0')",
+            [randomBytes(6).toString("hex"), ws, free, free],
+          );
+        }
+        const planId = () => String(fake.rows(dbName, `SELECT plan_id FROM sub_subscriptions WHERE workspace_id = '${ws}'`)[0]!.plan_id);
+        if (url.pathname === "/api/subscriptions/current") return json(200, { subscription: { workspace_id: ws, plan_id: planId(), status: "active" } });
+        if (url.pathname === "/api/subscriptions/change") {
+          if (pay.directUpgrade) {
+            fake.exec(dbName, "UPDATE sub_subscriptions SET plan_id = 'pro' WHERE workspace_id = ?", [ws]);
+            return json(200, { subscription: { plan_id: "pro" } });
+          }
+          return json(402, { error: { code: "PAYMENT_REQUIRED", message: "needs a payment" }, code: "PAYMENT_REQUIRED" });
+        }
+        if (!fake.secretOf(script, "PX_PAYMENT_KEY_ID") || !fake.secretOf(script, "PX_PAYMENT_SECRET_KEY"))
+          return json(503, { error: { code: "NOT_CONFIGURED" } });
+        if ((body as { customerPhone?: string }).customerPhone === undefined) return json(400, { error: { code: "CUSTOMER_DETAILS_REQUIRED" } });
+        const orderId = `plan_${randomBytes(12).toString("hex")}`;
+        const sessionId = `session_${randomBytes(12).toString("hex")}`;
+        fake.exec(
+          dbName,
+          "INSERT INTO sub_plan_orders (order_id, workspace_id, user_id, plan_id, amount_minor, currency, status) VALUES (?, ?, ?, 'pro', 100, 'INR', 'pending')",
+          [orderId, ws, user],
+        );
+        pay.orders.set(orderId, { ws, user, amount: 1, sessionId, paid: false, script, origin: url.origin, webhookPath: "/api/plans/webhook" });
+        pay.ordersCreated += 1;
+        return json(201, {
+          order: { orderId, planId: "pro", amountMinor: 100, currency: "INR", status: "pending" },
+          order_id: orderId,
+          payment_session_id: sessionId,
+        });
+      }
       // Story 3.6: the wallet balance and credit-wallet's payment routes (Cashfree's sandbox, the provider the test deploy
       // is configured with), on the fake's own preview D1.
       if (["/api/wallet", "/api/payments/create-order", "/api/payments/verify"].includes(url.pathname)) {
@@ -1002,7 +1123,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           .update(ts + body)
           .digest("base64");
         await app(
-          new Request(`${order.origin}/api/payments/webhook`, {
+          new Request(`${order.origin}${order.webhookPath ?? "/api/payments/webhook"}`, {
             method: "POST",
             headers: { "content-type": "application/json", "x-webhook-timestamp": ts, "x-webhook-signature": signature },
             body,
@@ -1017,7 +1138,10 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     };
   }
   const assetBundle = async (input: { project: string; envName: string; files: Record<string, string> }) => ({
-    code: `import { randomBytes } from "node:crypto";\n// bundled ${input.project} ${input.envName}\nexport class GraphRunner {}\nexport default { fetch() { return new Response(String(randomBytes(1).length)); } };`,
+    // Story 3.7: the entry's digest, so a changed app (the change-live-app step) uploads a new script, as a real bundle does.
+    code: `import { randomBytes } from "node:crypto";\n// bundled ${input.project} ${input.envName}\n// entry ${createHash("sha256")
+      .update(input.files["src/index.ts"] ?? "")
+      .digest("hex")}\nexport class GraphRunner {}\nexport default { fetch() { return new Response(String(randomBytes(1).length)); } };`,
     compatibilityFlags: ["nodejs_compat"],
   });
 
@@ -1456,6 +1580,211 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", paymentCheck: true, paymentKeys: { appId: "", secretKey: "" }, cashfreeFetch }),
     ).rejects.toThrow(/CASHFREE_SANDBOX_APP_ID/);
     expect(fake.requests.length).toBe(before);
+  });
+
+  /** Story 3.7: a --plan-check run (optionally with --payment-check) against the fake Cloudflare, app and Cashfree sandbox. */
+  function planRun(patch: Partial<PaymentWorld> = {}) {
+    const { fake, root, lines, deps } = world();
+    const pay = paymentWorld(patch);
+    const app = referenceWorker(fake, undefined, pay);
+    const cashfree = fakeCashfree(pay, app, fake);
+    const run = (extra: Partial<Parameters<typeof runLiveStudioDeploy>[0]> = {}) =>
+      runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        bundle: assetBundle,
+        workerFetch: app,
+        planCheck: true,
+        paymentKeys: { appId: CASHFREE_APP_ID, secretKey: CASHFREE_SECRET_KEY },
+        cashfreeFetch: cashfree,
+        paymentTimeoutMs: 2_000,
+        ...extra,
+      });
+    return { fake, root, lines, pay, run };
+  }
+
+  test(
+    "story 3.7 --plan-check: a free workspace has 100 credits; the upgrade waits for the verified webhook, which switches the plan and refills once; forged, unsigned and direct changes are refused; a signed replay changes nothing; change-live-app goes live through Studio's MCP; ids stay out of the evidence",
+    { timeout: 240_000 },
+    async () => {
+      const { fake, root, lines, pay, run } = planRun();
+      const result = await run();
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect(result.completed).toBe(true);
+      const steps = result.steps as Record<string, Record<string, unknown>>;
+      // Read back from the build Studio deployed, before any order: plans take Cashfree sandbox payments in INR.
+      expect(steps.deployedPlans).toEqual({
+        provider: "cashfree",
+        environment: "sandbox",
+        currency: "INR",
+        resolver: true,
+        planCatalog: "free:0:month,pro:100:month",
+        planCredits: "free:100,pro:1000",
+      });
+      // The wallet top-up step did not run (no --payment-check), but credit-wallet holds the same sandbox keys.
+      expect(steps.payment).toEqual({ ran: false });
+      expect(steps.plan).toMatchObject({
+        ran: true,
+        plan: "pro",
+        priceMinor: 100,
+        currency: "INR",
+        freePlan: { wallet: { status: 200, milli: LIVE_FREE_PLAN_MILLI } },
+        checkout: { status: 201, orderIdIsPlanFormat: true, paymentSession: true, amountMinor: 100, currency: "INR", orderStatus: "pending", ordersInRun: 1 },
+        beforePayment: {
+          forgedWebhook: 401,
+          unsignedWebhook: 401,
+          directChange: { status: 402, code: "PAYMENT_REQUIRED" },
+          plan: { status: 200, plan: "free" },
+          wallet: { milli: LIVE_FREE_PLAN_MILLI },
+          state: { plan: "free", ledgerRows: 1, paidPeriodRows: 0, order: "pending", upgradeAudits: 0 },
+        },
+        pay: { status: 200, action: "custom", paymentMethod: "upi" },
+        afterPayment: {
+          planPolled: { status: 200, plan: "pro" },
+          applied: {
+            plan: "pro",
+            paidPeriodRows: 1,
+            ledgerRows: 2,
+            ledgerMilli: LIVE_FREE_PLAN_MILLI + LIVE_PAID_PLAN_MILLI,
+            order: "applied",
+            refilled: true,
+            upgradeAudits: 1,
+          },
+          signedReplay: { status: 200, answer: "already_processed" },
+          forgedWebhookAfter: 401,
+          settled: { plan: "pro", paidPeriodRows: 1, ledgerRows: 2, upgradeAudits: 1 },
+          walletSettled: { milli: LIVE_FREE_PLAN_MILLI + LIVE_PAID_PLAN_MILLI },
+        },
+      });
+      // Cashfree delivered twice (the second is a repeat), then the signed replay: one applied, the rest already processed.
+      expect(pay.planWebhooks!.map((w) => w.status)).toEqual([401, 401, 200, 200, 200, 401]);
+      expect(pay.planWebhooks!.filter((w) => w.answer === "applied")).toHaveLength(1);
+      expect(pay.ordersCreated).toBe(1);
+      expect(pay.cashfreeUrls).toEqual(["https://sandbox.cashfree.com/pg/orders/sessions"]);
+      // change-live-app, scripted through Studio's MCP server: proposed, accepted, deployed, checked on the preview.
+      expect(steps.changeLiveApp).toMatchObject({
+        ran: true,
+        through: "studio-mcp",
+        applyOps: { isError: false, proposal: true },
+        accepted: 200,
+        deploy: { isError: false },
+        result: {
+          reportsWorkflowWithDebit: ["reports"],
+          planCredits: "free:150,pro:1000",
+          deployedPlanCredits: "free:150,pro:1000",
+          freeWorkspace: { created: 201, plans: ["free", "free"], walletMilli: 150_000 },
+        },
+      });
+      const change = steps.changeLiveApp!.result as { revision: number; previewDeployedRev: number };
+      expect(change.previewDeployedRev).toBe(change.revision);
+      // Still: an unchanged redeploy after the change writes nothing, and everything is torn down.
+      expect(steps.redeployUnchanged).toMatchObject({ action: "noop", writeCalls: 0 });
+      expect(result.teardown!.leftBehind).toEqual([]);
+      expect(fake.state().scripts).toEqual([]);
+      const [orderId] = [...pay.orders.keys()];
+      const evidence = [
+        readFileSync(join(root, "evidence", "deployed", REFERENCE_APP_RESULT_FILE), "utf8"),
+        readFileSync(join(root, "evidence", "deployed", REFERENCE_APP_CALLS_FILE), "utf8"),
+        lines.join("\n"),
+      ];
+      for (const text of evidence)
+        for (const secret of [CASHFREE_APP_ID, CASHFREE_SECRET_KEY, orderId!, pay.orders.get(orderId!)!.sessionId, "7845123001"])
+          expect(text).not.toContain(secret);
+      expect(lines.join("\n")).toMatch(
+        /4-plan\. free plan 100000 milli-credits; upgrade started \(1 sandbox order\(s\) in the run\); forged 401, unsigned 401, direct change 402; paid 200; plan pro/,
+      );
+      expect(lines.join("\n")).toMatch(/4-change\. change-live-app through Studio's MCP: proposal accepted 200/);
+    },
+  );
+
+  test("story 3.7 --plan-check with --payment-check: both steps run, and the run creates at most 2 sandbox orders in all", { timeout: 240_000 }, async () => {
+    const { lines, pay, run } = planRun();
+    const result = await run({ paymentCheck: true });
+    expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+    const steps = result.steps as Record<string, Record<string, unknown>>;
+    expect(steps.payment).toMatchObject({ ran: true, ordersCreated: 1 });
+    expect(steps.plan).toMatchObject({ ran: true, checkout: { ordersInRun: 2 } });
+    expect(pay.ordersCreated).toBe(2);
+    expect(pay.ordersCreated).toBeLessThanOrEqual(LIVE_PAYMENT_MAX_ORDERS);
+  });
+
+  for (const [name, patch, reason] of [
+    [
+      "an app that upgrades on a direct change",
+      { directUpgrade: true },
+      /before payment: forged and unsigned webhooks are 401, a direct paid-plan change is 402/,
+    ],
+    ["an app that refills the wrong amount", { planRefillMilli: 2 * LIVE_PAID_PLAN_MILLI }, /the plan's credits are added exactly once/],
+    [
+      "an app that applies a repeated delivery again",
+      { planNotIdempotent: true },
+      /the plan's credits are added exactly once|a replayed, correctly signed webhook/,
+    ],
+    ["a webhook that never arrives", { noWebhook: true }, /the verified webhook switches the plan within the timeout/],
+    ["a refused sandbox payment", { payFails: true }, /Cashfree's sandbox accepts the UPI collect payment for the plan/],
+  ] as const) {
+    test(`story 3.7 --plan-check: ${name} stops the proof, and it still tears down`, { timeout: 240_000 }, async () => {
+      const { lines, run } = planRun(patch);
+      const result = await run();
+      expect(result.completed).toBe(false);
+      expect(result.stoppedBecause, lines.join("\n")).toMatch(reason);
+      expect(result.teardown!.leftBehind).toEqual([]);
+    });
+  }
+
+  test("story 3.7 --plan-check: refused before anything is sent for another blueprint or without the sandbox keys; without it, plans take no payment", async () => {
+    const { fake, deps } = world();
+    const before = fake.requests.length;
+    const keys = { appId: CASHFREE_APP_ID, secretKey: CASHFREE_SECRET_KEY };
+    const cashfreeFetch = async () => new Response("{}");
+    await expect(runLiveStudioDeploy({ ...deps, planCheck: true, paymentKeys: keys, cashfreeFetch })).rejects.toThrow(
+      /--plan-check runs only with --blueprint reference-ai-saas/,
+    );
+    await expect(runLiveStudioDeploy({ ...deps, blueprint: "core-auth", planCheck: true, paymentKeys: keys, cashfreeFetch })).rejects.toThrow(
+      /reference-ai-saas/,
+    );
+    await expect(runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", planCheck: true, cashfreeFetch })).rejects.toThrow(
+      /CASHFREE_SANDBOX_APP_ID and CASHFREE_SANDBOX_SECRET_KEY/,
+    );
+    expect(fake.requests.length).toBe(before);
+    expect(referencePlanOps(false)).toEqual([]);
+    expect(referencePlanOps(true)).toEqual([
+      {
+        opId: "plan-live-sandbox",
+        type: "configure_brick",
+        brickId: "subscription-plans",
+        config: { paymentProvider: "cashfree", paymentEnvironment: "sandbox", paymentCurrency: "INR" },
+      },
+    ]);
+  });
+
+  test("story 3.7: the plan step's constants are the reference template's, and the helpers read and sign as the app does", () => {
+    const plans = (referencePreset.bricks as Array<string | { id: string; config?: Record<string, string> }>).find(
+      (b) => typeof b === "object" && b.id === "subscription-plans",
+    ) as { config: Record<string, string> };
+    expect(plans.config.planCatalog!.split(",")).toContain(`${LIVE_PLAN_ID}:${LIVE_PLAN_PRICE_MINOR}:month`);
+    expect(plans.config.planCredits!.split(",")).toEqual([`free:${LIVE_FREE_PLAN_MILLI / 1000}`, `${LIVE_PLAN_ID}:${LIVE_PAID_PLAN_MILLI / 1000}`]);
+    expect(planConfigFromEntry("no plans here")).toBeNull();
+    expect(
+      planConfigFromEntry(
+        'app.route("/api", createPlanRoutes({ defaultTier: "free", planCredits: "free:100", planCatalog: "pro:100:month", currency: "INR", paymentProvider: "cashfree", paymentEnvironment: "sandbox", gatewayResolver: resolvePaymentGateway, publicOrigin: "" }));',
+      ),
+    ).toEqual({ provider: "cashfree", environment: "sandbox", currency: "INR", resolver: true, planCatalog: "pro:100:month", planCredits: "free:100" });
+    // Cashfree's own scheme: base64 HMAC-SHA256 of timestamp + body with the secret key.
+    expect(cashfreeWebhookSignature("k", "1700000000000", "{}")).toBe(createHmac("sha256", "k").update("1700000000000{}").digest("base64"));
+    // change-live-app: the reports debit and the free plan at 150, the paid plan's entry kept.
+    const ops = changeLiveAppOps("free:5,pro:1000");
+    expect(ops[0]).toMatchObject({
+      type: "add_workflow",
+      workflow: { id: "reports", nodes: [{ type: "trigger.manual" }, { type: "credit-wallet.debit", data: { amount: CHANGE_LIVE_APP_DEBIT } }] },
+    });
+    expect(ops[1]).toEqual({
+      opId: "change-free-plan-credits",
+      type: "configure_brick",
+      brickId: "subscription-plans",
+      config: { planCredits: "free:150,pro:1000" },
+    });
+    expect((changeLiveAppOps("")[1] as { config: unknown }).config).toEqual({ planCredits: "free:150" });
   });
 
   test("story 3.6: only https://sandbox.cashfree.com is ever reached; the production host and anything else are refused before sending", async () => {

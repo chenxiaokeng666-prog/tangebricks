@@ -175,7 +175,9 @@ export function createCheckoutRoutes(options: CheckoutRoutesOptions = {}): Hono<
     } catch {
       return c.json({ error: "Could not verify with payment gateway" }, 502);
     }
-    if (order.status !== "PAID") return c.json({ received: true, status: order.status }, 200);
+    // Story 3.7: the provider does not show the order paid yet (its webhook can arrive first): not 2xx, so it retries.
+    if (order.status !== "PAID")
+      return c.json({ error: "The provider does not show this order paid yet", code: "PAYMENT_NOT_CONFIRMED", status: order.status }, 409);
     const check = checkGatewayOrder(
       { orderId: session.id, amountMinor: session.total_cents, currency: session.currency, customerId: session.customer_id ?? "" },
       order,

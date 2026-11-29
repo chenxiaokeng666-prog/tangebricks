@@ -25,9 +25,31 @@ export interface PlanCreditCharger {
 
 export type CreditPeriod = "month" | "year";
 
+/**
+ * Story 3.7: the part of audit-trail's `auditRecorder` capability this brick uses (structurally typed: no import of
+ * audit-trail). Optional: with no audit brick enabled, grants and upgrades are still logged, only not audited.
+ */
+export interface PlanAuditRecorder {
+  record(
+    db: D1Like,
+    workspaceId: string,
+    entry: {
+      actorId: string;
+      actorType?: "user" | "system";
+      action: string;
+      targetType: string;
+      targetId: string;
+      metadata?: Record<string, unknown>;
+    },
+    options?: { dedupeKey?: string },
+  ): Promise<unknown>;
+}
+
 export interface PlanCreditsConfig {
   /** credit-wallet's walletCharger; with none, nothing is granted. */
   charger?: PlanCreditCharger;
+  /** Story 3.7: audit-trail's auditRecorder; each real grant and each paid upgrade is audited once through it. */
+  auditRecorder?: PlanAuditRecorder;
   /** The `planCredits` setting: `"free:100,pro:1000"` (tier:whole credits, up to 20 entries); empty grants nothing. */
   planCredits?: string;
   /** The `creditPeriod` setting. Default "month". */
@@ -86,10 +108,50 @@ export function planCreditKey(planId: string, periodIndex: number): string {
   return `plan-credits:${planId}:${periodIndex}`;
 }
 
+/**
+ * Story 3.7: the ledger key of a priced plan's credits for the period one verified payment bought. Scoped to the
+ * workspace by the ledger, and unique per order, so a replayed or concurrent webhook grants once.
+ */
+export function paidPlanCreditKey(planId: string, orderId: string): string {
+  return `plan-credits:${planId}:order:${orderId}`;
+}
+
+/**
+ * Story 3.7: writes one audit row through the optional auditRecorder, once per `dedupeKey` (a log line when the app has
+ * no audit brick). Never fails the caller: the ledger row is the money record; the audit row is the trail, and a missing one is logged.
+ */
+export async function auditPlanEvent(
+  db: D1Like,
+  config: PlanCreditsConfig,
+  workspaceId: string,
+  action: string,
+  targetId: string,
+  metadata: Record<string, unknown>,
+  dedupeKey: string,
+): Promise<void> {
+  if (!config.auditRecorder) {
+    // No audit brick in this app: the log line is the trail.
+    console.log(JSON.stringify({ brick: "subscription-plans", event: action, workspaceId, ...metadata }));
+    return;
+  }
+  try {
+    await config.auditRecorder.record(
+      db,
+      workspaceId,
+      { actorId: "system", actorType: "system", action, targetType: "subscription", targetId, metadata },
+      { dedupeKey },
+    );
+  } catch (error) {
+    console.error(
+      JSON.stringify({ brick: "subscription-plans", event: "plan_audit_error", action, message: error instanceof Error ? error.message : String(error) }),
+    );
+  }
+}
+
 /** What `grantPlanCredits` did. */
 export type PlanCreditOutcome =
   | { status: "granted" | "already_granted"; period: number; milli: number }
-  | { status: "skipped"; reason: "credits_off" | "not_active" | "no_credits_for_plan" }
+  | { status: "skipped"; reason: "credits_off" | "not_active" | "no_credits_for_plan" | "priced_plan" }
   | { status: "wallet_not_found"; period: number };
 
 export interface SubscriptionForCredits {
@@ -98,13 +160,19 @@ export interface SubscriptionForCredits {
   status: string;
   created_at: string;
   billing_interval?: string | null;
+  /**
+   * Story 3.7: the plan's price in the minor unit. A priced plan's credits are never granted here (on read or by the
+   * sweep): only a verified payment grants them, once per paid order (`grantPaidPlanCredits`).
+   */
+  price_cents?: number | null;
   /** The period last granted for this plan (the marker); a grant for that same period is skipped without a charger call. */
   credits_granted_period?: number | null;
 }
 
 /**
  * Grants the subscription's plan credits for the period `nowMs` falls in, once. Only `active` and `trialing`
- * subscriptions are granted; a plan with no credits (or 0) in `planCredits` gets nothing. The grant always targets
+ * subscriptions are granted; a plan with no credits (or 0) in `planCredits` gets nothing. Story 3.7: nor does a priced
+ * plan (price above zero): its credits come only with a verified payment. The grant always targets
  * `sub.workspace_id`, which callers take from the guard's resolved workspace or from the row being swept.
  *
  * A retry of a period already granted (`duplicate`) and a key already used with another amount (the setting changed
@@ -114,6 +182,7 @@ export interface SubscriptionForCredits {
 export async function grantPlanCredits(db: D1Like, config: PlanCreditsConfig, sub: SubscriptionForCredits, nowMs: number): Promise<PlanCreditOutcome> {
   if (!config.charger || !config.planCredits) return { status: "skipped", reason: "credits_off" };
   if (sub.status !== "active" && sub.status !== "trialing") return { status: "skipped", reason: "not_active" };
+  if ((sub.price_cents ?? 0) > 0) return { status: "skipped", reason: "priced_plan" };
   const credits = parsePlanCredits(config.planCredits).get(sub.plan_id) ?? 0;
   if (credits <= 0) return { status: "skipped", reason: "no_credits_for_plan" };
   const period = creditPeriodIndex(sub.created_at, nowMs, config.creditPeriod ?? "month", sub.billing_interval ?? undefined);
@@ -130,7 +199,70 @@ export async function grantPlanCredits(db: D1Like, config: PlanCreditsConfig, su
   );
   if (!result.ok && result.code !== "IDEMPOTENCY_KEY_REUSED") return { status: "wallet_not_found", period };
   await markGranted(db, sub.workspace_id, sub.plan_id, period);
-  return { status: result.ok && !result.duplicate ? "granted" : "already_granted", period, milli };
+  const granted = result.ok && !result.duplicate;
+  // Story 3.7: each real grant is audited once (the ledger key is the dedupe key).
+  if (granted) {
+    const key = planCreditKey(sub.plan_id, period);
+    await auditPlanEvent(db, config, sub.workspace_id, "subscription.plan_credits_granted", sub.plan_id, { planId: sub.plan_id, period, milli, key }, key);
+  }
+  return { status: granted ? "granted" : "already_granted", period, milli };
+}
+
+/** Story 3.7: what `grantPaidPlanCredits` did for one applied order. */
+export type PaidPlanCreditOutcome = "granted" | "already_granted" | "none" | "failed";
+
+/**
+ * Story 3.7: grants a priced plan's credits for the period one verified payment bought, once per order (ledger key
+ * `plan-credits:<plan>:order:<orderId>`), then marks the order refilled. Called by the verified webhook right after the
+ * upgrade is applied, again by a replayed webhook, and by the sweep for an applied order whose grant failed: every call
+ * after the first grant is a ledger duplicate. A plan with no credits marks the order refilled and grants nothing. A
+ * failed grant (no wallet can be opened yet) leaves the order unmarked, for a later retry.
+ */
+export async function grantPaidPlanCredits(
+  db: D1Like,
+  config: PlanCreditsConfig,
+  order: { order_id: string; workspace_id: string; plan_id: string },
+  nowMs: number = Date.now(),
+): Promise<PaidPlanCreditOutcome> {
+  const credits = config.charger && config.planCredits ? (parsePlanCredits(config.planCredits).get(order.plan_id) ?? 0) : 0;
+  if (credits <= 0 || !config.charger) {
+    await markRefilled(db, order);
+    return "none";
+  }
+  const milli = credits * 1000;
+  const key = paidPlanCreditKey(order.plan_id, order.order_id);
+  const result = await config.charger.grant(db, order.workspace_id, milli, key, `plan credits: ${order.plan_id} paid period`, "system");
+  if (!result.ok) {
+    // No wallet can be opened yet, or the order's key is held by another operation (a reused key): nothing was granted.
+    // The order stays unrefilled and the sweep tries it again after PLAN_CREDIT_RETRY_DELAY_MS.
+    if (result.code === "IDEMPOTENCY_KEY_REUSED")
+      console.error(JSON.stringify({ brick: "subscription-plans", event: "plan_refill_key_reused", workspaceId: order.workspace_id, key }));
+    await db
+      .prepare("UPDATE sub_plan_orders SET refill_retry_after = ? WHERE order_id = ? AND workspace_id = ? AND refilled = 0")
+      .bind(new Date(nowMs + PLAN_CREDIT_RETRY_DELAY_MS).toISOString(), order.order_id, order.workspace_id)
+      .run();
+    return "failed";
+  }
+  await markRefilled(db, order);
+  const granted = !result.duplicate;
+  if (granted)
+    await auditPlanEvent(
+      db,
+      config,
+      order.workspace_id,
+      "subscription.plan_credits_granted",
+      order.plan_id,
+      { planId: order.plan_id, milli, key, paid: true },
+      key,
+    );
+  return granted ? "granted" : "already_granted";
+}
+
+async function markRefilled(db: D1Like, order: { order_id: string; workspace_id: string }): Promise<void> {
+  await db
+    .prepare("UPDATE sub_plan_orders SET refilled = 1 WHERE order_id = ? AND workspace_id = ? AND status = 'applied' AND refilled = 0")
+    .bind(order.order_id, order.workspace_id)
+    .run();
 }
 
 /**
@@ -166,6 +298,8 @@ export interface PlanCreditSweepResult {
   granted: number;
   alreadyGranted: number;
   failed: number;
+  /** Story 3.7: applied paid orders whose credits this run granted (a grant that failed at the webhook, retried). */
+  refills: number;
 }
 
 /** SQL: whole months (years) from created_at to the bound `now` (bound once per `?`), as SQLite computes them. */
@@ -185,7 +319,7 @@ const YEARS_ELAPSED =
  * that is not live) is left unmarked and skipped for PLAN_CREDIT_RETRY_DELAY_MS, then tried again.
  */
 export async function runPlanCreditSweep(context: PlanCreditSweepContext): Promise<PlanCreditSweepResult> {
-  const result: PlanCreditSweepResult = { scanned: 0, granted: 0, alreadyGranted: 0, failed: 0 };
+  const result: PlanCreditSweepResult = { scanned: 0, granted: 0, alreadyGranted: 0, failed: 0, refills: 0 };
   const config = context.options ?? {};
   const tiers = [...parsePlanCredits(config.planCredits)].filter(([, credits]) => credits > 0).map(([tier]) => tier);
   if (!config.charger || tiers.length === 0) return result;
@@ -199,8 +333,9 @@ export async function runPlanCreditSweep(context: PlanCreditSweepContext): Promi
     await db
       .prepare(
         // tenant-lint: allow the platform schedule finds every workspace whose plan credits are due; each grant and update is then scoped to that row's own workspace
-        "SELECT s.workspace_id, s.plan_id, s.status, s.created_at, p.billing_interval FROM sub_subscriptions s LEFT JOIN sub_plans p ON p.id = s.plan_id " +
-          `WHERE s.status IN ('active', 'trialing') AND s.plan_id IN (${tiers.map(() => "?").join(", ")}) ` +
+        "SELECT s.workspace_id, s.plan_id, s.status, s.created_at, p.billing_interval, p.price_cents FROM sub_subscriptions s LEFT JOIN sub_plans p ON p.id = s.plan_id " +
+          // Story 3.7: a priced plan's credits come only with a verified payment, never from the sweep.
+          `WHERE s.status IN ('active', 'trialing') AND COALESCE(p.price_cents, 0) = 0 AND s.plan_id IN (${tiers.map(() => "?").join(", ")}) ` +
           `AND (s.credits_granted_period IS NULL OR (COALESCE(p.billing_interval, 'month') <> 'one_time' AND s.credits_granted_period < ${elapsed})) ` +
           "AND (s.credits_retry_after IS NULL OR s.credits_retry_after <= ?) " +
           "ORDER BY COALESCE(s.credits_granted_period, -1) ASC, s.created_at ASC LIMIT ?",
@@ -231,5 +366,37 @@ export async function runPlanCreditSweep(context: PlanCreditSweepContext): Promi
       await retryLater(row).catch(() => {});
     }
   }
+  result.refills = await retryPaidRefills(db, config, nowMs);
   return result;
+}
+
+/**
+ * Story 3.7: applied paid orders whose credits were not granted yet (the grant failed at the webhook: no wallet could
+ * be opened then, or its key was taken). At most PLAN_CREDIT_SWEEP_LIMIT per run, never-tried first, then the oldest
+ * retry time; an order whose grant fails waits PLAN_CREDIT_RETRY_DELAY_MS before the next try, so stuck orders (a
+ * workspace that is gone) cannot fill every run's window. Each grant is keyed by its order, so a retry that races the
+ * webhook's own retry still grants once.
+ */
+async function retryPaidRefills(db: D1Like, config: PlanCreditsConfig, nowMs: number): Promise<number> {
+  let refills = 0;
+  try {
+    const orders = (
+      await db
+        .prepare(
+          // tenant-lint: allow the platform schedule finds applied paid orders in every workspace whose credits are not granted yet; each grant and update is scoped to the row's own workspace
+          "SELECT order_id, workspace_id, plan_id FROM sub_plan_orders WHERE status = 'applied' AND refilled = 0 " +
+            "AND (refill_retry_after IS NULL OR refill_retry_after <= ?) ORDER BY COALESCE(refill_retry_after, '') ASC, applied_at ASC LIMIT ?",
+        )
+        .bind(new Date(nowMs).toISOString(), PLAN_CREDIT_SWEEP_LIMIT)
+        .all<{ order_id: string; workspace_id: string; plan_id: string }>()
+    ).results;
+    for (const order of orders) {
+      if ((await grantPaidPlanCredits(db, config, order, nowMs)) === "granted") refills += 1;
+    }
+  } catch (error) {
+    console.error(
+      JSON.stringify({ brick: "subscription-plans", event: "plan_refill_sweep_error", message: error instanceof Error ? error.message : String(error) }),
+    );
+  }
+  return refills;
 }

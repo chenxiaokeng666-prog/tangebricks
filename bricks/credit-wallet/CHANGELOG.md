@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — story 3.7
+
+- `POST /payments/webhook` answers 409 `PAYMENT_NOT_CONFIRMED` (was 200) when the order re-fetched from the provider is
+  not paid yet, so the provider retries a webhook that arrived before the payment shows. Nothing is credited. The
+  client's `POST /payments/verify` is unchanged.
+- Client idempotency keys starting with `plan-credits:` are refused too (400 `IDEMPOTENCY_KEY_RESERVED`) on
+  `/wallet/deduct`, `/wallet/charge` and `/wallet/transfer`: subscription-plans grants credits under those keys.
+- The version is unchanged.
+
 ## 1.3.0 — payments by configuration, credited only by the verified webhook
 
 ### Story 3.6: test-mode checkout

@@ -1,0 +1,223 @@
+import { checkGatewayOrder, scoped } from "@poc/sdk";
+import type { D1Like, GatewayOrder, PaymentGateway, PaymentMismatchField } from "@poc/sdk";
+import { auditPlanEvent, grantPaidPlanCredits } from "./credits.ts";
+import type { PaidPlanCreditOutcome, PlanCreditsConfig } from "./credits.ts";
+
+/**
+ * Story 3.7: a paid plan change waits for a verified payment.
+ *
+ * `POST /subscriptions/checkout` records a pending plan order (`sub_plan_orders`) for the plan's price at that moment
+ * and creates the provider order for exactly that amount. Nothing about the subscription changes then. Only the
+ * provider's webhook (`POST /plans/webhook`), once its signature holds, applies it: the order is re-fetched from the
+ * provider and must be PAID for this order id, exactly the stored amount, the stored currency and the user who started
+ * it. The order is applied at the stored price, which is what the provider charged, even if the plan was repriced
+ * since. Then one D1 batch claims the order (pending -> applied, with a fresh token) and switches the subscription only
+ * if that claim is this call's, so replayed or concurrent webhooks switch it once. The plan's credits for the paid
+ * period are then granted under a ledger key unique to the order, so they are granted once. A paid order that does not
+ * match its row is marked `mismatch` once (terminal, audited) and changes nothing.
+ */
+
+/** The order ids this brick creates; a provider event naming anything else is another brick's. */
+export const PLAN_ORDER_ID = /^plan_[0-9a-f]{24}$/;
+
+/** A pending checkout this young blocks another one for the same workspace and plan (409 CHECKOUT_PENDING). */
+export const CHECKOUT_PENDING_MS = 30 * 60 * 1000;
+
+const DAY_MS = 86_400_000;
+
+export interface PlanOrderRow {
+  order_id: string;
+  workspace_id: string;
+  user_id: string | null;
+  plan_id: string;
+  amount_minor: number;
+  currency: string;
+  provider_ref: string | null;
+  status: "pending" | "applied" | "mismatch";
+  refilled: number;
+}
+
+/** SQLite's `datetime('now')` form of an instant, which `created_at` holds. */
+const sqliteTime = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 19);
+
+/**
+ * Whether the workspace has a checkout for this plan that is still pending and younger than CHECKOUT_PENDING_MS. An
+ * older one no longer blocks a new checkout; it can still be applied if its payment arrives.
+ */
+export async function hasPendingCheckout(db: D1Like, workspaceId: string, planId: string, nowMs: number = Date.now()): Promise<boolean> {
+  const row = await scoped(db, workspaceId).first<{ order_id: string }>("sub_plan_orders", "plan_id = ? AND status = 'pending' AND created_at > ?", [
+    planId,
+    sqliteTime(nowMs - CHECKOUT_PENDING_MS),
+  ]);
+  return row !== null;
+}
+
+/** Creates the provider order for the plan's price, then records it as pending. Throws what the gateway throws. */
+export async function createPlanOrder(
+  db: D1Like,
+  gateway: PaymentGateway,
+  workspaceId: string,
+  order: { userId: string; planId: string; amountMinor: number; currency: string },
+): Promise<{ orderId: string; paymentSessionId: string }> {
+  if (!Number.isSafeInteger(order.amountMinor) || order.amountMinor <= 0) throw new RangeError("a plan order needs a positive whole price");
+  const orderId = `plan_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
+  const created = await gateway.createOrder({ orderId, amountMinor: order.amountMinor, currency: order.currency, customerId: order.userId });
+  try {
+    await scoped(db, workspaceId).insert("sub_plan_orders", {
+      order_id: orderId,
+      user_id: order.userId,
+      plan_id: order.planId,
+      amount_minor: order.amountMinor,
+      currency: order.currency,
+      provider_ref: created.providerRef,
+      status: "pending",
+    });
+  } catch (error) {
+    // The provider has an order this brick has no row for: say which, so it can be found and cancelled.
+    console.error(`subscription-plans: provider order created but not recorded (order ${orderId}, provider ref ${created.providerRef})`);
+    throw error;
+  }
+  return { orderId, paymentSessionId: created.paymentSessionId };
+}
+
+/** What confirming one plan order found. Only "applied" changed the subscription. */
+export type ConfirmPlanOrderResult =
+  | { status: "applied"; workspaceId: string; planId: string; refill: PaidPlanCreditOutcome }
+  | { status: "already_processed"; refill?: PaidPlanCreditOutcome }
+  | { status: "order_not_found" }
+  | { status: "gateway_error" }
+  /** Terminal: the order is marked `mismatch` (or already was) and nothing changed. */
+  | { status: "verification_mismatch"; field: PaymentMismatchField | "plan" | "recorded"; workspaceId: string }
+  /** The provider does not show the order paid yet: the webhook answers non-2xx so the provider retries. */
+  | { status: "not_paid"; providerStatus: string };
+
+/**
+ * One calendar month or year after `fromMs` (ten years for a one-time plan). A month with no such day ends on its last
+ * day: Jan 31 plus one month is the end of February.
+ */
+export function paidPeriodEnd(fromMs: number, interval: string): string {
+  if (interval === "one_time") return new Date(fromMs + 3650 * DAY_MS).toISOString();
+  const start = new Date(fromMs);
+  const months = interval === "year" ? 12 : 1;
+  const target = start.getUTCMonth() + months;
+  const year = start.getUTCFullYear() + Math.floor(target / 12);
+  const month = target % 12;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const end = new Date(fromMs);
+  end.setUTCFullYear(year, month, Math.min(start.getUTCDate(), lastDay));
+  return end.toISOString();
+}
+
+/**
+ * Applies a plan order a signed webhook named, if and only if the provider confirms it is paid exactly as stored.
+ * Called only after the webhook's signature was verified; the order (and so the workspace) is found by its unguessable
+ * id, never by anything else in the request.
+ */
+export async function confirmPlanOrder(
+  db: D1Like,
+  gateway: PaymentGateway,
+  orderId: string,
+  options: { credits: PlanCreditsConfig; nowMs?: number },
+): Promise<ConfirmPlanOrderResult> {
+  const order = await db
+    // tenant-lint: allow the provider's signed webhook names an order by its unguessable id; the row says which workspace it belongs to, and every write below binds that workspace
+    .prepare("SELECT order_id, workspace_id, user_id, plan_id, amount_minor, currency, provider_ref, status, refilled FROM sub_plan_orders WHERE order_id = ?")
+    .bind(orderId)
+    .first<PlanOrderRow>();
+  if (!order) return { status: "order_not_found" };
+  if (order.status === "mismatch") return { status: "verification_mismatch", field: "recorded", workspaceId: order.workspace_id };
+  const nowMs = options.nowMs ?? Date.now();
+  if (order.status === "applied") {
+    // A replay. The switch is done; only a refill that failed earlier is tried again (keyed by the order: at most once).
+    if (order.refilled === 0) return { status: "already_processed", refill: await refillSafely(db, options.credits, order, nowMs) };
+    return { status: "already_processed" };
+  }
+
+  let paid: GatewayOrder;
+  try {
+    paid = await gateway.fetchOrder(order.order_id, order.provider_ref ?? undefined);
+  } catch {
+    return { status: "gateway_error" };
+  }
+  if (paid.status !== "PAID") return { status: "not_paid", providerStatus: typeof paid.status === "string" ? paid.status.slice(0, 32) : "unknown" };
+  const check = checkGatewayOrder(
+    { orderId: order.order_id, amountMinor: order.amount_minor, currency: order.currency, customerId: order.user_id ?? "" },
+    paid,
+  );
+  if (!check.ok) return markMismatch(db, options.credits, order, check.field);
+
+  // The order is applied at its stored price (what the provider charged), whatever the plan costs now. A plan that no
+  // longer exists cannot be applied.
+  const plan = await db.prepare("SELECT billing_interval FROM sub_plans WHERE id = ?").bind(order.plan_id).first<{ billing_interval: string }>();
+  if (!plan) return markMismatch(db, options.credits, order, "plan");
+
+  // A renewal of the plan the workspace holds, inside its period, extends that period; anything else starts now.
+  const current = await scoped(db, order.workspace_id).first<{ plan_id: string; current_period_end: string }>("sub_subscriptions");
+  const currentEnd = current ? Date.parse(current.current_period_end) : Number.NaN;
+  const from = current?.plan_id === order.plan_id && Number.isFinite(currentEnd) && currentEnd > nowMs ? currentEnd : nowMs;
+
+  const now = new Date(nowMs).toISOString();
+  const token = crypto.randomUUID();
+  const results = await db.batch([
+    // The claim: only one call ever moves this order from pending to applied, and only that call's token is stored.
+    db
+      .prepare("UPDATE sub_plan_orders SET status = 'applied', apply_token = ?, applied_at = ? WHERE order_id = ? AND workspace_id = ? AND status = 'pending'")
+      .bind(token, now, order.order_id, order.workspace_id),
+    // The switch, only if the claim above is this call's. A workspace with no subscription row yet gets one.
+    db
+      .prepare(
+        "INSERT INTO sub_subscriptions (workspace_id, plan_id, status, current_period_end, cancel_at_period_end, created_at, updated_at) " +
+          "SELECT ?, ?, 'active', ?, 0, ?, ? WHERE EXISTS (SELECT 1 FROM sub_plan_orders WHERE order_id = ? AND workspace_id = ? AND apply_token = ?) " +
+          "ON CONFLICT (workspace_id) DO UPDATE SET plan_id = excluded.plan_id, status = 'active', current_period_end = excluded.current_period_end, " +
+          "cancel_at_period_end = 0, credits_granted_period = NULL, credits_retry_after = NULL, updated_at = excluded.updated_at",
+      )
+      .bind(order.workspace_id, order.plan_id, paidPeriodEnd(from, plan.billing_interval), now, now, order.order_id, order.workspace_id, token),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) return { status: "already_processed" }; // a concurrent delivery won
+
+  await auditPlanEvent(
+    db,
+    options.credits,
+    order.workspace_id,
+    "subscription.plan_upgraded",
+    order.plan_id,
+    { planId: order.plan_id, amountMinor: order.amount_minor, currency: order.currency, verifiedPayment: true, renewal: from !== nowMs },
+    `plan-order:${order.order_id}`,
+  );
+  return { status: "applied", workspaceId: order.workspace_id, planId: order.plan_id, refill: await refillSafely(db, options.credits, order, nowMs) };
+}
+
+/** Marks a pending order `mismatch` once (terminal) and audits it; the log and the audit row name the field only. */
+async function markMismatch(
+  db: D1Like,
+  credits: PlanCreditsConfig,
+  order: PlanOrderRow,
+  field: PaymentMismatchField | "plan",
+): Promise<ConfirmPlanOrderResult> {
+  const marked = await db
+    .prepare("UPDATE sub_plan_orders SET status = 'mismatch' WHERE order_id = ? AND workspace_id = ? AND status = 'pending'")
+    .bind(order.order_id, order.workspace_id)
+    .run();
+  if (marked.meta.changes > 0) {
+    await auditPlanEvent(
+      db,
+      credits,
+      order.workspace_id,
+      "subscription.plan_payment_mismatch",
+      order.plan_id,
+      { planId: order.plan_id, field, orderId: order.order_id },
+      `plan-order-mismatch:${order.order_id}`,
+    );
+  }
+  return { status: "verification_mismatch", field, workspaceId: order.workspace_id };
+}
+
+/** The paid period's credits; a failure is logged and left to a replayed webhook or the sweep (never fails the switch). */
+async function refillSafely(db: D1Like, credits: PlanCreditsConfig, order: PlanOrderRow, nowMs: number): Promise<PaidPlanCreditOutcome> {
+  try {
+    return await grantPaidPlanCredits(db, credits, order, nowMs);
+  } catch (error) {
+    console.error(JSON.stringify({ brick: "subscription-plans", event: "plan_refill_error", message: error instanceof Error ? error.message : String(error) }));
+    return "failed";
+  }
+}

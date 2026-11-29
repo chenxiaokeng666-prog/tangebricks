@@ -1,12 +1,32 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { platformOperatorRefusal, requirePermission } from "@poc/sdk";
+import { NotConfiguredError, isPaymentCurrency, paymentNotifyUrl, platformOperatorRefusal, readBoundedText, requirePermission } from "@poc/sdk";
+import type { PaymentGateway, WebhookVerification } from "@poc/sdk";
 import { PlanService } from "./plans.ts";
 import { createPlanEntitlementMiddleware } from "./middleware.ts";
 import type { PlanEnv } from "./middleware.ts";
-import type { CreditPeriod, PlanCreditCharger, PlanCreditsConfig } from "./credits.ts";
+import type { CreditPeriod, PlanAuditRecorder, PlanCreditCharger, PlanCreditsConfig } from "./credits.ts";
+import { parsePlanCatalog, planCatalogEnsurer } from "./catalog.ts";
+import { PLAN_ORDER_ID, confirmPlanOrder, createPlanOrder, hasPendingCheckout } from "./payments.ts";
 import { PLAN_PERMISSIONS } from "./permissions.ts";
+
+/**
+ * Story 3.7: what this brick hands a configured gateway resolver for one request. Written out here (structurally the
+ * same as `@poc/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
+ */
+interface PaymentGatewayRequest {
+  provider: string | undefined;
+  environment: string | undefined;
+  env: unknown;
+  notifyUrl: string;
+  customerPhone?: string | undefined;
+  webhookSecretName?: string | undefined;
+}
+type PaymentGatewayResolver = (request: PaymentGatewayRequest) => PaymentGateway;
+
+/** Story 3.7: this brick's own Worker secret for a Stripe webhook endpoint's signing secret (falls back to the shared one). */
+const WEBHOOK_SECRET_NAME = "PX_PLANS_WEBHOOK_SECRET";
 
 export interface PlanRouteOptions {
   defaultTier?: "free" | "pro" | "enterprise";
@@ -18,10 +38,46 @@ export interface PlanRouteOptions {
   planCredits?: string;
   creditPeriod?: CreditPeriod;
   charger?: PlanCreditCharger;
+  /**
+   * Story 3.7: plans declared by configuration (`"free:0:month,pro:100:month"`: id, price in the payment currency's minor
+   * unit, interval). They exist with exactly that price and interval; `POST /plans` cannot change them.
+   */
+  planCatalog?: string;
+  /** Story 3.7: audit-trail's auditRecorder (optional); each paid upgrade and each credit grant is audited once. */
+  auditRecorder?: PlanAuditRecorder;
+  /**
+   * Story 3.7: a host's own payment gateway. Optional: without it (or a configured provider) `POST
+   * /subscriptions/checkout` and `POST /plans/webhook` answer 503 NOT_CONFIGURED, and a priced plan cannot be bought.
+   * Either way a plan is upgraded only by the verified webhook, never by a client call.
+   */
+  gateway?: PaymentGateway;
+  /**
+   * Story 3.7: builds a real provider's gateway per request from configuration (the assembler passes
+   * `resolvePaymentGateway` from `@poc/gateway-adapters/configured` when `paymentProvider` is set). Its keys come from
+   * the Worker's secrets in `env`, never from options.
+   */
+  gatewayResolver?: PaymentGatewayResolver;
+  /** Story 3.7: the provider the resolver builds ("cashfree" or "stripe"); empty means none. */
+  paymentProvider?: string;
+  /** Story 3.7: "sandbox" (test mode) or "production" (live keys). Production is never assumed. */
+  paymentEnvironment?: string;
+  /** Story 3.7: the ISO 4217 currency plan prices are charged in (the `paymentCurrency` setting). Required for payments. */
+  currency?: string;
+  /** Story 3.7: the app's public origin the provider is told to notify. Empty: the request's host, always over https. */
+  publicOrigin?: string;
 }
 
 const ChangePlanSchema = z.object({
   planId: z.string().min(1).max(64),
+});
+
+const CheckoutSchema = z.object({
+  planId: z.string().min(1).max(64),
+  // Some providers (Cashfree) refuse an order without the customer's phone; passed on, never stored.
+  customerPhone: z
+    .string()
+    .regex(/^\+?[0-9]{8,15}$/)
+    .optional(),
 });
 
 const CancelPlanSchema = z.object({
@@ -51,9 +107,54 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
     ...(options.charger ? { charger: options.charger } : {}),
     ...(options.planCredits ? { planCredits: options.planCredits } : {}),
     ...(options.creditPeriod ? { creditPeriod: options.creditPeriod } : {}),
+    ...(options.auditRecorder ? { auditRecorder: options.auditRecorder } : {}),
   };
   const planService = (db: PlanEnv["Bindings"]["DB"]) => new PlanService(db, options.defaultTier, credits);
+  // Checked once, here: a malformed catalog fails when the routes are built.
+  const catalog = parsePlanCatalog(options.planCatalog);
+  const configuredPlanIds = new Set(catalog.map((plan) => plan.id));
+  // Story 3.7: a workspace is never put on a priced plan without a payment, so the default tier cannot be a priced plan.
+  const defaultTier = (options.defaultTier ?? "free").toLowerCase();
+  const pricedDefault = catalog.find((plan) => plan.id === defaultTier && plan.priceCents > 0);
+  if (pricedDefault)
+    throw new RangeError(`defaultTier "${defaultTier}" is priced ${pricedDefault.priceCents} in planCatalog; the default tier must be a free plan (price 0)`);
+  const ensurePlanCatalog = planCatalogEnsurer(catalog);
 
+  // Story 3.7: payments need a gateway (a host's own, or one built from configuration) and a currency; either missing
+  // is NOT_CONFIGURED, never a guessed default.
+  const configuredProvider = typeof options.paymentProvider === "string" && options.paymentProvider.trim().length > 0;
+  const paymentsConfigured = (Boolean(options.gateway) || (Boolean(options.gatewayResolver) && configuredProvider)) && isPaymentCurrency(options.currency);
+  /** Throws NotConfiguredError when the configured provider is missing a secret or a setting. */
+  const gatewayFor = (c: Ctx, forOrder?: { customerPhone: string | undefined }): PaymentGateway | undefined => {
+    if (options.gateway) return options.gateway;
+    if (!options.gatewayResolver || !configuredProvider) return undefined;
+    const webhookPath = new URL(c.req.url).pathname.replace(/\/(?:subscriptions\/checkout|plans\/webhook)$/, "/plans/webhook");
+    const notifyUrl = paymentNotifyUrl(c.req.url, webhookPath, options.publicOrigin);
+    // Only a new order sends the notify URL; without a usable one no order is created.
+    if (forOrder && notifyUrl === null) throw Object.assign(new Error("no public https origin to notify"), { code: "NOTIFY_URL_UNAVAILABLE" });
+    return options.gatewayResolver({
+      provider: options.paymentProvider,
+      environment: options.paymentEnvironment,
+      env: c.env,
+      // Verifying a webhook or fetching an order never sends it, so a placeholder stands in when the host is unusable.
+      notifyUrl: notifyUrl ?? `https://notify-url.invalid${webhookPath}`,
+      webhookSecretName: WEBHOOK_SECRET_NAME,
+      ...(forOrder?.customerPhone !== undefined ? { customerPhone: forOrder.customerPhone } : {}),
+    });
+  };
+  const notConfigured = (c: Ctx) =>
+    fail(c, 503, "NOT_CONFIGURED", "NOT_CONFIGURED: no payment gateway or payment currency is configured for plans; nothing was created or changed.");
+
+  // Story 3.7: the declared plans exist with their configured price before anything reads a plan. A failed write is
+  // logged and tried again on the next request; it never fails the request (a missing plan is then 404 at checkout).
+  app.use("*", async (c, next) => {
+    try {
+      await ensurePlanCatalog(c.env.DB);
+    } catch (error) {
+      console.error(JSON.stringify({ brick: "subscription-plans", event: "plan_catalog_error", message: error instanceof Error ? error.name : "error" }));
+    }
+    await next();
+  });
   app.use("*", createPlanEntitlementMiddleware(options.defaultTier, credits));
 
   // List public plans
@@ -80,10 +181,81 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
       return fail(c, 400, "VALIDATION_ERROR", parsed.error.issues.map((i) => i.message).join(", "));
     }
 
+    // Story 3.7: a plan declared by the planCatalog setting is owned by configuration; an operator cannot reprice it.
+    if (configuredPlanIds.has(parsed.data.id.trim().toLowerCase())) {
+      return fail(c, 409, "PLAN_CONFIGURED", `Plan "${parsed.data.id.trim().toLowerCase()}" is declared by the planCatalog setting; change it there.`);
+    }
+
     const service = planService(c.env.DB);
     const plan = await service.createPlan(parsed.data.id, parsed.data.name, parsed.data.priceCents, parsed.data.billingInterval, parsed.data.features);
 
     return c.json({ plan }, 201);
+  });
+
+  // Story 3.7: the payment provider's notification for a plan order. The provider calls it, so it has no user and no
+  // workspace and is outside the workspace guard (the manifest guards /subscriptions only); the signature over the raw
+  // body is its authentication. A verified webhook only names an order: the order is re-fetched from the provider and
+  // must match the stored one (id, amount, currency, customer), and the stored amount must still be the plan's price.
+  // Only then is the plan switched and its credits granted, once. Answers: 200 applied, already processed, not paid
+  // yet or not ours; 401 bad signature; 409 mismatch; 502 the provider could not be asked (so it retries).
+  app.post("/plans/webhook", async (c) => {
+    if (!paymentsConfigured) return notConfigured(c);
+    // Bounded before any HMAC: a declared or actual body over 64 KiB is refused.
+    const rawBody = await readBoundedText(c.req.raw);
+    if (rawBody === null) return fail(c, 413, "BODY_TOO_LARGE", "Webhook body too large");
+    let verified: WebhookVerification;
+    let gateway: PaymentGateway | undefined;
+    try {
+      gateway = gatewayFor(c);
+      if (!gateway) return notConfigured(c);
+      verified = await gateway.verifyWebhook(rawBody, c.req.raw.headers);
+    } catch (error) {
+      if (error instanceof NotConfiguredError) return notConfigured(c);
+      console.error("POST /plans/webhook: signature check failed:", error instanceof Error ? error.name : "error");
+      return fail(c, 500, "WEBHOOK_VERIFICATION_FAILED", "Webhook verification failed");
+    }
+    if (verified.kind === "invalid") {
+      // Every refused webhook leaves a log row, holding no header, body or secret.
+      console.warn("subscription-plans: payment webhook refused: missing, forged or stale signature");
+      return fail(c, 401, "INVALID_SIGNATURE", "Invalid webhook signature");
+    }
+    // Correctly signed but not about an order, or another brick's order on the same provider account: acknowledged.
+    if (verified.kind === "ignored" || !PLAN_ORDER_ID.test(verified.orderId)) return c.json({ received: true, status: "ignored" }, 200);
+    try {
+      const result = await confirmPlanOrder(c.env.DB, gateway, verified.orderId, { credits });
+      switch (result.status) {
+        case "applied":
+          return c.json({ received: true, status: "applied", planId: result.planId, refill: result.refill }, 200);
+        case "already_processed":
+          return c.json({ received: true, status: "already_processed" }, 200);
+        case "order_not_found":
+          // A signed event for an order this brick never recorded: acknowledged so the provider stops retrying, but
+          // loudly, so it can be reconciled.
+          console.error(
+            `subscription-plans: signed payment webhook for an unknown order (order ${verified.orderId}, provider ref ${verified.providerRef ?? "none"})`,
+          );
+          return c.json({ received: true, status: "ignored" }, 200);
+        case "not_paid":
+          // The provider does not show the order paid yet (its webhook can arrive first): not 2xx, so it retries.
+          return fail(c, 409, "PAYMENT_NOT_CONFIRMED", "The provider does not show this order paid yet; nothing was changed", {
+            status: result.providerStatus,
+          });
+        case "gateway_error":
+          return fail(c, 502, "GATEWAY_ERROR", "Could not verify with payment gateway");
+        case "verification_mismatch":
+          // Names the field only, never a value from the provider.
+          // Terminal: the order is marked mismatch and audited, so the provider is told to stop (200), never to loop.
+          console.warn(`subscription-plans: payment verification mismatch on ${result.field} for order ${verified.orderId}`);
+          return c.json({ received: true, status: "verification_mismatch" }, 200);
+        default: {
+          const _exhaustive: never = result;
+          return fail(c, 500, "WEBHOOK_FAILED", "Payment verification failed");
+        }
+      }
+    } catch (error) {
+      console.error("POST /plans/webhook:", error instanceof Error ? error.name : "error");
+      return fail(c, 500, "WEBHOOK_FAILED", "Payment verification failed");
+    }
   });
 
   // Get active subscription for caller's workspace
@@ -125,6 +297,75 @@ export function createPlanRoutes(options: PlanRouteOptions = {}): Hono<PlanEnv> 
       return fail(c, changed.status, changed.code, changed.error, { code: changed.code });
     }
     return c.json({ subscription: changed.subscription }, 200);
+  });
+
+  // Story 3.7: start paying for a priced plan. Owner/admin by default (`subscriptions.change`). Records a pending plan
+  // order for the plan's price and creates the provider order; the subscription does not change here. Only the verified
+  // webhook (`POST /plans/webhook`) applies it.
+  app.post("/subscriptions/checkout", async (c) => {
+    const denied = await requirePermission(c, PLAN_PERMISSIONS, "subscriptions.change");
+    if (denied) return denied;
+    // The verified workspace and caller only: never a workspace or user the body names.
+    const ctx = c.get("ctx");
+    if (!ctx) return noWorkspace(c);
+    if (!paymentsConfigured) return notConfigured(c);
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return fail(c, 400, "INVALID_JSON", "Invalid JSON body");
+    }
+    const parsed = CheckoutSchema.safeParse(body);
+    if (!parsed.success) return fail(c, 400, "VALIDATION_ERROR", "Invalid planId or customerPhone");
+
+    const service = planService(c.env.DB);
+    const plan = await service.getPlan(parsed.data.planId.trim());
+    if (!plan) return fail(c, 404, "PLAN_NOT_FOUND", `There is no plan "${parsed.data.planId.trim().toLowerCase()}".`);
+    if (plan.price_cents <= 0) {
+      return fail(c, 400, "PLAN_NOT_PRICED", `Plan "${plan.id}" has no price; switch to it with POST /subscriptions/change.`);
+    }
+    // A renewal of the plan the workspace holds is allowed (it extends the period); a second checkout while one for the
+    // same plan is pending and recent is not.
+    if (await hasPendingCheckout(c.env.DB, ctx.workspaceId, plan.id)) {
+      return fail(c, 409, "CHECKOUT_PENDING", `A checkout for plan "${plan.id}" is already waiting for its payment; try again in a few minutes.`);
+    }
+
+    let gateway: PaymentGateway | undefined;
+    try {
+      gateway = gatewayFor(c, { customerPhone: parsed.data.customerPhone });
+    } catch (error) {
+      if (error instanceof NotConfiguredError) return notConfigured(c);
+      if ((error as { code?: unknown } | null)?.code === "NOTIFY_URL_UNAVAILABLE") {
+        return fail(c, 503, "NOTIFY_URL_UNAVAILABLE", "The app has no public https address for the payment provider to notify: set publicOrigin");
+      }
+      throw error;
+    }
+    if (!gateway) return notConfigured(c);
+    const currency = options.currency!;
+    try {
+      const order = await createPlanOrder(c.env.DB, gateway, ctx.workspaceId, {
+        userId: ctx.userId,
+        planId: plan.id,
+        amountMinor: plan.price_cents,
+        currency,
+      });
+      return c.json(
+        {
+          order: { orderId: order.orderId, planId: plan.id, amountMinor: plan.price_cents, currency, status: "pending" },
+          order_id: order.orderId,
+          payment_session_id: order.paymentSessionId,
+        },
+        201,
+      );
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code === "NOT_CONFIGURED" || error instanceof NotConfiguredError) return notConfigured(c);
+      if (code === "CUSTOMER_DETAILS_REQUIRED") return fail(c, 400, "CUSTOMER_DETAILS_REQUIRED", "customerPhone is required by the payment provider");
+      // The provider's own text (and anything secret in it) never reaches the client.
+      console.error("POST /subscriptions/checkout: payment gateway error:", error instanceof Error ? error.name : "error");
+      return fail(c, 502, "GATEWAY_ERROR", "Payment gateway error");
+    }
   });
 
   // Cancel subscription. Owner/admin by default (story 0.6; story 3.4: `subscriptions.cancel`).

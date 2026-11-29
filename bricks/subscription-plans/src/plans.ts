@@ -1,6 +1,6 @@
 import type { D1Like } from "@poc/sdk";
 import { scoped } from "@poc/sdk";
-import { grantPlanCredits } from "./credits.ts";
+import { auditPlanEvent, grantPlanCredits } from "./credits.ts";
 import type { PlanCreditsConfig } from "./credits.ts";
 
 export interface PlanFeatures {
@@ -61,7 +61,12 @@ export class PlanService {
   }): Promise<void> {
     if (!this.credits.charger || !this.credits.planCredits) return;
     try {
-      await grantPlanCredits(this.db, this.credits, { ...sub, billing_interval: sub.plan?.billing_interval ?? null }, Date.now());
+      await grantPlanCredits(
+        this.db,
+        this.credits,
+        { ...sub, billing_interval: sub.plan?.billing_interval ?? null, price_cents: sub.plan?.price_cents ?? 0 },
+        Date.now(),
+      );
     } catch (error) {
       console.error(
         JSON.stringify({ brick: "subscription-plans", event: "plan_credit_grant_error", message: error instanceof Error ? error.message : String(error) }),
@@ -164,8 +169,14 @@ export class PlanService {
 
   /**
    * Retrieves the current active subscription for a workspace, creating default free subscription if none exists.
+   *
+   * Story 3.7: a priced plan whose paid period has ended (its renewal was not paid, or it was set to cancel at period
+   * end) falls back to the default tier here, on the first read after the end: the row is rewritten to the default tier
+   * (active, ten years, not set to cancel) and the lapse is audited once. Every entitlement read goes through here
+   * (`hasFeature`, `getQuota`, the entitlement middleware, `GET /subscriptions/current`), so a lapsed workspace is on the
+   * default tier everywhere. Until the period ends, a plan set to cancel keeps its features.
    */
-  async getSubscription(workspaceId: string): Promise<SubscriptionRecord> {
+  async getSubscription(workspaceId: string, depth = 0): Promise<SubscriptionRecord> {
     interface SubRow {
       workspace_id: string;
       plan_id: string;
@@ -181,6 +192,11 @@ export class PlanService {
 
     if (sub) {
       const plan = await this.getPlan(sub.plan_id);
+      const periodEnd = Date.parse(sub.current_period_end);
+      if (plan && plan.price_cents > 0 && !(periodEnd > Date.now()) && depth < 3) {
+        await this.lapseToDefault(workspaceId, sub);
+        return this.getSubscription(workspaceId, depth + 1);
+      }
       await this.grantCurrentPeriod({ ...sub, plan });
       return {
         workspace_id: sub.workspace_id,
@@ -194,8 +210,78 @@ export class PlanService {
       };
     }
 
-    // Provision default subscription
-    return this.subscribe(workspaceId, this.defaultTier, 3650); // 10 years free tier
+    return this.provisionDefault(workspaceId);
+  }
+
+  /**
+   * Story 3.7: the default tier's plan, created as a free stub when missing. A priced default tier is refused: nothing
+   * may put a workspace on a priced plan without a verified payment.
+   */
+  private async defaultPlanId(): Promise<string> {
+    const planId = this.defaultTier.toLowerCase().trim();
+    const plan = await this.getPlan(planId);
+    if (!plan) await this.createPlan(planId, planId.toUpperCase(), 0, "month", {});
+    else if (plan.price_cents > 0)
+      throw new Error(`the default tier "${planId}" is a priced plan; a workspace is never put on a priced plan without a payment`);
+    return planId;
+  }
+
+  /**
+   * Story 3.7: moves a lapsed priced subscription to the default tier. Conditional on the row still being that plan
+   * with that period end, so a renewal applied meanwhile is never undone.
+   */
+  private async lapseToDefault(workspaceId: string, sub: { plan_id: string; current_period_end: string; cancel_at_period_end: number }): Promise<void> {
+    const planId = await this.defaultPlanId();
+    const now = new Date().toISOString();
+    const res = await scoped(this.db, workspaceId).update(
+      "sub_subscriptions",
+      {
+        plan_id: planId,
+        status: "active",
+        current_period_end: new Date(Date.now() + 3650 * 86400 * 1000).toISOString(),
+        cancel_at_period_end: 0,
+        ...this.resetCreditsMarker(),
+        updated_at: now,
+      },
+      "plan_id = ? AND current_period_end = ?",
+      [sub.plan_id, sub.current_period_end],
+    );
+    if (res.meta.changes > 0) {
+      await auditPlanEvent(
+        this.db,
+        this.credits,
+        workspaceId,
+        "subscription.plan_lapsed",
+        sub.plan_id,
+        { planId: sub.plan_id, periodEnd: sub.current_period_end, canceled: sub.cancel_at_period_end === 1, now: planId },
+        `plan-lapse:${sub.plan_id}:${sub.current_period_end}`,
+      );
+    }
+  }
+
+  /**
+   * Provisions the default tier (ten years) for a workspace with no subscription row. Insert only (story 3.7): a row
+   * another request wrote meanwhile, a concurrent first read or a verified paid upgrade, is never overwritten by the
+   * default. The read that follows grants the default tier's credits, once.
+   */
+  private async provisionDefault(workspaceId: string): Promise<SubscriptionRecord> {
+    // Auto-create a stub if the default plan does not exist yet; never a priced plan.
+    const planId = await this.defaultPlanId();
+    const now = new Date().toISOString();
+    try {
+      await scoped(this.db, workspaceId).insert("sub_subscriptions", {
+        plan_id: planId,
+        status: "active",
+        current_period_end: new Date(Date.now() + 3650 * 86400 * 1000).toISOString(),
+        cancel_at_period_end: 0,
+        created_at: now,
+        updated_at: now,
+      });
+    } catch (error) {
+      if (!/UNIQUE|constraint/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
+    if (!(await scoped(this.db, workspaceId).first("sub_subscriptions"))) throw new Error("the default subscription could not be provisioned");
+    return this.getSubscription(workspaceId);
   }
 
   /**
@@ -223,11 +309,13 @@ export class PlanService {
   }
 
   /**
-   * A caller-requested plan switch (story 0.9, audit risk 14). There is no payment path yet (Phase 2), so:
+   * A caller-requested plan switch (story 0.9, audit risk 14). It never takes a payment:
    * - a zero-price plan grants nothing paid and stays switchable;
-   * - a priced plan needs a paid state, and may cost at most what the current paid plan costs (an upgrade
-   *   would need a payment, so it is refused with 402);
-   * - a switch between paid plans keeps the current period end and cancel flag: changing plan never renews.
+   * - a priced plan needs a paid state, and may cost at most what the current paid plan costs (an upgrade needs a
+   *   payment, so it is refused with 402; story 3.7: `POST /subscriptions/checkout` starts one, and only the verified
+   *   webhook applies it);
+   * - a switch between paid plans keeps the current period end and cancel flag: changing plan never renews, and
+   *   (story 3.7) grants no credits, which a priced plan only gets with a verified payment.
    */
   async changePlan(
     workspaceId: string,
@@ -273,7 +361,7 @@ export class PlanService {
         ok: false,
         status: 402,
         code: "PAYMENT_REQUIRED",
-        error: `Switching to plan "${target.id}" needs an active paid subscription. This workspace has none, and no payment checkout is available yet, so the plan was not changed.`,
+        error: `Switching to plan "${target.id}" needs a payment. Start one with POST /subscriptions/checkout; the plan changes only when the payment provider confirms it. The plan was not changed.`,
       };
     }
     if (target.price_cents > paid.price_cents) {
@@ -281,7 +369,7 @@ export class PlanService {
         ok: false,
         status: 402,
         code: "PAYMENT_REQUIRED",
-        error: `Upgrading to plan "${target.id}" costs more than the current plan and needs a payment, which is not available yet, so the plan was not changed.`,
+        error: `Upgrading to plan "${target.id}" costs more than the current plan and needs a payment. Start one with POST /subscriptions/checkout; the plan changes only when the payment provider confirms it. The plan was not changed.`,
       };
     }
     await scoped(this.db, workspaceId).update("sub_subscriptions", {

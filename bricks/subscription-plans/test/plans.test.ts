@@ -235,7 +235,7 @@ describe("Subscription Route Handlers & requireFeature Guard", () => {
       const body = (await res.json()) as { code: string; error: { code: string; message: string } };
       expect(body.code).toBe("PAYMENT_REQUIRED");
       expect(body.error.code).toBe("PAYMENT_REQUIRED");
-      expect(body.error.message).toMatch(/needs an active paid subscription/);
+      expect(body.error.message).toMatch(/needs a payment\. Start one with POST \/subscriptions\/checkout/);
       expect((await service.getSubscription(WS_ALPHA)).plan_id).toBe("free");
       expect(await service.hasFeature(WS_ALPHA, "deep_ai")).toBe(false);
     });
@@ -263,7 +263,8 @@ describe("Subscription Route Handlers & requireFeature Guard", () => {
       expect(await service.isPaid(WS_ALPHA)).toBe(false);
       const res = await createApp(WS_ALPHA, "owner").fetch(post(JSON.stringify({ planId: "starter" })), { DB: db });
       expect(res.status).toBe(402);
-      expect((await service.getSubscription(WS_ALPHA)).plan_id).toBe("pro");
+      // Story 3.7: a lapsed priced plan is the default tier from the first read after its period ends.
+      expect((await service.getSubscription(WS_ALPHA)).plan_id).toBe("free");
     });
 
     it("SUB_CHANGE_UNPAID: a subscription scheduled to cancel is not a paid state (402)", async () => {

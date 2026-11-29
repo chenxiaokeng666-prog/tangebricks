@@ -267,18 +267,25 @@ describe("checkout with a payment gateway (story 2.3)", () => {
     expect(await invoiceCount()).toBe(0);
   });
 
-  it("an unpaid order is 200 and completes nothing; a provider outage is 502", async () => {
+  it("an order the provider does not show paid yet is 409 (so the provider retries) and completes nothing; a provider outage is 502; once paid, the retry completes it", async () => {
     const gateway = createFakeGateway();
     const app = appWith(gateway);
     const res = await createSession(app);
     const { session } = (await res.json()) as { session: { id: string } };
     const hook = await gateway.signWebhook(session.id);
-    expect((await postWebhook(app, hook)).status).toBe(200);
+    const early = await postWebhook(app, hook);
+    expect(early.status).toBe(409);
+    expect(await early.json()).toMatchObject({ code: "PAYMENT_NOT_CONFIRMED", status: "ACTIVE" });
+    expect(await sessionStatus(session.id)).toBe("pending");
     gateway.setOrder(session.id, { status: "PAID" });
     gateway.failFetches(true);
     expect((await postWebhook(app, hook)).status).toBe(502);
     expect(await sessionStatus(session.id)).toBe("pending");
     expect(await invoiceCount()).toBe(0);
+    gateway.failFetches(false);
+    expect((await postWebhook(app, hook)).status).toBe(200);
+    expect(await sessionStatus(session.id)).toBe("completed");
+    expect(await invoiceCount()).toBe(1);
   });
 
   it("a session made without a gateway can never be completed by a webhook (no customer to match)", async () => {

@@ -1,6 +1,6 @@
 {
-  "commandStartedAt": "2026-11-29T07:20:37.361Z",
-  "project": "tangebricks-test-adf8ca5e",
+  "commandStartedAt": "2026-11-29T09:14:17.672Z",
+  "project": "tangebricks-test-065ea344",
   "calls": [
     {
       "phase": "preflight",
@@ -96,7 +96,7 @@
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 404,
       "write": false
     },
@@ -138,44 +138,23 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
-    },
-    {
-      "phase": "deploy-preview",
-      "method": "GET",
-      "path": "/client/v4/accounts/{account}/d1/database",
-      "status": 200,
-      "write": false
-    },
-    {
-      "phase": "deploy-preview",
-      "method": "GET",
-      "path": "/client/v4/accounts/{account}/d1/database",
-      "status": 200,
-      "write": false
-    },
-    {
-      "phase": "deploy-preview",
-      "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
-      "status": 200,
-      "write": true
     },
     {
       "phase": "deploy-preview",
@@ -194,7 +173,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -215,7 +194,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -236,7 +215,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -257,7 +236,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -278,7 +257,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -299,7 +278,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -320,7 +299,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -341,7 +320,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -362,7 +341,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -383,7 +362,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -404,7 +383,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -425,7 +404,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -446,7 +425,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -467,7 +446,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -488,7 +467,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -509,7 +488,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -530,7 +509,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -551,7 +530,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -572,7 +551,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -593,7 +572,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -614,7 +593,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -635,7 +614,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -656,7 +635,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -677,7 +656,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -698,7 +677,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -719,7 +698,70 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -733,7 +775,7 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/assets-upload-session",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/assets-upload-session",
       "status": 200,
       "write": true
     },
@@ -761,35 +803,42 @@
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview",
       "status": 200,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/subdomain",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/subdomain",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/subdomain",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/subdomain",
       "status": 200,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workflows/px-tangebricks-test-adf8ca5e-preview-graphs",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "PUT",
+      "path": "/client/v4/accounts/{account}/workflows/px-tangebricks-test-065ea344-preview-graphs",
       "status": 200,
       "write": true
     },
@@ -810,7 +859,28 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy-preview",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
@@ -824,70 +894,70 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/secrets",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/secrets",
       "status": 201,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/secrets",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/secrets",
       "status": 201,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/secrets",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/secrets",
       "status": 201,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/secrets",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/secrets",
       "status": 201,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/secrets",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/secrets",
       "status": 201,
       "write": true
     },
     {
       "phase": "deploy-preview",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/secrets",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/secrets",
       "status": 201,
       "write": true
     },
@@ -901,28 +971,28 @@
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
@@ -936,56 +1006,364 @@
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
       "phase": "deploy-preview",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
-      "phase": "payment",
+      "phase": "plan",
       "method": "GET",
       "path": "/client/v4/accounts/{account}/d1/database",
       "status": 200,
       "write": false
     },
     {
-      "phase": "payment",
+      "phase": "plan",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
-      "phase": "payment",
+      "phase": "plan",
       "method": "GET",
       "path": "/client/v4/accounts/{account}/d1/database",
       "status": 200,
       "write": false
     },
     {
-      "phase": "payment",
+      "phase": "plan",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
-      "phase": "payment",
+      "phase": "plan",
       "method": "GET",
       "path": "/client/v4/accounts/{account}/d1/database",
       "status": 200,
       "write": false
     },
     {
-      "phase": "payment",
+      "phase": "plan",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/subdomain",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/queues",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workflows",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/subdomain",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/assets-upload-session",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "change-live-app",
+      "method": "PUT",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/subdomain",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "PUT",
+      "path": "/client/v4/accounts/{account}/workflows/px-tangebricks-test-065ea344-preview-graphs",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/subdomain",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "change-live-app",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
@@ -999,21 +1377,21 @@
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
@@ -1034,14 +1412,14 @@
     {
       "phase": "redeploy",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
@@ -1062,21 +1440,21 @@
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
@@ -1090,21 +1468,21 @@
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
@@ -1118,14 +1496,14 @@
     {
       "phase": "redeploy",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
       "phase": "redeploy",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
@@ -1139,21 +1517,21 @@
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
@@ -1174,14 +1552,14 @@
     {
       "phase": "page-change",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
@@ -1209,7 +1587,7 @@
     {
       "phase": "page-change",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/assets-upload-session",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/assets-upload-session",
       "status": 200,
       "write": true
     },
@@ -1223,28 +1601,28 @@
     {
       "phase": "page-change",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview",
       "status": 200,
       "write": true
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/subdomain",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/subdomain",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "PUT",
-      "path": "/client/v4/accounts/{account}/workflows/px-tangebricks-test-adf8ca5e-preview-graphs",
+      "path": "/client/v4/accounts/{account}/workflows/px-tangebricks-test-065ea344-preview-graphs",
       "status": 200,
       "write": true
     },
@@ -1258,28 +1636,28 @@
     {
       "phase": "page-change",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": true
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
@@ -1293,28 +1671,28 @@
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/versions",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/versions",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/settings",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/settings",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "GET",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview/schedules",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview/schedules",
       "status": 200,
       "write": false
     },
@@ -1328,28 +1706,28 @@
     {
       "phase": "page-change",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
       "phase": "page-change",
       "method": "POST",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e/query",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796/query",
       "status": 200,
       "write": false
     },
     {
       "phase": "teardown",
       "method": "DELETE",
-      "path": "/client/v4/accounts/{account}/workflows/px-tangebricks-test-adf8ca5e-preview-graphs",
+      "path": "/client/v4/accounts/{account}/workflows/px-tangebricks-test-065ea344-preview-graphs",
       "status": 200,
       "write": true
     },
     {
       "phase": "teardown",
       "method": "DELETE",
-      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-adf8ca5e-preview",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-065ea344-preview",
       "status": 200,
       "write": true
     },
@@ -1363,7 +1741,7 @@
     {
       "phase": "teardown",
       "method": "DELETE",
-      "path": "/client/v4/accounts/{account}/d1/database/0b59982f-4919-4056-ad70-941ece49576e",
+      "path": "/client/v4/accounts/{account}/d1/database/a382af68-0d41-4cf7-ade4-4b0b0398a796",
       "status": 200,
       "write": true
     },

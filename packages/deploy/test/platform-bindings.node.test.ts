@@ -2,7 +2,8 @@
 // `"platformBindings": [{ "type": "ai", "name": "AI" }]` in the lock (project.json) of any app with a brick that declares
 // an "ai" binding (and `"ai": { "binding": "AI" }` in its wrangler.jsonc for local runs); a real upload attaches it as
 // { type: "ai", name: "AI" } (Studio reads it with platformBindingsFromProjectFiles).
-// The reference AI SaaS template enables llm-gateway, charged to the wallet with its caps, and grants no free credits.
+// The reference AI SaaS template enables llm-gateway, charged to the wallet with its caps; story 3.7: its free plan grants
+// 100 credits, and its paid plan's credits come only with a verified payment.
 import { describe, expect, test } from "vitest";
 import { assemble } from "@poc/assembler";
 import { catalog } from "../../assembler/catalog.generated.ts";
@@ -122,14 +123,22 @@ describe("the reference AI SaaS template (story 3.5)", () => {
     expect(routes).toContain("maxTokens: 256");
   });
 
-  test("grants no free credits to new sign-ups: no plan credits, and the only credit-granting graph needs the access key", () => {
-    const plans = bricks.find((b) => (typeof b === "string" ? b : b.id) === "subscription-plans");
-    const planCredits = typeof plans === "object" ? plans.config?.planCredits : undefined;
-    expect(planCredits ?? "").toBe("");
+  // Story 3.7: the free plan grants 100 credits once (then once a month), and the paid plan's credits come only with a
+  // verified payment. The cost safety of story 3.5 does not rest on the credits: the daily caps above bound the model
+  // calls, whatever a wallet holds.
+  test("grants the free plan's 100 credits through planCredits; a paid plan needs a verified payment, which nothing takes by default", () => {
+    const plans = bricks.find((b): b is { id: string; config: Record<string, unknown> } => typeof b === "object" && b.id === "subscription-plans");
+    expect(plans?.config).toEqual({ planCatalog: "free:0:month,pro:100:month", planCredits: "free:100,pro:1000" });
     expect(catalog.bricks["subscription-plans"]!.manifest.settings.planCredits).toMatchObject({ default: "" });
     const files = assembled(referenceBlueprint);
-    // No plan-credit sweep is scheduled at all.
-    expect(files["src/index.ts"]).not.toMatch(/runPlanCreditSweep/);
+    const planRoutes = files["src/index.ts"]!.match(/createPlanRoutes\(([^)]*)\)/)?.[1] ?? "";
+    expect(planRoutes).toContain('planCredits: "free:100,pro:1000"');
+    expect(planRoutes).toContain('planCatalog: "free:0:month,pro:100:month"');
+    // No payment provider: a paid plan cannot be bought (checkout answers 503), so no paid-plan credits can be granted.
+    expect(planRoutes).not.toMatch(/paymentProvider|gatewayResolver/);
+    expect(files["src/index.ts"]).toMatch(/runPlanCreditSweep/);
+    // The model calls stay capped whatever the credits.
+    expect(llm?.config).toMatchObject({ dailyCallCap: 200, workspaceDailyCallCap: 50, maxTokens: 256 });
     // credit_grant_flow is a graph run only through the signed, keyed Workflow trigger; no brick route grants credits on
     // sign-up (core-auth and multi-workspace never reach the wallet).
     const grantGraphs = (referenceBlueprint.workflows as Array<{ id: string; trigger?: { kind?: string } }>).map((w) => w.id);

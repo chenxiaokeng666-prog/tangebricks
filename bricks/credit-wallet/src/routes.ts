@@ -157,10 +157,14 @@ type Ctx = Context<WalletEnv>;
 
 /**
  * Story 3.6: ledger keys the wallet writes itself (`order:<id>`, an order's top-up). A client's idempotency key may never
- * take one, or it could hold an order's key before the order is paid and keep the payment from being credited.
+ * take one, or it could hold an order's key before the order is paid and keep the payment from being credited. Story
+ * 3.7: nor `plan-credits:` (subscription-plans' grants, per period and per paid plan order, through walletCharger).
  */
-const isReservedKey = (key: string | undefined): boolean => typeof key === "string" && key.toLowerCase().startsWith("order:");
-const reservedKey = (c: Ctx) => c.json({ error: 'Idempotency keys starting with "order:" are reserved', code: "IDEMPOTENCY_KEY_RESERVED" }, 400);
+const RESERVED_KEY_PREFIXES = ["order:", "plan-credits:"] as const;
+const isReservedKey = (key: string | undefined): boolean =>
+  typeof key === "string" && RESERVED_KEY_PREFIXES.some((prefix) => key.toLowerCase().startsWith(prefix));
+const reservedKey = (c: Ctx) =>
+  c.json({ error: 'Idempotency keys starting with "order:" or "plan-credits:" are reserved', code: "IDEMPOTENCY_KEY_RESERVED" }, 400);
 
 /** The order ids `createOrder` generates; a provider event naming anything else is another brick's. */
 const WALLET_ORDER_ID = /^order_[0-9a-f]{16}$/;
@@ -683,7 +687,12 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
           await logMismatch(c, orderId, result);
           return c.json({ error: "Payment verification failed", status: "verification_mismatch", credited: false }, 409);
         default:
-          return c.json({ received: true, status: result.status, credited: false });
+          // Story 3.7: the provider does not show the order paid yet (its webhook can arrive first): not 2xx, so it
+          // retries. Nothing was credited.
+          return c.json(
+            { error: "The provider does not show this order paid yet", code: "PAYMENT_NOT_CONFIRMED", status: result.status, credited: false },
+            409,
+          );
       }
     } catch (error) {
       console.error("POST /payments/webhook:", error);

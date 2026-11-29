@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "7df39be6aadc6c0286f100dee695e2fc3ecb6ea6c86ffb65598c1f64da3fe05c",
+  "catalogVersion": "feee0ef5afed5ebaa24c43d1a7a08be7eb624fd048a758ff070c5b7ac1ef1765",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -4416,7 +4416,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "subscription-plans",
-        "version": "3.0.0",
+        "version": "4.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4427,7 +4427,8 @@
         ],
         "migrations": [
           "migrations/0001_subscription_plans.sql",
-          "migrations/0002_plan_credits.sql"
+          "migrations/0002_plan_credits.sql",
+          "migrations/0003_plan_orders.sql"
         ],
         "routePrefixes": [
           "plans",
@@ -4461,6 +4462,41 @@
               "year"
             ],
             "default": "month"
+          },
+          "planCatalog": {
+            "type": "string",
+            "pattern": "^(|[a-z0-9][a-z0-9_.-]{0,63}:[0-9]{1,9}:(month|year|one_time)(,[a-z0-9][a-z0-9_.-]{0,63}:[0-9]{1,9}:(month|year|one_time)){0,19})$",
+            "example": "free:0:month,pro:100:month",
+            "maxLength": 512,
+            "default": ""
+          },
+          "paymentCurrency": {
+            "type": "string",
+            "pattern": "^(|A(OA|[EMU]D|[NW]G|LL|[FZ]N|RS)|B(OB|[BHMNSZ]D|IF|RL|AM|[GTY]N|WP|DT|OV)|C(RC|AD|[HV]E|[DHL]F|ZK|[LOU]P|OU|HW|NY)|D(JF|KK|OP|ZD)|E(GP|RN|TB|UR)|F(JD|KP)|G(BP|EL|HS|IP|MD|NF|TQ|YD)|H(KD|NL|TG|UF)|I(QD|SK|[DNR]R|LS)|J(MD|OD|PY)|K(ES|GS|HR|MF|PW|RW|WD|YD|ZT)|L(AK|BP|KR|RD|SL|YD)|M(GA|[AK]D|[MW]K|DL|[XZ]N|OP|[UVY]R|NT|RU|XV)|N(AD|GN|IO|OK|PR|ZD)|OMR|P(AB|EN|GK|HP|KR|LN|YG)|QAR|R(ON|SD|UB|WF)|S(VC|[BGR]D|LE|DG|EK|ZL|TN|[HSY]P|[AC]R|OS)|T(HB|[NTW]D|OP|[JZ]S|MT|RY)|U(AH|GX|S[DN]|Y[IUW]|ZS)|V(E[DS]|ND|UV)|WST|X(CD|[AOP]F|CG)|YER|Z(AR|MW|WG))$",
+            "example": "INR",
+            "maxLength": 3,
+            "default": ""
+          },
+          "paymentProvider": {
+            "type": "string",
+            "pattern": "^(|cashfree|stripe)$",
+            "example": "cashfree",
+            "maxLength": 8,
+            "default": ""
+          },
+          "paymentEnvironment": {
+            "type": "string",
+            "pattern": "^(|sandbox|production)$",
+            "example": "sandbox",
+            "maxLength": 10,
+            "default": ""
+          },
+          "publicOrigin": {
+            "type": "string",
+            "pattern": "^(|https://[a-z0-9.-]+(:[0-9]{1,5})?)$",
+            "example": "https://app.example.com",
+            "maxLength": 200,
+            "default": ""
           }
         },
         "nodes": [],
@@ -4497,6 +4533,10 @@
                     "setting": "planCredits",
                     "notEquals": ""
                   }
+                },
+                "auditRecorder": {
+                  "$capability": "audit-logging.auditRecorder",
+                  "requiredWhen": "provided"
                 }
               },
               "enabledWhen": {
@@ -4512,10 +4552,46 @@
             "reason": "Both mount routes under the /api/subscriptions prefix"
           }
         ],
+        "secrets": [
+          {
+            "name": "PX_PAYMENT_KEY_ID",
+            "optional": true
+          },
+          {
+            "name": "PX_PAYMENT_SECRET_KEY",
+            "optional": true
+          },
+          {
+            "name": "PX_PAYMENT_WEBHOOK_SECRET",
+            "optional": true
+          },
+          {
+            "name": "PX_PLANS_WEBHOOK_SECRET",
+            "optional": true
+          }
+        ],
         "globalTables": [
           {
             "table": "sub_plans",
             "reason": "Global subscription plan catalog referenced by workspace subscriptions"
+          }
+        ],
+        "rateLimits": [
+          {
+            "method": "POST",
+            "path": "/subscriptions/checkout",
+            "bucket": "plans-checkout",
+            "limit": 30,
+            "windowSeconds": 60,
+            "key": "workspace"
+          },
+          {
+            "method": "POST",
+            "path": "/plans/webhook",
+            "bucket": "plans-webhook",
+            "limit": 300,
+            "windowSeconds": 60,
+            "key": "ip"
           }
         ],
         "privacy": {
@@ -4524,6 +4600,15 @@
               "subject": "workspace",
               "erase": "delete",
               "export": true
+            },
+            "sub_plan_orders": {
+              "subject": "user",
+              "userColumn": "user_id",
+              "erase": "anonymize",
+              "anonymize": [
+                "user_id"
+              ],
+              "export": true
             }
           }
         },
@@ -4531,6 +4616,10 @@
           "tables": [
             {
               "table": "sub_subscriptions"
+            },
+            {
+              "table": "sub_plan_orders",
+              "tombstone": true
             }
           ]
         },
@@ -4559,6 +4648,13 @@
             "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
             "guard": "platformOperatorRefusal",
             "kind": "operator"
+          },
+          {
+            "method": "POST",
+            "path": "/plans/webhook",
+            "reason": "payment provider webhook: no caller and no workspace; authenticated by the provider's signature over the raw body (verifyWebhook)",
+            "guard": "verifyWebhook",
+            "kind": "webhook"
           }
         ],
         "worker": {
@@ -4591,6 +4687,53 @@
                     "setting": "planCredits",
                     "notEquals": ""
                   }
+                },
+                "planCatalog": {
+                  "$setting": "planCatalog",
+                  "requiredWhen": {
+                    "setting": "planCatalog",
+                    "notEquals": ""
+                  }
+                },
+                "auditRecorder": {
+                  "$capability": "audit-logging.auditRecorder",
+                  "requiredWhen": "provided"
+                },
+                "currency": {
+                  "$setting": "paymentCurrency",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "paymentProvider": {
+                  "$setting": "paymentProvider",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "paymentEnvironment": {
+                  "$setting": "paymentEnvironment",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "gatewayResolver": {
+                  "$import": "@poc/gateway-adapters/configured",
+                  "export": "resolvePaymentGateway",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
+                },
+                "publicOrigin": {
+                  "$setting": "publicOrigin",
+                  "requiredWhen": {
+                    "setting": "paymentProvider",
+                    "notEquals": ""
+                  }
                 }
               },
               "guardPaths": [
@@ -4604,7 +4747,8 @@
       },
       "files": {
         "migrations/0001_subscription_plans.sql": "-- subscription-plans 0001: Plans, features, and workspace subscriptions.\n-- Hardened: features_json length bounded, workspace_id keyed cleanly without external FK.\n-- Prefixed with sub_ to prevent collisions.\n\nCREATE TABLE IF NOT EXISTS sub_plans (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64),\n  price_cents INTEGER NOT NULL DEFAULT 0 CHECK (price_cents >= 0),\n  billing_interval TEXT NOT NULL CHECK (billing_interval IN ('month', 'year', 'one_time')),\n  features_json TEXT NOT NULL DEFAULT '{}' CHECK (length(features_json) <= 8192),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE TABLE IF NOT EXISTS sub_subscriptions (\n  workspace_id TEXT PRIMARY KEY,\n  plan_id TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('active', 'past_due', 'canceled', 'trialing')),\n  current_period_end TEXT NOT NULL,\n  cancel_at_period_end INTEGER NOT NULL DEFAULT 0 CHECK (cancel_at_period_end IN (0, 1)),\n  created_at TEXT NOT NULL DEFAULT (datetime('now')),\n  updated_at TEXT NOT NULL DEFAULT (datetime('now')),\n  FOREIGN KEY (plan_id) REFERENCES sub_plans(id)\n);\n\nCREATE INDEX IF NOT EXISTS sub_subscriptions_plan_idx ON sub_subscriptions(plan_id);\n",
-        "migrations/0002_plan_credits.sql": "-- subscription-plans 0002 (story 1.20): plan credits.\n-- credits_granted_period is the last credit period (0, 1, 2, ... whole months or years since the subscription's\n-- created_at) whose plan credits were granted. It only spares the per-minute sweep from rescanning a workspace; the\n-- credit ledger's per-workspace idempotency key (plan-credits:<plan_id>:<period>) is what makes a grant happen once.\nALTER TABLE sub_subscriptions ADD COLUMN credits_granted_period INTEGER CHECK (credits_granted_period IS NULL OR credits_granted_period >= 0);\n-- credits_retry_after: when the sweep may try again after a failed grant (ISO 8601 UTC); NULL when nothing failed.\nALTER TABLE sub_subscriptions ADD COLUMN credits_retry_after TEXT;\n\nCREATE INDEX IF NOT EXISTS sub_subscriptions_credits_idx ON sub_subscriptions(status, credits_granted_period);\n"
+        "migrations/0002_plan_credits.sql": "-- subscription-plans 0002 (story 1.20): plan credits.\n-- credits_granted_period is the last credit period (0, 1, 2, ... whole months or years since the subscription's\n-- created_at) whose plan credits were granted. It only spares the per-minute sweep from rescanning a workspace; the\n-- credit ledger's per-workspace idempotency key (plan-credits:<plan_id>:<period>) is what makes a grant happen once.\nALTER TABLE sub_subscriptions ADD COLUMN credits_granted_period INTEGER CHECK (credits_granted_period IS NULL OR credits_granted_period >= 0);\n-- credits_retry_after: when the sweep may try again after a failed grant (ISO 8601 UTC); NULL when nothing failed.\nALTER TABLE sub_subscriptions ADD COLUMN credits_retry_after TEXT;\n\nCREATE INDEX IF NOT EXISTS sub_subscriptions_credits_idx ON sub_subscriptions(status, credits_granted_period);\n",
+        "migrations/0003_plan_orders.sql": "-- subscription-plans 0003 (story 3.7): paid plan changes wait for a verified payment.\n-- One row per checkout a workspace starts for a priced plan. The plan, the amount (the plan's price in the currency's\n-- minor unit when the checkout started, which is what the provider charges) and the currency are stored when the\n-- provider order is created; the verified webhook is checked against this row, never against the request.\n-- status moves once: 'pending' to 'applied' (the UPDATE that claims it writes apply_token, and the subscription change\n-- in the same batch only happens if that token is the row's), or 'pending' to 'mismatch' (the provider's paid order\n-- differs from this row; terminal, audited, nothing changes).\n-- refilled is 1 once the plan's credits for the paid period are granted (or there are none to grant);\n-- refill_retry_after is when the sweep may try a failed grant again.\n-- user_id is nullable: a user's erasure anonymizes it and keeps the money record.\nCREATE TABLE IF NOT EXISTS sub_plan_orders (\n  order_id TEXT PRIMARY KEY CHECK (length(order_id) BETWEEN 1 AND 64),\n  workspace_id TEXT NOT NULL,\n  user_id TEXT,\n  plan_id TEXT NOT NULL,\n  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),\n  currency TEXT NOT NULL CHECK (length(currency) = 3),\n  provider_ref TEXT,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'mismatch')),\n  apply_token TEXT,\n  refilled INTEGER NOT NULL DEFAULT 0 CHECK (refilled IN (0, 1)),\n  refill_retry_after TEXT,\n  created_at TEXT NOT NULL DEFAULT (datetime('now')),\n  applied_at TEXT\n);\n\nCREATE INDEX IF NOT EXISTS sub_plan_orders_workspace_idx ON sub_plan_orders(workspace_id, plan_id, status, created_at);\nCREATE INDEX IF NOT EXISTS sub_plan_orders_refill_idx ON sub_plan_orders(status, refilled, refill_retry_after);\n"
       }
     },
     "tabular-engine": {
