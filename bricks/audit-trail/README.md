@@ -24,7 +24,7 @@ is public for that reason).
 
 ## Permissions
 
-Each write checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
+Each write, and each read of every actor's events, checks one permission with the sdk's `requirePermission` (story 3.4). The ids are stable and listed in the
 catalog; across an app a permission is named `<brick>/<resource>.<action>`. Without rbac-policy the default roles
 decide. With it, a custom role also passes only through an exact grant of that name (resource `<brick>/<resource>`,
 action `<action>`), and only for a delegable permission: never for an owner-only one, nor one marked not delegable.
@@ -32,6 +32,11 @@ action `<action>`), and only for a delegable permission: never for an owner-only
 | Permission | What it allows | Default roles | Delegable |
 | --- | --- | --- | --- |
 | `audit-trail/audit_events.record` | Record an audit event in the workspace as the caller | owner, admin, member | yes |
+| `audit-trail/audit_events.read` | Read every actor's audit events in the workspace (`GET /audit/events`, `GET /audit/export`) | owner, admin, member | yes |
+
+A caller's own events need no permission: `GET /audit/events?actor=self` lists only the rows whose actor is the caller
+(for an API key, `apikey:<keyId>`, its MCP tool calls among them), so a read-only key can audit what it did
+(`pnpm app:audit`, [docs/app-audit-cli.md](../../docs/app-audit-cli.md)). Any other `actor` value is 400.
 
 ## Using outside the monorepo
 

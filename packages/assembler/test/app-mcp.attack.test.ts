@@ -263,6 +263,14 @@ describe("the assembled app's MCP server (story 3.8)", () => {
     });
     expect(forged.status).toBe(400);
     expect((forged.body as Json).error.code).toBe("RESERVED_ACTION");
+    // Story 3.9: a key reads its own rows over the app's audit route (actor=self, what `pnpm app:audit` sends), the read-only
+    // key too: only its own call (the refused write: attempt and outcome, status 403), in its own workspace.
+    const readOwn = await http("GET", "/api/audit/events?actor=self&action=mcp.tool_call", { key: readKey.rawKey });
+    expect(readOwn.status, JSON.stringify(readOwn.body)).toBe(200);
+    const ownRows = (readOwn.body as Json).events as Json[];
+    expect(ownRows.map((r) => r.metadata.phase).sort()).toEqual(["attempt", "outcome"]);
+    expect(ownRows.every((r) => r.actor_id === `apikey:${readKey.id}` && r.target_id === "create_records" && r.via_capability === true)).toBe(true);
+    expect(ownRows.find((r) => r.metadata.phase === "outcome")!.metadata.status).toBe(403);
     const auditText = JSON.stringify(rows);
     for (const secret of ["via-mcp", "pwned", memberKey.rawKey, adminKey.rawKey, readKey.rawKey]) expect(auditText).not.toContain(secret);
 

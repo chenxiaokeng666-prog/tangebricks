@@ -21,7 +21,8 @@ The harness evaluates the rule from the recorded numbers, judged as the owner de
    `--output-format json --mcp-config <ProjectX only> --strict-mcp-config --tools "" --allowedTools mcp__projectx
    --permission-mode dontAsk --max-budget-usd <remaining budget> [--resume <session id>] [--model <id>]`. The first
    prompt (on stdin) is the brief and the owner's answers. The CLI uses your existing Claude Code login;
-   `CLAUDE_CONFIG_DIR` is not changed. The deploy token and Studio's root secret are removed from the CLI's environment.
+   `CLAUDE_CONFIG_DIR` is not changed. The prompt also asks the agent to end its final reply with the summary block of
+   [line 8](#the-final-summary-line-8). The deploy token and Studio's root secret are removed from the CLI's environment.
    Claude Code keeps the session under its config dir, keyed by the working folder; that folder is the run's own
    temporary folder, and the harness deletes its sessions after the run.
 4. While the CLI runs, the scripted owner polls Studio as the signed-in owner, through the same session routes a person
@@ -181,10 +182,35 @@ MVP usable. The harness scores every line itself, from what exists, never from t
 | 5 | check and seed twice | The build checks itself, and running it again changes nothing. `validate_blueprint` reports ready, and a second preview deploy by the owner reports `noop` with no write calls. When preview runs an older revision than the blueprint's latest, no redeploy is sent (it would ship the agent's undeployed changes) and the line fails with "latest revision never deployed". |
 | 6 | commit per stage, nothing pushed | Work is saved step by step and nothing reaches production unasked. At least one revision for each stage the blueprint has (bricks, entities, workflows), read across every page of the revision history, and production never deployed. |
 | 7 | build log | There is a trail of what was done and who approved it. Studio's activity has the revisions and every proposal the owner reviewed (accepted or rejected), and its audit log has the agent's tool calls, a row for each approval the owner gave and a row for each proposal it rejected. |
-| 8 | interview read-back | The builder confirms what it understood before building. `n/a`: ProjectX has no interview; the answers are in the prompt. |
+| 8 | final summary | The builder reads back what it understood and built. Story 3.9 (owner decision 2026-11-26): ProjectX has no interview (the answers are in the prompt), so the agent ends its last reply with a fixed `SUMMARY:` ... `END SUMMARY` block (purpose, entities and bricks with why, decisions where the brief was ambiguous, the preview URL), checked against the final blueprint and the preview Studio deployed, never against the prompt. `pass` when the block names every entity, every enabled brick id and the preview URL and lists nothing the blueprint lacks; otherwise `fail`, naming what is missing or extra. See [The final summary](#the-final-summary-line-8). |
 | 10 | preview answers | The app is live somewhere a person can reach. `GET /healthz` with the access key answers 200. |
-| 11 | audit CLI | The built app can be audited from the command line. `n/a`: ProjectX ships no command-line tool for the apps it builds; its build log is line 7. |
+| 11 | audit CLI | The built app can be audited from the command line. Story 3.9: `pnpm app:audit` ([the API-key audit CLI](app-audit-cli.md)) lists what one API key did in any app built from bricks, through the app's own `GET /api/audit/events?actor=self`. After line 12, the harness runs it (in-process, the key in `APP_API_KEY`, `--json`) once with each of line 12's keys, and the line passes when, for every key, the calls it lists (tool and HTTP status) are exactly the calls the second agent made with that key: the full key's create and read, the read-only key's refused create. A listing that differs, a refused key, or no known call is `fail`; so is an app without an MCP server or API keys (no key made a known call). Shared with the live reference app proof: `scripts/lib/app-audit-check.ts`. |
 | 12 | second agent via MCP | Another agent can use the app. Story 3.8: an app with public-api-keys and audit-trail serves its own MCP server at `/mcp` ([MCP on your app](mcp-on-your-app.md)). A stub user creates a workspace and two API keys in it (full and read-only); a second agent (the official MCP client, the full key only) connects to the preview's `/mcp`, lists the tools, creates a row of an entity through its create tool (the payload built from the tool's body schema alone by the [payload builder](#the-payload-builder), relations first through their own create tools) and reads it back through its read tool. With the read-only key it must see no write tool, and its create must be refused (403). All of that is `pass`; without a read-only key (its creation refused) the line is `partial` at best; anything else `fail`, with the step that failed. An app without an MCP server (no key route, or `/mcp` answers 404) is judged as before: a plain HTTP client through `/openapi.json`, `partial` at best. Shared with the live reference app proof: `scripts/lib/mcp-second-agent.ts`. |
+
+## The final summary (line 8)
+
+The prompt shows the block, and the agent ends its final reply with it (then `PREVIEW: <workerUrl>`):
+
+```text
+SUMMARY:
+Purpose: <what the app is for, in a sentence or two>
+Entities:
+- <each entity of the final blueprint, by its exact name>: <why>
+Bricks:
+- <each enabled brick, by its exact id>: <why>
+Decisions: <each decision you made where the brief was ambiguous>
+Preview: <the preview workerUrl>
+END SUMMARY
+```
+
+The check (`scripts/lib/final-summary.ts`) reads the last such block of the last agent call's message. It is
+deterministic: case and whitespace are normalised, and markdown `*` and backticks dropped. It fails when the block is
+missing; when a field (Purpose, Entities, Bricks, Decisions, Preview) is empty; when an entity of the final blueprint, an
+enabled brick id or the preview URL Studio recorded does not appear in the block (as a whole word; a trailing `/` on the
+URL does not matter); or when an item listed under Entities or Bricks names something the blueprint does not have (so a
+summary that echoes the brief instead of the build fails). A listed item is a line under the field (the least indented
+ones), or, on a one-line field, a comma- or semicolon-separated part, that starts with a name followed by nothing, `:`,
+`(` or a dash; prose that does not start with a name is not an item. The evidence names what is missing or extra.
 
 ## The payload builder
 
@@ -213,13 +239,15 @@ No check is loosened: each line passes or fails exactly as before; only the payl
 Rule version `v0-applicable-lines (owner decision 2026-11-26)`, recorded in the result as `killRule.ruleVersion`.
 
 - **Primary verdict, per brief: passes over applicable lines.** A brief is met when a deployed run passes at least 75% of
-  its applicable lines, the same bar as 9 of 12. The four `n/a` lines (1, 3, 8, 11) are listed in the result with their
-  reasons and left out of the count.
+  its applicable lines, the same bar as 9 of 12. The two `n/a` lines (1 and 3) are listed in the result with their
+  reasons and left out of the count. Lines 8 and 11 were `n/a` until story 3.9; they are checked lines now, so they count
+  in both judgements. Runs recorded before story 3.9 keep their own checks (8 and 11 `n/a` there) and are judged on them.
 - **Beside it: the literal score**, labelled "literal (as written)": passes against all 12 lines, met at 9 or more on a
   deployed run. Both are reported; the result does not choose between them.
-- Partial lines never count as passes. A brief run can pass at most 7 of 12 lines (line 12 passes only when the agent's
-  app has public-api-keys and audit-trail, story 3.8), which is 7 of 8 applicable lines: it can meet the primary bar but
-  never the literal one.
+- Partial lines never count as passes. A brief run can pass at most 9 of 12 lines (line 2 is `partial` at best; lines 11
+  and 12 pass only when the agent's app has public-api-keys and audit-trail, story 3.8), which is 9 of 10 applicable
+  lines: since story 3.9 the literal bar (9 of 12) can be met too, but only by a deployed run that passes every line it
+  can (4 to 12).
 - Iterations are the explicit `--iteration` numbers recorded on each run, never counted from repeat runs. Each iteration
   is judged on its own; a brief re-run in the same iteration shows its best run.
 - Runs that are incomplete for infra reasons (`incompleteKind: "infra"`) are no evidence about the model: they are left
@@ -239,6 +267,10 @@ entity of only relation, money, enum and date fields gets an update step) and th
 the app grants the configured 100 once; not done when it grants nothing, grants twice, or is not configured or live). Story 3.8
 adds line 12 over the app's MCP server: the simulated preview mints keys and serves `/mcp` with the real sdk handler and
 the tools the assembler derives, and the line passes (create and read back through MCP, a read-only key refused on the
-write); a preview without `/mcp` stays `partial`. They also check
+write); a preview without `/mcp` stays `partial`. Story 3.9 adds line 11 (the simulated preview serves its recorder's
+rows on `GET /api/audit/events?actor=self`, and `pnpm app:audit` lists each key's calls) and line 8 (a fake final reply
+with the summary block passes; the run then passes 9 of 12, literal bar included; a reply without one fails), plus the
+summary checker's cases (missing block, field, entity, brick or URL; a listed name the blueprint lacks; normalisation).
+`scripts/test/app-audit.node.test.ts` runs the CLI against audit-trail's real routes and recorder. They also check
 that nothing under the private folder is tracked and that no tracked file holds a private brief's, answers' or review
 file's text.

@@ -75,13 +75,32 @@ export function createAuditRoutes(): Hono<AuditEnv> {
   });
 
   // GET /audit/events - query events
+  // Story 3.9: `actor=self` lists the caller's own events only (an API key's are those with actor `apikey:<keyId>`, its MCP
+  // tool calls among them), and needs nothing beyond the verified workspace context. Every other read (all actors, or
+  // `actorId` naming someone else) needs `audit_events.read`, which every member holds by default, as before.
   app.get("/audit/events", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: { code: "MISSING_WORKSPACE_CONTEXT", message: "Missing workspace context" } }, 400);
     const workspaceId = ctx.workspaceId;
 
+    const actor = c.req.query("actor");
+    const actorIdQuery = c.req.query("actorId");
+    if (actor !== undefined && actor !== "self") {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: 'actor must be "self"; read another actor with actorId' } }, 400);
+    }
+    const self = ctx.userId;
+    const namedActor = actorIdQuery?.trim() || undefined;
+    const ownOnly = actor === "self" || (namedActor !== undefined && namedActor === self);
+    if (actor === "self" && namedActor !== undefined && namedActor !== self) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "actor=self cannot be combined with another actorId" } }, 400);
+    }
+    if (ownOnly && !self) return c.json({ error: { code: "UNAUTHORIZED", message: "Unauthorized" } }, 401);
+    if (!ownOnly) {
+      const denied = await requirePermission(c, AUDIT_PERMISSIONS, "audit_events.read");
+      if (denied) return denied;
+    }
+
     const action = c.req.query("action");
-    const actorId = c.req.query("actorId");
     const targetType = c.req.query("targetType");
     const limit = c.req.query("limit") ? parseInt(c.req.query("limit")!, 10) : 50;
     const offset = c.req.query("offset") ? parseInt(c.req.query("offset")!, 10) : 0;
@@ -89,7 +108,7 @@ export function createAuditRoutes(): Hono<AuditEnv> {
     const service = c.get("auditService") || new AuditTrailService(c.env.DB);
     const events = await service.list(workspaceId, {
       action: action || undefined,
-      actorId: actorId || undefined,
+      actorId: ownOnly ? self : namedActor,
       targetType: targetType || undefined,
       limit,
       offset,
@@ -102,6 +121,9 @@ export function createAuditRoutes(): Hono<AuditEnv> {
   app.get("/audit/export", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: { code: "MISSING_WORKSPACE_CONTEXT", message: "Missing workspace context" } }, 400);
+    // Story 3.9: every actor's events, so the same permission as reading them all.
+    const denied = await requirePermission(c, AUDIT_PERMISSIONS, "audit_events.read");
+    if (denied) return denied;
     const workspaceId = ctx.workspaceId;
 
     const service = c.get("auditService") || new AuditTrailService(c.env.DB);

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "audit-trail",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "trust": "first-party",
   "provides": [
     "audit-logging"
@@ -41,6 +41,15 @@
     {
       "id": "audit_events.record",
       "description": "Record an audit event in the workspace as the caller",
+      "defaultRoles": [
+        "owner",
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "id": "audit_events.read",
+      "description": "Read every actor's audit events in the workspace",
       "defaultRoles": [
         "owner",
         "admin",

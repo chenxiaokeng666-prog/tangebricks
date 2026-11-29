@@ -80,7 +80,8 @@ stays behind the access key, like every other path.
   `reason`; a write the key's scopes do not allow is still sent (so the app refuses it exactly as over HTTP) and its rows
   say `reason: "over-scope"`. Metadata holds the tool, the key id, the phase, the method and path, the status or reason;
   never the arguments, the body or the key. `mcp.*` is reserved: `POST /api/audit/events` refuses it, so nobody can plant
-  one.
+  one. A key reads its own rows with `GET /api/audit/events?actor=self` (no other permission needed, a read-only key
+  is enough), and `pnpm app:audit` lists them as calls from the command line ([the API-key audit CLI](app-audit-cli.md)).
 - **Rate limit:** 120 MCP requests a minute per key, in the shared limiter's `mcp-key` bucket (change it with
   `PX_RATE_LIMITS='{"mcp-key":{"limit":60,"windowSeconds":60}}'`). Over it: 429 with a JSON-RPC error and `Retry-After`.
   If the limiter cannot count, the request is refused (503), never let through.

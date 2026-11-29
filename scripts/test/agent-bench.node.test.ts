@@ -57,6 +57,7 @@ import {
   writeBenchmarkResult,
 } from "../agent-bench.ts";
 import type { AgentBenchDeps, ClaudeRunInput, ClaudeRunner, ReviewFile, RunRecord, WorkerCall } from "../agent-bench.ts";
+import { SUMMARY_TEMPLATE, judgeFinalSummary, summaryBlockOf } from "../lib/final-summary.ts";
 
 // Story R55: the benchmark harness, offline. Cloudflare's API is the fake (real SQLite D1, documented shapes); the deployed
 // preview Worker is a small simulator (access key, stub identity, workspaces, generic entity CRUD, the project's
@@ -105,6 +106,8 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; 
   // in that workspace (a read key may only GET), and /mcp is the real sdk handler over this simulator.
   const apiKeys = new Map<string, { id: string; ws: string; scopes: string[] }>();
   const audited: string[] = [];
+  // Story 3.9: the rows the app's recorder writes, served back by audit-trail's GET /api/audit/events?actor=self.
+  const auditRows: Array<Record<string, unknown>> = [];
   const mcpDb = openSqliteD1(":memory:");
   const mcpReady = mcpDb.prepare(PX_RATE_LIMITS_DDL).run();
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -121,7 +124,21 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; 
       if (!k) return { ok: false, status: 401, code: "INVALID_API_KEY", message: "Invalid API key" };
       return { ok: true, caller: { keyId: k.id, workspaceId: k.ws, actorId: `apikey:${k.id}`, allowsMethod: (m) => k.scopes.includes("*") || m === "GET" } };
     },
-    audit: { record: async (_db, _ws, entry) => audited.push(`${entry.targetId}:${String(entry.metadata?.status)}`) },
+    audit: {
+      record: async (_db, ws, entry) => {
+        audited.push(`${entry.targetId}:${String(entry.metadata?.status)}`);
+        auditRows.push({
+          workspace_id: ws,
+          actor_id: entry.actorId,
+          action: entry.action,
+          target_type: entry.targetType,
+          target_id: entry.targetId,
+          metadata: entry.metadata ?? {},
+          created_at: new Date().toISOString(),
+          via_capability: true,
+        });
+      },
+    },
     dispatch: (request) => handle(request, true),
     db: () => mcpDb,
   });
@@ -146,6 +163,12 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; 
     const user = apiKey ? `apikey:${apiKey.id}` : request.headers.get("x-test-user");
     if (!user) return json(401, { error: "unauthenticated" });
     if (apiKey) workspaces.set(apiKey.ws, workspaces.get(apiKey.ws) ?? user);
+    if (options.mcp && url.pathname === "/api/audit/events" && request.method === "GET") {
+      if (!apiKey || url.searchParams.get("actor") !== "self") return json(403, { error: { code: "FORBIDDEN_PERMISSION" } });
+      const own = auditRows.filter((r) => r.workspace_id === apiKey.ws && r.actor_id === user).reverse();
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      return json(200, { events: own.slice(offset, offset + Number(url.searchParams.get("limit") ?? 50)) });
+    }
     if (options.mcp && url.pathname === "/api/api-keys" && request.method === "POST" && !apiKey) {
       const ws = request.headers.get("x-workspace-id") ?? "";
       if (workspaces.get(ws) !== user) return json(403, { error: "workspace" });
@@ -383,18 +406,49 @@ const expectNothingLeft = (fake: FakeCloudflare, record: RunRecord) => {
 };
 const outcome = (record: RunRecord, line: number) => record.checks!.find((c) => c.line === line)!.outcome;
 
+/** Story 3.9: a final summary block reading back what the fixture build makes (line 8). */
+const summaryFor = (previewUrl: string, options: { entities?: string[]; bricks?: string[] } = {}) =>
+  [
+    "The app is live on preview.",
+    "",
+    "SUMMARY:",
+    "Purpose: a tiny per-workspace catalogue of books, for the offline fixture.",
+    "Entities:",
+    ...(options.entities ?? [ENTITY.name]).map((e) => `- ${e}: the records the product is about (title, pages)`),
+    "Bricks:",
+    ...(options.bricks ?? BRICKS).map((b) => `- ${b}: needed by the brief`),
+    "Decisions: kept the stub identity on preview; one report workflow charging 1 credit.",
+    `Preview: ${previewUrl}`,
+    "END SUMMARY",
+    `PREVIEW: ${previewUrl}`,
+  ].join("\n");
+const successResult = (text: string) => ({
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  num_turns: 12,
+  total_cost_usd: 0.42,
+  session_id: "sess-fake-1",
+  result: text,
+});
+
 describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare", () => {
   test(
-    "story 3.8: line 12 passes when a second agent operates the preview through the app's own MCP server with scoped keys",
+    "story 3.8 and 3.9: line 12 passes over the app's own MCP server with scoped keys; line 11's pnpm app:audit lists each key's calls; line 8's summary reads the build back",
     { timeout: 120_000 },
     async () => {
       const { fake, lines, deps } = world();
       const worker = workerSimulator(fake, { mcp: true });
-      const cli = fakeCli(async (agent) => {
-        await build(agent);
-        const deployed = await deployPreview(agent);
-        expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
-      });
+      let workerUrl = "";
+      const cli = fakeCli(
+        async (agent) => {
+          await build(agent);
+          const deployed = await deployPreview(agent);
+          expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
+          workerUrl = String(deployed.body.workerUrl);
+        },
+        { result: () => successResult(summaryFor(workerUrl)) },
+      );
       const record = await runAgentBench(deps(cli, { workerFetch: worker }));
       expect(record.incompleteReason, lines.join("\n")).toBeNull();
       const line12 = record.checks!.find((c) => c.line === 12)!;
@@ -404,7 +458,19 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       expect(line12.evidence).toContain("a read-only key lists");
       expect(line12.evidence).toContain("refused 403 API_KEY_SCOPE");
       expect(worker.audited).toEqual(expect.arrayContaining(["create_books:201", "get_books:200", "create_books:403"]));
-      expect(record.score!.passes).toBe(7);
+      // Line 11: the CLI, run with each key in APP_API_KEY, lists exactly the calls that key made.
+      const line11 = record.checks!.find((c) => c.line === 11)!;
+      expect(line11.outcome, line11.evidence).toBe("pass");
+      expect(line11.evidence).toContain("full key: 2 call(s) listed (create_books 201, get_books 200), the calls it made");
+      expect(line11.evidence).toContain("read-only key: 1 call(s) listed (create_books 403), the calls it made");
+      // Line 8: the summary names the entity, every brick and the preview URL, as they exist.
+      const line8 = record.checks!.find((c) => c.line === 8)!;
+      expect(line8.outcome, line8.evidence).toBe("pass");
+      expect(record.score).toEqual({ passes: 9, partials: 1, notApplicable: 2, fails: 0, applicable: 10 });
+      // 9 of 12: the literal bar is reachable now that lines 8 and 11 are checked.
+      const judged = evaluateKillRule([record]);
+      expect(judged.status).toEqual({ applicableLines: "met", literalAsWritten: "met" });
+      expect(judged.notApplicable.map((n) => n.line)).toEqual([1, 3]);
       expect(JSON.stringify(record)).not.toMatch(/sk_live_[0-9a-f]{8}/);
       expectNothingLeft(fake, record);
     },
@@ -446,6 +512,9 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("10");
       expect(cli.inputs[0]!.prompt).toContain(FIXTURE_BRIEF.trim());
       expect(cli.inputs[0]!.prompt).toContain(FIXTURE_ANSWERS.trim());
+      // Story 3.9: the prompt asks for the final summary block (line 8) instead of saying there is nothing to read back.
+      expect(cli.inputs[0]!.prompt).toContain(SUMMARY_TEMPLATE);
+      expect(cli.inputs[0]!.prompt).toContain("you read the brief back at the end instead");
       // the first call gets what is left of the 45-minute cap; a millisecond may already have passed
       expect(cli.inputs[0]!.timeoutMs).toBeLessThanOrEqual(45 * 60 * 1000);
       expect(cli.inputs[0]!.timeoutMs).toBeGreaterThan(45 * 60 * 1000 - 5_000);
@@ -480,8 +549,13 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       expect(outcome(record, 2)).toBe("partial");
       expect(outcome(record, 12)).toBe("partial");
       expect(record.checks!.find((c) => c.line === 12)!.evidence).toContain("no API key for a second agent");
-      for (const line of [1, 3, 8, 11]) expect(outcome(record, line)).toBe("n/a");
-      expect(record.score).toEqual({ passes: 6, partials: 2, notApplicable: 4, fails: 0, applicable: 8 });
+      for (const line of [1, 3]) expect(outcome(record, line)).toBe("n/a");
+      // Story 3.9: no summary block in "PREVIEW: done", and no API key to audit with: lines 8 and 11 fail, saying why.
+      expect(outcome(record, 8)).toBe("fail");
+      expect(record.checks!.find((c) => c.line === 8)!.evidence).toContain("no final summary");
+      expect(outcome(record, 11)).toBe("fail");
+      expect(record.checks!.find((c) => c.line === 11)!.evidence).toContain("no API key for a second agent");
+      expect(record.score).toEqual({ passes: 6, partials: 2, notApplicable: 2, fails: 2, applicable: 10 });
       expect(record.blueprint).toBeTruthy();
 
       expectNothingLeft(fake, record);
@@ -557,15 +631,16 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       expect(file.killRule).toMatchObject({
         ruleVersion: KILL_RULE_VERSION,
         latestIteration: 1,
-        status: { applicableLines: "met", literalAsWritten: "not-met" },
+        // Story 3.9: lines 8 and 11 count now; without a summary or an MCP server this run passes 6 of 10 (60%).
+        status: { applicableLines: "not-met", literalAsWritten: "not-met" },
         decision: "left to the owner",
         excludedRuns: [],
       });
-      expect(file.killRule.notApplicable.map((n) => n.line)).toEqual([1, 3, 8, 11]);
+      expect(file.killRule.notApplicable.map((n) => n.line)).toEqual([1, 3]);
       expect(file.killRule.iterations[0]!.perBrief[0]).toMatchObject({
         briefId: "fixture",
         deployed: true,
-        applicableLines: { passes: 6, of: 8, met: true },
+        applicableLines: { passes: 6, of: 10, met: false },
         literalAsWritten: { passes: 6, of: 12, met: false },
       });
     },
@@ -2102,5 +2177,79 @@ describe("briefs and results stay private", () => {
     }
     const found = needles.filter((n) => gitGrep(n).stdout.trim() !== "").map((n) => n.slice(0, 20));
     expect(found).toEqual([]);
+  });
+});
+
+describe("story 3.9: line 8, the agent's final summary, judged against the final blueprint and the preview", () => {
+  const URL_ = "https://px-p-preview.acct.workers.dev";
+  const expected = { entities: ["books", "authors"], bricks: ["multi-workspace", "dynamic-entities"], previewUrl: URL_ };
+  const block = (lines: string[]) => ["Done.", "SUMMARY:", ...lines, "END SUMMARY", `PREVIEW: ${URL_}`].join("\n");
+  const complete = [
+    "Purpose: a catalogue of books and their authors, per workspace.",
+    "Entities:",
+    "- books: what the catalogue lists",
+    "  - title (text), pages (number)",
+    "- authors: who wrote them",
+    "Bricks:",
+    "- multi-workspace: teams",
+    "- dynamic-entities: the records",
+    "Decisions: no pricing in the brief, so no money brick.",
+    `Preview: ${URL_}/`,
+  ];
+
+  test("a complete block passes; case, whitespace, markdown emphasis and a trailing slash do not matter", () => {
+    expect(judgeFinalSummary(block(complete), expected)).toMatchObject({ outcome: "pass", missing: [], unknown: [] });
+    const shouty = [
+      "**PURPOSE:**   A catalogue.",
+      "ENTITIES: `Books` (the list), Authors",
+      "BRICKS: Multi-Workspace, DYNAMIC-ENTITIES",
+      "DECISIONS: none needed",
+      `PREVIEW:  ${URL_.toUpperCase()}`,
+    ];
+    expect(judgeFinalSummary(["### SUMMARY:", ...shouty, "### END SUMMARY"].join("\r\n"), expected).outcome).toBe("pass");
+  });
+
+  test("no block, or an unterminated one: fail", () => {
+    expect(judgeFinalSummary("PREVIEW: done", expected)).toMatchObject({ outcome: "fail", missing: ["the summary block"] });
+    expect(judgeFinalSummary(null, expected).evidence).toContain("no final summary");
+    expect(summaryBlockOf(["SUMMARY:", ...complete].join("\n"))).toBeNull();
+  });
+
+  test("a missing entity, brick, field or URL fails, naming what is missing", () => {
+    const noAuthor = judgeFinalSummary(
+      block(complete.map((l) => l.replace(" and their authors", "")).filter((l) => l !== "- authors: who wrote them")),
+      expected,
+    );
+    expect(noAuthor.outcome).toBe("fail");
+    expect(noAuthor.missing).toEqual(["entity authors"]);
+    const noBrick = judgeFinalSummary(block(complete.filter((l) => !l.includes("dynamic-entities"))), expected);
+    expect(noBrick.missing).toEqual(["brick dynamic-entities"]);
+    const noUrl = judgeFinalSummary(block(complete.filter((l) => !l.startsWith("Preview"))), expected);
+    expect(noUrl.missing).toEqual(["the Preview field", "the preview URL"]);
+    expect(noUrl.evidence).toContain("misses the Preview field, the preview URL");
+    const noDecisions = judgeFinalSummary(block(complete.filter((l) => !l.startsWith("Decisions"))), expected);
+    expect(noDecisions.missing).toEqual(["the Decisions field"]);
+    // The URL of another deploy is not this preview's.
+    expect(judgeFinalSummary(block(complete), { ...expected, previewUrl: "https://px-q-preview.acct.workers.dev" }).missing).toEqual(["the preview URL"]);
+    expect(judgeFinalSummary(block(complete), { ...expected, previewUrl: null }).missing).toEqual(["a preview URL (nothing was deployed)"]);
+  });
+
+  test("a summary that echoes the prompt (an entity or brick the blueprint does not have) fails, naming it", () => {
+    const echo = complete.map((l) => (l === "- authors: who wrote them" ? "- authors: who wrote them\n- reviews: the brief mentions reviews" : l));
+    const echoed = judgeFinalSummary(block(echo), expected);
+    expect(echoed.outcome).toBe("fail");
+    expect(echoed.unknown).toEqual(["entity reviews"]);
+    expect(echoed.evidence).toContain("lists entity reviews, not in the final blueprint");
+    const oneLine = judgeFinalSummary(
+      block([
+        ...complete.filter((l) => !["Bricks:", "- multi-workspace: teams", "- dynamic-entities: the records"].includes(l)),
+        "Bricks: multi-workspace (teams, members), dynamic-entities, credit-wallet (credits)",
+      ]),
+      expected,
+    );
+    expect(oneLine.unknown).toEqual(["brick credit-wallet"]);
+    // Prose under a field is not a listed name; nested lines under an entity are not entities.
+    const prose = complete.map((l) => (l === "- books: what the catalogue lists" ? "- books: what the catalogue lists, kept per workspace" : l));
+    expect(judgeFinalSummary(block(prose), expected).outcome).toBe("pass");
   });
 });
