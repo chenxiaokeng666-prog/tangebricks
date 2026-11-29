@@ -10230,6 +10230,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     buildHash: string;
     target: DeployTarget;
     configuredSecretValues: Record<string, string>;
+    /** Story 3.3: the Worker's own public origin (its workers.dev address), bound as PX_APP_BASE_URL for links in emails. */
+    appOrigin?: string;
   }): Promise<{
     bundleCode: string;
     /** sha256 of the whole uploaded Worker (gate and runtime included): the code hash the account and drift compare. */
@@ -10332,10 +10334,33 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       workerBindings: [
         { type: "plain_text", name: "PX_ENVIRONMENT", text: envName },
         { type: "plain_text", name: "PX_PROJECT_ID", text: project },
+        // Story 3.3: the app's own origin, so core-auth's email links point at it (never at a request's claimed origin).
+        ...(params.appOrigin ? [{ type: "plain_text", name: "PX_APP_BASE_URL", text: params.appOrigin }] : []),
         { type: "workflow", name: WORKFLOW_BINDING, workflow_name: workflowName, class_name: WORKFLOW_CLASS },
       ],
       secrets,
     };
+  }
+
+  /**
+   * Story 3.3: the workers.dev origin the Worker will answer at (`https://<script>.<subdomain>.workers.dev`), read before
+   * the upload so it can be bound as PX_APP_BASE_URL; undefined when the account has no workers.dev name (the deploy then
+   * stops later with NO_WORKERS_DEV_SUBDOMAIN, as before).
+   */
+  async function workersDevOriginFor(p: {
+    controlPlane: CloudflareApiClient;
+    target: DeployTarget;
+    project: string;
+    tokenResolver: ReturnType<typeof createStudioTokenResolver>;
+    actorId: string;
+    deployId: string;
+  }): Promise<string | undefined> {
+    if (p.target.type !== "byoc" || !p.controlPlane.getWorkersSubdomain) return undefined;
+    const token = await p.tokenResolver(p.target.tokenRef, { actor: p.actorId, deployId: p.deployId, action: "upload" });
+    const subdomain = await p.controlPlane.getWorkersSubdomain(p.target.accountId, token);
+    if (!subdomain) return undefined;
+    const { scriptName } = deriveEnvironmentResourceNames(p.project, p.target);
+    return `https://${scriptName}.${subdomain}.workers.dev`;
   }
 
   /** `sealed:<ref>` for each recorded name → ref whose ref still has a valid row in the project's vault; the rest left out. */
@@ -10567,6 +10592,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     let realUpload: Awaited<ReturnType<typeof prepareRealWorkerUpload>> | null = null;
     if (!fakeControlPlane) {
       try {
+        const appOrigin = await workersDevOriginFor({
+          controlPlane,
+          target: ctx.envRecord.target,
+          project,
+          tokenResolver,
+          actorId: caller.author.id,
+          deployId,
+        });
         realUpload = await prepareRealWorkerUpload({
           env,
           project,
@@ -10574,6 +10607,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           buildHash: ctx.buildHash,
           target: ctx.envRecord.target,
           configuredSecretValues: ctx.configuredSecretValues,
+          ...(appOrigin ? { appOrigin } : {}),
         });
       } catch (error) {
         return failRealDeploy(error, { db, orgId, project, envName, deployId, caller, controlPlane, steps: [], hideValues: [env.PX_TELEMETRY_SECRET ?? ""] });
@@ -13291,6 +13325,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             // Exactly the vault refs the last deploy resolved each brick secret from (recorded as secretRefs), never a guess by
             // name; a ref no longer in the vault leaves that secret on the Worker untouched (a rollback never deletes a secret).
             configuredSecretValues: await stillValidVaultRefs(db, project, currentDeployedState.secretRefs ?? {}),
+            appOrigin: await workersDevOriginFor({
+              controlPlane,
+              target: envRecord.target,
+              project,
+              tokenResolver,
+              actorId: resolved.caller.author.id,
+              deployId,
+            }),
           });
       const targetCodeHash = rollbackUpload?.bundleSha ?? targetRow.code_hash;
       const effectiveCurrentCodeHash = liveWorker?.sha256 || (fakeControlPlane ? envRecord.codeHash : null) || null;

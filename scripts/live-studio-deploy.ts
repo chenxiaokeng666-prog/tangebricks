@@ -18,8 +18,12 @@
 // owner (Studio generates BETTER_AUTH_SECRET). Then a browser-like client that holds NO access key loads the landing page
 // (GET /, a static asset), signs up with a fresh email, signs in with cookies and creates a workspace; a call with no session
 // is refused by the identity guard and the graph Workflow trigger is refused without the key. An unchanged redeploy writes
-// nothing; a changed page redeploys and the new HTML is served. Everything is torn down. Its evidence is
-// studio-reference-app-result.json and studio-reference-app-calls.json.
+// nothing; a changed page redeploys and the new HTML is served. Story 3.3: the same no-key client asks for a password reset,
+// the script reads the reset mail from the app's outbox WITH the access key (a no-key read is refused like a missing path),
+// the client posts the link's fragment token to complete the reset and signs in with the new password, then asks for an
+// email sign-in link and confirms it once from the app's origin (a cross-site attempt and a second use are refused); the
+// new password still signs in after it. Everything is torn down. Its evidence is studio-reference-app-result.json and
+// studio-reference-app-calls.json.
 //
 // Env (from an env file OUTSIDE the repositories, never printed): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (the scoped
 // deploy token), PX_TELEMETRY_SECRET (Studio's root secret; the Workers get only values derived from it).
@@ -377,6 +381,7 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
           pollTimeoutMs,
           pollIntervalMs,
           readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
+          accessKey: accessKeys.preview,
         });
         result.completed = true;
         break proof;
@@ -593,7 +598,12 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
       result.completed = true;
     }
   } catch (error) {
-    result.stoppedBecause = hide(error instanceof Error ? error.message : String(error));
+    // A network failure ("fetch failed") says why only in its cause's code; the phase says where.
+    const cause = error instanceof Error && error.cause && typeof error.cause === "object" ? (error.cause as { code?: unknown; message?: unknown }) : undefined;
+    const why = [cause?.code, cause?.message].filter((v): v is string => typeof v === "string" && v.length > 0).join(": ");
+    result.stoppedBecause = hide(
+      `${error instanceof Error ? error.message : String(error)}${why ? ` (${why.slice(0, 200)})` : ""}${error instanceof LiveProofRefusal ? "" : ` in phase ${phase}`}`,
+    );
     say(`stopped: ${result.stoppedBecause}`);
   } finally {
     // ---- 7. teardown: exactly what the ledger lists, then a read that nothing of ours is left
@@ -899,6 +909,8 @@ async function runReferenceAppProof(p: {
   pollTimeoutMs: number;
   pollIntervalMs: number;
   readGeneratedSecret: () => Promise<string | null>;
+  /** The preview's access key: only the outbox read uses it (story 3.3); the browser client never sends it. */
+  accessKey: string;
 }): Promise<void> {
   const { call, session, orgId, project, steps, must, say } = p;
 
@@ -1022,6 +1034,10 @@ async function runReferenceAppProof(p: {
     `4. no access key: GET / ${landing.status} (landing page), sign-up ${signUp.status}, sign-in ${signIn.status}, workspace ${created.status}; no session ${noSession.status}; Workflow trigger ${trigger.status}`,
   );
 
+  // ---- 4b. story 3.3: password reset and an email sign-in link, through the app's outbox (no real mail is sent)
+  p.setPhase("email");
+  await runEmailFlows({ ...p, browser, origin, email, password });
+
   // ---- 5. an unchanged redeploy writes nothing (the assets are part of the fingerprint)
   p.setPhase("redeploy");
   const again = await call("POST", `/api/projects/${project}/environments/preview/deploy`, {}, session, orgId);
@@ -1054,6 +1070,197 @@ async function runReferenceAppProof(p: {
   steps.pageChange = { action: redeploy.dep.body.action, servedStatus: served.status, newPageServed: served.text === changedHtml };
   must("a changed page redeploys and the new HTML is served", redeploy.dep.body.action !== "noop" && served.text === changedHtml, steps.pageChange);
   say(`6. changed page: ${String(redeploy.dep.body.action)}, GET / now serves the new HTML`);
+}
+
+/** Story 3.3: the one link a mail body carries, or "" when there is none. */
+export function linkInMail(body: string): string {
+  return /https?:\/\/[^\s<>"]+/.exec(body)?.[0] ?? "";
+}
+
+/**
+ * Story 3.3: the reference app's password reset and email sign-in link, live. The no-key cookie client asks for a reset
+ * (and for an unknown email, which must get the same answer); the script reads the reset mail from the app's outbox with
+ * the access key (a read without it must answer like a path that does not exist); each link must be the app's page with the
+ * token only in its fragment. The client posts that token with a new password (a second use is refused), signs in with it
+ * (the old password is refused), then asks for a sign-in link and confirms it once from the app's origin with a fresh
+ * cookie jar (a cross-site confirm and a second use are refused); the new password still signs in after. Every token, link and
+ * password goes into the secrets every evidence file is checked against; no mail body is written to the evidence.
+ */
+async function runEmailFlows(p: {
+  steps: Record<string, unknown>;
+  secrets: Record<string, string>;
+  say: (line: string) => void;
+  must: (what: string, ok: boolean, detail: unknown) => void;
+  workerFetch: (request: Request) => Promise<Response>;
+  randomHex: (bytes: number) => string;
+  sleep: (ms: number) => Promise<void>;
+  pollTimeoutMs: number;
+  pollIntervalMs: number;
+  accessKey: string;
+  browser: ReturnType<typeof createCookieClient>;
+  origin: string;
+  email: string;
+  password: string;
+}): Promise<void> {
+  const { browser, origin, email, must, say } = p;
+  type Mail = { kind?: string; body?: string; subject?: string };
+  const readOutbox = async (withKey: boolean) => {
+    const res = await p.workerFetch(
+      new Request(`${origin}/api/message-outbox?recipient=${encodeURIComponent(email)}`, {
+        headers: withKey ? { [KEY_HEADER]: p.accessKey } : {},
+        redirect: "manual",
+      }),
+    );
+    const text = await res.text();
+    let messages: Mail[] = [];
+    try {
+      messages = ((JSON.parse(text) as { messages?: Mail[] }).messages ?? []).filter((m) => m && typeof m === "object");
+    } catch {
+      messages = [];
+    }
+    return { status: res.status, text, messages };
+  };
+  // The app sends its mail after it answers (waitUntil), so the outbox is polled for the mail of one kind.
+  const awaitMail = async (kind: string, seen: number) => {
+    let latest = await readOutbox(true);
+    for (const started = Date.now(); Date.now() - started < p.pollTimeoutMs; await p.sleep(p.pollIntervalMs)) {
+      latest = await readOutbox(true);
+      if (latest.messages.filter((m) => m.kind === kind).length > seen) break;
+    }
+    return { status: latest.status, mail: latest.messages.find((m) => m.kind === kind) };
+  };
+  /** The emailed link: the app's own page (path "/", no query) with the token only in the fragment. */
+  const linkFacts = (link: string, name: "reset-token" | "magic-token") => {
+    if (!link) return { toAppPage: false, tokenOnlyInFragment: false, token: "" };
+    const url = new URL(link);
+    const token = new URLSearchParams(url.hash.slice(1)).get(name) ?? "";
+    return { toAppPage: url.origin === origin && url.pathname === "/", tokenOnlyInFragment: url.search === "" && token.length > 0, token };
+  };
+
+  // Reset: a known and an unknown email answer alike.
+  const resetAsk = await browser.request("POST", "/api/auth/request-password-reset", { email, redirectTo: "/" });
+  const resetUnknown = await browser.request("POST", "/api/auth/request-password-reset", {
+    email: `nobody-${p.randomHex(4)}@tangebricks.test`,
+    redirectTo: "/",
+  });
+  const noKeyRead = await readOutbox(false);
+  const notFound = await p.workerFetch(new Request(`${origin}/api/no-such-route-${p.randomHex(2)}`, { redirect: "manual" }));
+  const notFoundText = await notFound.text();
+  const resetMail = await awaitMail("password-reset", 0);
+  const resetLink = linkInMail(resetMail.mail?.body ?? "");
+  if (resetLink) p.secrets.resetLink = resetLink;
+  const resetFacts = linkFacts(resetLink, "reset-token");
+  const resetToken = resetFacts.token;
+  if (resetToken) p.secrets.resetToken = resetToken;
+  // The page posts the fragment's token in the body, as the reference app's page does.
+  const newPassword = `Pw-${p.randomHex(12)}!`;
+  p.secrets.newPassword = newPassword;
+  const reset = await browser.request("POST", "/api/auth/reset-password", { token: resetToken, newPassword });
+  const resetAgain = await browser.request("POST", "/api/auth/reset-password", { token: resetToken, newPassword: `Pw-${p.randomHex(12)}!` });
+  await browser.request("POST", "/api/auth/sign-out", {});
+  // Better Auth's own limiter allows 3 sign-ins per 10 s per address on /sign-in/email; step 4 used one just now.
+  await p.sleep(10_000);
+  const oldPassword = await browser.request("POST", "/api/auth/sign-in/email", { email, password: p.password });
+  const newSignIn = await browser.request("POST", "/api/auth/sign-in/email", { email, password: newPassword });
+  if (typeof newSignIn.json.token === "string" && newSignIn.json.token) p.secrets.resetSignInToken = newSignIn.json.token;
+  const meAfterReset = await browser.request("GET", "/api/auth/me");
+  for (const [name, value] of browser.jar) p.secrets[`cookie_reset_${name}`] = value;
+
+  // Magic link: a fresh browser (no cookie) confirms the mailed link on the app's page, once.
+  const linkBrowser = createCookieClient(p.workerFetch, origin);
+  const magicAsk = await linkBrowser.request("POST", "/api/auth/sign-in/magic-link", { email, callbackURL: "/" });
+  const magicMail = await awaitMail("magic-link", 0);
+  const magicLink = linkInMail(magicMail.mail?.body ?? "");
+  if (magicLink) p.secrets.magicLink = magicLink;
+  const magicFacts = linkFacts(magicLink, "magic-token");
+  const magicToken = magicFacts.token;
+  if (magicToken) p.secrets.magicToken = magicToken;
+  // Login CSRF: a cross-site attempt is refused, and does not use the link up.
+  const crossSite = await p.workerFetch(
+    new Request(`${origin}/api/auth/magic-link/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin, "sec-fetch-site": "cross-site" },
+      body: JSON.stringify({ token: magicToken }),
+      redirect: "manual",
+    }),
+  );
+  await crossSite.text();
+  const firstUse = await linkBrowser.request("POST", "/api/auth/magic-link/confirm", { token: magicToken });
+  for (const [name, value] of linkBrowser.jar) p.secrets[`cookie_magic_${name}`] = value;
+  const linkSession = [...linkBrowser.jar.keys()].some((k) => k.includes("session_token"));
+  const meByLink = await linkBrowser.request("GET", "/api/auth/me");
+  const reuseBrowser = createCookieClient(p.workerFetch, origin);
+  const secondUse = await reuseBrowser.request("POST", "/api/auth/magic-link/confirm", { token: magicToken });
+  // The reset proved the mailbox, so the sign-in link left the new password in place.
+  await p.sleep(10_000);
+  const afterLink = await createCookieClient(p.workerFetch, origin).request("POST", "/api/auth/sign-in/email", { email, password: newPassword });
+  if (typeof afterLink.json.token === "string" && afterLink.json.token) p.secrets.afterLinkSignInToken = afterLink.json.token;
+
+  p.steps.email = {
+    accessKeySentByClient: false,
+    provider: "outbox (stored in the app's D1, delivered to nobody)",
+    reset: {
+      requestKnown: resetAsk.status,
+      requestUnknown: resetUnknown.status,
+      sameAnswerForUnknownEmail: resetAsk.text === resetUnknown.text,
+      outboxReadWithoutKey: noKeyRead.status,
+      outboxWithoutKeyLikeMissingPath: noKeyRead.status === notFound.status && noKeyRead.text === notFoundText,
+      outboxReadWithKey: resetMail.status,
+      mailFound: Boolean(resetMail.mail),
+      linkToAppPage: resetFacts.toAppPage,
+      tokenOnlyInFragment: resetFacts.tokenOnlyInFragment,
+      complete: reset.status,
+      secondUseOfToken: resetAgain.status,
+      oldPasswordSignIn: oldPassword.status,
+      newPasswordSignIn: newSignIn.status,
+      meAfterReset: { status: meAfterReset.status, sameUser: (meAfterReset.json.user as { email?: string } | undefined)?.email === email },
+      tokenInAnyAnswer: [resetAsk.text, reset.text, newSignIn.text].some((t) => resetToken.length > 0 && t.includes(resetToken)),
+    },
+    magicLink: {
+      request: magicAsk.status,
+      mailFound: Boolean(magicMail.mail),
+      linkToAppPage: magicFacts.toAppPage,
+      tokenOnlyInFragment: magicFacts.tokenOnlyInFragment,
+      crossSiteConfirm: crossSite.status,
+      firstUse: { status: firstUse.status, sessionCookie: linkSession },
+      meByLink: { status: meByLink.status, sameUser: (meByLink.json.user as { email?: string } | undefined)?.email === email },
+      secondUse: { status: secondUse.status, refused: secondUse.status === 400 && ![...reuseBrowser.jar.keys()].some((k) => k.includes("session_token")) },
+      passwordStillSignsInAfterLink: afterLink.status,
+      tokenInAnyAnswer: magicToken.length > 0 && [magicAsk.text, firstUse.text].some((t) => t.includes(magicToken)),
+    },
+  };
+  const e = p.steps.email as { reset: Record<string, unknown>; magicLink: Record<string, unknown> };
+  must(
+    "a password reset is requested without the key (200, the same answer for an unknown email)",
+    resetAsk.status === 200 && e.reset.sameAnswerForUnknownEmail === true,
+    e.reset,
+  );
+  must(
+    "the outbox is refused without the key, exactly like a missing path",
+    noKeyRead.status === 404 && e.reset.outboxWithoutKeyLikeMissingPath === true,
+    e.reset,
+  );
+  must(
+    "the reset mail is read from the outbox with the access key; its link is the app's page with the token only in the fragment",
+    Boolean(resetMail.mail) && resetFacts.toAppPage && resetFacts.tokenOnlyInFragment,
+    e.reset,
+  );
+  must("the reset completes once (a second use is refused)", reset.status === 200 && resetAgain.status === 400, e.reset);
+  must("the new password signs in and the old one is refused", newSignIn.status === 200 && oldPassword.status === 401 && meAfterReset.status === 200, e.reset);
+  must("no answer carries the reset token", e.reset.tokenInAnyAnswer === false, e.reset);
+  must(
+    "a sign-in link is mailed to the outbox: the app's page, the token only in the fragment",
+    magicAsk.status === 200 && Boolean(magicMail.mail) && magicFacts.toAppPage && magicFacts.tokenOnlyInFragment,
+    e.magicLink,
+  );
+  must("a cross-site confirm of the sign-in link is refused (403)", crossSite.status === 403, e.magicLink);
+  must("the confirmed sign-in link signs in once with a session cookie", firstUse.status === 200 && linkSession && meByLink.status === 200, e.magicLink);
+  must("a second use of the sign-in link is refused", (e.magicLink.secondUse as { refused: boolean }).refused, e.magicLink);
+  must("the password set by the reset still signs in after the sign-in link", afterLink.status === 200, e.magicLink);
+  must("no answer carries the sign-in token", e.magicLink.tokenInAnyAnswer === false, e.magicLink);
+  say(
+    `4b. email (outbox): reset asked ${resetAsk.status}, outbox without key ${noKeyRead.status}, with key ${resetMail.status}; reset ${reset.status} (again ${resetAgain.status}); new password sign-in ${newSignIn.status}, old ${oldPassword.status}; sign-in link cross-site ${crossSite.status}, confirmed ${firstUse.status} once, again ${secondUse.status}; password after link ${afterLink.status}`,
+  );
 }
 
 /**
@@ -1124,6 +1331,9 @@ async function main(argv: string[]): Promise<number> {
   const ledgerStore = fileStore(join(stateDir, "studio-ledger.json"));
   // No redirect is ever followed: a redirected API answer is an error, not a new destination.
   const realFetch = (request: Request) => fetch(new Request(request, { signal: AbortSignal.timeout(60_000), redirect: "error" }));
+  // The deployed app's own answers may be redirects (story 3.3: a reset or sign-in link answers 302 to the app). They are
+  // handed back to the proof as they are, never followed.
+  const appFetch = (request: Request) => fetch(new Request(request, { signal: AbortSignal.timeout(60_000), redirect: "manual" }));
 
   if (argv.includes("--teardown")) {
     const res = await runTeardownOnly({ credentials, cloudflareFetch: realFetch, ledgerStore });
@@ -1175,7 +1385,7 @@ async function main(argv: string[]): Promise<number> {
     rootSecret,
     ...(revokedToken ? { revokedToken } : {}),
     cloudflareFetch: realFetch,
-    workerFetch: realFetch,
+    workerFetch: appFetch,
     bundle: nodeBundler,
     ledgerStore,
     randomHex: (n) => randomBytes(n).toString("hex"),

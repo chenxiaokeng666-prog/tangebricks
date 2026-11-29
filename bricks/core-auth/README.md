@@ -5,7 +5,8 @@ an `HttpOnly` cookie for browsers or a bearer token for other clients; session t
 digests. `sessionMiddleware` (the manifest's `worker.guard`) sets `user` on every `/api` request that carries a valid
 session, and answers 401 to a forged or expired one.
 
-Exports: `createAuthRoutes`, `sessionMiddleware`, `requireAuth`, `createBetterAuth`, `resolveAuthSession` and the types.
+Exports: `createAuthRoutes`, `sessionMiddleware`, `requireAuth`, `createBetterAuth`, `resolveAuthSession`, `emailLinkOrigin`
+and the types.
 Tables: `user`, `session`, `account`, `verification`, all global (identity exists before and across workspaces).
 Secrets: `BETTER_AUTH_SECRET` (Studio generates it), and `GITHUB_CLIENT_ID` with `GITHUB_CLIENT_SECRET` for GitHub
 sign-in. The brick's own routes answer errors as `{ error: { code, message } }`; Better Auth's endpoints keep Better
@@ -38,6 +39,73 @@ plus `PX_ALLOWED_ORIGINS`); see `createHttpGuard` in the sdk.
 - Sign-up is safe to retry: an email (in any letter case) belongs to one user, so a repeated or racing sign-up makes
   no second user and answers 409.
 - Each sign-in mints a new session. Signing out ends only that session.
+
+## Password reset and email sign-in links (story 3.3)
+
+core-auth sends no email itself. Its route option `mailer` takes the `transactional-email` capability: the assembler
+wires it whenever an enabled brick provides that capability (omnichannel-outbound does), and core-auth never imports
+the provider. Without one, `request-password-reset` answers Better Auth's 400 `RESET_PASSWORD_DISABLED` and there is no
+magic-link endpoint.
+
+With omnichannel-outbound and no provider configured, the mail goes to its **outbox**: stored in the app's own D1 for 24
+hours and delivered to nobody. Read it with the deployment's access key (or as a platform operator) on
+`GET /api/message-outbox?recipient=<email>` (see omnichannel-outbound's README). To reach real inboxes, configure a real
+provider there.
+
+```sh
+# Ask for a reset link: always 200 { status: true, message } for a known and an unknown email alike (no mail for an
+# unknown one).
+curl -X POST "$APP/api/auth/request-password-reset" -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com"}'
+
+# The email holds $APP/#reset-token=<token>: the app's page, with the token in the fragment (never sent to a server).
+# The page posts it in the body with the new password (it works once):
+curl -X POST "$APP/api/auth/reset-password" -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"token":"<token>","newPassword":"a-new-long-password"}'
+
+# Email me a sign-in link: 200 { status: true } for any email; mail only to an existing account.
+curl -X POST "$APP/api/auth/sign-in/magic-link" -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com"}'
+
+# The email holds $APP/#magic-token=<token>. The page asks the user to confirm, then posts it from the app's origin:
+# 200 { ok, user } and the session cookie; a second use is 400 INVALID_TOKEN.
+curl -X POST "$APP/api/auth/magic-link/confirm" -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"token":"<token>"}'
+```
+
+- **Tokens.** A reset link works for 30 minutes, a sign-in link for 5. Each works once (consumed atomically). The
+  emailed links carry the token only in the URL fragment, which browsers never send to a server, so it is in no request
+  URL, Worker log, Logpush record or tail; no answer and no log line carries it either. Sign-in link tokens are stored
+  hashed. (Better Auth's own `GET /auth/reset-password/:token` and `GET /auth/magic-link/verify?token=` still work for
+  clients that use them, but core-auth's emails never point at them.)
+- **Login CSRF (sign-in links).** Opening a link never signs anyone in: the page asks the user to confirm, then posts
+  the token to `/auth/magic-link/confirm`, which refuses another `Origin` (403 `ORIGIN_REFUSED`). On that route and on
+  `GET /auth/magic-link/verify` the rule is: `Sec-Fetch-Site: cross-site` or `same-site` is refused (403
+  `CROSS_SITE_REFUSED`); `same-origin`, `none` (the user opened the address) and no header (not a browser) pass.
+  Residual risk: someone who gets a victim to open the attacker's own sign-in link AND press "Sign in" on the app's page
+  signs the victim into the attacker's account. The page says to continue only for a link the user asked for; there is
+  no stronger check without binding the link to the browser that asked for it.
+- **No account enumeration.** A known and an unknown email get the same status and body. The timing is close but not
+  equal: a known email stores a token (one D1 write) where an unknown one reads (one D1 read), and the mail itself is
+  sent after the answer (the Worker's `waitUntil`) where there is one, so the provider's latency is not in it. The
+  mitigation for the remaining difference is the per-email rate limit (3 requests per email per hour). A sign-in link
+  never creates an account (`disableSignUp`): sign-up keeps its own limits.
+- **Link origin.** Links point at `PX_APP_BASE_URL` when it is set (an http(s) origin; Studio binds the Worker's
+  workers.dev address on deploy). Unset, at the URL the request was served at, but only when that origin is in
+  `PX_ALLOWED_ORIGINS` (or is a loopback dev server); otherwise no link is mailed, the answer is the same generic 200 and
+  an error is logged. A malformed `PX_APP_BASE_URL` does the same: auth keeps working, only email links stop. Links never
+  come from a `Host` or `X-Forwarded-Host` header, and `PX_APP_BASE_URL` shapes email links only: Better Auth's own base
+  URL (and so the GitHub OAuth redirect URI) stays the request's origin.
+- **Sessions.** A completed reset ends every session of that user and marks the email verified (the reset proved
+  control of the mailbox), so a later sign-in link keeps the new password. The first sign-in by link to an account whose
+  email was never verified removes its password and other sign-in methods and ends its sessions (Better Auth's defence
+  against an account someone else pre-registered with that email), then marks the email verified. A browser still
+  holding a revoked session cookie can use core-auth's own `/api/auth/*` endpoints (sign in again); every other route
+  answers it 401 `INVALID_SESSION`.
+- **Rate limits** (manifest, per IP and per email, failing closed): reset requests 5/hour per IP and 3/hour per email;
+  sign-in link requests 5/hour per IP and 3/hour per email; completing a reset 10 per 10 minutes per IP; confirming a
+  sign-in link 20 per 10 minutes per IP; opening Better Auth's reset and sign-in link routes 20 per 10 minutes per IP.
+  Better Auth's own limiter adds 3 per 10 s on `/sign-in/*`.
 
 ## Conformance
 

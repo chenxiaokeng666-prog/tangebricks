@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "core-auth",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "trust": "first-party",
   "provides": [
     "user-identity",
@@ -105,6 +105,60 @@
       "windowSeconds": 3600,
       "key": "field:email",
       "failClosed": true
+    },
+    {
+      "method": "POST",
+      "path": "/auth/sign-in/magic-link",
+      "bucket": "auth-magic-link-ip",
+      "limit": 5,
+      "windowSeconds": 3600,
+      "key": "ip",
+      "failClosed": true
+    },
+    {
+      "method": "POST",
+      "path": "/auth/sign-in/magic-link",
+      "bucket": "auth-magic-link-account",
+      "limit": 3,
+      "windowSeconds": 3600,
+      "key": "field:email",
+      "failClosed": true
+    },
+    {
+      "method": "POST",
+      "path": "/auth/reset-password",
+      "bucket": "auth-reset-complete-ip",
+      "limit": 10,
+      "windowSeconds": 600,
+      "key": "ip",
+      "failClosed": true
+    },
+    {
+      "method": "GET",
+      "path": "/auth/reset-password/:token",
+      "bucket": "auth-reset-link-ip",
+      "limit": 20,
+      "windowSeconds": 600,
+      "key": "ip",
+      "failClosed": true
+    },
+    {
+      "method": "GET",
+      "path": "/auth/magic-link/verify",
+      "bucket": "auth-magic-link-verify-ip",
+      "limit": 20,
+      "windowSeconds": 600,
+      "key": "ip",
+      "failClosed": true
+    },
+    {
+      "method": "POST",
+      "path": "/auth/magic-link/confirm",
+      "bucket": "auth-magic-link-confirm-ip",
+      "limit": 20,
+      "windowSeconds": 600,
+      "key": "ip",
+      "failClosed": true
     }
   ],
   "npmDependencies": {
@@ -123,14 +177,16 @@
   "ui": {
     "displayName": "Core Authentication",
     "category": "identity",
-    "summary": "Better Auth email/password and GitHub OAuth authentication with D1 sessions and bearer tokens.",
+    "summary": "Email/password, password reset and sign-in links on Better Auth. The default outbox stores emails; set a real provider to reach inboxes.",
     "keywords": [
       "login",
       "signup",
       "password",
       "sessions",
       "oauth",
-      "github"
+      "github",
+      "password-reset",
+      "magic-link"
     ],
     "maturity": "production",
     "behaviourTest": "test/better-auth.test.ts"
@@ -180,6 +236,10 @@
         "options": {
           "sessionDuration": {
             "$setting": "sessionDuration"
+          },
+          "mailer": {
+            "$capability": "transactional-email.transactionalEmail",
+            "requiredWhen": "provided"
           }
         }
       }

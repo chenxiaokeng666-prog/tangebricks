@@ -27,6 +27,29 @@
           <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
           <button type="submit">Sign in</button>
         </form>
+        <form id="forgot-password" autocomplete="on">
+          <h2>Forgot your password?</h2>
+          <label>Email <input name="email" type="email" required autocomplete="email" /></label>
+          <button type="submit">Email me a reset link</button>
+        </form>
+        <form id="magic-link" autocomplete="on">
+          <h2>Sign in without a password</h2>
+          <label>Email <input name="email" type="email" required autocomplete="email" /></label>
+          <button type="submit">Email me a sign-in link</button>
+        </form>
+      </section>
+      <section id="magic-confirm" hidden>
+        <h2>Finish signing in</h2>
+        <p>Only continue if you asked for this sign-in link yourself.</p>
+        <button id="magic-confirm-button" type="button">Sign in</button>
+        <button id="magic-cancel-button" type="button">Cancel</button>
+      </section>
+      <section id="reset-password" hidden>
+        <form id="new-password">
+          <h2>Choose a new password</h2>
+          <label>New password <input name="newPassword" type="password" required minlength="8" autocomplete="new-password" /></label>
+          <button type="submit">Set password</button>
+        </form>
       </section>
       <section id="signed-in" hidden>
         <p>Signed in as <strong id="who"></strong>. <button id="sign-out" type="button">Sign out</button></p>

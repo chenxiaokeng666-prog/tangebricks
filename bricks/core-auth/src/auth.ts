@@ -1,8 +1,9 @@
 import { betterAuth } from "better-auth";
 import { getAdapter } from "better-auth/db/adapter";
 import { bearer } from "better-auth/plugins/bearer";
-import { hardenedBetterAuthOptions, hashedSessionDatabase } from "@poc/sdk";
-import type { AuthUser, D1Like } from "@poc/sdk";
+import { magicLink } from "better-auth/plugins/magic-link";
+import { allowedOriginsFromEnv, hardenedBetterAuthOptions, hashedSessionDatabase, sessionCookieSecure } from "@poc/sdk";
+import type { AuthUser, D1Like, TransactionalEmail, TransactionalEmailSender } from "@poc/sdk";
 
 export type { AuthUser };
 
@@ -13,6 +14,104 @@ export interface AuthEnv {
   GITHUB_CLIENT_SECRET?: string;
   /** Comma-separated origins allowed to call with credentials (CORS and CSRF); unset = same origin only. */
   PX_ALLOWED_ORIGINS?: string;
+  /**
+   * Story 3.3: the app's public origin (for example `https://app.example.com`), used ONLY for the links in password-reset
+   * and sign-in emails (Better Auth's own base URL stays the request's origin). Unset: the request's origin, and only when
+   * it is one of PX_ALLOWED_ORIGINS. Studio sets it to the Worker's workers.dev address on deploy.
+   */
+  PX_APP_BASE_URL?: string;
+}
+
+/** Story 3.3: how long a password-reset link works (Better Auth's default is 1 hour). */
+export const RESET_PASSWORD_TOKEN_TTL_SECONDS = 30 * 60;
+/** Story 3.3: how long a sign-in link works (Better Auth's default, 5 minutes). */
+export const MAGIC_LINK_TTL_SECONDS = 5 * 60;
+
+/**
+ * Story 3.3: what core-auth needs to send email. `mailer` is the `transactional-email` capability (any brick that provides
+ * it; the assembler passes it in, core-auth never imports the provider). Without one, password reset answers Better
+ * Auth's `RESET_PASSWORD_DISABLED` and there is no magic-link endpoint. `background` (the Worker's `waitUntil`) sends
+ * after the answer, so the mail provider's own latency is not in the answer's timing.
+ */
+export interface AuthEmailOptions {
+  mailer?: TransactionalEmailSender;
+  background?: (task: Promise<unknown>) => void;
+}
+
+/**
+ * Story 3.3: the origin the links in emails point at, or why none may be used. `PX_APP_BASE_URL` when it is a plain
+ * http(s) origin (a malformed value: no link, never a fallback); unset, the request's own origin, but only when it is one
+ * of the trusted origins (`PX_ALLOWED_ORIGINS`) or a loopback dev server. Nothing here throws: a refusal only stops the
+ * mail (the caller logs it), never the auth endpoint.
+ */
+export function emailLinkOrigin(env: Pick<AuthEnv, "PX_APP_BASE_URL" | "PX_ALLOWED_ORIGINS">, requestOrigin: string): { origin: string } | { error: string } {
+  const configured = typeof env.PX_APP_BASE_URL === "string" ? env.PX_APP_BASE_URL.trim() : "";
+  if (configured) {
+    let parsed: URL | null = null;
+    try {
+      parsed = new URL(configured);
+    } catch {
+      parsed = null;
+    }
+    if (
+      !parsed ||
+      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash ||
+      (parsed.pathname !== "/" && parsed.pathname !== "")
+    ) {
+      return { error: "PX_APP_BASE_URL is not an http(s) origin such as https://app.example.com" };
+    }
+    return { origin: parsed.origin };
+  }
+  // A loopback http dev server is the only origin trusted without configuration (as for cookies, sessionCookieSecure).
+  if (!sessionCookieSecure(requestOrigin)) return { origin: requestOrigin };
+  if (allowedOriginsFromEnv(env).includes(requestOrigin)) return { origin: requestOrigin };
+  return { error: "the request's origin is not a trusted origin (set PX_APP_BASE_URL, or list it in PX_ALLOWED_ORIGINS)" };
+}
+
+/** The page a link lands on: the app's root, with the token in the fragment (never sent to the server, never logged). */
+function fragmentLink(origin: string, name: "reset-token" | "magic-token", token: string): string {
+  return `${origin}/#${name}=${encodeURIComponent(token)}`;
+}
+
+async function userIdByEmail(db: D1Like, email: string): Promise<string | null> {
+  const row = await db.prepare('SELECT id FROM "user" WHERE lower(email) = lower(?) LIMIT 1').bind(email).first<{ id: string }>();
+  return row?.id ?? null;
+}
+
+/** Sends one mail and never throws; the outcome is logged by kind and status only (never the link). */
+async function sendAuthEmail(mailer: TransactionalEmailSender, env: AuthEnv, email: TransactionalEmail): Promise<void> {
+  try {
+    const result = await mailer.send(env, email);
+    if (result.status === "failed" || result.status === "not-configured") console.error(`core-auth: ${email.kind} email not sent: ${result.error}`);
+  } catch {
+    console.error(`core-auth: ${email.kind} email not sent: SENDER_THREW`);
+  }
+}
+
+function resetEmail(to: string, userId: string, url: string): TransactionalEmail {
+  return {
+    to,
+    userId,
+    kind: "password-reset",
+    subject: "Reset your password",
+    text:
+      `Someone asked to reset the password for this account.\n\nOpen this link within ${RESET_PASSWORD_TOKEN_TTL_SECONDS / 60} minutes to choose a new password. ` +
+      `It works once:\n\n${url}\n\nIf you did not ask for this, ignore this email: your password stays the same.\n`,
+  };
+}
+
+function magicLinkEmail(to: string, userId: string, url: string): TransactionalEmail {
+  return {
+    to,
+    userId,
+    kind: "magic-link",
+    subject: "Your sign-in link",
+    text: `Open this link within ${MAGIC_LINK_TTL_SECONDS / 60} minutes to sign in. It works once:\n\n${url}\n\nIf you did not ask for this, ignore this email.\n`,
+  };
 }
 
 export interface AuthSession {
@@ -36,7 +135,7 @@ function requireSecret(name: string, value: string | undefined): string {
  * explicit, from `hardenedBetterAuthOptions`; session tokens are stored as sha256 digests (`hashedSessionDatabase`).
  * `requestHeaders` lets the rate limiter key on the Cloudflare client address when there is one.
  */
-export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurationSeconds = 86400, requestHeaders?: Headers) {
+export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurationSeconds = 86400, requestHeaders?: Headers, email: AuthEmailOptions = {}) {
   const requestOrigin = requestUrl ? new URL(requestUrl).origin : "https://example.test";
   // No fallback: a missing signing secret must fail loudly, never sign sessions with a value written in source.
   const secret = requireSecret("BETTER_AUTH_SECRET", env.BETTER_AUTH_SECRET);
@@ -49,8 +148,25 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
     hasClientIp: Boolean(requestHeaders?.get("cf-connecting-ip")),
   });
 
+  const mailer = email.mailer;
+  const background = email.background;
+  // Story 3.3: a send after the answer when the Worker can (waitUntil), else before it.
+  const deliver = async (message: TransactionalEmail): Promise<void> => {
+    const task = sendAuthEmail(mailer!, env, message);
+    if (background) background(task);
+    else await task;
+  };
+  // Story 3.3: the origin of the links in emails, or null (logged; the answer stays the generic one and no mail goes).
+  const linkOrigin = (kind: string): string | null => {
+    const decided = emailLinkOrigin(env, requestOrigin);
+    if ("origin" in decided) return decided.origin;
+    console.error(`core-auth: ${kind} email not sent: ${decided.error}`);
+    return null;
+  };
+
   return betterAuth({
     database: hashedSessionDatabase(getAdapter, env.DB) as unknown as Record<string, unknown>,
+    // Always the request's origin: PX_APP_BASE_URL only shapes email links, so OAuth redirect URIs never move.
     baseURL: requestOrigin,
     basePath: "/api/auth",
     secret,
@@ -61,10 +177,52 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
+      // Story 3.3: password reset by email, when a transactional-email provider is wired. Better Auth answers a known
+      // and an unknown email alike; the token is single-use, expires, and travels only inside the email.
+      ...(mailer
+        ? {
+            resetPasswordTokenExpiresIn: RESET_PASSWORD_TOKEN_TTL_SECONDS,
+            revokeSessionsOnPasswordReset: true,
+            // The emailed link is the app's page with the token in the fragment: no server, log or proxy ever sees it in a
+            // URL. The page posts it in the body to /reset-password. (Better Auth's GET /reset-password/:token still works.)
+            sendResetPassword: async ({ user, token }: { user: { id: string; email: string }; token: string }) => {
+              const origin = linkOrigin("password-reset");
+              if (!origin) return;
+              await deliver(resetEmail(user.email, user.id, fragmentLink(origin, "reset-token", token)));
+            },
+            // A completed reset proves control of the mailbox: the email is marked verified, so a later sign-in link
+            // does not treat the account as unproven and strip the password just set.
+            onPasswordReset: async ({ user }: { user: { id: string } }) => {
+              await env.DB.prepare('UPDATE "user" SET "emailVerified" = 1 WHERE id = ?').bind(user.id).run();
+            },
+          }
+        : {}),
     },
     // GitHub sign-in is configured only when both credentials are provided.
     socialProviders: githubClientId && githubClientSecret ? { github: { clientId: githubClientId, clientSecret: githubClientSecret } } : {},
-    plugins: [bearer()],
+    plugins: [
+      bearer(),
+      // Story 3.3: email sign-in links for existing accounts only (no sign-up by link: sign-up keeps its own limits).
+      // The token is stored hashed and is consumed on first use. An unknown email gets the same answer and no mail.
+      ...(mailer
+        ? [
+            magicLink({
+              storeToken: "hashed",
+              expiresIn: MAGIC_LINK_TTL_SECONDS,
+              disableSignUp: true,
+              // The emailed link is the app's page with the token in the fragment; the page asks the user to confirm and
+              // then posts it to /auth/magic-link/confirm (login-CSRF: opening a link alone never signs anyone in).
+              sendMagicLink: async ({ email: to, token }) => {
+                const userId = await userIdByEmail(env.DB, to);
+                if (!userId) return;
+                const origin = linkOrigin("magic-link");
+                if (!origin) return;
+                await deliver(magicLinkEmail(to, userId, fragmentLink(origin, "magic-token", token)));
+              },
+            }),
+          ]
+        : []),
+    ],
   });
 }
 

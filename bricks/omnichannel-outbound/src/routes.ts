@@ -2,12 +2,30 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { D1Like, RequestContext } from "@poc/sdk";
-import { WORKSPACE_ADMIN_ROLES, pxEnvironment, readBoundedText, workspaceRoleRefusal } from "@poc/sdk";
+import {
+  WORKSPACE_ADMIN_ROLES,
+  hitRateLimit,
+  isPlatformOperator,
+  pxEnvironment,
+  rateLimitClientIp,
+  rateLimitStorageKey,
+  readBoundedText,
+  workspaceRoleRefusal,
+} from "@poc/sdk";
 import { CHANNEL_CREDENTIALS_KEY_ENV, MAX_CREDENTIALS_JSON, MAX_CREDENTIAL_ENTRIES, MessageDispatcherService, credentialsJsonBytes } from "./dispatcher.ts";
 import type { DeliveryAdapter } from "./dispatcher.ts";
+import { OUTBOX_NOTE, listOutbox, listTransactional, transactionalEmail } from "./outbox.ts";
 
 export interface MessageEnv {
-  Bindings: { DB: D1Like; PX_CHANNEL_CREDENTIALS_KEY?: string; PX_ENVIRONMENT?: string };
+  Bindings: {
+    DB: D1Like;
+    PX_CHANNEL_CREDENTIALS_KEY?: string;
+    PX_ENVIRONMENT?: string;
+    /** The deployment's access key (the deploy gate's `x-poc-key`): it opens the outbox read route. */
+    POC_ACCESS_KEY?: string;
+    /** Platform operators' user ids (comma-separated): a signed-in operator may read the outbox. */
+    PX_PLATFORM_OPERATORS?: string;
+  };
   Variables: {
     user?: { uid: string; email?: string };
     workspace?: { id: string; role?: string; suspended?: boolean };
@@ -24,6 +42,9 @@ export interface MessageRouteOptions {
    */
   adapters?: Readonly<Record<string, DeliveryAdapter>>;
 }
+
+/** Story 3.3: reads of the outbox per IP per minute, counted only for callers who may read it. */
+export const OUTBOX_READS_PER_MINUTE = 30;
 
 const TemplateSchema = z.strictObject({
   name: z.string().min(1).max(256),
@@ -75,6 +96,36 @@ export function parsePaging(limitRaw: string | undefined, offsetRaw: string | un
 
 type Ctx = Context<MessageEnv>;
 
+/** The header the deploy gate reads the access key from. */
+export const ACCESS_KEY_HEADER = "x-poc-key";
+const MIN_ACCESS_KEY_LENGTH = 16;
+const OUTBOX_WORKSPACE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+async function sha256Bytes(text: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+
+/** Compares two secrets by their SHA-256 digests without stopping early. */
+async function sameSecret(given: string, expected: string): Promise<boolean> {
+  const [a, b] = await Promise.all([sha256Bytes(given), sha256Bytes(expected)]);
+  let difference = 0;
+  for (let i = 0; i < a.length; i += 1) difference |= a[i]! ^ b[i]!;
+  return difference === 0;
+}
+
+/**
+ * Story 3.3: whether a caller may read the outbox: it sends the deployment's access key (`x-poc-key`, compared in
+ * constant time; a key shorter than 16 characters counts as none), or it is a signed-in platform operator
+ * (`PX_PLATFORM_OPERATORS`). Nothing else: no workspace role opens it.
+ */
+export async function mayReadOutbox(c: Ctx): Promise<boolean> {
+  const expected = c.env?.POC_ACCESS_KEY;
+  const given = c.req.header(ACCESS_KEY_HEADER);
+  if (typeof expected === "string" && expected.length >= MIN_ACCESS_KEY_LENGTH && typeof given === "string" && (await sameSecret(given, expected))) return true;
+  const user = c.get("user");
+  return isPlatformOperator(c.env, user?.uid);
+}
+
 export function createMessageRoutes(options: MessageRouteOptions = {}): Hono<MessageEnv> {
   const app = new Hono<MessageEnv>();
 
@@ -116,7 +167,7 @@ export function createMessageRoutes(options: MessageRouteOptions = {}): Hono<Mes
       ...(parsed.data.template !== undefined ? { template: parsed.data.template } : {}),
     });
     if (!result.ok) return refusal(c, result);
-    return c.json({ dispatch: result.dispatch }, 200);
+    return c.json({ dispatch: result.dispatch, ...(result.outbox ? { delivery: result.outbox } : {}) }, 200);
   });
 
   // Query dispatch history (bounded paging, B12).
@@ -216,6 +267,58 @@ export function createMessageRoutes(options: MessageRouteOptions = {}): Hono<Mes
       },
       200,
     );
+  });
+
+  // Story 3.3: the outbox, read back. Never public: without the access key or a platform operator's session it answers
+  // exactly as an unmounted path does (the app's own 404), before anything else runs (the rate limiter included, so a
+  // refused caller can never tell the route exists). An allowed reader is limited to 30 reads a minute per IP.
+  const outboxReader = async (c: Ctx): Promise<Response | null> => {
+    if (!(await mayReadOutbox(c))) return c.notFound();
+    try {
+      const key = await rateLimitStorageKey("messages-outbox-read", `ip:${rateLimitClientIp(c.req.raw.headers)}`);
+      const counted = await hitRateLimit(c.env.DB, key, OUTBOX_READS_PER_MINUTE, 60, Date.now());
+      if (!counted.allowed) {
+        return c.json({ error: "Too many requests", code: "RATE_LIMITED", retryAfter: counted.retryAfter }, 429, { "Retry-After": String(counted.retryAfter) });
+      }
+    } catch {
+      return c.json({ error: "Rate limiter unavailable", code: "RATE_LIMIT_UNAVAILABLE" }, 503);
+    }
+    c.header("cache-control", "no-store");
+    return null;
+  };
+
+  // `?workspaceId=` reads that workspace's outbox; without it, the app's own transactional mail (password reset,
+  // sign-in links). `?recipient=` filters; `?limit=` 1..50 (20). The answer also says how transactional mail is configured.
+  app.get("/message-outbox", async (c) => {
+    const refused = await outboxReader(c);
+    if (refused) return refused;
+    const workspaceId = c.req.query("workspaceId");
+    if (workspaceId !== undefined && !OUTBOX_WORKSPACE_ID.test(workspaceId)) return c.json({ error: "workspaceId is not a workspace id" }, 400);
+    const recipient = c.req.query("recipient");
+    if (recipient !== undefined && (recipient.length < 1 || recipient.length > 255)) return c.json({ error: "recipient must be 1 to 255 characters" }, 400);
+    const limitRaw = c.req.query("limit");
+    if (limitRaw !== undefined && !/^\d{1,2}$/.test(limitRaw)) return c.json({ error: "limit must be a whole number from 1 to 50" }, 400);
+    const limit = limitRaw === undefined ? 20 : Number(limitRaw);
+    if (limit < 1 || limit > 50) return c.json({ error: "limit must be a whole number from 1 to 50" }, 400);
+    const filter = { ...(recipient !== undefined ? { recipient } : {}), limit };
+    const messages = workspaceId === undefined ? await listTransactional(c.env.DB, filter) : await listOutbox(c.env.DB, workspaceId, filter);
+    return c.json(
+      {
+        outbox: { scope: workspaceId === undefined ? "platform" : "workspace", delivered: false, note: OUTBOX_NOTE },
+        transactional: transactionalEmail.status(c.env),
+        messages,
+      },
+      200,
+    );
+  });
+
+  // Story 3.3: the health of transactional mail, for the same readers: 200 when it can go out as configured (the outbox,
+  // or a complete real provider), 503 with the problem when a configured provider is unknown or incomplete.
+  app.get("/message-outbox/status", async (c) => {
+    const refused = await outboxReader(c);
+    if (refused) return refused;
+    const status = transactionalEmail.status(c.env);
+    return c.json({ transactional: status }, status.ready ? 200 : 503);
   });
 
   // The webhook routes are unauthenticated: a failure answers a generic 503/500 with no secret name or detail, and the

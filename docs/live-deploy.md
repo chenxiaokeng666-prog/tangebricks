@@ -123,7 +123,16 @@ It proves that a stranger can open a deployed app and sign up, with no access ke
    - is refused on `/api/workspaces` with no session (401, from the identity guard);
    - signs up with a fresh email, signs out, signs in (a session cookie), reads `/api/auth/me`, creates a workspace and
      sees it listed;
-   - is refused on the graph Workflow trigger (`POST /__px/workflow-runs`) and on `/readyz` (401: they keep the key).
+   - is refused on the graph Workflow trigger (`POST /__px/workflow-runs`) and on `/readyz` (401: they keep the key);
+   - story 3.3: asks for a password reset (an unknown email must get the same answer). The script reads the reset mail
+     from the app's outbox (`GET /api/message-outbox`, omnichannel-outbound) with the preview's access key; without the
+     key the read must answer exactly like a path that does not exist. Each emailed link must be the app's page with the
+     token only in its fragment (`/#reset-token=`, `/#magic-token=`). The client posts the reset token with a new
+     password (a second use is refused) and signs in with it (the old password is refused). A fresh client asks for an
+     email sign-in link; a cross-site confirm is refused (403), the confirm from the app's origin signs in once (a session
+     cookie, `/api/auth/me`), a second use is refused, and the new password still signs in afterwards. No real mail is
+     sent: the outbox stores it in the app's D1. Every token, link and password joins the secrets the evidence is
+     checked against, and no mail body is written to the evidence.
 4. An unchanged redeploy must be `noop` with no write call (the assets are part of the fingerprint).
 5. The landing page is changed (`set_assets`), preview is redeployed, and `GET /` must serve the new HTML.
 6. It tears down and writes `evidence/deployed/studio-reference-app-result.json` and `studio-reference-app-calls.json`.
@@ -243,6 +252,8 @@ exercised against the live API are marked in `packages/deploy/src/provisioner/cl
   preview. An `"optional": true` secret never blocks.
 - A bundle that imports `node:*` is uploaded with `compatibility_flags: ["nodejs_compat"]`; one that does not is uploaded with
   the same metadata as before.
+- Story 3.3: it binds `PX_APP_BASE_URL` (plain text) to the Worker's own workers.dev address, read from the account
+  before the upload, so core-auth's email links point at the app's own origin and never at a request's claimed one.
 - Static assets (story 3.1): the assembled `public/` files are uploaded with the Worker, and their hash joins the bundle's
   sha256 in the uploaded code hash, so a changed page redeploys and an unchanged one does not.
 - After an upload or a secret change it runs the same keyed smoke check as the CLI provisioner (`/healthz` with the access

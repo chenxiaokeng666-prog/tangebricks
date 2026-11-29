@@ -61,7 +61,13 @@ const DI_OPTION_KEYS = new Set(["adapter", "adapters", "gateway", "publicBaseUrl
 // Optional app-config env vars a host sets for its own app, not bindings or secrets a brick needs to boot,
 // keyed by the one brick allowed to read each, so rule 8 stays strict for every other brick.
 // `CRON_WORKFLOW_TARGETS` (cron-alarms, story 0.20) is the comma-separated Workflow binding allowlist; unset fails closed.
-const APP_CONFIG_ENV_VARS: Record<string, readonly string[]> = { "cron-alarms": ["CRON_WORKFLOW_TARGETS"] };
+const APP_CONFIG_ENV_VARS: Record<string, readonly string[]> = {
+  "cron-alarms": ["CRON_WORKFLOW_TARGETS"],
+  // Story 3.3: the app's public origin for links in emails; optional, unset = the request's own origin.
+  "core-auth": ["PX_APP_BASE_URL"],
+  // Story 3.3: the deployment's access key, which every deploy binds; it opens the outbox read route.
+  "omnichannel-outbound": ["POC_ACCESS_KEY"],
+};
 
 function listTsSourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];

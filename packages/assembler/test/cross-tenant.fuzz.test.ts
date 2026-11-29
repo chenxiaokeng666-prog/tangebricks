@@ -369,6 +369,11 @@ const PUBLIC_ROUTES: Array<{ pattern: RegExp; reason: string }> = [
     reason: "outbound delivery-status webhooks (story 2.4) are called by the provider and authenticated by the channel's signature",
   },
   { pattern: /^\/api\/sso\/(discover|authorize|callback)(\/|$)/, reason: "public SSO login/callback" },
+  {
+    pattern: /^\/api\/message-outbox(\/status)?$/,
+    reason:
+      "omnichannel-outbound's outbox read (story 3.3) has its own gate (the deployment's access key or a platform operator) and answers anyone else with the app's 404, like a path that does not exist",
+  },
   { pattern: /^\/api\/users\/:[^/]+\/profile$/, reason: "user-profile public profile lookup by design (returns only public fields)" },
 ];
 

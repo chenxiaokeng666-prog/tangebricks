@@ -2,24 +2,46 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "omnichannel-outbound",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
-    "message-dispatcher"
+    "message-dispatcher",
+    "transactional-email"
   ],
   "requires": [
     "workspace-context"
   ],
   "migrations": [
     "migrations/0001_omnichannel_outbound.sql",
-    "migrations/0002_sender_verification_and_credentials.sql"
+    "migrations/0002_sender_verification_and_credentials.sql",
+    "migrations/0003_outbox.sql"
   ],
   "routePrefixes": [
     "messages",
-    "message-webhooks"
+    "message-webhooks",
+    "message-outbox"
   ],
   "secrets": [
-    "PX_CHANNEL_CREDENTIALS_KEY"
+    {
+      "name": "PX_CHANNEL_CREDENTIALS_KEY",
+      "optional": true
+    },
+    {
+      "name": "PX_EMAIL_PROVIDER",
+      "optional": true
+    },
+    {
+      "name": "PX_EMAIL_FROM",
+      "optional": true
+    },
+    {
+      "name": "PX_EMAIL_CONFIG",
+      "optional": true
+    },
+    {
+      "name": "PX_EMAIL_CREDENTIALS",
+      "optional": true
+    }
   ],
   "rateLimits": [
     {
@@ -84,7 +106,7 @@
     "category": "communication",
     "summary": "Outbound messaging across email, SMS, chat, and Slack.",
     "maturity": "beta",
-    "maturityReason": "Verified senders, sealed credentials, dispatch logs and delivery status in D1; no delivery adapter by default (send answers 503 NOT_CONFIGURED); a host wires provider adapters",
+    "maturityReason": "Verified senders, sealed credentials, dispatch log in D1; the built-in outbox provider stores email in D1 and delivers nothing (wire a real adapter to reach inboxes); conformance kit not run",
     "behaviourTest": "test/dispatcher.test.ts"
   },
   "nodes": [
@@ -131,6 +153,12 @@
       ]
     }
   ],
+  "globalTables": [
+    {
+      "table": "msg_transactional_outbox",
+      "reason": "The app transactional mail outbox (password reset, sign-in links): one user, no workspace; kept 24 hours"
+    }
+  ],
   "workspaceData": {
     "tables": [
       {
@@ -138,6 +166,9 @@
       },
       {
         "table": "msg_dispatches"
+      },
+      {
+        "table": "msg_outbox"
       }
     ],
     "exempt": [
@@ -149,6 +180,11 @@
   },
   "worker": {
     "package": "@poc/omnichannel-outbound",
+    "capabilityExports": {
+      "transactional-email": [
+        "transactionalEmail"
+      ]
+    },
     "routes": [
       {
         "factory": "createMessageRoutes",
@@ -176,6 +212,19 @@
       "msg_dispatches": {
         "subject": "workspace",
         "erase": "delete",
+        "export": true
+      },
+      "msg_outbox": {
+        "subject": "workspace",
+        "erase": "delete",
+        "export": true
+      },
+      "msg_transactional_outbox": {
+        "subject": "user",
+        "userColumn": "user_id",
+        "platformWide": true,
+        "erase": "retain",
+        "retainReason": "Transient personal data: each row (an email to one user, with a single-use link) is deleted 24 hours after it is stored, and at most 200 rows are kept; there is no per-user erase hook, so the 24-hour expiry is the bound",
         "export": true
       }
     },

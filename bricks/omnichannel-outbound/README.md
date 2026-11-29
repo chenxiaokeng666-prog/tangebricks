@@ -6,12 +6,84 @@ updates from signed provider webhooks.
 
 Exports: `createMessageRoutes`, `MessageDispatcherService` (the service the routes use), the `DeliveryAdapter`
 contract (re-exported from `@poc/sdk`), `MockDeliveryAdapter` (tests only, refused in production),
-`executeSendOutboundMessage` (the assembled workflow node, NOT_CONFIGURED) and `createSendOutboundMessageExecutor`.
+`executeSendOutboundMessage` (the assembled workflow node: the outbox, else NOT_CONFIGURED) and
+`createSendOutboundMessageExecutor`; story 3.3: the outbox (`OutboxDeliveryAdapter`, `storeInOutbox`, `listOutbox`,
+`storeTransactional`, `listTransactional`) and the `transactional-email` capability (`transactionalEmail`,
+`createTransactionalEmail`, `builtInEmailAdapters`).
+
+## Using it
+
+The Reference AI SaaS template (`presets/reference-ai-saas`) enables this brick, so core-auth's password reset and
+sign-in links work with no configuration: they land in the **outbox**. With a signed-in owner's cookie (writes send the
+app's `Origin`) and a workspace:
+
+```sh
+# An email channel through the built-in outbox: verified at once (nothing leaves the app).
+curl -X POST "$APP/api/messages/channels" -b cookies.txt -H "Origin: $APP" -H "x-workspace-id: $WS" \
+  -H "Content-Type: application/json" -d '{"channelType":"email","provider":"outbox","senderAddress":"noreply@example.com"}'
+
+# Send: 200 { dispatch: { status: "sent", external_id: "outbox_obx_..." }, delivery: { delivered: false, note } }.
+curl -X POST "$APP/api/messages/send" -b cookies.txt -H "Origin: $APP" -H "x-workspace-id: $WS" \
+  -H "Content-Type: application/json" -d '{"channel":"email","recipient":"ada@example.com","subject":"Hi","body":"Hello"}'
+
+# Read the outbox: only with the deployment's access key or as a platform operator; anyone else gets the app's 404.
+curl "$APP/api/message-outbox?recipient=ada@example.com" -H "x-poc-key: $POC_ACCESS_KEY"   # the app's own mail
+curl "$APP/api/message-outbox?workspaceId=$WS" -H "x-poc-key: $POC_ACCESS_KEY"             # a workspace's
+curl "$APP/api/message-outbox/status" -H "x-poc-key: $POC_ACCESS_KEY"   # 200, or 503 while a configured provider cannot send
+```
+
+## The outbox (story 3.3)
+
+The outbox is a provider, not a fake: a message sent through it is **stored in the app's own D1 (`msg_outbox`) and
+delivered to nobody**, and it says so. A channel send answers `delivery: { delivered: false, note }` next to the
+dispatch (recorded `sent` with an `outbox_` id, meaning stored), the workflow executor's output carries
+`delivered: false`, the transactional sender answers `status: "stored"`, and the log line reads "stored, not delivered"
+(it names the kind and id only, never the body). It is never a claim of real delivery: **to reach real inboxes,
+configure a real provider** (a channel with another `provider` and its adapter, or a transactional provider below).
+
+- Always available as provider `"outbox"` (email only), with or without host adapters; a host adapter registered under
+  the name `"outbox"` replaces it.
+- A workspace's channel mail (`msg_outbox`, workspace data) expires after 7 days, at most 200 per workspace. The app's
+  own transactional mail (`msg_transactional_outbox`) is personal data about one user and holds live links, so it is
+  kept only **24 hours**, at most 200 rows in all; older rows are deleted when a new one is stored. Its privacy rule
+  (platform-wide, per `user_id`, exported with the user) is `retain` with that reason: there is no per-user erase hook
+  for platform-wide tables, so the 24-hour expiry is the bound on how long a deleted account's mail can remain.
+- `GET /message-outbox` reads it back, newest first: `?workspaceId=` for a workspace's outbox, else the app's own
+  transactional mail; `?recipient=` (any letter case) and `?limit=` 1..50 (default 20). The answer also carries
+  `transactional` (the configured provider and whether it can send). `GET /message-outbox/status` answers that alone (for the default sender and its built-in adapters):
+  200, or 503 with the problem. Both are outside the workspace guard and never public: the access check runs first —
+  the deployment's access key (`x-poc-key`, the deploy gate's key, compared in constant time) or a signed-in platform
+  operator (`PX_PLATFORM_OPERATORS`) — and any other caller gets the app's own 404, exactly as for a path that does not
+  exist, without the rate limiter ever counting it. Allowed readers are limited to 30 reads per minute per IP (429).
+
+## Transactional email (story 3.3)
+
+The brick provides the `transactional-email` capability (export `transactionalEmail`): a sender other bricks take as a
+route option without importing this brick (core-auth's `mailer`). `send(env, { to, subject, text, kind, userId? })`
+never throws and answers `stored` (outbox), `sent` (a real provider took it), `failed` or `not-configured`;
+`status(env)` reports whether the configured provider can send.
+
+- Default: the transactional outbox (above).
+- A real provider, by configuration alone (no host code): the default export registers the built-in ZeptoMail adapter
+  (story 2.4). Set these on the Worker; the manifest declares them as optional secrets, so Studio shows and binds them:
+
+  | Name | Value |
+  |------|-------|
+  | `PX_EMAIL_PROVIDER` | `zeptomail` (unset or `outbox`: the outbox) |
+  | `PX_EMAIL_FROM` | the sender address, e.g. `noreply@example.com` |
+  | `PX_EMAIL_CONFIG` | non-secret JSON, e.g. `{"region":"in"}` |
+  | `PX_EMAIL_CREDENTIALS` | the secret JSON, e.g. `{"apiKey":"<Send Mail token>"}` |
+
+- A host with another adapter passes it: `createTransactionalEmail({ adapters: { ...builtInEmailAdapters(), mine } })`.
+- With a real provider selected, the outbox is not used: one send attempt, and a failure is reported (`failed`), never
+  stored in the outbox instead. A provider that is unknown, or lacks its sender, settings or credentials, sends nothing:
+  the send answers `not-configured`, an error is logged on every attempt, and `GET /message-outbox/status` answers 503
+  with the problem. It never falls back to the outbox, and core-auth still answers its generic 200 (no enumeration).
 
 ## Delivery adapters
 
-There is no default adapter. The brick never names a provider: each channel has a `provider` string, and the host
-passes one adapter per provider string.
+The brick never names a provider: each channel has a `provider` string, and the host passes one adapter per provider
+string. The only built-in one is the outbox (above).
 
 ```ts
 import { createMessageRoutes } from "@poc/omnichannel-outbound";
@@ -24,8 +96,9 @@ app.route("/api", createMessageRoutes({
 ```
 
 - A channel whose provider has no adapter answers 503 `NOT_CONFIGURED` on send. With adapters configured, creating a
-  channel for a provider none of them serves is refused (400). With no adapters at all (the assembled default) a
-  channel can be recorded, but it stays unverified and nothing is sent.
+  channel for a provider none of them serves (and that is not `"outbox"`) is refused (400). With no host adapters (the
+  assembled default) a channel for another provider can be recorded, but it stays unverified and nothing is sent; an
+  `"outbox"` channel works.
 - `send` returns `{ status: "sent", externalId }` or `{ status: "failed", error, retryable }`. The brick records
   `sent` only when the adapter returned a provider id; anything else is `failed`.
 - **Retries.** Only a failure the provider says was not processed is tried again: an explicit 429, a 503 with
@@ -121,8 +194,9 @@ prefix, so every `/messages` path stays behind the workspace guard (`/api/messag
 
 ## Workflow node
 
-`omnichannel-outbound.send_message` as assembled has no adapters and fails `NOT_CONFIGURED`. A host with adapters
-registers `createSendOutboundMessageExecutor({ adapters })` for that node type: it reads the message from the `in` port
+`omnichannel-outbound.send_message` as assembled sends through an `"outbox"` email channel with no adapter at all (the
+outbox is built in; its output says `delivered: false`), and fails `NOT_CONFIGURED` for any other provider. A host with
+adapters registers `createSendOutboundMessageExecutor({ adapters })` for that node type: it reads the message from the `in` port
 (`{ recipient, body?, subject?, template?, channel? }`), sends through the same dispatcher path in the run's verified
 workspace (the node declares the `DB` binding and the `PX_CHANNEL_CREDENTIALS_KEY` secret), and throws on any refusal
 or failed delivery. Anyone who can run a workflow could trigger it, so it sends only through a channel an owner or
@@ -134,6 +208,8 @@ admin marked `workflowSendAllowed`; any other channel refuses with `WORKFLOW_SEN
 - `0002` (story 2.4): `msg_channels.verified`, `credentials_ciphertext`, `verify_code_hash`, `verify_code_expires_at`,
   `verify_code_attempts`, `verify_code_sends`, `verify_code_window_start`, `workflow_send_allowed`; `msg_dispatches`
   rebuilt with `attempts` and the `read` status.
+- `0003` (story 3.3): `msg_outbox` (workspace data; erased and exported with the workspace) and
+  `msg_transactional_outbox` (platform-wide, per user, 24 hours).
 
 ## Rate limits (manifest)
 
@@ -144,3 +220,7 @@ admin marked `workflowSendAllowed`; any other channel refuses with `WORKFLOW_SEN
 | `messages-verify` | `POST /messages/channels/:id/verify` | 10/min per workspace |
 | `messages-webhook` | `POST /message-webhooks/:channelId` | 300/min per IP |
 | `messages-webhook-challenge` | `GET /message-webhooks/:channelId` | 30/min per IP |
+
+`GET /message-outbox` and `/message-outbox/status` are not in this table on purpose: an assembled limiter runs before
+the route, so it would count (and answer 429 to) callers the route must answer with a plain 404. The route limits
+allowed readers itself (30/min per IP).

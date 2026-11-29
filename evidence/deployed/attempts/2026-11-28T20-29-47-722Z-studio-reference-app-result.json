@@ -1,0 +1,104 @@
+{
+  "commandStartedAt": "2026-11-28T20:29:47.722Z",
+  "finishedAt": "2026-11-28T20:31:33.329Z",
+  "completed": true,
+  "stoppedBecause": null,
+  "project": "tangebricks-test-63613bfe",
+  "prefix": "px-tangebricks-test-63613bfe-",
+  "steps": {
+    "foreignResourcesLeftAlone": 2,
+    "connect": {
+      "httpStatus": 201,
+      "status": "active",
+      "permissions": [
+        {
+          "label": "Account Settings: Read",
+          "granted": true
+        },
+        {
+          "label": "Workers Scripts: Edit",
+          "granted": true
+        },
+        {
+          "label": "D1: Edit",
+          "granted": true
+        },
+        {
+          "label": "Queues: Edit",
+          "granted": true
+        }
+      ]
+    },
+    "deploy_preview": {
+      "action": "create",
+      "workerUrl": "https://px-tangebricks-test-63613bfe-preview.<account-subdomain>.workers.dev",
+      "healthzWithoutKey": 200
+    },
+    "publicClient": {
+      "accessKeySent": false,
+      "landing": {
+        "status": 200,
+        "contentType": "text/html",
+        "isTemplatePage": true,
+        "bytes": 1958,
+        "securityHeaders": {
+          "contentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+          "xContentTypeOptions": "nosniff",
+          "referrerPolicy": "strict-origin-when-cross-origin"
+        }
+      },
+      "script": {
+        "status": 200,
+        "contentType": "text/javascript"
+      },
+      "noSessionWorkspaces": 401,
+      "signUp": 200,
+      "signOut": 200,
+      "signIn": 200,
+      "sessionCookie": true,
+      "me": {
+        "status": 200,
+        "sameUser": true
+      },
+      "workspaceCreated": {
+        "status": 201,
+        "name": "Reference workspace fed6"
+      },
+      "workspaceListed": true,
+      "workflowTriggerWithoutKey": 401,
+      "readyzWithoutKey": 401
+    },
+    "redeployUnchanged": {
+      "action": "noop",
+      "mutatingCallCount": 0,
+      "writeCalls": 0
+    },
+    "pageChange": {
+      "action": "update",
+      "servedStatus": 200,
+      "newPageServed": true
+    }
+  },
+  "teardown": {
+    "removed": [
+      {
+        "kind": "workflow",
+        "name": "px-tangebricks-test-63613bfe-preview-graphs"
+      },
+      {
+        "kind": "worker_script",
+        "name": "px-tangebricks-test-63613bfe-preview"
+      },
+      {
+        "kind": "d1_database",
+        "name": "px-tangebricks-test-63613bfe-preview-db"
+      }
+    ],
+    "alreadyGone": [],
+    "leftBehind": []
+  },
+  "writesDuringRedeploy": -1,
+  "blueprint": "reference-ai-saas",
+  "callsFile": "studio-reference-app-calls.json",
+  "callsSha256": "d108f097ef6c526e891e4c6ed03aba228ff93d01ed245bab7e0fa2466ad99291"
+}

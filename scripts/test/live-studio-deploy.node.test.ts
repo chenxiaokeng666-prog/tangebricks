@@ -670,12 +670,16 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
   /**
    * Stands in for the deployed public reference app: the static assets the fake says the newest version carries (GET /,
    * /app.js), and, in public mode, /healthz and core-auth's cookie sign-up, sign-in, sign-out and /me plus the workspace
-   * routes WITHOUT the key; anything else needs the key, as the real gate does.
+   * routes WITHOUT the key; anything else needs the key, as the real gate does. Story 3.3: password reset and sign-in
+   * links through an outbox that only the access key reads (anyone else gets the same 404 as a missing path).
    */
   function referenceWorker(fake: FakeCloudflare) {
     const users = new Map<string, string>();
     const sessions = new Map<string, string>();
     const workspaces = new Map<string, string[]>();
+    const outbox: Array<{ kind: string; recipient: string; body: string }> = [];
+    const resetTokens = new Map<string, string>();
+    const linkTokens = new Map<string, string>();
     return async (request: Request): Promise<Response> => {
       const url = new URL(request.url);
       const script = url.hostname.split(".")[0]!;
@@ -708,6 +712,54 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         if (cookie) sessions.delete(cookie);
         return json(200, { success: true }, { "set-cookie": "better-auth.session_token=; Max-Age=0; Path=/" });
       }
+      if (url.pathname === "/api/message-outbox") {
+        if (request.headers.get(KEY_HEADER) !== fake.secretOf(script, "POC_ACCESS_KEY")) return json(404, {});
+        const recipient = url.searchParams.get("recipient");
+        return json(200, { messages: outbox.filter((m) => m.recipient === recipient) });
+      }
+      if (url.pathname === "/api/auth/request-password-reset") {
+        if (users.has(body.email!)) {
+          const token = randomBytes(12).toString("hex");
+          resetTokens.set(token, body.email!);
+          outbox.push({
+            kind: "password-reset",
+            recipient: body.email!,
+            body: `Open ${url.origin}/#reset-token=${token} to reset.`,
+          });
+        }
+        return json(200, { status: true, message: "If this email exists in our system, check your email for the reset link" });
+      }
+      if (url.pathname === "/api/auth/reset-password") {
+        const token = (body as { token?: string }).token ?? "";
+        const owner = resetTokens.get(token);
+        if (!owner) return json(400, { code: "INVALID_TOKEN" });
+        resetTokens.delete(token);
+        users.set(owner, (body as { newPassword?: string }).newPassword!);
+        return json(200, { status: true });
+      }
+      if (url.pathname === "/api/auth/sign-in/magic-link") {
+        if (users.has(body.email!)) {
+          const token = randomBytes(12).toString("hex");
+          linkTokens.set(token, body.email!);
+          outbox.push({ kind: "magic-link", recipient: body.email!, body: `Sign in: ${url.origin}/#magic-token=${token}` });
+        }
+        return json(200, { status: true });
+      }
+      if (url.pathname === "/api/auth/magic-link/confirm") {
+        if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) return json(403, { error: { code: "CROSS_SITE_REFUSED" } });
+        const token = (body as { token?: string }).token ?? "";
+        const owner = linkTokens.get(token);
+        if (!owner) return json(400, { error: { code: "INVALID_TOKEN" } });
+        linkTokens.delete(token);
+        const session = randomBytes(12).toString("hex");
+        sessions.set(session, owner);
+        return json(
+          200,
+          { ok: true, user: { email: owner } },
+          { "set-cookie": `better-auth.session_token=${session}; Path=/; HttpOnly; Secure; SameSite=Lax` },
+        );
+      }
+      if (!["/api/auth/me", "/api/workspaces"].includes(url.pathname)) return json(404, {});
       if (!user) return json(401, { error: { code: "UNAUTHORIZED" } });
       if (url.pathname === "/api/auth/me") return json(200, { user: { email: user } });
       if (url.pathname === "/api/workspaces" && request.method === "POST") {
@@ -724,7 +776,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
   });
 
   test(
-    "a no-key cookie client loads the landing page, signs up, signs in and creates a workspace; unchanged redeploy writes nothing; a changed page is served; teardown leaves nothing",
+    "a no-key cookie client loads the landing page, signs up, signs in, creates a workspace, resets its password through the outbox and signs in by a sign-in link once; unchanged redeploy writes nothing; a changed page is served; teardown leaves nothing",
     { timeout: 180_000 },
     async () => {
       const { fake, root, lines, deps } = world();
@@ -752,6 +804,37 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         workspaceListed: true,
         workflowTriggerWithoutKey: 401,
         readyzWithoutKey: 401,
+      });
+      expect(steps.email).toMatchObject({
+        accessKeySentByClient: false,
+        reset: {
+          requestKnown: 200,
+          sameAnswerForUnknownEmail: true,
+          outboxReadWithoutKey: 404,
+          outboxWithoutKeyLikeMissingPath: true,
+          outboxReadWithKey: 200,
+          mailFound: true,
+          linkToAppPage: true,
+          tokenOnlyInFragment: true,
+          complete: 200,
+          secondUseOfToken: 400,
+          oldPasswordSignIn: 401,
+          newPasswordSignIn: 200,
+          meAfterReset: { status: 200, sameUser: true },
+          tokenInAnyAnswer: false,
+        },
+        magicLink: {
+          request: 200,
+          mailFound: true,
+          linkToAppPage: true,
+          tokenOnlyInFragment: true,
+          crossSiteConfirm: 403,
+          firstUse: { status: 200, sessionCookie: true },
+          meByLink: { status: 200, sameUser: true },
+          secondUse: { status: 400, refused: true },
+          passwordStillSignsInAfterLink: 200,
+          tokenInAnyAnswer: false,
+        },
       });
       expect(steps.redeployUnchanged).toMatchObject({ action: "noop", writeCalls: 0 });
       expect(steps.pageChange).toMatchObject({ newPageServed: true });

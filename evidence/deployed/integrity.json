@@ -33,6 +33,36 @@
       "runTimestamp": "2026-11-28T19:54:47.187Z",
       "status": "recorded"
     },
+    "evidence/deployed/attempts/2026-11-28T20-29-47-722Z-studio-reference-app-result.json": {
+      "sha256": "4d3a3d8418e671125f612f8b83b2edd8f5863c44531c38db11674188046b12ca",
+      "runTimestamp": "2026-11-28T20:29:47.722Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-11-28T22-57-49-515Z-studio-reference-app-result.json": {
+      "sha256": "442d0251b0cbabf9c96268f8687c78655966e8211fc5e07217b536b9aea150dd",
+      "runTimestamp": "2026-11-28T22:57:49.515Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-11-28T22-59-48-685Z-studio-reference-app-result.json": {
+      "sha256": "8331e442fb54429a0ea39325786cc06319a3fcf0b64834b63573c254af1b79a5",
+      "runTimestamp": "2026-11-28T22:59:48.685Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-11-28T23-01-19-201Z-studio-reference-app-result.json": {
+      "sha256": "ccd446be2157dbfaa3d0906a28bb299041d8af11949b7427d0982c747e18a96b",
+      "runTimestamp": "2026-11-28T23:01:19.201Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-11-28T23-03-05-718Z-studio-reference-app-result.json": {
+      "sha256": "5abd48719f2c7568a2060be37b41098092fd3c07462ae5c16f299550e7d5b2b4",
+      "runTimestamp": "2026-11-28T23:03:05.718Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-11-28T23-05-36-082Z-studio-reference-app-result.json": {
+      "sha256": "36990530ec9982199bbe46d757f87bd688a8bfcd5432ef2a18e5fdda531a6b9d",
+      "runTimestamp": "2026-11-28T23:05:36.082Z",
+      "status": "recorded"
+    },
     "evidence/deployed/h10-result.json": {
       "sha256": "f68a215c1a4aa8460a98e057a3bd3a86d12558e72ff1acbdf94f17e5705a89c6",
       "runTimestamp": "2026-10-21T03:23:00.872Z",
@@ -75,8 +105,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-reference-app-result.json": {
-      "sha256": "4d3a3d8418e671125f612f8b83b2edd8f5863c44531c38db11674188046b12ca",
-      "runTimestamp": "2026-11-28T20:29:47.722Z",
+      "sha256": "10593123d74fb3eaec50830678e5f44e03499ccf3d1761e7bec36f5e88ddb97f",
+      "runTimestamp": "2026-11-28T23:45:47.660Z",
       "status": "recorded"
     }
   }

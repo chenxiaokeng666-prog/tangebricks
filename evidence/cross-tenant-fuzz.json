@@ -1,6 +1,6 @@
 {
-  "routeCount": 41,
-  "honoRouteCount": 202,
+  "routeCount": 42,
+  "honoRouteCount": 209,
   "specOnlyRoutes": [
     "GET /api/ai",
     "POST /api/ai",
@@ -25,6 +25,7 @@
     "POST /api/jobs",
     "GET /api/me",
     "POST /api/me",
+    "POST /api/message-outbox",
     "GET /api/message-webhooks",
     "POST /api/message-webhooks",
     "GET /api/messages",
@@ -53,11 +54,11 @@
     "GET /api/webhooks",
     "POST /api/webhooks"
   ],
-  "cases": 1920,
+  "cases": 1964,
   "casesByAttack": {
-    "HEADER_B": 1008,
-    "QUERY_B": 252,
-    "BODY_B": 130,
+    "HEADER_B": 1040,
+    "QUERY_B": 260,
+    "BODY_B": 134,
     "ID_GUESS": 206,
     "ROLE_ESCALATION": 26,
     "UNAUTH": 232,
@@ -164,6 +165,26 @@
       "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
     },
     {
+      "route": "POST /api/auth/sign-in/magic-link",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "POST /api/auth/reset-password",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "GET /api/auth/reset-password/:token",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "GET /api/auth/magic-link/verify",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "POST /api/auth/magic-link/confirm",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
       "route": "POST /api/auth/logout",
       "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
     },
@@ -188,6 +209,14 @@
       "reason": "outbound delivery-status webhooks (story 2.4) are called by the provider and authenticated by the channel's signature"
     },
     {
+      "route": "GET /api/message-outbox",
+      "reason": "omnichannel-outbound's outbox read (story 3.3) has its own gate (the deployment's access key or a platform operator) and answers anyone else with the app's 404, like a path that does not exist"
+    },
+    {
+      "route": "GET /api/message-outbox/status",
+      "reason": "omnichannel-outbound's outbox read (story 3.3) has its own gate (the deployment's access key or a platform operator) and answers anyone else with the app's 404, like a path that does not exist"
+    },
+    {
       "route": "GET /api/users/:id/profile",
       "reason": "user-profile public profile lookup by design (returns only public fields)"
     },
@@ -201,6 +230,12 @@
     }
   ],
   "notAttacked": [
+    {
+      "method": "GET",
+      "route": "/api/auth/reset-password/:token",
+      "attack": "ID_GUESS",
+      "reason": "no B row id fits every path param after seeding"
+    },
     {
       "method": "POST",
       "route": "/api/workspaces/invites/:token/accept",
@@ -389,6 +424,36 @@
     },
     {
       "method": "POST",
+      "route": "/api/auth/sign-in/magic-link",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/reset-password",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "GET",
+      "route": "/api/auth/reset-password/:token",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "GET",
+      "route": "/api/auth/magic-link/verify",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/magic-link/confirm",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "POST",
       "route": "/api/auth/logout",
       "attack": "UNAUTH",
       "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
@@ -425,6 +490,18 @@
     },
     {
       "method": "GET",
+      "route": "/api/message-outbox",
+      "attack": "UNAUTH",
+      "reason": "omnichannel-outbound's outbox read (story 3.3) has its own gate (the deployment's access key or a platform operator) and answers anyone else with the app's 404, like a path that does not exist"
+    },
+    {
+      "method": "GET",
+      "route": "/api/message-outbox/status",
+      "attack": "UNAUTH",
+      "reason": "omnichannel-outbound's outbox read (story 3.3) has its own gate (the deployment's access key or a platform operator) and answers anyone else with the app's 404, like a path that does not exist"
+    },
+    {
+      "method": "GET",
       "route": "/api/users/:id/profile",
       "attack": "UNAUTH",
       "reason": "user-profile public profile lookup by design (returns only public fields)"
@@ -452,6 +529,12 @@
       "route": "/api/auth",
       "attack": "UNAUTH",
       "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "POST",
+      "route": "/api/message-outbox",
+      "attack": "UNAUTH",
+      "reason": "omnichannel-outbound's outbox read (story 3.3) has its own gate (the deployment's access key or a platform operator) and answers anyone else with the app's 404, like a path that does not exist"
     },
     {
       "method": "ALL",
@@ -870,6 +953,12 @@
     {
       "method": "ALL",
       "route": "/api/auth/*",
+      "attack": "*",
+      "reason": "middleware (anonymous), not an endpoint"
+    },
+    {
+      "method": "ALL",
+      "route": "/api/auth/magic-link/verify",
       "attack": "*",
       "reason": "middleware (anonymous), not an endpoint"
     },
@@ -1879,6 +1968,36 @@
       "failures": []
     },
     {
+      "route": "/api/auth/sign-in/magic-link",
+      "method": "POST",
+      "cases": 6,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/reset-password",
+      "method": "POST",
+      "cases": 6,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/reset-password/:token",
+      "method": "GET",
+      "cases": 5,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/magic-link/verify",
+      "method": "GET",
+      "cases": 5,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/magic-link/confirm",
+      "method": "POST",
+      "cases": 6,
+      "failures": []
+    },
+    {
       "route": "/api/auth/logout",
       "method": "POST",
       "cases": 6,
@@ -2464,6 +2583,18 @@
       "route": "/api/messages/channels/:id",
       "method": "PATCH",
       "cases": 11,
+      "failures": []
+    },
+    {
+      "route": "/api/message-outbox",
+      "method": "GET",
+      "cases": 5,
+      "failures": []
+    },
+    {
+      "route": "/api/message-outbox/status",
+      "method": "GET",
+      "cases": 5,
       "failures": []
     },
     {
@@ -3073,6 +3204,12 @@
       "failures": []
     },
     {
+      "route": "/api/message-outbox",
+      "method": "POST",
+      "cases": 6,
+      "failures": []
+    },
+    {
       "route": "/api/message-webhooks",
       "method": "GET",
       "cases": 6,
@@ -3338,8 +3475,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-11-28T22:15:06.129Z",
-    "gitSha": "dd339bb0c9a908762d4103aec2520be3ff9b8c65",
+    "generatedAt": "2026-11-28T23:55:06.258Z",
+    "gitSha": "d8683339bc4f7b5859e051a0ba288ef57ee91c30",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"
