@@ -21,13 +21,19 @@ import {
   CORE_AUTH_RESULT_FILE,
   REFERENCE_APP_CALLS_FILE,
   REFERENCE_APP_RESULT_FILE,
+  LIVE_LLM_FUNDED_MILLI,
+  LIVE_LLM_MAX_GENERATE_REQUESTS,
+  LIVE_LLM_REQUEST_MAX_TOKENS,
   LIVE_PROOF_USER_ID,
   LiveProofRefusal,
   RESULT_FILE,
   createGuardedFetch,
   liveProofRunPayload,
   readForeignLedger,
+  installSignalTeardown,
+  llmCapsFromEntry,
   readGeneratedSecretFromVault,
+  referenceLlmCapsOps,
   runLiveStudioDeploy,
   runTeardownOnly,
 } from "../live-studio-deploy.ts";
@@ -458,6 +464,8 @@ describe("the write guard", () => {
     );
     await expect(guarded(upload([{ type: "service", name: "S", service: "owners-api" }]))).rejects.toThrow(/Worker "owners-api"/);
     await expect(guarded(upload([{ type: "kv_namespace", name: "KV", namespace_id: "abc" }]))).rejects.toThrow(/type kv_namespace/);
+    // Story 3.5: a Workers AI binding names no resource; anything riding on it (an AI Gateway, another account) is refused.
+    await expect(guarded(upload([{ type: "ai", name: "AI", gateway: { id: "owners-gateway" } }]))).rejects.toThrow(/type ai carries more than a name/);
     await expect(guarded(upload([], { tail_consumers: [{ service: "owners-tail" }] }))).rejects.toThrow(/tail consumer/);
     expect(fake.requests.length).toBe(before);
     const ok = await guarded(
@@ -465,6 +473,7 @@ describe("the write guard", () => {
         { type: "d1", name: "DB", database_id: ownDb },
         { type: "plain_text", name: "PX_ENVIRONMENT", text: "preview" },
         { type: "workflow", name: "GRAPH_RUNNER", workflow_name: `${own}-graphs`, class_name: "GraphRunner" },
+        { type: "ai", name: "AI" },
       ]),
     );
     expect(ok.status).toBe(200);
@@ -678,7 +687,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
    * routes WITHOUT the key; anything else needs the key, as the real gate does. Story 3.3: password reset and sign-in
    * links through an outbox that only the access key reads (anyone else gets the same 404 as a missing path).
    */
-  function referenceWorker(fake: FakeCloudflare) {
+  function referenceWorker(fake: FakeCloudflare, ai: { modelCalls: number; uploadBindings: unknown[] } = { modelCalls: 0, uploadBindings: [] }) {
     const users = new Map<string, string>();
     const sessions = new Map<string, string>();
     const workspaces = new Map<string, string[]>();
@@ -762,6 +771,41 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       }
       const cookie = /better-auth\.session_token=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
       const user = cookie ? sessions.get(cookie) : undefined;
+      // Story 3.5: llm-gateway as the --llm-check deploy runs it (workspace cap 1, wallet reservation first), on the
+      // fake's own preview D1 (the real migrated tables). Only a 200 reaches the "model".
+      if (url.pathname === "/api/ai/generate") {
+        if (!user) return json(401, { error: { code: "UNAUTHORIZED" } });
+        ai.uploadBindings = ((fake.metadataOf(script)?.bindings as unknown[] | undefined) ?? []).slice();
+        const ws = request.headers.get("x-workspace-id") ?? "";
+        if (!/^[0-9a-f-]{36}$/.test(ws)) return json(400, { error: "Missing workspace context" });
+        const dbName = `${script}-db`;
+        const balance = Number(fake.rows(dbName, `SELECT balance_milli FROM credit_wallets WHERE workspace_id = '${ws}'`)[0]?.balance_milli ?? 0);
+        const calls = Number(fake.rows(dbName, `SELECT calls FROM ai_daily_call_counters WHERE scope = 'ws:${ws}'`)[0]?.calls ?? 0);
+        if (calls >= 1) return json(429, { error: "This workspace's daily limit on AI calls is reached", code: "DAILY_CAP_REACHED" });
+        if (balance < 1000) return json(402, { error: "Insufficient credits", code: "INSUFFICIENT_CREDITS" });
+        ai.modelCalls += 1;
+        const day = new Date().toISOString().slice(0, 10);
+        fake.exec(dbName, "UPDATE credit_wallets SET balance_milli = balance_milli - 1000 WHERE workspace_id = ?", [ws]);
+        fake.exec(
+          dbName,
+          "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, idempotency_key) VALUES (?, ?, ?, 'deduction', -1000, ?, 'AI generation (reserved)', ?)",
+          [randomBytes(6).toString("hex"), ws, user, balance - 1000, `ai:ail_${randomBytes(6).toString("hex")}`],
+        );
+        for (const scope of ["global", `ws:${ws}`])
+          fake.exec(
+            dbName,
+            "INSERT INTO ai_daily_call_counters (scope, day, calls) VALUES (?, ?, 1) ON CONFLICT (scope, day) DO UPDATE SET calls = calls + 1",
+            [scope, day],
+          );
+        fake.exec(
+          dbName,
+          "INSERT INTO ai_generation_logs (id, workspace_id, user_id, provider, model, cost_credits, billing_status) VALUES (?, ?, ?, 'workers-ai', '@cf/ibm-granite/granite-4.0-h-micro', 1, 'charged')",
+          [`ail_${randomBytes(6).toString("hex")}`, ws, user],
+        );
+        return json(200, {
+          result: { text: "ready", provider: "workers-ai", model: "@cf/ibm-granite/granite-4.0-h-micro", billed: true, costCredits: 1, completionTokens: 2 },
+        });
+      }
       const body = request.method === "GET" ? {} : ((await request.json().catch(() => ({}))) as { email?: string; password?: string; name?: string });
       const signIn = (email: string) => {
         const token = randomBytes(12).toString("hex");
@@ -962,6 +1006,190 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       expect(callsText).not.toMatch(/fake-asset-(upload|completion)-/);
     },
   );
+
+  test(
+    "story 3.5: without --llm-check the test deploy runs llm-gateway with dailyCallCap 0, and the Worker gets the AI binding",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      const ai = { modelCalls: 0, uploadBindings: [] as unknown[] };
+      const result = await runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", bundle: assetBundle, workerFetch: referenceWorker(fake, ai) });
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect((result.steps as Record<string, unknown>).llm).toEqual({ ran: false, deployedDailyCallCap: 0 });
+      // Read back from the build Studio deployed: generation is off.
+      expect((result.steps as Record<string, unknown>).deployedLlmCaps).toMatchObject({ dailyCallCap: 0 });
+      expect(ai.modelCalls).toBe(0);
+      expect(referenceLlmCapsOps(false)).toEqual([{ opId: "llm-live-caps", type: "configure_brick", brickId: "llm-gateway", config: { dailyCallCap: 0 } }]);
+    },
+  );
+
+  test(
+    "story 3.5 --llm-check: an empty wallet gets 402, the funded wallet pays one Workers AI call once, the next is over the cap (429); at most 5 requests; evidence holds no prompt or text",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, root, lines, deps } = world();
+      const ai = { modelCalls: 0, uploadBindings: [] as unknown[] };
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        llmCheck: true,
+        bundle: assetBundle,
+        workerFetch: referenceWorker(fake, ai),
+      });
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect(result.completed).toBe(true);
+      const llm = (result.steps as Record<string, Record<string, unknown>>).llm!;
+      expect(llm).toMatchObject({
+        ran: true,
+        deployedCaps: { dailyCallCap: 2, workspaceDailyCallCap: 1, maxTokens: 64 },
+        generateRequestsSent: 3,
+        modelCallsUsed: 1,
+        insufficientCredit: { status: 402, code: "INSUFFICIENT_CREDITS", after: { workspaceCalls: 0, generationRows: 0, aiLedgerRows: 0 } },
+        charged: {
+          status: 200,
+          provider: "workers-ai",
+          model: "@cf/ibm-granite/granite-4.0-h-micro",
+          billed: true,
+          costCredits: 1,
+          fundedMilli: LIVE_LLM_FUNDED_MILLI,
+          after: { balanceMilli: LIVE_LLM_FUNDED_MILLI - 1000, aiLedgerRows: 1, aiLedgerMilli: -1000, workspaceCalls: 1 },
+        },
+        overCap: { status: 429, code: "DAILY_CAP_REACHED", after: { balanceMilli: LIVE_LLM_FUNDED_MILLI - 1000, aiLedgerRows: 1, workspaceCalls: 1 } },
+      });
+      expect(ai.modelCalls).toBe(1);
+      // The caps were read back from the build Studio deployed, before any generate request.
+      expect((result.steps as Record<string, unknown>).deployedLlmCaps).toEqual({ dailyCallCap: 2, workspaceDailyCallCap: 1, maxTokens: 64 });
+      // The uploaded Worker carried the Workers AI binding (Studio read it from the assembled wrangler.jsonc).
+      expect(ai.uploadBindings).toContainEqual({ type: "ai", name: "AI" });
+      expect(lines.join("\n")).toMatch(/4-llm\. Workers AI: no credit 402, charged 200 .* over the cap 429; 3 requests sent, 1 reached the model/);
+      expect(result.teardown!.leftBehind).toEqual([]);
+      const resultText = readFileSync(join(root, "evidence", "deployed", REFERENCE_APP_RESULT_FILE), "utf8");
+      expect(resultText).toContain('"modelCallsUsed": 1');
+      expect(resultText).not.toContain("Reply with the single word");
+      expect(resultText).not.toContain('"ready"');
+      expect(LIVE_LLM_MAX_GENERATE_REQUESTS).toBe(5);
+      expect(LIVE_LLM_REQUEST_MAX_TOKENS).toBeLessThanOrEqual(64);
+      expect(referenceLlmCapsOps(true)[0]!.config).toEqual({ dailyCallCap: 2, workspaceDailyCallCap: 1, maxTokens: 64 });
+    },
+  );
+
+  test("story 3.5 --llm-check: a charged call that does not debit the wallet stops the proof, and it still tears down", { timeout: 180_000 }, async () => {
+    const { fake, lines, deps } = world();
+    const ai = { modelCalls: 0, uploadBindings: [] as unknown[] };
+    const worker = referenceWorker(fake, ai);
+    // An app that answers 200 but charges nothing: the proof must refuse it.
+    const freeLunch = async (request: Request) => {
+      if (new URL(request.url).pathname === "/api/ai/generate" && request.method === "POST") {
+        const res = await worker(request);
+        if (res.status !== 200) return res;
+        const dbName = `${new URL(request.url).hostname.split(".")[0]}-db`;
+        fake.exec(dbName, "UPDATE credit_wallets SET balance_milli = ?", [LIVE_LLM_FUNDED_MILLI]);
+        fake.exec(dbName, "DELETE FROM credit_ledger");
+        return res;
+      }
+      return worker(request);
+    };
+    const result = await runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", llmCheck: true, bundle: assetBundle, workerFetch: freeLunch });
+    expect(result.completed).toBe(false);
+    expect(result.stoppedBecause, lines.join("\n")).toMatch(/debited exactly once/);
+    expect(result.teardown!.leftBehind).toEqual([]);
+    expect(fake.state().scripts).toEqual([]);
+  });
+
+  test(
+    "story 3.5 --llm-check: a deployed build without the configured caps stops the proof before any generate request, and it tears down",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      const ai = { modelCalls: 0, uploadBindings: [] as unknown[] };
+      let generateRequests = 0;
+      const worker = referenceWorker(fake, ai);
+      const counting = async (request: Request) => {
+        if (new URL(request.url).pathname === "/api/ai/generate") generateRequests += 1;
+        return worker(request);
+      };
+      for (const entry of [
+        'app.route("/api", createAiRoutes({ provider: "workers-ai", maxTokens: 256, dailyCallCap: 200, workspaceDailyCallCap: 50 }));',
+        "// no llm-gateway here",
+      ]) {
+        const result = await runLiveStudioDeploy({
+          ...deps,
+          ledgerStore: memoryStore(),
+          blueprint: "reference-ai-saas",
+          llmCheck: true,
+          bundle: assetBundle,
+          workerFetch: counting,
+          readDeployedEntry: async () => entry,
+        });
+        expect(result.completed).toBe(false);
+        expect(result.stoppedBecause, lines.join("\n")).toMatch(/the deployed build runs llm-gateway with the caps this run configured/);
+        expect(result.teardown!.leftBehind).toEqual([]);
+      }
+      expect(generateRequests).toBe(0);
+      expect(ai.modelCalls).toBe(0);
+      expect(fake.state().scripts).toEqual([]);
+    },
+  );
+
+  test("story 3.5: llmCapsFromEntry reads the caps an assembled entry bakes into createAiRoutes", () => {
+    expect(
+      llmCapsFromEntry(
+        'x\napp.route("/api", createAiRoutes({ provider: "workers-ai", maxTokens: 64, charger: walletCharger, dailyCallCap: 2, workspaceDailyCallCap: 1 }));',
+      ),
+    ).toEqual({ dailyCallCap: 2, workspaceDailyCallCap: 1, maxTokens: 64 });
+    expect(llmCapsFromEntry("createAiRoutes({ maxTokens: 64, workspaceDailyCallCap: 1 })")).toBeNull();
+    expect(llmCapsFromEntry("no routes")).toBeNull();
+    const assembledReference = assemble(referencePreset, catalog);
+    if (!assembledReference.ok) throw new Error(assembledReference.errors.join("; "));
+    expect(llmCapsFromEntry(assembledReference.files["src/index.ts"]!)).toEqual({ dailyCallCap: 200, workspaceDailyCallCap: 50, maxTokens: 256 });
+  });
+
+  test("story 3.5: SIGINT or SIGTERM runs the teardown once, then exits; the handlers can be removed", async () => {
+    const handlers = new Map<string, () => void>();
+    const proc = {
+      once: (signal: "SIGINT" | "SIGTERM", handler: () => void) => handlers.set(signal, handler),
+      removeListener: (signal: "SIGINT" | "SIGTERM") => handlers.delete(signal),
+    };
+    let teardowns = 0;
+    const exits: number[] = [];
+    const logged: string[] = [];
+    const remove = installSignalTeardown(
+      proc,
+      async () => (teardowns += 1),
+      (code) => exits.push(code),
+      (line) => logged.push(line),
+    );
+    expect([...handlers.keys()].sort()).toEqual(["SIGINT", "SIGTERM"]);
+    handlers.get("SIGINT")!();
+    handlers.get("SIGTERM")!(); // a second signal while tearing down is ignored
+    await new Promise((r) => setTimeout(r, 0));
+    expect(teardowns).toBe(1);
+    expect(exits).toEqual([130]);
+    expect(logged[0]).toMatch(/SIGINT: tearing down/);
+    remove();
+    expect(handlers.size).toBe(0);
+
+    // A teardown that fails says so and exits non-zero.
+    const failing = installSignalTeardown(
+      proc,
+      async () => Promise.reject(new Error("API down")),
+      (code) => exits.push(code),
+      (line) => logged.push(line),
+    );
+    handlers.get("SIGTERM")!();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(exits).toEqual([130, 1]);
+    expect(logged.join("\n")).toMatch(/teardown after SIGTERM failed: API down/);
+    failing();
+  });
+
+  test("story 3.5: --llm-check is refused for any blueprint but reference-ai-saas, before anything is sent", async () => {
+    const { fake, deps } = world();
+    const before = fake.requests.length;
+    await expect(runLiveStudioDeploy({ ...deps, llmCheck: true })).rejects.toThrow(/--llm-check runs only with --blueprint reference-ai-saas/);
+    await expect(runLiveStudioDeploy({ ...deps, blueprint: "core-auth", llmCheck: true })).rejects.toThrow(/reference-ai-saas/);
+    expect(fake.requests.length).toBe(before);
+  });
 
   test("--foreign-ledger accepts only another run's ledger: suffix, own-prefixed names, not this run's suffix", () => {
     const ledger = (suffix: string, names: string[]) =>

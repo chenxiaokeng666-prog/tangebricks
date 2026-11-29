@@ -39,7 +39,9 @@ function guardedPaths(): string[] {
   const entity = referenceBlueprint.entities[0]!.name;
   const out = new Set<string>();
   for (const entry of referenceBlueprint.bricks) {
-    for (const route of catalog.bricks[entry]!.manifest.worker.routes) {
+    // A brick is its id, or { id, config } when the template sets its settings (llm-gateway, story 3.5).
+    const id = typeof entry === "string" ? entry : entry.id;
+    for (const route of catalog.bricks[id]!.manifest.worker.routes) {
       for (const raw of route.guardPaths) {
         const path = raw
           .replaceAll("{entity}", entity)

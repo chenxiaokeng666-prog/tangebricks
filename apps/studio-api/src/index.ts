@@ -216,6 +216,7 @@ import type { CloudflareApiClient } from "../../../packages/deploy/src/target.ts
 import { WORKFLOW_BINDING, WORKFLOW_CLASS } from "../../../packages/deploy/src/worker/graph-run.ts";
 import { KEY_HEADER } from "../../../packages/deploy/src/worker/gate.ts";
 import { AssetsRefusedError, assetsFromProjectFiles, assetsHashOf } from "../../../packages/deploy/src/provisioner/assets.ts";
+import { platformBindingsFromProjectFiles } from "../../../packages/deploy/src/provisioner/platform-bindings.ts";
 import type { AssetFile } from "../../../packages/deploy/src/provisioner/assets.ts";
 import { NO_WORKERS_DEV_SUBDOMAIN_MESSAGE, isHttpWriteCall } from "../../../packages/deploy/src/http-control-plane.ts";
 import type { HttpCloudflareApiClient } from "../../../packages/deploy/src/http-control-plane.ts";
@@ -10356,6 +10357,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 3.1: the assembled public/ files are the Worker's static assets. Checked (paths, sizes) before anything is written;
     // their hash joins the code hash, so a changed page redeploys and an unchanged one is a no-op.
     const assets = assetsFromProjectFiles(files);
+    // Story 3.5: platform bindings the assembled project asks for (Workers AI), read from its wrangler.jsonc. A malformed
+    // one refuses the deploy before anything is written.
+    let platformBindings: Array<Record<string, unknown>>;
+    try {
+      platformBindings = platformBindingsFromProjectFiles(files);
+    } catch (error) {
+      throw new StudioDeployRefusal("BINDINGS_REFUSED", error instanceof Error ? error.message : String(error), 422);
+    }
     // Fail closed: assets are served without the access key, so they ship only with a known, real identity (project.json).
     let identity: string | undefined;
     try {
@@ -10418,6 +10427,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         // Story 3.3: the app's own origin, so core-auth's email links point at it (never at a request's claimed origin).
         ...(params.appOrigin ? [{ type: "plain_text", name: "PX_APP_BASE_URL", text: params.appOrigin }] : []),
         { type: "workflow", name: WORKFLOW_BINDING, workflow_name: workflowName, class_name: WORKFLOW_CLASS },
+        ...platformBindings,
       ],
       secrets,
     };

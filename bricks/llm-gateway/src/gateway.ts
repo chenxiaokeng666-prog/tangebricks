@@ -1,5 +1,8 @@
 import type { D1Like } from "@poc/sdk";
 import { MILLI_PER_CREDIT, isProductionEnvironment, scoped } from "@poc/sdk";
+import { DEFAULT_DAILY_CALL_CAP, DEFAULT_WORKSPACE_DAILY_CALL_CAP, checkCap, giveBackCallSlot, takeCallSlot } from "./caps.ts";
+import type { CallSlot, SlotOutcome } from "./caps.ts";
+import { ProviderEmptyAnswerError, ProviderTimeoutError } from "./workers-ai.ts";
 
 export interface TemplateRecord {
   id: string;
@@ -66,10 +69,18 @@ export interface CreditCharger {
 
 export type BillingMode = "wallet" | "none";
 
-/** The default model allowlist: gpt-4o-mini at the gateway's original rates (1 and 2 credits per 1k tokens). */
-export const DEFAULT_MODELS = "gpt-4o-mini:1:2";
-/** The default ceiling for a request's maxTokens. */
-export const DEFAULT_MAX_TOKENS_CAP = 4096;
+/**
+ * Story 3.5: the default model allowlist holds exactly one small, cheap Workers AI text model, IBM Granite 4.0 H Micro
+ * (the cheapest current Workers AI text model; the small Llama 3.x models are deprecated), at 0.1 credits per 1000
+ * prompt tokens and 0.5 per 1000 completion tokens.
+ */
+export const DEFAULT_MODEL_ID = "@cf/ibm-granite/granite-4.0-h-micro";
+export const DEFAULT_MODELS = `${DEFAULT_MODEL_ID}:0.1:0.5`;
+/** The default hard ceiling for a call's maxTokens (story 3.5: 256). A request asking for more is clamped to it. */
+export const DEFAULT_MAX_TOKENS_CAP = 256;
+/** The longest client Idempotency-Key. */
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{1,128}$/;
 /** The longest prompt, typed or hydrated from a template, in characters. */
 export const MAX_PROMPT_CHARS = 65536;
 /** The most {{placeholders}} a template may contain. */
@@ -80,6 +91,8 @@ export const PROMPT_TOKEN_OVERHEAD = 16;
 export const MAX_FALLBACK_PROVIDERS = 3;
 /** What a client is told when every provider failed. The provider's own message is only logged, with the correlation id. */
 export const PROVIDER_ERROR_MESSAGE = "The AI provider could not complete the request";
+/** Story 3.5: what a client is told when the provider did not answer in time (504 PROVIDER_TIMEOUT). */
+export const PROVIDER_TIMEOUT_MESSAGE = "The AI provider did not answer in time";
 
 // A model id may look like gpt-4o-mini, @cf/meta/llama-3.1-8b-instruct or vendor:model:tag.
 const MODEL_ID = /^[A-Za-z0-9@][A-Za-z0-9@._/:-]{0,63}$/;
@@ -198,6 +211,11 @@ export interface LlmResult {
 export type CompleteErrorCode =
   | "NOT_CONFIGURED"
   | "PROVIDER_ERROR"
+  | "PROVIDER_TIMEOUT"
+  | "DAILY_CAP_REACHED"
+  | "DAILY_CAP_UNAVAILABLE"
+  | "IDEMPOTENCY_KEY_REUSED"
+  | "INVALID_IDEMPOTENCY_KEY"
   | "BILLING_NOT_CONFIGURED"
   | "INSUFFICIENT_CREDITS"
   | "MODEL_NOT_ALLOWED"
@@ -206,6 +224,25 @@ export type CompleteErrorCode =
   | "TOO_MANY_PLACEHOLDERS"
   | "INTERNAL_ERROR";
 
+/**
+ * What complete() answers. Story 3.5: a refused replay carries the original call's `logId`; a failed call that was
+ * still charged (its attempt may have been paid for by the account) says how much in `chargedCredits`.
+ */
+export type CompleteOutcome =
+  | { ok: true; result: LlmResult }
+  | { ok: false; error: string; code: number; errorCode?: CompleteErrorCode; correlationId?: string; logId?: string; chargedCredits?: number };
+
+/** Story 3.5: the largest maxTokens ceiling an app may set. */
+export const MAX_MAX_TOKENS_CAP = 4096;
+
+/** Checks a maxTokens ceiling: a whole number from 1 to MAX_MAX_TOKENS_CAP. */
+export function checkMaxTokensCap(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > MAX_MAX_TOKENS_CAP) {
+    throw new Error(`llm-gateway: maxTokens must be a whole number from 1 to ${MAX_MAX_TOKENS_CAP}`);
+  }
+  return value;
+}
+
 export interface LlmGatewayOptions {
   environment?: string;
   /** Default "wallet": every generation is paid for through `charger`, and without one generation answers 503. */
@@ -213,19 +250,30 @@ export interface LlmGatewayOptions {
   charger?: CreditCharger;
   /** The model allowlist with prices (see parseModelRates); the first is the default model. Default DEFAULT_MODELS. */
   models?: string | readonly ModelRate[];
-  /** The largest maxTokens a request may ask for, and what is sent when it asks for none. Default 4096. */
+  /** The hard ceiling for maxTokens: a request asking for more is clamped to it; one asking for none gets it. Default 256. */
   maxTokensCap?: number;
+  /** Story 3.5: model calls per UTC day for the whole app (0 turns generation off). Default 200. */
+  dailyCallCap?: number;
+  /** Story 3.5: model calls per UTC day for one workspace (0 turns generation off). Default 50. */
+  workspaceDailyCallCap?: number;
   /** Providers tried, in order, after the primary one fails (see parseFallbackProviders). */
   fallbackProviders?: string | readonly string[];
 }
 
+/**
+ * What a provider returns. Story 3.5: token counts are optional; when a provider does not report them, the call is
+ * billed at its reservation (the worst case).
+ */
+export interface ProviderOutput {
+  text: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  modelUsed: string;
+}
+
 export interface LlmProviderAdapter {
   name: string;
-  generate(
-    prompt: string,
-    model: string,
-    options?: { temperature?: number; maxTokens?: number },
-  ): Promise<{ text: string; promptTokens: number; completionTokens: number; modelUsed: string }>;
+  generate(prompt: string, model: string, options?: { temperature?: number; maxTokens?: number }): Promise<ProviderOutput>;
 }
 
 /**
@@ -267,6 +315,7 @@ export class LlmGatewayService {
   private readonly db: D1Like;
   private readonly defaultProvider: string | undefined;
   private readonly fallbackProviders: string[];
+  private readonly caps: { global: number; workspace: number };
 
   constructor(db: D1Like, customProviders?: LlmProviderAdapter[], defaultProvider?: string, options: LlmGatewayOptions = {}) {
     this.db = db;
@@ -276,9 +325,11 @@ export class LlmGatewayService {
     this.billing = billing;
     this.charger = options.charger;
     this.models = parseModelRates(options.models ?? DEFAULT_MODELS);
-    const cap = options.maxTokensCap ?? DEFAULT_MAX_TOKENS_CAP;
-    if (!Number.isSafeInteger(cap) || cap < 1) throw new Error("llm-gateway: maxTokens must be a whole number of 1 or more");
-    this.maxTokensCap = cap;
+    this.maxTokensCap = checkMaxTokensCap(options.maxTokensCap ?? DEFAULT_MAX_TOKENS_CAP);
+    this.caps = {
+      global: checkCap(options.dailyCallCap ?? DEFAULT_DAILY_CALL_CAP, "dailyCallCap"),
+      workspace: checkCap(options.workspaceDailyCallCap ?? DEFAULT_WORKSPACE_DAILY_CALL_CAP, "workspaceDailyCallCap"),
+    };
     this.fallbackProviders = parseFallbackProviders(options.fallbackProviders, defaultProvider);
     // Story 0.9 (A5): no adapter is registered unless one is passed in. With none, generation answers
     // 503 NOT_CONFIGURED; it never falls back to mock text. In production the test-only mock is refused.
@@ -390,12 +441,16 @@ export class LlmGatewayService {
   /**
    * Executes LLM generation with multi-provider fallback, billing, and D1 telemetry logging.
    *
-   * Story 1.13, in this order:
-   *   1. the model must be on the allowlist (400 MODEL_NOT_ALLOWED), maxTokens in range (400) and the prompt, typed or
+   * Story 1.13 and 3.5, in this order:
+   *   1. the model must be on the allowlist (400 MODEL_NOT_ALLOWED), maxTokens a whole number of 1 or more (400; above
+   *      the ceiling it is clamped to the ceiling), an Idempotency-Key well formed (400) and the prompt, typed or
    *      hydrated, at most MAX_PROMPT_CHARS (400 PROMPT_TOO_LONG; hydration stops as soon as it passes the limit);
    *   2. one of the app-configured providers (the primary, then its configured fallbacks) must be connected
    *      (503 NOT_CONFIGURED); a request cannot name providers;
    *   3. with billing "wallet" a charger must be wired (503 BILLING_NOT_CONFIGURED);
+   *   3a. story 3.5: an Idempotency-Key is claimed for the workspace (a repeat gets 409 IDEMPOTENCY_KEY_REUSED), then one
+   *      slot of today's global and workspace call caps is taken atomically (429 DAILY_CAP_REACHED; a storage error
+   *      refuses the call, 503 DAILY_CAP_UNAVAILABLE). A call refused before the model gives its slot back;
    *   4. RESERVE: the call's maximum (maxPromptTokens + maxTokens at the model's rates) is debited atomically under
    *      `ai:<logId>` before anything is generated; a refusal answers 402 INSUFFICIENT_CREDITS. The debit is the balance
    *      check, so parallel calls cannot all pass on one balance. A debit that throws is retried once with the same
@@ -403,9 +458,11 @@ export class LlmGatewayService {
    *      unknown, the reservation is released (a refund that only pays back what the debit actually took), a
    *      billing_failed row is written, and the call answers 500 without generating;
    *   5. a `reserved` log row is written, so a call cancelled from here on leaves a record of the held credits;
-   *   6. generate. If every provider fails, the reservation is refunded (row `refunded`) and the call answers 502;
+   *   6. generate. If every provider fails, the reservation is refunded (row `refunded`) and the call answers 502 (504
+   *      PROVIDER_TIMEOUT when the last provider timed out);
    *   7. SETTLE: the actual cost (prompt tokens capped at the estimate, completion tokens at maxTokens, so never above the
-   *      reservation) is kept and the rest refunded under `ai:<logId>:refund`; the row is updated.
+   *      reservation) is kept and the rest refunded under `ai:<logId>:refund`; the row is updated. A provider that
+   *      reports no token usage is billed the whole reservation.
    * A refund that throws is retried once with the same key, and if it throws again the ledger decides whether it
    * happened. A failed refund does not withhold the text (row refund_failed); neither does a failed log write.
    */
@@ -419,8 +476,10 @@ export class LlmGatewayService {
       model?: string;
       temperature?: number;
       maxTokens?: number;
+      /** Story 3.5: the client's Idempotency-Key; a repeat in the same workspace gets 409 and never reaches the model. */
+      idempotencyKey?: string;
     },
-  ): Promise<{ ok: true; result: LlmResult } | { ok: false; error: string; code: number; errorCode?: CompleteErrorCode; correlationId?: string }> {
+  ): Promise<CompleteOutcome> {
     let finalPrompt = options.prompt || "";
     let model = options.model || this.defaultModel;
     let temperature = options.temperature ?? 0.7;
@@ -452,9 +511,26 @@ export class LlmGatewayService {
       };
     }
 
-    const maxTokens = options.maxTokens ?? this.maxTokensCap;
-    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > this.maxTokensCap) {
-      return { ok: false, error: `maxTokens must be a whole number from 1 to ${this.maxTokensCap}`, code: 400, errorCode: "INVALID_MAX_TOKENS" };
+    // Story 3.5: maxTokens is a hard ceiling. A request asking for more is clamped to it; one asking for none gets it.
+    const requestedMaxTokens = options.maxTokens ?? this.maxTokensCap;
+    if (typeof requestedMaxTokens !== "number" || !Number.isInteger(requestedMaxTokens) || requestedMaxTokens < 1) {
+      return {
+        ok: false,
+        error: `maxTokens must be a whole number of 1 or more (at most ${this.maxTokensCap} is used)`,
+        code: 400,
+        errorCode: "INVALID_MAX_TOKENS",
+      };
+    }
+    const maxTokens = Math.min(requestedMaxTokens, this.maxTokensCap);
+
+    const idempotencyKey = options.idempotencyKey;
+    if (idempotencyKey !== undefined && (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY.test(idempotencyKey))) {
+      return {
+        ok: false,
+        error: `Idempotency-Key must be 1 to ${MAX_IDEMPOTENCY_KEY_LENGTH} characters of letters, digits, "_", ".", ":" or "-"`,
+        code: 400,
+        errorCode: "INVALID_IDEMPOTENCY_KEY",
+      };
     }
 
     const providerChain = [...(this.defaultProvider ? [this.defaultProvider] : []), ...this.fallbackProviders];
@@ -481,116 +557,301 @@ export class LlmGatewayService {
     const logId = `ail_${crypto.randomUUID().replace(/-/g, "")}`;
     const promptCap = maxPromptTokens(finalPrompt);
     const reserved = costInCredits(rate, promptCap, maxTokens);
-    const money: Money | undefined = charger ? { charger, workspaceId, userId, reserveKey: `ai:${logId}`, refundKey: `ai:${logId}:refund` } : undefined;
-    const baseRow = {
-      id: logId,
-      user_id: userId,
-      provider: providerChain[0]!.slice(0, 64),
-      model: model.slice(0, 64),
-      prompt_tokens: 0,
-      completion_tokens: 0,
-      latency_ms: 0,
-    };
 
-    // 4. Reserve the most the call can cost. The atomic debit is the balance check.
-    let rowWritten = false;
-    if (money) {
-      const reservation = await this.reserve(money, reserved);
-      if (reservation === "refused") {
-        return { ok: false, error: `Insufficient credits: this call can cost up to ${reserved} credits`, code: 402, errorCode: "INSUFFICIENT_CREDITS" };
+    // Story 3.5: a client's Idempotency-Key is claimed once per workspace before anything is counted, charged or
+    // generated. A repeated key never reaches the model or the wallet. A call that ends without text releases its key.
+    if (idempotencyKey !== undefined) {
+      const claim = await this.claimRequestKey(workspaceId, idempotencyKey, logId, userId);
+      if (claim.kind === "taken") {
+        return {
+          ok: false,
+          error: "This Idempotency-Key was already used in this workspace; nothing was generated or charged",
+          code: 409,
+          errorCode: "IDEMPOTENCY_KEY_REUSED",
+          ...(claim.logId ? { logId: claim.logId } : {}),
+        };
       }
-      if (reservation === "unknown") {
+      if (claim.kind === "error") {
         const correlationId = newCorrelationId();
-        // Release whatever was taken: the refund pays back only what the debit under the reservation key took.
-        const released = await this.release(money, reserved, correlationId);
-        const held = released === "failed" ? reserved : 0;
-        console.error(
-          `llm-gateway: reserving credits failed [${correlationId}] log ${logId} workspace ${workspaceId} reserved ${reserved}; ` +
-            (held > 0 ? `${held} may still be held` : "nothing is held"),
-        );
-        await this.insertLog(correlationId, workspaceId, { ...baseRow, cost_credits: held, billing_status: "billing_failed" });
-        return { ok: false, error: "The generation could not be billed", code: 500, errorCode: "INTERNAL_ERROR", correlationId };
-      }
-      // 5. A record of the held credits exists before generation, so a cancelled call can be reconciled.
-      rowWritten = await this.insertLog(newCorrelationId(), workspaceId, { ...baseRow, cost_credits: reserved, billing_status: "reserved" });
-    }
-
-    let lastError: unknown = null;
-    let successfulProvider: LlmProviderAdapter | null = null;
-    let completionOutput: { text: string; promptTokens: number; completionTokens: number; modelUsed: string } | null = null;
-    const startTime = Date.now();
-
-    for (const provName of providerChain) {
-      const adapter = this.adapterFor(provName);
-      if (!adapter) continue;
-      try {
-        completionOutput = await adapter.generate(finalPrompt, model, { temperature, maxTokens });
-        successfulProvider = adapter;
-        break; // Successfully generated!
-      } catch (err: unknown) {
-        lastError = err;
-        // Fallback to next provider in chain
+        console.error(`llm-gateway: claiming an idempotency key failed [${correlationId}]`);
+        return { ok: false, error: "Internal error", code: 500, errorCode: "INTERNAL_ERROR", correlationId };
       }
     }
+    let delivered = false;
+    try {
+      // Story 3.5: a cheap balance read first, so a wallet that cannot cover the call does not use up a daily slot. The
+      // atomic reservation below stays the real check; a read that fails leaves the decision to it.
+      if (charger) {
+        let balanceMilli: number | undefined;
+        try {
+          balanceMilli = await charger.balanceMilli(this.db, workspaceId);
+        } catch {
+          balanceMilli = undefined;
+        }
+        if (typeof balanceMilli === "number" && Number.isFinite(balanceMilli) && balanceMilli < reserved * MILLI_PER_CREDIT) {
+          return { ok: false, error: `Insufficient credits: this call can cost up to ${reserved} credits`, code: 402, errorCode: "INSUFFICIENT_CREDITS" };
+        }
+      }
+      // Story 3.5: the daily caps, taken atomically before the model is called. Fail closed on any storage error.
+      const slotTaken = await takeCallSlot(this.db, workspaceId, this.caps);
+      if (!slotTaken.ok) return slotRefusal(slotTaken);
+      const outcome = await this.generateAndBill(workspaceId, userId, {
+        logId,
+        prompt: finalPrompt,
+        model,
+        rate,
+        temperature,
+        maxTokens,
+        promptCap,
+        reserved,
+        providerChain,
+        charger,
+        slot: slotTaken.slot,
+      });
+      delivered = outcome.ok;
+      if (delivered && idempotencyKey !== undefined) await this.completeRequestKey(workspaceId, idempotencyKey, logId);
+      return outcome;
+    } finally {
+      if (idempotencyKey !== undefined && !delivered) await this.releaseRequestKey(workspaceId, idempotencyKey, logId);
+    }
+  }
 
-    if (!successfulProvider || !completionOutput) {
-      const correlationId = newCorrelationId();
-      // The provider's message can carry request details or a key; it goes to the log only, never to the caller.
-      console.error(`llm-gateway: all providers failed [${correlationId}]`, errorText(lastError));
+  /**
+   * Steps 4 to 7 of complete(): reserve, generate, settle. The call's first daily slot is given back if it ends before
+   * the model is called (a refused or failed reservation); once the model has been called, the slot stays taken.
+   *
+   * Story 3.5: every provider attempt uses its own daily slot (a fallback takes a new one, and is not tried when none
+   * is left), and nothing falls back after a timeout. An attempt that timed out or came back empty may still have been
+   * paid for by the account, so then the call keeps its whole reservation instead of refunding it.
+   */
+  private async generateAndBill(
+    workspaceId: string,
+    userId: string,
+    call: {
+      logId: string;
+      prompt: string;
+      model: string;
+      rate: ModelRate;
+      temperature: number;
+      maxTokens: number;
+      promptCap: number;
+      reserved: number;
+      providerChain: string[];
+      charger: CreditCharger | undefined;
+      slot: CallSlot;
+    },
+  ): Promise<CompleteOutcome> {
+    const { logId, prompt: finalPrompt, model, rate, temperature, maxTokens, promptCap, reserved, providerChain, charger } = call;
+    let reachedModel = false;
+    try {
+      const money: Money | undefined = charger ? { charger, workspaceId, userId, reserveKey: `ai:${logId}`, refundKey: `ai:${logId}:refund` } : undefined;
+      const baseRow = {
+        id: logId,
+        user_id: userId,
+        provider: providerChain[0]!.slice(0, 64),
+        model: model.slice(0, 64),
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        latency_ms: 0,
+      };
+
+      // 4. Reserve the most the call can cost. The atomic debit is the balance check: credit before the call.
+      let rowWritten = false;
       if (money) {
-        const released = (await this.release(money, reserved, correlationId)) === "refunded";
-        await this.finishLog(correlationId, workspaceId, rowWritten, {
-          ...baseRow,
-          latency_ms: Date.now() - startTime,
-          cost_credits: released ? 0 : reserved,
-          billing_status: released ? "refunded" : "billing_failed",
-        });
+        const reservation = await this.reserve(money, reserved);
+        if (reservation === "refused") {
+          return { ok: false, error: `Insufficient credits: this call can cost up to ${reserved} credits`, code: 402, errorCode: "INSUFFICIENT_CREDITS" };
+        }
+        if (reservation === "unknown") {
+          const correlationId = newCorrelationId();
+          // Release whatever was taken: the refund pays back only what the debit under the reservation key took.
+          const released = await this.release(money, reserved, correlationId);
+          const held = released === "failed" ? reserved : 0;
+          console.error(
+            `llm-gateway: reserving credits failed [${correlationId}] log ${logId} workspace ${workspaceId} reserved ${reserved}; ` +
+              (held > 0 ? `${held} may still be held` : "nothing is held"),
+          );
+          await this.insertLog(correlationId, workspaceId, { ...baseRow, cost_credits: held, billing_status: "billing_failed" });
+          return { ok: false, error: "The generation could not be billed", code: 500, errorCode: "INTERNAL_ERROR", correlationId };
+        }
+        // 5. A record of the held credits exists before generation, so a cancelled call can be reconciled.
+        rowWritten = await this.insertLog(newCorrelationId(), workspaceId, { ...baseRow, cost_credits: reserved, billing_status: "reserved" });
       }
-      return { ok: false, error: PROVIDER_ERROR_MESSAGE, code: 502, errorCode: "PROVIDER_ERROR", correlationId };
-    }
 
-    const latencyMs = Date.now() - startTime;
-    const promptTokens = wholeTokens(completionOutput.promptTokens);
-    const completionTokens = wholeTokens(completionOutput.completionTokens);
-    // 7. Priced at the allowlisted model the caller asked for, whatever name the provider reports back, and never above
-    // the reservation: the billed tokens are capped at the estimate and at maxTokens.
-    const costCredits = costInCredits(rate, Math.min(promptTokens, promptCap), Math.min(completionTokens, maxTokens));
+      let lastError: unknown = null;
+      let successfulProvider: LlmProviderAdapter | null = null;
+      let completionOutput: ProviderOutput | null = null;
+      let attempts = 0;
+      let accountMayHavePaid = false;
+      let stoppedByCap = false;
+      const startTime = Date.now();
 
-    let billingStatus: BillingStatus = "not_billed";
-    let costTaken = costCredits;
-    const correlationId = newCorrelationId();
-    if (money) {
-      billingStatus = "charged";
-      if (reserved > costCredits && (await this.release(money, reserved - costCredits, correlationId)) !== "refunded") {
-        billingStatus = "refund_failed";
-        costTaken = reserved;
+      // 6. Generate. From here on the call's daily slots stay taken: the account may pay for an attempt even if it fails.
+      for (const provName of providerChain) {
+        const adapter = this.adapterFor(provName);
+        if (!adapter) continue;
+        if (attempts > 0) {
+          const extra = await takeCallSlot(this.db, workspaceId, this.caps);
+          if (!extra.ok) {
+            stoppedByCap = true;
+            break;
+          }
+        }
+        attempts += 1;
+        reachedModel = true;
+        try {
+          completionOutput = await adapter.generate(finalPrompt, model, { temperature, maxTokens });
+          successfulProvider = adapter;
+          break; // Successfully generated!
+        } catch (err: unknown) {
+          lastError = err;
+          if (err instanceof ProviderTimeoutError || err instanceof ProviderEmptyAnswerError) accountMayHavePaid = true;
+          // A timed-out call may still be running (and billed): never start another one after it.
+          if (err instanceof ProviderTimeoutError) break;
+        }
       }
+
+      if (!successfulProvider || !completionOutput) {
+        const correlationId = newCorrelationId();
+        // The provider's message can carry request details or a key; it goes to the log only, never to the caller.
+        console.error(
+          `llm-gateway: all providers failed [${correlationId}]${stoppedByCap ? " (no daily slot left for a fallback)" : ""}`,
+          errorText(lastError),
+        );
+        let chargedCredits = 0;
+        if (money) {
+          if (accountMayHavePaid) {
+            // The account may have paid Workers AI for this attempt: the caller pays the reservation, nothing is refunded.
+            chargedCredits = reserved;
+            await this.finishLog(correlationId, workspaceId, rowWritten, {
+              ...baseRow,
+              latency_ms: Date.now() - startTime,
+              cost_credits: reserved,
+              billing_status: "charged",
+            });
+          } else {
+            const released = (await this.release(money, reserved, correlationId)) === "refunded";
+            await this.finishLog(correlationId, workspaceId, rowWritten, {
+              ...baseRow,
+              latency_ms: Date.now() - startTime,
+              cost_credits: released ? 0 : reserved,
+              billing_status: released ? "refunded" : "billing_failed",
+            });
+          }
+        }
+        const charged = chargedCredits > 0 ? { chargedCredits } : {};
+        if (lastError instanceof ProviderTimeoutError) {
+          return { ok: false, error: PROVIDER_TIMEOUT_MESSAGE, code: 504, errorCode: "PROVIDER_TIMEOUT", correlationId, ...charged };
+        }
+        return { ok: false, error: PROVIDER_ERROR_MESSAGE, code: 502, errorCode: "PROVIDER_ERROR", correlationId, ...charged };
+      }
+
+      const latencyMs = Date.now() - startTime;
+      // Story 3.5: the provider's reported usage sets the cost. Without it, or when an earlier attempt may have been paid
+      // for by the account, the call is billed at its reservation.
+      const usageReported = isTokenCount(completionOutput.promptTokens) && isTokenCount(completionOutput.completionTokens);
+      const promptTokens = usageReported ? wholeTokens(completionOutput.promptTokens!) : promptCap;
+      const completionTokens = usageReported ? wholeTokens(completionOutput.completionTokens!) : maxTokens;
+      // 7. Priced at the allowlisted model the caller asked for, whatever name the provider reports back, and never above
+      // the reservation: the billed tokens are capped at the estimate and at maxTokens.
+      const costCredits =
+        usageReported && !accountMayHavePaid ? costInCredits(rate, Math.min(promptTokens, promptCap), Math.min(completionTokens, maxTokens)) : reserved;
+
+      let billingStatus: BillingStatus = "not_billed";
+      let costTaken = costCredits;
+      const correlationId = newCorrelationId();
+      if (money) {
+        billingStatus = "charged";
+        if (reserved > costCredits && (await this.release(money, reserved - costCredits, correlationId)) !== "refunded") {
+          billingStatus = "refund_failed";
+          costTaken = reserved;
+        }
+      }
+
+      // A failed log write is logged but does not withhold the text the caller has paid for.
+      await this.finishLog(correlationId, workspaceId, rowWritten, {
+        ...baseRow,
+        provider: successfulProvider.name.slice(0, 64),
+        model: String(completionOutput.modelUsed).slice(0, 64),
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+        cost_credits: costTaken,
+        latency_ms: latencyMs,
+        billing_status: billingStatus,
+      });
+
+      const result: LlmResult = {
+        text: completionOutput.text,
+        provider: successfulProvider.name,
+        model: completionOutput.modelUsed,
+        promptTokens,
+        completionTokens,
+        costCredits: costTaken,
+        latencyMs,
+        billed: billingStatus !== "not_billed",
+      };
+
+      return { ok: true, result };
+    } finally {
+      if (!reachedModel) await giveBackCallSlot(this.db, call.slot);
     }
+  }
 
-    // A failed log write is logged but does not withhold the text the caller has paid for.
-    await this.finishLog(correlationId, workspaceId, rowWritten, {
-      ...baseRow,
-      provider: successfulProvider.name.slice(0, 64),
-      model: String(completionOutput.modelUsed).slice(0, 64),
-      prompt_tokens: promptTokens,
-      completion_tokens: completionTokens,
-      cost_credits: costTaken,
-      latency_ms: latencyMs,
-      billing_status: billingStatus,
-    });
+  /**
+   * Claims a client's Idempotency-Key for this workspace. Expired claims are deleted first: a finished one after 24
+   * hours, and a pending one (left by a call that crashed) after 10 minutes. "taken" carries the claim's log id.
+   */
+  private async claimRequestKey(
+    workspaceId: string,
+    key: string,
+    logId: string,
+    userId: string,
+  ): Promise<{ kind: "claimed" } | { kind: "taken"; logId: string | null } | { kind: "error" }> {
+    try {
+      await this.db
+        .prepare(
+          "DELETE FROM ai_request_keys WHERE workspace_id = ? AND ((status = 'done' AND created_at < datetime('now', '-24 hours')) OR (status = 'pending' AND created_at < datetime('now', '-10 minutes')))",
+        )
+        .bind(workspaceId)
+        .run();
+      const res = await this.db
+        .prepare(
+          "INSERT INTO ai_request_keys (workspace_id, request_key, log_id, user_id, status) VALUES (?, ?, ?, ?, 'pending') ON CONFLICT (workspace_id, request_key) DO NOTHING",
+        )
+        .bind(workspaceId, key, logId, userId)
+        .run();
+      if (Number(res.meta?.changes ?? 0) === 1) return { kind: "claimed" };
+      const row = await this.db
+        .prepare("SELECT log_id FROM ai_request_keys WHERE workspace_id = ? AND request_key = ?")
+        .bind(workspaceId, key)
+        .first<{ log_id: string }>();
+      return { kind: "taken", logId: row?.log_id ?? null };
+    } catch (err: unknown) {
+      console.error("llm-gateway: the idempotency key table could not be written", errorText(err));
+      return { kind: "error" };
+    }
+  }
 
-    const result: LlmResult = {
-      text: completionOutput.text,
-      provider: successfulProvider.name,
-      model: completionOutput.modelUsed,
-      promptTokens,
-      completionTokens,
-      costCredits: costTaken,
-      latencyMs,
-      billed: billingStatus !== "not_billed",
-    };
+  /** Marks a claimed key as used by a call that delivered text (kept for 24 hours). Never throws. */
+  private async completeRequestKey(workspaceId: string, key: string, logId: string): Promise<void> {
+    try {
+      await this.db
+        .prepare("UPDATE ai_request_keys SET status = 'done' WHERE workspace_id = ? AND request_key = ? AND log_id = ?")
+        .bind(workspaceId, key, logId)
+        .run();
+    } catch (err: unknown) {
+      // The claim stays pending and expires after 10 minutes.
+      console.error("llm-gateway: marking an idempotency key used failed", errorText(err));
+    }
+  }
 
-    return { ok: true, result };
+  /** Releases this call's own claim after it delivered no text, so the client can retry. Never throws. */
+  private async releaseRequestKey(workspaceId: string, key: string, logId: string): Promise<void> {
+    try {
+      await this.db.prepare("DELETE FROM ai_request_keys WHERE workspace_id = ? AND request_key = ? AND log_id = ?").bind(workspaceId, key, logId).run();
+    } catch (err: unknown) {
+      console.error("llm-gateway: releasing an idempotency key failed", errorText(err));
+    }
   }
 
   /**
@@ -736,9 +997,38 @@ interface Money {
   refundKey: string;
 }
 
+/** Story 3.5: the answer for a call that could not take a daily slot (a cap reached, or the counter unavailable). */
+function slotRefusal(outcome: Exclude<SlotOutcome, { ok: true }>): CompleteOutcome {
+  if (outcome.reason === "cap_reached") {
+    return {
+      ok: false,
+      error:
+        outcome.scope === "global"
+          ? "The app's daily limit on AI calls is reached; try again after 00:00 UTC"
+          : "This workspace's daily limit on AI calls is reached; try again after 00:00 UTC",
+      code: 429,
+      errorCode: "DAILY_CAP_REACHED",
+    };
+  }
+  const correlationId = newCorrelationId();
+  console.error(`llm-gateway: the daily call counter could not be read or updated [${correlationId}]`, errorText(outcome.error));
+  return {
+    ok: false,
+    error: "The daily limit on AI calls could not be checked, so the call was refused",
+    code: 503,
+    errorCode: "DAILY_CAP_UNAVAILABLE",
+    correlationId,
+  };
+}
+
 /** A short id that ties a client's error answer to the server log line that has the details. */
 export function newCorrelationId(): string {
   return `err_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+}
+
+/** Story 3.5: true for a token count a provider actually reported (a finite number). */
+function isTokenCount(n: unknown): n is number {
+  return typeof n === "number" && Number.isFinite(n);
 }
 
 /** A provider's token count as a whole number of zero or more (a misbehaving adapter cannot make the cost negative). */

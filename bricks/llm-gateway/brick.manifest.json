@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "llm-gateway",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "trust": "first-party",
   "provides": [
     "llm-router"
@@ -12,11 +12,15 @@
   ],
   "migrations": [
     "migrations/0001_llm_gateway.sql",
-    "migrations/0002_billing_status.sql"
+    "migrations/0002_billing_status.sql",
+    "migrations/0003_daily_call_caps.sql"
   ],
   "routePrefixes": [
     "ai"
   ],
+  "bindings": {
+    "AI": "ai"
+  },
   "npmDependencies": {
     "hono": "4.13.20",
     "zod": "4.6.7"
@@ -36,14 +40,14 @@
       "type": "string",
       "maxLength": 200,
       "pattern": "^ *[A-Za-z0-9@][A-Za-z0-9@._/:-]{0,63}:[0-9]{1,6}(\\.[0-9]{1,6})?:[0-9]{1,6}(\\.[0-9]{1,6})? *(, *[A-Za-z0-9@][A-Za-z0-9@._/:-]{0,63}:[0-9]{1,6}(\\.[0-9]{1,6})?:[0-9]{1,6}(\\.[0-9]{1,6})? *)*$",
-      "example": "gpt-4o-mini:1:2,@cf/meta/llama-3.1-8b-instruct:0.5:1",
-      "default": "gpt-4o-mini:1:2"
+      "example": "@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5,@cf/qwen/qwen3-30b-a3b-fp8:0.1:0.5",
+      "default": "@cf/ibm-granite/granite-4.0-h-micro:0.1:0.5"
     },
     "maxTokens": {
       "type": "integer",
       "min": 1,
-      "max": 131072,
-      "default": 4096
+      "max": 4096,
+      "default": 256
     },
     "billingMode": {
       "type": "enum",
@@ -59,6 +63,18 @@
       "pattern": "^( *[A-Za-z0-9_-]{1,30} *(, *[A-Za-z0-9_-]{1,30} *){0,2})?$",
       "example": "openai,anthropic",
       "default": ""
+    },
+    "dailyCallCap": {
+      "type": "integer",
+      "min": 0,
+      "max": 5000,
+      "default": 200
+    },
+    "workspaceDailyCallCap": {
+      "type": "integer",
+      "min": 0,
+      "max": 5000,
+      "default": 50
     }
   },
   "ui": {
@@ -66,9 +82,15 @@
     "category": "ai",
     "summary": "Multi-provider LLM router, prompts, and token usage.",
     "maturity": "beta",
-    "maturityReason": "Persists prompt templates and token usage logs in D1; registers no provider adapter by default (generate answers 503 NOT_CONFIGURED); no built-in OpenAI, Anthropic, Gemini or Workers AI adapters",
+    "maturityReason": "Only built-in provider is Workers AI (the AI binding, billed to the deploying account), capped per UTC day; no OpenAI, Anthropic or Gemini adapters; without the binding generate answers 503",
     "behaviourTest": "test/gateway.test.ts"
   },
+  "globalTables": [
+    {
+      "table": "ai_daily_call_counters",
+      "reason": "Daily model call counters (counts only) for the app-wide and per-workspace cost caps"
+    }
+  ],
   "workspaceData": {
     "tables": [
       {
@@ -76,6 +98,9 @@
       },
       {
         "table": "ai_generation_logs"
+      },
+      {
+        "table": "ai_request_keys"
       }
     ]
   },
@@ -112,6 +137,12 @@
           },
           "fallbackProviders": {
             "$setting": "fallbackProviders"
+          },
+          "dailyCallCap": {
+            "$setting": "dailyCallCap"
+          },
+          "workspaceDailyCallCap": {
+            "$setting": "workspaceDailyCallCap"
           }
         }
       }
@@ -129,6 +160,12 @@
         "userColumn": "user_id",
         "erase": "delete",
         "export": true
+      },
+      "ai_request_keys": {
+        "subject": "user",
+        "userColumn": "user_id",
+        "erase": "delete",
+        "export": false
       }
     }
   }

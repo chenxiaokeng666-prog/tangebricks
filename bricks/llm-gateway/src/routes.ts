@@ -7,14 +7,23 @@ import {
   DEFAULT_MODELS,
   LlmGatewayService,
   MAX_PROMPT_CHARS,
+  checkMaxTokensCap,
   newCorrelationId,
   parseFallbackProviders,
   parseModelRates,
 } from "./gateway.ts";
 import type { BillingMode, CreditCharger, LlmProviderAdapter, ModelRate } from "./gateway.ts";
+import { DEFAULT_DAILY_CALL_CAP, DEFAULT_WORKSPACE_DAILY_CALL_CAP, checkCap } from "./caps.ts";
+import { WORKERS_AI_PROVIDER, WorkersAiAdapter, isAiBinding } from "./workers-ai.ts";
+import type { AiBindingLike } from "./workers-ai.ts";
 
 export interface AiEnv {
-  Bindings: { DB: D1Like };
+  /**
+   * Story 3.5: `AI` is the Worker's Workers AI binding. When it is present (the assembler emits it for every app with
+   * llm-gateway), the Workers AI adapter is registered as provider "workers-ai"; without it, generation answers 503
+   * NOT_CONFIGURED as before.
+   */
+  Bindings: { DB: D1Like; AI?: AiBindingLike };
   Variables: {
     user?: { uid: string; email?: string };
     workspace?: { id: string; role?: string; suspended?: boolean };
@@ -25,8 +34,12 @@ export interface AiEnv {
 
 export interface AiRouteOptions {
   provider?: string;
-  /** Story 1.13: the largest maxTokens a request may ask for (default 4096); also what is sent when it asks for none. */
+  /** Story 1.13 / 3.5: the hard maxTokens ceiling (default 256): more is clamped to it; a request with none gets it. */
   maxTokens?: number;
+  /** Story 3.5: model calls per UTC day for the whole app (default 200; 0 turns generation off). */
+  dailyCallCap?: number;
+  /** Story 3.5: model calls per UTC day for one workspace (default 50; 0 turns generation off). */
+  workspaceDailyCallCap?: number;
   adapters?: LlmProviderAdapter[];
   /** Story 1.13: "wallet" (default) charges every generation through `charger`; "none" never charges. */
   billing?: BillingMode;
@@ -61,16 +74,27 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
   const billing = options.billing ?? "wallet";
   if (billing !== "wallet" && billing !== "none") throw new Error(`llm-gateway: billing must be "wallet" or "none"`);
   const models = parseModelRates(options.models ?? DEFAULT_MODELS);
-  const maxTokensCap = options.maxTokens ?? DEFAULT_MAX_TOKENS_CAP;
-  if (!Number.isSafeInteger(maxTokensCap) || maxTokensCap < 1) throw new Error("llm-gateway: maxTokens must be a whole number of 1 or more");
+  const maxTokensCap = checkMaxTokensCap(options.maxTokens ?? DEFAULT_MAX_TOKENS_CAP);
   const fallbackProviders = parseFallbackProviders(options.fallbackProviders, options.provider);
-  const serviceFor = (db: D1Like, environment: string | undefined) =>
-    new LlmGatewayService(db, options.adapters, options.provider, {
-      environment,
+  const dailyCallCap = checkCap(options.dailyCallCap ?? DEFAULT_DAILY_CALL_CAP, "dailyCallCap");
+  const workspaceDailyCallCap = checkCap(options.workspaceDailyCallCap ?? DEFAULT_WORKSPACE_DAILY_CALL_CAP, "workspaceDailyCallCap");
+  // Story 3.5 (R11): any app whose Worker has the AI binding gets the Workers AI adapter; an adapter passed in under the
+  // same name wins. Every call it makes still goes through the gateway's allowlist, ceiling, caps and wallet.
+  const adaptersFor = (env: AiEnv["Bindings"] | undefined): LlmProviderAdapter[] => {
+    const given = options.adapters ?? [];
+    const ai = env?.AI;
+    if (!isAiBinding(ai) || given.some((a) => a.name === WORKERS_AI_PROVIDER)) return given;
+    return [...given, new WorkersAiAdapter(ai)];
+  };
+  const serviceFor = (env: AiEnv["Bindings"]) =>
+    new LlmGatewayService(env.DB, adaptersFor(env), options.provider, {
+      environment: pxEnvironment(env),
       billing,
       ...(options.charger ? { charger: options.charger } : {}),
       models,
       maxTokensCap,
+      dailyCallCap,
+      workspaceDailyCallCap,
       fallbackProviders,
     });
 
@@ -80,7 +104,8 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
     variables: VariablesSchema.optional(),
     model: z.string().max(64).optional(),
     temperature: z.number().min(0).max(2).optional(),
-    maxTokens: z.number().int().min(1).max(maxTokensCap).optional(),
+    // Story 3.5: more than the ceiling is clamped to it by the service, never sent to the model.
+    maxTokens: z.number().int().min(1).optional(),
     // Story 1.13: no provider or fallbackProviders here. Unknown keys are dropped, so a body naming a provider is ignored.
   });
 
@@ -102,10 +127,11 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
     }
+    const idempotencyKey = c.req.header("idempotency-key");
 
     let result: Awaited<ReturnType<LlmGatewayService["complete"]>>;
     try {
-      result = await serviceFor(c.env.DB, pxEnvironment(c.env)).complete(workspace.id, userId, parsed.data);
+      result = await serviceFor(c.env).complete(workspace.id, userId, { ...parsed.data, ...(idempotencyKey !== undefined ? { idempotencyKey } : {}) });
     } catch (err: unknown) {
       // No raw error reaches the caller; the details are logged with the correlation id it is given.
       const correlationId = newCorrelationId();
@@ -119,8 +145,10 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
           error: result.error,
           ...(result.errorCode ? { code: result.errorCode } : {}),
           ...(result.correlationId ? { correlationId: result.correlationId } : {}),
+          ...(result.logId ? { logId: result.logId } : {}),
+          ...(result.chargedCredits ? { chargedCredits: result.chargedCredits } : {}),
         },
-        result.code as 400 | 402 | 404 | 500 | 502 | 503,
+        result.code as 400 | 402 | 404 | 409 | 429 | 500 | 502 | 503 | 504,
       );
     }
 
@@ -132,7 +160,7 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
     const workspace = c.get("workspace");
     if (!workspace) return c.json({ error: "Missing workspace context" }, 400);
 
-    const service = serviceFor(c.env.DB, pxEnvironment(c.env));
+    const service = serviceFor(c.env);
     const templates = await service.listTemplates(workspace.id);
     return c.json({ templates }, 200);
   });
@@ -156,7 +184,7 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
       return c.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, 400);
     }
 
-    const service = serviceFor(c.env.DB, pxEnvironment(c.env));
+    const service = serviceFor(c.env);
     const result = await service.createTemplate(workspace.id, parsed.data.name, parsed.data.templateText, parsed.data.defaultModel, parsed.data.temperature);
 
     if (!result.ok) {
@@ -171,7 +199,7 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
     const workspace = c.get("workspace");
     if (!workspace) return c.json({ error: "Missing workspace context" }, 400);
 
-    const service = serviceFor(c.env.DB, pxEnvironment(c.env));
+    const service = serviceFor(c.env);
     const usage = await service.getUsageStats(workspace.id);
     return c.json({ usage }, 200);
   });

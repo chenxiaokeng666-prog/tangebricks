@@ -9,6 +9,7 @@ import { applyMigration } from "@poc/sdk";
 import type { D1Like } from "@poc/sdk";
 import migration from "../migrations/0001_llm_gateway.sql?raw";
 import migration0002 from "../migrations/0002_billing_status.sql?raw";
+import migration0003 from "../migrations/0003_daily_call_caps.sql?raw";
 import { LlmGatewayService, costInCredits, createAiRoutes, parseFallbackProviders, parseModelRates } from "../src/index.ts";
 import type { AiEnv, AiRouteOptions, ChargeOutcome, CreditCharger, LlmProviderAdapter } from "../src/index.ts";
 
@@ -89,7 +90,13 @@ function untouchableCharger() {
   return { balanceMilli: vi.fn(fail), debit: vi.fn(fail), refund: vi.fn(fail), settled: vi.fn(fail) };
 }
 
-function appWith(options: AiRouteOptions, role = "member", ws = WS_A): Hono<AiEnv> {
+/**
+ * The 1.13 tests were written for the gateway's original defaults (gpt-4o-mini at 1:2, a 4096 ceiling); they keep them
+ * unless a test passes its own. Story 3.5's new defaults are tested with `defaults: true`.
+ */
+const LEGACY_OPTIONS: AiRouteOptions = { models: "gpt-4o-mini:1:2", maxTokens: 4096 };
+
+function appWith(options: AiRouteOptions, role = "member", ws = WS_A, defaults = false): Hono<AiEnv> {
   const app = new Hono<AiEnv>();
   app.use("*", async (c, next) => {
     c.set("workspace", { id: ws, role });
@@ -97,7 +104,7 @@ function appWith(options: AiRouteOptions, role = "member", ws = WS_A): Hono<AiEn
     c.set("ctx", Object.freeze({ userId: USER, workspaceId: ws, role }));
     await next();
   });
-  app.route("/api", createAiRoutes(options));
+  app.route("/api", createAiRoutes(defaults ? options : { ...LEGACY_OPTIONS, ...options }));
   return app;
 }
 
@@ -121,9 +128,12 @@ async function logRows(ws = WS_A) {
 
 beforeEach(async () => {
   expect.hasAssertions();
-  for (const table of ["ai_generation_logs", "ai_prompt_templates"]) await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
+  for (const table of ["ai_generation_logs", "ai_prompt_templates", "ai_daily_call_counters", "ai_request_keys"]) {
+    await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
+  }
   await applyMigration(db, migration);
   await applyMigration(db, migration0002);
+  await applyMigration(db, migration0003);
 });
 
 afterEach(() => {
@@ -493,7 +503,7 @@ describe("prompt and template limits (story 1.13)", () => {
     const provider = new FakeProvider();
     const charger = new FakeCharger();
     charger.balances.set(WS_A, 1_000_000);
-    const service = new LlmGatewayService(db);
+    const service = new LlmGatewayService(db, [], undefined, { models: "gpt-4o-mini:1:2" });
     const tmpl = await service.createTemplate(WS_A, "Big", "{{a}}{{b}}{{c}}{{d}}{{e}}");
     expect(tmpl.ok).toBe(true);
     if (!tmpl.ok) return;
@@ -538,33 +548,39 @@ describe("prompt and template limits (story 1.13)", () => {
   });
 });
 
-describe("maxTokens (story 1.13)", () => {
-  it("is passed to the adapter, defaults to the cap, and out-of-range values get 400 with nothing generated", async () => {
+describe("maxTokens (story 1.13, clamped since 3.5)", () => {
+  it("is passed to the adapter, defaults to the cap, is clamped above it, and invalid values get 400 with nothing generated", async () => {
     const provider = new FakeProvider();
     const app = appWith({ adapters: [provider], provider: "fake", billing: "none", maxTokens: 512 });
 
     expect((await generate(app, { prompt: "a", maxTokens: 100, temperature: 0.2 })).status).toBe(200);
     expect((await generate(app, { prompt: "b" })).status).toBe(200);
     expect((await generate(app, { prompt: "c", maxTokens: 512 })).status).toBe(200);
+    // Story 3.5: more than the ceiling is clamped to it, never sent.
+    expect((await generate(app, { prompt: "c", maxTokens: 513 })).status).toBe(200);
     expect(provider.calls.map((c) => c.options)).toEqual([
       { temperature: 0.2, maxTokens: 100 },
       { temperature: 0.7, maxTokens: 512 },
       { temperature: 0.7, maxTokens: 512 },
+      { temperature: 0.7, maxTokens: 512 },
     ]);
 
-    for (const maxTokens of [0, -1, 513, 1.5, "100"]) {
+    for (const maxTokens of [0, -1, 1.5, "100"]) {
       const res = await generate(app, { prompt: "d", maxTokens });
       expect(res.status, String(maxTokens)).toBe(400);
     }
-    expect(provider.calls).toHaveLength(3);
+    expect(provider.calls).toHaveLength(4);
   });
 
-  it("the default cap is 4096", async () => {
+  it("story 3.5: the default ceiling is 256, and maxTokens 10000 is clamped to it", async () => {
     const provider = new FakeProvider();
-    const app = appWith({ adapters: [provider], provider: "fake", billing: "none" });
+    const app = appWith({ adapters: [provider], provider: "fake", billing: "none" }, "member", WS_A, true);
     expect((await generate(app, { prompt: "a" })).status).toBe(200);
-    expect(provider.calls[0]!.options).toEqual({ temperature: 0.7, maxTokens: 4096 });
-    expect((await generate(app, { prompt: "a", maxTokens: 4097 })).status).toBe(400);
+    expect((await generate(app, { prompt: "a", maxTokens: 10_000 })).status).toBe(200);
+    expect(provider.calls.map((c) => c.options)).toEqual([
+      { temperature: 0.7, maxTokens: 256 },
+      { temperature: 0.7, maxTokens: 256 },
+    ]);
   });
 });
 

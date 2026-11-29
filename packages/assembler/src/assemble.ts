@@ -621,14 +621,30 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
   const secretRefs = Array.isArray(blueprint.secretRefs) && blueprint.secretRefs.length > 0 ? canonicalizeJson(blueprint.secretRefs) : undefined;
 
   const brickBindings = new Set<string>();
+  // Story 3.5: Workers AI bindings ("ai" in a brick's bindings). They need no resource, so every deploy attaches them;
+  // they are not in REQUIRED_BINDINGS because a brick without one degrades on its own (llm-gateway answers 503).
+  const aiBindings = new Set<string>();
   for (const brick of ordered) {
     const b = brick.manifest.bindings;
     if (Array.isArray(b)) {
       for (const name of b) brickBindings.add(name);
     } else if (b && typeof b === "object") {
-      for (const name of Object.keys(b)) brickBindings.add(name);
+      for (const [name, type] of Object.entries(b)) {
+        if (type !== "ai") {
+          brickBindings.add(name);
+          continue;
+        }
+        // Workers AI is billed to the deploying account: only a first-party brick running in the app's own Worker may ask for it.
+        if (brick.manifest.trust !== "first-party" || (brick.manifest.isolation ?? "none") !== "none") {
+          errors.push(`${brick.id} declares the Workers AI binding "${name}", which only a first-party brick with isolation "none" may declare`);
+          continue;
+        }
+        aiBindings.add(name);
+      }
     }
   }
+  if (aiBindings.size > 1)
+    return { ok: false, errors: [`a Worker has at most one Workers AI binding; the bricks declare ${[...aiBindings].sort().join(", ")}`] };
   for (const q of queues) {
     brickBindings.add(q.id.toUpperCase().replace(/-/g, "_"));
   }
@@ -640,6 +656,13 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
   for (const svc of isolatedServices) {
     brickBindings.add(svc.binding);
   }
+  // Story 3.5: the Workers AI binding's name may not be a name the platform or another binding uses.
+  const otherNames = new Set([...brickBindings, ...ordered.flatMap((b) => secretNames(b.manifest))]);
+  for (const name of aiBindings) {
+    const problem = aiBindingNameProblem(name, otherNames);
+    if (problem) errors.push(`the Workers AI binding "${name}" ${problem}`);
+  }
+  if (errors.length > 0) return { ok: false, errors };
   const requiredBindings = [DB_BINDING, ...[...brickBindings].filter((b) => b !== DB_BINDING).sort()];
 
   const buildSha = sha256Sync(
@@ -702,6 +725,7 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     blueprint.observability,
     hasBinaryPayloads,
     assets.length > 0,
+    [...aiBindings][0],
   );
   for (const [path, text] of assets) files[`public/${path}`] = text;
   if (blueprint.observability?.alerts) {
@@ -1571,6 +1595,27 @@ function hasBinaryPayloadOperation(workflows: unknown[] | undefined, catalog: Ca
   return false;
 }
 
+/**
+ * Story 3.5: names a Workers AI binding may never take: the platform's own bindings (the database, the static assets,
+ * the graph Workflow, the access key, the integration blob store, the script sandbox), any PX_* or BRICK_* name, and any
+ * name another binding or secret of the app already uses. Null when the name is fine.
+ */
+const RESERVED_BINDING_NAMES: ReadonlySet<string> = new Set([
+  DB_BINDING,
+  ASSETS_BINDING,
+  "GRAPH_RUNNER",
+  "POC_ACCESS_KEY",
+  "INTEGRATION_BLOBS",
+  "SCRIPT_DISPATCH",
+  "SCRIPT_LOADER",
+]);
+function aiBindingNameProblem(name: string, otherNames: ReadonlySet<string> = new Set()): string | null {
+  if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(name)) return "is not an upper-case binding name";
+  if (RESERVED_BINDING_NAMES.has(name) || name.startsWith("PX_") || name.startsWith("BRICK_")) return "is a name the platform reserves";
+  if (otherNames.has(name)) return "is already used by another binding or secret";
+  return null;
+}
+
 function renderWrangler(
   project: string,
   schedules: ScheduledTriggerEntry[],
@@ -1581,6 +1626,7 @@ function renderWrangler(
   observability?: ObservabilityConfig,
   needsIntegrationBlobs = false,
   hasAssets = false,
+  aiBinding?: string,
 ): string {
   return (
     "// Assembled by @poc/assembler. database_id is filled in when the project is deployed.\n" +
@@ -1592,6 +1638,8 @@ function renderWrangler(
       // Story 3.1: public/ is served by Cloudflare in front of the Worker; a path with no file goes on to the Worker.
       ...(hasAssets ? { assets: { directory: "public", binding: ASSETS_BINDING, ...ASSETS_CONFIG } } : {}),
       d1_databases: [{ binding: DB_BINDING, database_name: project, database_id: "REPLACE_AT_DEPLOY", migrations_dir: "migrations" }],
+      // Story 3.5: the Workers AI binding a brick declares (llm-gateway's AI); a deploy attaches it as {type: "ai"}.
+      ...(aiBinding ? { ai: { binding: aiBinding } } : {}),
       ...(needsIntegrationBlobs
         ? {
             r2_buckets: [
