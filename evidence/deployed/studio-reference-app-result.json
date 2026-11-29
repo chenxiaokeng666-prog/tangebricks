@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-29T05:53:42.637Z",
-  "finishedAt": "2026-11-29T05:56:27.373Z",
+  "commandStartedAt": "2026-11-29T07:20:37.361Z",
+  "finishedAt": "2026-11-29T07:24:16.330Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-351d8369",
-  "prefix": "px-tangebricks-test-351d8369-",
+  "project": "tangebricks-test-adf8ca5e",
+  "prefix": "px-tangebricks-test-adf8ca5e-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,13 +31,19 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-351d8369-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-adf8ca5e-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "deployedLlmCaps": {
-      "dailyCallCap": 2,
-      "workspaceDailyCallCap": 1,
-      "maxTokens": 64
+      "dailyCallCap": 0,
+      "workspaceDailyCallCap": 50,
+      "maxTokens": 256
+    },
+    "deployedPayment": {
+      "provider": "cashfree",
+      "environment": "sandbox",
+      "currency": "INR",
+      "resolver": true
     },
     "publicClient": {
       "accessKeySent": false,
@@ -67,70 +73,80 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace 41cc"
+        "name": "Reference workspace b462"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
       "readyzWithoutKey": 401
     },
     "llm": {
+      "ran": false,
+      "deployedDailyCallCap": 0
+    },
+    "payment": {
       "ran": true,
-      "deployedCaps": {
-        "dailyCallCap": 2,
-        "workspaceDailyCallCap": 1,
-        "maxTokens": 64
-      },
-      "generateRequestsSent": 3,
-      "modelCallsUsed": 1,
-      "insufficientCredit": {
-        "status": 402,
-        "code": "INSUFFICIENT_CREDITS",
-        "before": {
-          "balanceMilli": null,
-          "aiLedgerRows": 0,
-          "aiLedgerMilli": 0,
-          "globalCalls": 0,
-          "workspaceCalls": 0,
-          "generationRows": 0
-        },
-        "after": {
-          "balanceMilli": null,
-          "aiLedgerRows": 0,
-          "aiLedgerMilli": 0,
-          "globalCalls": 0,
-          "workspaceCalls": 0,
-          "generationRows": 0
-        }
-      },
-      "charged": {
+      "amount": 1,
+      "currency": "INR",
+      "host": "sandbox.cashfree.com",
+      "workspaceCreated": 201,
+      "walletBefore": {
         "status": 200,
-        "code": null,
-        "provider": "workers-ai",
-        "model": "@cf/ibm-granite/granite-4.0-h-micro",
-        "billed": true,
-        "costCredits": 1,
-        "completionTokens": 2,
-        "textLength": 5,
-        "fundedMilli": 5000,
+        "milli": 0
+      },
+      "ordersCreated": 1,
+      "createOrder": {
+        "status": 200,
+        "orderIdIsWalletFormat": true,
+        "paymentSession": true
+      },
+      "beforePayment": {
+        "clientVerify": {
+          "status": 200,
+          "reported": "pending",
+          "credited": false
+        },
+        "forgedWebhook": 401,
+        "unsignedWebhook": 401,
         "after": {
-          "balanceMilli": 4000,
-          "aiLedgerRows": 1,
-          "aiLedgerMilli": -1000,
-          "globalCalls": 1,
-          "workspaceCalls": 1,
-          "generationRows": 1
+          "balanceMilli": 0,
+          "orderLedgerRows": 0,
+          "orderLedgerMilli": 0,
+          "orderProcessed": false
         }
       },
-      "overCap": {
-        "status": 429,
-        "code": "DAILY_CAP_REACHED",
-        "after": {
-          "balanceMilli": 4000,
-          "aiLedgerRows": 1,
-          "aiLedgerMilli": -1000,
-          "globalCalls": 1,
-          "workspaceCalls": 1,
-          "generationRows": 1
+      "pay": {
+        "status": 200,
+        "action": "custom",
+        "paymentMethod": "upi",
+        "code": null
+      },
+      "afterPayment": {
+        "waitedMs": 45085,
+        "walletPolled": {
+          "status": 200,
+          "milli": 1000
+        },
+        "credited": {
+          "balanceMilli": 1000,
+          "orderLedgerRows": 1,
+          "orderLedgerMilli": 1000,
+          "orderProcessed": true
+        },
+        "settled": {
+          "balanceMilli": 1000,
+          "orderLedgerRows": 1,
+          "orderLedgerMilli": 1000,
+          "orderProcessed": true
+        },
+        "walletAfterSettle": {
+          "status": 200,
+          "milli": 1000
+        },
+        "forgedWebhookAfterCredit": 401,
+        "clientVerify": {
+          "status": 200,
+          "reported": "PAID",
+          "credited": false
         }
       }
     },
@@ -273,15 +289,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-351d8369-preview-graphs"
+        "name": "px-tangebricks-test-adf8ca5e-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-351d8369-preview"
+        "name": "px-tangebricks-test-adf8ca5e-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-351d8369-preview-db"
+        "name": "px-tangebricks-test-adf8ca5e-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -290,5 +306,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "3a8b905987aec43fd6ace43fe8292c684693beb19f251675ef945209d0a6588d"
+  "callsSha256": "d9ddcc19998423355d05c76514680fb625b9f8b66cc61c07f66524cb357399b5"
 }
