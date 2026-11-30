@@ -3,7 +3,7 @@
   "story": "story-ci-token-budget-enforcement",
   "tokenizer": "gpt-tokenizer 4.1.0, o200k_base",
   "ok": true,
-  "toolsListTokens": 1452,
+  "toolsListTokens": 1462,
   "perToolDefTokens": {
     "search_bricks": 109,
     "get_brick": 57,
@@ -19,10 +19,10 @@
     "list_runs": 78,
     "get_run_trace": 77,
     "query_logs": 93,
-    "deploy_plan": 142,
+    "deploy_plan": 152,
     "deploy_apply": 141
   },
-  "perPageMaxTokens": 371,
+  "perPageMaxTokens": 370,
   "perPageCeiling": 400,
   "perPageByTool": {
     "search_bricks": {
@@ -44,7 +44,7 @@
     "list_runs": {
       "tool": "list_runs",
       "pagesChecked": 1,
-      "maxPageTokens": 371,
+      "maxPageTokens": 370,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -52,7 +52,7 @@
     "query_logs": {
       "tool": "query_logs",
       "pagesChecked": 1,
-      "maxPageTokens": 301,
+      "maxPageTokens": 300,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -69,7 +69,7 @@
   "sessionA": {
     "calls": 4,
     "maxCalls": 5,
-    "tokens": 2892,
+    "tokens": 2902,
     "emittedTokens": 61549,
     "ratioPct": 4.7,
     "maxRatioPct": 15,
@@ -77,9 +77,9 @@
   },
   "sessionB": {
     "calls": 7,
-    "toolDefTokens": 1452,
-    "ioTokens": 5919,
-    "totalTokens": 7371,
+    "toolDefTokens": 1462,
+    "ioTokens": 5982,
+    "totalTokens": 7444,
     "maxTotalTokens": 8000,
     "passed": true,
     "byCall": [
@@ -122,15 +122,15 @@
       {
         "tool": "test_workflow",
         "requestTokens": 37,
-        "responseTokens": 1915,
-        "totalTokens": 1952
+        "responseTokens": 1978,
+        "totalTokens": 2015
       }
     ]
   },
   "violations": [],
   "provenance": {
-    "generatedAt": "2026-11-30T13:00:38.020Z",
-    "gitSha": "8934b0e530d1bd8e3ebc3618d26989995dd6b5b4",
+    "generatedAt": "2026-11-30T13:53:37.393Z",
+    "gitSha": "8474309c93c926633d4642011445e81e82a8510d",
     "gitDirty": false,
     "generator": "scripts/mcp-budget.ts",
     "inputKind": "measured"
