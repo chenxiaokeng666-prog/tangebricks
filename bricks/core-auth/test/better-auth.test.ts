@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { applyMigration, entityDdl, hashLegacySessionTokens, parseEntities, sha256HexString } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { createEntityRoutes } from "@poc/dynamic-entities";
-import { createWorkspaceRoutes, workspaceMiddleware } from "@poc/multi-workspace";
+import { applyMigration, entityDdl, hashLegacySessionTokens, parseEntities, sha256HexString } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { createEntityRoutes } from "@tangebricks/dynamic-entities";
+import { createWorkspaceRoutes, workspaceMiddleware } from "@tangebricks/multi-workspace";
 import mwMigrationSql from "../../multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import authMigrationSql from "../migrations/0001_core_auth.sql?raw";
 import { createAuthRoutes, sessionMiddleware } from "../src/index.ts";

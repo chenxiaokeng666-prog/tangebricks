@@ -5,10 +5,10 @@
 // packages/assembler/test/plan-credits.attack.test.ts drives in workerd (test/support/blueprints.ts PLAN_CREDITS_BLUEPRINT).
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
-import { assemble } from "@poc/assembler";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { assemble } from "@tangebricks/assembler";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_mcp_server.sql?raw";
 import { classifyApplyRisk, createInMemoryBlueprintClient, createMcpApp } from "../src/index.ts";
 import { testToken, testTokenVerifier } from "./support/test-verifier.ts";

@@ -1,5 +1,5 @@
-import type { D1Like } from "@poc/sdk";
-import { scoped } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { scoped } from "@tangebricks/sdk";
 
 /**
  * Story 1.20: plan credits. A plan (tier) grants a number of whole credits to the workspace's wallet once per credit

@@ -8,7 +8,7 @@
 // The value exists only here and in the sealed row. Nothing returns it: callers get names and refs, the audit row holds names
 // and refs, and the vault row's key hint is a fixed word rather than the value's last characters.
 
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { encryptSecretValue } from "./secrets-vault.ts";
 
 /** What the vault row of a generated secret shows instead of the usual last-four-characters hint. */

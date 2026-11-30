@@ -1,4 +1,4 @@
-import type { BrickManifest } from "@poc/sdk";
+import type { BrickManifest } from "@tangebricks/sdk";
 
 /**
  * The retry and timeout policy of one node step in a durable run (UC7.2). It is derived from what the node declares, so

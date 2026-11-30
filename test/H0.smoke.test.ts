@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { record } from "@poc/harness";
+import { record } from "@tangebricks/harness";
 
 // Proves the suite really runs inside workerd and not in Node, and that a report
 // made in workerd reaches the Node-side reporter through task.meta.

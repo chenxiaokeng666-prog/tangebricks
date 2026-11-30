@@ -1,5 +1,14 @@
-import { NotConfiguredError, checkGatewayOrder, findWorkspaceState, hasWorkspaceRegistry, isPaymentCurrency, scoped, toMilli, toMinorUnits } from "@poc/sdk";
-import type { PaymentMismatchField } from "@poc/sdk";
+import {
+  NotConfiguredError,
+  checkGatewayOrder,
+  findWorkspaceState,
+  hasWorkspaceRegistry,
+  isPaymentCurrency,
+  scoped,
+  toMilli,
+  toMinorUnits,
+} from "@tangebricks/sdk";
+import type { PaymentMismatchField } from "@tangebricks/sdk";
 import type { D1Like } from "./d1.ts";
 import type { PaymentGateway } from "./gateway.ts";
 
@@ -19,7 +28,7 @@ import type { PaymentGateway } from "./gateway.ts";
 //
 // Units (story 2.5, migration 0004): every credit amount in this file is a whole number of thousandths of a credit
 // ("milli-credits"), and every name that holds one ends in `Milli`. Conversion from and to decimal credits happens at
-// the edges (the routes, with `toMilli` / `fromMilli` from @poc/sdk); nothing here adds or subtracts a float. Order
+// the edges (the routes, with `toMilli` / `fromMilli` from @tangebricks/sdk); nothing here adds or subtracts a float. Order
 // amounts (`credit_orders.amount`) are money in whole major units, not credits, and are unchanged.
 
 export type DeductResult =

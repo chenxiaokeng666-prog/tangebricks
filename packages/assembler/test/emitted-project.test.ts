@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { assemble, hashFiles } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
 import { TWO_BRICK_BLUEPRINT } from "../../../test/support/blueprints.ts";

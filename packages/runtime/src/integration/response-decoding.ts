@@ -1,6 +1,6 @@
-import type { IntegrationErrorMapping, IntegrationManifestFile, IntegrationOperation, Predicate } from "@poc/assembler";
-import type { BlobStore } from "@poc/sdk";
-import { redactTelemetryPayload, redactTelemetryString } from "@poc/telemetry";
+import type { IntegrationErrorMapping, IntegrationManifestFile, IntegrationOperation, Predicate } from "@tangebricks/assembler";
+import type { BlobStore } from "@tangebricks/sdk";
+import { redactTelemetryPayload, redactTelemetryString } from "@tangebricks/telemetry";
 import { IntegrationCallError } from "./errors.ts";
 import { getByDotPath } from "./request-build.ts";
 

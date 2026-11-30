@@ -156,7 +156,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/platform-admin",
+    "package": "@tangebricks/platform-admin",
     "approvalGuard": {
       "export": "requireApprovedUser",
       "setting": "requireUserApproval"

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { NotConfiguredError, PLATFORM_LIMITS, createPublicUrlFetch, createRegistry, scoped } from "@poc/sdk";
-import type { BrickManifest, ExecutionContext, Executor, Registry } from "@poc/sdk";
+import { NotConfiguredError, PLATFORM_LIMITS, createPublicUrlFetch, createRegistry, scoped } from "@tangebricks/sdk";
+import type { BrickManifest, ExecutionContext, Executor, Registry } from "@tangebricks/sdk";
 import rawManifest from "../core-nodes.manifest.json" with { type: "json" };
 
 export const coreNodesManifest = rawManifest;

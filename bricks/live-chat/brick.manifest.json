@@ -43,7 +43,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/live-chat",
+    "package": "@tangebricks/live-chat",
     "routes": [
       {
         "factory": "createChatRoutes",

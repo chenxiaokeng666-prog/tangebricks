@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { createRegistry, toyRegistry } from "@poc/sdk";
-import type { BrickManifest, ExecutionContext, Executor } from "@poc/sdk";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, ExecutionContext, Executor } from "@tangebricks/sdk";
 import { RunRefusedError, RuntimeGraphWorkflow, runGraph, toyExecutors } from "../src/index.ts";
 import type { Graph } from "../src/index.ts";
 

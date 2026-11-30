@@ -20,7 +20,7 @@ jobs:
   # The gate is split into six parallel jobs. The first five together run every check the old single
   # sequential `cp0` job ran (ci:cp4 -> cp0..cp3, then cp5..cp10 and mcp:budget), each exactly once; eject is new:
   #   vitest (3 shards) - the full `vitest run` (workers, dom and node projects). It covers every
-  #                       `vitest run <subset>` in ci:cp1..cp10 and the @poc/studio-web unit tests.
+  #                       `vitest run <subset>` in ci:cp1..cp10 and the @tangebricks/studio-web unit tests.
   #   e2e               - `pnpm ci:e2e`: the full Playwright suite (covers studio:a11y, the cp5..cp7
   #                       test:e2e subsets and sandbox-to-byoc), then studio:scorecard, which reads
   #                       its JSON report.

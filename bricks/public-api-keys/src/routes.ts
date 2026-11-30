@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { RequestContext } from "@poc/sdk";
-import { refuseApiKeyCaller, requirePermission } from "@poc/sdk";
+import type { RequestContext } from "@tangebricks/sdk";
+import { refuseApiKeyCaller, requirePermission } from "@tangebricks/sdk";
 import { ApiKeyService, MAX_KEY_EXPIRES_DAYS, isAllowedScopeSet } from "./keys.ts";
 import { apiError, type ApiKeyEnv } from "./middleware.ts";
 import { API_KEY_PERMISSIONS } from "./permissions.ts";

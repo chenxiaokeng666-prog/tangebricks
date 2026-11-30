@@ -64,7 +64,7 @@ describe("UC1.8 — Refactor sweep (UC1)", () => {
     expect(staleHits, `No file in packages/runtime/src should contain __fetcher, but found in: ${staleHits.join(", ")}`).toEqual([]);
   });
 
-  it("AC1: public exports of @poc/runtime remain intact and identical to expected baseline", async () => {
+  it("AC1: public exports of @tangebricks/runtime remain intact and identical to expected baseline", async () => {
     const runtimeExports = await import("../src/index.ts");
     const expectedExportNames = [
       "assertNoReservedDataKeys",
@@ -97,7 +97,7 @@ describe("UC1.8 — Refactor sweep (UC1)", () => {
     ];
 
     for (const name of expectedExportNames) {
-      expect(runtimeExports, `@poc/runtime must export ${name}`).toHaveProperty(name);
+      expect(runtimeExports, `@tangebricks/runtime must export ${name}`).toHaveProperty(name);
     }
   });
 });

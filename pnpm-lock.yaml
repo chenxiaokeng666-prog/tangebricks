@@ -21,49 +21,49 @@ importers:
       '@playwright/test':
         specifier: 1.65.1
         version: 1.65.1
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:packages/assembler
-      '@poc/blueprint':
+      '@tangebricks/blueprint':
         specifier: workspace:*
         version: link:packages/blueprint
-      '@poc/credit-wallet':
+      '@tangebricks/credit-wallet':
         specifier: workspace:*
         version: link:bricks/credit-wallet
-      '@poc/dynamic-entities':
+      '@tangebricks/dynamic-entities':
         specifier: workspace:*
         version: link:bricks/dynamic-entities
-      '@poc/gateway-adapters':
+      '@tangebricks/gateway-adapters':
         specifier: workspace:*
         version: link:packages/gateway-adapters
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:packages/harness
-      '@poc/integration-connections':
+      '@tangebricks/integration-connections':
         specifier: workspace:*
         version: link:bricks/integration-connections
-      '@poc/integrations':
+      '@tangebricks/integrations':
         specifier: workspace:*
         version: link:packages/integrations
-      '@poc/mcp-server':
+      '@tangebricks/mcp-server':
         specifier: workspace:*
         version: link:packages/mcp-server
-      '@poc/multi-workspace':
+      '@tangebricks/multi-workspace':
         specifier: workspace:*
         version: link:bricks/multi-workspace
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:packages/runtime
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:packages/sdk
-      '@poc/studio-api':
+      '@tangebricks/studio-api':
         specifier: workspace:*
         version: link:apps/studio-api
-      '@poc/studio-web':
+      '@tangebricks/studio-web':
         specifier: workspace:*
         version: link:apps/studio-web
-      '@poc/telemetry':
+      '@tangebricks/telemetry':
         specifier: workspace:*
         version: link:packages/telemetry
       '@testing-library/dom':
@@ -135,22 +135,22 @@ importers:
 
   apps/studio-api:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
-      '@poc/blueprint':
+      '@tangebricks/blueprint':
         specifier: workspace:*
         version: link:../../packages/blueprint
-      '@poc/mcp-server':
+      '@tangebricks/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@poc/telemetry':
+      '@tangebricks/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
       better-auth:
@@ -165,10 +165,10 @@ importers:
 
   apps/studio-web:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
-      '@poc/blueprint':
+      '@tangebricks/blueprint':
         specifier: workspace:*
         version: link:../../packages/blueprint
       '@tanstack/react-query':
@@ -226,10 +226,10 @@ importers:
 
   bricks/admin-console:
     dependencies:
-      '@poc/multi-workspace':
+      '@tangebricks/multi-workspace':
         specifier: workspace:*
         version: link:../multi-workspace
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -245,7 +245,7 @@ importers:
 
   bricks/agent-sandbox:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -261,7 +261,7 @@ importers:
 
   bricks/audit-trail:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -271,7 +271,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -280,7 +280,7 @@ importers:
 
   bricks/binary-assets:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -296,7 +296,7 @@ importers:
 
   bricks/checkout-gateway:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -306,7 +306,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/credit-wallet':
+      '@tangebricks/credit-wallet':
         specifier: workspace:*
         version: link:../credit-wallet
       vitest:
@@ -315,7 +315,7 @@ importers:
 
   bricks/core-auth:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       better-auth:
@@ -328,16 +328,16 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/dynamic-entities':
+      '@tangebricks/dynamic-entities':
         specifier: workspace:*
         version: link:../dynamic-entities
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
-      '@poc/multi-workspace':
+      '@tangebricks/multi-workspace':
         specifier: workspace:*
         version: link:../multi-workspace
-      '@poc/omnichannel-outbound':
+      '@tangebricks/omnichannel-outbound':
         specifier: workspace:*
         version: link:../omnichannel-outbound
       vitest:
@@ -346,7 +346,7 @@ importers:
 
   bricks/credit-wallet:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -356,13 +356,13 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
-      '@poc/multi-workspace':
+      '@tangebricks/multi-workspace':
         specifier: workspace:*
         version: link:../multi-workspace
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
       '@testing-library/react':
@@ -377,7 +377,7 @@ importers:
 
   bricks/cron-alarms:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -387,7 +387,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
       vitest:
@@ -396,7 +396,7 @@ importers:
 
   bricks/custom-domains:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -412,10 +412,10 @@ importers:
 
   bricks/data-privacy-gdpr:
     dependencies:
-      '@poc/multi-workspace':
+      '@tangebricks/multi-workspace':
         specifier: workspace:*
         version: link:../multi-workspace
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -425,7 +425,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
       vitest:
@@ -434,7 +434,7 @@ importers:
 
   bricks/document-parsing:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -450,7 +450,7 @@ importers:
 
   bricks/document-pdf:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -466,7 +466,7 @@ importers:
 
   bricks/dynamic-entities:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -476,10 +476,10 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
-      '@poc/multi-workspace':
+      '@tangebricks/multi-workspace':
         specifier: workspace:*
         version: link:../multi-workspace
       vitest:
@@ -488,7 +488,7 @@ importers:
 
   bricks/edge-traffic-armor:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -498,7 +498,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -507,7 +507,7 @@ importers:
 
   bricks/feature-flags:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -523,13 +523,13 @@ importers:
 
   bricks/identity-federation:
     dependencies:
-      '@poc/oidc-verify':
+      '@tangebricks/oidc-verify':
         specifier: workspace:*
         version: link:../oidc-verify
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -545,7 +545,7 @@ importers:
 
   bricks/in-app-notifications:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -555,7 +555,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -564,10 +564,10 @@ importers:
 
   bricks/integration-connections:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -577,10 +577,10 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/multi-workspace':
+      '@tangebricks/multi-workspace':
         specifier: workspace:*
         version: link:../multi-workspace
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
       '@testing-library/react':
@@ -595,7 +595,7 @@ importers:
 
   bricks/live-chat:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -611,7 +611,7 @@ importers:
 
   bricks/llm-gateway:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -621,7 +621,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -630,7 +630,7 @@ importers:
 
   bricks/marketplace-splits:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -646,7 +646,7 @@ importers:
 
   bricks/metered-usage:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -656,7 +656,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -665,7 +665,7 @@ importers:
 
   bricks/multi-workspace:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -675,7 +675,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -684,7 +684,7 @@ importers:
 
   bricks/oauth-server:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -700,7 +700,7 @@ importers:
 
   bricks/oidc-verify:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -713,10 +713,10 @@ importers:
 
   bricks/omnichannel-outbound:
     dependencies:
-      '@poc/gateway-adapters':
+      '@tangebricks/gateway-adapters':
         specifier: workspace:*
         version: link:../../packages/gateway-adapters
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -732,7 +732,7 @@ importers:
 
   bricks/outbound-webhooks:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -748,7 +748,7 @@ importers:
 
   bricks/platform-admin:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -758,19 +758,19 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
-      '@poc/audit-trail':
+      '@tangebricks/audit-trail':
         specifier: workspace:*
         version: link:../audit-trail
-      '@poc/credit-wallet':
+      '@tangebricks/credit-wallet':
         specifier: workspace:*
         version: link:../credit-wallet
-      '@poc/feature-flags':
+      '@tangebricks/feature-flags':
         specifier: workspace:*
         version: link:../feature-flags
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -779,7 +779,7 @@ importers:
 
   bricks/product-analytics:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -795,7 +795,7 @@ importers:
 
   bricks/public-api-keys:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -805,7 +805,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -814,7 +814,7 @@ importers:
 
   bricks/queue-jobs:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -824,13 +824,13 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
-      '@poc/core-nodes':
+      '@tangebricks/core-nodes':
         specifier: workspace:*
         version: link:../../packages/core-nodes
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
       vitest:
@@ -839,7 +839,7 @@ importers:
 
   bricks/rbac-policy:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -849,7 +849,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -858,7 +858,7 @@ importers:
 
   bricks/realtime-presence:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -874,7 +874,7 @@ importers:
 
   bricks/scripting-sandbox:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -890,7 +890,7 @@ importers:
 
   bricks/search-faceted:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -906,7 +906,7 @@ importers:
 
   bricks/subscription-plans:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -916,10 +916,10 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/credit-wallet':
+      '@tangebricks/credit-wallet':
         specifier: workspace:*
         version: link:../credit-wallet
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../../packages/harness
       vitest:
@@ -928,7 +928,7 @@ importers:
 
   bricks/tabular-engine:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -944,7 +944,7 @@ importers:
 
   bricks/threaded-discussions:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -960,7 +960,7 @@ importers:
 
   bricks/user-onboarding:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -976,7 +976,7 @@ importers:
 
   bricks/user-profile:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -992,7 +992,7 @@ importers:
 
   bricks/vector-memory:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -1008,10 +1008,10 @@ importers:
 
   bricks/webhook-gateway:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -1027,7 +1027,7 @@ importers:
 
   bricks/workflow-dag:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
@@ -1037,7 +1037,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../../packages/assembler
       vitest:
@@ -1046,10 +1046,10 @@ importers:
 
   packages/assembler:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
-      '@poc/telemetry':
+      '@tangebricks/telemetry':
         specifier: workspace:*
         version: link:../telemetry
       zod:
@@ -1058,10 +1058,10 @@ importers:
 
   packages/blueprint:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
       zod:
@@ -1070,7 +1070,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
       typescript:
@@ -1079,7 +1079,7 @@ importers:
 
   packages/core-nodes:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
       zod:
@@ -1088,19 +1088,19 @@ importers:
 
   packages/deploy:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
-      '@poc/credit-wallet':
+      '@tangebricks/credit-wallet':
         specifier: workspace:*
         version: link:../../bricks/credit-wallet
-      '@poc/harness':
+      '@tangebricks/harness':
         specifier: workspace:*
         version: link:../harness
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
       esbuild:
@@ -1116,20 +1116,20 @@ importers:
 
   packages/gateway-adapters:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
-      '@poc/credit-wallet':
+      '@tangebricks/credit-wallet':
         specifier: workspace:*
         version: link:../../bricks/credit-wallet
-      '@poc/runtime':
+      '@tangebricks/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
     devDependencies:
-      '@poc/checkout-gateway':
+      '@tangebricks/checkout-gateway':
         specifier: workspace:*
         version: link:../../bricks/checkout-gateway
 
@@ -1141,7 +1141,7 @@ importers:
 
   packages/integrations:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
       gpt-tokenizer:
@@ -1156,13 +1156,13 @@ importers:
 
   packages/mcp-server:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
-      '@poc/blueprint':
+      '@tangebricks/blueprint':
         specifier: workspace:*
         version: link:../blueprint
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
       hono:
@@ -1174,16 +1174,16 @@ importers:
 
   packages/runtime:
     dependencies:
-      '@poc/assembler':
+      '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
-      '@poc/core-nodes':
+      '@tangebricks/core-nodes':
         specifier: workspace:*
         version: link:../core-nodes
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
-      '@poc/telemetry':
+      '@tangebricks/telemetry':
         specifier: workspace:*
         version: link:../telemetry
     devDependencies:
@@ -1202,7 +1202,7 @@ importers:
 
   packages/telemetry:
     dependencies:
-      '@poc/sdk':
+      '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
       zod:

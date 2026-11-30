@@ -1,4 +1,4 @@
-# @poc/dynamic-entities
+# @tangebricks/dynamic-entities
 
 Create, list, read, update and delete for every entity a blueprint declares, interpreted at run time from the
 declaration (`createEntityRoutes({ entities })`). Mounted at `/api/<entity>` behind the workspace guard: every query is

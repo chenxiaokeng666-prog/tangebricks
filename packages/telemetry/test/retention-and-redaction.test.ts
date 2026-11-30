@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
-import { runGraph } from "@poc/runtime";
-import type { BrickManifest, D1Like, Executors, Registry } from "@poc/sdk";
+import { runGraph } from "@tangebricks/runtime";
+import type { BrickManifest, D1Like, Executors, Registry } from "@tangebricks/sdk";
 import { z } from "zod";
 import {
   REDACTED_PLACEHOLDER,

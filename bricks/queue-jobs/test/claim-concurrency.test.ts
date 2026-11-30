@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_queue_jobs.sql?raw";
 import jobsSource from "../src/jobs.ts?raw";
 import { JobQueueService, type Job } from "../src/jobs.ts";

@@ -1,4 +1,4 @@
-import { isValidSecretRefHandle } from "@poc/blueprint";
+import { isValidSecretRefHandle } from "@tangebricks/blueprint";
 import { useEffect, useMemo, useState } from "react";
 import type { TestStepResponse } from "../api.ts";
 import { getActiveRole, useStudioStore } from "../store.ts";

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { catalog as defaultCatalog } from "@poc/assembler/catalog";
-import type { Catalog } from "@poc/assembler";
+import { catalog as defaultCatalog } from "@tangebricks/assembler/catalog";
+import type { Catalog } from "@tangebricks/assembler";
 import { applyOps } from "./apply.ts";
 import type { BlueprintValidationError } from "./apply.ts";
 import { semanticHash } from "./hash.ts";

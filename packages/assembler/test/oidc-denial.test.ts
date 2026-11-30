@@ -6,7 +6,7 @@ import { createOidcMiddleware } from "../../../bricks/oidc-verify/src/index.ts";
 import { workspaceMiddleware } from "../../../bricks/multi-workspace/src/middleware.ts";
 import { createWorkspaceRoutes } from "../../../bricks/multi-workspace/src/routes.ts";
 import { createWalletRoutes } from "../../../bricks/credit-wallet/src/routes.ts";
-import { applyMigration, type D1Like } from "@poc/sdk";
+import { applyMigration, type D1Like } from "@tangebricks/sdk";
 import { Hono } from "hono";
 
 // Key generation and JWT signing helper for denial test suite
@@ -53,7 +53,7 @@ describe("Story UC9.6 / AC3: Blueprint assembly and denial suite with identity '
 
     const mainSource = res.files["src/index.ts"];
     expect(mainSource).toBeDefined();
-    expect(mainSource).toContain('import { oidcMiddleware } from "@poc/oidc-verify";');
+    expect(mainSource).toContain('import { oidcMiddleware } from "@tangebricks/oidc-verify";');
     expect(mainSource).toContain('app.use("/api/*", oidcMiddleware);');
   });
 

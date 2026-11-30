@@ -1,4 +1,4 @@
-import { scoped, type D1Like, type PaymentGateway } from "@poc/sdk";
+import { scoped, type D1Like, type PaymentGateway } from "@tangebricks/sdk";
 
 export type GatewayType = "stripe" | "lemonsqueezy" | "cashfree" | "paddle" | "custom";
 export type CheckoutSessionStatus = "pending" | "completed" | "expired" | "canceled";

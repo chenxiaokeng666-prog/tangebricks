@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { catalog } from "@poc/assembler/catalog";
-import { applyMigration } from "@poc/sdk";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { applyMigration } from "@tangebricks/sdk";
 import { countTokens } from "../../../../test/support/tokens.ts";
 import { createSqliteD1 } from "../../../../bricks/credit-wallet/client/test/support/sqlite-d1.ts";
 import migration from "../../migrations/0001_mcp_server.sql?raw";

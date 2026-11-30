@@ -22,8 +22,8 @@
 // STALE_ENTRY. The registry is empty: this suite passes with 0 failures.
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, test } from "vitest";
-import { sha256Hex } from "@poc/assembler";
-import { ALL_TOOLS } from "@poc/mcp-server";
+import { sha256Hex } from "@tangebricks/assembler";
+import { ALL_TOOLS } from "@tangebricks/mcp-server";
 import {
   deriveProjectTelemetrySecret,
   insertStepEvent,
@@ -33,7 +33,7 @@ import {
   upsertHttpRollup,
   upsertQueueMetrics,
   upsertRunRecord,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 import { compareWithRegistry, describeComparison, registryKeyOf } from "../../../test/support/attack-registry.ts";
 import type { RegistryEntry, RegistryViolation } from "../../../test/support/attack-registry.ts";
 import { app, createStudioApiApp, ensureStudioD1Schema } from "../src/index.ts";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectIntegrationToNodes } from "@poc/assembler";
+import { projectIntegrationToNodes } from "@tangebricks/assembler";
 import { analyzeSpec, extractGoogleDiscoveryOperations, extractOpenApi3Operations, importIntegrationSpec } from "../src/importer.ts";
 
 describe("UC3.4 Parameter fidelity importer tests", () => {

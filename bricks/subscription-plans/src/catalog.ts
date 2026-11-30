@@ -1,4 +1,4 @@
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 /**
  * Story 3.7: plans declared by configuration. The `planCatalog` setting (`"free:0:month,pro:100:month"`: a plan id, its

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ConnectionLookupSelector, D1Like, ExecutionContext, Executors, Registry } from "@poc/sdk";
+import type { ConnectionLookupSelector, D1Like, ExecutionContext, Executors, Registry } from "@tangebricks/sdk";
 import {
   StepEventSchema,
   collectSecretKeyedValues,
@@ -12,8 +12,8 @@ import {
   truncateTelemetryPreview,
   admitExecutingControlRequest,
   upsertRunRecord,
-} from "@poc/telemetry";
-import type { RunRecord, StepEvent } from "@poc/telemetry";
+} from "@tangebricks/telemetry";
+import type { RunRecord, StepEvent } from "@tangebricks/telemetry";
 import { resolveCaseAConnection } from "./connections.ts";
 import { resolveStepExpressions } from "./expressions.ts";
 import { collectConnectionSecretValues, collectConnectionsMapSecrets, getRegisteredTokenUrlsByApp } from "./integration-executor.ts";

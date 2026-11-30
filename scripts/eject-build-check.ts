@@ -7,10 +7,10 @@
  * (`npm run typecheck`, which must pass), builds it with `npx wrangler deploy --dry-run --outdir dist`, applies its migrations to a local D1
  * with `npx wrangler d1 migrations apply --local`, and runs the built Worker on that database (the folder's own Miniflare)
  * to check that GET /readyz answers ready. Nothing is deployed. Fails unless:
- * - eject's own self-check passes on the written folder (no `workspace:`, no path out of the folder, every @poc/* from vendor/);
- * - after the install, every installed @poc/* package, at any depth of node_modules, is the folder's own vendor/ copy, and
+ * - eject's own self-check passes on the written folder (no `workspace:`, no path out of the folder, every @tangebricks/* from vendor/);
+ * - after the install, every installed @tangebricks/* package, at any depth of node_modules, is the folder's own vendor/ copy, and
  *   no installed package resolves into this repository;
- * - wrangler's build reads nothing outside the folder and no @poc/* source from outside vendor/ (its metafile says);
+ * - wrangler's build reads nothing outside the folder and no @tangebricks/* source from outside vendor/ (its metafile says);
  * - /readyz answers 200 with every check ok once wrangler has applied the migrations.
  *
  * Usage:
@@ -40,7 +40,7 @@ export function metafileProblems(meta: { inputs?: Record<string, unknown> }, fol
   for (const input of Object.keys(meta.inputs ?? {})) {
     const abs = resolve(folder, input);
     if (!isInside(abs, folder)) problems.push(`the build read ${input}, outside the ejected folder`);
-    else if (/(^|\/)node_modules\/@poc\//.test(input)) problems.push(`the build read ${input}, not a vendor/ source`);
+    else if (/(^|\/)node_modules\/@tangebricks\//.test(input)) problems.push(`the build read ${input}, not a vendor/ source`);
   }
   return problems;
 }
@@ -68,7 +68,7 @@ function installedPackages(modules: string): Array<{ name: string; path: string 
   return out;
 }
 
-/** Problems with what npm installed: a @poc/* package (at any depth) that is not the folder's vendor/ copy, or any package resolving into the repo. */
+/** Problems with what npm installed: a @tangebricks/* package (at any depth) that is not the folder's vendor/ copy, or any package resolving into the repo. */
 export function installProblems(folder: string, repo: string): string[] {
   const problems: string[] = [];
   const modules = join(folder, "node_modules");
@@ -79,7 +79,7 @@ export function installProblems(folder: string, repo: string): string[] {
     const real = realpathSync(path);
     const shown = relative(folder, path).split("\\").join("/");
     if (isInside(real, repo)) problems.push(`${shown} resolves into the repository (${real})`);
-    if (name.startsWith("@poc/") && !isInside(real, vendor)) problems.push(`${shown} is not from vendor/ (${real})`);
+    if (name.startsWith("@tangebricks/") && !isInside(real, vendor)) problems.push(`${shown} is not from vendor/ (${real})`);
   }
   return problems;
 }

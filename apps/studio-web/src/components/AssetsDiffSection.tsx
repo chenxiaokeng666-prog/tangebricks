@@ -1,4 +1,4 @@
-import type { AssetsDiff } from "@poc/blueprint";
+import type { AssetsDiff } from "@tangebricks/blueprint";
 
 // Story 3.1: the public page files (static assets) a change adds, removes or edits. They are served to anyone, without the
 // access key, on the app's own origin, so a reviewer sees every file with its size and hash and the changed lines, under a

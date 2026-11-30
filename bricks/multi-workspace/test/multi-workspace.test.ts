@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_multi_workspace.sql?raw";
 import migration2 from "../migrations/0002_invite_email_expiry.sql?raw";
 import { createWorkspaceRoutes, type WorkspaceEnv } from "../src/index.ts";

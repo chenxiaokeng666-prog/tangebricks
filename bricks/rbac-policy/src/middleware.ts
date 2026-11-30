@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import { PERMISSION_RESOLVER_VAR, isApiKeyRequest, isDelegable } from "@poc/sdk";
-import type { D1Like, PermissionResolver, RequestContext } from "@poc/sdk";
+import { PERMISSION_RESOLVER_VAR, isApiKeyRequest, isDelegable } from "@tangebricks/sdk";
+import type { D1Like, PermissionResolver, RequestContext } from "@tangebricks/sdk";
 import { RbacService } from "./rbac.ts";
 
 export interface RbacContext {

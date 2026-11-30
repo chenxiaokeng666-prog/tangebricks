@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import { allowedOriginsFromEnv, createHttpGuard, isOriginAllowed } from "@poc/sdk";
-import type { TransactionalEmailSender } from "@poc/sdk";
+import { allowedOriginsFromEnv, createHttpGuard, isOriginAllowed } from "@tangebricks/sdk";
+import type { TransactionalEmailSender } from "@tangebricks/sdk";
 import { createBetterAuth, normalizeAuthHeaders } from "./auth.ts";
 import { requireAuth, type AuthAppEnv } from "./middleware.ts";
 

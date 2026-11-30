@@ -12,10 +12,10 @@ import {
   signControlPlaneRequest,
   signTelemetryPayload,
   signTelemetryWebhook,
-} from "@poc/telemetry";
-import { createRegistry, toyRegistry } from "@poc/sdk";
-import type { BrickManifest, Executor } from "@poc/sdk";
-import { toyExecutors } from "@poc/runtime";
+} from "@tangebricks/telemetry";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, Executor } from "@tangebricks/sdk";
+import { toyExecutors } from "@tangebricks/runtime";
 import { createProofRoutes } from "../src/worker/proof-routes.ts";
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
 

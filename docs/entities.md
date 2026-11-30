@@ -1,7 +1,7 @@
 # Entities: field types, relations and money
 
 A project declares its own tables as entities. One declaration drives everything: the migration the assembler writes
-(`entityDdl` in `@poc/sdk`), the validation and SQL of the deployed router (`@poc/dynamic-entities`), the OpenAPI
+(`entityDdl` in `@tangebricks/sdk`), the validation and SQL of the deployed router (`@tangebricks/dynamic-entities`), the OpenAPI
 document, and what the MCP tool `define_entity` and the blueprint ops `add_entity` / `update_entity` accept. Every value
 is checked twice: by the router's schema before it reaches the database, and by a CHECK constraint in the table.
 

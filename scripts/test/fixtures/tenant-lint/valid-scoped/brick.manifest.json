@@ -22,7 +22,7 @@
     "behaviourTest": "test/test.ts"
   },
   "worker": {
-    "package": "@poc/valid-scoped",
+    "package": "@tangebricks/valid-scoped",
     "routes": []
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { DeliveryChannel } from "@poc/sdk";
-import { EgressForbiddenError } from "@poc/sdk";
+import type { DeliveryChannel } from "@tangebricks/sdk";
+import { EgressForbiddenError } from "@tangebricks/sdk";
 import { thrownErrorCode } from "../src/delivery-http.ts";
 import { createZeptoMailAdapter } from "../src/zeptomail.ts";
 import invalidToken from "./fixtures/zeptomail/error.invalid-token.json";

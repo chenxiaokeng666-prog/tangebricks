@@ -3,8 +3,8 @@
 // change, the CSRF Origin check, the CORS allow-list, and the Origin check on the live-sync WebSocket.
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import { hashLegacySessionTokens, sha256HexString } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { hashLegacySessionTokens, sha256HexString } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { app as studioApp, ensureStudioD1Schema } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import { signInTestHuman } from "./human-session.ts";

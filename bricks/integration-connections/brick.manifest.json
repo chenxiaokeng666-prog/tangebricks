@@ -65,7 +65,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/integration-connections",
+    "package": "@tangebricks/integration-connections",
     "routes": [
       {
         "factory": "createIntegrationConnectionsRoutes",

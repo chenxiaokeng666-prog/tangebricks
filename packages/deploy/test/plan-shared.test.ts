@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProjectLock } from "@poc/assembler";
+import type { ProjectLock } from "@tangebricks/assembler";
 import { MockCloudflareControlPlane, createByocProvisioner } from "../src/index.ts";
 import type { DeployTarget } from "../src/index.ts";
 import { formatPlan } from "../src/provisioner/plan.ts";

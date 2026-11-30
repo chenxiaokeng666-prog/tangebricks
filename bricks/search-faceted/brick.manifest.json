@@ -38,7 +38,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/search-faceted",
+    "package": "@tangebricks/search-faceted",
     "routes": [
       {
         "factory": "createSearchRoutes",

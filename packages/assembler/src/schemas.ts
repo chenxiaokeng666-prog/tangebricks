@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PERMISSION_ID, isDefaultRoleSet, isForbiddenIntegrationHost } from "@poc/sdk";
+import { PERMISSION_ID, isDefaultRoleSet, isForbiddenIntegrationHost } from "@tangebricks/sdk";
 import { compare } from "./semver.ts";
 
 // Everything the assembler reads is checked here first, and everything it writes into source text comes from a value
@@ -12,13 +12,21 @@ const CAPABILITY = /^[a-z][a-z0-9-]{0,39}$/;
 const PROVIDES_ITEM = /^[a-z][a-z0-9-]{0,39}(?:@\d+\.\d+\.\d+)?$/;
 const REQUIRES_ITEM = /^[a-z][a-z0-9-]{0,39}(?:@(?:\*|\^?\d+\.\d+\.\d+|~?\d+\.\d+\.\d+|>=?\d+\.\d+\.\d+|<=?\d+\.\d+\.\d+|>|\^|~|>=|<=|<))?$/;
 const PACKAGE_NAME = /^(@[a-z0-9][a-z0-9-]{0,39}\/)?[a-z0-9][a-z0-9-]{0,39}$/;
-/** Story 3.6: a first-party package, or one of its subpath exports, a `$import` option names (`@poc/name` or `@poc/name/sub`). */
-const IMPORT_SPECIFIER = /^@poc\/[a-z0-9][a-z0-9-]{0,39}(\/[a-z0-9][a-z0-9-]{0,39})?$/;
+/** Story 3.6: a first-party package, or one of its subpath exports, a `$import` option names (`@tangebricks/name` or `@tangebricks/name/sub`). */
+const IMPORT_SPECIFIER = /^@tangebricks\/[a-z0-9][a-z0-9-]{0,39}(\/[a-z0-9][a-z0-9-]{0,39})?$/;
 /**
  * Story 3.6: the only modules a `$import` option may name. Each is a package subpath written to be handed to bricks (it
  * reads its keys from the Worker's env and holds no state); adding one is a reviewed change here.
  */
-export const IMPORTABLE_MODULES: readonly string[] = Object.freeze(["@poc/gateway-adapters/configured"]);
+export const IMPORTABLE_MODULES: readonly string[] = Object.freeze(["@tangebricks/gateway-adapters/configured"]);
+/**
+ * Story 6.15 migration note: a manifest written before the packages were renamed from @poc/* to @tangebricks/* (a
+ * pre-rename release tree's) names a `$import` module by its old name. It is read as the renamed module, before the
+ * schema checks it and before the assembler renders it. Any other value is returned as it is.
+ */
+export function normalizeImportSpecifier(specifier: string): string {
+  return specifier.startsWith("@poc/") ? `@tangebricks/${specifier.slice("@poc/".length)}` : specifier;
+}
 const MOUNT_PATH = /^\/[A-Za-z0-9/_*-]{0,100}$/;
 // A guard path may also contain the token {entity}, which stands for each declared entity's name in turn.
 const GUARD_PATH = /^\/(?:[A-Za-z0-9/_*-]|\{entity\}){0,100}$/;
@@ -77,13 +85,17 @@ export const valueExpr = z.union([
   z.strictObject({ $setting: z.string().regex(IDENTIFIER), requiredWhen: settingCondition.optional() }),
   z.strictObject({ $call: identifier }),
   /**
-   * Story 3.6: a named export of a first-party `@poc/*` package (or one of its subpath exports), passed as it is (not
+   * Story 3.6: a named export of a first-party `@tangebricks/*` package (or one of its subpath exports), passed as it is (not
    * called). The assembler imports it into the entry and adds the package to the app's dependencies; it is how a brick
    * takes code it must not depend on itself (a provider adapter). With `requiredWhen`, the option is passed (and the
    * package added) only while that condition on the brick's settings holds. Refused for an isolated or non-first-party
    * brick.
    */
-  z.strictObject({ $import: z.string().regex(IMPORT_SPECIFIER), export: identifier, requiredWhen: settingCondition.optional() }),
+  z.strictObject({
+    $import: z.preprocess((v) => (typeof v === "string" ? normalizeImportSpecifier(v) : v), z.string().regex(IMPORT_SPECIFIER)),
+    export: identifier,
+    requiredWhen: settingCondition.optional(),
+  }),
   /** The entities the owner declared, passed in as data (the assembler writes them to entities.json). */
   z.strictObject({ $entities: z.literal(true) }),
   z.strictObject({ $privacy: z.enum(["exportTenant", "eraseTenant"]) }),
@@ -416,7 +428,7 @@ export const NodePackManifestSchema = z.strictObject({
 });
 export type NodePackManifestFile = z.infer<typeof NodePackManifestSchema>;
 
-// Host rules live in @poc/sdk (egress-guard.ts) so the runtime egress guard and manifest validation share one source.
+// Host rules live in @tangebricks/sdk (egress-guard.ts) so the runtime egress guard and manifest validation share one source.
 export { isForbiddenIntegrationHost };
 
 const integrationUiObjectSchema = z.strictObject({
@@ -1617,7 +1629,7 @@ export const BlueprintSchema = z.strictObject({
   bricks: z.array(brickEntry).min(1).max(50),
   /** Either "stub" or the id of an enabled brick that provides user identity. */
   identity: brickId.default("stub"),
-  /** Declared entities, checked in full by parseEntities (@poc/sdk); here only that it is a list. */
+  /** Declared entities, checked in full by parseEntities (@tangebricks/sdk); here only that it is a list. */
   entities: z.array(z.unknown()).max(20).default([]),
   /** Optional v2 blueprint sections; worker assembly reads only project, identity, bricks, and entities. */
   workflows: z.array(z.unknown()).optional(),

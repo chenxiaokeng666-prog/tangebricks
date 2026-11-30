@@ -1,8 +1,8 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import { mapSchema } from "./schema-map.ts";
 import { derefObject, isPlainObject, sanitizeIdentifier, truncateText } from "./util.ts";
-import type { IntegrationOperationBody, IntegrationOperationBodyField } from "@poc/assembler";
+import type { IntegrationOperationBody, IntegrationOperationBodyField } from "@tangebricks/assembler";
 import type { OpenApiOpContext } from "./openapi3-params.ts";
 
 /** Maps the JSON / form-urlencoded request body of one operation (see report codes BODY_*). */

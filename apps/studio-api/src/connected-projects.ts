@@ -10,8 +10,8 @@
 // - Analytics Engine with a token decrypted from the org's vault for this one request.
 // The status key is sealed with PX_VAULT_KEY and never leaves this module except as the bearer of that one request.
 import { z } from "zod";
-import { DEFAULT_STATUS_PATH, EgressForbiddenError, assertPublicUrl, createPublicUrlFetch } from "@poc/sdk";
-import type { D1Like, HostResolver, ProjectStatusBody } from "@poc/sdk";
+import { DEFAULT_STATUS_PATH, EgressForbiddenError, assertPublicUrl, createPublicUrlFetch } from "@tangebricks/sdk";
+import type { D1Like, HostResolver, ProjectStatusBody } from "@tangebricks/sdk";
 import { decryptSecretValue, encryptSecretValue } from "./secrets-vault.ts";
 
 /** The traffic windows an overview may ask for. */

@@ -1,5 +1,5 @@
-import { NotConfiguredError } from "@poc/sdk";
-import type { GatewayOrder, PaymentGateway, WebhookVerification } from "@poc/sdk";
+import { NotConfiguredError } from "@tangebricks/sdk";
+import type { GatewayOrder, PaymentGateway, WebhookVerification } from "@tangebricks/sdk";
 import { WEBHOOK_TOLERANCE_MS, constantTimeEqual, hmacSha256, toHex } from "./webhook-signature.ts";
 
 /**

@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import { assemble } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { semanticHash } from "@poc/blueprint";
-import type { BlueprintBundle } from "@poc/blueprint";
+import { assemble } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { semanticHash } from "@tangebricks/blueprint";
+import type { BlueprintBundle } from "@tangebricks/blueprint";
 import aiCreditsPresetRaw from "../../../presets/ai-credits-saas.blueprint.json?raw";
 import b2bWorkspacePresetRaw from "../../../presets/b2b-workspace-app.blueprint.json?raw";
 import marketplacePresetRaw from "../../../presets/marketplace.blueprint.json?raw";

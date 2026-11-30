@@ -1,4 +1,4 @@
-import type { IntegrationOperation } from "@poc/assembler";
+import type { IntegrationOperation } from "@tangebricks/assembler";
 
 export function isRetryable(operation: Pick<IntegrationOperation, "method" | "sideEffects" | "idempotency">): boolean {
   const method = operation.method.toUpperCase();

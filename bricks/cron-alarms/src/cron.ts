@@ -1,4 +1,4 @@
-import { createPublicUrlFetch, isEgressForbiddenError, scoped, systemScope, type D1Like, type HostResolver, type PublicUrlFetcher } from "@poc/sdk";
+import { createPublicUrlFetch, isEgressForbiddenError, scoped, systemScope, type D1Like, type HostResolver, type PublicUrlFetcher } from "@tangebricks/sdk";
 
 /**
  * The most runs one schedule may replay in one tick under catchUp "all" (story 0.21, threat model B16): one schedule

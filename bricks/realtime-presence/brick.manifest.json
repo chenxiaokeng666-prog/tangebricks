@@ -40,7 +40,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/realtime-presence",
+    "package": "@tangebricks/realtime-presence",
     "routes": [
       {
         "factory": "createPresenceRoutes",

@@ -7,7 +7,7 @@
 // 1.18) stays in force: an id that is not a row of the target in the workspace is still refused.
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { createFromOpenApi, entityRoutes, updateFieldOf, updatedValue } from "../src/openapi-sample.ts";
 import type { OpenApiLike } from "../src/openapi-sample.ts";
 import { call, resetAndMigrate } from "./support/assembled-app.ts";

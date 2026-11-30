@@ -22,7 +22,7 @@
     "behaviourTest": "test/test.ts"
   },
   "worker": {
-    "package": "@poc/violating-direct-prepare",
+    "package": "@tangebricks/violating-direct-prepare",
     "routes": []
   }
 }

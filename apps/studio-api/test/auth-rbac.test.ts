@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration, sha256HexString } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration, sha256HexString } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import aiCreditsPresetRaw from "../../../presets/ai-credits-saas.blueprint.json?raw";
 import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import { app as studioApp } from "../src/index.ts";

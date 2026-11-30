@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
-import type { D1Like, D1Result, D1Statement } from "@poc/sdk";
+import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedDataBrowserRequest } from "../../studio-api/src/telemetry-reads.ts";

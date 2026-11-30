@@ -8,7 +8,7 @@ This runbook defines the Cohort-1 design partner composition rules, provisioning
 
 Cohort 1 consists of **5 design partners**, prioritizing technical builders first:
 - **`>= 1` `"agency"` partner**: Cloud/SaaS agencies building multi-tenant client backends and Stripe/Discord/Slack automation.
-- **`>= 1` `"mcp-first-dev"` partner**: Technical builders co-building primarily through Claude Code, Cursor, or Claude Desktop via `@poc/mcp-server` alongside the Studio canvas.
+- **`>= 1` `"mcp-first-dev"` partner**: Technical builders co-building primarily through Claude Code, Cursor, or Claude Desktop via `@tangebricks/mcp-server` alongside the Studio canvas.
 - **`"solo-founder"` partners**: Technical solo founders admitted after the initial Connect Cloudflare drop-off read confirms `dropOffRate <= 25%` (`cp9TriggerFired === false`).
 
 ### Default Cohort-1 Roster (`DEFAULT_COHORT_1_PARTNERS`)

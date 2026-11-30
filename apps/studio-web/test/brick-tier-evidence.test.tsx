@@ -44,7 +44,7 @@ const customCatalog: Record<string, CatalogBrickManifest> = {
         assertionCount: 15,
       },
     },
-    worker: { package: "@poc/test-beta", routes: [] },
+    worker: { package: "@tangebricks/test-beta", routes: [] },
   },
   "test-unverified-brick": {
     manifestVersion: 2,
@@ -62,7 +62,7 @@ const customCatalog: Record<string, CatalogBrickManifest> = {
       category: "developer",
       summary: "A brick with no tier evidence",
     },
-    worker: { package: "@poc/test-unverified", routes: [] },
+    worker: { package: "@tangebricks/test-unverified", routes: [] },
   },
 };
 

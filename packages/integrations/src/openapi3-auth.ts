@@ -1,8 +1,8 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import { hasUnsupportedScheme, parseSecurityRequirements, satisfiesRequirement } from "./security.ts";
 import type { extractSpecSecurity } from "./security.ts";
-import type { IntegrationAuthDefinition } from "@poc/assembler";
+import type { IntegrationAuthDefinition } from "@tangebricks/assembler";
 import type { OpenApiOpContext } from "./openapi3-params.ts";
 
 type SpecSecurity = ReturnType<typeof extractSpecSecurity>;

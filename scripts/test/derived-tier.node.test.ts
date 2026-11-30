@@ -421,7 +421,7 @@ describe("UC5.6 check-manifests conformance gate integration", () => {
     writeFileSync(join(brickDir, "migrations", "0001_init.sql"), "CREATE TABLE items (id TEXT);");
     writeFileSync(join(brickDir, "src", "index.ts"), "export const routes = () => ({});");
     writeFileSync(join(brickDir, "test", "test.test.ts"), "test('ok', () => {});");
-    writeFileSync(join(brickDir, "package.json"), JSON.stringify({ name: `@poc/${options.brickId}`, version: "1.0.0" }));
+    writeFileSync(join(brickDir, "package.json"), JSON.stringify({ name: `@tangebricks/${options.brickId}`, version: "1.0.0" }));
     writeFileSync(join(brickDir, "CHANGELOG.md"), "# Changelog\n");
 
     const manifest: Record<string, any> = {
@@ -445,7 +445,7 @@ describe("UC5.6 check-manifests conformance gate integration", () => {
         behaviourTest: "test/test.test.ts",
       },
       worker: {
-        package: `@poc/${options.brickId}`,
+        package: `@tangebricks/${options.brickId}`,
         routes: [{ factory: "routes", mountAt: "/test", options: {} }],
       },
     };

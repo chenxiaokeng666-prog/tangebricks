@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
-import { assemble, hashFiles, sha256Hex } from "@poc/assembler";
+import { assemble, hashFiles, sha256Hex } from "@tangebricks/assembler";
 import { catalog } from "../../assembler/catalog.generated.ts";
-import { toyRegistry } from "@poc/sdk";
+import { toyRegistry } from "@tangebricks/sdk";
 import {
   BlueprintStateSchema,
   EntityDefinitionSchema,

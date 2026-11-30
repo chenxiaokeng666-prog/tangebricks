@@ -1,4 +1,4 @@
-# @poc/subscription-plans
+# @tangebricks/subscription-plans
 
 Plans and each workspace's subscription: a platform-wide plan catalog with prices and features, one subscription per
 workspace (provisioned on the default tier the first time it is read), feature and quota checks, and optional plan
@@ -37,7 +37,7 @@ curl -X POST "$APP/api/plans" -b cookies.txt -H "Origin: $APP" -H "Content-Type:
 Gate one of your routes on a plan feature:
 
 ```ts
-import { requireFeature } from "@poc/subscription-plans";
+import { requireFeature } from "@tangebricks/subscription-plans";
 
 app.post("/api/ai/deep-analysis", requireFeature("deep_ai"), handler); // 403 FEATURE_NOT_AVAILABLE otherwise
 ```
@@ -65,7 +65,7 @@ priced plan's credits.
 
 The Worker secrets are credit-wallet's (`PX_PAYMENT_KEY_ID`, `PX_PAYMENT_SECRET_KEY`; see its README), plus for Stripe
 this brick's own endpoint signing secret `PX_PLANS_WEBHOOK_SECRET` (falling back to `PX_PAYMENT_WEBHOOK_SECRET`). The
-assembler then passes `resolvePaymentGateway` from `@poc/gateway-adapters/configured`; the brick never imports a provider
+assembler then passes `resolvePaymentGateway` from `@tangebricks/gateway-adapters/configured`; the brick never imports a provider
 package. A host can pass its own `gateway` route option instead.
 
 ```sh

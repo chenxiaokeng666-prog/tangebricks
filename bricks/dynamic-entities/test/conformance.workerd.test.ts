@@ -1,6 +1,6 @@
-import { runBrickConformance } from "@poc/harness/conformance";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
 import { Hono } from "hono";
-import { entityDdl, parseEntities } from "@poc/sdk";
+import { entityDdl, parseEntities } from "@tangebricks/sdk";
 import { createEntityRoutes, type EntityEnv } from "../src/index.ts";
 
 const declarations = [

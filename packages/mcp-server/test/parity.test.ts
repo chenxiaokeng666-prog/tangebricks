@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OP_TYPES } from "@poc/blueprint";
+import { OP_TYPES } from "@tangebricks/blueprint";
 import { DESTRUCTIVE_OP_KINDS, MONEY_AFFECTING_BRICKS, OP_SAFETY_METADATA, TOOLS } from "../src/index.ts";
 import { extractStudioApiRoutes, verifyMcpParity } from "../../../scripts/mcp-parity.ts";
 

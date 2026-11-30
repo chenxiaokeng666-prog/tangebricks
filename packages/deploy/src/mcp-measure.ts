@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { assemble } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import { assemble } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
 import { projectHash } from "../../mcp-server/src/index.ts";
 import type { CallRecord } from "./provisioner/cloudflare.ts";
 

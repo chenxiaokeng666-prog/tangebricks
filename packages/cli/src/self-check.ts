@@ -10,9 +10,9 @@ import { SOURCE_FILE, escapes, exportTarget, importSpecifiers, isRelative, isRun
 /** Where the vendored first-party packages live in an ejected folder. */
 export const VENDOR_DIR = "vendor";
 /** The scope of this repository's first-party packages. */
-export const FIRST_PARTY_SCOPE = "@poc/";
+export const FIRST_PARTY_SCOPE = "@tangebricks/";
 /** Text the generated headers carried that must not survive an eject. */
-const FORBIDDEN_HEADER_TEXT = ["Do not edit", "Assembled by @poc/assembler", "Emitted by @poc/assembler"];
+const FORBIDDEN_HEADER_TEXT = ["Do not edit", "Assembled by @tangebricks/assembler", "Emitted by @tangebricks/assembler"];
 /**
  * SQL migrations are kept byte for byte: the app's readiness check compares each one's sha256 with the one the database
  * recorded when it ran, so a rewritten comment would read as a changed migration. Their "do not edit" stays true: change a

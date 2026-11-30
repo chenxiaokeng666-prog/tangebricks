@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { ensureStudioD1Schema } from "./blueprint-do.ts";
 import { computeOnboardingFunnelAnalytics, generateUuidV7, recordStudioOnboardingEvent } from "./security/token-vault.ts";
 import type { StudioOnboardingStep } from "./security/token-vault.ts";

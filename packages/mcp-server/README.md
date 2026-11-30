@@ -1,4 +1,4 @@
-# @poc/mcp-server
+# @tangebricks/mcp-server
 
 The MCP endpoint (AD-S13): the tool surface an AI agent uses to read and change a blueprint, build it, test it and deploy it. It runs standalone (`createMcpApp`) or hosted by Studio (`/mcp` in `apps/studio-api`), where the caller is a scoped, per-project MCP token.
 

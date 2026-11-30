@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { createBetterAuth } from "../bricks/core-auth/src/auth.ts";
 import { sealWorkspaceCredentials, unsealWorkspaceCredentials } from "../bricks/integration-connections/src/index.ts";
 import { unsealPxConnectionSecret } from "../bricks/webhook-gateway/src/index.ts";

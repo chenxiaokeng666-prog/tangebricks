@@ -1,4 +1,4 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import type { ReportCollector } from "./report.ts";
 import { derefObject, isPlainObject, resolveJsonPointerRef, sanitizeOperationId, truncateText } from "./util.ts";
@@ -9,7 +9,7 @@ import type { OpenApiOpContext } from "./openapi3-params.ts";
 import { extractOpenApiBody } from "./openapi3-body.ts";
 import { reportOpenApiAuth } from "./openapi3-auth.ts";
 import type { CurationConfig } from "./curation.ts";
-import type { IntegrationAuthDefinition, IntegrationOperation } from "@poc/assembler";
+import type { IntegrationAuthDefinition, IntegrationOperation } from "@tangebricks/assembler";
 /**
  * Extracts normalized operations from an OpenAPI 3.0 / 3.1 document.
  */

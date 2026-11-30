@@ -1,4 +1,4 @@
-# @poc/oidc-verify
+# @tangebricks/oidc-verify
 
 Bearer-token verification for any OpenID Connect provider. `oidcMiddleware` (or `createOidcMiddleware(config)`) checks
 the token's signature against the issuer's JWKS (RS256, ES256, EdDSA) or a shared HS256 secret, checks `iss`, `aud`,
@@ -37,13 +37,13 @@ values given there win over the env.
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow.
 
 - **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
-  depend on both tarballs (`file:` paths) and override `@poc/sdk` to the sdk tarball. Runtime dependencies: `@poc/sdk`
+  depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball. Runtime dependencies: `@tangebricks/sdk`
   and `hono`.
 - **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
 - **Mount.** Put it first, before every route that needs a caller:
 
   ```ts
-  import { createOidcMiddleware } from "@poc/oidc-verify";
+  import { createOidcMiddleware } from "@tangebricks/oidc-verify";
 
   const verify = createOidcMiddleware({
     issuer: "https://idp.example.com",

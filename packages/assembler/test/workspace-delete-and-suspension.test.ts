@@ -13,7 +13,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
 import { Hono } from "hono";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { catalog } from "../catalog.generated.ts";
 import { SUSPENSION_EXEMPT, exemptPathPattern } from "../src/assemble.ts";
 import { computeMaxCompatible } from "../../../scripts/max-compatible.ts";

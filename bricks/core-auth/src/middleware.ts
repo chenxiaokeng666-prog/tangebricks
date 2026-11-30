@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import type { AuthUser } from "@poc/sdk";
+import type { AuthUser } from "@tangebricks/sdk";
 import { resolveAuthSession } from "./auth.ts";
 import type { AuthEnv } from "./auth.ts";
 

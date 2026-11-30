@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import {
   SIGNED_AT_HEADER,
   TELEMETRY_SIGNATURE_HEADER,
@@ -14,7 +14,7 @@ import {
   upsertHttpRollup,
   upsertQueueMetrics,
   upsertRunRecord,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 import { createProofRoutes } from "../src/worker/proof-routes.ts";
 import { workspaceHasBrowsableData } from "../src/worker/data-browser.ts";
 

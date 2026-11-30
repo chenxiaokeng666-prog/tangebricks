@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, test } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { SCRIPTED_EXPECTED, describeDifferences, runScriptedCheck, scriptedCheckPasses } from "../src/scripted-check.ts";
 import type { Send } from "../src/scripted-check.ts";
 

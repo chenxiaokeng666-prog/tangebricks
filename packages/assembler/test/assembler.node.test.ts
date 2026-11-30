@@ -60,9 +60,9 @@ describe("the two-brick blueprint", () => {
     expect(entry.indexOf('app.use("/api/*", stubIdentity)')).toBeLessThan(guard);
     expect(guard).toBeLessThan(entry.indexOf("createWalletRoutes({"));
     // Story 0.9: no payment gateway is wired by default; the fake is for tests that inject it.
-    expect(entry).toContain('import { createWalletRoutes } from "@poc/credit-wallet";');
+    expect(entry).toContain('import { createWalletRoutes } from "@tangebricks/credit-wallet";');
     expect(entry).not.toContain("createFakeGateway");
-    expect(entry).toContain('import { createWorkspaceRoutes, requireNotSuspended, workspaceMiddleware } from "@poc/multi-workspace";');
+    expect(entry).toContain('import { createWorkspaceRoutes, requireNotSuspended, workspaceMiddleware } from "@tangebricks/multi-workspace";');
     // Story 1.10: right after each workspace guard, the suspension check, and the delete route gets the purge.
     for (const path of ["/api/wallet", "/api/wallet/*", "/api/payments/create-order"]) {
       expect(entry).toContain(`app.use("${path}", workspaceMiddleware);\napp.use("${path}", notSuspended_workspace_context);`);
@@ -107,7 +107,7 @@ describe("the two-brick blueprint", () => {
     });
     expect(JSON.parse(result.files["package.json"]!)).toMatchObject({
       name: "invoice-flow",
-      dependencies: { "@poc/credit-wallet": "workspace:*", "@poc/multi-workspace": "workspace:*", hono: "4.13.20", zod: "4.6.7" },
+      dependencies: { "@tangebricks/credit-wallet": "workspace:*", "@tangebricks/multi-workspace": "workspace:*", hono: "4.13.20", zod: "4.6.7" },
     });
     expect(JSON.parse(result.files["project.json"]!).migrations).toHaveLength(7);
   });
@@ -488,7 +488,9 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "migrations/0006_credit-wallet__0004_milli_credits.sql": "64881c99f808c5139e20c16415f289f51a746e4bca84e7c5150116d0e02ad57e",
       "migrations/0007_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
       "openapi.json": "c77c2e7c33606f6a369cf1b1a90809da38adaa3a5145d15159f30fb704c49487",
-      "package.json": "c9446d18c11331be16e33709dfedeaa73710f0da02f82d5392b71a330699ffbc",
+      // Story 6.15: the packages were renamed from @poc/* to @tangebricks/*, so the files that name them (package.json, the entry,
+      // the privacy manifest and wrangler.jsonc, by their imports, dependencies and "Assembled by" headers) changed.
+      "package.json": "08300f8b4b7bdd1088f7215e1b205241530e37461c822ac9abf679ec9f968845",
       // Stories 2.9 and 2.11: credit-wallet 1.1.0, then 1.2.0 (version bumps) change project.json (which records brick
       // versions) and the entry (its BUILD_SHA).
       // Story 3.4: multi-workspace 2.0.0 (a version bump only; no permission resolver in this app) changes project.json
@@ -498,9 +500,9 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "project.json": "0708c598de35fde2f7f647d26fa537c2e7639497b3925a6752db849168afe396",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (the workspace-data purge, the suspension check and its app.use lines).
-      "src/index.ts": "cbcd1e5bd665587fa1f4d2ed7d7d8262cd70145c3ec4f95d72afd19110e0553d",
-      "src/privacy.generated.ts": "ba26b34aa0ccb0c17252bd363257922513fec8cd5e9f0524960cab369667d1cb",
-      "wrangler.jsonc": "d678c83f4dd70ff4bfc1dc7e2e75953a9a8d0e0216061d82308bd562c1f4625b",
+      "src/index.ts": "028002cd614786fdc002269ee1d7b8a19e81c223ba3bb0eb4adb43b320e7b64c",
+      "src/privacy.generated.ts": "330ba401f83c9a1da63158c6a5678e91cbeb1191ab26b17d02a955346c7a101b",
+      "wrangler.jsonc": "f152b12604a300e0b375ac96cb24249770a3e1ca4ba8cd84cef896a59c0568a4",
     });
 
     const invoiceFlowHashes = await hashFiles(files(INVOICE_FLOW_BLUEPRINT).files);
@@ -517,7 +519,8 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "migrations/0007_entity__invoices.sql": "43c67676212cbfd376e0479b1fe3e955c054eb127b09e84ad0922012e1a445ff",
       "migrations/0008_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
       "openapi.json": "fc78a27cbc505836cef15723d4c63e5feed04a53f4071a2ef1f7868d8a7fe902",
-      "package.json": "58b30a29bfd0e01247373021a5a6073c63b86dbd13d1c34355c4324abb134c50",
+      // Story 6.15: the package rename changed package.json, the entry, the privacy manifest and wrangler.jsonc, as above.
+      "package.json": "09e0874ce8e4e07ceb05a10ecf191d98bb5d95fcee446ee112537785e4bb4e40",
       // Story 2.11: credit-wallet 1.2.0 changes project.json and the entry (BUILD_SHA), as above.
       // Story 3.4: multi-workspace 2.0.0 and dynamic-entities 1.1.0 (version bumps only; no permission resolver in this
       // app) change project.json and the entry's BUILD_SHA.
@@ -527,9 +530,9 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "src/entities.json": "5b153446783e693c0ada62b9c2626071e38f3e3e9bb047dd5a3a39c24179ba0a",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (purge, including the declared entity's table, and the suspension check).
-      "src/index.ts": "bc8306c681a62a53f71676ef29ebfb367ead4f8d6286b7b4762d6020e668849c",
-      "src/privacy.generated.ts": "bc55b8ec274212576be78816651cd415ba40a3bc82e750fd25267acc576917dd",
-      "wrangler.jsonc": "d7c0046626c2da81eca662bc64f38619da75b0d48f4978b1dc37ecf5eb8c3c0b",
+      "src/index.ts": "e6eb9b5a2b9de22632f6087f8c42a1b16fb30683e1f8429a36ba8aa1b2b1b995",
+      "src/privacy.generated.ts": "b39a4e672ebcf4772fb9ee52947c5c77770af20ee9694f9ca863e39bc696b575",
+      "wrangler.jsonc": "eeea48db4f51d12b62d2129dc27274b2686d605957c4317ee9cd6f15ca289df3",
     });
   });
 
@@ -551,7 +554,9 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "migrations/0006_cron-alarms__0002_catch_up.sql": "4d7aa86c89511f06dbf65e841ce31bb7f84d825da41d3317bb84a21921f52011",
       "migrations/0007_shell__px_schedules.sql": "5876bb9226cf588bb29d757b10c46b24ed970f60e1d0964964b734285e11e752",
       "openapi.json": "c3964d819bb933d81d0c6e576db76ab8e01a0c3ff8ce7ebc94b36d87b7f8956c",
-      "package.json": "44606884d6a042dad2cb29c771257621676d21cb0e390e8b1ef12ba833426bef",
+      // Story 6.15: the @poc/* to @tangebricks/* package rename changed package.json, the entry, the privacy manifest and
+      // wrangler.jsonc (their imports, dependencies and "Assembled by" headers).
+      "package.json": "af6282a1fd13bb753f0f6ffcf193fd6a69a416bb1e3fd1a456418af852ff75a8",
       // Story 3.4: multi-workspace 2.0.0 and audit-trail 1.1.0 (version bumps only) change project.json and BUILD_SHA.
       // Story 3.8: audit-trail 1.2.0 (a version bump only: mcp.* joins the reserved actions; no public-api-keys here, so no
       // /mcp) changes project.json and the entry's BUILD_SHA again. Every other file is as before.
@@ -559,9 +564,9 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "project.json": "26341e768be251fc33c520a00e504e166f07fe627db94d3968a933dee155ee25",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 6.5: the scheduled handler's env types DB as D1Like (it was unknown), with its type-only import.
-      "src/index.ts": "7cafe5ba209421149f788b82cabdaabde8f85bac0ac9a60d273672953f00be75",
-      "src/privacy.generated.ts": "7f4322f58ee6a55f3804d2083a792725f779a951b2694709249a8e20159bfe3d",
-      "wrangler.jsonc": "85a0ab37dcde7ee01d8eba1e1549a27580973cbc6620000388435027176f298c",
+      "src/index.ts": "2c2c88a45a44256cd105eaadf8a234b06b9c3723d5da6622835752aeb2badd1e",
+      "src/privacy.generated.ts": "80c5360cbd6da7af4831935dae4f8b03b26b0a8c5484101ef437428a5ebb21cf",
+      "wrangler.jsonc": "357965185dae73a8e90414828e1d5c7689f677d6a5cd0f598013c47775c194b0",
     });
   });
 
@@ -586,7 +591,7 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
     );
     const out = files({ project: "limited-app", bricks: ["guard-brick", "limited-brick"] }, c);
     const entry = out.files["src/index.ts"]!;
-    expect(entry).toContain('import { createHttpGuard, rateLimit } from "@poc/sdk";');
+    expect(entry).toContain('import { createHttpGuard, rateLimit } from "@tangebricks/sdk";');
     const poke = entry.indexOf(
       'app.on("POST", "/api/things/:thingId/poke", rateLimit({"bucket":"things-poke","limit":7,"windowSeconds":60,"key":"param:thingId"}));',
     );
@@ -731,7 +736,7 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
     });
     expect(coreAuthOut.files["src/identity.stub.ts"]).toBeUndefined();
     expect(coreAuthOut.files["src/index.ts"]).not.toContain("stubIdentity");
-    expect(coreAuthOut.files["src/index.ts"]).toContain('import { createAuthRoutes, sessionMiddleware } from "@poc/core-auth";');
+    expect(coreAuthOut.files["src/index.ts"]).toContain('import { createAuthRoutes, sessionMiddleware } from "@tangebricks/core-auth";');
     expect(coreAuthOut.files["src/index.ts"]).toContain('app.use("/api/*", sessionMiddleware);');
     expect(JSON.parse(coreAuthOut.files["project.json"]!).identity).toBe("core-auth");
 

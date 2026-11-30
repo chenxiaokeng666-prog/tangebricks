@@ -1,5 +1,5 @@
-import { parseEntities } from "@poc/sdk";
-import type { Entity, EntityField } from "@poc/sdk";
+import { parseEntities } from "@tangebricks/sdk";
+import type { Entity, EntityField } from "@tangebricks/sdk";
 import type { Blueprint, BrickManifestFile, Catalog } from "./schemas.ts";
 
 // Builds a deterministic OpenAPI 3.1.0 specification from a blueprint and its enabled bricks.

@@ -3,11 +3,11 @@ import { z } from "zod";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { assemble } from "@poc/assembler";
-import type { Catalog } from "@poc/assembler";
+import { assemble } from "@tangebricks/assembler";
+import type { Catalog } from "@tangebricks/assembler";
 import { catalog } from "../../assembler/catalog.generated.ts";
 import { runGraph, toyExecutors } from "../src/index.ts";
-import { createRegistry, toyRegistry } from "@poc/sdk";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
 import { node, wire } from "./graphs.ts";
 
 const requireDeploy = createRequire(join(process.cwd(), "packages/deploy/package.json"));

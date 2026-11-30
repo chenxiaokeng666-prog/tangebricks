@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ProjectLock } from "@poc/assembler";
+import type { ProjectLock } from "@tangebricks/assembler";
 import { describePlan, planLockChanges, planMigrations } from "./plan-core.ts";
 import type { PlannedBrick, PlannedMigration, PlannedSetting } from "./plan-core.ts";
 import { DEPLOY_HISTORY_TABLE, DEPLOY_TABLE, MIGRATIONS_TABLE, fingerprintOf, readAccountState, uploadMetadata } from "./deploy.ts";

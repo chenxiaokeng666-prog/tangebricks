@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_vector_memory.sql?raw";
 import { VectorMemoryService, cosineSimilarity, chunkText, createVectorRoutes } from "../src/index.ts";
 import type { VectorEnv } from "../src/middleware.ts";

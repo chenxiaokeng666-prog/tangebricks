@@ -1,4 +1,4 @@
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 /**
  * Story 3.5: hard daily caps on model calls, so the account the app runs on can never run up a large bill.

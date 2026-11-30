@@ -1,6 +1,6 @@
 # Brick Conformance Kit
 
-The Shared Brick Conformance Kit (`@poc/harness/conformance`) provides a standardized verification harness ensuring every brick in the catalog satisfies baseline tenancy, safety, and migration contracts before earning production readiness.
+The Shared Brick Conformance Kit (`@tangebricks/harness/conformance`) provides a standardized verification harness ensuring every brick in the catalog satisfies baseline tenancy, safety, and migration contracts before earning production readiness.
 
 ## Baseline Checks
 
@@ -68,7 +68,7 @@ While the conformance kit verifies baseline contracts, each check has explicit b
 Adopting the conformance kit requires a single test file of fewer than 15 lines in `bricks/<name>/test/conformance.workerd.test.ts`:
 
 ```typescript
-import { runBrickConformance } from "@poc/harness/conformance";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
 import { createAuditRoutes } from "../src/index.ts";
 
 runBrickConformance({

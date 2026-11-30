@@ -73,7 +73,7 @@ function createFakeBricksWorkspace(spec: FakeBrickSpec): string {
       behaviourTest: "test/fake.test.ts",
     },
     worker: {
-      package: `@poc/${spec.id}`,
+      package: `@tangebricks/${spec.id}`,
       routes: [
         {
           factory: "createItemRoutes",
@@ -88,13 +88,13 @@ function createFakeBricksWorkspace(spec: FakeBrickSpec): string {
   };
 
   const basePkg: Record<string, unknown> = {
-    name: `@poc/${spec.id}`,
+    name: `@tangebricks/${spec.id}`,
     version: "1.0.0",
     private: true,
     type: "module",
     exports: { ".": "./src/index.ts" },
     dependencies: {
-      "@poc/sdk": "workspace:*",
+      "@tangebricks/sdk": "workspace:*",
       hono: "4.13.13",
       zod: "4.6.7",
     },
@@ -179,7 +179,7 @@ describe("scripts/check-manifests.ts conformance checks", () => {
       manifest: {
         settings: {},
         worker: {
-          package: "@poc/undeclared-setting",
+          package: "@tangebricks/undeclared-setting",
           routes: [{ factory: "createItemRoutes", mountAt: "/api", options: {} }],
         },
       },
@@ -205,7 +205,7 @@ export function createItemRoutes(options: { undeclaredLimit?: number } = {}) {
         id,
         manifest: {
           worker: {
-            package: `@poc/${id}`,
+            package: `@tangebricks/${id}`,
             routes: [{ factory: "createItemRoutes", mountAt: "/api", options: { maxItems: { $setting: "maxItems" }, [key]: value } }],
           },
         },
@@ -237,7 +237,7 @@ export function createItemRoutes() {
       id: "dep-mismatch",
       pkg: {
         dependencies: {
-          "@poc/sdk": "workspace:*",
+          "@tangebricks/sdk": "workspace:*",
           hono: "4.12.0",
           zod: "4.6.7",
         },
@@ -379,7 +379,7 @@ CREATE TABLE IF NOT EXISTS global_items (
       id: "json-check",
       pkg: {
         dependencies: {
-          "@poc/sdk": "workspace:*",
+          "@tangebricks/sdk": "workspace:*",
           hono: "4.10.0",
           zod: "4.6.7",
         },

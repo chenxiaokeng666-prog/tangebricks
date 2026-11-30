@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { runStoredGraph, APP_WORKSPACE, GRAPH_MIGRATIONS, GRAPH_TABLE } from "../src/worker/graph-run.ts";
 import type { StepConfig, StepLike } from "../src/worker/graph-run.ts";
-import { createRegistry, toyRegistry } from "@poc/sdk";
-import type { BrickManifest, Executor } from "@poc/sdk";
-import { toyExecutors } from "@poc/runtime";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, Executor } from "@tangebricks/sdk";
+import { toyExecutors } from "@tangebricks/runtime";
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
 
 // UC7.2: the retry and timeout policy of a node step comes from what the node declares (sideEffects, idempotent), and the

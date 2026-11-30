@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
-import { createRegistry } from "@poc/sdk";
-import type { D1Like, Executor } from "@poc/sdk";
+import { createRegistry } from "@tangebricks/sdk";
+import type { D1Like, Executor } from "@tangebricks/sdk";
 import {
   TELEMETRY_SIGNATURE_HEADER,
   deriveProjectTelemetrySecret,
@@ -11,7 +11,7 @@ import {
   listStepEventsForRun,
   verifyTelemetrySignature,
   verifyTelemetryWebhook,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 import { GraphWorkflow, toyExecutors } from "../src/index.ts";
 import type { Graph } from "../src/index.ts";
 
@@ -61,7 +61,7 @@ const testRegistry = createRegistry([
   },
 ]);
 
-describe("@poc/runtime — 3-node GraphWorkflow telemetry, retries, and secret redaction", () => {
+describe("@tangebricks/runtime — 3-node GraphWorkflow telemetry, retries, and secret redaction", () => {
   beforeEach(async () => {
     await ensureTelemetryTables(db);
     await db.batch([db.prepare("DELETE FROM px_step_events"), db.prepare("DELETE FROM px_runs")]);

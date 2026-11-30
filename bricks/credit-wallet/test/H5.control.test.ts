@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import { attach, record } from "@poc/harness";
+import { attach, record } from "@tangebricks/harness";
 import type { D1Like } from "../src/d1.ts";
 import { runControlOp, seedControl, setupControl } from "./support/cephlow-control.ts";
 import { type Outcome, type Workload, violations, workload } from "./support/workload.ts";

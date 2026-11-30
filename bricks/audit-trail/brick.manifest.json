@@ -58,7 +58,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/audit-trail",
+    "package": "@tangebricks/audit-trail",
     "capabilityExports": {
       "audit-logging": [
         "auditRecorder"

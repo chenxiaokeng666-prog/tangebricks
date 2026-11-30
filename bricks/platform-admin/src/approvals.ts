@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import type { AuthUser, D1Like, D1Statement } from "@poc/sdk";
-import { apiKeyCreatorId, authUserId, isApiKeyRequest, isPlatformOperator } from "@poc/sdk";
+import type { AuthUser, D1Like, D1Statement } from "@tangebricks/sdk";
+import { apiKeyCreatorId, authUserId, isApiKeyRequest, isPlatformOperator } from "@tangebricks/sdk";
 
 // The opt-in user approval gate (story 2.6). `pa_user_approvals` is this brick's own platform-wide table (one row per
 // person, no workspace), so every query here is written out and bound by user id.

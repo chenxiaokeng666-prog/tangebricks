@@ -1,8 +1,8 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { findWorkspaceMembership, isApiKeyRequest, parsePermissionId, requirePermission } from "@poc/sdk";
-import type { RequestContext } from "@poc/sdk";
+import { findWorkspaceMembership, isApiKeyRequest, parsePermissionId, requirePermission } from "@tangebricks/sdk";
+import type { RequestContext } from "@tangebricks/sdk";
 import { RbacService } from "./rbac.ts";
 import type { Permission } from "./rbac.ts";
 import { decideBrickPermission, rbacMiddleware } from "./middleware.ts";

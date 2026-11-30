@@ -60,7 +60,7 @@ const config: KnipConfig = {
         "src/worker/graph-workflow.ts",
         "src/worker/proof-routes.ts",
         "src/worker/catalog-bricks.ts",
-        // Imported as @poc/deploy/worker/limits-probe from the Worker that scripts/probe-workflow-limits.ts generates.
+        // Imported as @tangebricks/deploy/worker/limits-probe from the Worker that scripts/probe-workflow-limits.ts generates.
         "src/worker/limits-probe.ts",
       ],
     },

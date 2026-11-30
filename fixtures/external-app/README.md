@@ -1,8 +1,8 @@
 # External app fixture
 
-A small project that uses bricks the way a project outside this monorepo would: it installs `@poc/sdk`,
-`@poc/multi-workspace`, `@poc/credit-wallet`, `@poc/audit-trail`, `@poc/edge-traffic-armor`, `@poc/oidc-verify`,
-`@poc/rbac-policy` and `@poc/platform-admin` from packed tarballs and mounts them on its own Hono app in `src/index.ts`. It is not a workspace package (`fixtures/` is outside the `pnpm-workspace.yaml` globs).
+A small project that uses bricks the way a project outside this monorepo would: it installs `@tangebricks/sdk`,
+`@tangebricks/multi-workspace`, `@tangebricks/credit-wallet`, `@tangebricks/audit-trail`, `@tangebricks/edge-traffic-armor`, `@tangebricks/oidc-verify`,
+`@tangebricks/rbac-policy` and `@tangebricks/platform-admin` from packed tarballs and mounts them on its own Hono app in `src/index.ts`. It is not a workspace package (`fixtures/` is outside the `pnpm-workspace.yaml` globs).
 
 `package.json` holds `TARBALL:<name>` placeholders. `test/external-app.node.test.ts` packs the packages, copies this
 directory to a temp directory outside the repo, replaces the placeholders with `file:` paths to the tarballs, installs,

@@ -1,4 +1,4 @@
-# @poc/metered-usage
+# @tangebricks/metered-usage
 
 Usage metering: a platform-wide catalog of meters (`api_calls`, `tokens`, `storage_gb`, ...), usage events a workspace
 sends against them, and per-workspace monthly totals. Each event and its total change are one atomic batch, so racing
@@ -35,7 +35,7 @@ To meter one of your own routes, put `meterRoute` in front of it; every 2xx answ
 verified workspace:
 
 ```ts
-import { meterRoute } from "@poc/metered-usage";
+import { meterRoute } from "@tangebricks/metered-usage";
 
 app.post("/api/reports", meterRoute("reports_generated"), handler);
 ```

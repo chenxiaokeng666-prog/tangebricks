@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono, type MiddlewareHandler } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration, type D1Like } from "@poc/sdk";
-import { runBrickConformance } from "@poc/harness/conformance";
+import { applyMigration, type D1Like } from "@tangebricks/sdk";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
 import { conformanceContext } from "../../multi-workspace/test/support/conformance-context.ts";
 import m0001 from "../migrations/0001_metered_usage.sql?raw";
 import m0002 from "../migrations/0002_workspace_scoped_idempotency.sql?raw";

@@ -1,4 +1,4 @@
-# @poc/runtime
+# @tangebricks/runtime
 
 ## Step retry and timeout policy (UC7.2)
 

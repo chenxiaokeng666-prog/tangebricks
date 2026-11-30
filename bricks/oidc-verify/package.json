@@ -1,5 +1,5 @@
 {
-  "name": "@poc/oidc-verify",
+  "name": "@tangebricks/oidc-verify",
   "version": "2.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -16,7 +16,7 @@
     "NOTICE"
   ],
   "dependencies": {
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "hono": "4.13.20"
   },
   "devDependencies": {

@@ -7,7 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "../../..");
 
 describe("UC3.9 — Typed gateway adapter pattern: static architecture checks", () => {
-  it("AC1 — bricks/credit-wallet/src/** has no import of @poc/runtime or integrations/*", () => {
+  it("AC1 — bricks/credit-wallet/src/** has no import of @tangebricks/runtime or integrations/*", () => {
     const srcDir = resolve(repoRoot, "bricks/credit-wallet/src");
     const files: string[] = [];
 
@@ -26,7 +26,7 @@ describe("UC3.9 — Typed gateway adapter pattern: static architecture checks", 
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       const content = readFileSync(file, "utf8");
-      expect(content, `${file} must not import @poc/runtime`).not.toMatch(/@poc\/runtime/);
+      expect(content, `${file} must not import @tangebricks/runtime`).not.toMatch(/@tangebricks\/runtime/);
       expect(content, `${file} must not import from integrations/`).not.toMatch(/from\s+["'].*integrations\//);
     }
   });

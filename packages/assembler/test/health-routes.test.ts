@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { SECRET_VALUE_PATTERNS } from "@poc/telemetry";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { SECRET_VALUE_PATTERNS } from "@tangebricks/telemetry";
 import { assemble, sha256Sync } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
 

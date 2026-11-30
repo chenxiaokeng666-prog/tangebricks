@@ -1,6 +1,6 @@
 import { encode } from "gpt-tokenizer/encoding/o200k_base";
-import { projectIntegrationToNodes } from "@poc/assembler";
-import type { IntegrationManifestFile } from "@poc/assembler";
+import { projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
 
 export interface ImportTokenMetrics {
   readonly tokenizer: "gpt-tokenizer 4.1.0, o200k_base";

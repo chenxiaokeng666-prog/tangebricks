@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema } from "@poc/assembler";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
 import { importIntegrationSpec, type CurationConfig } from "../src/importer.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

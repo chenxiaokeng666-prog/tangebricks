@@ -3,8 +3,8 @@
 // builder for the stub identity (x-test-user) and workspace header, and joining a workspace through the invite flow.
 import { env } from "cloudflare:workers";
 import { expect } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 export interface App {
   fetch(request: Request, env: unknown): Response | Promise<Response>;

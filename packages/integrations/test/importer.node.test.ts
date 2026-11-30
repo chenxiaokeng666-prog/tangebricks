@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema } from "@poc/assembler";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
 import { importIntegrationSpec, measureIntegrationTokenMetrics, parseSpecDocument } from "../src/index.ts";
 import { parseImportCliArgs, runOpenApiImportCli } from "../src/cli.ts";
 

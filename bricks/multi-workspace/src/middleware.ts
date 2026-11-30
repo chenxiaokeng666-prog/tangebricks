@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import type { AuthUser, D1Like, RequestContext } from "@poc/sdk";
-import { WORKSPACE_ADMIN_ROLES, isApiKeyRequest, systemScope } from "@poc/sdk";
+import type { AuthUser, D1Like, RequestContext } from "@tangebricks/sdk";
+import { WORKSPACE_ADMIN_ROLES, isApiKeyRequest, systemScope } from "@tangebricks/sdk";
 
 export type { AuthUser, RequestContext };
 

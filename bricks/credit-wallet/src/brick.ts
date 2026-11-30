@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { MILLI_PER_CREDIT, fromMilli } from "@poc/sdk";
-import type { BrickManifest, Executor } from "@poc/sdk";
+import { MILLI_PER_CREDIT, fromMilli } from "@tangebricks/sdk";
+import type { BrickManifest, Executor } from "@tangebricks/sdk";
 import type { D1Like } from "./d1.ts";
 import { createWallet } from "./wallet.ts";
 

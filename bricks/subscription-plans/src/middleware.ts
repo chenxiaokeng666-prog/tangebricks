@@ -1,5 +1,5 @@
 import type { Context, MiddlewareHandler } from "hono";
-import type { D1Like, RequestContext } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
 import { PlanService } from "./plans.ts";
 import type { SubscriptionRecord } from "./plans.ts";
 import type { PlanCreditsConfig } from "./credits.ts";

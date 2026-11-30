@@ -1,4 +1,4 @@
-# @poc/assembler
+# @tangebricks/assembler
 
 Pure-function assembly engine that transforms a blueprint and a catalog of brick manifests into a deployable Cloudflare Worker application with D1 migrations, OpenAPI specs, route mounting, identity guards, scheduled cron dispatchers, and health endpoints.
 

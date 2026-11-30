@@ -41,7 +41,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/tabular-engine",
+    "package": "@tangebricks/tabular-engine",
     "routes": [
       {
         "factory": "createTabularRoutes",

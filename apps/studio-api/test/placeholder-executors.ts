@@ -1,5 +1,5 @@
-import { catalog } from "@poc/assembler/catalog";
-import { PLACEHOLDER_BRICK_EXECUTOR_MODULES, buildExecutorsFromCatalog } from "@poc/runtime";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { PLACEHOLDER_BRICK_EXECUTOR_MODULES, buildExecutorsFromCatalog } from "@tangebricks/runtime";
 import { createStudioApiApp } from "../src/index.ts";
 
 /**

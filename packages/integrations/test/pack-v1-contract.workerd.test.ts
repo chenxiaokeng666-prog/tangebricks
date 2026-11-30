@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { IntegrationManifestSchema, type Catalog } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { buildExecutorsFromCatalog, buildRegistryFromCatalog, GraphWorkflow, rehearseStep, runGraph } from "@poc/runtime";
-import { applyMigration, createMemoryBlobStore } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { IntegrationManifestSchema, type Catalog } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { buildExecutorsFromCatalog, buildRegistryFromCatalog, GraphWorkflow, rehearseStep, runGraph } from "@tangebricks/runtime";
+import { applyMigration, createMemoryBlobStore } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { WebhookService, signHmacSha256, signStripeWebhookPayload } from "../../../bricks/webhook-gateway/src/index.ts";
 import webhookGatewayMigrationSql from "../../../bricks/webhook-gateway/migrations/0001_webhook_gateway.sql?raw";
 

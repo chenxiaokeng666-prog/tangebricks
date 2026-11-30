@@ -1,5 +1,5 @@
-import { NotConfiguredError, createPublicUrlFetch, isPaymentCurrency, minorUnitExponent } from "@poc/sdk";
-import type { BaseFetcher, GatewayOrder, HostResolver, PaymentGateway, WebhookVerification } from "@poc/sdk";
+import { NotConfiguredError, createPublicUrlFetch, isPaymentCurrency, minorUnitExponent } from "@tangebricks/sdk";
+import type { BaseFetcher, GatewayOrder, HostResolver, PaymentGateway, WebhookVerification } from "@tangebricks/sdk";
 import { WEBHOOK_TOLERANCE_MS, constantTimeEqual, hmacSha256, toBase64 } from "./webhook-signature.ts";
 
 /**

@@ -1,5 +1,5 @@
-import type { D1Like } from "@poc/sdk";
-import { findWorkspaceMembership, global, scoped } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { findWorkspaceMembership, global, scoped } from "@tangebricks/sdk";
 
 function toHex(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);

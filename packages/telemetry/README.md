@@ -1,4 +1,4 @@
-# @poc/telemetry
+# @tangebricks/telemetry
 
 Runtime telemetry, structured logging, run retention, and secret redaction for ProjectX workers and workflows.
 
@@ -36,7 +36,7 @@ Ordinary non-secret operational identifiers are preserved without false-positive
 Custom value patterns can be supplied at call time via `RedactTelemetryOptions.valuePatterns`:
 
 ```ts
-import { redactTelemetryString, type ValuePattern } from "@poc/telemetry";
+import { redactTelemetryString, type ValuePattern } from "@tangebricks/telemetry";
 
 const customPatterns: ValuePattern[] = [
   {

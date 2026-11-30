@@ -1,5 +1,5 @@
 {
-  "name": "@poc/assembler",
+  "name": "@tangebricks/assembler",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,8 +10,8 @@
     "./schedules": "./src/schedules.ts"
   },
   "dependencies": {
-    "@poc/sdk": "workspace:*",
-    "@poc/telemetry": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
+    "@tangebricks/telemetry": "workspace:*",
     "zod": "4.6.7"
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { entityDdl, parseEntities } from "@poc/sdk";
+import { entityDdl, parseEntities } from "@tangebricks/sdk";
 import { assemble } from "../src/index.ts";
 import type { Catalog } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
@@ -69,7 +69,7 @@ describe("a blueprint that declares entities", () => {
   test("the entry reads the declaration as data and mounts the guard in front of the entity's routes", () => {
     const entry = result.files["src/index.ts"]!;
     expect(entry).toContain('import entities from "./entities.json";');
-    expect(entry).toContain('import { createEntityRoutes } from "@poc/dynamic-entities";');
+    expect(entry).toContain('import { createEntityRoutes } from "@tangebricks/dynamic-entities";');
     expect(entry).toContain("createEntityRoutes({ entities: entities })");
     const first = entry.indexOf('app.use("/api/invoices", workspaceMiddleware);');
     expect(first).toBeGreaterThan(-1);
@@ -81,7 +81,7 @@ describe("a blueprint that declares entities", () => {
 
   test("project.json lists the entity, and the package depends on the router", () => {
     expect(JSON.parse(result.files["project.json"]!).entities).toEqual(["invoices"]);
-    expect(JSON.parse(result.files["package.json"]!).dependencies).toMatchObject({ "@poc/dynamic-entities": "workspace:*" });
+    expect(JSON.parse(result.files["package.json"]!).dependencies).toMatchObject({ "@tangebricks/dynamic-entities": "workspace:*" });
   });
 
   test("two runs give identical files, and the order of bricks or entities written does not change them", () => {

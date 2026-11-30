@@ -1,5 +1,5 @@
-import { NotConfiguredError } from "@poc/sdk";
-import type { D1Like, DeliveryAdapter, ExecutionContext } from "@poc/sdk";
+import { NotConfiguredError } from "@tangebricks/sdk";
+import type { D1Like, DeliveryAdapter, ExecutionContext } from "@tangebricks/sdk";
 import { CHANNEL_CREDENTIALS_KEY_ENV, MessageDispatcherService } from "./dispatcher.ts";
 import type { OutboundTemplate } from "./dispatcher.ts";
 export * from "./dispatcher.ts";

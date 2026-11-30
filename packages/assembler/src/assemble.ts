@@ -1,4 +1,4 @@
-import { BlueprintSchema, IMPORTABLE_MODULES, capabilityReference, entryBindingClash, formatIssues, secretNames } from "./schemas.ts";
+import { BlueprintSchema, IMPORTABLE_MODULES, capabilityReference, entryBindingClash, formatIssues, normalizeImportSpecifier, secretNames } from "./schemas.ts";
 import type { ObservabilityConfig } from "./schemas.ts";
 import { lintMigration } from "../../deploy/src/migration-lint.ts";
 import {
@@ -9,8 +9,8 @@ import {
   MAX_ASSETS_TOTAL_BYTES,
   assetPathProblem,
 } from "../../deploy/src/provisioner/assets.ts";
-import { PX_RATE_LIMITS_DDL, entityDdl, parseEntities, tableName } from "@poc/sdk";
-import type { Entity } from "@poc/sdk";
+import { PX_RATE_LIMITS_DDL, entityDdl, parseEntities, tableName } from "@tangebricks/sdk";
+import type { Entity } from "@tangebricks/sdk";
 import type { BrickManifestFile, Catalog, ProjectLock, SettingCondition, SettingDefinition, ValueExpr } from "./schemas.ts";
 import { compare, parse, satisfies } from "./semver.ts";
 import { IDENTITY_STUB_SOURCE } from "./identity-stub.ts";
@@ -328,10 +328,11 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
           // Story 3.6: first-party code imported into the entry; only a first-party brick in the main worker takes it.
           // An option whose requiredWhen does not hold is neither checked nor wired.
           if (value.requiredWhen && !conditionHolds(value.requiredWhen, brick.settings)) continue;
-          const where = `${brick.id}: option "${name}" of ${route.factory} imports ${value.export} from ${value.$import}`;
+          const from = normalizeImportSpecifier(value.$import);
+          const where = `${brick.id}: option "${name}" of ${route.factory} imports ${value.export} from ${from}`;
           if (brick.manifest.isolation === "dispatch" || brick.manifest.trust !== "first-party") {
             errors.push(`${where}, which only a first-party, non-isolated brick may take`);
-          } else if (!IMPORTABLE_MODULES.includes(value.$import)) {
+          } else if (!IMPORTABLE_MODULES.includes(from)) {
             errors.push(`${where}, which is not an importable module`);
           } else if (entryBindingClash(value.export)) {
             errors.push(`${where}, which cannot be imported into the assembled entry: ${entryBindingClash(value.export)}`);
@@ -754,7 +755,7 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     // Brick packages come from the proof's workspace; a published brick would be a version here.
     dependencies: sortKeys({
       ...Object.fromEntries(ordered.map((b) => [b.manifest.worker.package, "workspace:*"])),
-      ...(blueprint.observability?.alerts ? { "@poc/telemetry": "workspace:*" } : {}),
+      ...(blueprint.observability?.alerts ? { "@tangebricks/telemetry": "workspace:*" } : {}),
       // Story 3.6: the first-party packages a brick's wired `$import` options name.
       ...Object.fromEntries(importedPackages(ordered).map((name) => [name, "workspace:*"])),
       ...dependencies,
@@ -1156,7 +1157,7 @@ function importedPackages(ordered: Chosen[]): string[] {
       for (const value of Object.values(options)) {
         if (typeof value !== "object" || value === null || !("$import" in value)) continue;
         if (value.requiredWhen && !conditionHolds(value.requiredWhen, brick.settings)) continue;
-        names.add(value.$import.split("/").slice(0, 2).join("/"));
+        names.add(normalizeImportSpecifier(value.$import).split("/").slice(0, 2).join("/"));
       }
     }
   }
@@ -1311,7 +1312,7 @@ function renderEntry(
       if (typeof value === "object" && value !== null && "$import" in value) {
         // Story 3.6: left out (and its package not imported) while its requiredWhen does not hold.
         if (value.requiredWhen && !conditionHolds(value.requiredWhen, settings)) return [];
-        use(value.$import, value.export);
+        use(normalizeImportSpecifier(value.$import), value.export);
       }
       if (typeof value === "object" && value !== null && "$permissions" in value) {
         // Story 3.4: every enabled brick's declared permissions, as a literal.
@@ -1459,15 +1460,15 @@ function renderEntry(
 
   return (
     [
-      "// Assembled by @poc/assembler. Do not edit: change the blueprint and assemble again.",
+      "// Assembled by @tangebricks/assembler. Do not edit: change the blueprint and assemble again.",
       'import { Hono } from "hono";',
-      `import { ${mcp ? "createAppMcpHandler, " : ""}createHttpGuard${hasRateLimits ? ", rateLimit" : ""}${purgeEntities ? ", tableName" : ""} } from "@poc/sdk";`,
+      `import { ${mcp ? "createAppMcpHandler, " : ""}createHttpGuard${hasRateLimits ? ", rateLimit" : ""}${purgeEntities ? ", tableName" : ""} } from "@tangebricks/sdk";`,
       ...importLines,
       ...(identityGuard ? [] : ['import { stubIdentity } from "./identity.stub.ts";']),
       ...(needsEntities ? ['import entities from "./entities.json";'] : []),
       ...(needsPrivacy ? ['import { eraseTenant, exportTenant } from "./privacy.generated.ts";'] : []),
       // The D1 binding's type: the workspace-data purge and the scheduled and queue handlers take it.
-      ...(needsWorkspaceData || hasTriggers ? ['import type { D1Like } from "@poc/sdk";'] : []),
+      ...(needsWorkspaceData || hasTriggers ? ['import type { D1Like } from "@tangebricks/sdk";'] : []),
       'import openapiSpec from "../openapi.json";',
       ...(mcp ? ['import mcpTools from "../mcp-tools.json";'] : []),
       "",
@@ -1675,7 +1676,7 @@ function renderWrangler(
   aiBinding?: string,
 ): string {
   return (
-    "// Assembled by @poc/assembler. database_id is filled in when the project is deployed.\n" +
+    "// Assembled by @tangebricks/assembler. database_id is filled in when the project is deployed.\n" +
     json({
       name: project,
       main: "src/index.ts",
@@ -1754,7 +1755,7 @@ function renderIsolatedBrickWrangler(project: string, brick: Chosen): string {
     }));
   }
 
-  return "// Assembled by @poc/assembler for isolated brick " + brick.id + "\n" + json(config);
+  return "// Assembled by @tangebricks/assembler for isolated brick " + brick.id + "\n" + json(config);
 }
 
 function renderIsolatedBrickEntry(brick: Chosen): string {
@@ -1790,7 +1791,7 @@ function renderIsolatedBrickEntry(brick: Chosen): string {
 
   return (
     [
-      `// Assembled by @poc/assembler for isolated brick "${brick.id}".`,
+      `// Assembled by @tangebricks/assembler for isolated brick "${brick.id}".`,
       ...imports,
       "",
       "const app = new Hono();",
@@ -1941,8 +1942,8 @@ function renderPrivacyGenerated(ordered: Chosen[], entities: Entity[]): string {
 
   return (
     [
-      "// Emitted by @poc/assembler. Do not edit directly.",
-      'import { scoped, type D1Like } from "@poc/sdk";',
+      "// Emitted by @tangebricks/assembler. Do not edit directly.",
+      'import { scoped, type D1Like } from "@tangebricks/sdk";',
       ...hookImports,
       "",
       "export interface PrivacySubject {",

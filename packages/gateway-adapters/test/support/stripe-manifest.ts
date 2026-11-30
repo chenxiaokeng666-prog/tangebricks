@@ -1,4 +1,4 @@
-import type { IntegrationManifestFile } from "@poc/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
 
 // Minimal valid stripe manifest fixture matching Stripe pack createPaymentIntent & getPaymentIntent
 export const stripeManifest: IntegrationManifestFile = {

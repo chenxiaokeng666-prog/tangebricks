@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyMigration } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
 import { createSqliteD1 } from "../../credit-wallet/client/test/support/sqlite-d1.ts";
 import { ScriptingSandboxService } from "../src/sandbox.ts";
 

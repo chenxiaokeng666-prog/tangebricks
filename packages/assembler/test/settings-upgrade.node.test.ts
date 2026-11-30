@@ -26,7 +26,7 @@ function createMockCatalog(creditWalletManifest: any): Catalog {
           settings: {},
           nodes: [],
           worker: {
-            package: "@poc/multi-workspace",
+            package: "@tangebricks/multi-workspace",
             routes: [
               {
                 factory: "createWorkspaceRoutes",
@@ -80,7 +80,7 @@ describe("Settings upgrade re-validation (UC8.3)", () => {
       },
       nodes: [],
       worker: {
-        package: "@poc/credit-wallet",
+        package: "@tangebricks/credit-wallet",
         routes: [
           {
             factory: "createWalletRoutes",
@@ -138,7 +138,7 @@ describe("Settings upgrade re-validation (UC8.3)", () => {
       },
       nodes: [],
       worker: {
-        package: "@poc/credit-wallet",
+        package: "@tangebricks/credit-wallet",
         routes: [
           {
             factory: "createWalletRoutes",
@@ -201,7 +201,7 @@ describe("Settings upgrade re-validation (UC8.3)", () => {
       },
       nodes: [],
       worker: {
-        package: "@poc/credit-wallet",
+        package: "@tangebricks/credit-wallet",
         routes: [
           {
             factory: "createWalletRoutes",
@@ -259,7 +259,7 @@ describe("Settings upgrade re-validation (UC8.3)", () => {
       settings: {},
       nodes: [],
       worker: {
-        package: "@poc/credit-wallet",
+        package: "@tangebricks/credit-wallet",
         routes: [
           {
             factory: "createWalletRoutes",
@@ -308,7 +308,7 @@ describe("Settings upgrade re-validation (UC8.3)", () => {
       },
       nodes: [],
       worker: {
-        package: "@poc/credit-wallet",
+        package: "@tangebricks/credit-wallet",
         routes: [],
       },
     };
@@ -390,7 +390,7 @@ describe("Settings upgrade re-validation (UC8.3)", () => {
       },
       nodes: [],
       worker: {
-        package: "@poc/credit-wallet",
+        package: "@tangebricks/credit-wallet",
         routes: [
           {
             factory: "createWalletRoutes",

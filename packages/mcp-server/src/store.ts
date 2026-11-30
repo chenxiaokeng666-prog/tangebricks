@@ -1,5 +1,5 @@
-import { computeBuildHash, hashFiles } from "@poc/assembler";
-import type { Catalog } from "@poc/assembler";
+import { computeBuildHash, hashFiles } from "@tangebricks/assembler";
+import type { Catalog } from "@tangebricks/assembler";
 import {
   OpSchema,
   applyOps,
@@ -10,9 +10,9 @@ import {
   evaluateProposalSelection,
   semanticHash,
   summarizeProposalOps,
-} from "@poc/blueprint";
-import type { BlueprintState, BlueprintValidationError, Op, ProposalRecord, ProposalStatus, ReadinessResult, SemanticDiff } from "@poc/blueprint";
-import type { D1Like } from "@poc/sdk";
+} from "@tangebricks/blueprint";
+import type { BlueprintState, BlueprintValidationError, Op, ProposalRecord, ProposalStatus, ReadinessResult, SemanticDiff } from "@tangebricks/blueprint";
+import type { D1Like } from "@tangebricks/sdk";
 
 export type SettingValue = number | string | boolean;
 

@@ -63,8 +63,8 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 `.dependency-cruiser.cjs`) checks what bricks, packages and apps may import. CI runs it in the `gates` job.
 
 - A brick (`bricks/<id>/src`, `test`, `client`) imports its own files by relative path, and anything else only
-  as a package: `@poc/sdk`, node built-ins, `cloudflare:*`, and packages its own `package.json` declares,
-  through their entry point and `exports` (`@poc/credit-wallet`, not `@poc/credit-wallet/src/wallet.ts`).
+  as a package: `@tangebricks/sdk`, node built-ins, `cloudflare:*`, and packages its own `package.json` declares,
+  through their entry point and `exports` (`@tangebricks/credit-wallet`, not `@tangebricks/credit-wallet/src/wallet.ts`).
 - No brick imports a file in another brick's folder (`../../credit-wallet/src/...`), and no package does either.
 - `packages/*` never import `apps/*`.
 
@@ -72,7 +72,7 @@ To use another package from a brick, declare it in that brick's `package.json`: 
 imports it at runtime, `devDependencies` when only tests or client code that is not shipped do. A client entry the
 brick exports and ships (for example integration-connections' `"./client"`) declares `react` as a
 `peerDependency`, plus a `devDependency` for its tests; only client code that is not exported or shipped may keep
-`react` dev-only. Use `workspace:*` for `@poc/*`
+`react` dev-only. Use `workspace:*` for `@tangebricks/*`
 packages and the exact version the root `package.json` pins for anything else (for example
 `"vitest": "5.1.1"`), then run `pnpm install`. If the other brick does not export what you need, export it
 from its entry point rather than importing the file.

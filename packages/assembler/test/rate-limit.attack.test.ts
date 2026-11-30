@@ -6,7 +6,7 @@
 // subscription is not affected. The auth rules fail closed (503) when the limiter cannot count; the money rules fail open.
 import { env } from "cloudflare:workers";
 import { describe, expect, test, vi } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { call, resetAndMigrate } from "./support/assembled-app.ts";
 import type { App } from "./support/assembled-app.ts";
 

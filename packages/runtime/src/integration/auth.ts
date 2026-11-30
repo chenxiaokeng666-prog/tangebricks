@@ -1,5 +1,5 @@
-import type { IntegrationManifestFile, IntegrationOperation } from "@poc/assembler";
-import type { ExecutionContext } from "@poc/sdk";
+import type { IntegrationManifestFile, IntegrationOperation } from "@tangebricks/assembler";
+import type { ExecutionContext } from "@tangebricks/sdk";
 import { IntegrationCallError } from "./errors.ts";
 import { collectConnectionSecretValues, isPlainObject } from "./redaction.ts";
 import { resolveParamValue } from "./request-build.ts";

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration0001 from "../migrations/0001_cron_alarms.sql?raw";
 import migration0002 from "../migrations/0002_catch_up.sql?raw";
 import cronSource from "../src/cron.ts?raw";

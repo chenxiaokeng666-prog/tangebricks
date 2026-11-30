@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import type { webcrypto } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration1 from "../migrations/0001_identity_federation.sql?raw";
 import migration2 from "../migrations/0002_auth_requests.sql?raw";
 import { IdentityFederationService, createSsoRoutes } from "../src/index.ts";

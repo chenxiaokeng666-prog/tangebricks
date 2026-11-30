@@ -3,7 +3,7 @@
   "kind": "node-pack",
   "id": "core-nodes",
   "version": "0.0.0",
-  "package": "@poc/core-nodes",
+  "package": "@tangebricks/core-nodes",
   "ui": {
     "displayName": "First-Party Core Nodes",
     "category": "automation",

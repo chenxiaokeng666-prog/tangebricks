@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { signControlPlaneRequest } from "@poc/telemetry";
-import { assemble, computeBuildHash, computeCodeHash, computeGraphHash } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import { signControlPlaneRequest } from "@tangebricks/telemetry";
+import { assemble, computeBuildHash, computeCodeHash, computeGraphHash } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
 import aiCreditsSaasJson from "../../../presets/ai-credits-saas.blueprint.json";
 import b2bWorkspaceJson from "../../../presets/b2b-workspace-app.blueprint.json";
 import {

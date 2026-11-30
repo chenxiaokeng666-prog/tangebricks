@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { assemble, hashFiles } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { attach, record } from "@poc/harness";
+import { assemble, hashFiles } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { attach, record } from "@tangebricks/harness";
 import { INVOICE_FLOW_BLUEPRINT } from "../../../test/support/blueprints.ts";
 import { TOKENIZER, countTokens, firstPartySource } from "../../../test/support/tokens.ts";
 import { projectHash } from "../src/index.ts";

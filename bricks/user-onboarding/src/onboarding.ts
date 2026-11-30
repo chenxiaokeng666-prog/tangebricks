@@ -1,4 +1,4 @@
-import { scoped, type D1Like } from "@poc/sdk";
+import { scoped, type D1Like } from "@tangebricks/sdk";
 
 export interface OnboardingStep {
   stepKey: string;

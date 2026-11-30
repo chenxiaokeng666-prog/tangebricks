@@ -1,4 +1,4 @@
-import type { AppMcpTool, AppMcpToolSet } from "@poc/sdk";
+import type { AppMcpTool, AppMcpToolSet } from "@tangebricks/sdk";
 import type { OpenApiSpec } from "./openapi.ts";
 
 // Story 3.8: the tools of an assembled app's MCP server (`/mcp`), derived from the app's own OpenAPI document at assembly

@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import type { D1Like, Executors, Registry } from "@poc/sdk";
+import type { D1Like, Executors, Registry } from "@tangebricks/sdk";
 import { runStoredGraph } from "./graph-run.ts";
 import type { RunParams } from "./graph-run.ts";
 

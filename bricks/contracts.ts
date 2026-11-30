@@ -6,7 +6,7 @@
  * Layer 3: Cloudflare Workflow Step / Runtime Executor (Workflow)
  * Layer 4: Client Widget / UI Screen (Client)
  *
- * Schemas are defined canonical in @poc/assembler (packages/assembler/src/schemas.ts)
+ * Schemas are defined canonical in @tangebricks/assembler (packages/assembler/src/schemas.ts)
  * and imported here to guarantee single-source schema validation across the codebase.
  */
 

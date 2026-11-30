@@ -1,14 +1,14 @@
 import { Hono } from "hono";
-import { createWorkspaceRoutes, workspaceMiddleware } from "@poc/multi-workspace";
-import type { WorkspaceEnv } from "@poc/multi-workspace";
-import { applyMigration } from "@poc/sdk";
+import { createWorkspaceRoutes, workspaceMiddleware } from "@tangebricks/multi-workspace";
+import type { WorkspaceEnv } from "@tangebricks/multi-workspace";
+import { applyMigration } from "@tangebricks/sdk";
 import mwMigration from "../../../../bricks/multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import { stubIdentity } from "../../../../bricks/multi-workspace/test/support/stub-identity.ts";
 import walletMigration from "../../../../bricks/credit-wallet/migrations/0001_credit_wallet.sql?raw";
 import walletMigration0002 from "../../../../bricks/credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../../../../bricks/credit-wallet/migrations/0003_order_currency.sql?raw";
 import walletMigration0004 from "../../../../bricks/credit-wallet/migrations/0004_milli_credits.sql?raw";
-import { createFakeGateway, createWalletRoutes } from "@poc/credit-wallet";
+import { createFakeGateway, createWalletRoutes } from "@tangebricks/credit-wallet";
 import { createSqliteD1 } from "../../../../bricks/credit-wallet/client/test/support/sqlite-d1.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { DEMO_PAGE_FILE } from "../../../../test/support/demo-page-path.ts";

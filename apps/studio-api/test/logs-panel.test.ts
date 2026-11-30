@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { REDACTED_PLACEHOLDER, createStructuredLogger } from "@poc/telemetry";
-import { createFakeGateway, createWallet, createWalletRoutes } from "@poc/credit-wallet";
-import type { WalletEnv } from "@poc/credit-wallet";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { REDACTED_PLACEHOLDER, createStructuredLogger } from "@tangebricks/telemetry";
+import { createFakeGateway, createWallet, createWalletRoutes } from "@tangebricks/credit-wallet";
+import type { WalletEnv } from "@tangebricks/credit-wallet";
 import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import studioSecretVaultSql from "../migrations/0002_studio_secret_vault.sql?raw";
 import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";
@@ -271,7 +271,7 @@ describe("Story 6.3 — Studio API Structured Logs & Errors Panel (/api/projects
     });
     expect(ingestStepLogRes.status).toBe(201);
 
-    // 3. Execute a brick route handler from @poc/credit-wallet wired with createStructuredLogger
+    // 3. Execute a brick route handler from @tangebricks/credit-wallet wired with createStructuredLogger
     const gateway = createFakeGateway();
     const wallet = createWallet(studioDb, gateway);
     await wallet.openWallet("ws_beta");

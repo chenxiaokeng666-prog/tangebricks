@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
-import type { D1Like } from "@poc/sdk";
-import { signControlPlaneRequest } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { signControlPlaneRequest } from "@tangebricks/telemetry";
 import { describe, expect, it } from "vitest";
 import { handleDataBrowserRequest } from "../src/worker/data-browser.ts";
 

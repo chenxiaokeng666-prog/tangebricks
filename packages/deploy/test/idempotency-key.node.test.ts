@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
-import type { BrickManifest, ExecutionContext, Executor } from "@poc/sdk";
-import { createRegistry, toyRegistry } from "@poc/sdk";
-import { toyExecutors } from "@poc/runtime";
+import type { BrickManifest, ExecutionContext, Executor } from "@tangebricks/sdk";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
+import { toyExecutors } from "@tangebricks/runtime";
 import { APP_WORKSPACE, GRAPH_MIGRATIONS, GRAPH_TABLE, TELEMETRY_MIGRATION, runStoredGraph } from "../src/worker/graph-run.ts";
 import type { StepConfig, StepLike } from "../src/worker/graph-run.ts";
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";

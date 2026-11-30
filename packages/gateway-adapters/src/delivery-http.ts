@@ -1,7 +1,7 @@
 // Shared plumbing for the outbound delivery adapters (story 2.4): the guarded fetch, Retry-After, and the retry class
 // of an HTTP status. No provider names, no secrets.
-import { createPublicUrlFetch, isEgressForbiddenError } from "@poc/sdk";
-import type { BaseFetcher, HostResolver } from "@poc/sdk";
+import { createPublicUrlFetch, isEgressForbiddenError } from "@tangebricks/sdk";
+import type { BaseFetcher, HostResolver } from "@tangebricks/sdk";
 
 export interface DeliveryAdapterHttpOptions {
   /** The fetch the egress guard wraps. Tests inject one; a Worker passes nothing and gets the platform's fetch. */

@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like, PermissionQuery } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like, PermissionQuery } from "@tangebricks/sdk";
 import migration from "../migrations/0001_rbac_policy.sql?raw";
 import migration2 from "../migrations/0002_role_idempotency.sql?raw";
 import migration3 from "../migrations/0003_assignment_membership.sql?raw";

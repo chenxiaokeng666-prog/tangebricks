@@ -5,8 +5,8 @@ import { delimiter, join, relative, resolve, sep } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { PX_RATE_LIMITS_DDL, applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { PX_RATE_LIMITS_DDL, applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 // Story 2.2: the bricks work outside the monorepo. The packages (sdk and four bricks) are packed with `pnpm pack`, a fixture project in
 // a temp directory outside the repo installs the tarballs (not workspace links), bundles its own Hono entry with
@@ -16,29 +16,29 @@ import type { D1Like } from "@poc/sdk";
 const root = resolve(import.meta.dirname, "..");
 const FIXTURE = join(root, "fixtures", "external-app");
 const PACKAGES = {
-  "@poc/sdk": join(root, "packages", "sdk"),
-  "@poc/multi-workspace": join(root, "bricks", "multi-workspace"),
-  "@poc/credit-wallet": join(root, "bricks", "credit-wallet"),
-  "@poc/audit-trail": join(root, "bricks", "audit-trail"),
-  "@poc/edge-traffic-armor": join(root, "bricks", "edge-traffic-armor"),
-  "@poc/oidc-verify": join(root, "bricks", "oidc-verify"),
-  "@poc/rbac-policy": join(root, "bricks", "rbac-policy"),
-  "@poc/platform-admin": join(root, "bricks", "platform-admin"),
+  "@tangebricks/sdk": join(root, "packages", "sdk"),
+  "@tangebricks/multi-workspace": join(root, "bricks", "multi-workspace"),
+  "@tangebricks/credit-wallet": join(root, "bricks", "credit-wallet"),
+  "@tangebricks/audit-trail": join(root, "bricks", "audit-trail"),
+  "@tangebricks/edge-traffic-armor": join(root, "bricks", "edge-traffic-armor"),
+  "@tangebricks/oidc-verify": join(root, "bricks", "oidc-verify"),
+  "@tangebricks/rbac-policy": join(root, "bricks", "rbac-policy"),
+  "@tangebricks/platform-admin": join(root, "bricks", "platform-admin"),
 } as const;
 type PackageName = keyof typeof PACKAGES;
 const BRICKS = [
-  "@poc/multi-workspace",
-  "@poc/credit-wallet",
-  "@poc/audit-trail",
-  "@poc/edge-traffic-armor",
-  "@poc/oidc-verify",
-  "@poc/rbac-policy",
-  "@poc/platform-admin",
+  "@tangebricks/multi-workspace",
+  "@tangebricks/credit-wallet",
+  "@tangebricks/audit-trail",
+  "@tangebricks/edge-traffic-armor",
+  "@tangebricks/oidc-verify",
+  "@tangebricks/rbac-policy",
+  "@tangebricks/platform-admin",
 ] as const;
 /** Packages whose tarball ships no migrations (they own no tables). */
-const NO_MIGRATIONS = new Set<string>(["@poc/sdk", "@poc/oidc-verify"]);
+const NO_MIGRATIONS = new Set<string>(["@tangebricks/sdk", "@tangebricks/oidc-verify"]);
 /** Each package's runtime dependencies: only what its src imports at runtime. */
-const RUNTIME_DEPS: Record<string, string[]> = { "@poc/sdk": ["zod"], "@poc/oidc-verify": ["@poc/sdk", "hono"] };
+const RUNTIME_DEPS: Record<string, string[]> = { "@tangebricks/sdk": ["zod"], "@tangebricks/oidc-verify": ["@tangebricks/sdk", "hono"] };
 /** A test-only HS256 secret for the fixture's oidc-verify mount (a Miniflare binding, never a real secret). */
 const OIDC_SECRET = "test-only-external-app-hs256-secret-0123456789";
 const SETUP_TIMEOUT = 900_000;
@@ -175,13 +175,13 @@ beforeAll(async () => {
     tarballs[name] = join(packDir, made[0]!).split(sep).join("/");
   }
 
-  // 2. Copy the fixture outside the repo, and 3. point its dependencies (and the bricks' @poc/sdk) at the tarballs.
+  // 2. Copy the fixture outside the repo, and 3. point its dependencies (and the bricks' @tangebricks/sdk) at the tarballs.
   cpSync(FIXTURE, appDir, { recursive: true, filter: (src) => !src.split(sep).includes("node_modules") });
   const manifestPath = join(appDir, "package.json");
   const fileSpec = (name: string) => `file:${tarballs[name as PackageName]}`;
   writeFileSync(
     manifestPath,
-    readFileSync(manifestPath, "utf8").replace(/TARBALL:(@poc\/[a-z-]+)/g, (_, name: string) => fileSpec(name)),
+    readFileSync(manifestPath, "utf8").replace(/TARBALL:(@tangebricks\/[a-z-]+)/g, (_, name: string) => fileSpec(name)),
   );
   expect(readFileSync(manifestPath, "utf8")).not.toContain("TARBALL:");
 
@@ -279,8 +279,8 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
       expect(isInside(real, appDir), `${name} resolved to ${real}`).toBe(true);
       expect(isInside(real, root), `${name} resolved to ${real}`).toBe(false);
     }
-    // The override makes every brick's @poc/sdk the one sdk tarball: exactly one copy is installed.
-    const sdkCopies = readdirSync(join(appDir, "node_modules", ".pnpm")).filter((d) => d.startsWith("@poc+sdk@"));
+    // The override makes every brick's @tangebricks/sdk the one sdk tarball: exactly one copy is installed.
+    const sdkCopies = readdirSync(join(appDir, "node_modules", ".pnpm")).filter((d) => d.startsWith("@tangebricks+sdk@"));
     expect(sdkCopies).toHaveLength(1);
   });
 
@@ -290,7 +290,7 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
       expect(files, name).toContain("src/index.ts");
       expect(files, name).toContain("README.md");
       expect(files, name).toContain("package.json");
-      if (name !== "@poc/sdk") expect(files, name).toContain("brick.manifest.json");
+      if (name !== "@tangebricks/sdk") expect(files, name).toContain("brick.manifest.json");
       expect(
         files.some((f) => f.startsWith("migrations/") && f.endsWith(".sql")),
         name,
@@ -312,7 +312,7 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
       // pack rewrote workspace:* to concrete versions
       expect(JSON.stringify(pkg), name).not.toContain("workspace:");
       // runtime dependencies are only what src imports at runtime
-      const allowed = RUNTIME_DEPS[name] ?? ["@poc/sdk", "hono", "zod"];
+      const allowed = RUNTIME_DEPS[name] ?? ["@tangebricks/sdk", "hono", "zod"];
       expect(Object.keys(pkg.dependencies ?? {}).sort(), name).toEqual(allowed.sort());
     }
   });
@@ -336,20 +336,20 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
 
   test("the shipped migrations apply to a fresh D1 and create every brick table", async () => {
     expect(migrated).toEqual([
-      "@poc/multi-workspace/migrations/0001_multi_workspace.sql",
-      "@poc/multi-workspace/migrations/0002_invite_email_expiry.sql",
-      "@poc/credit-wallet/migrations/0001_credit_wallet.sql",
-      "@poc/credit-wallet/migrations/0002_workspace_scoped_idempotency.sql",
-      "@poc/credit-wallet/migrations/0003_order_currency.sql",
-      "@poc/credit-wallet/migrations/0004_milli_credits.sql",
-      "@poc/audit-trail/migrations/0001_audit_trail.sql",
-      "@poc/audit-trail/migrations/0002_capability_rows.sql",
-      "@poc/edge-traffic-armor/migrations/0001_edge_traffic_armor.sql",
-      "@poc/edge-traffic-armor/migrations/0002_px_rate_limits.sql",
-      "@poc/rbac-policy/migrations/0001_rbac_policy.sql",
-      "@poc/rbac-policy/migrations/0002_role_idempotency.sql",
-      "@poc/rbac-policy/migrations/0003_assignment_membership.sql",
-      "@poc/platform-admin/migrations/0001_platform_admin.sql",
+      "@tangebricks/multi-workspace/migrations/0001_multi_workspace.sql",
+      "@tangebricks/multi-workspace/migrations/0002_invite_email_expiry.sql",
+      "@tangebricks/credit-wallet/migrations/0001_credit_wallet.sql",
+      "@tangebricks/credit-wallet/migrations/0002_workspace_scoped_idempotency.sql",
+      "@tangebricks/credit-wallet/migrations/0003_order_currency.sql",
+      "@tangebricks/credit-wallet/migrations/0004_milli_credits.sql",
+      "@tangebricks/audit-trail/migrations/0001_audit_trail.sql",
+      "@tangebricks/audit-trail/migrations/0002_capability_rows.sql",
+      "@tangebricks/edge-traffic-armor/migrations/0001_edge_traffic_armor.sql",
+      "@tangebricks/edge-traffic-armor/migrations/0002_px_rate_limits.sql",
+      "@tangebricks/rbac-policy/migrations/0001_rbac_policy.sql",
+      "@tangebricks/rbac-policy/migrations/0002_role_idempotency.sql",
+      "@tangebricks/rbac-policy/migrations/0003_assignment_membership.sql",
+      "@tangebricks/platform-admin/migrations/0001_platform_admin.sql",
     ]);
     const db = (await mf!.getD1Database("DB")) as unknown as D1Like;
     const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();

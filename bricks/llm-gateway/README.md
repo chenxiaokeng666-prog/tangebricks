@@ -1,4 +1,4 @@
-# LLM Gateway & Prompt Router (`@poc/llm-gateway`)
+# LLM Gateway & Prompt Router (`@tangebricks/llm-gateway`)
 
 Prompt templates, text generation through a provider adapter, and per-workspace token usage logs, under `/api/ai`.
 

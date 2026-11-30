@@ -15,7 +15,7 @@ const TABLE = `export const thingsPermissions = { brick: "BRICK", permissions: {
 const routes = (handler: string) =>
   [
     `import { Hono } from "hono";`,
-    `import { requirePermission } from "@poc/sdk";`,
+    `import { requirePermission } from "@tangebricks/sdk";`,
     `export function create() {`,
     `  const app = new Hono();`,
     `  app.post("/things", async (c) => {`,

@@ -15,8 +15,8 @@ import { Hono } from "hono";
 import { describe, expect, test } from "vitest";
 import { auditRecorder } from "../../../bricks/audit-trail/src/index.ts";
 import { apiKeyMcpAuthenticator } from "../../../bricks/public-api-keys/src/index.ts";
-import { createAppMcpHandler } from "@poc/sdk";
-import type { AppMcpTool, D1Like } from "@poc/sdk";
+import { createAppMcpHandler } from "@tangebricks/sdk";
+import type { AppMcpTool, D1Like } from "@tangebricks/sdk";
 import { call, resetAndMigrate } from "./support/assembled-app.ts";
 import type { App } from "./support/assembled-app.ts";
 

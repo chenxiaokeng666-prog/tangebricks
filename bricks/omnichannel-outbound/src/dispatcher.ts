@@ -9,7 +9,7 @@ import type {
   OutboundTemplate,
   SenderVerification,
   StatusWebhookResult,
-} from "@poc/sdk";
+} from "@tangebricks/sdk";
 import {
   SealedJsonError,
   hasSealingKey,
@@ -20,7 +20,7 @@ import {
   sealJson,
   sha256HexString,
   unsealJson,
-} from "@poc/sdk";
+} from "@tangebricks/sdk";
 import { OUTBOX_NOTE, OUTBOX_PROVIDER, OutboxDeliveryAdapter } from "./outbox.ts";
 
 export type {
@@ -32,7 +32,7 @@ export type {
   OutboundTemplate,
   SenderVerification,
   StatusWebhookResult,
-} from "@poc/sdk";
+} from "@tangebricks/sdk";
 
 export type ChannelType = "email" | "sms" | "whatsapp" | "slack" | "discord";
 

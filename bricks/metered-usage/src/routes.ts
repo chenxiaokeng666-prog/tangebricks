@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { platformOperatorRefusal, requirePermission } from "@poc/sdk";
+import { platformOperatorRefusal, requirePermission } from "@tangebricks/sdk";
 import { MAX_METER_EVENT_VALUE, MeteringService, type MeterAggregation } from "./metering.ts";
 import { meteringMiddleware, type MeterEnv } from "./middleware.ts";
 import { METERING_PERMISSIONS } from "./permissions.ts";

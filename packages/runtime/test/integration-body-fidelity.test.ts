@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { IntegrationManifestFile } from "@poc/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
 import { callOperation } from "../src/call-operation.ts";
 
 describe("UC3.5 Request body fidelity runtime tests", () => {

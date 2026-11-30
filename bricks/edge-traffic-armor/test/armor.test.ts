@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { PX_RATE_LIMITS_DDL, applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { PX_RATE_LIMITS_DDL, applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_edge_traffic_armor.sql?raw";
 import rateLimitMigration from "../migrations/0002_px_rate_limits.sql?raw";
 import { TrafficArmorService, createTrafficArmorRoutes, trafficArmorMiddleware } from "../src/index.ts";

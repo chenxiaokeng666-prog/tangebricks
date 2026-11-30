@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { D1Like, RequestContext } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
 import {
   WORKSPACE_ADMIN_ROLES,
   hitRateLimit,
@@ -11,7 +11,7 @@ import {
   rateLimitStorageKey,
   readBoundedText,
   workspaceRoleRefusal,
-} from "@poc/sdk";
+} from "@tangebricks/sdk";
 import { CHANNEL_CREDENTIALS_KEY_ENV, MAX_CREDENTIALS_JSON, MAX_CREDENTIAL_ENTRIES, MessageDispatcherService, credentialsJsonBytes } from "./dispatcher.ts";
 import type { DeliveryAdapter } from "./dispatcher.ts";
 import { OUTBOX_NOTE, listOutbox, listTransactional, transactionalEmail } from "./outbox.ts";

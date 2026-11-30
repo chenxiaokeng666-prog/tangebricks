@@ -60,7 +60,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/edge-traffic-armor",
+    "package": "@tangebricks/edge-traffic-armor",
     "routes": [
       {
         "factory": "createTrafficArmorRoutes",

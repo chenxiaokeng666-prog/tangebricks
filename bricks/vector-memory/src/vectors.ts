@@ -1,5 +1,5 @@
-import type { D1Like } from "@poc/sdk";
-import { scoped } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { scoped } from "@tangebricks/sdk";
 
 export type VectorMetric = "cosine" | "euclidean" | "dot";
 

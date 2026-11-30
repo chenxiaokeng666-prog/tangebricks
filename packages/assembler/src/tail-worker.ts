@@ -1,4 +1,4 @@
-import { scrubValuePatterns, signTelemetryPayload, TELEMETRY_SIGNATURE_HEADER } from "@poc/telemetry";
+import { scrubValuePatterns, signTelemetryPayload, TELEMETRY_SIGNATURE_HEADER } from "@tangebricks/telemetry";
 
 export interface TailTraceItem {
   outcome: string;
@@ -64,7 +64,7 @@ export async function handleTail(
 }
 
 export function renderTailWorker(project: string, webhookSecretName = "PX_ALERT_WEBHOOK_URL"): string {
-  return `import { scrubValuePatterns, signTelemetryPayload, TELEMETRY_SIGNATURE_HEADER } from "@poc/telemetry";
+  return `import { scrubValuePatterns, signTelemetryPayload, TELEMETRY_SIGNATURE_HEADER } from "@tangebricks/telemetry";
 
 export interface TailTraceItem {
   outcome: string;
@@ -144,7 +144,7 @@ export default {
 
 export function renderTailWrangler(project: string): string {
   return (
-    "// Assembled by @poc/assembler.\n" +
+    "// Assembled by @tangebricks/assembler.\n" +
     JSON.stringify(
       {
         name: `${project}-tail`,

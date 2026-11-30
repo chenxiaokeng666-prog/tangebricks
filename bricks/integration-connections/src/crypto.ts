@@ -1,4 +1,4 @@
-import { SealedJsonError, sealJson, unsealJson } from "@poc/sdk";
+import { SealedJsonError, sealJson, unsealJson } from "@tangebricks/sdk";
 
 export interface WorkspaceSealedCredentials {
   provider: string;
@@ -27,7 +27,7 @@ function toBase64Url(bytes: Uint8Array): string {
   return toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// Story 2.4: the AES-GCM sealing itself lives in @poc/sdk (`sealJson` / `unsealJson`), shared with other bricks.
+// Story 2.4: the AES-GCM sealing itself lives in @tangebricks/sdk (`sealJson` / `unsealJson`), shared with other bricks.
 // The domain, the key name and the envelope format are unchanged, so credentials sealed before still open.
 const sealOptions = (workspaceId: string, rawKeyMaterial?: string) => ({
   keyMaterial: rawKeyMaterial,

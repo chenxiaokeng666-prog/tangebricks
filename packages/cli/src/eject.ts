@@ -4,8 +4,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, resolve, sep } from "node:path";
-import { GENERATED_FILE_HEADERS, assemble, secretDeclarations } from "@poc/assembler";
-import type { Catalog } from "@poc/assembler";
+import { GENERATED_FILE_HEADERS, assemble, secretDeclarations } from "@tangebricks/assembler";
+import type { Catalog } from "@tangebricks/assembler";
 import { SOURCE_FILE, escapes, exportTarget, importSpecifiers, isRelative, isRuntimeModule, packageNameOf, resolveRelative } from "./imports.ts";
 import { isExactVersion, parseLockImporters } from "./lockfile.ts";
 import type { LockVersions } from "./lockfile.ts";
@@ -97,7 +97,7 @@ const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
 
 /** The first line a generated file starts with when it is one the assembler wrote in full ("Assembled by" / "Emitted by"). */
 function generatedHeader(text: string): boolean {
-  return GENERATED_FILE_HEADERS.some((h) => h.includes("@poc/assembler") && text.startsWith(h));
+  return GENERATED_FILE_HEADERS.some((h) => h.includes("@tangebricks/assembler") && text.startsWith(h));
 }
 
 export function ejectedHeader(catalogVersion: string, date: string): string {
@@ -484,8 +484,8 @@ function readme(project: string, vendored: string[], hasWorkflows: boolean, sett
     "- `wrangler.jsonc`: the Worker's configuration. `tsconfig.json`: type-checking (`npm run typecheck`).",
     "- `.dev.vars.example`: the secrets and settings the app reads, with no values.",
     "",
-    `**Keep the \`${FIRST_PARTY_SCOPE}*\` dependencies as \`file:./${VENDOR_DIR}/...\`.** The \`${FIRST_PARTY_SCOPE.slice(0, -1)}\` scope on the`,
-    "public npm registry belongs to someone else: changing these to registry versions would install their code, not this.",
+    `**The \`${FIRST_PARTY_SCOPE}*\` packages are installed from \`${VENDOR_DIR}/\` (\`file:./${VENDOR_DIR}/...\`), not from npm.** They are the`,
+    "copies this app was ejected with; edit them there. Changing these dependencies to registry versions would install other code.",
     "",
     "## Install",
     "",

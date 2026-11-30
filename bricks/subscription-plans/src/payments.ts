@@ -1,5 +1,5 @@
-import { checkGatewayOrder, scoped } from "@poc/sdk";
-import type { D1Like, GatewayOrder, PaymentGateway, PaymentMismatchField } from "@poc/sdk";
+import { checkGatewayOrder, scoped } from "@tangebricks/sdk";
+import type { D1Like, GatewayOrder, PaymentGateway, PaymentMismatchField } from "@tangebricks/sdk";
 import { auditPlanEvent, grantPaidPlanCredits } from "./credits.ts";
 import type { PaidPlanCreditOutcome, PlanCreditsConfig } from "./credits.ts";
 

@@ -71,7 +71,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/scripting-sandbox",
+    "package": "@tangebricks/scripting-sandbox",
     "routes": [
       {
         "factory": "createScriptingRoutes",

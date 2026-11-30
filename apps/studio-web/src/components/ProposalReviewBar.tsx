@@ -1,7 +1,7 @@
 import { getActiveRole, useStudioStore } from "../store.ts";
 import { AssetsDiffSection } from "./AssetsDiffSection.tsx";
 import { formatAuthorBadge } from "../types.ts";
-import type { Op } from "@poc/blueprint";
+import type { Op } from "@tangebricks/blueprint";
 import { AuthorBadge } from "./Badges.tsx";
 
 function describeOpTarget(op: Op): { badge: "added" | "changed" | "removed"; label: string } {

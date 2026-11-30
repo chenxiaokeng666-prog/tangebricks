@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { codeLines, findDynamicEvaluation, record } from "@poc/harness";
-import { toyRegistry } from "@poc/sdk";
-import type { Executor } from "@poc/sdk";
+import { codeLines, findDynamicEvaluation, record } from "@tangebricks/harness";
+import { toyRegistry } from "@tangebricks/sdk";
+import type { Executor } from "@tangebricks/sdk";
 import { runGraph, toyExecutors } from "../src/index.ts";
 import type { Graph } from "../src/index.ts";
 import { branchOnly, BRANCH_MS, chainGraph, chainPayload, diamondGraph } from "./graphs.ts";

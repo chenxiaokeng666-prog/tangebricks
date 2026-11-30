@@ -1,5 +1,5 @@
-import type { BlobStore, BlobStoreGetResult, BlobStorePutMeta, BlobStorePutResult } from "@poc/sdk";
-import { BlobStoreError } from "@poc/sdk";
+import type { BlobStore, BlobStoreGetResult, BlobStorePutMeta, BlobStorePutResult } from "@tangebricks/sdk";
+import { BlobStoreError } from "@tangebricks/sdk";
 
 export interface R2BucketLike {
   put(

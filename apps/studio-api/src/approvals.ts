@@ -10,8 +10,8 @@
 // tool argument. `requireApproval` is the one helper every gated route (and any future delete or brick-upgrade route)
 // calls.
 
-import { sha256Hex } from "@poc/assembler";
-import type { D1Like } from "@poc/sdk";
+import { sha256Hex } from "@tangebricks/assembler";
+import type { D1Like } from "@tangebricks/sdk";
 import { recordStudioAuditLog } from "./auth.ts";
 import type { StudioCaller } from "./auth.ts";
 import { STUDIO_APPROVAL_REQUESTS_DDL } from "./blueprint-do.ts";

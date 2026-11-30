@@ -70,7 +70,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/public-api-keys",
+    "package": "@tangebricks/public-api-keys",
     "identityAlternative": {
       "export": "apiKeyIdentity"
     },

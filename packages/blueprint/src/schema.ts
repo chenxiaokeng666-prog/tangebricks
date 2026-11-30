@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { LONGTEXT_DEFAULT_LENGTH, LONGTEXT_MAX_LENGTH, MONEY_CURRENCY_SUFFIX, RESERVED_FIELD_NAMES, entitySchema } from "@poc/sdk";
-import type { Entity as SdkEntity, EntityField as SdkEntityField } from "@poc/sdk";
-import type { Blueprint } from "@poc/assembler";
+import { LONGTEXT_DEFAULT_LENGTH, LONGTEXT_MAX_LENGTH, MONEY_CURRENCY_SUFFIX, RESERVED_FIELD_NAMES, entitySchema } from "@tangebricks/sdk";
+import type { Entity as SdkEntity, EntityField as SdkEntityField } from "@tangebricks/sdk";
+import type { Blueprint } from "@tangebricks/assembler";
 
 export const PROJECT_SLUG_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 export const BRICK_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;

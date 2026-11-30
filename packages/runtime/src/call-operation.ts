@@ -1,11 +1,11 @@
-import type { IntegrationManifestFile, IntegrationOperation } from "@poc/assembler";
-import type { BlobStore } from "@poc/sdk";
+import type { IntegrationManifestFile, IntegrationOperation } from "@tangebricks/assembler";
+import type { BlobStore } from "@tangebricks/sdk";
 import { DEFAULT_SECRET_HEADER_AND_FIELD_NAMES, trackSecretValue } from "./integration/redaction.ts";
 import { validateAndBuildTargetUrl, validatePathSegmentValue, validateRawPathTemplate } from "./integration/request-build.ts";
 import { isRetryable, parseRetryDelayMs, sleep as defaultSleep } from "./integration/retry.ts";
 import { IntegrationCallError } from "./integration/errors.ts";
 import { createHardenedFetch } from "./egress.ts";
-import { redactTelemetryString } from "@poc/telemetry";
+import { redactTelemetryString } from "@tangebricks/telemetry";
 import { serializeParam } from "./integration/param-serialization.ts";
 import { resolveOperationAuth } from "./integration/auth.ts";
 import { encodeRequestBody } from "./integration/body-encoding.ts";

@@ -46,7 +46,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/outbound-webhooks",
+    "package": "@tangebricks/outbound-webhooks",
     "routes": [
       {
         "factory": "createOutboundWebhookRoutes",

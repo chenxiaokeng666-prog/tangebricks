@@ -44,7 +44,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/admin-console",
+    "package": "@tangebricks/admin-console",
     "routes": [
       {
         "factory": "createAdminRoutes",

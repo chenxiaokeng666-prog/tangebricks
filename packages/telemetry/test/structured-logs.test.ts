@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import {
   PX_TELEMETRY_MIGRATION_SQL,
   REDACTED_PLACEHOLDER,
@@ -19,7 +19,7 @@ import {
 const db = (env as unknown as { DB: D1Like }).DB;
 const TELEMETRY_SECRET = "test_px_logs_hmac_secret_6_3";
 
-describe("@poc/telemetry — Story 6.3 structured logs, redaction, correlation, and /__px/logs pull", () => {
+describe("@tangebricks/telemetry — Story 6.3 structured logs, redaction, correlation, and /__px/logs pull", () => {
   beforeEach(async () => {
     await ensureTelemetryTables(db);
     await db.batch([db.prepare("DELETE FROM px_logs"), db.prepare("DELETE FROM px_step_events"), db.prepare("DELETE FROM px_runs")]);

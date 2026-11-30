@@ -179,7 +179,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/omnichannel-outbound",
+    "package": "@tangebricks/omnichannel-outbound",
     "capabilityExports": {
       "transactional-email": [
         "transactionalEmail"

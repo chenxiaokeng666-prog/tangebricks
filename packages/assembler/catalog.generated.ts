@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "7b71217254caea61448e4ac4d85adbafc99a6b3ecafdd5a8bac504b743fd7fe0",
+  "catalogVersion": "12da57d6233f784ce5e2ff8e9ccdeb0c8de547d5a00eb11ef5548f04f62e4ea6",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -68,7 +68,7 @@ export const catalog: Catalog = {
           }
         },
         "worker": {
-          "package": "@poc/admin-console",
+          "package": "@tangebricks/admin-console",
           "routes": [
             {
               "factory": "createAdminRoutes",
@@ -154,7 +154,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/agent-sandbox",
+          "package": "@tangebricks/agent-sandbox",
           "routes": [
             {
               "factory": "createAgentSandboxRoutes",
@@ -247,7 +247,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/audit-trail",
+          "package": "@tangebricks/audit-trail",
           "capabilityExports": {
             "audit-logging": [
               "auditRecorder"
@@ -354,7 +354,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/binary-assets",
+          "package": "@tangebricks/binary-assets",
           "routes": [
             {
               "factory": "createAssetRoutes",
@@ -518,7 +518,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/checkout-gateway",
+          "package": "@tangebricks/checkout-gateway",
           "routes": [
             {
               "factory": "createCheckoutRoutes",
@@ -542,7 +542,7 @@ export const catalog: Catalog = {
                   }
                 },
                 "gatewayResolver": {
-                  "$import": "@poc/gateway-adapters/configured",
+                  "$import": "@tangebricks/gateway-adapters/configured",
                   "export": "resolvePaymentGateway",
                   "requiredWhen": {
                     "setting": "paymentProvider",
@@ -843,7 +843,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/core-auth",
+          "package": "@tangebricks/core-auth",
           "guard": {
             "export": "sessionMiddleware",
             "capability": "user-identity"
@@ -1166,7 +1166,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/credit-wallet",
+          "package": "@tangebricks/credit-wallet",
           "capabilityExports": {
             "credit-wallet": [
               "walletCharger"
@@ -1204,7 +1204,7 @@ export const catalog: Catalog = {
                   }
                 },
                 "gatewayResolver": {
-                  "$import": "@poc/gateway-adapters/configured",
+                  "$import": "@tangebricks/gateway-adapters/configured",
                   "export": "resolvePaymentGateway",
                   "requiredWhen": {
                     "setting": "paymentProvider",
@@ -1312,7 +1312,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/cron-alarms",
+          "package": "@tangebricks/cron-alarms",
           "routes": [
             {
               "factory": "createScheduleRoutes",
@@ -1386,7 +1386,7 @@ export const catalog: Catalog = {
           }
         },
         "worker": {
-          "package": "@poc/custom-domains",
+          "package": "@tangebricks/custom-domains",
           "routes": [
             {
               "factory": "createCustomDomainRoutes",
@@ -1477,7 +1477,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/data-privacy-gdpr",
+          "package": "@tangebricks/data-privacy-gdpr",
           "routes": [
             {
               "factory": "createPrivacyRoutes",
@@ -1576,7 +1576,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/document-parsing",
+          "package": "@tangebricks/document-parsing",
           "routes": [
             {
               "factory": "createDocumentRoutes",
@@ -1660,7 +1660,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/document-pdf",
+          "package": "@tangebricks/document-pdf",
           "routes": [
             {
               "factory": "createDocumentRoutes",
@@ -1799,7 +1799,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/dynamic-entities",
+          "package": "@tangebricks/dynamic-entities",
           "routes": [
             {
               "factory": "createEntityRoutes",
@@ -1899,7 +1899,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/edge-traffic-armor",
+          "package": "@tangebricks/edge-traffic-armor",
           "routes": [
             {
               "factory": "createTrafficArmorRoutes",
@@ -1981,7 +1981,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/feature-flags",
+          "package": "@tangebricks/feature-flags",
           "capabilityExports": {
             "feature-flags": [
               "flagOverrides"
@@ -2080,7 +2080,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/identity-federation",
+          "package": "@tangebricks/identity-federation",
           "routes": [
             {
               "factory": "createSsoRoutes",
@@ -2211,7 +2211,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/in-app-notifications",
+          "package": "@tangebricks/in-app-notifications",
           "routes": [
             {
               "factory": "createNotificationRoutes",
@@ -2315,7 +2315,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/integration-connections",
+          "package": "@tangebricks/integration-connections",
           "routes": [
             {
               "factory": "createIntegrationConnectionsRoutes",
@@ -2413,7 +2413,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/live-chat",
+          "package": "@tangebricks/live-chat",
           "routes": [
             {
               "factory": "createChatRoutes",
@@ -2563,7 +2563,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/llm-gateway",
+          "package": "@tangebricks/llm-gateway",
           "routes": [
             {
               "factory": "createAiRoutes",
@@ -2684,7 +2684,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/marketplace-splits",
+          "package": "@tangebricks/marketplace-splits",
           "routes": [
             {
               "factory": "createMarketplaceSplitsRoutes",
@@ -2799,7 +2799,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/metered-usage",
+          "package": "@tangebricks/metered-usage",
           "routes": [
             {
               "factory": "createMeteringRoutes",
@@ -2971,7 +2971,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/multi-workspace",
+          "package": "@tangebricks/multi-workspace",
           "guard": {
             "export": "workspaceMiddleware",
             "capability": "workspace-context",
@@ -3064,7 +3064,7 @@ export const catalog: Catalog = {
           }
         },
         "worker": {
-          "package": "@poc/oauth-server",
+          "package": "@tangebricks/oauth-server",
           "routes": [
             {
               "factory": "createOAuthRoutes",
@@ -3194,7 +3194,7 @@ export const catalog: Catalog = {
           "behaviourTest": "test/conformance.test.ts"
         },
         "worker": {
-          "package": "@poc/oidc-verify",
+          "package": "@tangebricks/oidc-verify",
           "guard": {
             "export": "oidcMiddleware",
             "capability": "user-identity"
@@ -3417,7 +3417,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/omnichannel-outbound",
+          "package": "@tangebricks/omnichannel-outbound",
           "capabilityExports": {
             "transactional-email": [
               "transactionalEmail"
@@ -3512,7 +3512,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/outbound-webhooks",
+          "package": "@tangebricks/outbound-webhooks",
           "routes": [
             {
               "factory": "createOutboundWebhookRoutes",
@@ -3704,7 +3704,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/platform-admin",
+          "package": "@tangebricks/platform-admin",
           "approvalGuard": {
             "export": "requireApprovedUser",
             "setting": "requireUserApproval"
@@ -3804,7 +3804,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/product-analytics",
+          "package": "@tangebricks/product-analytics",
           "routes": [
             {
               "factory": "createProductAnalyticsRoutes",
@@ -3907,7 +3907,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/public-api-keys",
+          "package": "@tangebricks/public-api-keys",
           "identityAlternative": {
             "export": "apiKeyIdentity"
           },
@@ -4005,7 +4005,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/queue-jobs",
+          "package": "@tangebricks/queue-jobs",
           "routes": [
             {
               "factory": "createJobQueueRoutes",
@@ -4122,7 +4122,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/rbac-policy",
+          "package": "@tangebricks/rbac-policy",
           "permissionResolver": {
             "export": "permissionResolverMiddleware",
             "capability": "permission-resolver"
@@ -4216,7 +4216,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/realtime-presence",
+          "package": "@tangebricks/realtime-presence",
           "routes": [
             {
               "factory": "createPresenceRoutes",
@@ -4324,7 +4324,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/scripting-sandbox",
+          "package": "@tangebricks/scripting-sandbox",
           "routes": [
             {
               "factory": "createScriptingRoutes",
@@ -4395,7 +4395,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/search-faceted",
+          "package": "@tangebricks/search-faceted",
           "routes": [
             {
               "factory": "createSearchRoutes",
@@ -4661,7 +4661,7 @@ export const catalog: Catalog = {
           }
         ],
         "worker": {
-          "package": "@poc/subscription-plans",
+          "package": "@tangebricks/subscription-plans",
           "routes": [
             {
               "factory": "createPlanRoutes",
@@ -4724,7 +4724,7 @@ export const catalog: Catalog = {
                   }
                 },
                 "gatewayResolver": {
-                  "$import": "@poc/gateway-adapters/configured",
+                  "$import": "@tangebricks/gateway-adapters/configured",
                   "export": "resolvePaymentGateway",
                   "requiredWhen": {
                     "setting": "paymentProvider",
@@ -4814,7 +4814,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/tabular-engine",
+          "package": "@tangebricks/tabular-engine",
           "routes": [
             {
               "factory": "createTabularRoutes",
@@ -4894,7 +4894,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/threaded-discussions",
+          "package": "@tangebricks/threaded-discussions",
           "routes": [
             {
               "factory": "createThreadRoutes",
@@ -4973,7 +4973,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/user-onboarding",
+          "package": "@tangebricks/user-onboarding",
           "routes": [
             {
               "factory": "createOnboardingRoutes",
@@ -5037,7 +5037,7 @@ export const catalog: Catalog = {
           "tables": {}
         },
         "worker": {
-          "package": "@poc/user-profile",
+          "package": "@tangebricks/user-profile",
           "routes": [
             {
               "factory": "createProfileRoutes",
@@ -5111,7 +5111,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/vector-memory",
+          "package": "@tangebricks/vector-memory",
           "routes": [
             {
               "factory": "createVectorRoutes",
@@ -5274,7 +5274,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/webhook-gateway",
+          "package": "@tangebricks/webhook-gateway",
           "routes": [
             {
               "factory": "createWebhookRoutes",
@@ -5365,7 +5365,7 @@ export const catalog: Catalog = {
           ]
         },
         "worker": {
-          "package": "@poc/workflow-dag",
+          "package": "@tangebricks/workflow-dag",
           "routes": [
             {
               "factory": "createWorkflowRoutes",
@@ -5394,7 +5394,7 @@ export const catalog: Catalog = {
         "kind": "node-pack",
         "id": "core-nodes",
         "version": "0.0.0",
-        "package": "@poc/core-nodes",
+        "package": "@tangebricks/core-nodes",
         "ui": {
           "displayName": "First-Party Core Nodes",
           "category": "automation",

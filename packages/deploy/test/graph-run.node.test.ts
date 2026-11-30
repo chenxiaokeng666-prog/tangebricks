@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { runGraph, signControlPlaneRequest, stepPolicyFor } from "@poc/runtime";
-import type { Graph } from "@poc/runtime";
-import { createRegistry } from "@poc/sdk";
-import type { Executor } from "@poc/sdk";
+import { runGraph, signControlPlaneRequest, stepPolicyFor } from "@tangebricks/runtime";
+import type { Graph } from "@tangebricks/runtime";
+import { createRegistry } from "@tangebricks/sdk";
+import type { Executor } from "@tangebricks/sdk";
 import {
   APP_WORKSPACE,
   GRAPH_MIGRATIONS,

@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { GraphInvalidError, runGraph, toyExecutors } from "@poc/runtime";
-import { applyMigration, createRegistry, toyRegistry } from "@poc/sdk";
-import type { D1Like, Executor, GraphEdge, GraphNode } from "@poc/sdk";
+import { GraphInvalidError, runGraph, toyExecutors } from "@tangebricks/runtime";
+import { applyMigration, createRegistry, toyRegistry } from "@tangebricks/sdk";
+import type { D1Like, Executor, GraphEdge, GraphNode } from "@tangebricks/sdk";
 import walletMigration from "../migrations/0001_credit_wallet.sql?raw";
 import walletMigration0002 from "../migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../migrations/0003_order_currency.sql?raw";

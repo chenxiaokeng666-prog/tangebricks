@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ProjectLock } from "@poc/assembler";
+import type { ProjectLock } from "@tangebricks/assembler";
 import { createClient, deploy, isWriteCall, memoryStore, openLedger, resourceNames } from "../src/provisioner/index.ts";
 import type { DeployInput, Migration } from "../src/provisioner/index.ts";
 import { planDeploy } from "../src/provisioner/plan.ts";

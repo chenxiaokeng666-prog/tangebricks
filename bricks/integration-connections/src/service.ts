@@ -1,7 +1,7 @@
-import { scoped, type D1Like } from "@poc/sdk";
-import { isForbiddenIntegrationHost } from "@poc/assembler";
-import type { IntegrationManifestFile } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import { scoped, type D1Like } from "@tangebricks/sdk";
+import { isForbiddenIntegrationHost } from "@tangebricks/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
 import { computePkceChallengeS256, generateOAuthStateToken, generatePkceVerifier, sealWorkspaceCredentials } from "./crypto.ts";
 import type { WorkspaceSealedCredentials } from "./crypto.ts";
 

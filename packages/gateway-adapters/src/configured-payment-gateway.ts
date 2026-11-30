@@ -1,5 +1,5 @@
-import { NotConfiguredError, createPublicUrlFetch } from "@poc/sdk";
-import type { BaseFetcher, HostResolver, PaymentGateway } from "@poc/sdk";
+import { NotConfiguredError, createPublicUrlFetch } from "@tangebricks/sdk";
+import type { BaseFetcher, HostResolver, PaymentGateway } from "@tangebricks/sdk";
 import { createCashfreePaymentGateway } from "./cashfree-payment-gateway.ts";
 import { createStripeGatewayCore } from "./stripe-core.ts";
 import type { StripeCall } from "./stripe-core.ts";

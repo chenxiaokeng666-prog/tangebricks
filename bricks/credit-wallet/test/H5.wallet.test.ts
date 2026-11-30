@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import { attach, record } from "@poc/harness";
+import { attach, record } from "@tangebricks/harness";
 import { applyMigration, createFakeGateway, createWallet } from "../src/index.ts";
 import type { D1Like } from "../src/index.ts";
 import migration from "../migrations/0001_credit_wallet.sql?raw";

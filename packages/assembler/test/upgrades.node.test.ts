@@ -153,10 +153,10 @@ describe("diffAssembledProjects: an upgrade touches only the lock and generated 
   });
 
   test("a changed generated file is allowed; a changed user asset is hand-merged and fails the check", () => {
-    const before = { "project.json": "{}", "src/index.ts": "// Assembled by @poc/assembler. Do not edit.\nA", "public/index.html": "<p>a</p>" };
+    const before = { "project.json": "{}", "src/index.ts": "// Assembled by @tangebricks/assembler. Do not edit.\nA", "public/index.html": "<p>a</p>" };
     const generatedOnly = {
       ...before,
-      "src/index.ts": "// Assembled by @poc/assembler. Do not edit.\nB",
+      "src/index.ts": "// Assembled by @tangebricks/assembler. Do not edit.\nB",
       "migrations/0002_x.sql": "CREATE TABLE x (id TEXT);",
     };
     expect(diffAssembledProjects(before, generatedOnly)).toMatchObject({ ok: true, lockChanged: false, handMerged: [] });
@@ -169,10 +169,13 @@ describe("diffAssembledProjects: an upgrade touches only the lock and generated 
 
   test("classifyAssembledFile knows the lock, the assembler's headers, its JSON and migrations, and nothing else", () => {
     expect(classifyAssembledFile("project.json", "{}")).toBe("lock");
+    expect(classifyAssembledFile("src/privacy.generated.ts", "// Emitted by @tangebricks/assembler. Do not edit directly.\n")).toBe("generated");
+    // story 6.15: a project assembled before the package rename carries the old headers, and they are still the assembler's
+    expect(classifyAssembledFile("src/index.ts", "// Assembled by @poc/assembler. Do not edit: change the blueprint and assemble again.\n")).toBe("generated");
     expect(classifyAssembledFile("src/privacy.generated.ts", "// Emitted by @poc/assembler. Do not edit directly.\n")).toBe("generated");
     expect(classifyAssembledFile("openapi.json", "{}")).toBe("generated");
     expect(classifyAssembledFile("migrations/0001_a.sql", "CREATE TABLE a (id TEXT);")).toBe("generated");
-    expect(classifyAssembledFile("public/app.js", "// Assembled by @poc/assembler")).toBe("authored");
+    expect(classifyAssembledFile("public/app.js", "// Assembled by @tangebricks/assembler")).toBe("authored");
     expect(classifyAssembledFile("src/custom.ts", "export {};")).toBe("authored");
   });
 

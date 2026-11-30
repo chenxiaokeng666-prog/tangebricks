@@ -1,7 +1,7 @@
-import { checkBrickConfig, secretDeclarations } from "@poc/assembler";
-import type { Catalog } from "@poc/assembler";
-import { checkGraphBudget, checkWire, parseEntities, toyRegistry, validateGraph } from "@poc/sdk";
-import type { Registry } from "@poc/sdk";
+import { checkBrickConfig, secretDeclarations } from "@tangebricks/assembler";
+import type { Catalog } from "@tangebricks/assembler";
+import { checkGraphBudget, checkWire, parseEntities, toyRegistry, validateGraph } from "@tangebricks/sdk";
+import type { Registry } from "@tangebricks/sdk";
 import { z } from "zod";
 import { buildCatalogNodeRegistry, relationSuggestedFix } from "./apply.ts";
 import type { BlueprintValidationError } from "./apply.ts";

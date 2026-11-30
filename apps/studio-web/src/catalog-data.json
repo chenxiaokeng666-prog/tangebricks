@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "7b71217254caea61448e4ac4d85adbafc99a6b3ecafdd5a8bac504b743fd7fe0",
+  "catalogVersion": "12da57d6233f784ce5e2ff8e9ccdeb0c8de547d5a00eb11ef5548f04f62e4ea6",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -39,8 +39,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -74,7 +74,7 @@
         }
       },
       "worker": {
-        "package": "@poc/admin-console",
+        "package": "@tangebricks/admin-console",
         "routes": [
           {
             "factory": "createAdminRoutes",
@@ -127,8 +127,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -165,7 +165,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/agent-sandbox",
+        "package": "@tangebricks/agent-sandbox",
         "routes": [
           {
             "factory": "createAgentSandboxRoutes",
@@ -215,8 +215,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 51
         }
       },
@@ -260,7 +260,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/audit-trail",
+        "package": "@tangebricks/audit-trail",
         "capabilityExports": {
           "audit-logging": [
             "auditRecorder"
@@ -337,8 +337,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 32
         }
       },
@@ -370,7 +370,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/binary-assets",
+        "package": "@tangebricks/binary-assets",
         "routes": [
           {
             "factory": "createAssetRoutes",
@@ -470,8 +470,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 42
         }
       },
@@ -538,7 +538,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/checkout-gateway",
+        "package": "@tangebricks/checkout-gateway",
         "routes": [
           {
             "factory": "createCheckoutRoutes",
@@ -562,7 +562,7 @@
                 }
               },
               "gatewayResolver": {
-                "$import": "@poc/gateway-adapters/configured",
+                "$import": "@tangebricks/gateway-adapters/configured",
                 "export": "resolvePaymentGateway",
                 "requiredWhen": {
                   "setting": "paymentProvider",
@@ -640,8 +640,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 126
         }
       },
@@ -864,7 +864,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/core-auth",
+        "package": "@tangebricks/core-auth",
         "guard": {
           "export": "sessionMiddleware",
           "capability": "user-identity"
@@ -1052,8 +1052,8 @@
           "DEFAULT_ADAPTER_FAKE"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 235
         }
       },
@@ -1191,7 +1191,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/credit-wallet",
+        "package": "@tangebricks/credit-wallet",
         "capabilityExports": {
           "credit-wallet": [
             "walletCharger"
@@ -1229,7 +1229,7 @@
                 }
               },
               "gatewayResolver": {
-                "$import": "@poc/gateway-adapters/configured",
+                "$import": "@tangebricks/gateway-adapters/configured",
                 "export": "resolvePaymentGateway",
                 "requiredWhen": {
                   "setting": "paymentProvider",
@@ -1299,8 +1299,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 135
         }
       },
@@ -1338,7 +1338,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/cron-alarms",
+        "package": "@tangebricks/cron-alarms",
         "routes": [
           {
             "factory": "createScheduleRoutes",
@@ -1395,8 +1395,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -1416,7 +1416,7 @@
         }
       },
       "worker": {
-        "package": "@poc/custom-domains",
+        "package": "@tangebricks/custom-domains",
         "routes": [
           {
             "factory": "createCustomDomainRoutes",
@@ -1468,8 +1468,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 72
         }
       },
@@ -1511,7 +1511,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/data-privacy-gdpr",
+        "package": "@tangebricks/data-privacy-gdpr",
         "routes": [
           {
             "factory": "createPrivacyRoutes",
@@ -1570,8 +1570,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 56
         }
       },
@@ -1614,7 +1614,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/document-parsing",
+        "package": "@tangebricks/document-parsing",
         "routes": [
           {
             "factory": "createDocumentRoutes",
@@ -1667,8 +1667,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -1703,7 +1703,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/document-pdf",
+        "package": "@tangebricks/document-pdf",
         "routes": [
           {
             "factory": "createDocumentRoutes",
@@ -1800,8 +1800,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 119
         }
       },
@@ -1844,7 +1844,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/dynamic-entities",
+        "package": "@tangebricks/dynamic-entities",
         "routes": [
           {
             "factory": "createEntityRoutes",
@@ -1898,8 +1898,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 49
         }
       },
@@ -1948,7 +1948,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/edge-traffic-armor",
+        "package": "@tangebricks/edge-traffic-armor",
         "routes": [
           {
             "factory": "createTrafficArmorRoutes",
@@ -2005,8 +2005,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 59
         }
       },
@@ -2033,7 +2033,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/feature-flags",
+        "package": "@tangebricks/feature-flags",
         "capabilityExports": {
           "feature-flags": [
             "flagOverrides"
@@ -2097,8 +2097,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 60
         }
       },
@@ -2136,7 +2136,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/identity-federation",
+        "package": "@tangebricks/identity-federation",
         "routes": [
           {
             "factory": "createSsoRoutes",
@@ -2212,8 +2212,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 51
         }
       },
@@ -2268,7 +2268,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/in-app-notifications",
+        "package": "@tangebricks/in-app-notifications",
         "routes": [
           {
             "factory": "createNotificationRoutes",
@@ -2341,8 +2341,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 74
         }
       },
@@ -2375,7 +2375,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/integration-connections",
+        "package": "@tangebricks/integration-connections",
         "routes": [
           {
             "factory": "createIntegrationConnectionsRoutes",
@@ -2438,8 +2438,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 48
         }
       },
@@ -2477,7 +2477,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/live-chat",
+        "package": "@tangebricks/live-chat",
         "routes": [
           {
             "factory": "createChatRoutes",
@@ -2582,8 +2582,8 @@
           "ROUTE_PERMISSIONS_UNCHECKED"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 48
         }
       },
@@ -2631,7 +2631,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/llm-gateway",
+        "package": "@tangebricks/llm-gateway",
         "routes": [
           {
             "factory": "createAiRoutes",
@@ -2714,8 +2714,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -2755,7 +2755,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/marketplace-splits",
+        "package": "@tangebricks/marketplace-splits",
         "routes": [
           {
             "factory": "createMarketplaceSplitsRoutes",
@@ -2807,8 +2807,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 76
         }
       },
@@ -2872,7 +2872,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/metered-usage",
+        "package": "@tangebricks/metered-usage",
         "routes": [
           {
             "factory": "createMeteringRoutes",
@@ -2933,8 +2933,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 111
         }
       },
@@ -3045,7 +3045,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/multi-workspace",
+        "package": "@tangebricks/multi-workspace",
         "guard": {
           "export": "workspaceMiddleware",
           "capability": "workspace-context",
@@ -3103,8 +3103,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -3142,7 +3142,7 @@
         }
       },
       "worker": {
-        "package": "@poc/oauth-server",
+        "package": "@tangebricks/oauth-server",
         "routes": [
           {
             "factory": "createOAuthRoutes",
@@ -3270,13 +3270,13 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 87
         }
       },
       "worker": {
-        "package": "@poc/oidc-verify",
+        "package": "@tangebricks/oidc-verify",
         "guard": {
           "export": "oidcMiddleware",
           "capability": "user-identity"
@@ -3380,8 +3380,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 307
         }
       },
@@ -3505,7 +3505,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/omnichannel-outbound",
+        "package": "@tangebricks/omnichannel-outbound",
         "capabilityExports": {
           "transactional-email": [
             "transactionalEmail"
@@ -3566,8 +3566,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 62
         }
       },
@@ -3602,7 +3602,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/outbound-webhooks",
+        "package": "@tangebricks/outbound-webhooks",
         "routes": [
           {
             "factory": "createOutboundWebhookRoutes",
@@ -3663,8 +3663,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 454
         }
       },
@@ -3796,7 +3796,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/platform-admin",
+        "package": "@tangebricks/platform-admin",
         "approvalGuard": {
           "export": "requireApprovedUser",
           "setting": "requireUserApproval"
@@ -3869,8 +3869,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 26
         }
       },
@@ -3900,7 +3900,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/product-analytics",
+        "package": "@tangebricks/product-analytics",
         "routes": [
           {
             "factory": "createProductAnalyticsRoutes",
@@ -3951,8 +3951,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 101
         }
       },
@@ -4005,7 +4005,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/public-api-keys",
+        "package": "@tangebricks/public-api-keys",
         "identityAlternative": {
           "export": "apiKeyIdentity"
         },
@@ -4065,8 +4065,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 51
         }
       },
@@ -4105,7 +4105,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/queue-jobs",
+        "package": "@tangebricks/queue-jobs",
         "routes": [
           {
             "factory": "createJobQueueRoutes",
@@ -4163,8 +4163,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 152
         }
       },
@@ -4223,7 +4223,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/rbac-policy",
+        "package": "@tangebricks/rbac-policy",
         "permissionResolver": {
           "export": "permissionResolverMiddleware",
           "capability": "permission-resolver"
@@ -4289,8 +4289,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -4320,7 +4320,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/realtime-presence",
+        "package": "@tangebricks/realtime-presence",
         "routes": [
           {
             "factory": "createPresenceRoutes",
@@ -4399,8 +4399,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -4433,7 +4433,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/scripting-sandbox",
+        "package": "@tangebricks/scripting-sandbox",
         "routes": [
           {
             "factory": "createScriptingRoutes",
@@ -4486,8 +4486,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 28
         }
       },
@@ -4508,7 +4508,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/search-faceted",
+        "package": "@tangebricks/search-faceted",
         "routes": [
           {
             "factory": "createSearchRoutes",
@@ -4627,8 +4627,8 @@
         "derivedTier": "production",
         "blockers": [],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 76
         }
       },
@@ -4776,7 +4776,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/subscription-plans",
+        "package": "@tangebricks/subscription-plans",
         "routes": [
           {
             "factory": "createPlanRoutes",
@@ -4839,7 +4839,7 @@
                 }
               },
               "gatewayResolver": {
-                "$import": "@poc/gateway-adapters/configured",
+                "$import": "@tangebricks/gateway-adapters/configured",
                 "export": "resolvePaymentGateway",
                 "requiredWhen": {
                   "setting": "paymentProvider",
@@ -4901,8 +4901,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 36
         }
       },
@@ -4931,7 +4931,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/tabular-engine",
+        "package": "@tangebricks/tabular-engine",
         "routes": [
           {
             "factory": "createTabularRoutes",
@@ -4984,8 +4984,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 34
         }
       },
@@ -5015,7 +5015,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/threaded-discussions",
+        "package": "@tangebricks/threaded-discussions",
         "routes": [
           {
             "factory": "createThreadRoutes",
@@ -5067,8 +5067,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 31
         }
       },
@@ -5098,7 +5098,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/user-onboarding",
+        "package": "@tangebricks/user-onboarding",
         "routes": [
           {
             "factory": "createOnboardingRoutes",
@@ -5151,8 +5151,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 39
         }
       },
@@ -5166,7 +5166,7 @@
         "tables": {}
       },
       "worker": {
-        "package": "@poc/user-profile",
+        "package": "@tangebricks/user-profile",
         "routes": [
           {
             "factory": "createProfileRoutes",
@@ -5214,8 +5214,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 33
         }
       },
@@ -5244,7 +5244,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/vector-memory",
+        "package": "@tangebricks/vector-memory",
         "routes": [
           {
             "factory": "createVectorRoutes",
@@ -5323,8 +5323,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 76
         }
       },
@@ -5411,7 +5411,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/webhook-gateway",
+        "package": "@tangebricks/webhook-gateway",
         "routes": [
           {
             "factory": "createWebhookRoutes",
@@ -5470,8 +5470,8 @@
           "CONFORMANCE_KIT_MISSING"
         ],
         "evidence": {
-          "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-          "runAt": "2026-11-30T17:20:14.070Z",
+          "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+          "runAt": "2026-11-30T18:42:24.429Z",
           "assertionCount": 0
         }
       },
@@ -5506,7 +5506,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/workflow-dag",
+        "package": "@tangebricks/workflow-dag",
         "routes": [
           {
             "factory": "createWorkflowRoutes",
@@ -5531,7 +5531,7 @@
         "kind": "node-pack",
         "id": "core-nodes",
         "version": "0.0.0",
-        "package": "@poc/core-nodes",
+        "package": "@tangebricks/core-nodes",
         "ui": {
           "displayName": "First-Party Core Nodes",
           "category": "automation",
@@ -6144,8 +6144,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-            "runAt": "2026-11-30T17:20:14.157Z",
+            "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+            "runAt": "2026-11-30T18:42:24.516Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -7556,8 +7556,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-            "runAt": "2026-11-30T17:20:14.157Z",
+            "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+            "runAt": "2026-11-30T18:42:24.516Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -9228,8 +9228,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-            "runAt": "2026-11-30T17:20:14.157Z",
+            "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+            "runAt": "2026-11-30T18:42:24.516Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -10903,8 +10903,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-            "runAt": "2026-11-30T17:20:14.157Z",
+            "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+            "runAt": "2026-11-30T18:42:24.516Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {
@@ -12198,8 +12198,8 @@
             "LIVE_CANARY_STALE"
           ],
           "evidence": {
-            "gitSha": "a89ae30ddcf1ae4a40b9ebefdb31e3a475faa5de",
-            "runAt": "2026-11-30T17:20:14.157Z",
+            "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+            "runAt": "2026-11-30T18:42:24.516Z",
             "assertionCount": 167,
             "liveVerifiedAt": null,
             "fidelity": {

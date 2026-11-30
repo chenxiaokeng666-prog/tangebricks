@@ -1,4 +1,4 @@
-# @poc/core-auth
+# @tangebricks/core-auth
 
 Email and password sign-up and sign-in (and optional GitHub sign-in) on Better Auth, with sessions in D1. A session is
 an `HttpOnly` cookie for browsers or a bearer token for other clients; session tokens are stored only as SHA-256

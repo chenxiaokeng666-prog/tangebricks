@@ -254,7 +254,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/credit-wallet",
+    "package": "@tangebricks/credit-wallet",
     "capabilityExports": {
       "credit-wallet": [
         "walletCharger"
@@ -292,7 +292,7 @@
             }
           },
           "gatewayResolver": {
-            "$import": "@poc/gateway-adapters/configured",
+            "$import": "@tangebricks/gateway-adapters/configured",
             "export": "resolvePaymentGateway",
             "requiredWhen": {
               "setting": "paymentProvider",

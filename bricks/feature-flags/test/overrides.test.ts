@@ -1,8 +1,8 @@
 // Story 2.6: flagOverrides, the override surface other bricks are handed through `feature-flags.flagOverrides`.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration, auditStatement, workspaceNotDeletingGuard } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration, auditStatement, workspaceNotDeletingGuard } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_feature_flags.sql?raw";
 import { FeatureFlagService, flagOverrides } from "../src/index.ts";
 

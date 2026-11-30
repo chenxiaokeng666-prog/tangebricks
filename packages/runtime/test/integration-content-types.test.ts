@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { IntegrationManifestFile } from "@poc/assembler";
-import { createMemoryBlobStore } from "@poc/sdk";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import { createMemoryBlobStore } from "@tangebricks/sdk";
 import { callOperation, IntegrationCallError } from "../src/index.ts";
 import type { IntegrationFetcher } from "../src/index.ts";
 

@@ -77,7 +77,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/rbac-policy",
+    "package": "@tangebricks/rbac-policy",
     "permissionResolver": {
       "export": "permissionResolverMiddleware",
       "capability": "permission-resolver"

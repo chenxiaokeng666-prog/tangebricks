@@ -1,5 +1,5 @@
 {
-  "name": "@poc/deploy",
+  "name": "@tangebricks/deploy",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,11 +10,11 @@
     "./migration-lint": "./src/migration-lint.ts"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
-    "@poc/credit-wallet": "workspace:*",
-    "@poc/harness": "workspace:*",
-    "@poc/runtime": "workspace:*",
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/credit-wallet": "workspace:*",
+    "@tangebricks/harness": "workspace:*",
+    "@tangebricks/runtime": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "esbuild": "0.28.2",
     "zod": "4.6.7"
   },

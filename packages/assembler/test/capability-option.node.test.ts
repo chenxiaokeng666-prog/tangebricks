@@ -18,7 +18,7 @@ const entryOf = (input: unknown, c: Catalog = catalog) => {
 describe("llm-gateway billing wiring (story 1.13)", () => {
   test("with credit-wallet enabled, the charger is credit-wallet's walletCharger, imported from its package", () => {
     const entry = entryOf({ project: "ai-app", bricks: [...AI_BRICKS, "credit-wallet"] });
-    expect(entry).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@poc\/credit-wallet";/);
+    expect(entry).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@tangebricks\/credit-wallet";/);
     const ai = entry.match(/createAiRoutes\(([^)]*)\)/);
     expect(ai).not.toBeNull();
     expect(ai![1]).toContain("charger: walletCharger");
@@ -47,7 +47,7 @@ describe("llm-gateway billing wiring (story 1.13)", () => {
     const ai = entry.match(/createAiRoutes\(([^)]*)\)/);
     expect(ai![1]).toContain('billing: "none"');
     expect(ai![1]).not.toContain("charger");
-    expect(entry).not.toContain("@poc/credit-wallet");
+    expect(entry).not.toContain("@tangebricks/credit-wallet");
   });
 
   test("bad billing, models and maxTokens settings are refused", () => {
@@ -178,7 +178,7 @@ describe("the $capability route option (story 1.13)", () => {
     expect(result.ok).toBe(false);
     if (!result.ok)
       expect(result.errors).toContain(
-        '"createAiRoutes" would be imported from both @poc/llm-gateway and @poc/credit-wallet; the entry cannot bind one name twice',
+        '"createAiRoutes" would be imported from both @tangebricks/llm-gateway and @tangebricks/credit-wallet; the entry cannot bind one name twice',
       );
   });
 

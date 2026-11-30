@@ -1,4 +1,4 @@
-import { createEmptyBlueprint } from "@poc/blueprint";
+import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { QueryClient } from "@tanstack/react-query";
 import type {
   BlueprintState,

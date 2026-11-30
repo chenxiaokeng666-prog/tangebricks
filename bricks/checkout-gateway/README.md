@@ -1,4 +1,4 @@
-# @poc/checkout-gateway
+# @tangebricks/checkout-gateway
 
 Checkout sessions with a statutory tax lookup, and invoices. A session changes state, and an invoice is issued, only
 from a verified payment-provider webhook: a session id is never proof of payment, and there is no "complete" route.
@@ -22,8 +22,8 @@ per IP (`checkout-webhook`).
 
 ## Payment gateway (story 2.3)
 
-`createCheckoutRoutes({ gateway })` takes any `PaymentGateway` from `@poc/sdk` (`createOrder`, `fetchOrder`,
-`verifyWebhook`), the same shape credit-wallet takes; `@poc/gateway-adapters` has adapters for real providers.
+`createCheckoutRoutes({ gateway })` takes any `PaymentGateway` from `@tangebricks/sdk` (`createOrder`, `fetchOrder`,
+`verifyWebhook`), the same shape credit-wallet takes; `@tangebricks/gateway-adapters` has adapters for real providers.
 
 - **Without a gateway** the behaviour is as before: a session gets a placeholder `checkout_url`, line items are not
   capped, and `/checkout/webhook` answers 503 `NOT_CONFIGURED`, so no session can be completed. What does change is
@@ -66,7 +66,7 @@ app's public `https://` address; empty means the request's host, over https), an
 Worker secrets `PX_PAYMENT_KEY_ID` and `PX_PAYMENT_SECRET_KEY`, plus for Stripe this brick's endpoint signing secret
 `PX_CHECKOUT_WEBHOOK_SECRET` (falling back to the shared `PX_PAYMENT_WEBHOOK_SECRET` when unset). The rules are
 credit-wallet's (see its README, including "Both bricks on Stripe": each brick's Stripe endpoint has its own secret). The assembler then passes `resolvePaymentGateway` from
-`@poc/gateway-adapters/configured`, and every session creates the provider's order as described above.
+`@tangebricks/gateway-adapters/configured`, and every session creates the provider's order as described above.
 
 - **Webhook setup.** Cashfree is told to notify `https://<app>/api/checkout/webhook` on each order
   (`order_meta.notify_url`). For Stripe, add an endpoint for that URL with `payment_intent.succeeded` and store its

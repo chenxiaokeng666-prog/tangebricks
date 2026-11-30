@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyMigration, type D1Like } from "@poc/sdk";
-import { createFakeGateway, createWallet, createWalletRoutes } from "@poc/credit-wallet";
+import { applyMigration, type D1Like } from "@tangebricks/sdk";
+import { createFakeGateway, createWallet, createWalletRoutes } from "@tangebricks/credit-wallet";
 import walletMigration from "../../../bricks/credit-wallet/migrations/0001_credit_wallet.sql?raw";
 import walletMigration0002 from "../../../bricks/credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../../../bricks/credit-wallet/migrations/0003_order_currency.sql?raw";
@@ -410,7 +410,7 @@ describe("payment configuration", () => {
 
 describe("checkout-gateway through the Cashfree adapter: minor units pass straight through (story 2.3)", () => {
   it("a 12345-paise session is sent as order_amount 123.45, and the paid webhook issues the invoice", async () => {
-    const { createCheckoutRoutes } = await import("@poc/checkout-gateway");
+    const { createCheckoutRoutes } = await import("@tangebricks/checkout-gateway");
     const checkoutMigration = (await import("../../../bricks/checkout-gateway/migrations/0001_checkout_gateway.sql?raw")).default;
     const checkoutMigration0002 = (await import("../../../bricks/checkout-gateway/migrations/0002_verified_payments.sql?raw")).default;
     await db.prepare("DROP TABLE IF EXISTS pay_invoices").run();

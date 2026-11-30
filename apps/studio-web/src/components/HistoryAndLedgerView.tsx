@@ -1,4 +1,4 @@
-import { computeSemanticDiff, createEmptyBlueprint, normalizeBlueprintState } from "@poc/blueprint";
+import { computeSemanticDiff, createEmptyBlueprint, normalizeBlueprintState } from "@tangebricks/blueprint";
 import { AssetsDiffSection } from "./AssetsDiffSection.tsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchProjectAuditLogs, fetchProjectDiff, fetchProjectRetentionSettings, fetchProjectRevisions, updateProjectRetentionSettings } from "../api.ts";

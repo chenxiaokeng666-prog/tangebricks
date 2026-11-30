@@ -4,8 +4,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration, isAuditStatement } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration, isAuditStatement } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration0001 from "../migrations/0001_audit_trail.sql?raw";
 import migration0002 from "../migrations/0002_capability_rows.sql?raw";
 import { AUDIT_OUTCOME_ACTION, AuditTrailService, auditRecorder, createAuditRoutes } from "../src/index.ts";

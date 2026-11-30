@@ -2,8 +2,8 @@
 // run Studio on a shared `env.DB` (every project's rows in one database), which is not the project's own data store and
 // is never consulted; there, a named workspace counts only when the project's own runs already name it. A test that
 // runs in a named workspace first records an earlier run of the project in that workspace.
-import type { D1Like } from "@poc/sdk";
-import { upsertRunRecord } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { upsertRunRecord } from "@tangebricks/telemetry";
 
 export async function seedPreviewWorkspace(studioDb: D1Like, project: string, ...workspaceIds: string[]): Promise<void> {
   for (const workspaceId of workspaceIds) {

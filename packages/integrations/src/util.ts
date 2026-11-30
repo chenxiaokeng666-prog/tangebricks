@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import YAML from "yaml";
-import type { NodePortDataType } from "@poc/assembler";
+import type { NodePortDataType } from "@tangebricks/assembler";
 export function canonicalJson(val: unknown): string {
   if (val === null || typeof val !== "object") {
     return JSON.stringify(val);

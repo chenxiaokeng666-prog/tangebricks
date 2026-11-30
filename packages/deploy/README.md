@@ -1,4 +1,4 @@
-# @poc/deploy
+# @tangebricks/deploy
 
 Deployment orchestration, Cloudflare API client, provisioning ledger, and safe deployment protocols for ProjectX workers and workflows.
 
@@ -31,7 +31,7 @@ The deploy sequence in `packages/deploy/src/provisioner/deploy.ts` enforces cras
 
 ## Deployed runs: real executors and a verified workspace (story 1.1)
 
-The bundled Worker's `GraphRunner` Workflow and its `/__px/*` routes run the real catalog: `buildRegistryFromCatalog(catalog)` and `buildExecutorsFromCatalog(catalog, DEPLOY_PACKAGE_EXPORTS, { environment })` (`src/worker/catalog-bricks.ts`). `DEPLOY_PACKAGE_EXPORTS` wires `@poc/credit-wallet` (debit is the D1-backed deduction; it needs the `DB` binding, which its catalog node declares). A brick action whose package executor would only report success without doing anything is left NOT_CONFIGURED. The proof bricks (`proof.add`, `proof.multiply`, `src/worker/proof-bricks.ts`) are test fixtures: a test injects them with `bundleWorker({ fixtureBricksModule })`; the shipped bundle never does.
+The bundled Worker's `GraphRunner` Workflow and its `/__px/*` routes run the real catalog: `buildRegistryFromCatalog(catalog)` and `buildExecutorsFromCatalog(catalog, DEPLOY_PACKAGE_EXPORTS, { environment })` (`src/worker/catalog-bricks.ts`). `DEPLOY_PACKAGE_EXPORTS` wires `@tangebricks/credit-wallet` (debit is the D1-backed deduction; it needs the `DB` binding, which its catalog node declares). A brick action whose package executor would only report success without doing anything is left NOT_CONFIGURED. The proof bricks (`proof.add`, `proof.multiply`, `src/worker/proof-bricks.ts`) are test fixtures: a test injects them with `bundleWorker({ fixtureBricksModule })`; the shipped bundle never does.
 
 Trigger rule: **a run without a verified workspace is refused.**
 

@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import { MONEY_CURRENCY_SUFFIX, fieldColumns, parseEntities, requirePermission, tableName } from "@poc/sdk";
-import type { D1Like, Entity, EntityField, RequestContext } from "@poc/sdk";
+import { MONEY_CURRENCY_SUFFIX, fieldColumns, parseEntities, requirePermission, tableName } from "@tangebricks/sdk";
+import type { D1Like, Entity, EntityField, RequestContext } from "@tangebricks/sdk";
 import { ENTITY_PERMISSIONS } from "./permissions.ts";
 
 // Create, list, read, update and delete for any declared entity, interpreted at run time from the declaration. No code

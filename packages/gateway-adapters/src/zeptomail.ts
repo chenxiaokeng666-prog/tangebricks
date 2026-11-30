@@ -1,4 +1,4 @@
-import type { ChannelCredentials, DeliveryAdapter, DeliveryChannel, DeliveryResult, OutboundMessage } from "@poc/sdk";
+import type { ChannelCredentials, DeliveryAdapter, DeliveryChannel, DeliveryResult, OutboundMessage } from "@tangebricks/sdk";
 import { guardedFetch, isRetryableResponse, nonEmpty, retryAfterMs, thrownErrorCode } from "./delivery-http.ts";
 import type { DeliveryAdapterHttpOptions } from "./delivery-http.ts";
 

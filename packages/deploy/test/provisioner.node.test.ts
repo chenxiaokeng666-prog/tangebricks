@@ -2,8 +2,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { assemble } from "@poc/assembler";
-import { codeLines, findDynamicEvaluation } from "@poc/harness";
+import { assemble } from "@tangebricks/assembler";
+import { codeLines, findDynamicEvaluation } from "@tangebricks/harness";
 import { catalog } from "../../assembler/catalog.generated.ts";
 import { INVOICE_FLOW_BLUEPRINT } from "../../../test/support/blueprints.ts";
 import {

@@ -1,5 +1,5 @@
-import { EntityDefinitionSchema, toSdkEntity } from "@poc/blueprint";
-import { columnDefinitions } from "@poc/sdk";
+import { EntityDefinitionSchema, toSdkEntity } from "@tangebricks/blueprint";
+import { columnDefinitions } from "@tangebricks/sdk";
 
 // The ADD COLUMN statements a deploy plan adds when a deployed entity gains a field (or a field becomes money). The table
 // name is written as the evolution code has always written it.

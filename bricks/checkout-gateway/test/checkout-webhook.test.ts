@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like, PaymentGateway } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like, PaymentGateway } from "@tangebricks/sdk";
 import migration from "../migrations/0001_checkout_gateway.sql?raw";
 import migration0002 from "../migrations/0002_verified_payments.sql?raw";
 import { CheckoutService, createCheckoutRoutes } from "../src/index.ts";
@@ -10,7 +10,7 @@ import type { CheckoutEnv } from "../src/middleware.ts";
 import { stubWorkspaceContext } from "../../multi-workspace/test/support/stub-workspace-context.ts";
 // Test only: the wallet brick's fake gateway, which implements the same provider-neutral PaymentGateway. Nothing in
 // bricks/checkout-gateway/src imports credit-wallet.
-import { createFakeGateway, type FakeGateway } from "@poc/credit-wallet";
+import { createFakeGateway, type FakeGateway } from "@tangebricks/credit-wallet";
 
 // Story 2.3: with a gateway, a session creates the provider order, and only a verified webhook whose re-fetched order
 // matches the session's id, total, currency and customer completes it and issues its invoice, once.

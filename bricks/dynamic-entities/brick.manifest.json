@@ -113,7 +113,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/dynamic-entities",
+    "package": "@tangebricks/dynamic-entities",
     "routes": [
       {
         "factory": "createEntityRoutes",

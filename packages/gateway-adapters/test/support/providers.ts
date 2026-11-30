@@ -1,8 +1,8 @@
 // Test-only stand-ins for the payment providers, reached through each adapter's injected fetch. Nothing here calls
 // Cashfree or Stripe. The Cashfree responses are built from the documented samples in ../fixtures/cashfree (see the
 // README there: documented shapes, not live recordings).
-import { createFakeGateway } from "@poc/credit-wallet";
-import type { GatewayOrder, PaymentGateway } from "@poc/sdk";
+import { createFakeGateway } from "@tangebricks/credit-wallet";
+import type { GatewayOrder, PaymentGateway } from "@tangebricks/sdk";
 import { createCashfreePaymentGateway } from "../../src/cashfree-payment-gateway.ts";
 import { createStripePaymentGateway } from "../../src/stripe-payment-gateway.ts";
 import { hmacSha256, toBase64, toHex } from "../../src/webhook-signature.ts";

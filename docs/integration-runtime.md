@@ -284,8 +284,8 @@ application/json > application/x-www-form-urlencoded > multipart/form-data > app
 The **typed gateway adapter pattern** decouples domain bricks (like `credit-wallet`) from specific payment or SaaS integrations while enabling real third-party provider calls without importing runtime or provider-specific code into the brick.
 
 ### Pattern Principles
-1. **Interface in the Brick**: The brick declares a clean, domain-specific interface (`PaymentGateway` in `bricks/credit-wallet/src/gateway.ts`) describing strictly what the brick requires (`createOrder`, `fetchOrder`) with domain types (`GatewayOrder { status, amount }`). The brick has **zero** imports of `@poc/runtime` or `integrations/*`.
-2. **Adapter Outside the Brick**: Reference adapters live in dedicated adapter packages (e.g. `packages/gateway-adapters/src/stripe-payment-gateway.ts`). They depend on `@poc/runtime` and the type-only contract of the brick.
+1. **Interface in the Brick**: The brick declares a clean, domain-specific interface (`PaymentGateway` in `bricks/credit-wallet/src/gateway.ts`) describing strictly what the brick requires (`createOrder`, `fetchOrder`) with domain types (`GatewayOrder { status, amount }`). The brick has **zero** imports of `@tangebricks/runtime` or `integrations/*`.
+2. **Adapter Outside the Brick**: Reference adapters live in dedicated adapter packages (e.g. `packages/gateway-adapters/src/stripe-payment-gateway.ts`). They depend on `@tangebricks/runtime` and the type-only contract of the brick.
 3. **`callOperation` Underneath**: The adapter contains **no HTTP or transport code**:
    - Zero `fetch(` calls
    - Zero `new URL(` or `URLSearchParams` construction

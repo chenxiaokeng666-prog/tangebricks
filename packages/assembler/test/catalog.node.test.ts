@@ -138,7 +138,7 @@ describe("the assembler knows no brick", () => {
 
   test("the assembler imports no package of this repository and no Node module", () => {
     for (const { file, text } of sources) {
-      expect(text, file).not.toMatch(/\bfrom\s+["']@poc\/(?!sdk["']|telemetry["'])|\bimport\(\s*["']@poc\//);
+      expect(text, file).not.toMatch(/\bfrom\s+["']@tangebricks\/(?!sdk["']|telemetry["'])|\bimport\(\s*["']@tangebricks\//);
       expect(text, file).not.toMatch(/from\s+["']node:|require\(/);
     }
   });

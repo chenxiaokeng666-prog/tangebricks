@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { catalog } from "@poc/assembler/catalog";
-import { applyMigration } from "@poc/sdk";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { applyMigration } from "@tangebricks/sdk";
 import migration from "../migrations/0001_mcp_server.sql?raw";
 import { createInMemoryBlueprintClient, createMcpApp } from "../src/index.ts";
 import { testToken, testTokenVerifier } from "./support/test-verifier.ts";

@@ -1,7 +1,7 @@
 # Adopting existing tables
 
 An app that already stores workspaces, members and invites in its own tables can use the multi-workspace brick (and
-every brick that reads its tables through `@poc/sdk`) without copying a row. Instead of applying the brick's
+every brick that reads its tables through `@tangebricks/sdk`) without copying a row. Instead of applying the brick's
 migrations, it creates `mw_workspaces`, `mw_members` and `mw_invites` as SQL views over its own tables, with
 `INSTEAD OF` triggers that turn the brick's writes into writes on those tables. The brick's routes, `workspaceMiddleware`
 and `requireNotSuspended` then read and write the app's rows in place, and the app's own code keeps working on the
@@ -65,7 +65,7 @@ views later leaves the app's tables (and every row written through the views) as
 - **`changes()` in the next statement.** A write through a view leaves the SQL function `changes()` at 0, in D1 as in
   plain SQLite, so an audit insert guarded by `WHERE changes() > 0` after it would never be written. The sdk's
   `setWorkspaceSuspended` (used by platform-admin) and platform-admin's user decisions (1.1.0) therefore run their audit
-  insert just before the write, in the same batch, under the write's own rule (`auditStatementWhen` in `@poc/sdk`), and
+  insert just before the write, in the same batch, under the write's own rule (`auditStatementWhen` in `@tangebricks/sdk`), and
   read the outcome back. Through views they report `changed` correctly and write their audit row atomically
   (`packages/sdk/test/workspace-suspended-views.node.test.ts` under plain SQLite and D1-shaped change counts,
   `bricks/platform-admin/test/adoption-views.test.ts` in workerd's D1).

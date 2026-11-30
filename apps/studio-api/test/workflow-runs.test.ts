@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
-import { PLACEHOLDER_BRICK_EXECUTOR_MODULES, buildExecutorsFromCatalog, buildRegistryFromCatalog, handleWorkflowRunRequest } from "@poc/runtime";
-import type { WorkflowRunResponse } from "@poc/runtime";
-import type { D1Like } from "@poc/sdk";
-import { TELEMETRY_SIGNATURE_HEADER, listStepEventsForRun, signControlPlaneRequest, signTelemetryPayload } from "@poc/telemetry";
-import type { TelemetryWsFrame } from "@poc/telemetry";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { PLACEHOLDER_BRICK_EXECUTOR_MODULES, buildExecutorsFromCatalog, buildRegistryFromCatalog, handleWorkflowRunRequest } from "@tangebricks/runtime";
+import type { WorkflowRunResponse } from "@tangebricks/runtime";
+import type { D1Like } from "@tangebricks/sdk";
+import { TELEMETRY_SIGNATURE_HEADER, listStepEventsForRun, signControlPlaneRequest, signTelemetryPayload } from "@tangebricks/telemetry";
+import type { TelemetryWsFrame } from "@tangebricks/telemetry";
 import { ensureStudioD1Schema } from "../src/index.ts";
 import { appWithPlaceholderExecutors as app } from "./placeholder-executors.ts";
 import type { StudioApiEnv } from "../src/index.ts";

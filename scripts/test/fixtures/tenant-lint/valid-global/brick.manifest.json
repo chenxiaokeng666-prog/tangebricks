@@ -28,7 +28,7 @@
     "behaviourTest": "test/test.ts"
   },
   "worker": {
-    "package": "@poc/valid-global",
+    "package": "@tangebricks/valid-global",
     "routes": []
   }
 }

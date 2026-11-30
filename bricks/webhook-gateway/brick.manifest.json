@@ -108,7 +108,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/webhook-gateway",
+    "package": "@tangebricks/webhook-gateway",
     "routes": [
       {
         "factory": "createWebhookRoutes",

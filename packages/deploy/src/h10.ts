@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { codeLines } from "@poc/harness";
+import { codeLines } from "@tangebricks/harness";
 import { GRAPH_MIGRATIONS, WORKFLOW_BINDING, WORKFLOW_CLASS } from "./worker/graph-run.ts";
 import { SCRIPTED_EXPECTED, runScriptedCheck, scriptedCheckPasses } from "./scripted-check.ts";
 import type { Observation } from "./scripted-check.ts";

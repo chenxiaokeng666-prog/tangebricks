@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { IntegrationAuthSchema, IntegrationManifestSchema } from "@poc/assembler";
+import { IntegrationAuthSchema, IntegrationManifestSchema } from "@tangebricks/assembler";
 import { analyzeSpec, importIntegrationSpec } from "../src/index.ts";
 
 const FIXTURES_DIR = resolve(__dirname, "fixtures/security");

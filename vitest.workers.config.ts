@@ -7,7 +7,7 @@ const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.u
 const brickAliases = readdirSync(here("./bricks"))
   .filter((dir) => existsSync(here(`./bricks/${dir}/src/index.ts`)))
   .map((dir) => ({
-    find: new RegExp(`^@poc/${dir}$`),
+    find: new RegExp(`^@tangebricks/${dir}$`),
     replacement: here(`./bricks/${dir}/src/index.ts`),
   }));
 

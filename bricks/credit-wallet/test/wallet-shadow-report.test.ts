@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { walletShadowReport } from "../src/index.ts";
 import type { ReconcileReport } from "../src/index.ts";
-import type { ShadowReport } from "@poc/sdk";
+import type { ShadowReport } from "@tangebricks/sdk";
 
 const base: ReconcileReport = {
   rows: [

@@ -40,7 +40,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/product-analytics",
+    "package": "@tangebricks/product-analytics",
     "routes": [
       {
         "factory": "createProductAnalyticsRoutes",

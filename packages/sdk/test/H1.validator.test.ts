@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { countCodeLines, record } from "@poc/harness";
+import { countCodeLines, record } from "@tangebricks/harness";
 import { toyRegistry, validateGraph } from "../src/index.ts";
 import validatorSource from "../src/validate.ts?raw";
 import { fixtures, type Fixture } from "./fixtures.ts";

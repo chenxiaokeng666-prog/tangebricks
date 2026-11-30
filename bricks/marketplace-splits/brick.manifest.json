@@ -47,7 +47,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/marketplace-splits",
+    "package": "@tangebricks/marketplace-splits",
     "routes": [
       {
         "factory": "createMarketplaceSplitsRoutes",

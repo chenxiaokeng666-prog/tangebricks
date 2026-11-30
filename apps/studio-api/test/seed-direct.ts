@@ -2,8 +2,8 @@
 // (story 16), and it writes only to the project's own data store, never to STUDIO_DB (story 17). Tests that need brick
 // tables or arbitrary fixture tables write them here, straight to the test D1 that stands in for that data store (see
 // sandbox-data-store.ts), as an operator would.
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 export async function seedRowsDirectly(
   db: D1Like,

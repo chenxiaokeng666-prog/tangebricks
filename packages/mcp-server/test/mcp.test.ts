@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { assemble, hashFiles } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { assemble, hashFiles } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_mcp_server.sql?raw";
 import { PROTOCOL_VERSION, createDurableObjectBlueprintClient, createMcpApp, projectHash, withinRateLimit } from "../src/index.ts";
 import type { BlueprintDoNamespaceLike } from "../src/index.ts";

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
-import { listStepEventsForRun } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { listStepEventsForRun } from "@tangebricks/telemetry";
 import { ensureStudioD1Schema } from "../src/index.ts";
 import { appWithPlaceholderExecutors as app } from "./placeholder-executors.ts";
 import type { StudioApiEnv } from "../src/index.ts";

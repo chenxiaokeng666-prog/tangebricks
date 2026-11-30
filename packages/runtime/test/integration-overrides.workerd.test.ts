@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
-import type { ExecutionContext } from "@poc/sdk";
+import { catalog } from "@tangebricks/assembler/catalog";
+import type { ExecutionContext } from "@tangebricks/sdk";
 import { buildExecutorsFromCatalog, executeIntegrationOperation } from "../src/index.ts";
 
 function createDummyContext(overrides: Partial<ExecutionContext> = {}): ExecutionContext {

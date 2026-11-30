@@ -3,8 +3,8 @@
 // project. Ref lookups and the app fallback apply the same filter; another workspace's row is never found.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
-import { signControlPlaneRequest } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { signControlPlaneRequest } from "@tangebricks/telemetry";
 import {
   buildRegistryFromCatalog,
   ensureConnectionsTable,

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test, vi } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { assemble } from "../../assembler/src/index.ts";
 import { catalog } from "../../assembler/catalog.generated.ts";
 import { ASSET_SECURITY_HEADERS, DEMO_PATH, KEY_HEADER, createGatedWorker, isPublicRequest } from "../src/worker/gate.ts";

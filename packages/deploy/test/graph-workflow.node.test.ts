@@ -1,12 +1,12 @@
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { assemble } from "@poc/assembler";
-import { TELEMETRY_SIGNATURE_HEADER, runGraph, signTelemetryPayload } from "@poc/runtime";
+import { assemble } from "@tangebricks/assembler";
+import { TELEMETRY_SIGNATURE_HEADER, runGraph, signTelemetryPayload } from "@tangebricks/runtime";
 import { SIGNED_AT_HEADER, signControlPlaneRequest } from "../src/worker/proof-routes.ts";
-import type { Graph, RunResult } from "@poc/runtime";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import type { Graph, RunResult } from "@tangebricks/runtime";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { catalog } from "../../assembler/catalog.generated.ts";
 import { INVOICE_FLOW_BLUEPRINT } from "../../../test/support/blueprints.ts";
 import { OUT_DIR, writeProject } from "../../../test/support/emitted.ts";

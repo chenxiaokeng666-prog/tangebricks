@@ -92,7 +92,7 @@ describe("lint-tenant-queries", () => {
           maturity: "experimental",
           behaviourTest: "test/test.ts",
         },
-        worker: { package: "@poc/allowed", routes: [] },
+        worker: { package: "@tangebricks/allowed", routes: [] },
       }),
     );
 
@@ -149,7 +149,7 @@ export function test(db: D1Like) {
           maturity: "experimental",
           behaviourTest: "test/test.ts",
         },
-        worker: { package: "@poc/unauthorized", routes: [] },
+        worker: { package: "@tangebricks/unauthorized", routes: [] },
       }),
     );
 
@@ -220,7 +220,7 @@ export function test(db: D1Like) {
   test("LINT_SEEDED_LEAK: an id read on a tenant table without workspace_id fails, naming file:line and table", () => {
     const { tempDir, allowlistPath, result } = lintSource(
       lines(
-        'import type { D1Like } from "@poc/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         "export function read(db: D1Like, id: string) {",
         '  return db.prepare("SELECT * FROM credit_ledger WHERE id = ?").bind(id).first();',
         "}",
@@ -250,7 +250,7 @@ export function test(db: D1Like) {
   test("LINT_SEEDED_LEAK: a key lookup, an UPDATE, a DELETE, an INSERT and a COUNT without workspace_id are each flagged", () => {
     const { result } = lintSource(
       lines(
-        'import type { D1Like } from "@poc/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         "export async function leaks(db: D1Like, key: string) {",
         '  await db.prepare("SELECT balance_after FROM credit_ledger WHERE idempotency_key = ?").bind(key).first();',
         '  await db.prepare("UPDATE credit_ledger SET balance_after = 0 WHERE id = ?").bind(key).run();',
@@ -267,8 +267,8 @@ export function test(db: D1Like) {
   test("LINT_SYSTEMSCOPE_UNSCOPED: systemScope() and global() on a tenant table are checked, not trusted", () => {
     const { result } = lintSource(
       lines(
-        'import { global, systemScope } from "@poc/sdk";',
-        'import type { D1Like } from "@poc/sdk";',
+        'import { global, systemScope } from "@tangebricks/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         "export async function bypass(db: D1Like, id: string) {",
         '  await systemScope(db, "x").raw("SELECT * FROM credit_ledger WHERE id = ?", [id]).first();',
         '  await systemScope(db, "x").first("credit_ledger", "id = ?", [id]);',
@@ -283,8 +283,8 @@ export function test(db: D1Like) {
 
   test("LINT_SYSTEMSCOPE_UNSCOPED: an allowlist entry naming the file and table exempts it; one for another table does not", () => {
     const source = lines(
-      'import { systemScope } from "@poc/sdk";',
-      'import type { D1Like } from "@poc/sdk";',
+      'import { systemScope } from "@tangebricks/sdk";',
+      'import type { D1Like } from "@tangebricks/sdk";',
       "export async function bypass(db: D1Like, id: string) {",
       '  return systemScope(db, "x").raw("SELECT * FROM credit_ledger WHERE id = ?", [id]).first();',
       "}",
@@ -303,8 +303,8 @@ export function test(db: D1Like) {
   test("LINT_SCOPED_OK: scoped() calls and SQL with a workspace_id predicate are not flagged", () => {
     const { result } = lintSource(
       lines(
-        'import { scoped, systemScope } from "@poc/sdk";',
-        'import type { D1Like } from "@poc/sdk";',
+        'import { scoped, systemScope } from "@tangebricks/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         "export async function ok(db: D1Like, ws: string, id: string, key: string) {",
         '  await scoped(db, ws).first("credit_ledger");',
         '  await scoped(db, ws).first("credit_ledger", "id = ?", [id]);',
@@ -332,7 +332,7 @@ export function test(db: D1Like) {
   test("a workspace_id predicate in a sub-select does not cover the outer query, and vice versa", () => {
     const { result } = lintSource(
       lines(
-        'import type { D1Like } from "@poc/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         "export async function nested(db: D1Like, ws: string, id: string) {",
         '  await db.prepare("SELECT * FROM credit_ledger WHERE id IN (SELECT id FROM credit_ledger WHERE workspace_id = ?)").bind(ws).all();',
         '  await db.prepare("UPDATE credit_ledger SET balance_after = 0 WHERE workspace_id = ? AND EXISTS (SELECT 1 FROM credit_ledger WHERE id = ?)").bind(ws, id).run();',
@@ -345,7 +345,7 @@ export function test(db: D1Like) {
   test("a table declared in globalTables is not checked", () => {
     const { result } = lintSource(
       lines(
-        'import type { D1Like } from "@poc/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         'export const read = (db: D1Like, id: string) => db.prepare("SELECT * FROM credit_ledger WHERE id = ?").bind(id).first();',
       ),
       { globalTables: [{ table: "credit_ledger", reason: "fixture: declared global" }] },
@@ -417,8 +417,8 @@ export function test(db: D1Like) {
   test("global() with a non-literal table is a violation unless exempted", () => {
     const { result } = lintSource(
       lines(
-        'import { global } from "@poc/sdk";',
-        'import type { D1Like } from "@poc/sdk";',
+        'import { global } from "@tangebricks/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         'export const read = (db: D1Like, table: string) => global(db, table, "dynamic").first("id = ?", [1]);',
         "// tenant-lint: allow fixture: the table is chosen from a fixed list of global tables",
         'export const ok = (db: D1Like, table: string) => global(db, table, "dynamic").first("id = ?", [1]);',
@@ -430,8 +430,8 @@ export function test(db: D1Like) {
   test("systemScope()/global() handles kept on class fields or typed parameters are tracked", () => {
     const { result } = lintSource(
       lines(
-        'import { global, systemScope, type SystemScopeDb } from "@poc/sdk";',
-        'import type { D1Like } from "@poc/sdk";',
+        'import { global, systemScope, type SystemScopeDb } from "@tangebricks/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         "export class Repo {",
         '  private readonly ledger = global(this.db, "credit_ledger", "fixture");',
         "  private sys;",
@@ -454,8 +454,8 @@ export function test(db: D1Like) {
   test("a where argument holding a sub-select is read as SQL", () => {
     const { result } = lintSource(
       lines(
-        'import { scoped } from "@poc/sdk";',
-        'import type { D1Like } from "@poc/sdk";',
+        'import { scoped } from "@tangebricks/sdk";',
+        'import type { D1Like } from "@tangebricks/sdk";',
         "export async function sub(db: D1Like, ws: string, id: string) {",
         '  await scoped(db, ws).first("plan_catalog", "id IN (SELECT id FROM credit_ledger WHERE id = ?)", [id]);',
         '  await scoped(db, ws).first("plan_catalog", "id IN (SELECT id FROM credit_ledger WHERE workspace_id = ?)", [ws]);',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DeliveryChannel } from "@poc/sdk";
+import type { DeliveryChannel } from "@tangebricks/sdk";
 import { createMetaWhatsAppAdapter } from "../src/meta-whatsapp.ts";
 import { hmacSha256, toHex } from "../src/webhook-signature.ts";
 import invalidParameter from "./fixtures/meta-whatsapp/error.invalid-parameter.json";

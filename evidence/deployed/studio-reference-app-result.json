@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-29T09:14:17.672Z",
-  "finishedAt": "2026-11-29T09:19:08.248Z",
+  "commandStartedAt": "2026-11-30T19:07:28.665Z",
+  "finishedAt": "2026-11-30T19:10:12.465Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-065ea344",
-  "prefix": "px-tangebricks-test-065ea344-",
+  "project": "tangebricks-test-04303573",
+  "prefix": "px-tangebricks-test-04303573-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,7 +31,7 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-065ea344-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-04303573-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "deployedLlmCaps": {
@@ -40,16 +40,16 @@
       "maxTokens": 256
     },
     "deployedPayment": {
-      "provider": "cashfree",
-      "environment": "sandbox",
-      "currency": "INR",
-      "resolver": true
+      "provider": null,
+      "environment": null,
+      "currency": "",
+      "resolver": false
     },
     "deployedPlans": {
-      "provider": "cashfree",
-      "environment": "sandbox",
-      "currency": "INR",
-      "resolver": true,
+      "provider": null,
+      "environment": null,
+      "currency": null,
+      "resolver": false,
       "planCatalog": "free:0:month,pro:100:month",
       "planCredits": "free:100,pro:1000"
     },
@@ -81,7 +81,7 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace f937"
+        "name": "Reference workspace 8509"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
@@ -95,144 +95,10 @@
       "ran": false
     },
     "plan": {
-      "ran": true,
-      "plan": "pro",
-      "priceMinor": 100,
-      "currency": "INR",
-      "host": "sandbox.cashfree.com",
-      "workspaceCreated": 201,
-      "freePlan": {
-        "reads": [
-          {
-            "status": 200,
-            "plan": "free"
-          },
-          {
-            "status": 200,
-            "plan": "free"
-          }
-        ],
-        "wallet": {
-          "status": 200,
-          "milli": 100000
-        }
-      },
-      "checkout": {
-        "status": 201,
-        "orderIdIsPlanFormat": true,
-        "paymentSession": true,
-        "amountMinor": 100,
-        "currency": "INR",
-        "orderStatus": "pending",
-        "ordersInRun": 1
-      },
-      "beforePayment": {
-        "forgedWebhook": 401,
-        "unsignedWebhook": 401,
-        "directChange": {
-          "status": 402,
-          "code": "PAYMENT_REQUIRED"
-        },
-        "plan": {
-          "status": 200,
-          "plan": "free"
-        },
-        "wallet": {
-          "status": 200,
-          "milli": 100000
-        },
-        "state": {
-          "plan": "free",
-          "ledgerRows": 1,
-          "ledgerMilli": 100000,
-          "paidPeriodRows": 0,
-          "order": "pending",
-          "refilled": false,
-          "upgradeAudits": 0
-        }
-      },
-      "pay": {
-        "status": 200,
-        "action": "custom",
-        "paymentMethod": "upi",
-        "code": null
-      },
-      "afterPayment": {
-        "waitedMs": 49520,
-        "planPolled": {
-          "status": 200,
-          "plan": "pro"
-        },
-        "applied": {
-          "plan": "pro",
-          "ledgerRows": 2,
-          "ledgerMilli": 1100000,
-          "paidPeriodRows": 1,
-          "order": "applied",
-          "refilled": true,
-          "upgradeAudits": 1
-        },
-        "walletAfter": {
-          "status": 200,
-          "milli": 1100000
-        },
-        "signedReplay": {
-          "status": 200,
-          "answer": "already_processed"
-        },
-        "forgedWebhookAfter": 401,
-        "settled": {
-          "plan": "pro",
-          "ledgerRows": 2,
-          "ledgerMilli": 1100000,
-          "paidPeriodRows": 1,
-          "order": "applied",
-          "refilled": true,
-          "upgradeAudits": 1
-        },
-        "walletSettled": {
-          "status": 200,
-          "milli": 1100000
-        },
-        "planSettled": {
-          "status": 200,
-          "plan": "pro"
-        }
-      }
+      "ran": false
     },
     "changeLiveApp": {
-      "ran": true,
-      "through": "studio-mcp",
-      "applyOps": {
-        "isError": false,
-        "mode": "propose",
-        "status": "pending",
-        "proposal": true
-      },
-      "accepted": 200,
-      "deploy": {
-        "isError": false,
-        "approval": "approved",
-        "action": "update",
-        "status": "deployed"
-      },
-      "result": {
-        "reportsWorkflowWithDebit": [
-          "reports"
-        ],
-        "planCredits": "free:150,pro:1000",
-        "revision": 5,
-        "previewDeployedRev": 5,
-        "deployedPlanCredits": "free:150,pro:1000",
-        "freeWorkspace": {
-          "created": 201,
-          "plans": [
-            "free",
-            "free"
-          ],
-          "walletMilli": 150000
-        }
-      }
+      "ran": false
     },
     "mcp": {
       "accessKeySent": false,
@@ -373,15 +239,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-065ea344-preview-graphs"
+        "name": "px-tangebricks-test-04303573-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-065ea344-preview"
+        "name": "px-tangebricks-test-04303573-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-065ea344-preview-db"
+        "name": "px-tangebricks-test-04303573-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -390,5 +256,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "b111f42c3aaa9f96b416dbc7e1bc6295ebaba3d504b8a299a02596bdc96473d4"
+  "callsSha256": "e6b36c89681bfc168f28374df929e8f47692fbb3faff4452420a6677f6e43860"
 }

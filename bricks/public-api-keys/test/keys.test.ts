@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { PX_RATE_LIMITS_DDL, applyMigration } from "@poc/sdk";
-import type { D1Like, RequestContext } from "@poc/sdk";
+import { PX_RATE_LIMITS_DDL, applyMigration } from "@tangebricks/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
 import migration from "../migrations/0001_public_api_keys.sql?raw";
 import roleAndCreator from "../migrations/0002_key_role_and_creator.sql?raw";
 import { createApiKeyRoutes, ApiKeyService, apiKeyIdentity, apiKeyMcpAuthenticator, apiKeyMiddleware, requireScope } from "../src/index.ts";

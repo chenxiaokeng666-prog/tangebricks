@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { IntegrationManifestSchema, assemble, projectIntegrationToNodes } from "@poc/assembler";
-import type { Catalog, IntegrationManifestFile } from "@poc/assembler";
-import { catalog as baseCatalog } from "@poc/assembler/catalog";
-import { applyOps, createEmptyBlueprint, toAssemblerBlueprint } from "@poc/blueprint";
-import { createMcpApp, createStaticTokenVerifier } from "@poc/mcp-server";
-import type { D1Like } from "@poc/sdk";
-import { ensureTelemetryTables, insertStructuredLog } from "@poc/telemetry";
+import { IntegrationManifestSchema, assemble, projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { Catalog, IntegrationManifestFile } from "@tangebricks/assembler";
+import { catalog as baseCatalog } from "@tangebricks/assembler/catalog";
+import { applyOps, createEmptyBlueprint, toAssemblerBlueprint } from "@tangebricks/blueprint";
+import { createMcpApp, createStaticTokenVerifier } from "@tangebricks/mcp-server";
+import type { D1Like } from "@tangebricks/sdk";
+import { ensureTelemetryTables, insertStructuredLog } from "@tangebricks/telemetry";
 import {
   buildExecutorsFromCatalog,
   buildRegistryFromCatalog,

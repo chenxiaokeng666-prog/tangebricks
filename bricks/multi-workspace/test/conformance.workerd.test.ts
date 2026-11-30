@@ -1,4 +1,4 @@
-import { runBrickConformance } from "@poc/harness/conformance";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
 import { Hono } from "hono";
 import { createWorkspaceRoutes, type WorkspaceEnv } from "../src/index.ts";
 

@@ -12,7 +12,7 @@ import {
   IntegrationTriggerSchema,
   IntegrationUiSchema,
   PredicateSchema,
-} from "@poc/assembler";
+} from "@tangebricks/assembler";
 
 export const CurationAcknowledgeSchema = z.strictObject({
   op: z.string().min(1),

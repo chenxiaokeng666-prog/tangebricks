@@ -1,4 +1,4 @@
-# @poc/in-app-notifications
+# @tangebricks/in-app-notifications
 
 A bell-icon notification feed for each user, with an unread badge count and read state. A notification belongs to one
 user in one workspace (or, with no workspace, is platform-wide and shows in every workspace the user opens).
@@ -32,7 +32,7 @@ curl -X DELETE "$APP/api/notifications/$ID" -b cookies.txt -H "Origin: $APP" -H 
 From another brick or a workflow, call the service directly:
 
 ```ts
-import { NotificationService } from "@poc/in-app-notifications";
+import { NotificationService } from "@tangebricks/in-app-notifications";
 
 const result = await new NotificationService(env.DB).createOnce(
   { userId, workspaceId, title: "Invoice paid", body: "Invoice 1001 was paid", type: "success" },

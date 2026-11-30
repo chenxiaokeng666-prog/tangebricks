@@ -1,6 +1,6 @@
 # Declarative Webhook Signature Schemes
 
-This document defines the schema, template vocabulary, and verification semantics for inbound third-party webhook signatures in ProjectX (`bricks/webhook-gateway` and `@poc/assembler`).
+This document defines the schema, template vocabulary, and verification semantics for inbound third-party webhook signatures in ProjectX (`bricks/webhook-gateway` and `@tangebricks/assembler`).
 
 ## Overview
 
@@ -12,7 +12,7 @@ Integration manifests (`integrations/*/integration.json`) define triggers with e
 
 ## Schema Reference
 
-The scheme object is validated by `WebhookSignatureSchemeSchema` in `@poc/assembler`:
+The scheme object is validated by `WebhookSignatureSchemeSchema` in `@tangebricks/assembler`:
 
 ```typescript
 export interface WebhookSignatureScheme {

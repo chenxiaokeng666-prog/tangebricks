@@ -98,7 +98,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/in-app-notifications",
+    "package": "@tangebricks/in-app-notifications",
     "routes": [
       {
         "factory": "createNotificationRoutes",

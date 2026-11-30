@@ -14,7 +14,7 @@ describe("brick trust and isolation in assembler and ManifestSchema", () => {
     routePrefixes: ["my-brick"],
     npmDependencies: {},
     settings: {},
-    worker: { package: "@poc/my-brick", routes: [] },
+    worker: { package: "@tangebricks/my-brick", routes: [] },
   };
 
   test("ManifestSchema rejects untrusted brick without isolation dispatch", () => {

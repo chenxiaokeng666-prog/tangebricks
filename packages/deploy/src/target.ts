@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { checkGraphBudget, splitStatements, toyRegistry } from "@poc/sdk";
-import type { GraphEdge, GraphNode, Registry } from "@poc/sdk";
+import { checkGraphBudget, splitStatements, toyRegistry } from "@tangebricks/sdk";
+import type { GraphEdge, GraphNode, Registry } from "@tangebricks/sdk";
 import { lintMigration, parseCreateTableColumns, type DestructiveMigrationKind, type DestructiveMigrationWarning } from "./migration-lint.ts";
-import type { Catalog, ProjectLock } from "@poc/assembler";
+import type { Catalog, ProjectLock } from "@tangebricks/assembler";
 import { planLockChanges, planMigrations } from "./provisioner/plan-core.ts";
 import { AppliedMigrationSet, migrationKey } from "./migration-key.ts";
 import { reviewRollbackSchema } from "./rollback-review.ts";

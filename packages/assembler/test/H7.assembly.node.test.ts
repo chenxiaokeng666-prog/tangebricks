@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
-import { record } from "@poc/harness";
+import { record } from "@tangebricks/harness";
 import { assemble, hashFiles } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
 import { TWO_BRICK_BLUEPRINT } from "../../../test/support/blueprints.ts";

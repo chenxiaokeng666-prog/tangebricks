@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import { findWorkspaceMembership, type D1Like } from "@poc/sdk";
+import { findWorkspaceMembership, type D1Like } from "@tangebricks/sdk";
 import { OidcVerificationError, type AuthUser, type OidcVerifyConfig } from "./types.ts";
 import { verifyJwt } from "./verify.ts";
 

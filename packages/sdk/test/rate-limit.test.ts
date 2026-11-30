@@ -55,7 +55,7 @@ function post(
   return app.request(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }, e);
 }
 
-describe("@poc/sdk rateLimit (story 0.21)", () => {
+describe("@tangebricks/sdk rateLimit (story 0.21)", () => {
   test("the N+1th call in a window gets 429 RATE_LIMITED with Retry-After and RateLimit headers", async () => {
     const app = appWith({ bucket: "t-ip", limit: 3, windowSeconds: 60, key: "ip" });
     const ip = { "cf-connecting-ip": "198.51.100.7" };

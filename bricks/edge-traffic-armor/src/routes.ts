@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { requirePermission } from "@poc/sdk";
+import { requirePermission } from "@tangebricks/sdk";
 import { TrafficArmorService, type IpAction } from "./armor.ts";
 import { trafficArmorMiddleware, type ArmorEnv } from "./middleware.ts";
 import { ARMOR_PERMISSIONS } from "./permissions.ts";

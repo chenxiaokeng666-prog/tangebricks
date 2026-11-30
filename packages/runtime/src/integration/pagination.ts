@@ -1,4 +1,4 @@
-import type { IntegrationManifestFile, IntegrationOperation } from "@poc/assembler";
+import type { IntegrationManifestFile, IntegrationOperation } from "@tangebricks/assembler";
 import { IntegrationCallError } from "./errors.ts";
 import { isPlainObject } from "./redaction.ts";
 import { getByDotPath, setByDotPath } from "./request-build.ts";

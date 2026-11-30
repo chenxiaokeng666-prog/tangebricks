@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import {
   PX_TELEMETRY_MIGRATION_SQL,
   TELEMETRY_SIGNATURE_HEADER,
@@ -21,7 +21,7 @@ import {
 const db = (env as unknown as { DB: D1Like }).DB;
 const TELEMETRY_SECRET = "test_px_metrics_hmac_secret_6_4";
 
-describe("@poc/telemetry — Story 6.4 HTTP rollups, queue metrics, latency quantiles, and /__px/metrics", () => {
+describe("@tangebricks/telemetry — Story 6.4 HTTP rollups, queue metrics, latency quantiles, and /__px/metrics", () => {
   beforeEach(async () => {
     await ensureTelemetryTables(db);
     await db.batch([

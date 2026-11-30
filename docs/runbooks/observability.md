@@ -4,7 +4,7 @@
 ProjectX provides a production observability preset configured through a single blueprint field. When enabled, it provisions:
 1. **Workers Logs & Traces:** Real-time log capture and invocation tracing enabled natively on Cloudflare Workers.
 2. **Logpush Readiness:** Metadata flag enabling Logpush trace streaming to long-term audit/analytics storage (R2, S3, Datadog, Splunk).
-3. **Tail Worker Alert Path:** A dedicated tail consumer Worker (`<project>-tail`) that receives invocations asynchronously, filters for failures and 5xx errors, scrubs secrets via `@poc/telemetry` value patterns, and dispatches HMAC-signed alert batches to an alert webhook.
+3. **Tail Worker Alert Path:** A dedicated tail consumer Worker (`<project>-tail`) that receives invocations asynchronously, filters for failures and 5xx errors, scrubs secrets via `@tangebricks/telemetry` value patterns, and dispatches HMAC-signed alert batches to an alert webhook.
 
 ---
 
@@ -76,7 +76,7 @@ If no events meet these criteria, the batch is dropped and no webhook request is
 If the alert webhook URL is not set in the environment, the event is silently dropped without throwing.
 
 ### Secret Scrubbing
-Before alert payloads leave the Cloudflare account, the JSON payload is scrubbed using `@poc/telemetry` value patterns (`scrubValuePatterns`). Sensitive tokens are replaced with kinded placeholders:
+Before alert payloads leave the Cloudflare account, the JSON payload is scrubbed using `@tangebricks/telemetry` value patterns (`scrubValuePatterns`). Sensitive tokens are replaced with kinded placeholders:
 - Stripe API keys (`sk_live_...`, `rk_live_...`) -> `[REDACTED:stripe]`
 - JWT and Bearer tokens -> `[REDACTED:bearer]`
 - Private keys (`-----BEGIN PRIVATE KEY-----`) -> `[REDACTED:private_key]`
@@ -122,7 +122,7 @@ Alert deliveries include the signature header:
 ```
 x-px-signature: sha256=<hex-digest>
 ```
-The signature is generated using HMAC-SHA256 over the raw JSON payload. Your receiving endpoint can verify this header using `verifyTelemetrySignature` from `@poc/telemetry`.
+The signature is generated using HMAC-SHA256 over the raw JSON payload. Your receiving endpoint can verify this header using `verifyTelemetrySignature` from `@tangebricks/telemetry`.
 
 ---
 

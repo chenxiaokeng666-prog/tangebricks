@@ -1,5 +1,5 @@
-import type { D1Like } from "@poc/sdk";
-import { MILLI_PER_CREDIT, isProductionEnvironment, scoped } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { MILLI_PER_CREDIT, isProductionEnvironment, scoped } from "@tangebricks/sdk";
 import { DEFAULT_DAILY_CALL_CAP, DEFAULT_WORKSPACE_DAILY_CALL_CAP, checkCap, giveBackCallSlot, takeCallSlot } from "./caps.ts";
 import type { CallSlot, SlotOutcome } from "./caps.ts";
 import { ProviderEmptyAnswerError, ProviderTimeoutError } from "./workers-ai.ts";

@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema } from "@poc/assembler";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
 import { analyzeSpec, extractOpenApi3Operations, importIntegrationSpec } from "../src/importer.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

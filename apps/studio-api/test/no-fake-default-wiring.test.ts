@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 import { describe, expect, test } from "vitest";
-import type { WalletEnv } from "@poc/credit-wallet";
-import { assemble } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { buildRegistryFromCatalog, isNotConfiguredExecutor, isPlaceholderExecutor, runGraph } from "@poc/runtime";
+import type { WalletEnv } from "@tangebricks/credit-wallet";
+import { assemble } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { buildRegistryFromCatalog, isNotConfiguredExecutor, isPlaceholderExecutor, runGraph } from "@tangebricks/runtime";
 import { computeMaxCompatible } from "../../../scripts/max-compatible.ts";
-import * as creditWallet from "@poc/credit-wallet";
+import * as creditWallet from "@tangebricks/credit-wallet";
 import agentSandboxSource from "../../../bricks/agent-sandbox/src/agent.ts?raw";
-import { createWalletRoutes } from "@poc/credit-wallet";
+import { createWalletRoutes } from "@tangebricks/credit-wallet";
 import { defaultStudioRuntimeExecutors, studioExecutorsFor } from "../src/index.ts";
 import { placeholderExecutors } from "./placeholder-executors.ts";
 

@@ -2,7 +2,7 @@
 // per-purpose derived secrets; one-time request ids.
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import {
   CONTROL_REQUEST_RETENTION_MS,
   SIGNED_AT_HEADER,

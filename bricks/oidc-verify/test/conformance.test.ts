@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import type { webcrypto } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import mwMigrationSql from "../../multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import { createOidcMiddleware, verifyJwt, type OidcVerifyConfig } from "../src/index.ts";
 

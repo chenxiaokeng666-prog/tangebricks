@@ -41,7 +41,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/threaded-discussions",
+    "package": "@tangebricks/threaded-discussions",
     "routes": [
       {
         "factory": "createThreadRoutes",

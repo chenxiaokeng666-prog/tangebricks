@@ -7,7 +7,7 @@
 // FORBIDDEN_PERMISSION before Carol's grants are read.
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { call, joinAsMember, resetAndMigrate } from "./support/assembled-app.ts";
 import type { App } from "./support/assembled-app.ts";
 

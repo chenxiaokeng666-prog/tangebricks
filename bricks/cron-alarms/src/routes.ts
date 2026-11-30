@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { D1Like, RequestContext } from "@poc/sdk";
-import { WORKSPACE_ADMIN_ROLES, workspaceRoleRefusal } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
+import { WORKSPACE_ADMIN_ROLES, workspaceRoleRefusal } from "@tangebricks/sdk";
 import { CronService, MAX_CATCH_UP, parseWorkflowTargets } from "./cron.ts";
 
 export interface CronEnv {

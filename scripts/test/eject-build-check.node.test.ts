@@ -18,22 +18,22 @@ describe("the eject CI check's guards", () => {
     const folder = resolve(scratch(), "app");
     expect(metafileProblems({ inputs: { "src/index.ts": {}, "vendor/sdk/src/index.ts": {}, "node_modules/hono/dist/index.js": {} } }, folder)).toEqual([]);
     expect(metafileProblems({ inputs: { "../../repo/packages/sdk/src/index.ts": {} } }, folder).join()).toContain("outside the ejected folder");
-    expect(metafileProblems({ inputs: { "node_modules/@poc/sdk/src/index.ts": {} } }, folder).join()).toContain("not a vendor/ source");
+    expect(metafileProblems({ inputs: { "node_modules/@tangebricks/sdk/src/index.ts": {} } }, folder).join()).toContain("not a vendor/ source");
   });
 
-  test("an installed @poc package that is not the vendor/ copy, or one that resolves into the repository, is refused", () => {
+  test("an installed @tangebricks package that is not the vendor/ copy, or one that resolves into the repository, is refused", () => {
     const root = scratch();
     const app = join(root, "app");
     const repo = join(root, "repo");
     mkdirSync(join(app, "vendor", "sdk"), { recursive: true });
     mkdirSync(join(repo, "packages", "sdk"), { recursive: true });
-    mkdirSync(join(app, "node_modules", "@poc"), { recursive: true });
+    mkdirSync(join(app, "node_modules", "@tangebricks"), { recursive: true });
     mkdirSync(join(app, "node_modules", "hono"));
     writeFileSync(join(app, "node_modules", "hono", "package.json"), "{}");
-    symlinkSync(join(app, "vendor", "sdk"), join(app, "node_modules", "@poc", "sdk"), "junction");
+    symlinkSync(join(app, "vendor", "sdk"), join(app, "node_modules", "@tangebricks", "sdk"), "junction");
     expect(installProblems(app, repo)).toEqual([]);
-    rmSync(join(app, "node_modules", "@poc", "sdk"));
-    symlinkSync(join(repo, "packages", "sdk"), join(app, "node_modules", "@poc", "sdk"), "junction");
+    rmSync(join(app, "node_modules", "@tangebricks", "sdk"));
+    symlinkSync(join(repo, "packages", "sdk"), join(app, "node_modules", "@tangebricks", "sdk"), "junction");
     const problems = installProblems(app, repo).join("\n");
     expect(problems).toContain("resolves into the repository");
     expect(problems).toContain("not from vendor/");

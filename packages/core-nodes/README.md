@@ -1,4 +1,4 @@
-# @poc/core-nodes
+# @tangebricks/core-nodes
 
 First-party workflow trigger, logic, data transform, batch, and HTTP nodes for ProjectX workflows.
 

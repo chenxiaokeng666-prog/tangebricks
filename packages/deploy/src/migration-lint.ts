@@ -1,4 +1,4 @@
-import { splitStatements } from "@poc/sdk";
+import { splitStatements } from "@tangebricks/sdk";
 
 export type DestructiveMigrationKind = "drop_table" | "drop_column" | "type_narrowing" | "truncate" | "add_column_not_null" | "rename_table";
 

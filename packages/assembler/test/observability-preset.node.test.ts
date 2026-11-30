@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { assemble, BlueprintSchema } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
-import { verifyTelemetrySignature, TELEMETRY_SIGNATURE_HEADER } from "@poc/telemetry";
+import { verifyTelemetrySignature, TELEMETRY_SIGNATURE_HEADER } from "@tangebricks/telemetry";
 
 describe("UC9.4 — Observability preset: Workers Logs, Logpush and a Tail Worker alert path", () => {
   const baseBlueprint = {

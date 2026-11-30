@@ -25,7 +25,7 @@ describe("brick versioning, capabilities and ranges (UC8.2)", () => {
             settings: {},
             nodes: [],
             worker: {
-              package: "@poc/brick-a",
+              package: "@tangebricks/brick-a",
               routes: [],
             },
           },
@@ -47,7 +47,7 @@ describe("brick versioning, capabilities and ranges (UC8.2)", () => {
             settings: {},
             nodes: [],
             worker: {
-              package: "@poc/brick-b",
+              package: "@tangebricks/brick-b",
               routes: [],
             },
           },
@@ -156,7 +156,7 @@ describe("brick versioning, capabilities and ranges (UC8.2)", () => {
       settings: {},
       nodes: [],
       worker: {
-        package: "@poc/test-brick",
+        package: "@tangebricks/test-brick",
         routes: [],
       },
     };
@@ -187,7 +187,7 @@ describe("brick versioning, capabilities and ranges (UC8.2)", () => {
             settings: {},
             nodes: [],
             worker: {
-              package: "@poc/multi-workspace",
+              package: "@tangebricks/multi-workspace",
               routes: [],
             },
           },
@@ -209,7 +209,7 @@ describe("brick versioning, capabilities and ranges (UC8.2)", () => {
             settings: {},
             nodes: [],
             worker: {
-              package: "@poc/credit-wallet",
+              package: "@tangebricks/credit-wallet",
               routes: [],
             },
           },

@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { refuseApiKeyCaller, requirePermission, systemScope } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { refuseApiKeyCaller, requirePermission, systemScope } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import type { AuthUser, WorkspaceEnv, WorkspaceRole } from "./middleware.ts";
 import { WORKSPACE_PERMISSIONS } from "./permissions.ts";
 

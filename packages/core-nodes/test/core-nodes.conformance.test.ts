@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { ManifestSchema, NodePackManifestSchema, assemble, hashFiles } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { applyOp, buildCatalogNodeRegistry, createEmptyBlueprint, toAssemblerBlueprint } from "@poc/blueprint";
+import { ManifestSchema, NodePackManifestSchema, assemble, hashFiles } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { applyOp, buildCatalogNodeRegistry, createEmptyBlueprint, toAssemblerBlueprint } from "@tangebricks/blueprint";
 import * as coreNodesModule from "../src/index.ts";
 import { CORE_NODE_TYPES, coreNodeDefinitions, coreNodeExecutors, coreNodesManifest } from "../src/index.ts";
-import { PLACEHOLDER_BRICK_EXECUTOR_MODULES, buildExecutorsFromCatalog, buildRegistryFromCatalog, runGraph } from "@poc/runtime";
-import { GraphWorkflow } from "@poc/sdk";
+import { PLACEHOLDER_BRICK_EXECUTOR_MODULES, buildExecutorsFromCatalog, buildRegistryFromCatalog, runGraph } from "@tangebricks/runtime";
+import { GraphWorkflow } from "@tangebricks/sdk";
 import * as creditWalletMod from "../../../bricks/credit-wallet/src/index.ts";
 import * as dynamicEntitiesMod from "../../../bricks/dynamic-entities/src/index.ts";
 import * as inAppNotificationsMod from "../../../bricks/in-app-notifications/src/index.ts";
@@ -44,15 +44,15 @@ const EXPECTED_19_CORE_NODES = [
 const WORKFLOW_BRICKS = ["credit-wallet", "dynamic-entities", "omnichannel-outbound", "in-app-notifications", "webhook-gateway", "scripting-sandbox"] as const;
 
 const BRICK_EXPORTS: Record<string, Readonly<Record<string, unknown>>> = {
-  "@poc/credit-wallet": creditWalletMod,
-  "@poc/dynamic-entities": dynamicEntitiesMod,
-  "@poc/omnichannel-outbound": omnichannelOutboundMod,
-  "@poc/in-app-notifications": inAppNotificationsMod,
-  "@poc/webhook-gateway": webhookGatewayMod,
-  "@poc/scripting-sandbox": scriptingSandboxMod,
+  "@tangebricks/credit-wallet": creditWalletMod,
+  "@tangebricks/dynamic-entities": dynamicEntitiesMod,
+  "@tangebricks/omnichannel-outbound": omnichannelOutboundMod,
+  "@tangebricks/in-app-notifications": inAppNotificationsMod,
+  "@tangebricks/webhook-gateway": webhookGatewayMod,
+  "@tangebricks/scripting-sandbox": scriptingSandboxMod,
 };
 
-describe("ManifestSchema v2 and @poc/core-nodes conformance", () => {
+describe("ManifestSchema v2 and @tangebricks/core-nodes conformance", () => {
   test("core-nodes.manifest.json validates against NodePackManifestSchema v2 with all 19 core nodes and production maturity", () => {
     const parsed = NodePackManifestSchema.safeParse(coreNodesManifest);
     expect(parsed.success).toBe(true);
@@ -395,7 +395,7 @@ describe("ManifestSchema v2 and @poc/core-nodes conformance", () => {
       // chain injects the test-only placeholders for them explicitly.
       buildExecutorsFromCatalog(catalog, {
         ...BRICK_EXPORTS,
-        "@poc/credit-wallet": PLACEHOLDER_BRICK_EXECUTOR_MODULES["@poc/credit-wallet"]!,
+        "@tangebricks/credit-wallet": PLACEHOLDER_BRICK_EXECUTOR_MODULES["@tangebricks/credit-wallet"]!,
       }),
       { workspaceId: "ws_test", payload: { invoiceId: "inv_1" } },
     );
@@ -407,7 +407,7 @@ describe("ManifestSchema v2 and @poc/core-nodes conformance", () => {
     expect(wfBricks.outputs.oo).toBeUndefined();
     // The real credit export never fakes a balance.
     await expect(
-      (BRICK_EXPORTS["@poc/credit-wallet"]!.executeWalletCredit as (ctx: unknown) => Promise<unknown>)({
+      (BRICK_EXPORTS["@tangebricks/credit-wallet"]!.executeWalletCredit as (ctx: unknown) => Promise<unknown>)({
         nodeId: "cw",
         data: { amount: 5 },
         inputs: { in: {} },
@@ -433,7 +433,7 @@ describe("ManifestSchema v2 and @poc/core-nodes conformance", () => {
       registry,
       buildExecutorsFromCatalog(catalog, {
         ...BRICK_EXPORTS,
-        "@poc/omnichannel-outbound": PLACEHOLDER_BRICK_EXECUTOR_MODULES["@poc/omnichannel-outbound"]!,
+        "@tangebricks/omnichannel-outbound": PLACEHOLDER_BRICK_EXECUTOR_MODULES["@tangebricks/omnichannel-outbound"]!,
       }),
       { workspaceId: "ws_test", payload: { invoiceId: "inv_1" } },
     );

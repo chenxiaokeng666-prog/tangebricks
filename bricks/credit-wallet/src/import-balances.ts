@@ -1,5 +1,5 @@
-import { findWorkspaceState, formatMilli, toMilli, toMilliRounded } from "@poc/sdk";
-import type { CreditRounding, ShadowReport } from "@poc/sdk";
+import { findWorkspaceState, formatMilli, toMilli, toMilliRounded } from "@tangebricks/sdk";
+import type { CreditRounding, ShadowReport } from "@tangebricks/sdk";
 import type { D1Like } from "./d1.ts";
 import { createWallet } from "./wallet.ts";
 
@@ -13,7 +13,7 @@ import { createWallet } from "./wallet.ts";
 //
 // Safety rules (a top-up adds to whatever is there, so these keep an import from doubling money):
 //   * every workspace id must be an existing workspace, suspended ones included (the row the workspace guard reads, via
-//     `findWorkspaceState` in @poc/sdk); a database without that registry falls back to the wallet's existence;
+//     `findWorkspaceState` in @tangebricks/sdk); a database without that registry falls back to the wallet's existence;
 //   * a workspace with no wallet is refused unless `createWallets` (which still needs the workspace to exist);
 //   * a workspace whose wallet already holds a non-zero balance, or already has an `import:` row from any file, is
 //     refused unless `allowExisting`, which the report records;

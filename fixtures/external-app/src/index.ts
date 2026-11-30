@@ -2,15 +2,15 @@
 // Everything below comes from the project's own node_modules: no assembler, no Studio, no generated code.
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
-import { createWorkspaceRoutes, requireNotSuspended, workspaceMiddleware } from "@poc/multi-workspace";
-import { createFakeGateway, createWalletRoutes } from "@poc/credit-wallet";
-import { createAuditRoutes } from "@poc/audit-trail";
-import { trafficArmorMiddleware } from "@poc/edge-traffic-armor";
-import { createOidcMiddleware } from "@poc/oidc-verify";
-import { createRbacRoutes } from "@poc/rbac-policy";
-import { createPlatformAdminRoutes } from "@poc/platform-admin";
-import { auditRecorder } from "@poc/audit-trail";
-import { rateLimit } from "@poc/sdk";
+import { createWorkspaceRoutes, requireNotSuspended, workspaceMiddleware } from "@tangebricks/multi-workspace";
+import { createFakeGateway, createWalletRoutes } from "@tangebricks/credit-wallet";
+import { createAuditRoutes } from "@tangebricks/audit-trail";
+import { trafficArmorMiddleware } from "@tangebricks/edge-traffic-armor";
+import { createOidcMiddleware } from "@tangebricks/oidc-verify";
+import { createRbacRoutes } from "@tangebricks/rbac-policy";
+import { createPlatformAdminRoutes } from "@tangebricks/platform-admin";
+import { auditRecorder } from "@tangebricks/audit-trail";
+import { rateLimit } from "@tangebricks/sdk";
 
 // The project chooses where the bricks live. Every brick route is relative, so any prefix works. The manifests'
 // guardPaths say /api (the assembler's prefix); here they are under /v1.

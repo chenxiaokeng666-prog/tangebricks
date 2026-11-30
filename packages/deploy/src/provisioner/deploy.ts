@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { splitStatements } from "@poc/sdk";
-import { deriveProjectSecret } from "@poc/telemetry";
-import type { Catalog, ProjectLock } from "@poc/assembler";
+import { splitStatements } from "@tangebricks/sdk";
+import { deriveProjectSecret } from "@tangebricks/telemetry";
+import type { Catalog, ProjectLock } from "@tangebricks/assembler";
 import { lintMigration } from "../migration-lint.ts";
 import { planDeploy } from "./plan.ts";
 import { migrationKey } from "./plan-core.ts";

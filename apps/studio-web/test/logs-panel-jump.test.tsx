@@ -9,7 +9,7 @@ import {
   insertStructuredLog,
   listStepEventsForRun,
   upsertRunRecord,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
 import { readProjectLogs } from "../../studio-api/src/telemetry-reads.ts";
 import { StructuredLogsPanel } from "../src/components/StructuredLogsPanel.tsx";

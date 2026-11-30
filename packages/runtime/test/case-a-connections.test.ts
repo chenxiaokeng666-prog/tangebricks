@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { IntegrationManifestSchema, projectIntegrationToNodes } from "@poc/assembler";
-import type { Catalog, IntegrationManifestFile } from "@poc/assembler";
-import { catalog as baseCatalog } from "@poc/assembler/catalog";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { ensureTelemetryTables } from "@poc/telemetry";
+import { IntegrationManifestSchema, projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { Catalog, IntegrationManifestFile } from "@tangebricks/assembler";
+import { catalog as baseCatalog } from "@tangebricks/assembler/catalog";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { ensureTelemetryTables } from "@tangebricks/telemetry";
 import { WebhookService, createWebhookRoutes, signStripeWebhookPayload } from "../../../bricks/webhook-gateway/src/index.ts";
 import type { WebhookGatewayAdapter } from "../../../bricks/webhook-gateway/src/gateway.ts";
 import type { WebhookEnv } from "../../../bricks/webhook-gateway/src/routes.ts";

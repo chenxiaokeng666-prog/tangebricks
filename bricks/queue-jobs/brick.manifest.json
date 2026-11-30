@@ -51,7 +51,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/queue-jobs",
+    "package": "@tangebricks/queue-jobs",
     "routes": [
       {
         "factory": "createJobQueueRoutes",

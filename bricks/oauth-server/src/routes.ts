@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { WORKSPACE_ADMIN_ROLES, authUserId, refuseApiKeyCaller, workspaceRoleRefusal } from "@poc/sdk";
+import { WORKSPACE_ADMIN_ROLES, authUserId, refuseApiKeyCaller, workspaceRoleRefusal } from "@tangebricks/sdk";
 import { OAuthServerService } from "./oauth.ts";
 import { oauthMiddleware, type OAuthEnv } from "./middleware.ts";
 

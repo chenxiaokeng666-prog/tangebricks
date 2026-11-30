@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { D1Like, RequestContext } from "@poc/sdk";
-import { WORKSPACE_ADMIN_ROLES, refuseApiKeyCaller, workspaceRoleRefusal } from "@poc/sdk";
-import { WebhookSignatureSchemeSchema } from "@poc/assembler";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
+import { WORKSPACE_ADMIN_ROLES, refuseApiKeyCaller, workspaceRoleRefusal } from "@tangebricks/sdk";
+import { WebhookSignatureSchemeSchema } from "@tangebricks/assembler";
 import { WebhookService } from "./gateway.ts";
 import type { WebhookGatewayAdapter } from "./gateway.ts";
 import { getPreset } from "./presets.ts";

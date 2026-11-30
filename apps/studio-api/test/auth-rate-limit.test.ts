@@ -4,7 +4,7 @@
 // are its own; the suite-wide PX_RATE_LIMITS raise (vitest.workers.config.ts) is replaced here by each test's env.
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { app as studioApp } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 

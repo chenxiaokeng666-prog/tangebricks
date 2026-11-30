@@ -5,7 +5,7 @@
 // The reference AI SaaS template enables llm-gateway, charged to the wallet with its caps; story 3.7: its free plan grants
 // 100 credits, and its paid plan's credits come only with a verified payment.
 import { describe, expect, test } from "vitest";
-import { assemble } from "@poc/assembler";
+import { assemble } from "@tangebricks/assembler";
 import { catalog } from "../../assembler/catalog.generated.ts";
 import { TWO_BRICK_BLUEPRINT } from "../../../test/support/blueprints.ts";
 import { platformBindingsFromProjectFiles } from "../src/provisioner/index.ts";

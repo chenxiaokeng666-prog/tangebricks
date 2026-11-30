@@ -2,7 +2,7 @@
 // derived control-plane value, keeping the binding name), PX_TELEMETRY_WEBHOOK_SECRET (the derived webhook value) and
 // PX_PROJECT_ID; Studio's root secret is never bound, and nothing signed with project A's values verifies for project B.
 import { describe, expect, test } from "vitest";
-import { checkControlPlaneSignature, deriveProjectSecret, signControlPlaneRequest } from "@poc/telemetry";
+import { checkControlPlaneSignature, deriveProjectSecret, signControlPlaneRequest } from "@tangebricks/telemetry";
 import {
   createClient,
   deploy,

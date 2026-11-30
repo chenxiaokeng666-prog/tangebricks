@@ -1,6 +1,6 @@
-import { applyMigration } from "@poc/sdk";
-import { checkControlPlaneSignature, ensureTelemetryTables } from "@poc/telemetry";
-import type { D1Like, D1Result, D1Statement } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import { checkControlPlaneSignature, ensureTelemetryTables } from "@tangebricks/telemetry";
+import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 import { APP_WORKSPACE, GRAPH_MIGRATIONS, GRAPH_TABLE, TELEMETRY_MIGRATION } from "./worker/graph-run.ts";
 import { migrationKey } from "./migration-key.ts";
 

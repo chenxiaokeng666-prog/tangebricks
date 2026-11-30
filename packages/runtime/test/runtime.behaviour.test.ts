@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { toyRegistry } from "@poc/sdk";
+import { toyRegistry } from "@tangebricks/sdk";
 import { GraphInvalidError, runGraph, toyExecutors } from "../src/index.ts";
 import { node, wire } from "./graphs.ts";
 

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { D1Like } from "@poc/sdk";
-import { SIGNED_AT_HEADER, TELEMETRY_SIGNATURE_HEADER } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { SIGNED_AT_HEADER, TELEMETRY_SIGNATURE_HEADER } from "@tangebricks/telemetry";
 import { signedDataBrowserRequest } from "../../../apps/studio-api/src/telemetry-reads.ts";
 import { createProofRoutes } from "../src/worker/proof-routes.ts";
 

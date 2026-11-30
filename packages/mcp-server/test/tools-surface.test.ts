@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { TOOLS } from "../src/index.ts";
 import mcpMigrationSql from "../migrations/0001_mcp_server.sql?raw";
 import { app as studioApp, encryptSecretValue, type StudioApiEnv } from "../../../apps/studio-api/src/index.ts";

@@ -1,5 +1,5 @@
-import type { D1Like } from "@poc/sdk";
-import { global, scoped } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { global, scoped } from "@tangebricks/sdk";
 
 export type IpAction = "allow" | "block" | "challenge";
 export type BlockReason = "ip_block" | "rate_limit" | "bot_detected" | "waf_rule";

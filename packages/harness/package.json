@@ -1,5 +1,5 @@
 {
-  "name": "@poc/harness",
+  "name": "@tangebricks/harness",
   "version": "0.0.0",
   "private": true,
   "type": "module",

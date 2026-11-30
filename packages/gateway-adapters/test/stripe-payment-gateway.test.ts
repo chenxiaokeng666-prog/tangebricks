@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { IntegrationCallError } from "@poc/runtime";
-import { applyMigration, type D1Like } from "@poc/sdk";
-import { createFakeGateway, createWallet } from "@poc/credit-wallet";
+import { IntegrationCallError } from "@tangebricks/runtime";
+import { applyMigration, type D1Like } from "@tangebricks/sdk";
+import { createFakeGateway, createWallet } from "@tangebricks/credit-wallet";
 import walletMigration from "../../../bricks/credit-wallet/migrations/0001_credit_wallet.sql?raw";
 import walletMigration0002 from "../../../bricks/credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../../../bricks/credit-wallet/migrations/0003_order_currency.sql?raw";

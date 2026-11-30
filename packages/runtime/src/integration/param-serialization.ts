@@ -1,4 +1,4 @@
-import type { IntegrationOperationParam } from "@poc/assembler";
+import type { IntegrationOperationParam } from "@tangebricks/assembler";
 import { IntegrationCallError } from "./errors.ts";
 
 export type SerializedParam =

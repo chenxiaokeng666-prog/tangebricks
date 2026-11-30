@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { catalog } from "@poc/assembler/catalog";
+import { catalog } from "@tangebricks/assembler/catalog";
 import { planEject } from "./eject.ts";
 import { writeEject, writeLockfile } from "./write.ts";
 

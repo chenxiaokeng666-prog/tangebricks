@@ -5,13 +5,13 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration, isPlatformOperator, type D1Like } from "@poc/sdk";
-import { runBrickConformance } from "@poc/harness/conformance";
-import { auditRecorder } from "@poc/audit-trail";
-import { flagOverrides } from "@poc/feature-flags";
-import { walletCharger } from "@poc/credit-wallet";
-import type { BrickManifestFile } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import { applyMigration, isPlatformOperator, type D1Like } from "@tangebricks/sdk";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
+import { auditRecorder } from "@tangebricks/audit-trail";
+import { flagOverrides } from "@tangebricks/feature-flags";
+import { walletCharger } from "@tangebricks/credit-wallet";
+import type { BrickManifestFile } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
 import { conformanceContext, CONFORMANCE_USER } from "../../multi-workspace/test/support/conformance-context.ts";
 import { createPlatformAdminRoutes } from "../src/index.ts";
 
