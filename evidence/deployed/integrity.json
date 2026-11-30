@@ -174,6 +174,11 @@
       "runTimestamp": "2026-11-29T09:14:17.672Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-rollback-drill-result.json": {
+      "sha256": "900b45b4bf62bb5729d29d97e81ec1a0aeb3d3e1e7ec1638c19b7e401cb878bc",
+      "runTimestamp": "2026-11-30T15:56:48.279Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-upgrade-drill-result.json": {
       "sha256": "a5f223ed579d60274771133494ba1f59b65dd0b8a96182693cae52506d55f3df",
       "runTimestamp": "2026-11-30T14:20:16.722Z",
