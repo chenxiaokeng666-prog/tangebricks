@@ -286,6 +286,94 @@ describe("Studio brick upgrades (story 6.1)", () => {
     },
   );
 
+  test(
+    "story 6.2: an acknowledgement covers one brick only, an agent's acknowledgement needs the owner's approval (listed in it and bound to it), and MCP says how to acknowledge",
+    { timeout: 180_000 },
+    async () => {
+      const w = await world();
+      const { session, orgId } = w;
+      const P = `/api/projects/${PROJECT}/environments`;
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+      const live = (await w.lockIn("preview"))!;
+      const other = live.bricks!.find((b) => b.id !== BRICK)!;
+      const otherMajor = `${Number(other.version.split(".")[0]) + 1}.0.0`;
+      // a Studio release with two majors: BRICK at C and another brick of the app at its next major
+      const twoMajors = withVersion(shipped, C);
+      twoMajors.bricks[other.id]!.manifest.version = otherMajor;
+      twoMajors.catalogVersion = createHash("sha256").update(`${twoMajors.catalogVersion}:${other.id}@${otherMajor}`).digest("hex");
+      const on = w.studioOn(twoMajors);
+      await w.acceptUpgrade(on);
+      const ackBrick = upgradeAckKey(BRICK, C);
+      const ackOther = upgradeAckKey(other.id, otherMajor);
+
+      // ---- two majors, one acknowledged: still refused, for the other only; nothing deployed
+      const one = await on("POST", `${P}/preview/deploy`, { acknowledgeUpgrades: [ackBrick] }, session, orgId);
+      expect(one.status).toBe(422);
+      expect(one.body.error).toMatchObject({ code: "UPGRADE_MAJOR_REQUIRES_ACK", requiresAcknowledgement: [ackOther] });
+      expect(await w.lockIn("preview")).toEqual(live);
+
+      // ---- the agent: deploy_plan without acknowledgements is refused with a self-correction hint
+      const issued = await on(
+        "POST",
+        `/api/orgs/${orgId}/mcp-tokens`,
+        { clientName: "upgrade-agent-6-2", projectId: PROJECT, scopes: ["read", "edit", "deploy"] },
+        session,
+      );
+      expect(issued.status).toBe(201);
+      const agentToken = String(issued.body.token);
+      let rpcId = 0;
+      const tool = async (name: string, args: Record<string, unknown>) => {
+        rpcId += 1;
+        const res = await on("POST", "/mcp", { jsonrpc: "2.0", id: rpcId, method: "tools/call", params: { name, arguments: args } }, agentToken);
+        const result = res.body.result as { isError?: boolean; content?: Array<{ text?: string }> };
+        return { isError: result.isError === true, body: JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, any> };
+      };
+      const plan = await tool("deploy_plan", { project: PROJECT, env: "preview" });
+      expect(plan.isError).toBe(true);
+      expect([...(plan.body.requiresAcknowledgement as string[])].sort()).toEqual([ackBrick, ackOther].sort());
+      expect(plan.body.issues[0]).toMatchObject({ code: "UPGRADE_MAJOR_REQUIRES_ACK", path: "/acknowledgeUpgrades" });
+      expect(String(plan.body.issues[0].suggestedFix)).toContain("acknowledgeUpgrades");
+      expect(String(plan.body.issues[0].suggestedFix)).toContain("approve");
+      // acknowledged, the plan passes
+      const planned = await tool("deploy_plan", { project: PROJECT, env: "preview", acknowledgeUpgrades: [ackBrick, ackOther] });
+      expect(planned.isError, JSON.stringify(planned.body).slice(0, 400)).toBe(false);
+      // deploy_apply without them gets the same hint
+      const bare = await tool("deploy_apply", { project: PROJECT, env: "preview" });
+      expect(bare.isError).toBe(true);
+      expect(bare.body.error.code).toBe("UPGRADE_MAJOR_REQUIRES_ACK");
+      expect(bare.body.issues[0].code).toBe("UPGRADE_MAJOR_REQUIRES_ACK");
+
+      // ---- deploy_apply with the acknowledgements: the agent cannot acknowledge on its own, the owner approves them
+      const asked = await tool("deploy_apply", { project: PROJECT, env: "preview", acknowledgeUpgrades: [ackBrick, ackOther] });
+      expect(asked.isError).toBe(true);
+      expect(asked.body.error.code).toBe("APPROVAL_REQUIRED");
+      expect(String(asked.body.error.message)).toContain(ackBrick);
+      expect(await w.lockIn("preview")).toEqual(live);
+      const approvalId = String(asked.body.error.approvalId);
+      const pending = await on("GET", `/api/projects/${PROJECT}/approvals?status=pending`, undefined, session, orgId);
+      const approval = (pending.body.approvals as Array<{ approvalId: string; summary: Record<string, unknown> }>).find((a) => a.approvalId === approvalId)!;
+      expect(approval.summary.acknowledgedMajors).toEqual(
+        [
+          { acknowledge: ackBrick, brick: BRICK, from: A, to: C },
+          { acknowledge: ackOther, brick: other.id, from: other.version, to: otherMajor },
+        ].sort((x, y) => x.acknowledge.localeCompare(y.acknowledge)),
+      );
+      expect((await on("POST", `/api/projects/${PROJECT}/approvals/${approvalId}/approve`, {}, session, orgId)).status).toBe(200);
+
+      // a replay with other acknowledgements (the exact version acknowledges the same major, but is not what was approved)
+      const replay = await tool("deploy_apply", { project: PROJECT, env: "preview", approvalId, acknowledgeUpgrades: [`${BRICK}@${C}`, ackOther] });
+      expect(replay.isError).toBe(true);
+      expect(replay.body.error.code).toBe("APPROVAL_STALE");
+      expect(await w.lockIn("preview")).toEqual(live);
+
+      // the approved acknowledgements deploy both majors
+      const applied = await tool("deploy_apply", { project: PROJECT, env: "preview", approvalId, acknowledgeUpgrades: [ackOther, ackBrick] });
+      expect(applied.isError, JSON.stringify(applied.body).slice(0, 400)).toBe(false);
+      expect(await w.versionOf("preview")).toBe(C);
+      expect((await w.lockIn("preview"))!.bricks!.find((b) => b.id === other.id)!.version).toBe(otherMajor);
+    },
+  );
+
   test("a brick removed and added back is checked against the highest version the environment ever ran", { timeout: 180_000 }, async () => {
     const w = await world();
     const { session, orgId } = w;
@@ -322,6 +410,35 @@ describe("Studio brick upgrades (story 6.1)", () => {
     const older = w.studioOn(at("0.1.0"));
     const down = await older("POST", `${P}/preview/deploy`, {}, session, orgId);
     expect((down.body.error as { code?: string }).code).toBe("BRICK_DOWNGRADE_REFUSED");
+    // story 6.2 (after the downgrade check: asking builds and caches this revision): an agent's acknowledged deploy of it asks for approval, and the approval names the real move (from the
+    // highest version the environment ran, as the gate compares it), not "no major in this plan"
+    const issued = await onMajor(
+      "POST",
+      `/api/orgs/${orgId}/mcp-tokens`,
+      { clientName: "readded-agent", projectId: PROJECT, scopes: ["read", "edit", "deploy"] },
+      session,
+    );
+    expect(issued.status).toBe(201);
+    const asked = await onMajor(
+      "POST",
+      "/mcp",
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "deploy_apply", arguments: { project: PROJECT, env: "preview", acknowledgeUpgrades: [upgradeAckKey(EXTRA, major)] } },
+      },
+      String(issued.body.token),
+    );
+    const askedBody = JSON.parse((asked.body.result as { content: Array<{ text: string }> }).content[0]!.text) as {
+      error: { code: string; approvalId: string };
+    };
+    expect(askedBody.error.code).toBe("APPROVAL_REQUIRED");
+    const pending = await onMajor("GET", `/api/projects/${PROJECT}/approvals?status=pending`, undefined, session, orgId);
+    const approval = (pending.body.approvals as Array<{ approvalId: string; summary: Record<string, unknown> }>).find(
+      (a) => a.approvalId === askedBody.error.approvalId,
+    )!;
+    expect(approval.summary.acknowledgedMajors).toEqual([{ acknowledge: upgradeAckKey(EXTRA, major), brick: EXTRA, from: v, to: major }]);
     // acknowledged, the major deploys
     const acked = await onMajor("POST", `${P}/preview/deploy`, { acknowledgeUpgrades: [upgradeAckKey(EXTRA, major)] }, session, orgId);
     expect(acked.status, JSON.stringify(acked.body).slice(0, 400)).toBe(200);

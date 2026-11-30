@@ -2659,10 +2659,34 @@ const acknowledgeUpgrades = z
   )
   .max(64);
 
+/**
+ * Story 6.2: the self-correction hint for a major brick upgrade nobody acknowledged (UPGRADE_MAJOR_REQUIRES_ACK): which
+ * acknowledgements the plan needs, and that the deploy carrying them waits for the owner's approval (an agent never
+ * acknowledges on its own). Null for any other answer.
+ */
+function upgradeAckIssue(body: Record<string, unknown>): { issue: ActionableIssue; requiresAcknowledgement: string[] } | null {
+  const error = (typeof body.error === "object" && body.error !== null ? body.error : {}) as {
+    code?: unknown;
+    message?: unknown;
+    requiresAcknowledgement?: unknown;
+  };
+  if (error.code !== "UPGRADE_MAJOR_REQUIRES_ACK") return null;
+  const requiresAcknowledgement = Array.isArray(error.requiresAcknowledgement) ? error.requiresAcknowledgement.map(String) : [];
+  return {
+    requiresAcknowledgement,
+    issue: {
+      code: "UPGRADE_MAJOR_REQUIRES_ACK",
+      path: "/acknowledgeUpgrades",
+      message: typeof error.message === "string" && error.message.length > 0 ? error.message : "A major brick upgrade needs acknowledgement.",
+      suggestedFix: `Read each brick's changelog for its breaking changes, then call deploy_plan again with acknowledgeUpgrades: ${JSON.stringify(requiresAcknowledgement)} (one entry per brick; one never covers another). deploy_apply with the same list asks the owner to approve the acknowledgements in Studio; retry it with the approvalId once approved.`,
+    },
+  };
+}
+
 const deployPlan: Tool = {
   name: "deploy_plan",
   description:
-    "Generate deployment diff plan, with brick upgrades available (patch/minor/major). Generated secrets are created on approval (preview only); optional secrets never block.",
+    'Generate deployment diff plan, with brick upgrades available (patch/minor/major). A major is refused (UPGRADE_MAJOR_REQUIRES_ACK) until you pass acknowledgeUpgrades: ["<brick>@<major>"]. Generated secrets are created on approval (preview only); optional secrets never block.',
   input: z.strictObject({
     project: projectName,
     env: z.enum(["preview", "production"]).optional(),
@@ -2731,6 +2755,20 @@ const deployPlan: Tool = {
               : [],
           ...upgradesOf(body.upgrades),
         });
+      }
+      const ackNeeded = upgradeAckIssue(body);
+      if (ackNeeded) {
+        return {
+          isError: true,
+          text: JSON.stringify(
+            scrubMcpSecrets({
+              ...body,
+              requiresAcknowledgement: ackNeeded.requiresAcknowledgement,
+              issues: [ackNeeded.issue],
+              blockers: [ackNeeded.issue],
+            }),
+          ),
+        };
       }
       if (errCode !== "DEPLOY_TARGET_NOT_CONNECTED") {
         const errMsg =
@@ -2808,7 +2846,7 @@ function upgradesOf(raw: unknown): { upgrades?: Record<string, unknown> } {
 const deployApply: Tool = {
   name: "deploy_apply",
   description:
-    "Execute planned deployment to target. Generated secrets are created on approval (preview only, never shown); a missing required secret is provided by the owner in Studio.",
+    "Execute planned deployment to target. Generated secrets are created on approval (preview only, never shown); a missing required secret is provided by the owner in Studio. acknowledgeUpgrades as in deploy_plan; the owner approves them.",
   input: z.strictObject({
     project: projectName,
     env: z.enum(["preview", "production"]).optional(),
@@ -2910,6 +2948,22 @@ const deployApply: Tool = {
           isError: true,
           text: JSON.stringify(
             scrubMcpSecrets({ ...body, error: { ...error, remediation: actionable.suggestedFix }, issues: [actionable], blockers: [actionable] }),
+          ),
+        };
+      }
+      const ackNeeded = upgradeAckIssue(body);
+      if (ackNeeded) {
+        const error = body.error as Record<string, unknown>;
+        return {
+          isError: true,
+          text: JSON.stringify(
+            scrubMcpSecrets({
+              ...body,
+              error: { ...error, remediation: ackNeeded.issue.suggestedFix },
+              requiresAcknowledgement: ackNeeded.requiresAcknowledgement,
+              issues: [ackNeeded.issue],
+              blockers: [ackNeeded.issue],
+            }),
           ),
         };
       }

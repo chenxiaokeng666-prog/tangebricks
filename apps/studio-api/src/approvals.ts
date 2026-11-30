@@ -329,10 +329,12 @@ export async function requireApproval(
     await audit("project.approval.request", "pending", { approvalId: id, reused });
     // Story 1.19: a deploy that would generate secrets says which (names only) in its summary and here.
     const generated = Array.isArray(binding.summary?.generateSecrets) ? (binding.summary.generateSecrets as unknown[]).map(String) : [];
+    // Story 6.2: an agent cannot acknowledge a major brick upgrade on its own: the owner approves the acknowledgements too.
+    const acknowledged = Array.isArray(binding.summary?.acknowledgeUpgrades) ? (binding.summary.acknowledgeUpgrades as unknown[]).map(String) : [];
     return refusal(
       403,
       "APPROVAL_REQUIRED",
-      `An MCP agent cannot ${binding.action.replace(/_/g, " ")} without a human approval (AD-V8). Approval request ${id} is pending.${generated.length > 0 ? ` The approved deploy will also generate secrets: ${generated.map((n) => `generate ${n}`).join(", ")} (stored in the vault; no value is ever shown).` : ""}`,
+      `An MCP agent cannot ${binding.action.replace(/_/g, " ")} without a human approval (AD-V8). Approval request ${id} is pending.${generated.length > 0 ? ` The approved deploy will also generate secrets: ${generated.map((n) => `generate ${n}`).join(", ")} (stored in the vault; no value is ever shown).` : ""}${acknowledged.length > 0 ? ` The owner approves the major upgrades it acknowledges too: ${acknowledged.join(", ")}.` : ""}`,
       RETRY_REMEDIATION(id),
       id,
     );

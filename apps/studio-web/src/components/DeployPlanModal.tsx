@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  DeployPlanError,
   downloadProjectOpenApiSpec,
   executeEnvironmentDeploy,
   fetchEnvironmentDeployPlan,
@@ -9,6 +10,8 @@ import {
 } from "../api.ts";
 import type { DeployExecutionResponse, DeployPlanPayload, DestructiveMigrationWarningPayload, ProjectDeployEnvironmentRecord } from "../api.ts";
 import { useStudioStore } from "../store.ts";
+import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "./UpgradeAcknowledgement.tsx";
+import type { MajorUpgrade } from "./UpgradeAcknowledgement.tsx";
 
 export interface DeployPlanModalProps {
   open: boolean;
@@ -20,7 +23,12 @@ export interface DeployPlanModalProps {
   onDeployed?: (result: { envName: "preview" | "production"; buildHash: string; revision: number; environment?: ProjectDeployEnvironmentRecord }) => void;
   onSwitchIdentityOverride?: () => Promise<void> | void;
   onAddSecretOverride?: (input: { name: string; requiredByBrick: string; value: string }) => Promise<void> | void;
-  onDeployOverride?: (input: { envName: "preview" | "production"; confirmDestructive: boolean; confirmedMigrationNames: string[] }) => Promise<void> | void;
+  onDeployOverride?: (input: {
+    envName: "preview" | "production";
+    confirmDestructive: boolean;
+    confirmedMigrationNames: string[];
+    acknowledgeUpgrades?: string[];
+  }) => Promise<void> | void;
 }
 
 export function DeployPlanModal({
@@ -61,37 +69,87 @@ export function DeployPlanModal({
   const [deploySuccessMessage, setDeploySuccessMessage] = useState<string | null>(null);
   const [lastDeployResult, setLastDeployResult] = useState<Extract<DeployExecutionResponse, { ok: true }> | null>(null);
 
+  // Story 6.2: the majors the last plan, deploy or promote refused, which action to send again once acknowledged, the
+  // acknowledgements already sent for this environment, and the boxes checked now.
+  const [pendingMajors, setPendingMajors] = useState<MajorUpgrade[]>([]);
+  const [refusedAction, setRefusedAction] = useState<"plan" | "deploy" | "promote">("plan");
+  const [acknowledged, setAcknowledged] = useState<string[]>([]);
+  const [ackChecked, setAckChecked] = useState<string[]>([]);
+  // the refused action as loadPlan reads it (a plan answer clears only a plan's refusal)
+  const refusedActionRef = useRef<"plan" | "deploy" | "promote">("plan");
+  const markRefused = (action: "plan" | "deploy" | "promote") => {
+    refusedActionRef.current = action;
+    setRefusedAction(action);
+  };
+  // Each plan request gets a number; an answer to any but the latest one is dropped.
+  const planRequest = useRef(0);
+  // After an acknowledgement's request settles, focus moves to what is still there (see the effect below).
+  const [focusAfterAck, setFocusAfterAck] = useState(false);
+  const ackHeadingRef = useRef<HTMLHeadingElement>(null);
+  const ackBannerRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  const resetAcknowledgements = () => {
+    setPendingMajors([]);
+    markRefused("plan");
+    setAcknowledged([]);
+    setAckChecked([]);
+  };
+
+  // Acknowledgements belong to one project, org and environment: opening the dialog, or another project or org, starts
+  // with none, and any answer still on its way for the previous one is dropped.
   useEffect(() => {
+    planRequest.current += 1;
+    setLoadingPlan(false);
     if (open) {
       setEnvName(initialEnvName);
       setConfirmDestructiveChecked(false);
       setDeploySuccessMessage(null);
       setLastDeployResult(null);
       setPlanError(null);
-      if (initialPlan) {
-        setPlan(initialPlan);
-      }
+      setPendingMajors([]);
+      refusedActionRef.current = "plan";
+      setRefusedAction("plan");
+      setAcknowledged([]);
+      setAckChecked([]);
+      setFocusAfterAck(false);
+      // another project's (or an earlier opening's) plan is never what the buttons below would deploy
+      setPlan(initialPlan ?? null);
     }
-  }, [open, initialEnvName, initialPlan]);
+  }, [open, initialEnvName, initialPlan, projectSlug, orgId]);
 
   const loadPlan = useCallback(
-    async (targetEnv: "preview" | "production") => {
+    async (targetEnv: "preview" | "production", acknowledgeUpgrades: string[] = []) => {
       if (!projectSlug) return;
+      const request = ++planRequest.current;
       setLoadingPlan(true);
       setPlanError(null);
       try {
         const fetched = await fetchEnvironmentDeployPlan(projectSlug, targetEnv, {
           orgId,
+          ...(acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades } : {}),
         });
+        if (request !== planRequest.current) return;
+        // a plan answer settles a plan's refusal only: a refused deploy or promotion stays to be acknowledged
+        if (refusedActionRef.current === "plan") setPendingMajors([]);
         if (fetched && fetched.worker && fetched.d1 && Array.isArray(fetched.blockers)) {
           setPlan(fetched);
         }
       } catch (err) {
-        if (!initialPlan) {
+        if (request !== planRequest.current) return;
+        // Story 6.2: a major nobody acknowledged: no plan to show, only what needs acknowledging.
+        const majors = err instanceof DeployPlanError ? majorUpgradesOf(err) : [];
+        if (majors.length > 0) {
+          setPlan(null);
+          setPendingMajors(majors);
+          markRefused("plan");
+          setAckChecked([]);
+          setPlanError(err instanceof Error ? err.message : null);
+        } else if (!initialPlan) {
           setPlanError(err instanceof Error ? err.message : "Failed to compute Pre-deploy Plan & Diff");
         }
       } finally {
-        setLoadingPlan(false);
+        if (request === planRequest.current) setLoadingPlan(false);
       }
     },
     [projectSlug, orgId, initialPlan],
@@ -108,12 +166,23 @@ export function DeployPlanModal({
     }
   }, [open, envName, initialPlan, loadPlan]);
 
+  // Story 6.2: once an acknowledgement's request settles, focus goes to what is there now: the panel's heading when a
+  // brick is still refused, else the acknowledged banner (or the close button), never to a control that went away.
+  useEffect(() => {
+    if (!focusAfterAck || loadingPlan || deploying) return;
+    setFocusAfterAck(false);
+    const target = pendingMajors.length > 0 ? ackHeadingRef.current : (ackBannerRef.current ?? closeButtonRef.current);
+    target?.focus();
+  }, [focusAfterAck, loadingPlan, deploying, pendingMajors.length]);
+
   const handleSelectEnvTab = (nextEnv: "preview" | "production") => {
     setEnvName(nextEnv);
     setConfirmDestructiveChecked(false);
     setDeploySuccessMessage(null);
     setLastDeployResult(null);
     setPlanError(null);
+    // acknowledgements are given per deploy: another environment starts with none
+    resetAcknowledgements();
     if (!initialPlan) {
       void loadPlan(nextEnv);
     }
@@ -126,7 +195,9 @@ export function DeployPlanModal({
   const hasBlockers = (plan?.blockers?.length ?? 0) > 0;
   const requiresDestructiveConfirm = destructiveWarnings.length > 0;
 
-  const canConfirmDeploy = Boolean(plan) && !loadingPlan && !deploying && !hasBlockers && (!requiresDestructiveConfirm || confirmDestructiveChecked);
+  const canSendDeploy = Boolean(plan) && !loadingPlan && !deploying && !hasBlockers && (!requiresDestructiveConfirm || confirmDestructiveChecked);
+  // Story 6.2: while a major is refused, only the acknowledgement's confirm sends the action again.
+  const canConfirmDeploy = canSendDeploy && pendingMajors.length === 0;
 
   const effectiveRevision = plan?.revision ?? currentRevision ?? 1;
   const shortBuildHash = (plan?.worker?.nextBuildHash ?? "sha256").slice(0, 12);
@@ -169,7 +240,7 @@ export function DeployPlanModal({
       }
       // Scrub plaintext secret value immediately
       setSecretInputs((prev) => ({ ...prev, [secretName]: "" }));
-      await loadPlan(envName);
+      await loadPlan(envName, acknowledged);
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : `Failed to save secret ${secretName}`);
     } finally {
@@ -183,7 +254,7 @@ export function DeployPlanModal({
     try {
       if (onSwitchIdentityOverride) {
         await onSwitchIdentityOverride();
-        await loadPlan(envName);
+        await loadPlan(envName, acknowledged);
       } else {
         const hasCoreAuthBrick = Boolean(projectState?.bricks.some((b) => b.id === "core-auth"));
         const ops: Array<Record<string, unknown>> = [];
@@ -201,7 +272,7 @@ export function DeployPlanModal({
           identity: "core-auth",
         });
         await commitOps(ops, "Switch identity from stub to Better Auth (core-auth)");
-        await loadPlan(envName);
+        await loadPlan(envName, acknowledged);
       }
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : "Failed to switch blueprint identity to core-auth");
@@ -210,10 +281,12 @@ export function DeployPlanModal({
     }
   };
 
-  const handleConfirmAndDeploy = async (usePromote?: boolean) => {
-    if (!plan || !canConfirmDeploy) return;
+  /** `acknowledging`: sent from the acknowledgement's confirm, so the majors it answers are still listed as refused. */
+  const handleConfirmAndDeploy = async (usePromote?: boolean, acknowledgeUpgrades: string[] = acknowledged, acknowledging = false) => {
+    if (!plan || !(acknowledging ? canSendDeploy : canConfirmDeploy)) return;
 
     const confirmedMigrationNames = Array.from(new Set(destructiveWarnings.map((w) => w.migrationName)));
+    const acks = acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades } : {};
 
     setDeploying(true);
     setPlanError(null);
@@ -224,6 +297,7 @@ export function DeployPlanModal({
           envName,
           confirmDestructive: confirmDestructiveChecked,
           confirmedMigrationNames,
+          ...acks,
         });
         setDeploySuccessMessage(`Deployed revision r${effectiveRevision} (${shortBuildHash}) to ${envName}.`);
         return;
@@ -235,11 +309,13 @@ export function DeployPlanModal({
             orgId,
             confirmDestructive: confirmDestructiveChecked,
             confirmedMigrationNames,
+            ...acks,
           })
         : await executeEnvironmentDeploy(projectSlug, envName, {
             orgId,
             confirmDestructive: confirmDestructiveChecked,
             confirmedMigrationNames,
+            ...acks,
           });
 
       if (!res.ok) {
@@ -247,8 +323,16 @@ export function DeployPlanModal({
         if (res.plan) {
           setPlan(res.plan);
         }
+        // Story 6.2: refused for a major nobody acknowledged: show which, and send this same action again once acknowledged.
+        const majors = majorUpgradesOf(res.error);
+        setPendingMajors(majors);
+        if (majors.length > 0) {
+          markRefused(shouldPromote ? "promote" : "deploy");
+          setAckChecked([]);
+        }
         return;
       }
+      setPendingMajors([]);
 
       setLastDeployResult(res);
       const resultHash = (res.buildHash ?? res.deployment.buildHash).slice(0, 12);
@@ -271,11 +355,24 @@ export function DeployPlanModal({
         revision: res.revision,
         environment: res.environment,
       });
-      await loadPlan(envName);
+      await loadPlan(envName, acknowledgeUpgrades);
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : "Deployment execution failed");
     } finally {
       setDeploying(false);
+    }
+  };
+
+  /** Story 6.2: the acknowledgement confirm: the refused action again, with what was acknowledged before and now. */
+  const handleAcknowledgeUpgrades = () => {
+    const next = mergeAcknowledgements(acknowledged, ackChecked);
+    setAcknowledged(next);
+    setAckChecked([]);
+    setFocusAfterAck(true);
+    if (refusedAction === "plan") {
+      void loadPlan(envName, next);
+    } else {
+      void handleConfirmAndDeploy(refusedAction === "promote", next, true);
     }
   };
 
@@ -329,6 +426,7 @@ export function DeployPlanModal({
 
             <button
               type="button"
+              ref={closeButtonRef}
               data-testid="close-deploy-plan-modal"
               onClick={onClose}
               className="px-2.5 py-1 rounded bg-surface-control border border-border text-xs text-text-secondary hover:text-text-primary"
@@ -710,6 +808,35 @@ export function DeployPlanModal({
           </div>
         )}
 
+        <UpgradeAcknowledgement
+          upgrades={pendingMajors}
+          acknowledged={acknowledged}
+          checked={ackChecked}
+          onToggle={(key, on) => setAckChecked((prev) => (on ? mergeAcknowledgements(prev, [key]) : prev.filter((k) => k !== key)))}
+          onConfirm={handleAcknowledgeUpgrades}
+          busy={loadingPlan || deploying}
+          confirmLabel={
+            refusedAction === "plan"
+              ? "Acknowledge and plan again"
+              : refusedAction === "promote"
+                ? "Acknowledge and promote"
+                : `Acknowledge and deploy to ${envName}`
+          }
+          testIdPrefix="deploy-plan"
+          headingRef={ackHeadingRef}
+        />
+
+        {pendingMajors.length === 0 && acknowledged.length > 0 && plan && (
+          <div
+            ref={ackBannerRef}
+            tabIndex={-1}
+            data-testid="deploy-plan-acknowledged-upgrades"
+            className="p-2.5 rounded bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
+          >
+            Major upgrades acknowledged for this deploy: {acknowledged.join(", ")}
+          </div>
+        )}
+
         {deploySuccessMessage && (
           <div
             data-testid="deploy-execution-success"
@@ -742,7 +869,7 @@ export function DeployPlanModal({
               type="button"
               data-testid="refresh-deploy-plan-button"
               disabled={loadingPlan || deploying}
-              onClick={() => void loadPlan(envName)}
+              onClick={() => void loadPlan(envName, acknowledged)}
               className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-secondary hover:text-text-primary disabled:opacity-50"
             >
               {loadingPlan ? "Computing plan…" : "↻ Re-compute Plan"}

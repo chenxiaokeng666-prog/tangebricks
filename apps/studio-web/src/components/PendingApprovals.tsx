@@ -105,6 +105,26 @@ function summaryLines(approval: ApprovalRequestRecord): string[] {
   return lines;
 }
 
+/**
+ * Story 6.2: the major brick upgrades the agent's request acknowledges, as the server recorded them in the approval (and
+ * bound into its fingerprint): `<brick>: <from> → <to> (major)`. With details recorded but no move matching an
+ * acknowledgement, it is not needed by this plan; an older approval recorded only the list, so each entry is shown as it
+ * is. Each line once (the lines are also the list's keys).
+ */
+function acknowledgedMajorLines(approval: ApprovalRequestRecord): string[] {
+  const s = approval.summary;
+  const lines = Array.isArray(s.acknowledgedMajors)
+    ? (s.acknowledgedMajors as Array<{ acknowledge?: unknown; brick?: unknown; from?: unknown; to?: unknown }>).map((m) =>
+        typeof m.brick === "string" && typeof m.from === "string" && typeof m.to === "string"
+          ? `${m.brick}: ${m.from} → ${m.to} (major)`
+          : `${String(m.acknowledge)} (no major in this plan)`,
+      )
+    : Array.isArray(s.acknowledgeUpgrades)
+      ? (s.acknowledgeUpgrades as unknown[]).map((acknowledge) => `${String(acknowledge)} (details not recorded)`)
+      : [];
+  return [...new Set(lines)];
+}
+
 export function PendingApprovals() {
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const approvals = useStudioStore((s) => s.approvals);
@@ -154,6 +174,19 @@ export function PendingApprovals() {
                 agent: {approval.requestedBy.clientName ?? approval.requestedBy.tokenId}
               </span>
               <span className="font-mono text-[11px] text-text-muted">{age(approval.createdAt, now)}</span>
+              {acknowledgedMajorLines(approval).length > 0 && (
+                <div
+                  data-testid="approval-acknowledged-majors"
+                  className="w-full rounded border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
+                >
+                  <div className="font-bold">Approving also acknowledges these major brick upgrades:</div>
+                  <ul className="font-mono text-[11px] list-disc list-inside">
+                    {acknowledgedMajorLines(approval).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <ul data-testid="approval-summary" className="font-mono text-[11px] text-text-secondary w-full">
                 {summaryLines(approval).map((line, i) => (
                   <li key={i}>{line}</li>

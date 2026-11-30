@@ -25,7 +25,9 @@ import {
   generateOpenApiSpec,
   availableUpgrades,
   isReadableLock,
+  isUpgradeAcknowledged,
   lockOfFiles,
+  lockUpgrades,
   secretDeclarations,
   sha256Hex,
   sha256Sync,
@@ -9808,6 +9810,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         previousLock: ProjectLock | null;
         /** Story 6.1: the lock of the build this plan deploys. */
         nextLock: ProjectLock | null;
+        /**
+         * Story 6.2: what the upgrade gate compared nextLock with: the deployed lock, plus the highest version this
+         * environment ever ran of a brick it lacks (removed, then added back). Null when nothing is deployed.
+         */
+        upgradeBaseline: ProjectLock | null;
         preflight: {
           tokenPermissions: {
             ok: boolean;
@@ -10372,6 +10379,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       deployedState,
       previousLock,
       nextLock,
+      upgradeBaseline: nextLock ? checkedAgainst((nextLock.bricks ?? []).map((b) => b.id)) : null,
       preflight,
     };
   }
@@ -10462,6 +10470,21 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       refusals,
       ...(requiresAcknowledgement.length > 0 ? { requiresAcknowledgement } : {}),
     };
+  }
+
+  /**
+   * Story 6.2: the major brick upgrades a deploy, promotion or rollback acknowledges, as its approval shows them to the
+   * owner: each acknowledgement with the move it allows (brick, from, to), or alone when no major of this plan needs it.
+   * The acknowledgements themselves are bound into the approval's fingerprint.
+   */
+  function acknowledgedMajors(previous: ProjectLock | null, next: ProjectLock | null, acknowledgeUpgrades: readonly string[] | undefined) {
+    const acks = [...new Set(acknowledgeUpgrades ?? [])].sort();
+    if (acks.length === 0) return undefined;
+    const majors = previous && next ? lockUpgrades(previous, next).bricks.filter((b) => b.kind === "major") : [];
+    return acks.map((acknowledge) => {
+      const move = majors.find((b) => isUpgradeAcknowledged(b, [acknowledge]));
+      return move ? { acknowledge, brick: move.id, from: move.from, to: move.to } : { acknowledge };
+    });
   }
 
   /** Story 6.1: the "upgrade available" answer for an environment: its deployed lock against this Studio's catalog. */
@@ -11724,7 +11747,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           destructiveWarnings: ctx.plan.d1.destructiveWarnings.length,
           confirmDestructive: bodyData?.confirmDestructive === true,
           ...(generateSecrets.length > 0 ? { generateSecrets, generate: generateSecrets.map((n) => `generate ${n}`) } : {}),
-          ...(bodyData?.acknowledgeUpgrades?.length ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
+          ...(bodyData?.acknowledgeUpgrades?.length
+            ? {
+                acknowledgeUpgrades: bodyData.acknowledgeUpgrades,
+                // Story 6.2: what each acknowledgement allows, shown to the owner in the approval.
+                acknowledgedMajors: acknowledgedMajors(ctx.upgradeBaseline, ctx.nextLock, bodyData.acknowledgeUpgrades),
+              }
+            : {}),
         },
       },
       bodyData?.approvalId,
@@ -12100,6 +12129,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           migrations: promoteMigrations,
           destructiveWarnings: ctx.plan.d1.destructiveWarnings.length,
           confirmDestructive: bodyData?.confirmDestructive === true,
+          // Story 6.2: the majors this promotion acknowledges, shown to the owner in the approval.
+          ...(bodyData?.acknowledgeUpgrades?.length
+            ? {
+                acknowledgeUpgrades: bodyData.acknowledgeUpgrades,
+                acknowledgedMajors: acknowledgedMajors(ctx.upgradeBaseline, ctx.nextLock, bodyData.acknowledgeUpgrades),
+              }
+            : {}),
         },
       },
       bodyData?.approvalId,
@@ -13681,6 +13717,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             ? { deploymentId: currentDeployRow.deploy_id, codeHash: currentDeployRow.code_hash, buildHash: currentDeployRow.build_hash }
             : null,
           to: { deploymentId: targetRow.deploy_id, codeHash: targetRow.code_hash, buildHash: targetRow.build_hash },
+          // Story 6.2: the majors a roll forward acknowledges, shown to the owner in the approval.
+          ...(bodyData.acknowledgeUpgrades?.length
+            ? {
+                acknowledgeUpgrades: bodyData.acknowledgeUpgrades,
+                acknowledgedMajors: acknowledgedMajors(liveLock.lock, targetLock.lock, bodyData.acknowledgeUpgrades),
+              }
+            : {}),
         },
       },
       bodyData.approvalId,
