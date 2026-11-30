@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { assemble } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { canonicalSemanticPayload, semanticHash, toAssemblerBlueprint } from "@poc/blueprint";
-import type { BlueprintState } from "@poc/blueprint";
+import { assemble } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { canonicalSemanticPayload, semanticHash, toAssemblerBlueprint } from "@tangebricks/blueprint";
+import type { BlueprintState } from "@tangebricks/blueprint";
 import { computeBuildHash } from "../../studio-api/src/index.ts";
 import { e2eProjectToken } from "./project-token.ts";
 

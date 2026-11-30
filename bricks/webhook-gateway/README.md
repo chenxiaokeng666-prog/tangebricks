@@ -1,4 +1,4 @@
-# Webhook Gateway (`@poc/webhook-gateway`)
+# Webhook Gateway (`@tangebricks/webhook-gateway`)
 
 The Webhook Gateway provides multi-tenant inbound and outbound webhook handling, cryptographic signature verification (HMAC-SHA256, Stripe Signature, and Shared Secret), secret rotation grace periods, payload truncation defenses against D1 row exhaustion DoS, and idempotency deduplication.
 

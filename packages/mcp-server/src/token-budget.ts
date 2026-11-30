@@ -1,6 +1,6 @@
 import { encode } from "gpt-tokenizer/encoding/o200k_base";
-import type { Catalog } from "@poc/assembler";
-import type { D1Like } from "@poc/sdk";
+import type { Catalog } from "@tangebricks/assembler";
+import type { D1Like } from "@tangebricks/sdk";
 import { createStaticTokenVerifier } from "./auth.ts";
 import { createMcpApp } from "./mcp.ts";
 import { createInMemoryBlueprintClient } from "./store.ts";

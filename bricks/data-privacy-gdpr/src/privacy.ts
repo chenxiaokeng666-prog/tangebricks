@@ -1,4 +1,4 @@
-import { scoped, type D1Like } from "@poc/sdk";
+import { scoped, type D1Like } from "@tangebricks/sdk";
 
 export type ConsentCategory = "necessary" | "analytics" | "marketing" | "preferences";
 export type ErasureStatus = "pending" | "processing" | "completed" | "rejected";

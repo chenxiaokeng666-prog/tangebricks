@@ -25,8 +25,8 @@ describe("platform-admin wiring (story 2.6)", () => {
     expect(options).toContain("flagOverrides: flagOverrides");
     expect(options).toContain("flagOverridesAllowed: false");
     expect(options).toContain("maxGrantCredits: 1000000");
-    expect(entry).toMatch(/import \{[^}]*\bauditRecorder\b[^}]*\} from "@poc\/audit-trail";/);
-    expect(entry).toMatch(/import \{[^}]*\bflagOverrides\b[^}]*\} from "@poc\/feature-flags";/);
+    expect(entry).toMatch(/import \{[^}]*\bauditRecorder\b[^}]*\} from "@tangebricks\/audit-trail";/);
+    expect(entry).toMatch(/import \{[^}]*\bflagOverrides\b[^}]*\} from "@tangebricks\/feature-flags";/);
     expect(entryOf({ project: "ops", bricks: [...MIN, "feature-flags"] })).toContain("flagOverridesAllowed: true");
   });
 
@@ -35,8 +35,8 @@ describe("platform-admin wiring (story 2.6)", () => {
     const options = routesCall(entry);
     expect(options).toContain("auditRecorder: auditRecorder");
     expect(options).not.toMatch(/charger|flagOverrides/);
-    expect(entry).not.toContain("@poc/credit-wallet");
-    expect(entry).not.toContain("@poc/feature-flags");
+    expect(entry).not.toContain("@tangebricks/credit-wallet");
+    expect(entry).not.toContain("@tangebricks/feature-flags");
   });
 
   test("audit logging is required: without audit-trail the blueprint is refused", () => {
@@ -74,7 +74,7 @@ describe("platform-admin wiring (story 2.6)", () => {
     // One gate per guarded path, all after the identity step and before the first workspace guard.
     expect(gates.map(([l]) => l.replace(", requireApprovedUser);", "")).sort()).toEqual(guards.map(([l]) => l.replace(", workspaceMiddleware);", "")).sort());
     expect(gates.every(([, i]) => i > identity && i < guards[0]![1])).toBe(true);
-    expect(on).toMatch(/import \{[^}]*\brequireApprovedUser\b[^}]*\} from "@poc\/platform-admin";/);
+    expect(on).toMatch(/import \{[^}]*\brequireApprovedUser\b[^}]*\} from "@tangebricks\/platform-admin";/);
   });
 
   test("turning the gate off leaves the entry exactly as an app without the setting", () => {

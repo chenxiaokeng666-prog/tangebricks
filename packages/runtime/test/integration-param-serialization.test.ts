@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { IntegrationManifestFile, IntegrationOperationParam } from "@poc/assembler";
-import { IntegrationManifestSchema } from "@poc/assembler";
+import type { IntegrationManifestFile, IntegrationOperationParam } from "@tangebricks/assembler";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
 import { callOperation } from "../src/call-operation.ts";
 import { validatePathSegmentValue } from "../src/integration/request-build.ts";
 import { serializeParam } from "../src/param-serialization.ts";

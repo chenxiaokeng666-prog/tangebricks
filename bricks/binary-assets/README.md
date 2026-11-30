@@ -1,4 +1,4 @@
-# Binary Asset Pipeline (`@poc/binary-assets`)
+# Binary Asset Pipeline (`@tangebricks/binary-assets`)
 
 Workspace file uploads stored in R2 (binding `BUCKET`), with their metadata in D1 (`asset_files`), under `/api/assets`.
 Every route is scoped to the caller's workspace; only an owner or admin may delete.

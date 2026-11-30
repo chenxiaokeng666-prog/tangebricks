@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { createRegistry } from "@poc/sdk";
-import type { D1Like, Executor } from "@poc/sdk";
-import { TELEMETRY_SIGNATURE_HEADER, ensureTelemetryTables, getRunRecord, listStepEventsForRun, signControlPlaneRequest } from "@poc/telemetry";
+import { createRegistry } from "@tangebricks/sdk";
+import type { D1Like, Executor } from "@tangebricks/sdk";
+import { TELEMETRY_SIGNATURE_HEADER, ensureTelemetryTables, getRunRecord, listStepEventsForRun, signControlPlaneRequest } from "@tangebricks/telemetry";
 import {
   GraphWorkflow,
   PLACEHOLDER_BRICK_EXECUTOR_MODULES,

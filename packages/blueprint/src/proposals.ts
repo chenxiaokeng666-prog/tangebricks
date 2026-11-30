@@ -1,5 +1,5 @@
-import type { Catalog } from "@poc/assembler";
-import type { Registry } from "@poc/sdk";
+import type { Catalog } from "@tangebricks/assembler";
+import type { Registry } from "@tangebricks/sdk";
 import { applyOps, buildCatalogNodeRegistry } from "./apply.ts";
 import type { BlueprintValidationError } from "./apply.ts";
 import { computeSemanticDiff } from "./diff.ts";

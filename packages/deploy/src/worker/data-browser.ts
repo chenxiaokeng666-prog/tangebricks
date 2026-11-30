@@ -1,5 +1,5 @@
-import type { D1Like } from "@poc/sdk";
-import { CONTROL_REQUEST_ID_PATTERN, checkControlPlaneSignature, claimControlRequest } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { CONTROL_REQUEST_ID_PATTERN, checkControlPlaneSignature, claimControlRequest } from "@tangebricks/telemetry";
 
 export const EXCLUDED_DATA_BROWSER_TABLES = new Set<string>([
   "px_connections",

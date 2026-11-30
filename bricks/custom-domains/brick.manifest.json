@@ -36,7 +36,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/custom-domains",
+    "package": "@tangebricks/custom-domains",
     "routes": [
       {
         "factory": "createCustomDomainRoutes",

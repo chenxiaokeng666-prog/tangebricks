@@ -1,4 +1,4 @@
-import { scoped, type D1Like } from "@poc/sdk";
+import { scoped, type D1Like } from "@tangebricks/sdk";
 
 export type ConversationStatus = "open" | "assigned" | "resolved" | "closed";
 export type ConversationPriority = "low" | "normal" | "urgent";

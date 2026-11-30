@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { assemble, computeBuildHash, computeCodeHash, computeGraphHash } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import { assemble, computeBuildHash, computeCodeHash, computeGraphHash } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
 import aiCreditsSaasJson from "../../../presets/ai-credits-saas.blueprint.json";
 import {
   HostedSandboxTarget,

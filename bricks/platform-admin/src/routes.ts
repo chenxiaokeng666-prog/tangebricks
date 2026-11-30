@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import type { AuditStatement, AuthUser, D1Like, WorkspaceGuard } from "@poc/sdk";
+import type { AuditStatement, AuthUser, D1Like, WorkspaceGuard } from "@tangebricks/sdk";
 import {
   auditStatementWhen,
   authUserId,
@@ -16,17 +16,17 @@ import {
   refuseApiKeyCaller,
   setWorkspaceSuspended,
   workspaceNotDeletingGuard,
-} from "@poc/sdk";
+} from "@tangebricks/sdk";
 import { APPROVAL_STATUSES, decisionGuard, decisionStatement, findApproval, listApprovals, resolveOperator } from "./approvals.ts";
 import type { ApprovalStatus, OperatorResolver } from "./approvals.ts";
 
 // Story 2.6: the platform operator console. Every route here is for platform operators only (the user ids listed in
-// PX_PLATFORM_OPERATORS, see isPlatformOperator in @poc/sdk): no workspace role, header or body field makes anyone an
+// PX_PLATFORM_OPERATORS, see isPlatformOperator in @tangebricks/sdk): no workspace role, header or body field makes anyone an
 // operator, and with the variable unset nobody is one. The routes act across workspaces, so they sit outside the
 // workspace guard, but each one still needs the signed-in session identity.
 //
 // Every change is made through the owning brick's declared capability (credit-wallet's walletCharger, feature-flags'
-// flagOverrides) or an @poc/sdk helper (setWorkspaceSuspended), never by writing another brick's tables here, and every
+// flagOverrides) or an @tangebricks/sdk helper (setWorkspaceSuspended), never by writing another brick's tables here, and every
 // change writes an audit row through audit-trail's auditRecorder in the target workspace. The audit log is append-only:
 // - in the same D1 batch as the change where the owner takes audit statements (suspension, flag overrides, user
 //   decisions), so the change and its audit row commit together or not at all; the audit insert runs right after the
@@ -100,7 +100,7 @@ export interface PlatformAdminRoutesOptions {
   /**
    * Story 2.8: who is a platform operator, for a host that keeps its own operator list (a table, a directory). Called
    * with the request's env and the signed-in user's id, before any input is read. Default: the ids in
-   * `PX_PLATFORM_OPERATORS` (`isPlatformOperator` from @poc/sdk). Only `true` admits; a resolver that throws or rejects
+   * `PX_PLATFORM_OPERATORS` (`isPlatformOperator` from @tangebricks/sdk). Only `true` admits; a resolver that throws or rejects
    * admits nobody (500 OPERATOR_CHECK_FAILED, logged).
    */
   isOperator?: OperatorResolver;

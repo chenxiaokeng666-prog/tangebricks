@@ -3,8 +3,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { Plugin, PluginBuild } from "esbuild";
-import { findDynamicEvaluation } from "@poc/harness";
-import { STARTUP_LIMIT_MS, WORKER_SIZE_LIMIT_BYTES } from "@poc/sdk";
+import { findDynamicEvaluation } from "@tangebricks/harness";
+import { STARTUP_LIMIT_MS, WORKER_SIZE_LIMIT_BYTES } from "@tangebricks/sdk";
 import { WORKFLOW_CLASS } from "./worker/graph-run.ts";
 import { assetsHashOf, checkAssets } from "./provisioner/assets.ts";
 import type { AssetFile } from "./provisioner/assets.ts";
@@ -154,14 +154,14 @@ export interface BundleWorkerOptions {
    */
   fixtureBricksModule?: string;
   /**
-   * Resolve every @poc/<brick> import to bricks/<brick>/src/index.ts in this repository, for an assembled project whose bricks
+   * Resolve every @tangebricks/<brick> import to bricks/<brick>/src/index.ts in this repository, for an assembled project whose bricks
    * are not dependencies of the folder it is written to (Studio's live path enables bricks such as core-auth that the
    * repository root does not depend on). Off by default: the proof scripts keep resolving through node_modules.
    */
   resolveRepoBricks?: boolean;
   /**
-   * Story 6.1: the root of another checkout of this repository (a release's source tree). Every @poc/<brick> import, and
-   * the catalog the deployed Workflow reads (@poc/assembler/catalog), resolve to that checkout's bricks and catalog, so a
+   * Story 6.1: the root of another checkout of this repository (a release's source tree). Every @tangebricks/<brick> import, and
+   * the catalog the deployed Workflow reads (@tangebricks/assembler/catalog), resolve to that checkout's bricks and catalog, so a
    * build is bundled with the brick sources of the release its lock names. The bricks' own dependencies (the SDK, the
    * runtime, npm packages) resolve as they do in this repository. Implies resolveRepoBricks. Intentional: a release tree
    * supplies bricks only; the platform code around them (SDK, runtime, the gate and Workflow runner) is this Studio's own.
@@ -180,10 +180,16 @@ function repoBrickAliases(root = repoRoot): Record<string, string> {
   const out: Record<string, string> = {};
   for (const dir of readdirSync(bricks)) {
     const entry = join(bricks, dir, "src", "index.ts");
-    if (existsSync(entry)) out[`@poc/${dir}`] = slash(entry);
+    if (existsSync(entry)) out[`@tangebricks/${dir}`] = slash(entry);
   }
   return out;
 }
+
+/**
+ * Story 6.15 migration note: the first-party packages were named @poc/* before they were renamed to @tangebricks/*. A
+ * release tree cut before the rename still imports them by the old names; inside such a tree they resolve as the new ones.
+ */
+const PRE_RENAME_SCOPE = "@poc/";
 
 /** Story 6.1: the source-tree plugin (see BundleWorkerOptions.brickSourceRoot). */
 function brickSourcePlugin(sourceRoot: string): Plugin {
@@ -198,13 +204,15 @@ function brickSourcePlugin(sourceRoot: string): Plugin {
       // A bare package name: not relative, not absolute, not a runtime module (node:*, cloudflare:*).
       build.onResolve({ filter: /^[^./\\][^:]*$/ }, async (args) => {
         if (args.pluginData === "brick-source-root") return undefined;
-        if (args.path === "@poc/assembler/catalog") return { path: catalogFile };
-        const brick = bricks[args.path];
+        const fromTree = args.importer !== "" && inside(args.importer);
+        const path = fromTree && args.path.startsWith(PRE_RENAME_SCOPE) ? `@tangebricks/${args.path.slice(PRE_RENAME_SCOPE.length)}` : args.path;
+        if (path === "@tangebricks/assembler/catalog") return { path: catalogFile };
+        const brick = bricks[path];
         if (brick) return { path: brick };
-        if (!args.importer || !inside(args.importer)) return undefined;
+        if (!fromTree) return undefined;
         // A dependency of the release's own source: resolved from the same place in this repository.
         const mirrored = join(repoRoot, relative(root, dirname(args.importer)));
-        const found = await build.resolve(args.path, { resolveDir: mirrored, kind: args.kind, pluginData: "brick-source-root" });
+        const found = await build.resolve(path, { resolveDir: mirrored, kind: args.kind, pluginData: "brick-source-root" });
         if (found.errors.length > 0) return { errors: found.errors };
         return { path: found.path, external: found.external, sideEffects: found.sideEffects };
       });

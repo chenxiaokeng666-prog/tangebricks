@@ -1,4 +1,4 @@
-import { createEmptyBlueprint } from "@poc/blueprint";
+import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioShell } from "../src/components/StudioShell.tsx";

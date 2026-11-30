@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
-import { createDurableObjectBlueprintClient, createMcpApp } from "@poc/mcp-server";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { createDurableObjectBlueprintClient, createMcpApp } from "@tangebricks/mcp-server";
 import { TEST_TOKEN_USER_ID, testToken, testTokenId, testTokenVerifier } from "../../../packages/mcp-server/test/support/test-verifier.ts";
-import type { BlueprintDoNamespaceLike } from "@poc/mcp-server";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import type { BlueprintDoNamespaceLike } from "@tangebricks/mcp-server";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import mcpMigrationSql from "../../../packages/mcp-server/migrations/0001_mcp_server.sql?raw";
 import { app as studioApp } from "../src/index.ts";
 import type { ProjectStatePayload, StudioApiEnv } from "../src/index.ts";

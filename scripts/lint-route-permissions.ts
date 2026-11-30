@@ -1,6 +1,6 @@
 /**
  * Story 3.4: every mutating route of a production brick checks a permission effectively (`requirePermission` from
- * @poc/sdk, its refusal returned, before the body is read or anything written), or is exempt in its manifest with a
+ * @tangebricks/sdk, its refusal returned, before the body is read or anything written), or is exempt in its manifest with a
  * reason and the guard that protects it instead. The rules are in scripts/lib/route-permissions-core.ts.
  *
  * Production bricks (manifest `ui.maturity: "production"`) fail the gate; every other brick is reported only.

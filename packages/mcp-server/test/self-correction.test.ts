@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ActionableIssueSchema, type BlueprintState } from "@poc/blueprint";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { ActionableIssueSchema, type BlueprintState } from "@tangebricks/blueprint";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { createDurableObjectBlueprintClient } from "../src/index.ts";
 import { MAX_SELF_CORRECTION_TOOL_CALLS, runSelfCorrectionEvalSuite, type SelfCorrectionScenarioResult } from "../src/self-correction-eval.ts";
 import mcpMigrationSql from "../migrations/0001_mcp_server.sql?raw";

@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
-import { RunRefusedError, TELEMETRY_SIGNATURE_HEADER, runGraph, signTelemetryPayload } from "@poc/runtime";
-import type { Graph } from "@poc/runtime";
-import { applyMigration, createRegistry } from "@poc/sdk";
-import type { BrickManifest, D1Like, Executor } from "@poc/sdk";
+import { RunRefusedError, TELEMETRY_SIGNATURE_HEADER, runGraph, signTelemetryPayload } from "@tangebricks/runtime";
+import type { Graph } from "@tangebricks/runtime";
+import { applyMigration, createRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, D1Like, Executor } from "@tangebricks/sdk";
 import {
   APP_WORKSPACE,
   GRAPH_MIGRATION,
@@ -25,7 +25,7 @@ import { lintMigration } from "../src/migration-lint.ts";
 import { HostedSandboxTarget, MockCloudflareControlPlane, SandboxDispatchPlatform, createByocProvisioner } from "../src/index.ts";
 import type { DeployBuildArtifactInput, DeployTarget } from "../src/index.ts";
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
-import { listRunRecords, upsertRunRecord } from "@poc/telemetry";
+import { listRunRecords, upsertRunRecord } from "@tangebricks/telemetry";
 
 // Story 0.18: poc_graphs has a tenant dimension. A row is keyed (workspace_id, id); a run carries a workspace and loads only
 // that workspace's graph or the app-wide one (APP_WORKSPACE); no route behind the shared access key writes a graph; the

@@ -1,5 +1,5 @@
-import type { D1Like } from "@poc/sdk";
-import { global, scoped } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { global, scoped } from "@tangebricks/sdk";
 
 export type NotificationType = "info" | "success" | "warning" | "error" | "action_required";
 

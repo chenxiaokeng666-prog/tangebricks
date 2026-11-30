@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import { createEmptyBlueprint, semanticHash } from "@poc/blueprint";
+import { createEmptyBlueprint, semanticHash } from "@tangebricks/blueprint";
 import { app as studioApp, ensureDefaultTestAuth } from "../src/index.ts";
 import type { StudioApiEnv, StudioOrgRole } from "../src/index.ts";
 

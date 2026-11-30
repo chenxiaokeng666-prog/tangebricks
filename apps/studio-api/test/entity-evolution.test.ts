@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { entityAddColumnStatements } from "../src/entity-evolution.ts";
 
 const db = (env as unknown as { DB: D1Like }).DB;

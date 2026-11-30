@@ -1,8 +1,8 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import type { ReportCollector } from "./report.ts";
 import { derefObject, mapSchemaTypeToPortType, sanitizeIdentifier, truncateText } from "./util.ts";
-import type { IntegrationOperationParam } from "@poc/assembler";
+import type { IntegrationOperationParam } from "@tangebricks/assembler";
 
 export interface OpenApiOpContext {
   readonly spec: Record<string, unknown>;

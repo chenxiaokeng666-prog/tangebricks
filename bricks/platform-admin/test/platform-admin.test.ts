@@ -5,11 +5,11 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, test } from "vitest";
-import { API_KEY_AUTHENTICATION, API_KEY_CREATOR_VAR, AUTHENTICATED_BY_VAR, applyMigration, setWorkspaceSuspended } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { auditRecorder } from "@poc/audit-trail";
-import { flagOverrides } from "@poc/feature-flags";
-import { walletCharger } from "@poc/credit-wallet";
+import { API_KEY_AUTHENTICATION, API_KEY_CREATOR_VAR, AUTHENTICATED_BY_VAR, applyMigration, setWorkspaceSuspended } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { auditRecorder } from "@tangebricks/audit-trail";
+import { flagOverrides } from "@tangebricks/feature-flags";
+import { walletCharger } from "@tangebricks/credit-wallet";
 import * as platformAdmin from "../src/index.ts";
 import { PLATFORM_AUDIT_SCOPE, createApprovalGate, createPlatformAdminRoutes, requireApprovedUser } from "../src/index.ts";
 import type { PlatformAdminRoutesOptions } from "../src/index.ts";

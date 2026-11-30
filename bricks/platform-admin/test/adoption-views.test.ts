@@ -6,9 +6,9 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { auditRecorder } from "@poc/audit-trail";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { auditRecorder } from "@tangebricks/audit-trail";
 import { PLATFORM_AUDIT_SCOPE, createPlatformAdminRoutes } from "../src/index.ts";
 import appTables from "../../../fixtures/adopt-existing-tables/app-tables.sql?raw";
 import mwViews from "../../../fixtures/adopt-existing-tables/mw-views.sql?raw";

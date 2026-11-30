@@ -1,5 +1,5 @@
-import type { ConnectionLookupSelector, D1Like } from "@poc/sdk";
-import { collectSecretStringsFromValue, insertStructuredLog } from "@poc/telemetry";
+import type { ConnectionLookupSelector, D1Like } from "@tangebricks/sdk";
+import { collectSecretStringsFromValue, insertStructuredLog } from "@tangebricks/telemetry";
 
 const OAUTH_REFRESH_BUFFER_MS = 60_000;
 const REFRESH_LOCK_DURATION_MS = 15_000;

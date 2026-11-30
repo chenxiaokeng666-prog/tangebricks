@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { IntegrationManifestFile } from "@poc/assembler";
-import type { ExecutionContext } from "@poc/sdk";
-import { redactTelemetryPayload, redactTelemetryString, REDACTED_PLACEHOLDER } from "@poc/telemetry";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import type { ExecutionContext } from "@tangebricks/sdk";
+import { redactTelemetryPayload, redactTelemetryString, REDACTED_PLACEHOLDER } from "@tangebricks/telemetry";
 import { createIntegrationOperationExecutor } from "../src/index.ts";
 
 describe("UC1.5 — Manifest-derived redaction plus value-pattern scrubbing", () => {

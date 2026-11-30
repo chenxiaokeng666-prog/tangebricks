@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { computeSemanticDiff } from "@poc/blueprint";
-import type { BlueprintState, ProposalRecord } from "@poc/blueprint";
+import { computeSemanticDiff } from "@tangebricks/blueprint";
+import type { BlueprintState, ProposalRecord } from "@tangebricks/blueprint";
 import { HistoryAndLedgerView } from "../src/components/HistoryAndLedgerView.tsx";
 import { PendingApprovals } from "../src/components/PendingApprovals.tsx";
 import { ProposalReviewBar } from "../src/components/ProposalReviewBar.tsx";

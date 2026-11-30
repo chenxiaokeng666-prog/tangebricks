@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { assemble, computeArtifactHashes, computeBuildHash, computeCodeHash, computeGraphHash } from "@poc/assembler";
-import type { Blueprint } from "@poc/assembler";
-import { computeBlueprintBuildHash, computeBlueprintCodeHash, computeBlueprintGraphHash } from "@poc/blueprint";
+import { assemble, computeArtifactHashes, computeBuildHash, computeCodeHash, computeGraphHash } from "@tangebricks/assembler";
+import type { Blueprint } from "@tangebricks/assembler";
+import { computeBlueprintBuildHash, computeBlueprintCodeHash, computeBlueprintGraphHash } from "@tangebricks/blueprint";
 import { catalog } from "../../assembler/catalog.generated.ts";
 import { INVOICE_FLOW_BLUEPRINT } from "../../../test/support/blueprints.ts";
 import { MockCloudflareControlPlane, createByocProvisioner } from "../src/index.ts";
@@ -70,7 +70,7 @@ describe("Story 5.4 — Deterministic Hash Split & Graph-Only Hot-Apply Path (pa
       ],
     };
 
-    // 1. Verify @poc/blueprint deterministic hash split
+    // 1. Verify @tangebricks/blueprint deterministic hash split
     const bpCodeHash1 = computeBlueprintCodeHash(rev1Blueprint);
     const bpCodeHash2 = computeBlueprintCodeHash(rev2Blueprint);
     const bpGraphHash1 = computeBlueprintGraphHash(rev1Blueprint);
@@ -82,7 +82,7 @@ describe("Story 5.4 — Deterministic Hash Split & Graph-Only Hot-Apply Path (pa
     expect(bpGraphHash1).not.toBe(bpGraphHash2);
     expect(bpBuildHash1).not.toBe(bpBuildHash2);
 
-    // 2. Verify @poc/assembler deterministic hash split on emitted files
+    // 2. Verify @tangebricks/assembler deterministic hash split on emitted files
     const assembled1 = assemble(rev1Blueprint, catalog);
     const assembled2 = assemble(rev2Blueprint, catalog);
     expect(assembled1.ok).toBe(true);

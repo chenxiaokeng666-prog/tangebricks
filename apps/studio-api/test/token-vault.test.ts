@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import studioSecretVaultSql from "../migrations/0002_studio_secret_vault.sql?raw";
 import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";

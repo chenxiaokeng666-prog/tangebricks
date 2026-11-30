@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import { record } from "@poc/harness";
-import { createRegistry, toyRegistry } from "@poc/sdk";
-import type { BrickManifest, ExecutionContext, Executor } from "@poc/sdk";
+import { record } from "@tangebricks/harness";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, ExecutionContext, Executor } from "@tangebricks/sdk";
 import { z } from "zod";
 import { runGraph, toyExecutors } from "../src/index.ts";
 import { node, wire } from "./graphs.ts";

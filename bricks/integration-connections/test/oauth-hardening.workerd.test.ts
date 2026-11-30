@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migrationSql from "../migrations/0001_integration_connections.sql?raw";
 import { createIntegrationConnectionsRoutes } from "../src/index.ts";
 import type { IntegrationConnectionsEnv, OAuthTokenExchangeResult } from "../src/index.ts";

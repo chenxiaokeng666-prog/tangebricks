@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
-import type { D1Like, D1Result, D1Statement } from "@poc/sdk";
+import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 
 function getAdapterDelay(): number {
   const envVal = process.env.DOM_TEST_ADAPTER_DELAY_MS;

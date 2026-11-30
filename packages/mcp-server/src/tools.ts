@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { BRICK_CATEGORIES, BRICK_MATURITIES, assemble, checkBrickConfig, computeArtifactHashes, projectIntegrationToNodes, sha256Hex } from "@poc/assembler";
-import type { Catalog, ManifestNodeDefinition } from "@poc/assembler";
+import {
+  BRICK_CATEGORIES,
+  BRICK_MATURITIES,
+  assemble,
+  checkBrickConfig,
+  computeArtifactHashes,
+  projectIntegrationToNodes,
+  sha256Hex,
+} from "@tangebricks/assembler";
+import type { Catalog, ManifestNodeDefinition } from "@tangebricks/assembler";
 import {
   OP_TYPES,
   buildCatalogNodeRegistry,
@@ -15,10 +23,10 @@ import {
   semanticHash,
   toActionableIssue,
   toAssemblerBlueprint,
-} from "@poc/blueprint";
-import type { ActionableIssue, BlueprintState, BlueprintValidationError, IssueEnrichmentContext, Op, OpType, SemanticDiff } from "@poc/blueprint";
-import { entitySchema, parseEntities, relationKeyHint, validateGraph } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+} from "@tangebricks/blueprint";
+import type { ActionableIssue, BlueprintState, BlueprintValidationError, IssueEnrichmentContext, Op, OpType, SemanticDiff } from "@tangebricks/blueprint";
+import { entitySchema, parseEntities, relationKeyHint, validateGraph } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { storeBuild } from "./store.ts";
 import type { BlueprintAuthor, BlueprintClient, BlueprintConflictError, SettingValue } from "./store.ts";
 

@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_subscription_plans.sql?raw";
 import { createPlanRoutes, PlanService, requireFeature } from "../src/index.ts";
 import type { PlanEnv } from "../src/middleware.ts";

@@ -9,9 +9,9 @@ import type {
   TransactionalEmail,
   TransactionalEmailResult,
   TransactionalEmailSender,
-} from "@poc/sdk";
-import { isProductionEnvironment, scoped } from "@poc/sdk";
-import { createZeptoMailAdapter } from "@poc/gateway-adapters/zeptomail";
+} from "@tangebricks/sdk";
+import { isProductionEnvironment, scoped } from "@tangebricks/sdk";
+import { createZeptoMailAdapter } from "@tangebricks/gateway-adapters/zeptomail";
 import { MockDeliveryAdapter } from "./dispatcher.ts";
 
 /**

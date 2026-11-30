@@ -12,8 +12,8 @@ import {
   isProductionEnvironment,
   parseEntities,
   tableName as entityTableName,
-} from "@poc/sdk";
-import type { D1Like, Entity as SdkEntity, Executors } from "@poc/sdk";
+} from "@tangebricks/sdk";
+import type { D1Like, Entity as SdkEntity, Executors } from "@tangebricks/sdk";
 import {
   DEFAULT_CATALOG_VERSION,
   assemble,
@@ -34,11 +34,11 @@ import {
   sha256Sync,
   upgradeRefusals,
   withHighWaterMarks,
-} from "@poc/assembler";
-import type { ArtifactHashes, Catalog, CompositeBuildHashInput, ProjectLock, UpgradeRefusal, UpgradeReview } from "@poc/assembler";
-import { catalog as shippedCatalog } from "@poc/assembler/catalog";
+} from "@tangebricks/assembler";
+import type { ArtifactHashes, Catalog, CompositeBuildHashInput, ProjectLock, UpgradeRefusal, UpgradeReview } from "@tangebricks/assembler";
+import { catalog as shippedCatalog } from "@tangebricks/assembler/catalog";
 // Story 6.3: the bricks' release notes for the upgrade review (kept out of the catalog module the MCP Worker bundles)
-import { brickChangelogs } from "@poc/assembler/changelogs";
+import { brickChangelogs } from "@tangebricks/assembler/changelogs";
 import {
   EntityDefinitionSchema,
   PROJECT_SLUG_PATTERN,
@@ -55,8 +55,8 @@ import {
   summarizeProposalOps,
   toAssemblerBlueprint,
   toSdkEntity,
-} from "@poc/blueprint";
-import type { ProposalActor, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "@poc/blueprint";
+} from "@tangebricks/blueprint";
+import type { ProposalActor, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "@tangebricks/blueprint";
 import {
   ALL_TOOLS,
   PROTOCOL_VERSION,
@@ -70,7 +70,7 @@ import {
   revertToRevisionTool,
   summarizeSemanticDiff,
   toolDescriptions,
-} from "@poc/mcp-server";
+} from "@tangebricks/mcp-server";
 import {
   computePlanFingerprint,
   decideApprovalRequest,
@@ -81,7 +81,7 @@ import {
   sessionReviewerRefusal,
 } from "./approvals.ts";
 import type { ApprovalBinding, ApprovalStatus } from "./approvals.ts";
-import type { BlueprintAuthor, BlueprintClient, StudioRequestFn } from "@poc/mcp-server";
+import type { BlueprintAuthor, BlueprintClient, StudioRequestFn } from "@tangebricks/mcp-server";
 import {
   authorizeProjectAccess,
   chooseSessionCreateOrg,
@@ -337,7 +337,7 @@ import {
   upsertQueueMetrics,
   upsertRunRecord,
   verifyTelemetryWebhook,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 import type {
   CloudflareAnalyticsSnapshot,
   ProjectSecretPurpose,
@@ -354,7 +354,7 @@ import type {
   RunRecord,
   StepEvent,
   StructuredLogEntry,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 import {
   assertNoPlaceholderExecutors,
   buildExecutorsFromCatalog,
@@ -367,8 +367,8 @@ import {
   normalizeNodePortOutput,
   unsealConnectionCredentials,
   upsertSealedConnection,
-} from "@poc/runtime";
-import type { StepRehearsalResult, WorkflowRunResponse } from "@poc/runtime";
+} from "@tangebricks/runtime";
+import type { StepRehearsalResult, WorkflowRunResponse } from "@tangebricks/runtime";
 
 /** The HMAC key shared with deployed workers' /__px routes. No source fallback: a missing key fails the request. */
 export function requireTelemetrySecret(env: { PX_TELEMETRY_SECRET?: string }): string {

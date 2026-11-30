@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { WORKSPACE_ADMIN_ROLES, WORKSPACE_OWNER_ROLES, workspaceRoleRefusal } from "@poc/sdk";
-import type { RequestContext } from "@poc/sdk";
+import { WORKSPACE_ADMIN_ROLES, WORKSPACE_OWNER_ROLES, workspaceRoleRefusal } from "@tangebricks/sdk";
+import type { RequestContext } from "@tangebricks/sdk";
 
 /** A caller may act on their own consents; acting on another user's needs owner or admin. */
 function otherUserRefused(ctx: RequestContext, sessionUserId: string | undefined, targetUserId: string): boolean {
   return targetUserId !== sessionUserId && !WORKSPACE_ADMIN_ROLES.includes(ctx.role);
 }
-import { rejectForeignWorkspace } from "@poc/multi-workspace";
+import { rejectForeignWorkspace } from "@tangebricks/multi-workspace";
 import { DataPrivacyService, type PrivacyServiceHooks } from "./privacy.ts";
 import type { PrivacyEnv } from "./middleware.ts";
 

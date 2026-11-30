@@ -186,7 +186,7 @@ async function main() {
   console.log("Running Live Workflows Limits Probe against Cloudflare account...");
   try {
     const probeCode = `
-      import { LimitsProbe, handleLimitsProbeFetch } from "@poc/deploy/worker/limits-probe";
+      import { LimitsProbe, handleLimitsProbeFetch } from "@tangebricks/deploy/worker/limits-probe";
       export class LimitsProbeWorkflow extends LimitsProbe {}
       export default { fetch: handleLimitsProbeFetch };
     `;

@@ -1,7 +1,7 @@
-import { defaultResolveHost, isForbiddenIntegrationHost, isPrivateAddress } from "@poc/sdk";
+import { defaultResolveHost, isForbiddenIntegrationHost, isPrivateAddress } from "@tangebricks/sdk";
 import type { IntegrationFetcher } from "./integration-executor.ts";
 
-// Address classification and DNS resolution live in @poc/sdk (egress-guard.ts); re-exported for existing callers.
+// Address classification and DNS resolution live in @tangebricks/sdk (egress-guard.ts); re-exported for existing callers.
 export { defaultResolveHost, isPrivateAddress };
 
 export interface EgressPolicy {

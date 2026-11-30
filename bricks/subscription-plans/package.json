@@ -1,5 +1,5 @@
 {
-  "name": "@poc/subscription-plans",
+  "name": "@tangebricks/subscription-plans",
   "version": "4.0.0",
   "private": true,
   "type": "module",
@@ -7,13 +7,13 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "hono": "4.13.20",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@poc/credit-wallet": "workspace:*",
-    "@poc/harness": "workspace:*",
+    "@tangebricks/credit-wallet": "workspace:*",
+    "@tangebricks/harness": "workspace:*",
     "vitest": "5.1.1"
   }
 }

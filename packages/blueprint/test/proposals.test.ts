@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
+import { catalog } from "@tangebricks/assembler/catalog";
 import { applyOps, createEmptyBlueprint, evaluateProposalSelection, summarizeProposalOps } from "../src/index.ts";
 import type { Op } from "../src/index.ts";
 

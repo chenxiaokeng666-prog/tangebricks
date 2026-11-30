@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { assemble } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { assemble } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { emittedEntry, type EmittedApp } from "../../../test/support/emitted-worker.ts";
 import { computeMaxCompatible } from "../../../scripts/max-compatible.ts";
 import { PRIVACY_PRESENCE_BLUEPRINT } from "../../../test/support/blueprints.ts";

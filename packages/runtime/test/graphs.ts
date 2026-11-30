@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode } from "@poc/sdk";
+import type { GraphEdge, GraphNode } from "@tangebricks/sdk";
 import type { Graph } from "../src/index.ts";
 
 const wire = (source: string, target: string, sourceHandle = "out", targetHandle = "in"): GraphEdge => ({

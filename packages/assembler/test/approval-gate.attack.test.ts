@@ -4,7 +4,7 @@
 // shows up as pending for the operators, and passes once an operator approves them; operators exempt themselves.
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { call, resetAndMigrate } from "./support/assembled-app.ts";
 import type { App } from "./support/assembled-app.ts";
 

@@ -2,7 +2,7 @@
 // reference in the ledger metadata, and `reconcileWallets` compares the host's balances with the brick's, read-only.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { applyMigration } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
 import mwMigration from "../../multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import migration0001 from "../migrations/0001_credit_wallet.sql?raw";
 import migration0002 from "../migrations/0002_workspace_scoped_idempotency.sql?raw";

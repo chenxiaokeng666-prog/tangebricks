@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import type { Catalog } from "@poc/assembler";
-import type { D1Like } from "@poc/sdk";
+import type { Catalog } from "@tangebricks/assembler";
+import type { D1Like } from "@tangebricks/sdk";
 import { isMcpScope, requiredScopeForTool, scopesAllow } from "./auth.ts";
 import type { McpTokenVerifier, McpVerifiedToken } from "./auth.ts";
 import { ProjectOutOfScopeError, createInMemoryBlueprintClient, pinBlueprintClient, resolveBlueprintClient, withinRateLimit } from "./store.ts";

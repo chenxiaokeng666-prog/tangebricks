@@ -1,5 +1,5 @@
-import { checkBrickConfig, projectIntegrationToNodes } from "@poc/assembler";
-import type { Catalog } from "@poc/assembler";
+import { checkBrickConfig, projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { Catalog } from "@tangebricks/assembler";
 import {
   catalogNodeToBrickManifest,
   checkGraphBudget,
@@ -9,8 +9,8 @@ import {
   relationTargetErrors,
   toyRegistry,
   validateGraph,
-} from "@poc/sdk";
-import type { BrickManifest, Registry } from "@poc/sdk";
+} from "@tangebricks/sdk";
+import type { BrickManifest, Registry } from "@tangebricks/sdk";
 import { OpSchema } from "./ops.ts";
 import type { Op } from "./ops.ts";
 import {

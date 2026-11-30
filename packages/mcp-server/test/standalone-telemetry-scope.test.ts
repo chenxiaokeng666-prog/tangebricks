@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_mcp_server.sql?raw";
 import { createMcpApp } from "../src/index.ts";
 import type { StudioRequestFn } from "../src/index.ts";

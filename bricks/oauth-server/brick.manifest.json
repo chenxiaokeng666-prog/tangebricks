@@ -44,7 +44,7 @@
     "maturityReason": "QUARANTINED: stub; issues access tokens that no other brick accepts (only its own introspect route reads them); its authorize route issued codes for any user named in the body until 0.6 (risk 13)"
   },
   "worker": {
-    "package": "@poc/oauth-server",
+    "package": "@tangebricks/oauth-server",
     "routes": [
       {
         "factory": "createOAuthRoutes",

@@ -1,5 +1,5 @@
-import { checkSettingsUpgrade, isUpgradeAcknowledged } from "@poc/assembler";
-import type { Catalog, ProjectLock } from "@poc/assembler";
+import { checkSettingsUpgrade, isUpgradeAcknowledged } from "@tangebricks/assembler";
+import type { Catalog, ProjectLock } from "@tangebricks/assembler";
 import { lintMigration } from "../migration-lint.ts";
 import { migrationKey } from "../migration-key.ts";
 import type { MigrationClass } from "../migration-lint.ts";

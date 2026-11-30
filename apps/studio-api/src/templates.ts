@@ -1,6 +1,6 @@
-import { catalog } from "@poc/assembler/catalog";
-import { computeReadiness, exportBlueprintBundle, normalizeBlueprintState, semanticHash } from "@poc/blueprint";
-import type { BlueprintBundle, BlueprintState, ReadinessResult } from "@poc/blueprint";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { computeReadiness, exportBlueprintBundle, normalizeBlueprintState, semanticHash } from "@tangebricks/blueprint";
+import type { BlueprintBundle, BlueprintState, ReadinessResult } from "@tangebricks/blueprint";
 import aiCreditsPreset from "../../../presets/ai-credits-saas.blueprint.json" with { type: "json" };
 import b2bPreset from "../../../presets/b2b-workspace-app.blueprint.json" with { type: "json" };
 import marketplacePreset from "../../../presets/marketplace.blueprint.json" with { type: "json" };

@@ -1,4 +1,4 @@
-import type { IntegrationFidelity } from "@poc/assembler";
+import type { IntegrationFidelity } from "@tangebricks/assembler";
 
 export type ImportReportStatus = "mapped" | "normalized" | "curated" | "approximated" | "unsupported";
 

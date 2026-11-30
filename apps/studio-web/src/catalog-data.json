@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "7b71217254caea61448e4ac4d85adbafc99a6b3ecafdd5a8bac504b743fd7fe0",
+  "catalogVersion": "12da57d6233f784ce5e2ff8e9ccdeb0c8de547d5a00eb11ef5548f04f62e4ea6",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -74,7 +74,7 @@
         }
       },
       "worker": {
-        "package": "@poc/admin-console",
+        "package": "@tangebricks/admin-console",
         "routes": [
           {
             "factory": "createAdminRoutes",
@@ -165,7 +165,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/agent-sandbox",
+        "package": "@tangebricks/agent-sandbox",
         "routes": [
           {
             "factory": "createAgentSandboxRoutes",
@@ -260,7 +260,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/audit-trail",
+        "package": "@tangebricks/audit-trail",
         "capabilityExports": {
           "audit-logging": [
             "auditRecorder"
@@ -370,7 +370,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/binary-assets",
+        "package": "@tangebricks/binary-assets",
         "routes": [
           {
             "factory": "createAssetRoutes",
@@ -538,7 +538,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/checkout-gateway",
+        "package": "@tangebricks/checkout-gateway",
         "routes": [
           {
             "factory": "createCheckoutRoutes",
@@ -562,7 +562,7 @@
                 }
               },
               "gatewayResolver": {
-                "$import": "@poc/gateway-adapters/configured",
+                "$import": "@tangebricks/gateway-adapters/configured",
                 "export": "resolvePaymentGateway",
                 "requiredWhen": {
                   "setting": "paymentProvider",
@@ -864,7 +864,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/core-auth",
+        "package": "@tangebricks/core-auth",
         "guard": {
           "export": "sessionMiddleware",
           "capability": "user-identity"
@@ -1191,7 +1191,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/credit-wallet",
+        "package": "@tangebricks/credit-wallet",
         "capabilityExports": {
           "credit-wallet": [
             "walletCharger"
@@ -1229,7 +1229,7 @@
                 }
               },
               "gatewayResolver": {
-                "$import": "@poc/gateway-adapters/configured",
+                "$import": "@tangebricks/gateway-adapters/configured",
                 "export": "resolvePaymentGateway",
                 "requiredWhen": {
                   "setting": "paymentProvider",
@@ -1338,7 +1338,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/cron-alarms",
+        "package": "@tangebricks/cron-alarms",
         "routes": [
           {
             "factory": "createScheduleRoutes",
@@ -1416,7 +1416,7 @@
         }
       },
       "worker": {
-        "package": "@poc/custom-domains",
+        "package": "@tangebricks/custom-domains",
         "routes": [
           {
             "factory": "createCustomDomainRoutes",
@@ -1511,7 +1511,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/data-privacy-gdpr",
+        "package": "@tangebricks/data-privacy-gdpr",
         "routes": [
           {
             "factory": "createPrivacyRoutes",
@@ -1614,7 +1614,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/document-parsing",
+        "package": "@tangebricks/document-parsing",
         "routes": [
           {
             "factory": "createDocumentRoutes",
@@ -1703,7 +1703,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/document-pdf",
+        "package": "@tangebricks/document-pdf",
         "routes": [
           {
             "factory": "createDocumentRoutes",
@@ -1844,7 +1844,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/dynamic-entities",
+        "package": "@tangebricks/dynamic-entities",
         "routes": [
           {
             "factory": "createEntityRoutes",
@@ -1948,7 +1948,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/edge-traffic-armor",
+        "package": "@tangebricks/edge-traffic-armor",
         "routes": [
           {
             "factory": "createTrafficArmorRoutes",
@@ -2033,7 +2033,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/feature-flags",
+        "package": "@tangebricks/feature-flags",
         "capabilityExports": {
           "feature-flags": [
             "flagOverrides"
@@ -2136,7 +2136,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/identity-federation",
+        "package": "@tangebricks/identity-federation",
         "routes": [
           {
             "factory": "createSsoRoutes",
@@ -2268,7 +2268,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/in-app-notifications",
+        "package": "@tangebricks/in-app-notifications",
         "routes": [
           {
             "factory": "createNotificationRoutes",
@@ -2375,7 +2375,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/integration-connections",
+        "package": "@tangebricks/integration-connections",
         "routes": [
           {
             "factory": "createIntegrationConnectionsRoutes",
@@ -2477,7 +2477,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/live-chat",
+        "package": "@tangebricks/live-chat",
         "routes": [
           {
             "factory": "createChatRoutes",
@@ -2631,7 +2631,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/llm-gateway",
+        "package": "@tangebricks/llm-gateway",
         "routes": [
           {
             "factory": "createAiRoutes",
@@ -2755,7 +2755,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/marketplace-splits",
+        "package": "@tangebricks/marketplace-splits",
         "routes": [
           {
             "factory": "createMarketplaceSplitsRoutes",
@@ -2872,7 +2872,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/metered-usage",
+        "package": "@tangebricks/metered-usage",
         "routes": [
           {
             "factory": "createMeteringRoutes",
@@ -3045,7 +3045,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/multi-workspace",
+        "package": "@tangebricks/multi-workspace",
         "guard": {
           "export": "workspaceMiddleware",
           "capability": "workspace-context",
@@ -3142,7 +3142,7 @@
         }
       },
       "worker": {
-        "package": "@poc/oauth-server",
+        "package": "@tangebricks/oauth-server",
         "routes": [
           {
             "factory": "createOAuthRoutes",
@@ -3276,7 +3276,7 @@
         }
       },
       "worker": {
-        "package": "@poc/oidc-verify",
+        "package": "@tangebricks/oidc-verify",
         "guard": {
           "export": "oidcMiddleware",
           "capability": "user-identity"
@@ -3505,7 +3505,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/omnichannel-outbound",
+        "package": "@tangebricks/omnichannel-outbound",
         "capabilityExports": {
           "transactional-email": [
             "transactionalEmail"
@@ -3602,7 +3602,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/outbound-webhooks",
+        "package": "@tangebricks/outbound-webhooks",
         "routes": [
           {
             "factory": "createOutboundWebhookRoutes",
@@ -3796,7 +3796,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/platform-admin",
+        "package": "@tangebricks/platform-admin",
         "approvalGuard": {
           "export": "requireApprovedUser",
           "setting": "requireUserApproval"
@@ -3900,7 +3900,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/product-analytics",
+        "package": "@tangebricks/product-analytics",
         "routes": [
           {
             "factory": "createProductAnalyticsRoutes",
@@ -4005,7 +4005,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/public-api-keys",
+        "package": "@tangebricks/public-api-keys",
         "identityAlternative": {
           "export": "apiKeyIdentity"
         },
@@ -4105,7 +4105,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/queue-jobs",
+        "package": "@tangebricks/queue-jobs",
         "routes": [
           {
             "factory": "createJobQueueRoutes",
@@ -4223,7 +4223,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/rbac-policy",
+        "package": "@tangebricks/rbac-policy",
         "permissionResolver": {
           "export": "permissionResolverMiddleware",
           "capability": "permission-resolver"
@@ -4320,7 +4320,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/realtime-presence",
+        "package": "@tangebricks/realtime-presence",
         "routes": [
           {
             "factory": "createPresenceRoutes",
@@ -4433,7 +4433,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/scripting-sandbox",
+        "package": "@tangebricks/scripting-sandbox",
         "routes": [
           {
             "factory": "createScriptingRoutes",
@@ -4508,7 +4508,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/search-faceted",
+        "package": "@tangebricks/search-faceted",
         "routes": [
           {
             "factory": "createSearchRoutes",
@@ -4776,7 +4776,7 @@
         }
       ],
       "worker": {
-        "package": "@poc/subscription-plans",
+        "package": "@tangebricks/subscription-plans",
         "routes": [
           {
             "factory": "createPlanRoutes",
@@ -4839,7 +4839,7 @@
                 }
               },
               "gatewayResolver": {
-                "$import": "@poc/gateway-adapters/configured",
+                "$import": "@tangebricks/gateway-adapters/configured",
                 "export": "resolvePaymentGateway",
                 "requiredWhen": {
                   "setting": "paymentProvider",
@@ -4931,7 +4931,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/tabular-engine",
+        "package": "@tangebricks/tabular-engine",
         "routes": [
           {
             "factory": "createTabularRoutes",
@@ -5015,7 +5015,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/threaded-discussions",
+        "package": "@tangebricks/threaded-discussions",
         "routes": [
           {
             "factory": "createThreadRoutes",
@@ -5098,7 +5098,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/user-onboarding",
+        "package": "@tangebricks/user-onboarding",
         "routes": [
           {
             "factory": "createOnboardingRoutes",
@@ -5166,7 +5166,7 @@
         "tables": {}
       },
       "worker": {
-        "package": "@poc/user-profile",
+        "package": "@tangebricks/user-profile",
         "routes": [
           {
             "factory": "createProfileRoutes",
@@ -5244,7 +5244,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/vector-memory",
+        "package": "@tangebricks/vector-memory",
         "routes": [
           {
             "factory": "createVectorRoutes",
@@ -5411,7 +5411,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/webhook-gateway",
+        "package": "@tangebricks/webhook-gateway",
         "routes": [
           {
             "factory": "createWebhookRoutes",
@@ -5506,7 +5506,7 @@
         ]
       },
       "worker": {
-        "package": "@poc/workflow-dag",
+        "package": "@tangebricks/workflow-dag",
         "routes": [
           {
             "factory": "createWorkflowRoutes",
@@ -5531,7 +5531,7 @@
         "kind": "node-pack",
         "id": "core-nodes",
         "version": "0.0.0",
-        "package": "@poc/core-nodes",
+        "package": "@tangebricks/core-nodes",
         "ui": {
           "displayName": "First-Party Core Nodes",
           "category": "automation",

@@ -1,8 +1,8 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import { mapSchema } from "./schema-map.ts";
 import { isPlainObject, resolveJsonPointerRef, sanitizeIdentifier, truncateText } from "./util.ts";
-import type { IntegrationOperationBody, IntegrationOperationBodyField } from "@poc/assembler";
+import type { IntegrationOperationBody, IntegrationOperationBodyField } from "@tangebricks/assembler";
 import type { DiscoveryMethodContext } from "./discovery-params.ts";
 
 /** Maps the `request` schema of one Discovery method (report codes BODY_*). */

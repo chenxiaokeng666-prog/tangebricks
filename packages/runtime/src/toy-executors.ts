@@ -1,4 +1,4 @@
-import type { Executor } from "@poc/sdk";
+import type { Executor } from "@tangebricks/sdk";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -9,7 +9,7 @@ function dig(value: unknown, path: string): unknown {
     .reduce<unknown>((at, key) => (typeof at === "object" && at !== null && Object.hasOwn(at, key) ? (at as Record<string, unknown>)[key] : undefined), value);
 }
 
-/** Behaviour for the toy bricks in @poc/sdk. Real bricks bring their own executors. */
+/** Behaviour for the toy bricks in @tangebricks/sdk. Real bricks bring their own executors. */
 export const toyExecutors: ReadonlyMap<string, Executor> = new Map<string, Executor>([
   ["trigger.manual", ({ payload }) => ({ out: payload })],
   ["transform.pick", ({ data, inputs }) => ({ out: dig(inputs.in, String(data.path)) })],

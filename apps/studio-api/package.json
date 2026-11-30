@@ -1,5 +1,5 @@
 {
-  "name": "@poc/studio-api",
+  "name": "@tangebricks/studio-api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,12 +7,12 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
-    "@poc/blueprint": "workspace:*",
-    "@poc/mcp-server": "workspace:*",
-    "@poc/runtime": "workspace:*",
-    "@poc/sdk": "workspace:*",
-    "@poc/telemetry": "workspace:*",
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/blueprint": "workspace:*",
+    "@tangebricks/mcp-server": "workspace:*",
+    "@tangebricks/runtime": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
+    "@tangebricks/telemetry": "workspace:*",
     "better-auth": "1.7.27",
     "hono": "4.13.20",
     "zod": "4.6.7"

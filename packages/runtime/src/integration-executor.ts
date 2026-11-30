@@ -1,7 +1,7 @@
-import { projectIntegrationToNodes } from "@poc/assembler";
-import type { Catalog, IntegrationManifestFile, IntegrationOperation } from "@poc/assembler";
-import type { BlobStore, ExecutionContext, Executor } from "@poc/sdk";
-import { redactTelemetryPayload, redactTelemetryString } from "@poc/telemetry";
+import { projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { Catalog, IntegrationManifestFile, IntegrationOperation } from "@tangebricks/assembler";
+import type { BlobStore, ExecutionContext, Executor } from "@tangebricks/sdk";
+import { redactTelemetryPayload, redactTelemetryString } from "@tangebricks/telemetry";
 import { callOperation, IntegrationCallError } from "./call-operation.ts";
 import type { CallOperationOptions, CallOperationResult, IntegrationFetcher } from "./call-operation.ts";
 import {

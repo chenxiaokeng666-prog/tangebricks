@@ -40,7 +40,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/vector-memory",
+    "package": "@tangebricks/vector-memory",
     "routes": [
       {
         "factory": "createVectorRoutes",

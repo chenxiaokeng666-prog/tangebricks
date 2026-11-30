@@ -97,7 +97,7 @@
     "behaviourTest": "test/conformance.test.ts"
   },
   "worker": {
-    "package": "@poc/oidc-verify",
+    "package": "@tangebricks/oidc-verify",
     "guard": {
       "export": "oidcMiddleware",
       "capability": "user-identity"

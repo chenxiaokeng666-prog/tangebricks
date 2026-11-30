@@ -1,4 +1,4 @@
-import type { IntegrationManifestFile, ManifestNodeDefinition } from "@poc/assembler";
+import type { IntegrationManifestFile, ManifestNodeDefinition } from "@tangebricks/assembler";
 import type { ImportTokenMetrics } from "./metrics.ts";
 import type { ImportReport } from "./report.ts";
 export const IMPORTER_VERSION = "2.0.0";

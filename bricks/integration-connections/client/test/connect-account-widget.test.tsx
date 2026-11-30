@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { workspaceMiddleware } from "@poc/multi-workspace";
-import type { WorkspaceEnv } from "@poc/multi-workspace";
-import { applyMigration } from "@poc/sdk";
+import { workspaceMiddleware } from "@tangebricks/multi-workspace";
+import type { WorkspaceEnv } from "@tangebricks/multi-workspace";
+import { applyMigration } from "@tangebricks/sdk";
 import { createSqliteD1 } from "../../../credit-wallet/client/test/support/sqlite-d1.ts";
 import mwMigration from "../../../multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import { stubIdentity } from "../../../multi-workspace/test/support/stub-identity.ts";

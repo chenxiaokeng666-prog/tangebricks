@@ -145,7 +145,16 @@ export function upgradeRefusals(
 }
 
 /** The first line of every source file the assembler writes in full (see assemble.ts and its renderers). */
-export const GENERATED_FILE_HEADERS: readonly string[] = ["// Assembled by @poc/assembler", "// Emitted by @poc/assembler", "// STUB IDENTITY."];
+export const GENERATED_FILE_HEADERS: readonly string[] = [
+  "// Assembled by @tangebricks/assembler",
+  "// Emitted by @tangebricks/assembler",
+  "// STUB IDENTITY.",
+];
+/**
+ * Story 6.15 migration note: the headers the assembler wrote before the packages were renamed from @poc/* to
+ * @tangebricks/*. A project assembled before the rename still carries them, so an upgrade still sees those files as generated.
+ */
+const PRE_RENAME_GENERATED_FILE_HEADERS: readonly string[] = ["// Assembled by @poc/assembler", "// Emitted by @poc/assembler"];
 /** The project's lock: which brick versions and capabilities a build was assembled from. */
 export const LOCK_FILE = "project.json";
 /**
@@ -159,7 +168,7 @@ export function classifyAssembledFile(path: string, text: string | undefined): "
   if (path === LOCK_FILE) return "lock";
   // The project's static assets are the user's own page, carried through unchanged.
   if (path.startsWith("public/")) return "authored";
-  if (text !== undefined && GENERATED_FILE_HEADERS.some((h) => text.startsWith(h))) return "generated";
+  if (text !== undefined && [...GENERATED_FILE_HEADERS, ...PRE_RENAME_GENERATED_FILE_HEADERS].some((h) => text.startsWith(h))) return "generated";
   if (GENERATED_WITHOUT_HEADER.has(path) || /^migrations\/[^/]+\.sql$/.test(path)) return "generated";
   return "authored";
 }

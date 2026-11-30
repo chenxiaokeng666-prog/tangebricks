@@ -1,4 +1,4 @@
-# @poc/edge-traffic-armor
+# @tangebricks/edge-traffic-armor
 
 Per-workspace IP allow and block rules, a rate limiter in front of any route, and a log of refused requests
 (incidents).
@@ -79,8 +79,8 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
 `fixtures/external-app/` for a working project.
 
 - **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
-  depend on both tarballs (`file:` paths) and override `@poc/sdk` to the sdk tarball. Runtime dependencies:
-  `@poc/sdk`, `hono` and `zod`.
+  depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball. Runtime dependencies:
+  `@tangebricks/sdk`, `hono` and `zod`.
 - **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
 - **Mount.** The middleware alone needs no workspace guard; with `key: "user"` put it after your identity middleware.
   The `/armor/*` routes need multi-workspace's `workspaceMiddleware` (and `requireNotSuspended`) in front of them, as

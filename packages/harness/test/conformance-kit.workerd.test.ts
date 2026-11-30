@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import {
   checkMigrationsUp,
   checkTenantIsolation,
@@ -128,7 +128,7 @@ describe("conformance kit against leaky fixture brick", () => {
   it("fails all route checks when brick has zero routes (vacuous pass prevention)", async () => {
     const emptyRoutes = new (await import("hono")).Hono();
     const opts = {
-      manifest: { ...manifest, worker: { package: "@poc/empty", routes: [] } } as any,
+      manifest: { ...manifest, worker: { package: "@tangebricks/empty", routes: [] } } as any,
       routes: emptyRoutes,
       db,
       migrations,

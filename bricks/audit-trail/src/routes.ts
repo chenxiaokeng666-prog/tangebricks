@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { requirePermission } from "@poc/sdk";
+import { requirePermission } from "@tangebricks/sdk";
 import { AuditTrailService } from "./audit.ts";
 import { auditContextMiddleware, type AuditEnv } from "./middleware.ts";
 import { AUDIT_PERMISSIONS } from "./permissions.ts";

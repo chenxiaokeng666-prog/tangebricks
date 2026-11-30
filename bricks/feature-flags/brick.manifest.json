@@ -48,7 +48,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/feature-flags",
+    "package": "@tangebricks/feature-flags",
     "capabilityExports": {
       "feature-flags": [
         "flagOverrides"

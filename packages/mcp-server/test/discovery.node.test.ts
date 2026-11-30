@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { BRICK_CATEGORIES, BRICK_MATURITIES } from "@poc/assembler";
-import type { Catalog } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { applyMigration } from "@poc/sdk";
+import { BRICK_CATEGORIES, BRICK_MATURITIES } from "@tangebricks/assembler";
+import type { Catalog } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { applyMigration } from "@tangebricks/sdk";
 import { createSqliteD1 } from "../../../bricks/credit-wallet/client/test/support/sqlite-d1.ts";
 import { countTokens } from "../../../test/support/tokens.ts";
 import migration from "../migrations/0001_mcp_server.sql?raw";

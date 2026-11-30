@@ -40,7 +40,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/user-onboarding",
+    "package": "@tangebricks/user-onboarding",
     "routes": [
       {
         "factory": "createOnboardingRoutes",

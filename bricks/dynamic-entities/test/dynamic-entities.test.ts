@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration, entityDdl, parseEntities } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration, entityDdl, parseEntities } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { createEntityRoutes } from "../src/index.ts";
 
 const db = env.DB as D1Like;

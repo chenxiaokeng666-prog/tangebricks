@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import { computeBlueprintBuildHash, computeBlueprintGraphHash, semanticHash } from "@poc/blueprint";
+import { computeBlueprintBuildHash, computeBlueprintGraphHash, semanticHash } from "@tangebricks/blueprint";
 import { app as studioApp, ensureDefaultTestAuth, ensureStudioD1Schema, recordStudioOnboardingEvent } from "../src/index.ts";
 import type { OnboardingFunnelAnalyticsReport, ProjectStatePayload, StarterTemplateDescriptor, StudioApiEnv, StudioOnboardingEvent } from "../src/index.ts";
 import { signInTestHuman } from "./human-session.ts";

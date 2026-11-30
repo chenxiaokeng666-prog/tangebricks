@@ -1,4 +1,4 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import { backfillDiscoveryPathParams, extractDiscoveryParams } from "./discovery-params.ts";
 import type { DiscoveryMethodContext } from "./discovery-params.ts";
@@ -8,7 +8,7 @@ import type { ReportCollector } from "./report.ts";
 import { isPlainObject, sanitizeOperationId, truncateText } from "./util.ts";
 import { extractDiscoveryResponse } from "./response.ts";
 import type { CurationConfig } from "./curation.ts";
-import type { IntegrationAuthDefinition, IntegrationOperation, IntegrationPagination } from "@poc/assembler";
+import type { IntegrationAuthDefinition, IntegrationOperation, IntegrationPagination } from "@tangebricks/assembler";
 export function extractGoogleDiscoveryOperations(
   discoveryDoc: Record<string, unknown>,
   report?: ReportCollector,

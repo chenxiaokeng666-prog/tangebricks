@@ -1,4 +1,4 @@
-import { collectSecretStringsFromValue } from "@poc/telemetry";
+import { collectSecretStringsFromValue } from "@tangebricks/telemetry";
 
 export const DEFAULT_SECRET_HEADER_AND_FIELD_NAMES = [
   "authorization",

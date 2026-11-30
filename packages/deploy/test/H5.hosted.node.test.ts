@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import { parseHypotheses, verdict } from "@poc/harness";
+import { parseHypotheses, verdict } from "@tangebricks/harness";
 import {
   BURSTS,
   REST_SPACING_MS,

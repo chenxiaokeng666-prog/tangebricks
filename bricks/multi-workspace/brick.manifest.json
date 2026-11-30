@@ -128,7 +128,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/multi-workspace",
+    "package": "@tangebricks/multi-workspace",
     "routes": [
       {
         "factory": "createWorkspaceRoutes",

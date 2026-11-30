@@ -1,4 +1,4 @@
-import type { PermissionTable } from "@poc/sdk";
+import type { PermissionTable } from "@tangebricks/sdk";
 
 /**
  * Story 3.4: the permissions this brick's routes check, as declared in brick.manifest.json `permissions` (the

@@ -1,4 +1,4 @@
-# Workspace Integration Connections (`@poc/integration-connections`)
+# Workspace Integration Connections (`@tangebricks/integration-connections`)
 
 The `integration-connections` brick provides Case B multi-tenant OAuth2 connections, per-workspace credential sealing (AES-GCM with workspace-bound AAD), automated token refresh coordination with concurrency locks, and integration status reporting.
 

@@ -17,17 +17,17 @@ Eject from a Studio export is not built yet.
 
 1. The assembled app, as `assemble` writes it, with each generated file's "Do not edit" header replaced by
    `// Ejected from Tangebricks <catalog version> on <date>. This code is yours to edit.`
-2. `vendor/<package>/`: every first-party `@poc/*` package the app's code reaches, followed import by import (type-only
+2. `vendor/<package>/`: every first-party `@tangebricks/*` package the app's code reaches, followed import by import (type-only
    imports included) from the generated sources. Only the files reached are copied, with the package's README,
    CHANGELOG, `LICENSE` and `NOTICE` (the repository's own `LICENSE` and `NOTICE` when the package has none). No tests or
    fixtures. Relative links in a copied README that point at files not copied become plain text. Each vendored
-   `package.json` keeps only the `exports` whose files were copied, and points its `@poc/*` dependencies at
+   `package.json` keeps only the `exports` whose files were copied, and points its `@tangebricks/*` dependencies at
    `file:../<package>`.
 3. `package.json`: each vendored package as `file:./vendor/<package>`, and every third-party package at the exact version
    in this repository's `pnpm-lock.yaml`. Dev dependencies: `wrangler`, `typescript` and `@cloudflare/workers-types`,
    pinned. Scripts: `dev`, `build` (`wrangler deploy --dry-run --outdir dist`), `deploy` and `typecheck`. No licence is
-   named for the app itself; that is the owner's choice. The README warns that the `@poc` scope on the public npm registry
-   belongs to someone else, so the `file:` dependencies must never become registry versions.
+   named for the app itself; that is the owner's choice. The README notes that the `@tangebricks/*` packages are installed from
+   `vendor/` (`file:`), not from npm, so the `file:` dependencies must not become registry versions.
 4. `package-lock.json`, from `npm install --package-lock-only --ignore-scripts` (it resolves and locks; it installs and
    runs nothing). Install with `npm ci`. `--no-lockfile` skips it; so does a machine without npm, with a warning.
 5. `tsconfig.json` for `npm run typecheck`; `project.json`, kept as a record and marked `ejected`; `LICENSE` and
@@ -71,7 +71,7 @@ has run must not change. To change the schema, add a new migration file, and add
   - any `package.json` still has a `workspace:` dependency;
   - a `file:` dependency points outside the folder or outside `vendor/`;
   - a relative import climbs out of the folder;
-  - a `@poc/*` import does not resolve to a vendored package's exports;
+  - a `@tangebricks/*` import does not resolve to a vendored package's exports;
   - a third-party import is undeclared or not pinned to one exact version;
   - a generated "Do not edit" header is left (migrations excepted);
   - a file names the repository's location or this machine's home folder. Every spelling counts, compared without case:
@@ -79,14 +79,14 @@ has run must not change. To change the schema, add a new migration file, and add
 
 ## Bricks that cannot be ejected yet
 
-These bricks import `@poc/assembler` at run time, directly or through `@poc/runtime`. The assembler's source imports
+These bricks import `@tangebricks/assembler` at run time, directly or through `@tangebricks/runtime`. The assembler's source imports
 files of `packages/deploy` by relative path, so it cannot be vendored on its own:
 
 | Brick | Why |
 |---|---|
-| `webhook-gateway` | imports `@poc/assembler` (the catalog and webhook signature schemes) |
-| `integration-connections` | imports `@poc/assembler` (the catalog and integration manifests) |
-| `identity-federation` | imports `@poc/runtime`, which imports `@poc/assembler` |
+| `webhook-gateway` | imports `@tangebricks/assembler` (the catalog and webhook signature schemes) |
+| `integration-connections` | imports `@tangebricks/assembler` (the catalog and integration manifests) |
+| `identity-federation` | imports `@tangebricks/runtime`, which imports `@tangebricks/assembler` |
 
 A blueprint with any of them, such as the `stripe-discord-ops` preset (webhook-gateway), is refused with the brick's name.
 Moving what these bricks need out of the assembler into a package of its own is left for later.
@@ -111,7 +111,7 @@ repository. It then:
 
 It fails if:
 
-- any installed `@poc/*` package, at any depth of `node_modules`, is not the folder's own `vendor/` copy;
+- any installed `@tangebricks/*` package, at any depth of `node_modules`, is not the folder's own `vendor/` copy;
 - any installed package resolves into the repository;
 - wrangler's build metafile shows a file read from outside the folder;
 - `/readyz` does not answer 503 before the migrations and 200 after them.

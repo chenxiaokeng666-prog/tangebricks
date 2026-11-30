@@ -2,7 +2,7 @@
 // with a fake AI binding (no network) and billing "none", so the kit's writes are real generations: they write a log
 // row, a call-counter slot and an Idempotency-Key claim. A replay with the same key changes nothing (409).
 import { Hono } from "hono";
-import { runBrickConformance } from "@poc/harness/conformance";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
 import { WorkersAiAdapter, createAiRoutes } from "../src/index.ts";
 import type { AiBindingLike, AiEnv } from "../src/index.ts";
 

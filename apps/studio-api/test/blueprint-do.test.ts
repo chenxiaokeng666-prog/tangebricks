@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import { assemble } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
-import { toAssemblerBlueprint } from "@poc/blueprint";
-import type { BlueprintState, Op } from "@poc/blueprint";
+import { assemble } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { toAssemblerBlueprint } from "@tangebricks/blueprint";
+import type { BlueprintState, Op } from "@tangebricks/blueprint";
 import { app, computeBuildHash } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import { ensureTestAuthForPath, ensureTestProjectToken } from "./project-token.ts";

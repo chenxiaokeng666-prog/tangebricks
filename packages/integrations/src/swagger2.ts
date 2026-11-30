@@ -1,4 +1,4 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer, type ImportReportElement } from "./report.ts";
 import { isPlainObject } from "./util.ts";
 

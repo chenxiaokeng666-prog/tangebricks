@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { runGraph } from "@poc/runtime";
-import type { Graph, RunResult } from "@poc/runtime";
+import { runGraph } from "@tangebricks/runtime";
+import type { Graph, RunResult } from "@tangebricks/runtime";
 import { APP_WORKSPACE, GRAPH_TABLE, LOAD_STEP, nodeStepName } from "./worker/graph-run.ts";
 import { WORKFLOW_RUNS_PATH, signControlPlaneRequest } from "./worker/proof-routes.ts";
 import { proofExecutors, proofRegistry } from "./worker/proof-bricks.ts";

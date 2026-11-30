@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeAll, describe, expect, it } from "vitest";
-import { applyMigration, findWorkspaceMembership, findWorkspaceState, hasWorkspaceRegistry } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration, findWorkspaceMembership, findWorkspaceState, hasWorkspaceRegistry } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import appTables from "../../../fixtures/adopt-existing-tables/app-tables.sql?raw";
 import mwViews from "../../../fixtures/adopt-existing-tables/mw-views.sql?raw";
 import { createWorkspaceRoutes, requireNotSuspended, workspaceMiddleware, type WorkspaceEnv } from "../src/index.ts";

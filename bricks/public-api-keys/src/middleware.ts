@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import type { AppMcpAuthenticator, D1Like, RequestContext } from "@poc/sdk";
-import { API_KEY_AUTHENTICATION, API_KEY_USER_PREFIX, isApiKeyRequest, isAppMcpSubrequest, rateLimit } from "@poc/sdk";
+import type { AppMcpAuthenticator, D1Like, RequestContext } from "@tangebricks/sdk";
+import { API_KEY_AUTHENTICATION, API_KEY_USER_PREFIX, isApiKeyRequest, isAppMcpSubrequest, rateLimit } from "@tangebricks/sdk";
 import { ApiKeyService, scopesAllowMethod } from "./keys.ts";
 import type { ApiKeyRecord } from "./keys.ts";
 

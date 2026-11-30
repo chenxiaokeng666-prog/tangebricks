@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NotConfiguredError } from "@poc/sdk";
+import { NotConfiguredError } from "@tangebricks/sdk";
 import { decimalToMinor, minorToDecimal } from "../src/cashfree-payment-gateway.ts";
 import { createCashfreePaymentGateway, type CashfreePaymentGatewayOptions } from "../src/cashfree-payment-gateway.ts";
 import { hmacSha256, toBase64 } from "../src/webhook-signature.ts";

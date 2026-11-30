@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import {
   DEFAULT_RUN_RETENTION_DAYS,
   MIN_RUN_RETENTION_DAYS,

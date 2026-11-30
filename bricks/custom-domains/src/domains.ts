@@ -1,4 +1,4 @@
-import { scoped, type D1Like } from "@poc/sdk";
+import { scoped, type D1Like } from "@tangebricks/sdk";
 
 export type DnsStatus = "pending" | "verified" | "failed";
 export type SslStatus = "pending" | "issuing" | "active" | "failed";

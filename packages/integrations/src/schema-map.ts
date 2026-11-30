@@ -1,4 +1,4 @@
-import type { FieldSchema } from "@poc/assembler";
+import type { FieldSchema } from "@tangebricks/assembler";
 import { isPlainObject, resolveJsonPointerRef } from "./util.ts";
 
 export interface MapSchemaOptions {

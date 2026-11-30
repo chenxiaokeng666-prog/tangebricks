@@ -1,6 +1,6 @@
 import { derefObject, isPlainObject } from "./util.ts";
 import type { ImportSpecFormat } from "./types.ts";
-import type { IntegrationAuthDefinition } from "@poc/assembler";
+import type { IntegrationAuthDefinition } from "@tangebricks/assembler";
 export function parseSecurityRequirements(sec: unknown): Array<Array<{ scheme: string; scopes?: string[] }>> {
   if (!Array.isArray(sec)) return [];
   const result: Array<Array<{ scheme: string; scopes?: string[] }>> = [];

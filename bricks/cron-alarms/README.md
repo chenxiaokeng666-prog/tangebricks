@@ -1,4 +1,4 @@
-# Cron & Distributed Alarms (`@poc/cron-alarms`)
+# Cron & Distributed Alarms (`@tangebricks/cron-alarms`)
 
 The Cron Alarms brick provides multi-tenant recurring schedule execution, distributed alarm management, execution history tracking, and failure reporting.
 

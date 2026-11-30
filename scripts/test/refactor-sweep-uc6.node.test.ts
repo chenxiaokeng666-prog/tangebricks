@@ -79,7 +79,7 @@ describe("UC6.8 — Refactor sweep (UC6)", () => {
       npmDependencies: {},
       settings: {},
       worker: {
-        package: "@poc/test-untrusted",
+        package: "@tangebricks/test-untrusted",
         routes: [],
       },
     };

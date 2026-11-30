@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createRegistry, type BrickManifest, type Executor } from "@poc/sdk";
+import { createRegistry, type BrickManifest, type Executor } from "@tangebricks/sdk";
 import { runGraph } from "../src/run.ts";
 
 describe("UC7.7 — Refactor sweep (UC7)", () => {
@@ -183,14 +183,14 @@ describe("UC7.7 — Refactor sweep (UC7)", () => {
 
   it("platform-limits: single source of truth for platform and workflow limits", async () => {
     // Check that packages/sdk/src/platform-limits.ts exports WORKER_SIZE_LIMIT_BYTES, STARTUP_LIMIT_MS, and DEFAULT_FANOUT_LIMIT
-    const sdkPlatformLimits = await import("@poc/sdk");
+    const sdkPlatformLimits = await import("@tangebricks/sdk");
     expect((sdkPlatformLimits as unknown as Record<string, unknown>).DEFAULT_FANOUT_LIMIT).toBe(256);
     expect((sdkPlatformLimits as unknown as Record<string, unknown>).WORKER_SIZE_LIMIT_BYTES).toBe(64 * 1024 * 1024);
     expect((sdkPlatformLimits as unknown as Record<string, unknown>).STARTUP_LIMIT_MS).toBe(1000);
 
-    // Check that packages/deploy/src/bundle.ts imports them from @poc/sdk rather than defining duplicated literals
+    // Check that packages/deploy/src/bundle.ts imports them from @tangebricks/sdk rather than defining duplicated literals
     const bundleTsPath = resolve(__dirname, "../../deploy/src/bundle.ts");
     const bundleSrc = readFileSync(bundleTsPath, "utf8");
-    expect(bundleSrc).toMatch(/import.*(?:WORKER_SIZE_LIMIT_BYTES|STARTUP_LIMIT_MS).*from "@poc\/sdk"/);
+    expect(bundleSrc).toMatch(/import.*(?:WORKER_SIZE_LIMIT_BYTES|STARTUP_LIMIT_MS).*from "@tangebricks\/sdk"/);
   });
 });

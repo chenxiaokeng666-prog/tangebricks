@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { MILLI_PER_CREDIT } from "@poc/sdk";
-import type { D1Like, D1Result, D1Statement } from "@poc/sdk";
+import { MILLI_PER_CREDIT } from "@tangebricks/sdk";
+import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 import { createFakeGateway, createWallet } from "../../../bricks/credit-wallet/src/index.ts";
 import { workload } from "../../../bricks/credit-wallet/test/support/workload.ts";
 import type { Attempt, ClientLog, UrlEvent } from "./h10.ts";

@@ -1,4 +1,4 @@
-# @poc/credit-wallet
+# @tangebricks/credit-wallet
 
 A per-workspace credit wallet: an atomic double-entry ledger in D1, a balance that cannot go below zero, workspace-scoped
 idempotency keys, and payment routes that credit the wallet once a payment provider says an order is paid.
@@ -14,8 +14,8 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
 `fixtures/external-app/` for a working project.
 
 - **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
-  depend on both tarballs (`file:` paths) and override `@poc/sdk` to the sdk tarball. Runtime dependencies:
-  `@poc/sdk`, `hono` and `zod`. The tarball ships `src/`, `migrations/` and `brick.manifest.json`; the React widget in
+  depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball. Runtime dependencies:
+  `@tangebricks/sdk`, `hono` and `zod`. The tarball ships `src/`, `migrations/` and `brick.manifest.json`; the React widget in
   `client/` is not included.
 - **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
 - **Mount.** The routes are `/wallet`, `/wallet/history`, `/wallet/deduct`, `/wallet/costs`, `/wallet/costs/:action`,
@@ -24,9 +24,9 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
   the order, and not `/payments/webhook`, which the payment provider calls):
 
   ```ts
-  import { createWalletRoutes } from "@poc/credit-wallet";
-  import { requireNotSuspended, workspaceMiddleware } from "@poc/multi-workspace";
-  import { rateLimit } from "@poc/sdk";
+  import { createWalletRoutes } from "@tangebricks/credit-wallet";
+  import { requireNotSuspended, workspaceMiddleware } from "@tangebricks/multi-workspace";
+  import { rateLimit } from "@tangebricks/sdk";
 
   for (const path of ["/v1/wallet", "/v1/wallet/*", "/v1/payments/create-order"]) {
     app.use(path, workspaceMiddleware);
@@ -45,18 +45,18 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
   The manifest's `guardPaths` and `rateLimits` paths carry the assembler's `/api` prefix; swap in your own.
   `requireNotSuspended` after the guard is what stops a suspended workspace from spending, and the `wallet-verify`
   IP limit is the only thing in front of `/payments/verify`. `rateLimit` counts in a `px_rate_limits` table: add a
-  migration with `PX_RATE_LIMITS_DDL` from `@poc/sdk`.
+  migration with `PX_RATE_LIMITS_DDL` from `@tangebricks/sdk`.
 
   Without a `gateway`, or without a `currency`, the payment routes answer 503 `NOT_CONFIGURED`. A gateway is any
-  `PaymentGateway` (`createOrder`, `fetchOrder`, `verifyWebhook`, from `@poc/sdk`); `@poc/gateway-adapters` has
+  `PaymentGateway` (`createOrder`, `fetchOrder`, `verifyWebhook`, from `@tangebricks/sdk`); `@tangebricks/gateway-adapters` has
   adapters for real providers (see its README).
 - **Migrate.** Apply the files listed under `migrations` in `brick.manifest.json`, in that order, after
   multi-workspace's, to the D1 database bound as `DB`. With wrangler, rename the copies so they sort in that order
   across bricks (every brick's files start at `0001_`); `applyMigration` from
-  `@poc/sdk` works only from bundled worker code.
+  `@tangebricks/sdk` works only from bundled worker code.
 - **Workspace registry (optional).** Transfers and the balance import check that a named workspace exists and is not
   suspended by reading multi-workspace's `mw_workspaces` table (`findWorkspaceState` / `hasWorkspaceRegistry` in
-  `@poc/sdk`, which look the table up in `sqlite_master` once per database). A host with its own workspace guard and no
+  `@tangebricks/sdk`, which look the table up in `sqlite_master` once per database). A host with its own workspace guard and no
   `mw_workspaces` table still works: the check falls back to whether the workspace has a wallet, a transfer's batch
   leaves out the in-batch registry condition, and the import tool cannot create wallets (it has nothing to check an id
   against).
@@ -110,7 +110,7 @@ secrets do it; nothing is on by default.
 | `PX_PAYMENT_WEBHOOK_SECRET` | not used | the shared fallback, used when `PX_WALLET_WEBHOOK_SECRET` is unset |
 
 - **How it is wired.** With `paymentProvider` set, the assembler passes `resolvePaymentGateway` from
-  `@poc/gateway-adapters/configured` as the `gatewayResolver` route option (with the provider and environment), and adds
+  `@tangebricks/gateway-adapters/configured` as the `gatewayResolver` route option (with the provider and environment), and adds
   that package to the app. With it empty the assembled entry has none of this, and the payment routes answer 503
   `NOT_CONFIGURED` as before. The brick itself never imports a provider package.
 - **Keys are Worker secrets.** Set them in Studio (Connections, secrets, bound to `credit-wallet`) or with
@@ -174,7 +174,7 @@ secrets do it; nothing is on by default.
   migration, so a query still written for whole credits fails ("no such column") instead of misreading the units. The
   CHECKs (`balance_milli >= 0`, `balance_after_milli >= 0`) and the per-workspace idempotency key are unchanged. Order
   amounts (`credit_orders.amount`) are money, not credits, and stay whole major units.
-- **Converting.** `toMilli`, `fromMilli` and `formatMilli` in `@poc/sdk` are the one conversion. `toMilli` reads a
+- **Converting.** `toMilli`, `fromMilli` and `formatMilli` in `@tangebricks/sdk` are the one conversion. `toMilli` reads a
   number through its shortest decimal text, or a decimal string, exactly, and refuses more than three decimals, a
   negative, NaN, Infinity, exponent notation (`"1e-3"`) and anything past a safe integer. Nothing adds or subtracts
   credits as floats.
@@ -224,7 +224,7 @@ secrets do it; nothing is on by default.
   (source workspace, key); the same key for another destination or amount is 409. 400 for a transfer to itself or an
   amount below 0.001; 402 for more than the balance, checked before anything about the destination, so a caller who
   cannot cover the amount learns nothing about it; 404 `DESTINATION_NOT_FOUND` for a destination that is not a live
-  workspace, is suspended (read from `mw_workspaces` with `findWorkspaceState` from `@poc/sdk`, the row the workspace
+  workspace, is suspended (read from `mw_workspaces` with `findWorkspaceState` from `@tangebricks/sdk`, the row the workspace
   guard reads) or has no wallet, the same answer in every case. The destination's state is checked again inside the
   transfer's batch, so a suspension or deletion that lands between the check and the batch rolls the transfer back.
 - **Importing balances.** `node scripts/import-wallet-balances.ts <file.json|file.csv> [--sqlite <db>] [--apply]
@@ -248,7 +248,7 @@ secrets do it; nothing is on by default.
   `debit` on the source and a `grant` on the destination, each keyed by its own ledger row. Seed the brick's wallets
   once with `importWalletBalances` (dry run first, `createWallets` for workspaces with no wallet). Then
   `reconcileWallets(db, rows)` takes the host's `{ workspaceId, balanceMilli }` rows (converted to thousandths with
-  `toMilli` or `toMilliRounded` from `@poc/sdk`), reads this brick's balances and reports each difference, the
+  `toMilli` or `toMilliRounded` from `@tangebricks/sdk`), reads this brick's balances and reports each difference, the
   totals and `exact`. It writes nothing, and reads the brick's balances in one query per chunk of at most 90
   workspaces, so a host pages its own workspace list (a few hundred per call) rather than querying one by one. The brick refuses an overdraw that a host without such a check accepts; that
   shows up as a difference, which is what reconciliation is for. `walletShadowReport(group, result, checkedAt?)` turns

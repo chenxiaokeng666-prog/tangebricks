@@ -8,7 +8,7 @@
 // its code would run without them, so it is deployed forward instead. Restoring the data is opt-in: D1 Time Travel goes
 // back to the bookmark taken before the migrations of the deployment being undone, and every write made since that
 // bookmark is lost. The loss window is stated in plain words before anything runs.
-import { splitStatements } from "@poc/sdk";
+import { splitStatements } from "@tangebricks/sdk";
 import { AppliedMigrationSet } from "./migration-key.ts";
 import { cleanSqlIdentifier } from "./migration-lint.ts";
 

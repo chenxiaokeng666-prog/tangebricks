@@ -47,7 +47,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/workflow-dag",
+    "package": "@tangebricks/workflow-dag",
     "routes": [
       {
         "factory": "createWorkflowRoutes",

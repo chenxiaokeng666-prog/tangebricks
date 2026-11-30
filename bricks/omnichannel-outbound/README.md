@@ -1,11 +1,11 @@
-# @poc/omnichannel-outbound
+# @tangebricks/omnichannel-outbound
 
 Outbound messages (email, SMS, WhatsApp, Slack, Discord) per workspace: channels with a verified sender and sealed
 credentials, one recipient per send, retries for transient provider failures, a dispatch log in D1, and delivery-status
 updates from signed provider webhooks.
 
 Exports: `createMessageRoutes`, `MessageDispatcherService` (the service the routes use), the `DeliveryAdapter`
-contract (re-exported from `@poc/sdk`), `MockDeliveryAdapter` (tests only, refused in production),
+contract (re-exported from `@tangebricks/sdk`), `MockDeliveryAdapter` (tests only, refused in production),
 `executeSendOutboundMessage` (the assembled workflow node: the outbox, else NOT_CONFIGURED) and
 `createSendOutboundMessageExecutor`; story 3.3: the outbox (`OutboxDeliveryAdapter`, `storeInOutbox`, `listOutbox`,
 `storeTransactional`, `listTransactional`) and the `transactional-email` capability (`transactionalEmail`,
@@ -86,9 +86,9 @@ The brick never names a provider: each channel has a `provider` string, and the 
 string. The only built-in one is the outbox (above).
 
 ```ts
-import { createMessageRoutes } from "@poc/omnichannel-outbound";
-import { createZeptoMailAdapter } from "@poc/gateway-adapters/zeptomail";
-import { createMetaWhatsAppAdapter } from "@poc/gateway-adapters/meta-whatsapp";
+import { createMessageRoutes } from "@tangebricks/omnichannel-outbound";
+import { createZeptoMailAdapter } from "@tangebricks/gateway-adapters/zeptomail";
+import { createMetaWhatsAppAdapter } from "@tangebricks/gateway-adapters/meta-whatsapp";
 
 app.route("/api", createMessageRoutes({
   adapters: { zeptomail: createZeptoMailAdapter(), "meta-whatsapp": createMetaWhatsAppAdapter() },

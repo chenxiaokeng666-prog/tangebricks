@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema } from "@poc/assembler";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
 import { callOperation, IntegrationCallError } from "../src/index.ts";
 import type { IntegrationFetcher } from "../src/index.ts";
 

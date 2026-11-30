@@ -7,7 +7,7 @@
 // wrong columns or constraints fail and two orgs' sandboxes are genuinely separate databases.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { app as studioApp, ensureStudioD1Schema, getStudioSandboxPlatform, resetStudioDeployTestState } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import { activateTestSandbox, dropAllTables, listTableNames } from "./sandbox-data-store.ts";

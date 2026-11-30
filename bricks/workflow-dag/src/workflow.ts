@@ -1,5 +1,5 @@
-import { GraphWorkflow, validateGraph, toyExecutors, toyRegistry, scoped } from "@poc/sdk";
-import type { D1Like, Executor, Graph, Registry } from "@poc/sdk";
+import { GraphWorkflow, validateGraph, toyExecutors, toyRegistry, scoped } from "@tangebricks/sdk";
+import type { D1Like, Executor, Graph, Registry } from "@tangebricks/sdk";
 
 export interface WorkflowRecord {
   id: string;

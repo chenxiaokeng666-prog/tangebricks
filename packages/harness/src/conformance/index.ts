@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { applyMigration, type D1Like } from "@poc/sdk";
-import type { BrickManifestFile } from "@poc/assembler";
+import { applyMigration, type D1Like } from "@tangebricks/sdk";
+import type { BrickManifestFile } from "@tangebricks/assembler";
 import { secretNames } from "../../../assembler/src/schemas.ts";
 import { catalog } from "../../../assembler/catalog.generated.ts";
 import { attach } from "../results.ts";
@@ -702,7 +702,7 @@ export function runBrickConformance(options: BrickConformanceOptions): void {
       routePrefixes: [],
       npmDependencies: {},
       settings: {},
-      worker: { package: `@poc/${brickId}`, routes: [] },
+      worker: { package: `@tangebricks/${brickId}`, routes: [] },
     };
   }
 

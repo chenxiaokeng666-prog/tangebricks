@@ -19,8 +19,8 @@ describe("subscription-plans plan credits wiring (story 1.20)", () => {
   test("with planCredits set and credit-wallet enabled, the route and the schedule both get the settings and the charger", () => {
     const files = filesOf({ project: "pc", bricks: ["multi-workspace", "credit-wallet", plans({ planCredits: "free:100", creditPeriod: "year" })] });
     const entry = files["src/index.ts"]!;
-    expect(entry).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@poc\/credit-wallet";/);
-    expect(entry).toMatch(/import \{ createPlanRoutes, runPlanCreditSweep \} from "@poc\/subscription-plans";/);
+    expect(entry).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@tangebricks\/credit-wallet";/);
+    expect(entry).toMatch(/import \{ createPlanRoutes, runPlanCreditSweep \} from "@tangebricks\/subscription-plans";/);
     expect(entry).toContain('createPlanRoutes({ defaultTier: "free", planCredits: "free:100", creditPeriod: "year", charger: walletCharger })');
     expect(entry).toContain(
       'await runPlanCreditSweep({ controller, env, ctx, dueRows: dueRows.filter((r) => r.brick_id === "subscription-plans"), options: { planCredits: "free:100", creditPeriod: "year", charger: walletCharger } });',
@@ -146,7 +146,7 @@ describe("schedule options and enabledWhen (story 1.20)", () => {
     });
     const entry = filesOf({ ...cronApp, bricks: [...cronApp.bricks, "credit-wallet"] }, c)["src/index.ts"]!;
     expect(entry).toContain('options: { max: 50, label: "x", on: true, charger: walletCharger } });');
-    expect(entry).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@poc\/credit-wallet";/);
+    expect(entry).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@tangebricks\/credit-wallet";/);
     const refused = assemble(cronApp, c);
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.errors.join("; ")).toContain('cron-alarms: option "charger" of schedule due-schedules needs "credit-wallet"');

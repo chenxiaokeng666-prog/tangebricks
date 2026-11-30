@@ -1,4 +1,4 @@
-import { createPublicUrlFetch, isEgressForbiddenError, scoped, type D1Like, type HostResolver, type PublicUrlFetcher } from "@poc/sdk";
+import { createPublicUrlFetch, isEgressForbiddenError, scoped, type D1Like, type HostResolver, type PublicUrlFetcher } from "@tangebricks/sdk";
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 

@@ -1,7 +1,7 @@
-import type { D1Like } from "@poc/sdk";
-import { global, scoped } from "@poc/sdk";
-import { createHardenedFetch } from "@poc/runtime";
-import { verifyJwt, OidcVerificationError, type OidcUserContext } from "@poc/oidc-verify";
+import type { D1Like } from "@tangebricks/sdk";
+import { global, scoped } from "@tangebricks/sdk";
+import { createHardenedFetch } from "@tangebricks/runtime";
+import { verifyJwt, OidcVerificationError, type OidcUserContext } from "@tangebricks/oidc-verify";
 
 export type SsoProviderType = "oidc" | "saml" | "google" | "github" | "microsoft" | "apple";
 

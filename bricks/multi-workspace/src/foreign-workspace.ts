@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import type { RequestContext } from "@poc/sdk";
+import type { RequestContext } from "@tangebricks/sdk";
 
 /**
  * For the few routes whose callers may still name a workspace (whole-workspace admin routes such as erase/export or

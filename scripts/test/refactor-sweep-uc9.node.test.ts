@@ -49,7 +49,7 @@ describe("UC9.9 — Refactor sweep (UC9)", () => {
     ).toBe(true);
   });
 
-  it("Task 2: core-auth, oidc-verify, and multi-workspace import and re-export AuthUser from @poc/sdk", () => {
+  it("Task 2: core-auth, oidc-verify, and multi-workspace import and re-export AuthUser from @tangebricks/sdk", () => {
     expect(existsSync(SDK_AUTH_TS), "packages/sdk/src/auth.ts must exist").toBe(true);
 
     const coreAuthIndex = readFileSync(CORE_AUTH_INDEX_TS, "utf8");

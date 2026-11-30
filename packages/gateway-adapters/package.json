@@ -1,5 +1,5 @@
 {
-  "name": "@poc/gateway-adapters",
+  "name": "@tangebricks/gateway-adapters",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -15,12 +15,12 @@
     "test": "cd ../.. && vitest run packages/gateway-adapters/test"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
-    "@poc/credit-wallet": "workspace:*",
-    "@poc/runtime": "workspace:*",
-    "@poc/sdk": "workspace:*"
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/credit-wallet": "workspace:*",
+    "@tangebricks/runtime": "workspace:*",
+    "@tangebricks/sdk": "workspace:*"
   },
   "devDependencies": {
-    "@poc/checkout-gateway": "workspace:*"
+    "@tangebricks/checkout-gateway": "workspace:*"
   }
 }

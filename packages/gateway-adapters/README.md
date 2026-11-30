@@ -1,6 +1,6 @@
-# @poc/gateway-adapters
+# @tangebricks/gateway-adapters
 
-Payment provider adapters behind the provider-neutral `PaymentGateway` from `@poc/sdk`, and (story 2.4) message
+Payment provider adapters behind the provider-neutral `PaymentGateway` from `@tangebricks/sdk`, and (story 2.4) message
 delivery adapters behind `DeliveryAdapter` (see [Outbound delivery adapters](#outbound-delivery-adapters-story-24)).
 Payment adapters sit behind `PaymentGateway` (`createOrder`, `fetchOrder`,
 `verifyWebhook`). credit-wallet and checkout-gateway take any `PaymentGateway`; no provider's name appears in their
@@ -11,7 +11,7 @@ currency and customer it reports equal the order the brick stored.
 `GatewayOrder.amountMinor`) is a whole number in the currency's minor unit, the smallest one: paise, cents; yen for
 zero-decimal currencies (JPY, KRW, VND, ...); fils for three-decimal ones (BHD, KWD, OMR, JOD, TND); four places for
 CLF and UYW. Only codes in the SDK's ISO 4217 table (`PAYMENT_CURRENCIES`) are accepted. `minorUnitExponent`,
-`toMinorUnits` and `fromMinorUnits` in `@poc/sdk` do the exact conversion. credit-wallet keeps whole major units and
+`toMinorUnits` and `fromMinorUnits` in `@tangebricks/sdk` do the exact conversion. credit-wallet keeps whole major units and
 converts at the interface; checkout-gateway is already in minor units. An adapter whose provider speaks major units
 converts exactly at its own edge and never rounds.
 
@@ -23,17 +23,17 @@ bricks refuse webhook bodies over 64 KiB with 413 before any signature check.
 
 | Import | Provider |
 |--------|----------|
-| `@poc/gateway-adapters/cashfree` | Cashfree Payment Gateway (PG API): `createCashfreePaymentGateway` |
-| `@poc/gateway-adapters/stripe` | Stripe Payment Intents through the Stripe integration manifest: `createStripePaymentGateway` |
-| `@poc/gateway-adapters/configured` | Story 3.6: Cashfree or Stripe chosen by configuration and Worker secrets: `resolvePaymentGateway` |
-| `@poc/gateway-adapters/zeptomail` | ZeptoMail email delivery: `createZeptoMailAdapter` |
-| `@poc/gateway-adapters/meta-whatsapp` | WhatsApp Cloud API delivery: `createMetaWhatsAppAdapter` |
+| `@tangebricks/gateway-adapters/cashfree` | Cashfree Payment Gateway (PG API): `createCashfreePaymentGateway` |
+| `@tangebricks/gateway-adapters/stripe` | Stripe Payment Intents through the Stripe integration manifest: `createStripePaymentGateway` |
+| `@tangebricks/gateway-adapters/configured` | Story 3.6: Cashfree or Stripe chosen by configuration and Worker secrets: `resolvePaymentGateway` |
+| `@tangebricks/gateway-adapters/zeptomail` | ZeptoMail email delivery: `createZeptoMailAdapter` |
+| `@tangebricks/gateway-adapters/meta-whatsapp` | WhatsApp Cloud API delivery: `createMetaWhatsAppAdapter` |
 
 ## Cashfree
 
 ```ts
-import { createCashfreePaymentGateway } from "@poc/gateway-adapters/cashfree";
-import { createWalletRoutes } from "@poc/credit-wallet";
+import { createCashfreePaymentGateway } from "@tangebricks/gateway-adapters/cashfree";
+import { createWalletRoutes } from "@tangebricks/credit-wallet";
 
 const gateway = createCashfreePaymentGateway({
   environment: env.CASHFREE_ENV,            // "sandbox" or "production"
@@ -113,7 +113,7 @@ integration manifest's `createPaymentIntent` and `getPaymentIntent` operations.
 
 ## Configured gateway (story 3.6)
 
-`@poc/gateway-adapters/configured` exports `resolvePaymentGateway(request)`, which builds a Cashfree or Stripe gateway
+`@tangebricks/gateway-adapters/configured` exports `resolvePaymentGateway(request)`, which builds a Cashfree or Stripe gateway
 for one request from configuration: `{ provider, environment, env, notifyUrl, customerPhone? }`. The assembler hands it
 to credit-wallet and checkout-gateway (a `$import` route option) when their `paymentProvider` setting is set. The
 bricks call it per request with their own settings, the Worker's `env`, their own webhook URL and the customer's
@@ -129,7 +129,7 @@ phone.
   `CUSTOMER_DETAILS_REQUIRED` before any request.
 - Stripe: the key's mode must match the environment (`sk_test_` or `rk_test_` for `sandbox`, `sk_live_` or `rk_live_`
   for `production`). Requests go straight to `https://api.stripe.com/v1/payment_intents` through the SDK's egress guard
-  (form body, `Idempotency-Key`, no redirect), not through `@poc/runtime`. A `succeeded` intent is reported paid only
+  (form body, `Idempotency-Key`, no redirect), not through `@tangebricks/runtime`. A `succeeded` intent is reported paid only
   when `amount_received` equals `amount`. Going direct keeps the
   integration runtime out of an app's Worker. The order, fetch and webhook rules are the same Stripe core (`stripe-core.ts`) the
   integration-manifest adapter uses.
@@ -141,14 +141,14 @@ phone.
 
 ## Outbound delivery adapters (story 2.4)
 
-Message delivery adapters behind the provider-neutral `DeliveryAdapter` from `@poc/sdk`, for the omnichannel-outbound
+Message delivery adapters behind the provider-neutral `DeliveryAdapter` from `@tangebricks/sdk`, for the omnichannel-outbound
 brick. The brick passes each call the channel (non-secret `config`, `sender_address`) and that channel's credentials,
 decrypted for the call; the adapter itself holds no key. A host builds one adapter per provider string:
 
 ```ts
-import { createMessageRoutes } from "@poc/omnichannel-outbound";
-import { createZeptoMailAdapter } from "@poc/gateway-adapters/zeptomail";
-import { createMetaWhatsAppAdapter } from "@poc/gateway-adapters/meta-whatsapp";
+import { createMessageRoutes } from "@tangebricks/omnichannel-outbound";
+import { createZeptoMailAdapter } from "@tangebricks/gateway-adapters/zeptomail";
+import { createMetaWhatsAppAdapter } from "@tangebricks/gateway-adapters/meta-whatsapp";
 
 app.route("/api", createMessageRoutes({
   adapters: { zeptomail: createZeptoMailAdapter(), "meta-whatsapp": createMetaWhatsAppAdapter() },
@@ -171,7 +171,7 @@ Common to both:
 - **Errors.** A short code (`ZEPTOMAIL_HTTP_400_TM_3201`, `META_HTTP_400_130429`, `META_UNREACHABLE`), never a key or
   the provider's own text.
 
-### ZeptoMail (`@poc/gateway-adapters/zeptomail`)
+### ZeptoMail (`@tangebricks/gateway-adapters/zeptomail`)
 
 | | |
 |---|---|
@@ -183,7 +183,7 @@ Common to both:
 | Sender verification | `code`: ZeptoMail has no API that ties an address to a token, so the brick mails a one-time code to the sender address |
 | Delivery webhook | **Not handled.** Zoho's public pages describe a `producer-signature` HMAC-SHA256 header, but the exact signing input (whether its timestamp is signed) and the delivered-event payload were not documented clearly enough to implement a check that could be trusted, and an unsigned webhook is never accepted. ZeptoMail dispatches therefore stay `sent`; delivery status is deferred. |
 
-### WhatsApp Cloud API (`@poc/gateway-adapters/meta-whatsapp`)
+### WhatsApp Cloud API (`@tangebricks/gateway-adapters/meta-whatsapp`)
 
 | | |
 |---|---|

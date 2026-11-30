@@ -1,5 +1,15 @@
-import { validateGraph } from "@poc/sdk";
-import type { BrickManifest, ConnectionLookupSelector, D1Like, ExecutionContext, Executors, GraphEdge, GraphNode, Registry, ValidationIssue } from "@poc/sdk";
+import { validateGraph } from "@tangebricks/sdk";
+import type {
+  BrickManifest,
+  ConnectionLookupSelector,
+  D1Like,
+  ExecutionContext,
+  Executors,
+  GraphEdge,
+  GraphNode,
+  Registry,
+  ValidationIssue,
+} from "@tangebricks/sdk";
 import {
   TELEMETRY_SIGNATURE_HEADER,
   collectSecretKeyedValues,
@@ -12,8 +22,8 @@ import {
   signTelemetryWebhook,
   truncateTelemetryPreview,
   upsertRunRecord,
-} from "@poc/telemetry";
-import type { RunRecord, StepEvent, StepStatus, StructuredLogEntry, TelemetryWebhookPayload } from "@poc/telemetry";
+} from "@tangebricks/telemetry";
+import type { RunRecord, StepEvent, StepStatus, StructuredLogEntry, TelemetryWebhookPayload } from "@tangebricks/telemetry";
 import { resolveCaseAConnection } from "./connections.ts";
 import { resolveStepExpressions } from "./expressions.ts";
 import { collectConnectionsMapSecrets, getRegisteredTokenUrlsByApp } from "./integration-executor.ts";

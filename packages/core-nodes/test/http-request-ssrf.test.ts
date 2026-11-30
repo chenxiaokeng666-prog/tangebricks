@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
-import { buildExecutorsFromCatalog, buildRegistryFromCatalog, runGraph } from "@poc/runtime";
-import { EgressForbiddenError, type ExecutionContext } from "@poc/sdk";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { buildExecutorsFromCatalog, buildRegistryFromCatalog, runGraph } from "@tangebricks/runtime";
+import { EgressForbiddenError, type ExecutionContext } from "@tangebricks/sdk";
 import { executeHttpRequestNode } from "../src/index.ts";
 
 const originalFetch = globalThis.fetch;

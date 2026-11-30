@@ -1,5 +1,5 @@
-import type { FieldSchema, IntegrationOperation } from "@poc/assembler";
-import type { BlobStore } from "@poc/sdk";
+import type { FieldSchema, IntegrationOperation } from "@tangebricks/assembler";
+import type { BlobStore } from "@tangebricks/sdk";
 import { IntegrationCallError } from "./errors.ts";
 import { isPlainObject, trackSecretValue } from "./redaction.ts";
 

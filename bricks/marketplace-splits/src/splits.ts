@@ -1,4 +1,4 @@
-import { scoped, type D1Like } from "@poc/sdk";
+import { scoped, type D1Like } from "@tangebricks/sdk";
 
 export type PayoutMethod = "stripe_connect" | "wise" | "manual";
 export type TransactionStatus = "in_escrow" | "available" | "paid_out" | "refunded";

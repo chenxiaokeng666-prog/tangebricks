@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { INVOICE_FLOW_BLUEPRINT } from "../../../test/support/blueprints.ts";
 import { FULL_SESSION, INVOICES as H9_INVOICES } from "../../mcp-server/test/support/session.ts";
 import { MCP_MIGRATION_NAME, MCP_TEST_REVIEWER_ENTRYPOINT, MCP_TOKEN_BINDING, bundleMcpWorker, mcpMigration, mcpTokenRecords } from "../src/mcp-bundle.ts";

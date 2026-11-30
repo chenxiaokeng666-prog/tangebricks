@@ -1,4 +1,4 @@
-import { scoped, type D1Like } from "@poc/sdk";
+import { scoped, type D1Like } from "@tangebricks/sdk";
 import { createScriptIsolate, type ScriptIsolate } from "./isolate.ts";
 
 export interface ScriptRecord {

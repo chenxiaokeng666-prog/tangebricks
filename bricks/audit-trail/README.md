@@ -1,4 +1,4 @@
-# @poc/audit-trail
+# @tangebricks/audit-trail
 
 An append-only, per-workspace audit log with filtered listing and a CSV export. Events are always recorded in the
 caller's verified workspace and in the caller's name; a body cannot set either.
@@ -44,15 +44,15 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
 `fixtures/external-app/` for a working project.
 
 - **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
-  depend on both tarballs (`file:` paths) and override `@poc/sdk` to the sdk tarball. Runtime dependencies:
-  `@poc/sdk`, `hono` and `zod`.
+  depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball. Runtime dependencies:
+  `@tangebricks/sdk`, `hono` and `zod`.
 - **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
 - **Mount.** The routes are `POST /audit/events`, `GET /audit/events` and `GET /audit/export`, relative to your
   prefix. Put multi-workspace's `workspaceMiddleware` in front of them:
 
   ```ts
-  import { createAuditRoutes } from "@poc/audit-trail";
-  import { requireNotSuspended, workspaceMiddleware } from "@poc/multi-workspace";
+  import { createAuditRoutes } from "@tangebricks/audit-trail";
+  import { requireNotSuspended, workspaceMiddleware } from "@tangebricks/multi-workspace";
 
   for (const path of ["/v1/audit", "/v1/audit/*"]) {
     app.use(path, workspaceMiddleware);

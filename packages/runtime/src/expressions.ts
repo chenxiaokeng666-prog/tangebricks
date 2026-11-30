@@ -130,7 +130,7 @@ function resolveFromSourceRecord(sourceRecord: unknown, portId: string, fieldPat
       const fromOutput = traverseSafePropertyPath(rec.output, segments);
       if (fromOutput !== undefined) return fromOutput;
     }
-    // 2. Check `rec.out` (standard @poc/runtime executor port)
+    // 2. Check `rec.out` (standard @tangebricks/runtime executor port)
     if (Object.hasOwn(rec, "out") && rec.out !== undefined) {
       if (segments.length === 0) return rec.out;
       const fromOut = traverseSafePropertyPath(rec.out, segments);

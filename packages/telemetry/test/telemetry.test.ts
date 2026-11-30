@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import {
   MAX_TOTAL_PREVIEW_BYTES,
   PX_TELEMETRY_MIGRATION_SQL,
@@ -31,7 +31,7 @@ import {
 
 const db = (env as unknown as { DB: D1Like }).DB;
 
-describe("@poc/telemetry — schemas, D1 migration, redaction engine, 16 KB truncator, and signed pull", () => {
+describe("@tangebricks/telemetry — schemas, D1 migration, redaction engine, 16 KB truncator, and signed pull", () => {
   beforeEach(async () => {
     await ensureTelemetryTables(db);
     await db.batch([db.prepare("DELETE FROM px_step_events"), db.prepare("DELETE FROM px_runs")]);

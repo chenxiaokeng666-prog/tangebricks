@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
-import { GraphWorkflow, handleTelemetryEventsPullRequest, toyExecutors } from "@poc/runtime";
-import type { Graph } from "@poc/runtime";
-import { createRegistry } from "@poc/sdk";
-import type { D1Like, Executor } from "@poc/sdk";
+import { GraphWorkflow, handleTelemetryEventsPullRequest, toyExecutors } from "@tangebricks/runtime";
+import type { Graph } from "@tangebricks/runtime";
+import { createRegistry } from "@tangebricks/sdk";
+import type { D1Like, Executor } from "@tangebricks/sdk";
 import {
   TELEMETRY_SIGNATURE_HEADER,
   TelemetryWsFrameSchema,
@@ -20,7 +20,7 @@ import {
   signTelemetryPayload,
   signTelemetryWebhook,
   upsertRunRecord,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 import { app, ensureStudioD1Schema } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import { ensureTestProjectToken } from "./project-token.ts";

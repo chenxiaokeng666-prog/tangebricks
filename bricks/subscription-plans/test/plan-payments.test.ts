@@ -6,9 +6,9 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NotConfiguredError, applyMigration } from "@poc/sdk";
-import type { D1Like, PaymentGateway } from "@poc/sdk";
-import { createFakeGateway, walletCharger } from "@poc/credit-wallet";
+import { NotConfiguredError, applyMigration } from "@tangebricks/sdk";
+import type { D1Like, PaymentGateway } from "@tangebricks/sdk";
+import { createFakeGateway, walletCharger } from "@tangebricks/credit-wallet";
 import mwMigration from "../../multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import wallet0001 from "../../credit-wallet/migrations/0001_credit_wallet.sql?raw";
 import wallet0002 from "../../credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";

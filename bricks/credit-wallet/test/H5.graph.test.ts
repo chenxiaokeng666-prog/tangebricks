@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { record } from "@poc/harness";
-import { GraphInvalidError, RunRefusedError, runGraph, toyExecutors } from "@poc/runtime";
-import { createRegistry, toyRegistry } from "@poc/sdk";
-import type { BrickManifest, ExecutionContext, Executor, GraphEdge, GraphNode } from "@poc/sdk";
+import { record } from "@tangebricks/harness";
+import { GraphInvalidError, RunRefusedError, runGraph, toyExecutors } from "@tangebricks/runtime";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, ExecutionContext, Executor, GraphEdge, GraphNode } from "@tangebricks/sdk";
 import { applyMigration, creditWalletBricks, creditWalletExecutors, createWallet } from "../src/index.ts";
 import type { D1Like } from "../src/index.ts";
 import migration from "../migrations/0001_credit_wallet.sql?raw";

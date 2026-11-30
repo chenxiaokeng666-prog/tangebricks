@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { WORKSPACE_ADMIN_ROLES, refuseApiKeyCaller, workspaceRoleRefusal } from "@poc/sdk";
+import { WORKSPACE_ADMIN_ROLES, refuseApiKeyCaller, workspaceRoleRefusal } from "@tangebricks/sdk";
 import { IdentityFederationService, type SsoConnection, type SsoProviderType } from "./federation.ts";
 import { ssoMiddleware, type SsoEnv } from "./middleware.ts";
 

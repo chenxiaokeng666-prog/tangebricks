@@ -1,14 +1,14 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
-import type { BrickManifest, D1Like, Executor, Executors, Registry } from "@poc/sdk";
+import type { BrickManifest, D1Like, Executor, Executors, Registry } from "@tangebricks/sdk";
 import {
   buildExecutorsFromCatalog,
   buildRegistryFromCatalog,
   handleStepRehearsalRequest,
   handleWorkflowRerunRequest,
   handleWorkflowRunRequest,
-} from "@poc/runtime";
+} from "@tangebricks/runtime";
 import {
   REDACTED_PLACEHOLDER,
   TelemetryWsFrameSchema,

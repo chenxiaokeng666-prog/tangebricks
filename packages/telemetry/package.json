@@ -1,5 +1,5 @@
 {
-  "name": "@poc/telemetry",
+  "name": "@tangebricks/telemetry",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "test": "cd ../.. && vitest run packages/telemetry/test"
   },
   "dependencies": {
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "zod": "4.6.7"
   }
 }

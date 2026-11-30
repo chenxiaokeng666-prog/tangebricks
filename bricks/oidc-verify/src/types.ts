@@ -1,4 +1,4 @@
-import type { AuthUser } from "@poc/sdk";
+import type { AuthUser } from "@tangebricks/sdk";
 
 export type { AuthUser };
 

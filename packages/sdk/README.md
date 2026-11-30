@@ -1,4 +1,4 @@
-# @poc/sdk
+# @tangebricks/sdk
 
 Core SDK for ProjectX bricks and integrations on Cloudflare Workers and D1.
 
@@ -11,7 +11,7 @@ Multi-tenant data isolation is enforced at the database query abstraction layer 
 Wraps a `D1Like` database handle with tenant scoping bound to a verified `workspaceId`.
 
 ```ts
-import { scoped } from "@poc/sdk";
+import { scoped } from "@tangebricks/sdk";
 
 const s = scoped(env.DB, workspaceId);
 
@@ -58,7 +58,7 @@ const stmt = s.raw(
 The only sanctioned way to access global non-tenant tables (such as system tables listed in a manifest's `globalTables`). Requires a non-empty `reason` string for auditability.
 
 ```ts
-import { global } from "@poc/sdk";
+import { global } from "@tangebricks/sdk";
 
 const systemSettings = global(env.DB, "sys_settings", "system-configuration-reader");
 
@@ -170,13 +170,13 @@ Integration operations with `sideEffects: "write"` forward this key as `Idempote
 
 ## Using outside the monorepo
 
-The bricks import `@poc/sdk` at runtime, so a project outside this repo installs it next to them. See
+The bricks import `@tangebricks/sdk` at runtime, so a project outside this repo installs it next to them. See
 [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow.
 
 - **Install from a tarball.** Nothing is published to a registry (the package stays `"private": true`). Run
-  `pnpm pack` in `packages/sdk` and depend on the tarball: `"@poc/sdk": "file:./vendor/poc-sdk-0.0.0.tgz"`. Packed
-  bricks depend on `@poc/sdk` by version, so also add an override that points every `@poc/sdk` at the same tarball
-  (`"pnpm": { "overrides": { "@poc/sdk": "file:./vendor/poc-sdk-0.0.0.tgz" } }`, or npm's `"overrides"`).
+  `pnpm pack` in `packages/sdk` and depend on the tarball: `"@tangebricks/sdk": "file:./vendor/poc-sdk-0.0.0.tgz"`. Packed
+  bricks depend on `@tangebricks/sdk` by version, so also add an override that points every `@tangebricks/sdk` at the same tarball
+  (`"pnpm": { "overrides": { "@tangebricks/sdk": "file:./vendor/poc-sdk-0.0.0.tgz" } }`, or npm's `"overrides"`).
 - **What the tarball holds.** `src/`, this README, `LICENSE` and `NOTICE` (Apache-2.0). No migrations and no
   manifest: the SDK is not a brick.
 - **TypeScript sources.** There is one export, `"."`, pointing at `./src/index.ts`. Bundle the worker with wrangler or

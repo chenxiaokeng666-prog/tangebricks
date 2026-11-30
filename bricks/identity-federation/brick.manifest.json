@@ -46,7 +46,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/identity-federation",
+    "package": "@tangebricks/identity-federation",
     "routes": [
       {
         "factory": "createSsoRoutes",

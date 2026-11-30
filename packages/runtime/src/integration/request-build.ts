@@ -1,5 +1,5 @@
-import type { IntegrationManifestFile } from "@poc/assembler";
-import type { ExecutionContext } from "@poc/sdk";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import type { ExecutionContext } from "@tangebricks/sdk";
 import { isPlainObject } from "./redaction.ts";
 import { applyConnectionAuth, resolveConnectionForOperation } from "./auth.ts";
 import { parseLinkNextUrl } from "./pagination.ts";

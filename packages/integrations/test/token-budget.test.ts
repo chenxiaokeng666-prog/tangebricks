@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
-import { createMcpApp, createStaticTokenVerifier } from "@poc/mcp-server";
+import { catalog } from "@tangebricks/assembler/catalog";
+import { createMcpApp, createStaticTokenVerifier } from "@tangebricks/mcp-server";
 import { countBudgetTokens, runMcpTokenBudgetSuite } from "../../mcp-server/src/token-budget.ts";
 import mcpMigrationSql from "../../mcp-server/migrations/0001_mcp_server.sql?raw";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { measureIntegrationTokenMetrics } from "../src/index.ts";
 
 // Story 7.4: Session A's denominator, measured by the global setup (test/support/h9-emitted-source.ts).

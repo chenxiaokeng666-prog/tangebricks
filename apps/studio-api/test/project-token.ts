@@ -1,7 +1,7 @@
 // Test-only MCP token fixtures (story 0.15). They mint full-scope tokens from values a reader of the source can compute, so
 // they live with the tests and are never exported from the Worker module.
-import { sha256Hex } from "@poc/assembler";
-import { createEmptyBlueprint, semanticHash } from "@poc/blueprint";
+import { sha256Hex } from "@tangebricks/assembler";
+import { createEmptyBlueprint, semanticHash } from "@tangebricks/blueprint";
 import { STUDIO_MCP_SCOPES, ensureDefaultTestAuth } from "../src/auth.ts";
 import type { StudioMcpScope } from "../src/auth.ts";
 import type { StudioApiEnv } from "../src/index.ts";

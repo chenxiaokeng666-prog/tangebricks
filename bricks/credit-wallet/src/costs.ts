@@ -1,4 +1,4 @@
-import { scoped, toMilli } from "@poc/sdk";
+import { scoped, toMilli } from "@tangebricks/sdk";
 import type { D1Like } from "./d1.ts";
 import { createWallet } from "./wallet.ts";
 

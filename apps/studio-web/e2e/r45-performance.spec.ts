@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { assemble } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import { assemble } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
 import { computeMaxCompatible } from "../../../scripts/max-compatible.ts";
 
 test.describe("R45 Performance & Visual Layout Gate", () => {

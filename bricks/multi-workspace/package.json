@@ -1,5 +1,5 @@
 {
-  "name": "@poc/multi-workspace",
+  "name": "@tangebricks/multi-workspace",
   "version": "2.0.0",
   "private": true,
   "license": "Apache-2.0",
@@ -17,12 +17,12 @@
     "NOTICE"
   ],
   "dependencies": {
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "hono": "4.13.20",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@poc/harness": "workspace:*",
+    "@tangebricks/harness": "workspace:*",
     "vitest": "5.1.1"
   }
 }

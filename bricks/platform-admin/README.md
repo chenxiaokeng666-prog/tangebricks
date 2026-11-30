@@ -1,4 +1,4 @@
-# @poc/platform-admin
+# @tangebricks/platform-admin
 
 A console for platform operators: the people who run an app made of many workspaces. It grants credits, suspends and
 unsuspends workspaces, sets per-workspace feature-flag overrides and, if you turn it on, approves new users. Every change
@@ -64,7 +64,7 @@ wrangler secret put PX_PLATFORM_OPERATORS   # e.g. usr_8f2c41,usr_77ab09
 - The list is the only source, unless the host passes its own `isOperator` (below). No workspace role (an owner
   included), request header or body field makes anyone an operator.
 - No value or an empty value means nobody is an operator, so every route here answers 403 (fail closed).
-- The check (`isPlatformOperator` from `@poc/sdk`, or `isOperator`) runs before any input is read, on every route.
+- The check (`isPlatformOperator` from `@tangebricks/sdk`, or `isOperator`) runs before any input is read, on every route.
 - A request with no session answers 401, and anyone not on the list gets 403 `NOT_PLATFORM_OPERATOR`.
 - API keys are refused: 403 `API_KEY_FORBIDDEN` inside the brick. In an assembled app a key is never even an identity on
   these routes, because they are outside the workspace-guarded paths, so a key alone gets 401.
@@ -232,7 +232,7 @@ These writes check no workspace permission, each for its reason (manifest `permi
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow.
 
 - **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
-  depend on both tarballs (`file:` paths) and override `@poc/sdk` to the sdk tarball. Runtime dependencies: `@poc/sdk`,
+  depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball. Runtime dependencies: `@tangebricks/sdk`,
   `hono` and `zod`. audit-trail, credit-wallet and feature-flags are not dependencies: you pass their exports in.
 - **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
 - **Mount.** Not behind the workspace guard (operators act across workspaces), after your identity middleware:

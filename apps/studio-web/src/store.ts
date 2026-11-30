@@ -1,4 +1,4 @@
-import { computeSemanticDiff, createEmptyBlueprint, evaluateProposalSelection, normalizeBlueprintState, semanticHash } from "@poc/blueprint";
+import { computeSemanticDiff, createEmptyBlueprint, evaluateProposalSelection, normalizeBlueprintState, semanticHash } from "@tangebricks/blueprint";
 import { create } from "zustand";
 import {
   acceptProjectProposal,

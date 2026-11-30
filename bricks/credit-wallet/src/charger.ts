@@ -1,4 +1,4 @@
-import { findWorkspaceState, hasWorkspaceRegistry, scoped } from "@poc/sdk";
+import { findWorkspaceState, hasWorkspaceRegistry, scoped } from "@tangebricks/sdk";
 import { chargeAction, parseDefaultActionCosts } from "./costs.ts";
 import type { ChargeActionResult } from "./costs.ts";
 import type { D1Like } from "./d1.ts";

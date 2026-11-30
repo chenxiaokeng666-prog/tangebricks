@@ -1,7 +1,7 @@
-import { PX_TELEMETRY_MIGRATION_SQL, isTenantWorkspaceId as isRuntimeTenantWorkspaceId, runGraph, stepPolicyFor } from "@poc/runtime";
-import type { Graph, RunResult, TelemetryRunOptions } from "@poc/runtime";
-import { checkGraphBudget, validateGraph } from "@poc/sdk";
-import type { D1Like, Executors, Registry } from "@poc/sdk";
+import { PX_TELEMETRY_MIGRATION_SQL, isTenantWorkspaceId as isRuntimeTenantWorkspaceId, runGraph, stepPolicyFor } from "@tangebricks/runtime";
+import type { Graph, RunResult, TelemetryRunOptions } from "@tangebricks/runtime";
+import { checkGraphBudget, validateGraph } from "@tangebricks/sdk";
+import type { D1Like, Executors, Registry } from "@tangebricks/sdk";
 
 // How a stored graph is run as a Workflow. Everything here is plain code with no Cloudflare import, so it is tested in
 // Node against a fake step as well as in workerd against the real Workflow engine (graph-workflow.ts is the thin class

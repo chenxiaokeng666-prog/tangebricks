@@ -1,5 +1,5 @@
 // Story 1.20: which of a brick's manifest schedules are wired under its settings. Kept free of imports so Studio (web
-// and api) can use the exact rule the assembler applies (`@poc/assembler/schedules`).
+// and api) can use the exact rule the assembler applies (`@tangebricks/assembler/schedules`).
 
 /** A condition on one of a brick's settings: it holds while the setting `equals` a value, or differs from `notEquals`. */
 export type ScheduleSettingCondition = { setting: string; equals: number | string | boolean } | { setting: string; notEquals: number | string | boolean };

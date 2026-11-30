@@ -1,5 +1,5 @@
-import { FIDELITY_CODES } from "@poc/assembler";
-import { IntegrationManifestSchema, extractAuthConnectionFields, formatIssues, projectIntegrationToNodes } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
+import { IntegrationManifestSchema, extractAuthConnectionFields, formatIssues, projectIntegrationToNodes } from "@tangebricks/assembler";
 import { computeFidelity, ReportCollector } from "./report.ts";
 import type { ImportReport } from "./report.ts";
 import { parseCurationConfig } from "./curation.ts";

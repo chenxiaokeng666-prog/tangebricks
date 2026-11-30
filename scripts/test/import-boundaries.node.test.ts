@@ -74,12 +74,13 @@ describe("import boundary gate (pnpm lint:deps)", () => {
   });
 
   it("fails, naming the rule, when a package imports an app by path or by package name", () => {
-    const { status, output } = runWithSeeds({ [PACKAGE_SEED]: 'export * from "../../../apps/studio-api/src/index.ts";\nexport * from "@poc/studio-api";\n' }, [
-      PACKAGE_SEED_DIR,
-    ]);
+    const { status, output } = runWithSeeds(
+      { [PACKAGE_SEED]: 'export * from "../../../apps/studio-api/src/index.ts";\nexport * from "@tangebricks/studio-api";\n' },
+      [PACKAGE_SEED_DIR],
+    );
     expect(status, output).not.toBe(0);
     expect(output).toMatch(/package-no-app: packages\/harness\/boundary-seed-tmp\/seed\.ts → apps\/studio-api\/src\/index\.ts/);
-    expect(output).toMatch(/no-app-package-import: packages\/harness\/boundary-seed-tmp\/seed\.ts → node_modules\/@poc\/studio-api\//);
+    expect(output).toMatch(/no-app-package-import: packages\/harness\/boundary-seed-tmp\/seed\.ts → node_modules\/@tangebricks\/studio-api\//);
   });
 
   it("forbids an app package by name however it resolves (the importer's own node_modules or the root's)", () => {
@@ -89,12 +90,12 @@ describe("import boundary gate (pnpm lint:deps)", () => {
     const to = new RegExp(rule!.to.path!);
     for (const source of ["packages/deploy/src/index.ts", "bricks/credit-wallet/src/index.ts"]) expect(source).toMatch(from);
     for (const resolved of [
-      "packages/deploy/node_modules/@poc/studio-api/src/index.ts",
-      "bricks/credit-wallet/node_modules/@poc/studio-web/src/main.tsx",
-      "node_modules/@poc/studio-api/src/index.ts",
+      "packages/deploy/node_modules/@tangebricks/studio-api/src/index.ts",
+      "bricks/credit-wallet/node_modules/@tangebricks/studio-web/src/main.tsx",
+      "node_modules/@tangebricks/studio-api/src/index.ts",
     ])
       expect(resolved).toMatch(to);
-    expect("node_modules/@poc/studio-apix/src/index.ts").not.toMatch(to);
+    expect("node_modules/@tangebricks/studio-apix/src/index.ts").not.toMatch(to);
   });
 
   it("left no seed behind", () => {

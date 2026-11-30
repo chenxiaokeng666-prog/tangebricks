@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { PX_RATE_LIMITS_DDL, applyMigration, type D1Like } from "@poc/sdk";
-import { runBrickConformance } from "@poc/harness/conformance";
+import { PX_RATE_LIMITS_DDL, applyMigration, type D1Like } from "@tangebricks/sdk";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
 import { conformanceContext, CONFORMANCE_USER } from "../../multi-workspace/test/support/conformance-context.ts";
 import m0001 from "../migrations/0001_public_api_keys.sql?raw";
 import m0002 from "../migrations/0002_key_role_and_creator.sql?raw";

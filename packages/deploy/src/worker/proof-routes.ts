@@ -10,8 +10,8 @@ import {
   handleWorkflowRerunRequest,
   handleWorkflowRunRequest,
   signControlPlaneRequest,
-} from "@poc/runtime";
-import type { D1Like, Executors, Registry } from "@poc/sdk";
+} from "@tangebricks/runtime";
+import type { D1Like, Executors, Registry } from "@tangebricks/sdk";
 import { APP_WORKSPACE, GRAPH_TABLE, ID_PATTERN, LATENCY_TABLE, WORKFLOW_BINDING, isTenantWorkspaceId } from "./graph-run.ts";
 import { handleDataBrowserRequest } from "./data-browser.ts";
 import { createDeployBricks } from "./catalog-bricks.ts";
@@ -117,7 +117,7 @@ function controlPlaneSecret(env: ProofEnv): string | null {
 export const WORKFLOW_RUNS_PATH = "/__px/workflow-runs";
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// The signing scheme lives in @poc/telemetry (the pull handlers verify it too); these names stay exported from here for the
+// The signing scheme lives in @tangebricks/telemetry (the pull handlers verify it too); these names stay exported from here for the
 // H11 driver, the smoke scripts and the tests. `signControlPlaneRequest` takes the path with its query string (or a URL).
 export { SIGNATURE_WINDOW_SECONDS, SIGNED_AT_HEADER, controlPlaneCanonical, signControlPlaneRequest };
 

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { D1Like } from "@poc/sdk";
-import { upsertRunRecord, insertStepEvent } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { upsertRunRecord, insertStepEvent } from "@tangebricks/telemetry";
 import { app, ensureStudioD1Schema } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import { signInTestHuman } from "./human-session.ts";

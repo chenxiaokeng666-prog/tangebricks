@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import type { D1Like, RequestContext } from "@poc/sdk";
-import { WORKSPACE_ADMIN_ROLES, workspaceRoleRefusal } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
+import { WORKSPACE_ADMIN_ROLES, workspaceRoleRefusal } from "@tangebricks/sdk";
 import { AssetService, MAX_LIST_LIMIT, MAX_LIST_OFFSET, contentDispositionAttachment, isActiveContentType } from "./assets.ts";
 import type { R2Like } from "./assets.ts";
 

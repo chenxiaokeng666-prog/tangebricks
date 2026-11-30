@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { UserProfileService, type UserProfile } from "./profile.ts";
 
 export interface ProfileEnv {

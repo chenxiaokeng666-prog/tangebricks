@@ -7,7 +7,7 @@ import type {
   OutboundMessage,
   SenderVerification,
   StatusWebhookResult,
-} from "@poc/sdk";
+} from "@tangebricks/sdk";
 import { guardedFetch, isRetryableResponse, isUnavailableStatus, nonEmpty, retryAfterMs, thrownErrorCode } from "./delivery-http.ts";
 import type { DeliveryAdapterHttpOptions } from "./delivery-http.ts";
 import { constantTimeEqual, hmacSha256, toHex } from "./webhook-signature.ts";

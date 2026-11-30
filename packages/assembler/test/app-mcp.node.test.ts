@@ -84,7 +84,7 @@ describe("mounting the app's MCP server (story 3.8)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const entry = result.files["src/index.ts"]!;
-    expect(entry).toContain('import { createAppMcpHandler, createHttpGuard } from "@poc/sdk";');
+    expect(entry).toContain('import { createAppMcpHandler, createHttpGuard } from "@tangebricks/sdk";');
     expect(entry).toContain('import { recorder } from "@x/audit-brick";');
     expect(entry).toContain('import { createKeyRoutes, keyIdentity, keyMcpAuth } from "@x/key-brick";');
     expect(entry).toContain('import mcpTools from "../mcp-tools.json";');

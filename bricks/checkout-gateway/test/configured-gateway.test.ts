@@ -2,17 +2,17 @@ import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NotConfiguredError, applyMigration } from "@poc/sdk";
-import type { D1Like, PaymentGateway } from "@poc/sdk";
+import { NotConfiguredError, applyMigration } from "@tangebricks/sdk";
+import type { D1Like, PaymentGateway } from "@tangebricks/sdk";
 import migration from "../migrations/0001_checkout_gateway.sql?raw";
 import migration0002 from "../migrations/0002_verified_payments.sql?raw";
 import { createCheckoutRoutes } from "../src/index.ts";
 import type { CheckoutEnv, CheckoutRoutesOptions } from "../src/index.ts";
 // Test only: the wallet brick's fake gateway (the same provider-neutral PaymentGateway). Nothing in src imports it.
-import { createFakeGateway } from "@poc/credit-wallet";
+import { createFakeGateway } from "@tangebricks/credit-wallet";
 
 // Story 3.6: the configured gateway path (a resolver the assembler passes when paymentProvider is set), with a stub
-// resolver standing in for @poc/gateway-adapters/configured: what checkout hands it, and every refusal on the way.
+// resolver standing in for @tangebricks/gateway-adapters/configured: what checkout hands it, and every refusal on the way.
 
 const db = env.DB as D1Like;
 const WS = "ws_checkout_configured";

@@ -3,7 +3,7 @@
 //
 // - A brick (bricks/<id>/src, test, client) imports only its own files by relative path, plus packages its own
 //   package.json declares (dependencies, devDependencies or peerDependencies), through their entry point and `exports`,
-//   plus node built-ins and cloudflare:* modules. @poc/sdk is declared by every brick.
+//   plus node built-ins and cloudflare:* modules. @tangebricks/sdk is declared by every brick.
 // - No brick reaches into another brick's folder by path, and no package reaches into a brick's folder by path.
 // - packages/* never import apps/*.
 //
@@ -19,15 +19,15 @@ const ticket = "story 1.30 (ticket 30)";
 const REASON = {
   stubs:
     "multi-workspace's test stubs (stubWorkspaceContext, stubIdentity) are shared by other bricks' tests. They are test " +
-    "code, so they are not in @poc/multi-workspace's exports or tarball; the proven bricks' copies of these imports also " +
+    "code, so they are not in @tangebricks/multi-workspace's exports or tarball; the proven bricks' copies of these imports also " +
     "feed the proof inputsHash. Follow-up: a shared test-support package.",
   conformanceStub:
     "multi-workspace's conformance stub (conformanceContext) stands in for the identity and workspace middleware when a " +
     "brick runs the shared conformance kit (story 3.2). Test code shared by several bricks' tests, not in " +
-    "@poc/multi-workspace's exports or tarball. Follow-up: a shared test-support package.",
+    "@tangebricks/multi-workspace's exports or tarball. Follow-up: a shared test-support package.",
   sqliteD1:
     "credit-wallet's Node SQLite D1 adapter (client/test/support/sqlite-d1.ts) is test code reused by Node-side tests; it " +
-    "is not part of @poc/credit-wallet's exports. Follow-up: move it to a shared test-support package.",
+    "is not part of @tangebricks/credit-wallet's exports. Follow-up: move it to a shared test-support package.",
   repoTestHarness:
     "Repo-level test harness (test/support/*, scripts/max-compatible.ts) that assembles and runs emitted projects; brick " +
     "tests that check the assembled output use it. It is not a package to declare.",
@@ -36,7 +36,7 @@ const REASON = {
     "it under apps/ is a separate change. Test only; no package src imports an app.",
   packageTestToBrick:
     "Package test that imports brick source by path. packages/*/test feeds the proof inputsHash, so switching to the " +
-    "@poc/<brick> entry is a separate change. Test only.",
+    "@tangebricks/<brick> entry is a separate change. Test only.",
   h12Glue:
     "H12 demo client and rehearsal: the file's sha256 is pinned by the recorded live H12 run (packages/deploy/src/h12.ts " +
     "GLUE_SCAN_FILES), so it must stay byte for byte. Demo client and test only; see the deploy -> credit-wallet decision.",
@@ -226,7 +226,7 @@ const RULES = [
   },
   {
     name: "package-no-path-into-brick",
-    comment: "A package reaches a brick only through the brick's package entry (@poc/<brick>), never by path.",
+    comment: "A package reaches a brick only through the brick's package entry (@tangebricks/<brick>), never by path.",
     from: { path: "^packages/" },
     to: { path: "^bricks/[^/]+/" },
   },
@@ -237,11 +237,11 @@ const RULES = [
     to: { path: "^apps/" },
   },
   {
-    // With preserveSymlinks, `@poc/studio-api` resolves under the importer's (or the root's) node_modules, not apps/.
+    // With preserveSymlinks, `@tangebricks/studio-api` resolves under the importer's (or the root's) node_modules, not apps/.
     name: "no-app-package-import",
-    comment: "packages/* and bricks/* never import an app package by name (@poc/studio-api, @poc/studio-web).",
+    comment: "packages/* and bricks/* never import an app package by name (@tangebricks/studio-api, @tangebricks/studio-web).",
     from: { path: "^(packages|bricks)/" },
-    to: { path: "(^|/)node_modules/@poc/studio-(api|web)(/|$)" },
+    to: { path: "(^|/)node_modules/@tangebricks/studio-(api|web)(/|$)" },
   },
 ];
 

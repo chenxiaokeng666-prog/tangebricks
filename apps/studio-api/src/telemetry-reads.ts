@@ -1,7 +1,7 @@
 // Studio's project-confined telemetry reads (story 1.4), shared by the studio-api routes and the Studio web tests that
 // stand in for them, so both exercise the same code.
-import type { D1Like } from "@poc/sdk";
-import { handleTelemetryLogsPullRequest, signControlPlaneRequest } from "@poc/telemetry";
+import type { D1Like } from "@tangebricks/sdk";
+import { handleTelemetryLogsPullRequest, signControlPlaneRequest } from "@tangebricks/telemetry";
 
 /**
  * Reads a project's structured logs the way the logs route does: the caller's query is forwarded to the in-process

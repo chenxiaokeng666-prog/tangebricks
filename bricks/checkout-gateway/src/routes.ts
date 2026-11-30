@@ -9,7 +9,7 @@ import {
   type GatewayOrder,
   type PaymentGateway,
   type WebhookVerification,
-} from "@poc/sdk";
+} from "@tangebricks/sdk";
 import { CheckoutService, calculateTax, type GatewayType } from "./checkout.ts";
 import { checkoutMiddleware, type CheckoutEnv } from "./middleware.ts";
 
@@ -29,7 +29,7 @@ export interface CheckoutRoutesOptions {
   currency?: string;
   /**
    * Story 3.6: builds a real provider's gateway per request from configuration (the assembler passes
-   * `resolvePaymentGateway` from `@poc/gateway-adapters/configured` when `paymentProvider` is set). Used only when no
+   * `resolvePaymentGateway` from `@tangebricks/gateway-adapters/configured` when `paymentProvider` is set). Used only when no
    * `gateway` is passed. Its keys come from the Worker's secrets in `env`, never from options.
    */
   gatewayResolver?: PaymentGatewayResolver;
@@ -46,7 +46,7 @@ const WEBHOOK_SECRET_NAME = "PX_CHECKOUT_WEBHOOK_SECRET";
 
 /**
  * Story 3.6: what checkout hands a configured gateway resolver for one request, written out here (structurally the same
- * as `@poc/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
+ * as `@tangebricks/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
  */
 interface PaymentGatewayRequest {
   provider: string | undefined;

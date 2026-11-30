@@ -1,5 +1,5 @@
-import { scoped, global } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { scoped, global } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "dead_letter";
 

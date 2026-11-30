@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { codeLines } from "@poc/harness";
+import { codeLines } from "@tangebricks/harness";
 import { createClient, describeProbe, findSecrets, forEvidence, onlyReads, runProbe } from "../src/provisioner/index.ts";
 import type { CallRecord } from "../src/provisioner/index.ts";
 import { createFakeCloudflare } from "./support/fake-cloudflare.ts";

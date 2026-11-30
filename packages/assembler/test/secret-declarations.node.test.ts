@@ -16,7 +16,7 @@ const baseBrick = {
   routePrefixes: ["my-brick"],
   npmDependencies: {},
   settings: {},
-  worker: { package: "@poc/my-brick", routes: [] },
+  worker: { package: "@tangebricks/my-brick", routes: [] },
 };
 
 describe("manifest secret declarations (story 1.19)", () => {

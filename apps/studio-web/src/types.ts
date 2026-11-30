@@ -1,5 +1,5 @@
-import { enabledSchedules } from "@poc/assembler/schedules";
-import type { ScheduleSettingCondition } from "@poc/assembler/schedules";
+import { enabledSchedules } from "@tangebricks/assembler/schedules";
+import type { ScheduleSettingCondition } from "@tangebricks/assembler/schedules";
 import {
   ENTITY_NAME_PATTERN,
   ENTITY_RELATION_PATTERN,
@@ -11,9 +11,9 @@ import {
   createEmptyBlueprint,
   normalizeBlueprintState,
   semanticHash as canonicalSemanticHash,
-} from "@poc/blueprint";
-import { RESERVED_FIELD_NAMES } from "@poc/sdk";
-import { extractStepExpressionPills, extractTemplatePlaceholders, validateStepExpression } from "@poc/runtime/expressions";
+} from "@tangebricks/blueprint";
+import { RESERVED_FIELD_NAMES } from "@tangebricks/sdk";
+import { extractStepExpressionPills, extractTemplatePlaceholders, validateStepExpression } from "@tangebricks/runtime/expressions";
 import type {
   BlueprintMetadata,
   BlueprintState as CanonicalBlueprintState,
@@ -30,7 +30,7 @@ import type {
   WorkflowEdge,
   WorkflowNode,
   WorkflowTrigger,
-} from "@poc/blueprint";
+} from "@tangebricks/blueprint";
 import catalogDataJson from "./catalog-data.json";
 import presetsDataJson from "./presets-data.json";
 
@@ -2392,7 +2392,7 @@ export function computeStudioValidationIssues(
     }
   };
 
-  // 1. Convert @poc/blueprint readiness.needs into navigable StudioValidationIssues
+  // 1. Convert @tangebricks/blueprint readiness.needs into navigable StudioValidationIssues
   for (const need of effectiveReadiness.needs) {
     const pathParts = (need.path ?? "").split(".");
     const parsedBrickId = pathParts[0] === "bricks" ? pathParts[1] : undefined;

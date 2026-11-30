@@ -67,7 +67,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/data-privacy-gdpr",
+    "package": "@tangebricks/data-privacy-gdpr",
     "routes": [
       {
         "factory": "createPrivacyRoutes",

@@ -46,7 +46,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/document-pdf",
+    "package": "@tangebricks/document-pdf",
     "routes": [
       {
         "factory": "createDocumentRoutes",

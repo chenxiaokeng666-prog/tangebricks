@@ -1,4 +1,4 @@
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 export type SuperAdminRole = "super_admin" | "support_agent" | "auditor";
 export type TenantStatus = "active" | "suspended" | "read_only";

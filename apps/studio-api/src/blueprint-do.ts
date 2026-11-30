@@ -1,6 +1,6 @@
 import type { DurableObject as CfDurableObject } from "cloudflare:workers";
 import { STUDIO_PREVIEW_WORKSPACE } from "./preview-workspace.ts";
-import { catalog } from "@poc/assembler/catalog";
+import { catalog } from "@tangebricks/assembler/catalog";
 
 const DurableObjectBase = (await import("cloudflare:workers")
   .then((m) => m.DurableObject)
@@ -43,7 +43,7 @@ import {
   exportBlueprintBundle,
   parseBlueprintBundle,
   semanticHash,
-} from "@poc/blueprint";
+} from "@tangebricks/blueprint";
 
 const catalogNodeRegistry = buildCatalogNodeRegistry(catalog);
 import type {
@@ -55,11 +55,11 @@ import type {
   ProposalStatus,
   ReadinessResult,
   SemanticDiff,
-} from "@poc/blueprint";
-import { PX_RATE_LIMITS_DDL, applyMigration, hashLegacySessionTokensOnce } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { PX_TELEMETRY_MIGRATION_SQL, ensureTelemetryTables } from "@poc/telemetry";
-import type { RunRecord, StepEvent, TelemetryWebhookPayload, TelemetryWsFrame } from "@poc/telemetry";
+} from "@tangebricks/blueprint";
+import { PX_RATE_LIMITS_DDL, applyMigration, hashLegacySessionTokensOnce } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { PX_TELEMETRY_MIGRATION_SQL, ensureTelemetryTables } from "@tangebricks/telemetry";
+import type { RunRecord, StepEvent, TelemetryWebhookPayload, TelemetryWsFrame } from "@tangebricks/telemetry";
 
 export interface StudioApiEnv {
   BLUEPRINT_DO: DurableObjectNamespace;
@@ -80,7 +80,7 @@ export interface StudioApiEnv {
   PX_TOKEN_KEK_VERSION?: string;
   PX_TOKEN_KEK_MAP?: Record<number, string>;
   PX_TELEMETRY_SECRET?: string;
-  /** Story 0.21: per-bucket rate-limit overrides, JSON `{ "<bucket>": { "limit": n, "windowSeconds": n } }` (see @poc/sdk rateLimit). */
+  /** Story 0.21: per-bucket rate-limit overrides, JSON `{ "<bucket>": { "limit": n, "windowSeconds": n } }` (see @tangebricks/sdk rateLimit). */
   PX_RATE_LIMITS?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;

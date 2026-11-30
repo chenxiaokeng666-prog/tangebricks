@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema } from "@poc/assembler";
-import type { IntegrationManifestFile } from "@poc/assembler";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
 import { callOperation } from "../src/index.ts";
 
 const compositeAuthManifest: IntegrationManifestFile = IntegrationManifestSchema.parse({

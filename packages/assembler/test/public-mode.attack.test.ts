@@ -6,7 +6,7 @@
 // and the other probes must still need the key. Nothing an attack sends may reach a write.
 import { env } from "cloudflare:workers";
 import { describe, expect, test, vi } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { catalog } from "../catalog.generated.ts";
 import { createGatedWorker } from "../../deploy/src/worker/gate.ts";
 import { WORKFLOW_RUNS_PATH } from "../../deploy/src/worker/proof-routes.ts";

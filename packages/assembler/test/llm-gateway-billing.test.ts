@@ -2,7 +2,7 @@
 // credit-wallet are both enabled, so the assembler wires credit-wallet's walletCharger into llm-gateway's routes
 // (`$capability`); llm-gateway does not import credit-wallet. No provider is connected in the assembled app, so a fake
 // provider stands in for "workers-ai" (the default provider) by replacing LlmGatewayService's adapter lookup.
-// (Imported by path: it resolves to the same module the assembled entry imports as @poc/llm-gateway.)
+// (Imported by path: it resolves to the same module the assembled entry imports as @tangebricks/llm-gateway.)
 //
 //   - Alice generates in workspace A: A's real wallet is debited the call's maximum once (ledger key ai:<log id>) and
 //     the unused part refunded once (ai:<log id>:refund), so it pays the model's actual cost; Bob's workspace B keeps
@@ -15,10 +15,10 @@
 // credits per 1000 tokens, and maxTokens has a hard ceiling of 256 (a request asking for more is clamped).
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { LlmGatewayService } from "../../../bricks/llm-gateway/src/index.ts";
 import type { LlmProviderAdapter } from "../../../bricks/llm-gateway/src/index.ts";
-import { createWallet } from "@poc/credit-wallet";
+import { createWallet } from "@tangebricks/credit-wallet";
 import { call, resetAndMigrate } from "./support/assembled-app.ts";
 import type { App } from "./support/assembled-app.ts";
 
@@ -96,7 +96,7 @@ afterEach(() => {
 describe("AI generation is billed to the workspace wallet in the assembled max-compatible app (story 1.13)", () => {
   test("the emitted app wires credit-wallet's walletCharger into llm-gateway's routes", () => {
     expect(entrySource, "out/max-compatible/src/index.ts was not assembled").toBeDefined();
-    expect(entrySource).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@poc\/credit-wallet";/);
+    expect(entrySource).toMatch(/import \{[^}]*\bwalletCharger\b[^}]*\} from "@tangebricks\/credit-wallet";/);
     expect(entrySource!.match(/createAiRoutes\(([^)]*)\)/)?.[1]).toContain("charger: walletCharger");
   });
 

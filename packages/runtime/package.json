@@ -1,5 +1,5 @@
 {
-  "name": "@poc/runtime",
+  "name": "@tangebricks/runtime",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,10 +11,10 @@
     "test": "cd ../.. && vitest run packages/runtime/test"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
-    "@poc/core-nodes": "workspace:*",
-    "@poc/sdk": "workspace:*",
-    "@poc/telemetry": "workspace:*"
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/core-nodes": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
+    "@tangebricks/telemetry": "workspace:*"
   },
   "devDependencies": {
     "zod": "4.6.7"

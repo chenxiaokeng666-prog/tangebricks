@@ -1,5 +1,5 @@
 {
-  "name": "@poc/public-api-keys",
+  "name": "@tangebricks/public-api-keys",
   "version": "3.1.0",
   "private": true,
   "type": "module",
@@ -7,12 +7,12 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "hono": "4.13.20",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@poc/harness": "workspace:*",
+    "@tangebricks/harness": "workspace:*",
     "vitest": "5.1.1"
   }
 }

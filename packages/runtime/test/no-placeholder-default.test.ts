@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
+import { catalog } from "@tangebricks/assembler/catalog";
 import {
   PLACEHOLDER_BRICK_EXECUTOR_MODULES,
   assertNoPlaceholderExecutors,

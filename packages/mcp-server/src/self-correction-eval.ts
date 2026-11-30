@@ -1,5 +1,5 @@
-import { ActionableIssueSchema, createEmptyBlueprint } from "@poc/blueprint";
-import type { ActionableIssue, BlueprintState } from "@poc/blueprint";
+import { ActionableIssueSchema, createEmptyBlueprint } from "@tangebricks/blueprint";
+import type { ActionableIssue, BlueprintState } from "@tangebricks/blueprint";
 import type { ToolContext } from "./tools.ts";
 import { TOOLS } from "./tools.ts";
 

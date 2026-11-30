@@ -2,7 +2,7 @@
 
 An app that already runs in production does not have to move onto bricks in one release. It can move one route group
 at a time behind a switch it flips with an env var, check each group in production, and flip it back if something is
-wrong. `@poc/sdk` ships that switch (`migration-switch`), a way to count which code answered each group, and a common
+wrong. `@tangebricks/sdk` ships that switch (`migration-switch`), a way to count which code answered each group, and a common
 shape for shadow comparisons.
 
 ## The strangler pattern
@@ -46,8 +46,8 @@ When a brick's router can answer a group's paths on its own, mount `routeSwitch`
 after the group's auth, workspace and rate-limit middleware, so those run whichever handler answers:
 
 ```ts
-import { routeSwitch } from "@poc/sdk";
-import { createWorkspaceRoutes } from "@poc/multi-workspace";
+import { routeSwitch } from "@tangebricks/sdk";
+import { createWorkspaceRoutes } from "@tangebricks/multi-workspace";
 
 const workspacesBrick = new Hono().route("/v1", createWorkspaceRoutes());
 app.use("/v1/workspaces/*", routeSwitch("workspaces", workspacesBrick));
@@ -64,7 +64,7 @@ Some groups cannot be a separate router: an auth middleware, a rate limiter, an 
 them in place with `resolveRouteTarget` and note the answer for telemetry:
 
 ```ts
-import { noteRouteHandler, resolveRouteTarget } from "@poc/sdk";
+import { noteRouteHandler, resolveRouteTarget } from "@tangebricks/sdk";
 
 const target = resolveRouteTarget(c.env.ROUTE_SWITCH, "auth", { hasBrick: true });
 noteRouteHandler(c, "auth", target);
@@ -104,7 +104,7 @@ wrangler config:
 and mount the middleware first, before anything that can answer:
 
 ```ts
-import { migrationTelemetry } from "@poc/sdk";
+import { migrationTelemetry } from "@tangebricks/sdk";
 
 app.use("*", migrationTelemetry({ dataset: (env) => (env as { MIGRATION_TELEMETRY?: AnalyticsEngineDataset }).MIGRATION_TELEMETRY }));
 ```
@@ -137,7 +137,7 @@ each group sends to each handler.
 
 Studio shows an app that uses bricks as a connected project: which bricks it runs, where each route group's switch
 stands, and how its shadow comparisons look. It gets these from a small read-only endpoint the app mounts from
-`@poc/sdk`, so Studio never reads the app's code or database. The endpoint is opt-in and off until a key is set.
+`@tangebricks/sdk`, so Studio never reads the app's code or database. The endpoint is opt-in and off until a key is set.
 
 ### Mounting
 
@@ -148,10 +148,10 @@ mount it in a sub-app, pass the full request path as `path`.
 
 ```ts
 import { Hono } from "hono";
-import { DEFAULT_STATUS_PATH, projectStatus } from "@poc/sdk";
-import type { ProjectShadowReport } from "@poc/sdk";
-import { reconcileWallets, walletShadowReport } from "@poc/credit-wallet";
-import type { ReconcileRow } from "@poc/credit-wallet";
+import { DEFAULT_STATUS_PATH, projectStatus } from "@tangebricks/sdk";
+import type { ProjectShadowReport } from "@tangebricks/sdk";
+import { reconcileWallets, walletShadowReport } from "@tangebricks/credit-wallet";
+import type { ReconcileRow } from "@tangebricks/credit-wallet";
 
 type Bindings = { DB: D1Database; STATUS: KVNamespace; TANGEBRICKS_STATUS_KEY?: string; ROUTE_SWITCH?: string };
 

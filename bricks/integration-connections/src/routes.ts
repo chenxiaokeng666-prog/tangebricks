@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { D1Like, RequestContext, StructuredLogger } from "@poc/sdk";
-import { WORKSPACE_ADMIN_ROLES, workspaceRoleRefusal } from "@poc/sdk";
-import { catalog } from "@poc/assembler/catalog";
-import type { IntegrationManifestFile } from "@poc/assembler";
+import type { D1Like, RequestContext, StructuredLogger } from "@tangebricks/sdk";
+import { WORKSPACE_ADMIN_ROLES, workspaceRoleRefusal } from "@tangebricks/sdk";
+import { catalog } from "@tangebricks/assembler/catalog";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
 import {
   IntegrationConnectionsError,
   completeWorkspaceOAuthCallback,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { D1Like, D1Statement, Executor, Executors } from "@poc/sdk";
-import { insertStepEvent, listStepEventsForRun, signControlPlaneRequest, upsertRunRecord } from "@poc/telemetry";
+import type { D1Like, D1Statement, Executor, Executors } from "@tangebricks/sdk";
+import { insertStepEvent, listStepEventsForRun, signControlPlaneRequest, upsertRunRecord } from "@tangebricks/telemetry";
 import { buildExecutorsFromCatalog, buildRegistryFromCatalog, executeWorkflowRun, handleWorkflowRerunRequest } from "../src/index.ts";
 
 function createInMemoryTelemetryDb(): D1Like {
@@ -100,7 +100,7 @@ function createInMemoryTelemetryDb(): D1Like {
   };
 }
 
-describe("Re-Run From Node & Pinned Step Output Short-Circuiting (@poc/runtime)", () => {
+describe("Re-Run From Node & Pinned Step Output Short-Circuiting (@tangebricks/runtime)", () => {
   const registry = buildRegistryFromCatalog();
 
   test("executes a 3-node workflow A -> B -> C where A has a side-effect counter and B fails on run 1; re-running from B executes B and C, succeeds, and leaves A's side-effect count at 1", async () => {

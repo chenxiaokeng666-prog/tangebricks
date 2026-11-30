@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { IntegrationManifestSchema } from "@poc/assembler";
-import type { IntegrationManifestFile } from "@poc/assembler";
-import type { ExecutionContext } from "@poc/sdk";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import type { ExecutionContext } from "@tangebricks/sdk";
 import { createIntegrationOperationExecutor } from "../src/index.ts";
 
 describe("UC2.3 runtime executor wireName handling", () => {

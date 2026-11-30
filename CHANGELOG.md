@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.15: the packages are renamed to `@tangebricks/*`
+
+Changed:
+
+- **Every workspace package and brick is renamed from `@poc/<name>` to `@tangebricks/<name>`** (the `@poc` scope on npm
+  belongs to someone else; the owner holds `@tangebricks`). Imports, dependencies, the assembler's emitted code, its
+  emitted `package.json` and "Assembled by" headers, the catalog, the bundler's aliases, eject, the lint and import
+  rules, the docs and the tests use the new names. Nothing is published to npm.
+- Ejected apps: the README now says the `@tangebricks/*` packages are installed from `vendor/` (`file:`), not from npm.
+- Unchanged: env, secret and binding names (`POC_ACCESS_KEY`, the `x-poc-key` header, `PX_*`, ...), the `poc:*`
+  scripts, the `/poc/*` routes and the `projectx` bin.
+
+Migration note (the only places the old names are still read):
+
+- A project assembled before the rename has files that start with `// Assembled by @poc/assembler` or
+  `// Emitted by @poc/assembler`. An upgrade still classifies them as generated (`classifyAssembledFile`).
+- A release source tree cut before the rename (story 6.1's `brickSourceRoot`) imports `@poc/*`. The bundler resolves
+  those imports inside that tree as their `@tangebricks/*` names.
+- Code outside this repository that imports `@poc/*` (a vendored tarball, an ejected app) keeps working with the copies
+  it has. It switches names when it next takes packages from a commit with the rename.
+
 ### Story 6.5: `projectx eject`
 
 Added:

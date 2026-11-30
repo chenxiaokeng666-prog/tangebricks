@@ -2,8 +2,8 @@ import { betterAuth } from "better-auth";
 import { getAdapter } from "better-auth/db/adapter";
 import { bearer } from "better-auth/plugins/bearer";
 import { magicLink } from "better-auth/plugins/magic-link";
-import { allowedOriginsFromEnv, hardenedBetterAuthOptions, hashedSessionDatabase, sessionCookieSecure } from "@poc/sdk";
-import type { AuthUser, D1Like, TransactionalEmail, TransactionalEmailSender } from "@poc/sdk";
+import { allowedOriginsFromEnv, hardenedBetterAuthOptions, hashedSessionDatabase, sessionCookieSecure } from "@tangebricks/sdk";
+import type { AuthUser, D1Like, TransactionalEmail, TransactionalEmailSender } from "@tangebricks/sdk";
 
 export type { AuthUser };
 

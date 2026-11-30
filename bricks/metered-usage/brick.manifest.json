@@ -74,7 +74,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/metered-usage",
+    "package": "@tangebricks/metered-usage",
     "routes": [
       {
         "factory": "createMeteringRoutes",

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { runBrickConformance } from "@poc/harness/conformance";
+import { runBrickConformance } from "@tangebricks/harness/conformance";
 import { createAuditRoutes } from "../src/index.ts";
 import { stubWorkspaceContext } from "../../multi-workspace/test/support/stub-workspace-context.ts";
 

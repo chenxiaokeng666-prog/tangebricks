@@ -1,5 +1,5 @@
-import { FIDELITY_CODES } from "@poc/assembler";
-import type { IntegrationOperation } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
+import type { IntegrationOperation } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import type { ImportReportElement, ReportCollector } from "./report.ts";
 import type { CurationConfig, CurationOperationOverlay } from "./curation.ts";

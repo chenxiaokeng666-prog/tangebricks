@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import type { D1Like, RequestContext } from "@poc/sdk";
-import { rateLimit } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
+import { rateLimit } from "@tangebricks/sdk";
 import { TrafficArmorService } from "./armor.ts";
 
 export interface ArmorEnv {

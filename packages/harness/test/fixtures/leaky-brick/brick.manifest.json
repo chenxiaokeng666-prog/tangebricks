@@ -21,7 +21,7 @@
   },
   "settings": {},
   "worker": {
-    "package": "@poc/leaky-brick",
+    "package": "@tangebricks/leaky-brick",
     "routes": [
       {
         "factory": "createLeakyRoutes",

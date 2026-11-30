@@ -121,7 +121,7 @@ describe("$permissions and qualified ids (story 3.4)", () => {
 describe("permission resolver mount (story 3.4)", () => {
   test("with rbac-policy, its resolver middleware is imported and mounted on every API route, before any brick's routes", () => {
     const entry = entryOf(["multi-workspace", "rbac-policy", "audit-trail"]);
-    expect(entry).toMatch(/import \{[^}]*\bpermissionResolverMiddleware\b[^}]*\} from "@poc\/rbac-policy";/);
+    expect(entry).toMatch(/import \{[^}]*\bpermissionResolverMiddleware\b[^}]*\} from "@tangebricks\/rbac-policy";/);
     const mount = entry.indexOf('app.use("/api/*", permissionResolverMiddleware);');
     expect(mount).toBeGreaterThan(-1);
     expect(mount).toBeLessThan(entry.indexOf("app.route("));

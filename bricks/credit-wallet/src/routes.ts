@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { D1Like, RequestContext, StructuredLogger } from "@poc/sdk";
+import type { D1Like, RequestContext, StructuredLogger } from "@tangebricks/sdk";
 import {
   NotConfiguredError,
   WORKSPACE_ADMIN_ROLES,
@@ -14,8 +14,8 @@ import {
   scoped,
   toMilli,
   workspaceRoleRefusal,
-} from "@poc/sdk";
-import type { WebhookVerification } from "@poc/sdk";
+} from "@tangebricks/sdk";
+import type { WebhookVerification } from "@tangebricks/sdk";
 import {
   MAX_ACTION_COST_MILLI,
   MAX_CHARGE_QUANTITY,
@@ -80,7 +80,7 @@ export interface WalletRoutesOptions {
   currency?: string;
   /**
    * Story 3.6: builds a real provider's gateway per request from configuration (the assembler passes
-   * `resolvePaymentGateway` from `@poc/gateway-adapters/configured` when `paymentProvider` is set). Used only when no
+   * `resolvePaymentGateway` from `@tangebricks/gateway-adapters/configured` when `paymentProvider` is set). Used only when no
    * `gateway` is passed. Its keys come from the Worker's secrets in `env`, never from options.
    */
   gatewayResolver?: PaymentGatewayResolver;
@@ -100,7 +100,7 @@ const WEBHOOK_SECRET_NAME = "PX_WALLET_WEBHOOK_SECRET";
 
 /**
  * Story 3.6: what the wallet hands a configured gateway resolver for one request. Written out here (structurally the
- * same as `@poc/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
+ * same as `@tangebricks/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
  */
 interface PaymentGatewayRequest {
   provider: string | undefined;

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { WORKSPACE_ADMIN_ROLES, platformOperatorRefusal, workspaceRoleRefusal } from "@poc/sdk";
+import { WORKSPACE_ADMIN_ROLES, platformOperatorRefusal, workspaceRoleRefusal } from "@tangebricks/sdk";
 import { FeatureFlagService } from "./flags.ts";
 import { featureFlagMiddleware } from "./middleware.ts";
 import type { FlagEnv } from "./middleware.ts";

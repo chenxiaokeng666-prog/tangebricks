@@ -1,4 +1,4 @@
-# @poc/multi-workspace
+# @tangebricks/multi-workspace
 
 Workspaces, memberships with roles, single-use invites, and the workspace guard every workspace-scoped brick sits
 behind. `workspaceMiddleware` resolves the caller's workspace from the `x-workspace-id` header, refuses anyone who is
@@ -75,14 +75,14 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
 `fixtures/external-app/` for a working project.
 
 - **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
-  depend on both tarballs (`file:` paths) and override `@poc/sdk` to the sdk tarball, so this brick's `@poc/sdk`
-  dependency resolves to it. Runtime dependencies: `@poc/sdk`, `hono` and `zod`.
+  depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball, so this brick's `@tangebricks/sdk`
+  dependency resolves to it. Runtime dependencies: `@tangebricks/sdk`, `hono` and `zod`.
 - **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
 - **Mount.** Mount the routes and put the guard in front of every workspace-scoped path of the other bricks:
 
   ```ts
   import { Hono } from "hono";
-  import { createWorkspaceRoutes, requireNotSuspended, workspaceMiddleware } from "@poc/multi-workspace";
+  import { createWorkspaceRoutes, requireNotSuspended, workspaceMiddleware } from "@tangebricks/multi-workspace";
 
   const app = new Hono();
   app.use("*", yourIdentityMiddleware); // sets c.set("user", { uid, email? })
@@ -103,7 +103,7 @@ See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-mono
   brick's rows.
 - **Migrate.** Apply the files listed under `migrations` in `brick.manifest.json`, in that order, to the D1 database
   bound as `DB` (with wrangler, after renaming the copies so they sort in manifest order across bricks; or with
-  `applyMigration` from `@poc/sdk`, called from bundled worker code). Apply this brick's migrations before the bricks that require
+  `applyMigration` from `@tangebricks/sdk`, called from bundled worker code). Apply this brick's migrations before the bricks that require
   `workspace-context`.
 - **Identity.** The brick authenticates no one. An earlier middleware of yours must verify the caller and set
   `user` to `{ uid, email?, emailVerified? }` (`id` is taken when there is no `uid`); without it every route answers

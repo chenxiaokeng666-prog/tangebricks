@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { D1Like, RequestContext } from "@poc/sdk";
-import { WORKSPACE_ADMIN_ROLES, pxEnvironment, workspaceRoleRefusal } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
+import { WORKSPACE_ADMIN_ROLES, pxEnvironment, workspaceRoleRefusal } from "@tangebricks/sdk";
 import {
   DEFAULT_MAX_TOKENS_CAP,
   DEFAULT_MODELS,

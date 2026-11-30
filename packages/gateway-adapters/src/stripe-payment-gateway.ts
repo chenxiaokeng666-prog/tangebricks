@@ -1,6 +1,6 @@
-import type { IntegrationManifestFile } from "@poc/assembler";
-import type { PaymentGateway } from "@poc/sdk";
-import { IntegrationCallError, callOperation, type IntegrationFetcher } from "@poc/runtime";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import type { PaymentGateway } from "@tangebricks/sdk";
+import { IntegrationCallError, callOperation, type IntegrationFetcher } from "@tangebricks/runtime";
 import { createStripeGatewayCore } from "./stripe-core.ts";
 
 export { GatewayNotSupportedError, STRIPE_UNSUPPORTED_CURRENCIES } from "./stripe-core.ts";

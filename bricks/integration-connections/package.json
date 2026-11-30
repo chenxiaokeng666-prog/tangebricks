@@ -1,5 +1,5 @@
 {
-  "name": "@poc/integration-connections",
+  "name": "@tangebricks/integration-connections",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,14 +8,14 @@
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "hono": "4.13.20",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@poc/multi-workspace": "workspace:*",
-    "@poc/runtime": "workspace:*",
+    "@tangebricks/multi-workspace": "workspace:*",
+    "@tangebricks/runtime": "workspace:*",
     "@testing-library/react": "16.3.3",
     "react": "19.3.1",
     "vitest": "5.1.1"

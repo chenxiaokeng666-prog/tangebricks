@@ -5,7 +5,7 @@
 Tangebricks is an open-source platform for building multi-tenant SaaS backends on the Cloudflare edge (Workers, D1, Workflows, Durable Objects) from reusable **bricks**: wallet, auth, workspaces, webhooks, audit trail and more. A blueprint names the bricks and entities you want; the assembler turns it into a Worker project, and the deploy tooling publishes it into **your own Cloudflare account**. A visual studio and an MCP endpoint let people and AI agents edit the same blueprint.
 
 - **Licence:** [Apache-2.0](LICENSE).
-- **Name:** the project is being renamed to Tangebricks. The repository is `tangebricks/tangebricks`; the code and the packages still use the old names (`projectx`, `@poc/*`), and that rename is planned and has not happened yet.
+- **Name:** the project is being renamed to Tangebricks. The repository is `tangebricks/tangebricks`; the code and the packages still use the old names (`projectx`, `@tangebricks/*`), and that rename is planned and has not happened yet.
 - **Where it runs:** your own Cloudflare account. There is no hosted service.
 - **Payments:** test mode only (beta). The wallet has no default payment gateway: until one is configured its payment routes answer 503 `NOT_CONFIGURED`. A Stripe adapter exists in `packages/gateway-adapters`; no live payment has been taken.
 

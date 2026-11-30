@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema, projectIntegrationToNodes } from "@poc/assembler";
+import { IntegrationManifestSchema, projectIntegrationToNodes } from "@tangebricks/assembler";
 import { extractGoogleDiscoveryOperations, extractOpenApi3Operations } from "../src/importer.ts";
 import { ReportCollector } from "../src/report.ts";
 

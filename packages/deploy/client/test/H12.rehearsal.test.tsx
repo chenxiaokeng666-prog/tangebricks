@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { parseHypotheses, verdict } from "@poc/harness";
+import { parseHypotheses, verdict } from "@tangebricks/harness";
 import { createWalletClient } from "../../../../bricks/credit-wallet/client/wallet-client.ts";
 import { GLUE_SCAN_FILES, SEED, SPEND, TOP_UP, canonical12, evaluateH12, formatCredits, runH12 } from "../../src/h12.ts";
 import type { H12Calls, H12Result } from "../../src/h12.ts";

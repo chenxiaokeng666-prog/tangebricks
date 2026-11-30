@@ -1,5 +1,5 @@
 {
-  "name": "@poc/blueprint",
+  "name": "@tangebricks/blueprint",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,8 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
-    "@poc/sdk": "workspace:*",
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "zod": "4.6.7"
   }
 }

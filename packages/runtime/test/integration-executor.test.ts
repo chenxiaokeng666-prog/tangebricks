@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema, projectIntegrationToNodes } from "@poc/assembler";
-import type { Catalog, IntegrationManifestFile } from "@poc/assembler";
-import { catalog as baseCatalog } from "@poc/assembler/catalog";
+import { IntegrationManifestSchema, projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { Catalog, IntegrationManifestFile } from "@tangebricks/assembler";
+import { catalog as baseCatalog } from "@tangebricks/assembler/catalog";
 import { buildExecutorsFromCatalog, buildRegistryFromCatalog, rehearseStep, runGraph } from "../src/index.ts";
 
 const slackManifest: IntegrationManifestFile = IntegrationManifestSchema.parse({

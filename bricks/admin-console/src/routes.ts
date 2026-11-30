@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { rejectForeignWorkspace } from "@poc/multi-workspace";
-import { platformOperatorRefusal } from "@poc/sdk";
+import { rejectForeignWorkspace } from "@tangebricks/multi-workspace";
+import { platformOperatorRefusal } from "@tangebricks/sdk";
 import { AdminConsoleService, type SuperAdminRole, type TenantStatus } from "./admin.ts";
 import { adminMiddleware, requireAdminRole, type AdminEnv } from "./middleware.ts";
 

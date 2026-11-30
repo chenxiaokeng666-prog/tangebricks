@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
-import { catalog } from "@poc/assembler/catalog";
+import { catalog } from "@tangebricks/assembler/catalog";
 import {
   EJECT_MARKER,
   WORKERS_TYPES_VERSION,
@@ -54,21 +54,22 @@ describe("ejecting the reference preset", () => {
           .map((p) => p.split("/")[1]),
       ),
     ].sort();
-    expect(vendorDirs).toEqual(result.vendored.map((name) => name.slice("@poc/".length)));
+    expect(vendorDirs).toEqual(result.vendored.map((name) => name.slice("@tangebricks/".length)));
     // Every brick of the blueprint is vendored, with the SDK it is built on.
-    const bricks = (reference.bricks as Array<string | { id: string }>).map((b) => `@poc/${typeof b === "string" ? b : b.id}`);
+    const bricks = (reference.bricks as Array<string | { id: string }>).map((b) => `@tangebricks/${typeof b === "string" ? b : b.id}`);
     for (const brick of bricks) expect(result.vendored).toContain(brick);
-    expect(result.vendored).toContain("@poc/sdk");
+    expect(result.vendored).toContain("@tangebricks/sdk");
     // Platform code the app does not import is not copied (the assembler, the deploy tool, the graph runtime).
-    for (const name of ["@poc/assembler", "@poc/deploy", "@poc/runtime", "@poc/cli"]) expect(result.vendored).not.toContain(name);
-    for (const name of result.vendored) expect(pkg.dependencies[name]).toBe(`file:./vendor/${name.slice("@poc/".length)}`);
+    for (const name of ["@tangebricks/assembler", "@tangebricks/deploy", "@tangebricks/runtime", "@tangebricks/cli"])
+      expect(result.vendored).not.toContain(name);
+    for (const name of result.vendored) expect(pkg.dependencies[name]).toBe(`file:./vendor/${name.slice("@tangebricks/".length)}`);
   });
 
   test("copies no tests or fixtures, and keeps each vendored package's licence", () => {
     const vendored = Object.keys(files).filter((p) => p.startsWith("vendor/"));
     expect(vendored.filter((p) => /\/(test|tests|fixtures|client)\//.test(p) || p.endsWith(".test.ts"))).toEqual([]);
     for (const name of result.vendored) {
-      const dir = `vendor/${name.slice("@poc/".length)}`;
+      const dir = `vendor/${name.slice("@tangebricks/".length)}`;
       expect(files[`${dir}/LICENSE`], dir).toContain("Apache License");
       expect(JSON.parse(files[`${dir}/package.json`]!)).toMatchObject({ name, license: "Apache-2.0", private: true });
     }
@@ -79,7 +80,7 @@ describe("ejecting the reference preset", () => {
     for (const [path, text] of Object.entries(files)) if (path.endsWith("package.json")) expect(text, path).not.toContain("workspace:");
     const locked = parseLockImporters(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8"));
     const lockedAnywhere = (dep: string) => [...locked.values()].some((deps) => deps.get(dep) === pkg.dependencies[dep]);
-    for (const dep of Object.keys(pkg.dependencies).filter((d) => !d.startsWith("@poc/"))) expect(lockedAnywhere(dep), dep).toBe(true);
+    for (const dep of Object.keys(pkg.dependencies).filter((d) => !d.startsWith("@tangebricks/"))) expect(lockedAnywhere(dep), dep).toBe(true);
     expect(pkg.devDependencies.wrangler).toBe(WRANGLER_VERSION);
   });
 
@@ -90,7 +91,7 @@ describe("ejecting the reference preset", () => {
     for (const [path, text] of Object.entries(files)) {
       if (path.startsWith("vendor/") || path.startsWith("migrations/")) continue;
       expect(text, path).not.toContain("Do not edit");
-      expect(text, path).not.toMatch(/^\/\/ (Assembled|Emitted) by @poc\/assembler/);
+      expect(text, path).not.toMatch(/^\/\/ (Assembled|Emitted) by @tangebricks\/assembler/);
     }
   });
 
@@ -176,10 +177,10 @@ describe("the self-check catches a folder that is not self-contained", () => {
       "outside the folder",
     ],
     ["a relative import that climbs out", "src/index.ts", (t: string) => `import "../../packages/sdk/src/index.ts";\n${t}`, "climbs out"],
-    ["a first-party import that is not vendored", "src/index.ts", (t: string) => `import "@poc/runtime";\n${t}`, "does not declare"],
+    ["a first-party import that is not vendored", "src/index.ts", (t: string) => `import "@tangebricks/runtime";\n${t}`, "does not declare"],
     ["an undeclared third-party import", "src/index.ts", (t: string) => `import "left-pad";\n${t}`, "does not declare"],
     ["a range instead of an exact version", "package.json", (t: string) => t.replace('"hono": "4.13.20"', '"hono": "^4.13.20"'), "not one exact version"],
-    ["a generated header left behind", "src/index.ts", (t: string) => `// Assembled by @poc/assembler. Do not edit.\n${t}`, "Do not edit"],
+    ["a generated header left behind", "src/index.ts", (t: string) => `// Assembled by @tangebricks/assembler. Do not edit.\n${t}`, "Do not edit"],
   ])("%s", (_label, path, edit, message) => {
     const problems = withChange(path, edit);
     expect(problems.join("\n")).toContain(message);
@@ -322,11 +323,12 @@ describe("every preset", () => {
     }
   });
 
-  test("a brick that imports @poc/assembler at run time is refused by name, with the chain", () => {
+  test("a brick that imports @tangebricks/assembler at run time is refused by name, with the chain", () => {
     const blueprint = { project: "hooks", identity: "core-auth", bricks: ["multi-workspace", "core-auth", "webhook-gateway"] };
     const result = planEject({ blueprint, catalog, repoRoot, date: DATE });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.join("\n")).toMatch(/^brick "webhook-gateway" cannot be ejected yet: .*@poc\/webhook-gateway -> @poc\/assembler/m);
+    if (!result.ok)
+      expect(result.errors.join("\n")).toMatch(/^brick "webhook-gateway" cannot be ejected yet: .*@tangebricks\/webhook-gateway -> @tangebricks\/assembler/m);
   });
 });
 
@@ -351,14 +353,14 @@ describe("the ejected app's readiness and settings", () => {
     expect(vars).not.toMatch(/^# DB=$/m);
   });
 
-  test("type-checking is set up, the app is not stamped with a licence, and the README warns about the npm scope", () => {
+  test("type-checking is set up, the app is not stamped with a licence, and the README says the packages come from vendor/, not npm", () => {
     const pkg = JSON.parse(files["package.json"]!) as { license?: string; scripts: Record<string, string>; devDependencies: Record<string, string> };
     expect(pkg.license).toBeUndefined();
     expect(pkg.scripts.typecheck).toBe("tsc --noEmit");
     expect(pkg.devDependencies["@cloudflare/workers-types"]).toBe(WORKERS_TYPES_VERSION);
     expect(pkg.devDependencies.typescript).toMatch(/^\d+\.\d+\.\d+$/);
     expect(JSON.parse(files["tsconfig.json"]!)).toMatchObject({ compilerOptions: { types: ["@cloudflare/workers-types"] } });
-    expect(files["README.md"]).toContain("belongs to someone else");
+    expect(files["README.md"]).toContain("packages are installed from `vendor/` (`file:./vendor/...`), not from npm.");
   });
 
   test("relative links in vendored READMEs that point outside the folder become plain text", () => {
@@ -416,7 +418,7 @@ describe("reading the lockfile", () => {
       "",
       "  bricks/a:",
       "    dependencies:",
-      "      '@poc/sdk':",
+      "      '@tangebricks/sdk':",
       "        specifier: workspace:*",
       "        version: link:../../packages/sdk",
       "      better-auth:",

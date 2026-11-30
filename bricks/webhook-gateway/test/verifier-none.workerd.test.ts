@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_webhook_gateway.sql?raw";
 import { createWebhookRoutes, WebhookService } from "../src/index.ts";
 import type { WebhookEnv, WebhookRouteOptions } from "../src/routes.ts";

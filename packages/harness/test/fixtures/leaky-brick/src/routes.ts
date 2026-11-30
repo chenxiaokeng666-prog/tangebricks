@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 
 export interface LeakyEnv {
   Bindings: {

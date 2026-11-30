@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { IntegrationManifestSchema, projectIntegrationToNodes } from "@poc/assembler";
-import type { Catalog, IntegrationManifestFile } from "@poc/assembler";
-import { applyOp, createEmptyBlueprint } from "@poc/blueprint";
-import type { BlueprintState } from "@poc/blueprint";
-import { TOOLS } from "@poc/mcp-server";
+import { IntegrationManifestSchema, projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { Catalog, IntegrationManifestFile } from "@tangebricks/assembler";
+import { applyOp, createEmptyBlueprint } from "@tangebricks/blueprint";
+import type { BlueprintState } from "@tangebricks/blueprint";
+import { TOOLS } from "@tangebricks/mcp-server";
 import { createIntegrationOperationExecutor } from "../src/integration-executor.ts";
-import type { ExecutionContext } from "@poc/sdk";
+import type { ExecutionContext } from "@tangebricks/sdk";
 
 const testManifestWithBlockingOp: IntegrationManifestFile = IntegrationManifestSchema.parse({
   manifestVersion: 2,

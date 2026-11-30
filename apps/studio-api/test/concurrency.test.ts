@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
-import { createEmptyBlueprint, targetKey } from "@poc/blueprint";
-import type { BlueprintState } from "@poc/blueprint";
+import { createEmptyBlueprint, targetKey } from "@tangebricks/blueprint";
+import type { BlueprintState } from "@tangebricks/blueprint";
 import { app } from "../src/index.ts";
 import type { AuthorAttribution, ConflictErrorPayload, ProjectStatePayload, StudioApiEnv } from "../src/index.ts";
 import { ensureTestProjectToken } from "./project-token.ts";

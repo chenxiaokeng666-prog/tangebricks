@@ -6,19 +6,19 @@
   "packageManager": "pnpm@10.18.0",
   "description": "A project outside the monorepo that installs the packed bricks. The test rewrites the tarball placeholders to file: paths.",
   "dependencies": {
-    "@poc/sdk": "TARBALL:@poc/sdk",
-    "@poc/multi-workspace": "TARBALL:@poc/multi-workspace",
-    "@poc/credit-wallet": "TARBALL:@poc/credit-wallet",
-    "@poc/audit-trail": "TARBALL:@poc/audit-trail",
-    "@poc/edge-traffic-armor": "TARBALL:@poc/edge-traffic-armor",
-    "@poc/oidc-verify": "TARBALL:@poc/oidc-verify",
-    "@poc/rbac-policy": "TARBALL:@poc/rbac-policy",
-    "@poc/platform-admin": "TARBALL:@poc/platform-admin",
+    "@tangebricks/sdk": "TARBALL:@tangebricks/sdk",
+    "@tangebricks/multi-workspace": "TARBALL:@tangebricks/multi-workspace",
+    "@tangebricks/credit-wallet": "TARBALL:@tangebricks/credit-wallet",
+    "@tangebricks/audit-trail": "TARBALL:@tangebricks/audit-trail",
+    "@tangebricks/edge-traffic-armor": "TARBALL:@tangebricks/edge-traffic-armor",
+    "@tangebricks/oidc-verify": "TARBALL:@tangebricks/oidc-verify",
+    "@tangebricks/rbac-policy": "TARBALL:@tangebricks/rbac-policy",
+    "@tangebricks/platform-admin": "TARBALL:@tangebricks/platform-admin",
     "hono": "4.13.20"
   },
   "pnpm": {
     "overrides": {
-      "@poc/sdk": "TARBALL:@poc/sdk"
+      "@tangebricks/sdk": "TARBALL:@tangebricks/sdk"
     }
   }
 }

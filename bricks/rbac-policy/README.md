@@ -1,4 +1,4 @@
-# @poc/rbac-policy
+# @tangebricks/rbac-policy
 
 Custom roles and permissions inside a workspace. A role is a named set of `resource:action` permissions (`*` allowed on
 either side); roles are assigned to members. `requirePermission(resource, action)` guards a route: the workspace owner
@@ -40,7 +40,7 @@ curl -X POST "$APP/api/roles/revoke" -b cookies.txt -H "Origin: $APP" -H "x-work
 Guard your own routes with it:
 
 ```ts
-import { requirePermission } from "@poc/rbac-policy";
+import { requirePermission } from "@tangebricks/rbac-policy";
 
 app.post("/api/invoices/:id/refund", requirePermission("billing", "refund"), async (c) => {
   /* only the owner, or a member holding billing:refund, billing:*, *:refund or *:* */
@@ -89,7 +89,7 @@ catalog (`permissions` in its manifest).
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow.
 
 - **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
-  depend on both tarballs (`file:` paths) and override `@poc/sdk` to the sdk tarball. Runtime dependencies: `@poc/sdk`,
+  depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball. Runtime dependencies: `@tangebricks/sdk`,
   `hono` and `zod`.
 - **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
 - **Mount.** The routes and `requirePermission` need the verified workspace: put multi-workspace's

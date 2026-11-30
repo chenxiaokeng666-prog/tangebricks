@@ -21,8 +21,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
 import { Hono } from "hono";
-import { attach, record } from "@poc/harness";
-import type { D1Like } from "@poc/sdk";
+import { attach, record } from "@tangebricks/harness";
+import type { D1Like } from "@tangebricks/sdk";
 import { catalog } from "../catalog.generated.ts";
 import { computeMaxCompatible } from "../../../scripts/max-compatible.ts";
 import { generateOpenApiSpec } from "../src/openapi.ts";

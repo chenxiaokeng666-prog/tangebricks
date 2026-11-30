@@ -261,7 +261,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/core-auth",
+    "package": "@tangebricks/core-auth",
     "guard": {
       "export": "sessionMiddleware",
       "capability": "user-identity"

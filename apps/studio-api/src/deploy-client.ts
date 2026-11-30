@@ -39,7 +39,7 @@ export interface StudioDeployOptions {
   budgetFor?: (accountId: string) => RequestBudget;
   /**
    * Turns an assembled project into the one ES module that is uploaded (the gate, the GraphRunner Workflow and the signed
-   * /__px routes around the project; see @poc/deploy bundleWorker). Bundling needs esbuild, so it runs where Studio runs in
+   * /__px routes around the project; see @tangebricks/deploy bundleWorker). Bundling needs esbuild, so it runs where Studio runs in
    * Node (the live proof script). Without it the HTTP path refuses to deploy rather than upload unbundled TypeScript.
    */
   bundle?: (input: {

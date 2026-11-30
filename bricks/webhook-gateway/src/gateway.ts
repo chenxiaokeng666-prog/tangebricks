@@ -1,6 +1,6 @@
-import { scoped, systemScope, type D1Like } from "@poc/sdk";
-import { WebhookSignatureSchemeSchema, type IntegrationManifestFile, type WebhookVerifierPreset } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import { scoped, systemScope, type D1Like } from "@tangebricks/sdk";
+import { WebhookSignatureSchemeSchema, type IntegrationManifestFile, type WebhookVerifierPreset } from "@tangebricks/assembler";
+import { catalog } from "@tangebricks/assembler/catalog";
 import { generateWebhookSecret, sha256HexString, unsealPxConnectionSecret, verifySharedSecret } from "./crypto.ts";
 import { verifyWithScheme, type WebhookSignatureScheme } from "./signature-scheme.ts";
 import { getDefaultSignatureHeader, getPreset, mapToDbVerifier, PRESETS, type PresetName } from "./presets.ts";

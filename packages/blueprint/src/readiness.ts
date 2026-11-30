@@ -1,7 +1,7 @@
-import { assemble, secretDeclarations } from "@poc/assembler";
-import type { BrickManifestFile, Catalog } from "@poc/assembler";
-import { validateGraph } from "@poc/sdk";
-import type { Registry } from "@poc/sdk";
+import { assemble, secretDeclarations } from "@tangebricks/assembler";
+import type { BrickManifestFile, Catalog } from "@tangebricks/assembler";
+import { validateGraph } from "@tangebricks/sdk";
+import type { Registry } from "@tangebricks/sdk";
 import { buildCatalogNodeRegistry } from "./apply.ts";
 import { toAssemblerBlueprint } from "./schema.ts";
 import type { BlueprintState } from "./schema.ts";

@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PX_RATE_LIMITS_DDL, applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { PX_RATE_LIMITS_DDL, applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_omnichannel_outbound.sql?raw";
 import migration2 from "../migrations/0002_sender_verification_and_credentials.sql?raw";
 import migration3 from "../migrations/0003_outbox.sql?raw";
@@ -24,7 +24,7 @@ import {
   storeTransactional,
   transactionalEmail,
 } from "../src/index.ts";
-import { createZeptoMailAdapter } from "@poc/gateway-adapters/zeptomail";
+import { createZeptoMailAdapter } from "@tangebricks/gateway-adapters/zeptomail";
 import type { MessageEnv } from "../src/routes.ts";
 import manifest from "../brick.manifest.json";
 

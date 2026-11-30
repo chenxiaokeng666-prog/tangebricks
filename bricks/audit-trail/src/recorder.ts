@@ -1,5 +1,5 @@
-import type { AuditActorType, AuditStatement, D1Like } from "@poc/sdk";
-import { auditStatement } from "@poc/sdk";
+import type { AuditActorType, AuditStatement, D1Like } from "@tangebricks/sdk";
+import { auditStatement } from "@tangebricks/sdk";
 
 /**
  * Story 2.6: the audit surface other bricks are handed through the assembler's `$capability` route option
@@ -9,7 +9,7 @@ import { auditStatement } from "@poc/sdk";
  * `POST /audit/events` route never sets; and every read here looks only at marked rows, so nothing a workspace member
  * posts can pose as a pending operation or an outcome. The log stays append-only: nothing here changes or removes a row.
  *
- * - `statement` builds an insert (`auditStatement` from @poc/sdk) for the caller to hand to a write that runs it right
+ * - `statement` builds an insert (`auditStatement` from @tangebricks/sdk) for the caller to hand to a write that runs it right
  *   after its change in one D1 batch; with `afterChange` it is written only if that change changed a row.
  * - `record` writes a row now, typically with `status: "pending"` before an action that cannot share a batch. With a
  *   `dedupeKey` it is written at most once per workspace and key (concurrent first attempts share one row), and the

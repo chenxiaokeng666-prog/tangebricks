@@ -1,4 +1,4 @@
-import type { D1Like, StructuredLogContext, StructuredLogLevel, StructuredLogger } from "@poc/sdk";
+import type { D1Like, StructuredLogContext, StructuredLogLevel, StructuredLogger } from "@tangebricks/sdk";
 import { z } from "zod";
 import { VALUE_PATTERNS, scrubValuePatterns, type ValuePattern } from "./value-patterns.ts";
 

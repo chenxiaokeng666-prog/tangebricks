@@ -1,6 +1,6 @@
 # Changelog
 
-`@poc/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
+`@tangebricks/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
 changes are listed here.
 
 ## Story 3.8 — the MCP server of an assembled app

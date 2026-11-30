@@ -2,7 +2,7 @@
 // store, never in STUDIO_DB; for preview that is the active sandbox D1. Tests that need fixture rows activate a sandbox
 // for the project here (a `studio_sandboxes` row plus the platform's sandbox database) and write the fixtures straight
 // to that database, as an operator would.
-import type { D1Like } from "@poc/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { getStudioSandboxPlatform } from "../src/index.ts";
 
 export interface TestSandboxDataStore {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import * as assembler from "@poc/assembler";
-import type { IntegrationManifestFile } from "@poc/assembler";
+import * as assembler from "@tangebricks/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
 import { callOperation, createIntegrationOperationExecutor } from "../src/index.ts";
 
 describe("UC3.8: integration response semantics and pagination", () => {

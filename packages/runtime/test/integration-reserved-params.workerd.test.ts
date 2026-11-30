@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { IntegrationManifestFile } from "@poc/assembler";
-import type { ExecutionContext } from "@poc/sdk";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import type { ExecutionContext } from "@tangebricks/sdk";
 import { createIntegrationOperationExecutor } from "../src/index.ts";
 
 describe("UC1.2 / F-SEC-6: Inputs named url, baseUrl or host are ordinary parameters, never host overrides", () => {

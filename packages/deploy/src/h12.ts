@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { codeLines } from "@poc/harness";
+import { codeLines } from "@tangebricks/harness";
 import type { Attempt, ClientLog, UrlEvent } from "./h10.ts";
 import type { CallRecord, Client } from "./provisioner/cloudflare.ts";
 import type { ResourceNames } from "./provisioner/names.ts";

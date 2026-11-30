@@ -1,5 +1,5 @@
 {
-  "name": "@poc/cli",
+  "name": "@tangebricks/cli",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
@@ -11,7 +11,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
+    "@tangebricks/assembler": "workspace:*",
     "typescript": "5.9.3"
   }
 }

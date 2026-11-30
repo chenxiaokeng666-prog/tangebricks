@@ -49,7 +49,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/document-parsing",
+    "package": "@tangebricks/document-parsing",
     "routes": [
       {
         "factory": "createDocumentRoutes",

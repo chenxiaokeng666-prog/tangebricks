@@ -57,7 +57,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/cron-alarms",
+    "package": "@tangebricks/cron-alarms",
     "routes": [
       {
         "factory": "createScheduleRoutes",

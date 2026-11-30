@@ -1,14 +1,14 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { env } from "cloudflare:workers";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration0001 from "../migrations/0001_queue_jobs.sql?raw";
 import migration0002 from "../migrations/0002_batch_items.sql?raw";
 import { JobQueueService, consumeJobQueueBatch } from "../src/index.ts";
-import { runGraph } from "@poc/runtime";
-import { coreNodeExecutors, coreNodeRegistry } from "@poc/core-nodes";
-import { checkGraphBudget } from "@poc/sdk";
-import type { GraphNode, GraphEdge } from "@poc/sdk";
+import { runGraph } from "@tangebricks/runtime";
+import { coreNodeExecutors, coreNodeRegistry } from "@tangebricks/core-nodes";
+import { checkGraphBudget } from "@tangebricks/sdk";
+import type { GraphNode, GraphEdge } from "@tangebricks/sdk";
 
 const db = env.DB as D1Like;
 const WS_TEST = "ws_batch_test";

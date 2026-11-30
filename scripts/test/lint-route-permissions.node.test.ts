@@ -28,7 +28,7 @@ const routesOf = (text: string) => findRegistrations(withoutComments(text)).map(
 const ROUTE = (handler: string) =>
   [
     `import { Hono } from "hono";`,
-    `import { requirePermission } from "@poc/sdk";`,
+    `import { requirePermission } from "@tangebricks/sdk";`,
     `export function create() {`,
     `  const app = new Hono<Env>();`,
     `  app.get("/things", (c) => c.json([]));`,

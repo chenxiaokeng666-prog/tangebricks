@@ -36,15 +36,15 @@ describe("lint-workspace", () => {
       mkdirSync(brickDir, { recursive: true });
       mkdirSync(uniqueDir, { recursive: true });
 
-      writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@poc/dup-pkg", version: "0.0.1" }, null, 2), "utf8");
-      writeFileSync(join(brickDir, "package.json"), JSON.stringify({ name: "@poc/dup-pkg", version: "0.0.1" }, null, 2), "utf8");
-      writeFileSync(join(uniqueDir, "package.json"), JSON.stringify({ name: "@poc/unique-pkg", version: "0.0.1" }, null, 2), "utf8");
+      writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@tangebricks/dup-pkg", version: "0.0.1" }, null, 2), "utf8");
+      writeFileSync(join(brickDir, "package.json"), JSON.stringify({ name: "@tangebricks/dup-pkg", version: "0.0.1" }, null, 2), "utf8");
+      writeFileSync(join(uniqueDir, "package.json"), JSON.stringify({ name: "@tangebricks/unique-pkg", version: "0.0.1" }, null, 2), "utf8");
 
       const result = lintWorkspace(fixtureRoot);
       expect(result.ok).toBe(false);
       expect(result.duplicates).toEqual([
         {
-          name: "@poc/dup-pkg",
+          name: "@tangebricks/dup-pkg",
           dirs: ["bricks/dup-pkg", "packages/dup-pkg"],
         },
       ]);
@@ -54,7 +54,7 @@ describe("lint-workspace", () => {
         encoding: "utf8",
       });
       expect(cli.status).toBe(1);
-      expect(cli.stderr).toContain("@poc/dup-pkg");
+      expect(cli.stderr).toContain("@tangebricks/dup-pkg");
       expect(cli.stderr).toContain("packages/dup-pkg");
       expect(cli.stderr).toContain("bricks/dup-pkg");
     } finally {

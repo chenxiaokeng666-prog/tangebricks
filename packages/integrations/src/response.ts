@@ -1,8 +1,8 @@
-import { FIDELITY_CODES } from "@poc/assembler";
+import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import type { ReportCollector } from "./report.ts";
 import { derefObject, isPlainObject, mapSchemaTypeToPortType, resolveJsonPointerRef } from "./util.ts";
-import type { IntegrationOperationResponse, NodePortDefinition } from "@poc/assembler";
+import type { IntegrationOperationResponse, NodePortDefinition } from "@tangebricks/assembler";
 export const OUTPUT_PORT_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 export const RESERVED_OUTPUT_PORTS = new Set(["out", "status", "body", "data"]);
 export const MAX_OUTPUT_SCHEMA_DEPTH = 8;

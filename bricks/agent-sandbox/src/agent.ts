@@ -1,4 +1,4 @@
-import { scoped, type D1Like } from "@poc/sdk";
+import { scoped, type D1Like } from "@tangebricks/sdk";
 
 export type HandlerType = "inline_js" | "http_webhook" | "workflow_call" | "built_in";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { IntegrationManifestFile } from "@poc/assembler";
-import type { ExecutionContext } from "@poc/sdk";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import type { ExecutionContext } from "@tangebricks/sdk";
 import { createIntegrationOperationExecutor } from "../src/index.ts";
 
 describe("UC1.4 / F-SEC-3: Integration Retry Policy", () => {

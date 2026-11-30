@@ -1,10 +1,10 @@
-import { catalog as defaultCatalog } from "@poc/assembler/catalog";
-import { projectIntegrationToNodes } from "@poc/assembler";
-import type { Catalog } from "@poc/assembler";
-import { coreNodeExecutors } from "@poc/core-nodes";
-import * as coreNodeExports from "@poc/core-nodes";
-import { NotConfiguredError, catalogNodeToBrickManifest, isProductionEnvironment, toyRegistry } from "@poc/sdk";
-import type { BrickManifest, ExecutionContext, Executor, Executors, Registry } from "@poc/sdk";
+import { catalog as defaultCatalog } from "@tangebricks/assembler/catalog";
+import { projectIntegrationToNodes } from "@tangebricks/assembler";
+import type { Catalog } from "@tangebricks/assembler";
+import { coreNodeExecutors } from "@tangebricks/core-nodes";
+import * as coreNodeExports from "@tangebricks/core-nodes";
+import { NotConfiguredError, catalogNodeToBrickManifest, isProductionEnvironment, toyRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, ExecutionContext, Executor, Executors, Registry } from "@tangebricks/sdk";
 import {
   assertNoReservedDataKeys,
   callOperation,
@@ -176,7 +176,7 @@ export {
   toMinuteBucketIso,
   upsertHttpRollup,
   upsertQueueMetrics,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 export type {
   BoundStructuredLogger,
   BrickHealthMetric,
@@ -199,7 +199,7 @@ export type {
   TelemetryScope,
   TelemetryWriteOptions,
   TopFailingWorkflowMetric,
-} from "@poc/telemetry";
+} from "@tangebricks/telemetry";
 export { toyExecutors } from "./toy-executors.ts";
 export {
   extractStepExpressionPills,
@@ -222,7 +222,7 @@ export type { ParsedPillExpression, StepExpressionValidationResult } from "./exp
  * when `environment` is "production".
  */
 const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<string, Executor>>>> = {
-  "@poc/credit-wallet": {
+  "@tangebricks/credit-wallet": {
     executeWalletDebit: async (ctx) => {
       const rawAmount = typeof ctx.data.amount === "number" ? ctx.data.amount : 1;
       const amount = Math.max(1, Math.trunc(rawAmount));
@@ -273,7 +273,7 @@ const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<s
       };
     },
   },
-  "@poc/dynamic-entities": {
+  "@tangebricks/dynamic-entities": {
     executeEntityCreateRecord: async (ctx) => {
       const record =
         ctx.inputs.in !== null && typeof ctx.inputs.in === "object" && !Array.isArray(ctx.inputs.in) ? (ctx.inputs.in as Record<string, unknown>) : {};
@@ -286,7 +286,7 @@ const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<s
       };
     },
   },
-  "@poc/in-app-notifications": {
+  "@tangebricks/in-app-notifications": {
     executeSendInAppNotification: async (ctx) => ({
       out: {
         delivered: true,
@@ -294,7 +294,7 @@ const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<s
       },
     }),
   },
-  "@poc/omnichannel-outbound": {
+  "@tangebricks/omnichannel-outbound": {
     executeSendOutboundMessage: async (ctx) => ({
       out: {
         dispatched: true,
@@ -303,7 +303,7 @@ const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<s
       },
     }),
   },
-  "@poc/scripting-sandbox": {
+  "@tangebricks/scripting-sandbox": {
     executeRunSandboxScript: async (ctx) => ({
       out: {
         scriptId: typeof ctx.data.scriptId === "string" ? ctx.data.scriptId : "default",
@@ -318,7 +318,7 @@ const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<s
  * its payload to the workflow; it reports no action as done.
  */
 const defaultBrickTriggerExecutors: Readonly<Record<string, Readonly<Record<string, Executor>>>> = {
-  "@poc/dynamic-entities": {
+  "@tangebricks/dynamic-entities": {
     executeEntityRecordCreatedTrigger: async (ctx) => {
       const record =
         ctx.payload !== null && typeof ctx.payload === "object" && !Array.isArray(ctx.payload)
@@ -332,7 +332,7 @@ const defaultBrickTriggerExecutors: Readonly<Record<string, Readonly<Record<stri
       };
     },
   },
-  "@poc/webhook-gateway": {
+  "@tangebricks/webhook-gateway": {
     executeInboundWebhookTrigger: async (ctx) => {
       const event =
         ctx.payload !== null && typeof ctx.payload === "object" && !Array.isArray(ctx.payload)
@@ -479,7 +479,7 @@ export function buildExecutorsFromCatalog(
     merged.set(nodeType, fn);
   }
   const allModules: Record<string, Readonly<Record<string, unknown>>> = {
-    "@poc/core-nodes": coreNodeExports,
+    "@tangebricks/core-nodes": coreNodeExports,
     ...packageExportsByPackage,
   };
   for (const packEntry of Object.values(catalog.nodePacks ?? {})) {

@@ -1,4 +1,4 @@
-import { splitStatements } from "@poc/sdk";
+import { splitStatements } from "@tangebricks/sdk";
 import { CloudflareApiError, createClient, sharedRequestBudget } from "./provisioner/cloudflare.ts";
 import { ASSETS_BINDING, ASSETS_BINDING_METADATA, assetsMetadata, uploadAssets } from "./provisioner/assets.ts";
 import type { CallRecord, Client, RequestBudget } from "./provisioner/cloudflare.ts";

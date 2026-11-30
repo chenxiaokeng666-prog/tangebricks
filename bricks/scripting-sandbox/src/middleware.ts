@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import type { D1Like, RequestContext } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
 import { ScriptingSandboxService } from "./sandbox.ts";
 import { createScriptIsolate, type ScriptIsolate } from "./isolate.ts";
 

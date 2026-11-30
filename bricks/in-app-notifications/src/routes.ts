@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { requirePermission, scoped } from "@poc/sdk";
+import { requirePermission, scoped } from "@tangebricks/sdk";
 import { NotificationService, type NotificationType } from "./notifications.ts";
 import { notificationMiddleware, type NotificationEnv } from "./middleware.ts";
 import { NOTIFICATION_PERMISSIONS } from "./permissions.ts";

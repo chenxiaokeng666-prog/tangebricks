@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_product_analytics.sql?raw";
 import { ProductAnalyticsService, createProductAnalyticsRoutes } from "../src/index.ts";
 import type { AnalyticsEnv } from "../src/middleware.ts";

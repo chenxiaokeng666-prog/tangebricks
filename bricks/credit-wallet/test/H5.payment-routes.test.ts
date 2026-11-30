@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyMigration } from "@poc/sdk";
-import type { D1Like } from "@poc/sdk";
-import { workspaceMiddleware } from "@poc/multi-workspace";
-import type { WorkspaceEnv } from "@poc/multi-workspace";
+import { applyMigration } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
+import { workspaceMiddleware } from "@tangebricks/multi-workspace";
+import type { WorkspaceEnv } from "@tangebricks/multi-workspace";
 import mwMigration from "../../multi-workspace/migrations/0001_multi_workspace.sql?raw";
 import { stubIdentity } from "../../multi-workspace/test/support/stub-identity.ts";
 import walletMigration from "../migrations/0001_credit_wallet.sql?raw";

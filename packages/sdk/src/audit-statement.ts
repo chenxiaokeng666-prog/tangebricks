@@ -166,7 +166,7 @@ export function workspaceNotDeletingGuard(workspaceId: string): WorkspaceGuard {
 
 /** The guard's SQL and params, after checking it was made here. Throws TypeError otherwise. */
 export function workspaceGuardParts(guard: unknown): { sql: string; params: unknown[] } {
-  if (typeof guard !== "object" || guard === null || !guards.has(guard)) throw new TypeError("workspace guards are made by @poc/sdk only");
+  if (typeof guard !== "object" || guard === null || !guards.has(guard)) throw new TypeError("workspace guards are made by @tangebricks/sdk only");
   const g = guard as WorkspaceGuard;
   return { sql: g.sql, params: [...g.params] };
 }

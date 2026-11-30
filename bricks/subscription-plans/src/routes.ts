@@ -1,8 +1,8 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { NotConfiguredError, isPaymentCurrency, paymentNotifyUrl, platformOperatorRefusal, readBoundedText, requirePermission } from "@poc/sdk";
-import type { PaymentGateway, WebhookVerification } from "@poc/sdk";
+import { NotConfiguredError, isPaymentCurrency, paymentNotifyUrl, platformOperatorRefusal, readBoundedText, requirePermission } from "@tangebricks/sdk";
+import type { PaymentGateway, WebhookVerification } from "@tangebricks/sdk";
 import { PlanService } from "./plans.ts";
 import { createPlanEntitlementMiddleware } from "./middleware.ts";
 import type { PlanEnv } from "./middleware.ts";
@@ -13,7 +13,7 @@ import { PLAN_PERMISSIONS } from "./permissions.ts";
 
 /**
  * Story 3.7: what this brick hands a configured gateway resolver for one request. Written out here (structurally the
- * same as `@poc/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
+ * same as `@tangebricks/gateway-adapters`' `PaymentGatewayRequest`) so this brick never imports a provider package.
  */
 interface PaymentGatewayRequest {
   provider: string | undefined;
@@ -53,7 +53,7 @@ export interface PlanRouteOptions {
   gateway?: PaymentGateway;
   /**
    * Story 3.7: builds a real provider's gateway per request from configuration (the assembler passes
-   * `resolvePaymentGateway` from `@poc/gateway-adapters/configured` when `paymentProvider` is set). Its keys come from
+   * `resolvePaymentGateway` from `@tangebricks/gateway-adapters/configured` when `paymentProvider` is set). Its keys come from
    * the Worker's secrets in `env`, never from options.
    */
   gatewayResolver?: PaymentGatewayResolver;

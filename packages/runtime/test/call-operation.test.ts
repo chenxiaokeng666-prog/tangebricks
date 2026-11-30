@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { IntegrationManifestSchema } from "@poc/assembler";
-import type { IntegrationManifestFile } from "@poc/assembler";
-import type { ExecutionContext } from "@poc/sdk";
+import { IntegrationManifestSchema } from "@tangebricks/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
+import type { ExecutionContext } from "@tangebricks/sdk";
 import { callOperation, createIntegrationOperationExecutor, IntegrationCallError } from "../src/index.ts";
 import type { CallOperationOptions, IntegrationFetcher } from "../src/index.ts";
 import callOperationSource from "../src/call-operation.ts?raw";
@@ -250,7 +250,7 @@ describe("UC3.1 — Standalone callOperation() with node executor wrapper", () =
     expect(capturedHeaders["idempotency-key"]).toBeUndefined();
   });
 
-  it("AC2: call-operation.ts imports nothing from @poc/sdk ExecutionContext and never reads globalThis.fetch", () => {
+  it("AC2: call-operation.ts imports nothing from @tangebricks/sdk ExecutionContext and never reads globalThis.fetch", () => {
     expect(callOperationSource).toBeDefined();
     expect(callOperationSource).not.toMatch(/ExecutionContext/);
     expect(callOperationSource).not.toMatch(/globalThis\.fetch/);

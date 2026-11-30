@@ -1,10 +1,10 @@
-import type { GatewayOrder, PaymentGateway, WebhookVerification } from "@poc/sdk";
+import type { GatewayOrder, PaymentGateway, WebhookVerification } from "@tangebricks/sdk";
 
 /**
  * What the wallet needs from a payment provider: create an order, fetch it, and verify a webhook's signature. The
- * shape is provider-neutral and lives in `@poc/sdk` so checkout-gateway can take the same object without importing
+ * shape is provider-neutral and lives in `@tangebricks/sdk` so checkout-gateway can take the same object without importing
  * this brick. Amounts on it are minor units (`amountMinor`). A real provider is an adapter (see
- * `@poc/gateway-adapters`); the proof uses the fake below.
+ * `@tangebricks/gateway-adapters`); the proof uses the fake below.
  */
 export type { GatewayOrder, PaymentGateway, WebhookVerification };
 

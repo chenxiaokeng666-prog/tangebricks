@@ -8,8 +8,8 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { API_KEY_AUTHENTICATION, AUTHENTICATED_BY_VAR, PERMISSION_RESOLVER_VAR, applyMigration, entityDdl, parseEntities } from "@poc/sdk";
-import type { D1Like, PermissionTable } from "@poc/sdk";
+import { API_KEY_AUTHENTICATION, AUTHENTICATED_BY_VAR, PERMISSION_RESOLVER_VAR, applyMigration, entityDdl, parseEntities } from "@tangebricks/sdk";
+import type { D1Like, PermissionTable } from "@tangebricks/sdk";
 import { checkBrick } from "../scripts/lib/route-permissions-core.ts";
 import type { BrickInput, MutatingRoute } from "../scripts/lib/route-permissions-core.ts";
 import { createAuditRoutes } from "../bricks/audit-trail/src/index.ts";

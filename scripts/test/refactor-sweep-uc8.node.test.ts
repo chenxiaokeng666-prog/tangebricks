@@ -40,8 +40,8 @@ describe("UC8.9 — Refactor sweep (UC8)", () => {
     const hasAssemblerImport =
       content.includes('from "../packages/assembler/src/schemas.ts"') ||
       content.includes('from "../packages/assembler/src/schemas"') ||
-      content.includes('from "@poc/assembler"');
-    expect(hasAssemblerImport, 'bricks/contracts.ts must import from "../packages/assembler/src/schemas.ts" or "@poc/assembler"').toBe(true);
+      content.includes('from "@tangebricks/assembler"');
+    expect(hasAssemblerImport, 'bricks/contracts.ts must import from "../packages/assembler/src/schemas.ts" or "@tangebricks/assembler"').toBe(true);
 
     // Must not duplicate SettingDefinitionSchema or SettingDeprecatedSchema inline
     expect(content.includes('z.discriminatedUnion("type", ['), "bricks/contracts.ts must not duplicate settingDefinition schema inline").toBe(false);
@@ -79,7 +79,7 @@ describe("UC8.9 — Refactor sweep (UC8)", () => {
       npmDependencies: {},
       settings: {},
       worker: {
-        package: "@poc/test-brick",
+        package: "@tangebricks/test-brick",
         routes: [],
       },
     };

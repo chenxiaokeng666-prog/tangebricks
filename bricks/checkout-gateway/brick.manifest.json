@@ -109,7 +109,7 @@
     ]
   },
   "worker": {
-    "package": "@poc/checkout-gateway",
+    "package": "@tangebricks/checkout-gateway",
     "routes": [
       {
         "factory": "createCheckoutRoutes",
@@ -141,7 +141,7 @@
             }
           },
           "gatewayResolver": {
-            "$import": "@poc/gateway-adapters/configured",
+            "$import": "@tangebricks/gateway-adapters/configured",
             "export": "resolvePaymentGateway",
             "requiredWhen": {
               "setting": "paymentProvider",

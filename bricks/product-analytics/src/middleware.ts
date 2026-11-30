@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import type { D1Like, RequestContext } from "@poc/sdk";
+import type { D1Like, RequestContext } from "@tangebricks/sdk";
 import { ProductAnalyticsService } from "./analytics.ts";
 
 export interface AnalyticsEnv {

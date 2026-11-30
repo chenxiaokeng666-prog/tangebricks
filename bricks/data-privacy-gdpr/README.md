@@ -1,4 +1,4 @@
-# Data Privacy & GDPR Toolkit (`@poc/data-privacy-gdpr`)
+# Data Privacy & GDPR Toolkit (`@tangebricks/data-privacy-gdpr`)
 
 The Data Privacy & GDPR brick provides end-to-end data privacy governance, GDPR Article 17 Right to Erasure cascade deletion, Article 20 personal data portability exports, consent tracking, and tenant workspace offboarding.
 
@@ -51,7 +51,7 @@ Every brick shipping tenant database tables (`workspace_id`) must declare its pr
 
 ## Generated Privacy Operations (`src/privacy.generated.ts`)
 
-During project assembly, `@poc/assembler` statically inspects every mounted brick migration and declared entity table, verifying full privacy coverage. It emits `src/privacy.generated.ts` containing:
+During project assembly, `@tangebricks/assembler` statically inspects every mounted brick migration and declared entity table, verifying full privacy coverage. It emits `src/privacy.generated.ts` containing:
 
 - **`exportTenant(db, subject)`**: Iterates all covered tables with `export: true`, selecting user rows (or all workspace rows for workspace export), invokes any custom `worker.privacy.exportTenant` hooks, and returns a document keyed by table name.
 - **`eraseTenant(db, subject)`**: Iterates covered tables in reverse topological dependency order to avoid foreign key conflicts. Builds atomic `DELETE` statements inside `db.batch()`, skips and records `retain` tables with reasons, and invokes any custom `worker.privacy.eraseTenant` hooks.

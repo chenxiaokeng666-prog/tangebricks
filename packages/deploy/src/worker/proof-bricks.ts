@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { createRegistry, toyRegistry } from "@poc/sdk";
-import type { BrickManifest, Executor } from "@poc/sdk";
-import { toyExecutors } from "@poc/runtime";
+import { createRegistry, toyRegistry } from "@tangebricks/sdk";
+import type { BrickManifest, Executor } from "@tangebricks/sdk";
+import { toyExecutors } from "@tangebricks/runtime";
 
 // Test fixtures, never wired into the shipped bundle (story 1.1): the repository's toy bricks (trigger, pick, delay, join,
 // boom, text sink) plus an adder and a multiplier. They exist for the H10/H11 protocol rehearsals only and are not part of

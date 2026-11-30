@@ -37,7 +37,7 @@
     }
   ],
   "worker": {
-    "package": "@poc/user-profile",
+    "package": "@tangebricks/user-profile",
     "routes": [
       {
         "factory": "createProfileRoutes",

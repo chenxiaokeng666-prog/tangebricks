@@ -1,4 +1,4 @@
-# Public API Keys (`@poc/public-api-keys`)
+# Public API Keys (`@tangebricks/public-api-keys`)
 
 Workspace API keys (`sk_live_…`) for server-to-server calls. Only the SHA-256 hash of a key is stored. The raw key is
 returned once, in the response that creates it. Every error this brick answers is `{ error: { code, message } }`.

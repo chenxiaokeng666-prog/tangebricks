@@ -1,7 +1,7 @@
-import type { WebhookSignatureScheme } from "@poc/assembler";
+import type { WebhookSignatureScheme } from "@tangebricks/assembler";
 import { fromBase64, fromHex, timingSafeEqual } from "./crypto.ts";
 
-export type { WebhookSignatureScheme } from "@poc/assembler";
+export type { WebhookSignatureScheme } from "@tangebricks/assembler";
 
 export type WebhookVerifyReason =
   | "WEBHOOK_SIGNATURE_HEADER_MISSING"

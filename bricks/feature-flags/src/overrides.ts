@@ -1,5 +1,5 @@
-import type { AuditStatement, D1Like, WorkspaceGuard } from "@poc/sdk";
-import { auditStatementsOnly, scoped, workspaceGuardParts } from "@poc/sdk";
+import type { AuditStatement, D1Like, WorkspaceGuard } from "@tangebricks/sdk";
+import { auditStatementsOnly, scoped, workspaceGuardParts } from "@tangebricks/sdk";
 
 /**
  * Story 2.6: the workspace-override surface other bricks are handed through the assembler's `$capability` route option
@@ -16,7 +16,7 @@ import { auditStatementsOnly, scoped, workspaceGuardParts } from "@poc/sdk";
  * an untrusted caller's hands; and anything but `true` refuses (fail closed).
  *
  * Each change is one D1 batch: the write, guarded in its own WHERE by the value read just before (so a concurrent change
- * makes it write nothing, `NOT_APPLIED`) and by `guard` (an @poc/sdk workspace guard such as `workspaceNotDeletingGuard`),
+ * makes it write nothing, `NOT_APPLIED`) and by `guard` (an @tangebricks/sdk workspace guard such as `workspaceNotDeletingGuard`),
  * then the `alongside` audit statements (made by `auditStatement` with `afterChange`, for this workspace; anything else
  * throws), which are written only if the write changed a row. A set to the current value and a clear of no override are
  * no-ops (`changed: false`) that run nothing. Pass `alongside` as a function to build the audit rows from the value
@@ -28,7 +28,7 @@ export type FlagOverrideChange = { ok: true; key: string; changed: boolean; befo
 export interface FlagOverrideOptions {
   /** The app's `allowWorkspaceOverrides` setting. Anything but `true` refuses the change. */
   allowOverrides: boolean | undefined;
-  /** An @poc/sdk workspace guard the write must also satisfy (for example: the workspace is not being deleted). */
+  /** An @tangebricks/sdk workspace guard the write must also satisfy (for example: the workspace is not being deleted). */
   guard?: WorkspaceGuard;
   alongside?: readonly AuditStatement[] | ((before: boolean | null) => readonly AuditStatement[]);
 }

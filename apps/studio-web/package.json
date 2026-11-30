@@ -1,5 +1,5 @@
 {
-  "name": "@poc/studio-web",
+  "name": "@tangebricks/studio-web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "test:e2e": "playwright test -c ../../playwright.config.ts"
   },
   "dependencies": {
-    "@poc/assembler": "workspace:*",
-    "@poc/blueprint": "workspace:*",
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/blueprint": "workspace:*",
     "@tanstack/react-query": "5.108.2",
     "@xyflow/react": "13.0.2",
     "react": "19.3.1",
