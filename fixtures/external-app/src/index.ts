@@ -61,7 +61,9 @@ app.get(`${PREFIX}/ping`, (c) => c.json({ ok: true }));
 // 5. The bricks' route factories, mounted under the project's prefix. platform-admin sits outside the workspace guard
 //    (operators act across workspaces) and writes its audit rows through audit-trail's recorder.
 app.route(PREFIX, createWorkspaceRoutes());
-app.route(PREFIX, createWalletRoutes({ gateway, currency: "INR", creditsPerUnit: 10 }));
+// Story 3.11: a host-passed gateway is credited only by the verified webhook unless the host opts in, as this fixture
+// does, to crediting on the client's `POST /payments/verify`.
+app.route(PREFIX, createWalletRoutes({ gateway, clientVerifyCredits: true, currency: "INR", creditsPerUnit: 10 }));
 app.route(PREFIX, createAuditRoutes());
 app.route(PREFIX, createRbacRoutes());
 app.route(PREFIX, createPlatformAdminRoutes({ auditRecorder }));

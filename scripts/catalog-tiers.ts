@@ -6,7 +6,9 @@ import { IntegrationManifestSchema, ManifestSchema } from "../packages/assembler
 import type { BrickMaturity } from "../packages/assembler/src/schemas.ts";
 import { checkAllBricks, checkIntegrationConformance, formatViolationLine, loadTierEvidenceMap } from "./check-manifests.ts";
 import { deriveTier, loadTierPolicy } from "./lib/derive-tier.ts";
-import { getEvidenceDir, getGitSha, stampEvidence, writeEvidence } from "./lib/evidence-stamp.ts";
+import { checkBrick } from "./lib/route-permissions-core.ts";
+import { collectBricks } from "./lint-route-permissions.ts";
+import { gateEvidenceDir, getGitSha, stampEvidence, writeEvidence } from "./lib/evidence-stamp.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -229,6 +231,28 @@ export function printTierTable(rows: BrickTierRow[]): void {
   }
 }
 
+/**
+ * Story 3.11: production also requires that every mutating route checks a permission (story 3.4,
+ * `pnpm lint:route-permissions`, which fails a brick declared production otherwise). deriveTier sees only test evidence,
+ * so a brick could derive production that the gate would refuse, and Studio's badge (which shows the derived tier) said
+ * Production for it. A brick that derives production with an unchecked mutating route derives beta here instead, with
+ * the blocker ROUTE_PERMISSIONS_UNCHECKED.
+ */
+export async function applyRoutePermissionBlockers(rows: BrickTierRow[], bricksDir: string, rootDir = ROOT): Promise<BrickTierRow[]> {
+  const unchecked = new Set<string>();
+  for (const brick of await collectBricks(bricksDir, rootDir)) if (checkBrick(brick).problems.length > 0) unchecked.add(brick.id);
+  return rows.map((row) =>
+    row.derivedTier === "production" && unchecked.has(row.id)
+      ? { ...row, derivedTier: "beta", blockers: [...row.blockers, "ROUTE_PERMISSIONS_UNCHECKED"] }
+      : row,
+  );
+}
+
+/** Where the behaviour-test run's reporter writes tier-evidence.json: POC_EVIDENCE_DIR, or the untracked .evidence-run/. */
+function runTierEvidencePath(): string {
+  return process.env.POC_EVIDENCE_DIR ? join(resolve(process.env.POC_EVIDENCE_DIR), "tier-evidence.json") : join(ROOT, ".evidence-run", "tier-evidence.json");
+}
+
 async function main(): Promise<void> {
   const skipTests = process.argv.includes("--no-run");
 
@@ -268,6 +292,9 @@ async function main(): Promise<void> {
       console.error("FAIL: One or more brick behaviour tests failed.");
       process.exit(run.status ?? 1);
     }
+    // Derive the tiers from the evidence this run just measured, not from the committed evidence/tier-evidence.json (which
+    // a plain run without POC_EVIDENCE_DIR would otherwise read, and which is the previous run's).
+    if (!process.env.POC_TIER_EVIDENCE_PATH) process.env.POC_TIER_EVIDENCE_PATH = runTierEvidencePath();
   }
 
   // 1. Conformance check (validates ui.maturity, ui.maturityReason, deriveTier)
@@ -291,7 +318,7 @@ async function main(): Promise<void> {
   }
 
   // 2. Load fresh rows with derived tiers and evidence
-  const rows = loadBrickTiers(ROOT);
+  const rows = await applyRoutePermissionBlockers(loadBrickTiers(ROOT), join(ROOT, "bricks"));
   const integrationRows = loadIntegrationTiers(ROOT);
   if (rows.length < 40) {
     console.error(`Expected at least 40 bricks, found ${rows.length}`);
@@ -318,7 +345,13 @@ async function main(): Promise<void> {
     `\nSummary: ${counts.total} bricks (${counts.production} production, ${counts.beta} beta, ${counts.experimental} experimental), ${integrationRows.length} integrations`,
   );
 
-  // 4. Write evidence/brick-tiers.json
+  // 4. Write brick-tiers.json, only when asked: into POC_EVIDENCE_DIR (evidence:refresh) or evidence/ with --write. A plain
+  // run (as in `pnpm ci:tiers`) checks and prints, and changes no tracked file (story 3.11).
+  const evidenceDir = gateEvidenceDir();
+  if (!evidenceDir) {
+    console.log("Check only; no evidence written (pass --write to update evidence/brick-tiers.json and evidence/tier-evidence.json).");
+    return;
+  }
   const report: BrickTiersReport = {
     generatedBy: "node scripts/catalog-tiers.ts",
     counts,
@@ -326,7 +359,6 @@ async function main(): Promise<void> {
     bricks: rows,
     integrations: integrationRows,
   };
-  const evidenceDir = getEvidenceDir();
   mkdirSync(evidenceDir, { recursive: true });
   const outPath = join(evidenceDir, "brick-tiers.json");
   const prov = stampEvidence("scripts/catalog-tiers.ts", "measured");
@@ -334,12 +366,10 @@ async function main(): Promise<void> {
   console.log(`Wrote ${outPath}`);
 
   // UC5.6: Copy freshly measured tier-evidence.json to evidenceDir so evidence/tier-evidence.json is updated
-  const runTierEvidencePath = process.env.POC_EVIDENCE_DIR
-    ? join(resolve(process.env.POC_EVIDENCE_DIR), "tier-evidence.json")
-    : join(ROOT, ".evidence-run", "tier-evidence.json");
+  const measuredPath = runTierEvidencePath();
   const targetTierEvidencePath = join(evidenceDir, "tier-evidence.json");
-  if (existsSync(runTierEvidencePath) && runTierEvidencePath !== targetTierEvidencePath) {
-    copyFileSync(runTierEvidencePath, targetTierEvidencePath);
+  if (!skipTests && existsSync(measuredPath) && measuredPath !== targetTierEvidencePath) {
+    copyFileSync(measuredPath, targetTierEvidencePath);
     console.log(`Wrote ${targetTierEvidencePath}`);
   }
 }

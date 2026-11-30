@@ -8,6 +8,16 @@ Thanks for your interest in projectx-poc.
 2. Run the local gate: `pnpm check:changed`. It typechecks the workspace and runs the tests affected by your change. It must exit 0.
 3. Open the pull request against `main`. CI and the `Security` workflow run on every pull request into `main`.
 
+## Tests and the working tree
+
+A test run leaves tracked files alone. Tests that seed files into the repository or run a whole-repo gate (knip,
+dependency-cruiser, oxlint and the like) are listed in `vitest.node-serial.config.ts`: they run one at a time, after
+every other test, so they never collide with each other or with a test that reads the same tree. Add a new test of
+that kind to the list, and remove anything it writes in a `finally`.
+
+The evidence generators that also run as gates (`pnpm mcp:budget` in `ci:gates`, `pnpm catalog:tiers` in `ci:tiers`)
+only check by default. Pass `--write` to update their file under `evidence/`; `pnpm evidence:refresh` writes them all.
+
 ## Coverage of the money and auth code
 
 `pnpm coverage:money` runs the tests of the money and auth bricks (credit-wallet, metered-usage,

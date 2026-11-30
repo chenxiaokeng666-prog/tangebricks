@@ -206,15 +206,24 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   }, [loadCatalog]);
 
   const activeTable = useMemo(() => tables.find((t) => t.name === selectedTableName) ?? tables[0] ?? null, [tables, selectedTableName]);
+  // Story 3.11: the rows load keys on the table's name, not the table object. Every catalog load returns new objects, so
+  // keying on the object made each catalog reload start a second rows reload; the two raced, and a test that waited for
+  // the requests to finish could catch the table between them (empty or still loading).
+  const activeTableName = activeTable?.name ?? "";
 
   // Load rows and audit log when workspace, table, sort, filter, or pagination changes
   const loadRowsAndAudit = useCallback(async () => {
-    if (!project || !selectedWorkspace || !activeTable) return;
+    if (!project || !selectedWorkspace || !activeTableName) {
+      // Nothing to show for these inputs: a load still in flight for earlier ones must not land.
+      rowsReqIdRef.current += 1;
+      setLoading(false);
+      return;
+    }
     const reqId = ++rowsReqIdRef.current;
     setLoading(true);
     try {
       const [rowsRes, auditRes] = await Promise.all([
-        fetchDataBrowserRows(project, envName, activeTable.name, {
+        fetchDataBrowserRows(project, envName, activeTableName, {
           workspaceId: selectedWorkspace,
           orgId,
           filterCol: appliedFilter?.col || undefined,
@@ -227,13 +236,14 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
         }),
         fetchDataBrowserAuditLog(project, envName, {
           workspaceId: selectedWorkspace,
-          tableName: activeTable.name,
+          tableName: activeTableName,
           orgId,
         }).catch(() => ({ ok: true, entries: [] })),
       ]);
       if (reqId !== rowsReqIdRef.current) return;
 
-      setColumns(rowsRes.columns ?? activeTable.columns);
+      // effectiveColumns prefers the active table's own columns; these are the fallback.
+      setColumns(rowsRes.columns ?? []);
       setRows(rowsRes.rows ?? []);
       setTotalCount(rowsRes.totalCount ?? 0);
       setCompiledSql(rowsRes.compiledSql ?? "");
@@ -251,7 +261,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
         setLoading(false);
       }
     }
-  }, [project, envName, orgId, selectedWorkspace, activeTable, appliedFilter, sortCol, sortDir, limit, offset]);
+  }, [project, envName, orgId, selectedWorkspace, activeTableName, appliedFilter, sortCol, sortDir, limit, offset]);
 
   useEffect(() => {
     void loadRowsAndAudit();

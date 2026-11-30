@@ -155,13 +155,15 @@ secrets do it; nothing is on by default.
   `/wallet/deduct`, `/wallet/charge` and `/wallet/transfer`, so a client cannot take an order's key. Story 3.7: so are
   keys starting with `plan-credits:`, which subscription-plans grants plan credits under. A Stripe intent
   counts as paid only when its `amount_received` equals its `amount`.
-- **Two modes; only the configured one is webhook-only.**
+- **Webhook-only by default (2.0.0, story 3.11).**
   - *Configured* (an assembled app: `paymentProvider` set, no `gateway` passed): the wallet is credited only by the
     verified webhook; `POST /payments/verify` never credits.
-  - *Host-passed gateway* (`createWalletRoutes({ gateway })` in your own code): `POST /payments/verify` still credits,
-    after re-fetching the order from the provider and checking it exactly as the webhook does, as it did before story
-    3.6. The client path is then a second way to credit. Kept so existing hosts do not break; it is due to change in a
-    later refactor.
+  - *Host-passed gateway* (`createWalletRoutes({ gateway })` in your own code): the same. `POST /payments/verify`
+    reports the stored order's state (`pending` or `PAID`, always `credited: false`) and the verified webhook credits.
+    A host that wants the client path to credit too opts in explicitly with
+    `createWalletRoutes({ gateway, clientVerifyCredits: true })`: verify then re-fetches the order from the provider and
+    checks it exactly as the webhook does, and may credit it once (the pre-2.0.0 behaviour). The option is a host's
+    choice in code, not a manifest setting, and it does nothing without a host-passed `gateway`.
 - Refunds are not part of this (epic 5).
 
 ## Credits, action costs and transfers (story 2.5)

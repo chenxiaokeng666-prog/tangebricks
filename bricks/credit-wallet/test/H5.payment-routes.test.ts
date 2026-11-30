@@ -47,7 +47,7 @@ const buildApp = (options: { mountWorkspace?: boolean } = {}) => {
     app.use("/api/wallet/*", workspaceMiddleware);
     app.use("/api/payments/create-order", workspaceMiddleware);
   }
-  app.route("/api", createWalletRoutes({ gateway, currency: "INR", creditsPerUnit: 10, minOrderAmount: 100 }));
+  app.route("/api", createWalletRoutes({ gateway, clientVerifyCredits: true, currency: "INR", creditsPerUnit: 10, minOrderAmount: 100 }));
   return app;
 };
 const call = (path: string, user: string | null, workspace: string | null, body?: unknown, app = buildApp()) =>
@@ -316,5 +316,50 @@ describe("the wallet routes beyond the ported tests", () => {
     const res = await call("/api/wallet/history", "user-123", "ws-abc");
     expect(res.status).toBe(500);
     expect(await res.text()).not.toMatch(/credit_ledger|no such table|SQLITE|D1_ERROR/i);
+  });
+});
+
+// Story 3.11: a host that passes its own gateway is credited only by the verified webhook unless it opts in with
+// `clientVerifyCredits: true` (the tests above do, to exercise the client verify path).
+describe("a host-passed gateway without clientVerifyCredits is webhook-only", () => {
+  const webhookOnlyApp = () => {
+    const app = new Hono<WorkspaceEnv>();
+    app.use("/api/*", stubIdentity);
+    app.use("/api/payments/create-order", workspaceMiddleware);
+    app.route("/api", createWalletRoutes({ gateway, currency: "INR", creditsPerUnit: 10, minOrderAmount: 100 }));
+    return app;
+  };
+
+  it("verify on a paid order reports the stored state and credits nothing; the signed webhook credits it once", async () => {
+    const app = webhookOnlyApp();
+    const orderId = await paidOrder();
+    const verified = await json(await call("/api/payments/verify", "user-123", null, { order_id: orderId }, app));
+    expect(verified).toEqual({ status: "pending", credited: false, processed: false });
+    expect(await balance("ws-abc")).toBe(0);
+    expect(await ledgerRows("ws-abc")).toBe(0);
+
+    const hook = await gateway.signWebhook(orderId);
+    const post = () => app.fetch(new Request("http://localhost/api/payments/webhook", { method: "POST", headers: hook.headers, body: hook.body }), { DB: db });
+    expect((await post()).status).toBe(200);
+    expect((await post()).status).toBe(200);
+    expect(await balance("ws-abc")).toBe(1000);
+    expect(await ledgerRows("ws-abc")).toBe(1);
+
+    // Once the webhook has credited the order, verify reports it as paid, still without crediting again.
+    expect(await json(await call("/api/payments/verify", "user-123", null, { order_id: orderId }, app))).toEqual({
+      status: "PAID",
+      credited: false,
+      processed: true,
+    });
+    expect(await balance("ws-abc")).toBe(1000);
+  });
+
+  it("clientVerifyCredits: false is the same as leaving it out", async () => {
+    const app = new Hono<WorkspaceEnv>();
+    app.use("/api/*", stubIdentity);
+    app.route("/api", createWalletRoutes({ gateway, clientVerifyCredits: false, currency: "INR", creditsPerUnit: 10, minOrderAmount: 100 }));
+    const orderId = await paidOrder();
+    expect(await json(await call("/api/payments/verify", "user-123", null, { order_id: orderId }, app))).toMatchObject({ credited: false });
+    expect(await balance("ws-abc")).toBe(0);
   });
 });

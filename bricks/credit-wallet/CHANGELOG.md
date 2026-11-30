@@ -1,13 +1,27 @@
 # Changelog
 
-## Unreleased — story 3.7
+## 2.0.0 — webhook-only by default
+
+### Story 3.11: a host-passed gateway no longer credits on the client's verify (breaking)
+
+- `createWalletRoutes({ gateway })` (a host passing its own `PaymentGateway` in code) is now credited only by the
+  verified webhook, like an assembled app with `paymentProvider` set. `POST /payments/verify` reports the stored order's
+  state (`pending` or `PAID`, always `credited: false`) and never credits.
+- **Required change for hosts:** a host that mounts `createWalletRoutes` with its own `gateway` and relies on
+  `POST /payments/verify` to credit must either deliver the provider's signed webhook to `POST /payments/webhook` (the
+  recommended path) or opt in explicitly with `createWalletRoutes({ gateway, clientVerifyCredits: true })`, which
+  restores the 1.x verify behaviour (re-fetch the order, check it as the webhook does, credit it once). The option is a
+  host option in code, not a manifest setting, and has no effect without a host-passed `gateway`.
+- Hosts that use only the wallet library (`createWallet`, `walletCharger`, `importWalletBalances`, `reconcileWallets`)
+  and do not mount `createWalletRoutes` are not affected. Assembled apps are not affected (they never pass a gateway).
+
+### Story 3.7: plan payments
 
 - `POST /payments/webhook` answers 409 `PAYMENT_NOT_CONFIRMED` (was 200) when the order re-fetched from the provider is
   not paid yet, so the provider retries a webhook that arrived before the payment shows. Nothing is credited. The
   client's `POST /payments/verify` is unchanged.
 - Client idempotency keys starting with `plan-credits:` are refused too (400 `IDEMPOTENCY_KEY_RESERVED`) on
   `/wallet/deduct`, `/wallet/charge` and `/wallet/transfer`: subscription-plans grants credits under those keys.
-- The version is unchanged.
 
 ## 1.3.0 — payments by configuration, credited only by the verified webhook
 

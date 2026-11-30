@@ -48,7 +48,8 @@ export async function rehearsalWorld(breaks: Breaks = {}) {
   app.use("/api/wallet", workspaceMiddleware);
   app.use("/api/wallet/*", workspaceMiddleware);
   app.use("/api/payments/create-order", workspaceMiddleware);
-  app.route("/api", createWalletRoutes({ gateway: createFakeGateway(), currency: "INR", creditsPerUnit: 1, minOrderAmount: 1 }));
+  // Story 3.11: the H12 deployment this rehearses re-fetched the order on verify; a host-passed gateway now opts in to that.
+  app.route("/api", createWalletRoutes({ gateway: createFakeGateway(), clientVerifyCredits: true, currency: "INR", creditsPerUnit: 1, minOrderAmount: 1 }));
   const gated = createGatedWorker({
     app: app as never,
     demoHtml: existsSync(DEMO_PAGE_FILE) ? readFileSync(DEMO_PAGE_FILE, "utf8") : "<!doctype html><title>stand-in</title>",

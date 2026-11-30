@@ -6,6 +6,7 @@ const TIER_BLOCKER_DESCRIPTIONS: Record<string, string> = {
   DEFAULT_ADAPTER_FAKE: "Default adapter is a fake/stub implementation",
   FIDELITY_UNACKNOWLEDGED_LOSS: "Unacknowledged fidelity loss in integration spec",
   LIVE_CANARY_STALE: "Live canary check is stale or missing",
+  ROUTE_PERMISSIONS_UNCHECKED: "A mutating route checks no permission",
 };
 
 export function humanizeBlocker(blocker: string): string {
