@@ -60,6 +60,7 @@ When an item does not meet the criteria for a higher tier, `deriveTier` attaches
 | `FIDELITY_UNACKNOWLEDGED_LOSS` | Integration OpenAPI/Discovery import resulted in unsupported or approximated features not acknowledged in `curation.config.json`. | Adding explicit curation acknowledgements with rationales in `curation.config.json`. |
 | `LIVE_CANARY_STALE` | Live provider canary run is older than 7 days, missing, or failed. | Running live canary against provider test endpoint (`pnpm canary:run <app>`). |
 | `ROUTE_PERMISSIONS_UNCHECKED` | A brick whose evidence derives production has a mutating route that checks no permission (story 3.4's `pnpm lint:route-permissions` rule). `pnpm catalog:tiers` then derives `beta` (story 3.11). | Calling `requirePermission` on the route, or listing it in `permissionExempt` with a reason and guard. |
+| `ROUTE_PERMISSIONS_INVALID` | A brick whose evidence derives production fails the route-permission gate for another reason: an exemption without a reason or guard, or one that matches no unchecked route. | Fixing the `permissionExempt` entry the gate names. |
 
 ---
 

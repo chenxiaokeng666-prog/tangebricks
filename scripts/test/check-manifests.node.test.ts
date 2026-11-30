@@ -195,6 +195,28 @@ export function createItemRoutes(options: { undeclaredLimit?: number } = {}) {
     expect(lines).toEqual(['undeclared-setting: settings: setting "undeclaredLimit" is read in source but not declared in settings']);
   });
 
+  test("story 3.11: a manifest route option that is a host option (gateway, clientVerifyCredits) fails", () => {
+    for (const [key, value] of [
+      ["clientVerifyCredits", true],
+      ["gateway", { $call: "createFakeGateway" }],
+    ] as const) {
+      const id = `host-option-${key.toLowerCase()}`;
+      const bricksDir = createFakeBricksWorkspace({
+        id,
+        manifest: {
+          worker: {
+            package: `@poc/${id}`,
+            routes: [{ factory: "createItemRoutes", mountAt: "/api", options: { maxItems: { $setting: "maxItems" }, [key]: value } }],
+          },
+        },
+      });
+      const lines = checkAllBricks(bricksDir).map(formatViolationLine);
+      expect(lines, key).toContain(
+        `${id}: worker.routes: route option "${key}" (createItemRoutes) is a host option a host passes in code; a manifest may not set it`,
+      );
+    }
+  });
+
   test("unread setting declared in manifest fails with settings violation", () => {
     const bricksDir = createFakeBricksWorkspace({
       id: "unread-setting",

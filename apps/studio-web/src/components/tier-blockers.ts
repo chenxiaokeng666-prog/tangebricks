@@ -7,6 +7,7 @@ const TIER_BLOCKER_DESCRIPTIONS: Record<string, string> = {
   FIDELITY_UNACKNOWLEDGED_LOSS: "Unacknowledged fidelity loss in integration spec",
   LIVE_CANARY_STALE: "Live canary check is stale or missing",
   ROUTE_PERMISSIONS_UNCHECKED: "A mutating route checks no permission",
+  ROUTE_PERMISSIONS_INVALID: "A route permission exemption is incomplete or unused",
 };
 
 export function humanizeBlocker(blocker: string): string {

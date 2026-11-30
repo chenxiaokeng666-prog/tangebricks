@@ -17,6 +17,10 @@ that kind to the list, and remove anything it writes in a `finally`.
 
 The evidence generators that also run as gates (`pnpm mcp:budget` in `ci:gates`, `pnpm catalog:tiers` in `ci:tiers`)
 only check by default. Pass `--write` to update their file under `evidence/`; `pnpm evidence:refresh` writes them all.
+`pnpm catalog:tiers` also fails when `evidence/brick-tiers.json` does not match the tiers it derives, unless the evidence
+is stale (`pnpm evidence:stale`), in which case the evidence-refresh workflow regenerates the evidence and the catalog
+on the pull request. In CI, `pnpm evidence:check` refuses committed evidence stamped from a dirty tree
+(`gitDirty: true`); such a file also makes the evidence stale, so the refresh replaces it.
 
 ## Coverage of the money and auth code
 

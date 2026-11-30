@@ -12,6 +12,10 @@
   recommended path) or opt in explicitly with `createWalletRoutes({ gateway, clientVerifyCredits: true })`, which
   restores the 1.x verify behaviour (re-fetch the order, check it as the webhook does, credit it once). The option is a
   host option in code, not a manifest setting, and has no effect without a host-passed `gateway`.
+- **Existing projects:** a major version. An assembly checked against a project's previous lock refuses the move from
+  1.x (`UPGRADE_MAJOR_REQUIRES_ACK`) until it is acknowledged with `acknowledgeUpgrades: ["credit-wallet@2"]`, and a
+  provisioner deploy over a deployed 1.x lock is blocked (`BRICK_MAJOR_UNACKNOWLEDGED`) until it is planned with
+  `allowMajor`. Assembled apps never pass a gateway, so their behaviour does not change.
 - Hosts that use only the wallet library (`createWallet`, `walletCharger`, `importWalletBalances`, `reconcileWallets`)
   and do not mount `createWalletRoutes` are not affected. Assembled apps are not affected (they never pass a gateway).
 

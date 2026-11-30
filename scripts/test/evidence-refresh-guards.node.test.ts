@@ -100,8 +100,10 @@ describe("refresh: a file nobody regenerated is an error, not a fresh stamp (fin
 });
 
 describe("refresh: PROOF.md is regenerated and proof:check ends the pass (finding 1)", () => {
-  it("FINALIZE_STEPS runs generate-proof, then proof-check, then check-evidence, in that order", () => {
+  it("FINALIZE_STEPS runs build-catalog, then generate-proof, then proof-check, then check-evidence, in that order", () => {
     const names = FINALIZE_STEPS.map((s) => s.replace(/^.*[\\/]/, ""));
+    // Story 3.11: the catalog (Studio's badge data) is rebuilt from the new brick-tiers.json first.
+    expect(names.indexOf("build-catalog.ts")).toBe(0);
     const gen = names.indexOf("generate-proof.ts");
     const proof = names.indexOf("proof-check.ts");
     const ev = names.indexOf("check-evidence.ts");

@@ -22,8 +22,12 @@ Fixed:
 - **Catalog and tier evidence agree.** llm-gateway's test evidence derived production (conformance kit, 48 assertions),
   so Studio's badge said Production for a brick that is not: two of its mutating routes (`POST /ai/generate`,
   `POST /ai/templates`) check no permission, which story 3.4's gate refuses in a production brick. The tier derivation
-  in `pnpm catalog:tiers` now applies that rule (blocker `ROUTE_PERMISSIONS_UNCHECKED`), so llm-gateway derives beta,
-  as declared. `evidence/brick-tiers.json` and the catalog are regenerated from the current files; no build depends on
+  in `pnpm catalog:tiers` now applies that rule (blocker `ROUTE_PERMISSIONS_UNCHECKED`, or `ROUTE_PERMISSIONS_INVALID`
+  for the gate's other problems), so llm-gateway derives beta, as declared. `catalog:tiers` fails when the committed
+  tiers differ from what it derives (a warning only while the evidence is stale); `evidence:stale` also reports tier
+  drift and dirty committed evidence; `evidence:refresh` rebuilds the catalog and the refresh workflow commits it; and
+  in CI `evidence:check` refuses committed evidence stamped from a dirty tree. A manifest may no longer set a host
+  option (`gateway`, `clientVerifyCredits` and the like) as a route option. `evidence/brick-tiers.json` and the catalog are regenerated from the current files; no build depends on
   an older tiers file any more.
 - **Data Browser reload race.** The rows load keys on the active table's name, so a catalog reload no longer starts a
   second rows load; a load with nothing to show invalidates any still in flight. The test waits until the view is quiet.

@@ -187,7 +187,14 @@ const CURRENCY: Record<Provider, string> = { cashfree: "INR", stripe: "USD" };
 
 function setup(
   name: Provider,
-  config: { provider?: string; environment?: string; secrets?: Record<string, string>; origin?: string; publicOrigin?: string } = {},
+  config: {
+    provider?: string;
+    environment?: string;
+    secrets?: Record<string, string>;
+    origin?: string;
+    publicOrigin?: string;
+    clientVerifyCredits?: boolean;
+  } = {},
 ) {
   const origin = config.origin ?? ORIGIN;
   const world = providerWorld(name);
@@ -201,6 +208,7 @@ function setup(
       paymentProvider: config.provider ?? name,
       paymentEnvironment: config.environment ?? "sandbox",
       ...(config.publicOrigin !== undefined ? { publicOrigin: config.publicOrigin } : {}),
+      ...(config.clientVerifyCredits !== undefined ? { clientVerifyCredits: config.clientVerifyCredits } : {}),
       // As the assembled app passes it, with the test's fake provider and clock injected.
       gatewayResolver: (request: PaymentGatewayRequest) => resolvePaymentGateway({ ...request, fetch: world.fetch, resolveHost: null, now: () => NOW }),
     }),
@@ -268,6 +276,16 @@ describe.each(["cashfree", "stripe"] as const)("credit-wallet with the configure
     const verify = await call("POST", "/api/payments/verify", { order_id: orderId });
     expect(await verify.json()).toEqual({ status: "pending", credited: false, processed: false });
     expect(await balanceMilli()).toBe(0);
+  });
+
+  it("story 3.11: clientVerifyCredits: true does not make a configured gateway credit on verify (it applies to a host's own gateway only)", async () => {
+    const { world, newOrder, call } = setup(name, { clientVerifyCredits: true });
+    const orderId = await newOrder();
+    world.markPaid(orderId);
+    const verify = await call("POST", "/api/payments/verify", { order_id: orderId });
+    expect(await verify.json()).toEqual({ status: "pending", credited: false, processed: false });
+    expect(await balanceMilli()).toBe(0);
+    expect(await orderRows(orderId)).toBe(0);
   });
 
   it("a valid signed webhook for a paid order credits the wallet once, by the stored amount; the order is marked paid", async () => {

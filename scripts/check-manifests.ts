@@ -704,6 +704,16 @@ export function checkBrickConformance(brickDir: string, brickName = brickDir.spl
   const optionToSetting = new Map<string, string>();
   for (const route of manifest.worker.routes) {
     for (const [optName, optVal] of Object.entries(route.options)) {
+      // Story 3.11: a host option (a gateway, an adapter, an opt-in such as clientVerifyCredits) is passed by a host in its
+      // own code, never wired by a manifest, so an assembled app can never set one.
+      if (DI_OPTION_KEYS.has(optName)) {
+        violations.push({
+          brick: brickName,
+          field: "worker.routes",
+          detail: `route option "${optName}" (${route.factory}) is a host option a host passes in code; a manifest may not set it`,
+        });
+        continue;
+      }
       if (
         typeof optVal === "object" &&
         ("$call" in optVal ||

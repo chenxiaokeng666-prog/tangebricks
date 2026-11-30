@@ -13,10 +13,11 @@ import type { EvidenceProvenance } from "./evidence-stamp.ts";
  */
 
 /**
- * Steps run after the generators, in this order: PROOF.md and the README's generated section must follow the new
- * evidence, and the pass ends with the checks.
+ * Steps run after the generators, in this order: the catalog (Studio's badge data reads the new brick-tiers.json, story
+ * 3.11), PROOF.md and the README's generated section must follow the new evidence, and the pass ends with the checks.
  */
 export const FINALIZE_STEPS: readonly string[] = [
+  "scripts/build-catalog.ts",
   "scripts/generate-proof.ts",
   "scripts/generate-readme.ts",
   "scripts/proof-check.ts",
