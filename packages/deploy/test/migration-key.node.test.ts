@@ -63,7 +63,9 @@ describe("Studio's plan and the mock control plane", () => {
 
   test("a rollback to a build recorded under the old counters re-runs nothing", () => {
     const rollback = computeRollbackPlan(target, deployment(NEW) as never, deployment(OLD) as never, "renumber");
-    expect(rollback.d1.pendingMigrations.filter((n: string) => !n.startsWith("rollback_") && !n.includes("sessions"))).toEqual([]);
+    expect(rollback.d1.pendingMigrations).toEqual([]);
+    // the renumbered migrations are the same ones: only the genuinely newer one is listed since the target
+    expect(rollback.rollbackSchema.migrationsSinceTarget.map((m: { name: string }) => m.name)).toEqual(["0002_auth__0002_sessions.sql"]);
   });
 
   test("the mock D1, like the real one, fails a migration that already ran under another counter", async () => {

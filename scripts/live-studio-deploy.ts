@@ -10,6 +10,7 @@
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --payment-check  story 3.6: plus one Cashfree sandbox payment
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --plan-check     story 3.7: plus one paid plan upgrade
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --upgrade-check  story 6.1: the upgrade drill (below)
+//   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --rollback-check  story 6.4: the rollback drill (below)
 //   (SIGINT or SIGTERM during any run tears down what the ledger lists before the process exits.)
 //
 // --blueprint core-auth (story 1.19) proves the safe secrets path instead: a core-auth project whose only secret value is
@@ -64,6 +65,17 @@
 // checks pass, the lock and code are A's, and the data made at A is intact. No model call, no payment. Its evidence is
 // studio-upgrade-drill-result.json and studio-upgrade-drill-calls.json.
 //
+// --rollback-check (story 6.4, opt-in, reference-ai-saas only; not with --upgrade-check, --llm-check, --payment-check or
+// --plan-check): the drill of honest rollback (scripts/lib/rollback-drill-run.ts). Releases are cut as for --upgrade-check,
+// with a B that also adds one additive migration to the drill brick (a nullable column; a fixture patch cut in the clone
+// only). A is deployed and promoted, a row is written; B is applied by the owner, deployed and promoted (production's
+// promotion takes the D1 Time Travel bookmark before B's migration), and a second row is written. (a) The code rollback
+// to A (the default) keeps both rows and the newer column, and sends no restore. An agent's data restore over MCP waits
+// for the owner's approval, which states the loss window. (b) The owner's opt-in data restore shows the loss window,
+// is refused without the typed confirmation, and then takes D1 back to the bookmark: the row written after it is gone,
+// the one before it remains. No model call, no payment, no R2; two D1 databases. Its evidence is
+// studio-rollback-drill-result.json and studio-rollback-drill-calls.json.
+//
 // Env (from an env file OUTSIDE the repositories, never printed): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (the scoped
 // deploy token), PX_TELEMETRY_SECRET (Studio's root secret; the Workers get only values derived from it).
 //
@@ -115,10 +127,11 @@ import { recordLiveIntegrity } from "./lib/live-evidence.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 import { auditCliCheck } from "./lib/app-audit-check.ts";
-import { prepareUpgradeReleases, releaseBundleSources, releaseBundler } from "./lib/upgrade-drill.ts";
+import { prepareUpgradeReleases, releaseBundleSources, releaseBundler, rollbackDrillMigration } from "./lib/upgrade-drill.ts";
 import type { UpgradeReleases } from "./lib/upgrade-drill.ts";
 import { readDeploymentOfBuild, readEnvironmentBuild, runUpgradeDrill } from "./lib/upgrade-drill-run.ts";
 import type { DrillReleases } from "./lib/upgrade-drill-run.ts";
+import { runRollbackDrill } from "./lib/rollback-drill-run.ts";
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
 export { LiveProofRefusal, createGuardedFetch, nodeBundler, runTeardownOnly } from "./lib/live-studio.ts";
@@ -135,6 +148,9 @@ export const REFERENCE_APP_CALLS_FILE = "studio-reference-app-calls.json";
 /** Story 6.1: the upgrade drill's evidence (--blueprint reference-ai-saas --upgrade-check). */
 export const UPGRADE_DRILL_RESULT_FILE = "studio-upgrade-drill-result.json";
 export const UPGRADE_DRILL_CALLS_FILE = "studio-upgrade-drill-calls.json";
+/** Story 6.4: the rollback drill's evidence (--blueprint reference-ai-saas --rollback-check). */
+export const ROLLBACK_DRILL_RESULT_FILE = "studio-rollback-drill-result.json";
+export const ROLLBACK_DRILL_CALLS_FILE = "studio-rollback-drill-calls.json";
 export const REFERENCE_TEMPLATE_ID = "reference-ai-saas";
 /** Story 3.5 (--llm-check): the most generate requests the script ever sends, whatever happens. */
 export const LIVE_LLM_MAX_GENERATE_REQUESTS = 5;
@@ -462,6 +478,12 @@ export interface LiveStudioDeployDeps {
    */
   upgradeCheck?: boolean;
   upgradeReleases?: DrillReleases;
+  /**
+   * Story 6.4 (--rollback-check, reference-ai-saas only): the rollback drill on releases A and B, where B adds one additive
+   * migration (`rollbackReleases.migration`); `bundle` must bundle each build with its own release (releaseBundler).
+   */
+  rollbackCheck?: boolean;
+  rollbackReleases?: DrillReleases;
 }
 
 export interface LiveStudioDeployResult {
@@ -504,6 +526,15 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
         "--upgrade-check makes no model call and no payment: it cannot run with --llm-check, --payment-check or --plan-check; nothing was sent",
       );
     if (!deps.upgradeReleases) throw new LiveProofRefusal("--upgrade-check needs the drill's releases A and B; nothing was sent");
+  }
+  if (deps.rollbackCheck) {
+    if (deps.blueprint !== "reference-ai-saas") throw new LiveProofRefusal("--rollback-check runs only with --blueprint reference-ai-saas; nothing was sent");
+    if (deps.upgradeCheck || deps.llmCheck || deps.paymentCheck || deps.planCheck)
+      throw new LiveProofRefusal(
+        "--rollback-check makes no model call and no payment and is its own drill: it cannot run with --upgrade-check, --llm-check, --payment-check or --plan-check; nothing was sent",
+      );
+    if (!deps.rollbackReleases?.migration)
+      throw new LiveProofRefusal("--rollback-check needs the drill's releases A and B, B with its additive migration; nothing was sent");
   }
   if (
     (deps.paymentCheck || deps.planCheck) &&
@@ -568,6 +599,8 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     sleep,
     ...(deps.budget ? { budget: deps.budget } : {}),
     alsoHide: Object.values(secrets),
+    // Story 6.4: only the rollback drill may restore (its own) D1 to a bookmark
+    ...(deps.rollbackCheck ? { allowD1Restore: true } : {}),
   });
   const { budget, guardedFetch, rest } = guarded;
 
@@ -597,7 +630,9 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   }
 
   // Story 6.1: the upgrade drill's Studio starts on release A's catalog.
-  const booted = guarded.boot(deps.upgradeCheck && deps.upgradeReleases ? { catalog: deps.upgradeReleases.a.catalog } : {});
+  // Story 6.4: so does the rollback drill's.
+  const drillReleases = deps.upgradeCheck ? deps.upgradeReleases : deps.rollbackCheck ? deps.rollbackReleases : undefined;
+  const booted = guarded.boot(drillReleases ? { catalog: drillReleases.a.catalog } : {});
   const { studio } = booted;
   // Story 1.19: every Studio answer (HTTP and MCP) this run receives, so none can be shown to hold a secret value.
   const studioAnswers: string[] = [];
@@ -608,20 +643,25 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   };
   const variant: LiveBlueprint = deps.blueprint ?? "invoice-flow";
   const upgradeDrill = deps.upgradeCheck === true && deps.upgradeReleases !== undefined;
+  const rollbackDrill = deps.rollbackCheck === true && deps.rollbackReleases !== undefined;
   const resultFile = upgradeDrill
     ? UPGRADE_DRILL_RESULT_FILE
-    : variant === "core-auth"
-      ? CORE_AUTH_RESULT_FILE
-      : variant === "reference-ai-saas"
-        ? REFERENCE_APP_RESULT_FILE
-        : RESULT_FILE;
+    : rollbackDrill
+      ? ROLLBACK_DRILL_RESULT_FILE
+      : variant === "core-auth"
+        ? CORE_AUTH_RESULT_FILE
+        : variant === "reference-ai-saas"
+          ? REFERENCE_APP_RESULT_FILE
+          : RESULT_FILE;
   const callsFile = upgradeDrill
     ? UPGRADE_DRILL_CALLS_FILE
-    : variant === "core-auth"
-      ? CORE_AUTH_CALLS_FILE
-      : variant === "reference-ai-saas"
-        ? REFERENCE_APP_CALLS_FILE
-        : CALLS_FILE;
+    : rollbackDrill
+      ? ROLLBACK_DRILL_CALLS_FILE
+      : variant === "core-auth"
+        ? CORE_AUTH_CALLS_FILE
+        : variant === "reference-ai-saas"
+          ? REFERENCE_APP_CALLS_FILE
+          : CALLS_FILE;
   const must = (what: string, ok: boolean, detail: unknown) => {
     if (!ok) throw new LiveProofRefusal(`${what} failed: ${hide(JSON.stringify(detail)).slice(0, 1200)}`);
   };
@@ -675,6 +715,52 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
           pollIntervalMs,
           studioAnswers,
           readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
+        });
+        result.completed = true;
+        break proof;
+      }
+
+      if (variant === "reference-ai-saas" && rollbackDrill) {
+        // Story 6.4: the rollback drill instead of the reference proof's own steps.
+        await runRollbackDrill({
+          call,
+          callOn: (catalog) => {
+            const on = booted.on(catalog);
+            return async (...args) => {
+              const answer = await on(...args);
+              studioAnswers.push(JSON.stringify(answer.body));
+              return answer;
+            };
+          },
+          releases: deps.rollbackReleases!,
+          session,
+          orgId,
+          project,
+          steps,
+          secrets,
+          say,
+          must,
+          setPhase: (p) => (phase = p),
+          calls,
+          workerFetch: deps.workerFetch,
+          createCookieClient,
+          randomHex: deps.randomHex,
+          sleep,
+          pollTimeoutMs,
+          pollIntervalMs,
+          readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
+          readEnvBuild: (envName) => readEnvironmentBuild(studio, project, envName),
+          readDeploymentOf: (envName, buildHash) => readDeploymentOfBuild(studio, project, envName, buildHash),
+          queryProductionDatabase: async (statements) => {
+            // read-only: every statement is a SELECT (the guard logs anything else as a write, and the drill counts writes)
+            if (!statements.every((st) => /^\s*select\b/i.test(st.sql))) throw new LiveProofRefusal("the rollback drill reads the database with SELECTs only");
+            const dbName = `${ownPrefix}production-db`;
+            const found = (await rest.listDatabases(dbName)).find((d) => d.name === dbName);
+            if (!found) throw new LiveProofRefusal(`the production database ${dbName} was not found`);
+            return rest.queryDatabase(found.uuid, statements);
+          },
+          llmCapsOps: referenceLlmCapsOps(false),
+          llmCapsFromEntry,
         });
         result.completed = true;
         break proof;
@@ -1003,7 +1089,7 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   // The account's workers.dev subdomain never reaches the evidence: both files are redacted before any hash is taken.
   const callsText = `${JSON.stringify(redactWorkersDevSubdomains({ commandStartedAt, project, calls }), null, 2)}\n`;
   // The calls file is covered by the integrity record through its hash in the result file (only *-result.json are recorded).
-  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), ...(upgradeDrill ? { upgradeCheck: true } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
+  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), ...(upgradeDrill ? { upgradeCheck: true } : {}), ...(rollbackDrill ? { rollbackCheck: true } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
   for (const [name, text] of [
     [resultFile, resultText],
     [callsFile, callsText],
@@ -2852,6 +2938,18 @@ async function main(argv: string[]): Promise<number> {
     console.error("--upgrade-check makes no model call and no payment: run it without --llm-check, --payment-check and --plan-check");
     return 2;
   }
+  // Story 6.4: the rollback drill is opt-in, only for the reference app, on its own.
+  const rollbackCheck = argv.includes("--rollback-check");
+  if (rollbackCheck && blueprintArg !== "reference-ai-saas") {
+    console.error("--rollback-check runs only with --blueprint reference-ai-saas");
+    return 2;
+  }
+  if (rollbackCheck && (upgradeCheck || llmCheck || paymentCheck || planCheck)) {
+    console.error(
+      "--rollback-check is its own drill, with no model call and no payment: run it without --upgrade-check, --llm-check, --payment-check and --plan-check",
+    );
+    return 2;
+  }
   const paymentKeys =
     paymentCheck || planCheck
       ? { appId: process.env.CASHFREE_SANDBOX_APP_ID?.trim() ?? "", secretKey: process.env.CASHFREE_SANDBOX_SECRET_KEY?.trim() ?? "" }
@@ -2882,11 +2980,14 @@ async function main(argv: string[]): Promise<number> {
   }
   // Story 6.1: the drill's releases A and B, cut in a temporary clone of the committed HEAD (never in this repository).
   let releases: UpgradeReleases | undefined;
-  if (upgradeCheck) {
+  if (upgradeCheck || rollbackCheck) {
     try {
-      releases = prepareUpgradeReleases({ repoRoot, log: (line) => console.log(line) });
+      // Story 6.4: the rollback drill's B also adds one additive migration (a fixture patch cut in the clone only).
+      releases = prepareUpgradeReleases({ repoRoot, log: (line) => console.log(line), ...(rollbackCheck ? { migration: rollbackDrillMigration } : {}) });
     } catch (error) {
-      console.error(`--upgrade-check: the drill's releases could not be cut: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(
+        `${rollbackCheck ? "--rollback-check" : "--upgrade-check"}: the drill's releases could not be cut: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return 1;
     }
   }
@@ -2906,12 +3007,7 @@ async function main(argv: string[]): Promise<number> {
   let result: LiveStudioDeployResult;
   try {
     result = await runLiveStudioDeploy({
-      ...(releases
-        ? {
-            upgradeCheck: true,
-            upgradeReleases: releases,
-          }
-        : {}),
+      ...(releases ? (rollbackCheck ? { rollbackCheck: true, rollbackReleases: releases } : { upgradeCheck: true, upgradeReleases: releases }) : {}),
       ...(foreignResources.length > 0 ? { foreignResources } : {}),
       blueprint: blueprintArg,
       ...(llmCheck ? { llmCheck } : {}),

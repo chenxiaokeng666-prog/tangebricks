@@ -84,6 +84,10 @@ function summaryLines(approval: ApprovalRequestRecord): string[] {
   if (s.confirmDestructive === true) lines.push("destructive migrations confirmed by the agent");
   if (typeof s.destructiveWarnings === "number" && s.destructiveWarnings > 0) lines.push(`${s.destructiveWarnings} destructive migration warning(s)`);
   if (typeof s.targetRevision === "number") lines.push(`back to r${s.targetRevision} (from r${approval.blueprintRev})`);
+  // Story 6.4: a rollback says what it does to the data: code only (data kept), or the data restore and its loss window.
+  const rollbackKind = (s.rollback as { kind?: unknown } | undefined)?.kind;
+  if (rollbackKind === "code") lines.push("code only: the data is kept");
+  else if (rollbackKind === "code_and_data") lines.push("code and data: the data is restored to a snapshot (see above)");
   if (typeof s.mode === "string" && approval.action === "import") lines.push(`import (${s.mode}) over r${approval.blueprintRev}`);
   lines.push(...diffLines(s.diff));
   if (s.from && typeof s.from === "object") {
@@ -123,6 +127,14 @@ function acknowledgedMajorLines(approval: ApprovalRequestRecord): string[] {
       ? (s.acknowledgeUpgrades as unknown[]).map((acknowledge) => `${String(acknowledge)} (details not recorded)`)
       : [];
   return [...new Set(lines)];
+}
+
+/** Story 6.4: the loss window of a rollback's data restore, as the server recorded it in the approval; null for code only. */
+function dataRestoreLossWindow(approval: ApprovalRequestRecord): string | null {
+  const s = approval.summary;
+  const rollback = s.rollback as { kind?: unknown } | undefined;
+  const lossWindow = (s.dataRestore as { lossWindow?: unknown } | undefined)?.lossWindow;
+  return rollback?.kind === "code_and_data" && typeof lossWindow === "string" ? lossWindow : null;
 }
 
 export function PendingApprovals() {
@@ -185,6 +197,15 @@ export function PendingApprovals() {
                       <li key={line}>{line}</li>
                     ))}
                   </ul>
+                </div>
+              )}
+              {dataRestoreLossWindow(approval) && (
+                <div
+                  data-testid="approval-data-restore"
+                  className="w-full rounded border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
+                >
+                  <div className="font-bold">Approving also restores the data to a snapshot:</div>
+                  <div>{dataRestoreLossWindow(approval)}</div>
                 </div>
               )}
               <ul data-testid="approval-summary" className="font-mono text-[11px] text-text-secondary w-full">

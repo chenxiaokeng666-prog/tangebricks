@@ -187,6 +187,40 @@ end, on failure and on Ctrl+C.
 5. It tears down and writes `evidence/deployed/studio-upgrade-drill-result.json` and `studio-upgrade-drill-calls.json`
    (workers.dev subdomain and account redacted; every token, password and cookie refused in them).
 
+### The rollback drill (`--blueprint reference-ai-saas --rollback-check`, story 6.4)
+
+```
+node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-dir <path-outside-repo>/studio-state --blueprint reference-ai-saas --rollback-check --foreign-ledger <path-outside-repo>/<other-run>/ledger.json
+```
+
+It proves both kinds of [rollback](#rollback-code-by-default-data-on-request) on a real account. It makes no model call
+(llm-gateway runs with `dailyCallCap` 0), no payment and no R2 write, and it uses two D1 databases (preview and
+production). It runs on its own: `--upgrade-check`, `--llm-check`, `--payment-check` and `--plan-check` are refused with it.
+
+The releases are cut as for the upgrade drill, in a temporary clone of the committed HEAD. B is a minor release of
+`audit-trail` that also adds one additive migration, a nullable column `audit_events.rollback_drill_note`. This is a
+test-only fixture patch: it exists only in the clone and is never released.
+
+1. A is deployed to preview and promoted to production. A user signs up and creates a workspace: this is the row written
+   before the bookmark.
+2. Studio runs on B. The owner applies the upgrade, deploys preview and promotes. Production's promotion takes the D1 Time
+   Travel bookmark before B's migration runs. The column must then be in production's schema (read with a `SELECT` on
+   `sqlite_master` over REST). A second workspace is created: the row written after the bookmark.
+3. (a) Code rollback to A, the default. The dry run must say `kind: "code"` and `dataKept: true`, and must note that older
+   code runs on the newer, additive schema. After the rollback, production must run A's lock, build and uploaded code.
+   Both workspaces and the column must still be there, and no restore call may have been sent.
+4. An agent asks over MCP for the data restore (`deploy_apply` with `rollbackTo` and `restoreData`). The answer must be
+   `APPROVAL_REQUIRED`, its message must state the loss window, and nothing may be written.
+5. (b) The owner's data restore. The dry run with `restoreData` must show the loss window ("Restoring data loses every
+   write made since HH:MM UTC on YYYY-MM-DD (... ago)."). Without `confirmDataLoss` the restore must be refused with 422
+   `DATA_RESTORE_CONFIRMATION_REQUIRED`, with nothing written. With `confirmDataLoss: "production"`, exactly one restore
+   call is sent. Afterwards the workspace written after the bookmark must be gone, the one written before it must remain,
+   the column must be gone, and the checks (health, landing page, sign-in) must pass.
+6. It tears down and writes `evidence/deployed/studio-rollback-drill-result.json` and `studio-rollback-drill-calls.json`.
+   The workers.dev subdomain and account are redacted, and every token, password and cookie is refused in them.
+
+The run's write guard allows a Time Travel restore only in this drill, and only of a database the run created.
+
 ### Another run's resources on the same account (`--foreign-ledger`)
 
 The run refuses to start when the account holds a `px-tangebricks-test-*` resource its own ledger does not list. When a
@@ -316,6 +350,36 @@ exercised against the live API are marked in `packages/deploy/src/provisioner/cl
   `CLOUDFLARE_ERROR` or `CLOUDFLARE_UNREACHABLE`. The audit log records the steps done and every write call made before it.
 - Each request or deploy gets its own client, so its call log and the token it holds end with the request. The request budget
   is per process and per account (not per user), kept in a bounded LRU.
+
+## Rollback: code by default, data on request
+
+A rollback (`POST /api/projects/:project/environments/:env/rollback`, the dialog's Roll back button, or MCP's
+`deploy_apply` with `rollbackTo`) puts an earlier deployment of the same environment back. The 6.1 rules apply: the
+target must be one of that environment's own deployments, high-water marks hold, a major moving forward needs an
+acknowledgement, and the build is bundled from lock-matched sources.
+
+- **Code only, the default.** The previous Worker build is re-uploaded. No migration runs and no SQL is generated: the
+  database keeps every migration and every row. Destructive migrations are blocked at deploy, so the schema only grows,
+  and the older code runs on the current schema. The plan (`dryRun: true`) says so in `rollback`:
+  `kind: "code"`, `dataKept: true`, and `schema.note`, which lists the newer migrations.
+- **A non-additive migration since the target.** If a migration since the target is not purely additive, the code-only
+  rollback is refused with 422 `ROLLBACK_NEEDS_DATA_RESTORE`. That covers a drop, a rewrite, a rebuilt table, a `NOT NULL`
+  column with no default, and a migration whose SQL is not on record. The answer names each such migration and why it is
+  not additive. Only the rollback with the data restore runs then.
+- **Data restore, opt-in.** With `restoreData: true`, D1 also goes back to the Time Travel bookmark Studio took before the
+  migrations of the deployment being undone. That is the first restore point after the target. The plan states the loss
+  window: the bookmark's time, how long ago that was, and the sentence "Restoring data loses every write made since
+  14:02 UTC on 2026-11-30 (about 37 minutes ago)."
+  - The owner confirms by typing the environment's name (`confirmDataLoss`). In Studio this is a separate checkbox, then
+    a text field. Without it the answer is 422 `DATA_RESTORE_CONFIRMATION_REQUIRED`.
+  - An agent (an MCP token) cannot restore without the owner's approval. The approval request states the loss window,
+    and the approval binds the bookmark.
+  - With no bookmark the answer is 409 `NO_RESTORE_POINT`. A bookmark past D1 Time Travel's retention is 409
+    `RESTORE_POINT_EXPIRED`. Retention is 30 days on Workers Paid and 7 days on Workers Free; Studio does not know the
+    plan, so past 7 days the plan carries a warning. In each case nothing is changed and the code-only rollback is offered.
+  - The code goes back first, then the data. The answer carries `previous_bookmark`, which undoes the restore.
+- **What is recorded.** After a code rollback, the environment keeps its newer migrations on record, so a later deploy does
+  not run them again. After a data restore, the target's migrations are on record.
 
 ## Known limit
 

@@ -86,12 +86,13 @@ To restore service safely:
 ## Studio Rollback With Data Restore (`restoreData`)
 A Studio rollback (`POST /api/projects/:project/environments/:envName/rollback`) reverts the code: the target deployment's revision and its cached build. With `"restoreData": true` it also restores the environment's D1 to the bookmark taken before the first migration after the target deployment:
 ```json
-{ "targetDeploymentId": "dep_...", "restoreData": true, "confirmDestructive": true }
+{ "targetDeploymentId": "dep_...", "restoreData": true, "confirmDataLoss": "<environment name>" }
 ```
-- **Opt-in.** Without `restoreData` the rollback is code only, exactly as before. A restore is never automatic.
-- **Everything since the bookmark is lost.** The restore discards every write made after that bookmark, not just the migration. Check the dry run (`"dryRun": true`) first: it names the deployment whose bookmark would be used (`restoreData.fromDeploymentId`).
-- **No restore point.** When no later deployment of the environment applied a migration to an existing database, the answer is 409 `NO_RESTORE_POINT` and nothing is changed.
-- **Gating.** The same as a code rollback: an MCP token needs an AD-V8 approval, and `restoreData` is part of the approved plan, so an approval for a code-only rollback does not cover a restore.
+- **Opt-in.** Without `restoreData` the rollback is code only and the data is kept (story 6.4: no "down" SQL is ever generated or run). A restore is never automatic.
+- **Everything since the bookmark is lost.** The restore discards every write made after that bookmark, not just the migration. The dry run (`"dryRun": true`) states it in `rollback.dataRestore.lossWindow`, for example "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago).", and names the deployment whose bookmark would be used (`restoreData.fromDeploymentId`).
+- **Typed confirmation.** The owner confirms by sending the environment's name as `confirmDataLoss`; without it the answer is 422 `DATA_RESTORE_CONFIRMATION_REQUIRED` with the loss window, and nothing is changed.
+- **No restore point, or too old.** When no later deployment of the environment applied a migration to an existing database, the answer is 409 `NO_RESTORE_POINT`; a bookmark older than D1 Time Travel's retention (30 days on Workers Paid, 7 on Free) is 409 `RESTORE_POINT_EXPIRED`. Nothing is changed, and the code-only rollback is offered.
+- **Gating.** The same as a code rollback: an MCP token needs an AD-V8 approval, and `restoreData` (with its bookmark) is part of the approved plan, so an approval for a code-only rollback does not cover a restore. The approval states the loss window; the owner's approval is the agent's confirmation.
 - **Order and failure.** The code is rolled back first; D1 is restored only after that succeeded. If the code rollback fails, D1 is not touched. If the restore then fails, the answer is 502 `DATA_RESTORE_FAILED` with `codeRolledBack: true` and `dataRestored: false`: the code is rolled back (the deployment is recorded), the data is not. The audit log records `environment.rollback.restore_data` with status `failed`. Retry the rollback with `restoreData` to restore the data. Restoring also brings back the graph and state rows the rollback just wrote to that database as they were at the bookmark.
 - **Undo.** The answer carries `previous_bookmark`: the database as it was just before the restore. The audit log entry (`environment.rollback`) records `restoreData`, the bookmark used and `previous_bookmark`. To undo, restore to `previous_bookmark` (for example `wrangler d1 time-travel restore <database-name> --bookmark=<previous_bookmark>`).
 

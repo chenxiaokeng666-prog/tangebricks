@@ -2683,16 +2683,94 @@ function upgradeAckIssue(body: Record<string, unknown>): { issue: ActionableIssu
   };
 }
 
+/**
+ * Story 6.4: Studio's rollback review as the agent sees it: code only (the data is kept) or with the data restore, the
+ * loss window in plain words, and whether older code fits the current schema. The same information Studio's dialog shows.
+ */
+function compactRollbackReview(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as {
+    kind?: unknown;
+    dataKept?: unknown;
+    summary?: unknown;
+    schema?: { codeOnlyAllowed?: unknown; migrationsSinceTarget?: Array<{ name?: unknown; additive?: unknown; reason?: unknown }> };
+    dataRestore?: { available?: unknown; lossWindow?: unknown; takenAt?: unknown; reason?: unknown; retentionWarning?: unknown };
+  };
+  const d = r.dataRestore ?? {};
+  return {
+    kind: r.kind,
+    dataKept: r.dataKept,
+    summary: r.summary,
+    codeOnlyAllowed: r.schema?.codeOnlyAllowed,
+    migrationsSinceTarget: (r.schema?.migrationsSinceTarget ?? []).map((m) =>
+      m.additive === true ? String(m.name) : `${String(m.name)} (not additive: ${String(m.reason)})`,
+    ),
+    dataRestore:
+      d.available === true
+        ? {
+            available: true,
+            takenAt: d.takenAt,
+            lossWindow: d.lossWindow,
+            ...(typeof d.retentionWarning === "string" ? { retentionWarning: d.retentionWarning } : {}),
+          }
+        : { available: false, reason: d.reason },
+  };
+}
+
+/** Story 6.4: a rollback through Studio's own route (a dry run for deploy_plan); the owner approves an agent's real one. */
+async function rollbackViaStudio(
+  studioRequest: StudioRequestFn,
+  args: { project: string; rollbackTo: string; restoreData?: boolean; approvalId?: string; acknowledgeUpgrades?: string[] },
+  env: string,
+  dryRun: boolean,
+): Promise<ToolResult> {
+  const res = await studioRequest(`/api/projects/${encodeURIComponent(args.project)}/environments/${encodeURIComponent(env)}/rollback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      targetDeploymentId: args.rollbackTo,
+      ...(dryRun ? { dryRun: true } : {}),
+      ...(args.restoreData === true ? { restoreData: true } : {}),
+      ...(args.approvalId !== undefined ? { approvalId: args.approvalId } : {}),
+      ...(args.acknowledgeUpgrades !== undefined ? { acknowledgeUpgrades: args.acknowledgeUpgrades } : {}),
+    }),
+  });
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const rollback = compactRollbackReview(body.rollback);
+  if (!res.ok || body.ok === false) {
+    const rest = Object.fromEntries(Object.entries(body).filter(([k]) => k !== "plan" && k !== "rollback"));
+    return { isError: true, text: JSON.stringify(scrubMcpSecrets({ ...rest, ...(rollback ? { rollback } : {}) })) };
+  }
+  const restored = typeof body.restoreData === "object" && body.restoreData !== null ? (body.restoreData as { restored?: unknown }) : null;
+  return ok({
+    project: args.project,
+    env,
+    action: "rollback",
+    rollbackTo: args.rollbackTo,
+    ...(dryRun
+      ? { dryRun: true }
+      : {
+          deploymentId: body.deployId ?? null,
+          revision: body.revision ?? null,
+          status: "succeeded",
+          buildHash: body.buildHash ?? null,
+          dataRestored: restored?.restored === true,
+        }),
+    rollback,
+  });
+}
+
 const deployPlan: Tool = {
   name: "deploy_plan",
   description:
-    'Generate deployment diff plan, with brick upgrades available (patch/minor/major) and their review (notes, migrations, settings). A major is refused (UPGRADE_MAJOR_REQUIRES_ACK) until you pass acknowledgeUpgrades: ["<brick>@<major>"]. Generated secrets are created on approval (preview only); optional secrets never block.',
+    'Generate deployment diff plan, with brick upgrades available (patch/minor/major) and their review (notes, migrations, settings). A major is refused (UPGRADE_MAJOR_REQUIRES_ACK) until you pass acknowledgeUpgrades: ["<brick>@<major>"]. Generated secrets are created on approval (preview only); optional secrets never block. rollbackTo: review a rollback (data kept; a data restore\'s loss window).',
   input: z.strictObject({
     project: projectName,
     env: z.enum(["preview", "production"]).optional(),
     target: z.enum(["preview", "production"]).optional(),
     rev: z.number().int().min(0).optional(),
     acknowledgeUpgrades: acknowledgeUpgrades.optional(),
+    rollbackTo: z.string().min(1).max(128).optional(),
   }),
   readOnly: true,
   annotations: {
@@ -2708,10 +2786,16 @@ const deployPlan: Tool = {
       target?: "preview" | "production";
       rev?: number;
       acknowledgeUpgrades?: string[];
+      rollbackTo?: string;
     },
   ) {
     const targetEnv = args.env ?? args.target ?? "preview";
     const connectionsUrl = studioConnectionsUrl(baseUrl, args.project);
+    // Story 6.4: the review of a rollback to an earlier deployment (code only by default; the data restore's loss window)
+    if (args.rollbackTo !== undefined) {
+      if (!studioRequest) return refuse("a rollback is planned by Studio; connect a Cloudflare target in Studio first");
+      return rollbackViaStudio(studioRequest, { ...args, rollbackTo: args.rollbackTo }, targetEnv, true);
+    }
     if (studioRequest) {
       const res = await studioRequest(`/api/projects/${encodeURIComponent(args.project)}/environments/${encodeURIComponent(targetEnv)}/plan`, {
         method: "POST",
@@ -2960,7 +3044,7 @@ async function upgradeReviewOf(
 const deployApply: Tool = {
   name: "deploy_apply",
   description:
-    "Execute planned deployment to target. Generated secrets are created on approval (preview only, never shown); a missing required secret is provided by the owner in Studio. acknowledgeUpgrades as in deploy_plan; the owner approves them.",
+    "Execute planned deployment to target. Generated secrets are created on approval (preview only, never shown); a missing required secret is provided by the owner in Studio. acknowledgeUpgrades as in deploy_plan; the owner approves them. rollbackTo: roll the code back (data kept); restoreData also restores the data (owner-approved).",
   input: z.strictObject({
     project: projectName,
     env: z.enum(["preview", "production"]).optional(),
@@ -2971,6 +3055,8 @@ const deployApply: Tool = {
     confirmedMigrationNames: z.array(z.string()).optional(),
     approvalId: z.string().min(1).max(128).optional(),
     acknowledgeUpgrades: acknowledgeUpgrades.optional(),
+    rollbackTo: z.string().min(1).max(128).optional(),
+    restoreData: z.boolean().optional(),
   }),
   readOnly: false,
   annotations: {
@@ -2990,10 +3076,18 @@ const deployApply: Tool = {
       confirmedMigrationNames?: string[];
       approvalId?: string;
       acknowledgeUpgrades?: string[];
+      rollbackTo?: string;
+      restoreData?: boolean;
     },
   ) {
     const targetEnv = args.env ?? args.target ?? "preview";
     const effectivePlanId = args.planId ?? `plan_${args.project}_${targetEnv}`;
+    // Story 6.4: a rollback (code only unless restoreData); Studio asks the owner to approve it, with the loss window.
+    if (args.restoreData === true && args.rollbackTo === undefined) return refuse("restoreData needs rollbackTo (the deployment to roll back to)");
+    if (args.rollbackTo !== undefined) {
+      if (!studioRequest) return refuse("a rollback runs through Studio; connect a Cloudflare target in Studio first");
+      return rollbackViaStudio(studioRequest, { ...args, rollbackTo: args.rollbackTo }, targetEnv, false);
+    }
     if (studioRequest) {
       const res = await studioRequest(`/api/projects/${encodeURIComponent(args.project)}/environments/${encodeURIComponent(targetEnv)}/deploy`, {
         method: "POST",

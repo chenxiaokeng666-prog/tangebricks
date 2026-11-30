@@ -251,3 +251,6 @@ export async function stubAcknowledgingApproval(page: Page): Promise<void> {
     route.request().method() === "GET" ? route.fulfill({ json: { approvals: [approval] } }) : route.continue(),
   );
 }
+
+/** Story 6.4: acme-saas's environments as above (preview live at r8, the older r6 deployment), for the rollback stubs. */
+export const acmeEnvironments = environments;

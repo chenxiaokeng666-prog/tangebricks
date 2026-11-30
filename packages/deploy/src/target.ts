@@ -5,6 +5,8 @@ import { lintMigration, parseCreateTableColumns, type DestructiveMigrationKind, 
 import type { Catalog, ProjectLock } from "@poc/assembler";
 import { planLockChanges, planMigrations } from "./provisioner/plan-core.ts";
 import { AppliedMigrationSet, migrationKey } from "./migration-key.ts";
+import { reviewRollbackSchema } from "./rollback-review.ts";
+import type { RollbackSchemaReview } from "./rollback-review.ts";
 import type { LockPlan, MigrationPlan } from "./provisioner/plan-core.ts";
 import { APP_WORKSPACE, GRAPH_TABLE, LATENCY_TABLE } from "./worker/graph-run.ts";
 import { synthesizeDeterministicTokenEntry } from "./fake-token-classifier.ts";
@@ -4018,6 +4020,11 @@ export interface RollbackPlanSnapshot {
   identity?: string;
 }
 
+/**
+ * Story 6.4: the plan of a code rollback. The target build goes back; no migration runs and no SQL is generated (a rollback
+ * never runs "down" SQL), so the database keeps every migration it has. `rollbackSchema` says whether the older code can
+ * run on that schema: a migration since the target that is not purely additive makes the code-only rollback refused.
+ */
 export function computeRollbackPlan(
   paramsOrTarget:
     | {
@@ -4031,9 +4038,7 @@ export function computeRollbackPlan(
   maybeCurrentDeployment?: RollbackPlanSnapshot,
   maybeTargetDeployment?: RollbackPlanSnapshot,
   maybeProject?: string,
-): ProvisionerPlanResult & {
-  downgradeMigrations: string[];
-} {
+): ProvisionerPlanResult & { rollbackSchema: RollbackSchemaReview } {
   const params =
     "target" in paramsOrTarget
       ? paramsOrTarget
@@ -4044,57 +4049,6 @@ export function computeRollbackPlan(
           targetDeployment: maybeTargetDeployment!,
         };
   const { target, project, currentDeployment, targetDeployment } = params;
-  // keyed: the same migration under another counter (renumbered by a later brick migration) is not a downgrade
-  const targetMigSet = new AppliedMigrationSet(targetDeployment.appliedMigrations);
-  const downgradeMigrations = currentDeployment.appliedMigrations.filter((m) => !targetMigSet.has(m));
-
-  // Synthesize downgrade SQL statements for schema evolution between currentDeployment and targetDeployment
-  const downgradeMigrationItems: ProvisionerMigrationItem[] = [];
-  if (currentDeployment.entities && targetDeployment.entities) {
-    const targetEntMap = new Map(targetDeployment.entities.map((e) => [e.name, e]));
-    for (const currEnt of currentDeployment.entities) {
-      const targetEnt = targetEntMap.get(currEnt.name);
-      if (!targetEnt) {
-        const migName = `rollback_drop_table__${currEnt.name}.sql`;
-        downgradeMigrationItems.push({ name: migName, sql: `DROP TABLE ${currEnt.name};`, sha256: `sha256_${migName}` });
-        if (!downgradeMigrations.includes(migName)) downgradeMigrations.push(migName);
-        continue;
-      }
-      const targetFieldMap = new Map(targetEnt.fields.map((f) => [f.name, f]));
-      for (const currField of currEnt.fields) {
-        if (!targetFieldMap.has(currField.name)) {
-          const migName = `rollback_drop_column__${currEnt.name}_${currField.name}.sql`;
-          downgradeMigrationItems.push({ name: migName, sql: `ALTER TABLE ${currEnt.name} DROP COLUMN ${currField.name};`, sha256: `sha256_${migName}` });
-          if (!downgradeMigrations.includes(migName)) downgradeMigrations.push(migName);
-        }
-      }
-    }
-  }
-
-  for (const extraMig of currentDeployment.appliedMigrations) {
-    if (!targetMigSet.has(extraMig) && !downgradeMigrationItems.some((d) => d.name === extraMig)) {
-      const rawSql = currentDeployment.appliedMigrationSql?.[extraMig] ?? "";
-      const tableMatch = rawSql.match(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z0-9_]+)["`\]]?/i);
-      const addColMatch = rawSql.match(/ALTER\s+TABLE\s+["`[]?([A-Za-z0-9_]+)["`\]]?\s+ADD\s+(?:COLUMN\s+)?["`[]?([A-Za-z0-9_]+)["`\]]?/i);
-      const reverseSql = tableMatch
-        ? `DROP TABLE ${tableMatch[1]};`
-        : addColMatch
-          ? `ALTER TABLE ${addColMatch[1]} DROP COLUMN ${addColMatch[2]};`
-          : `DROP TABLE IF EXISTS _rollback_${extraMig.replace(/[^A-Za-z0-9_]/g, "_")};`;
-      downgradeMigrationItems.push({ name: extraMig, sql: reverseSql, sha256: `sha256_rollback_${extraMig}` });
-    }
-  }
-
-  const targetMigrationItems: ProvisionerMigrationItem[] = targetDeployment.appliedMigrations.map((name) => ({
-    name,
-    sql: targetDeployment.appliedMigrationSql?.[name] ?? `-- migration ${name}`,
-    sha256: `sha256_${name}`,
-  }));
-
-  const allRollbackMigrations = [...targetMigrationItems, ...downgradeMigrationItems];
-
-  // Filter out downgradeMigrations from appliedMigrations so computeDeployPlan analyzes them as pending destructive migrations
-  const effectiveApplied = currentDeployment.appliedMigrations.filter((m) => !downgradeMigrations.includes(m));
 
   const plan = computeDeployPlan(
     target,
@@ -4107,7 +4061,8 @@ export function computeRollbackPlan(
         code: "export default {};",
         sha256: targetDeployment.codeHash,
       },
-      migrations: allRollbackMigrations,
+      // a rollback runs no migration: the database keeps what it has
+      migrations: [],
       queues: targetDeployment.queues ?? [],
       cronTriggers: targetDeployment.cronTriggers ?? [],
       workflows: (targetDeployment.workflows ?? []).map((w) => ({
@@ -4123,7 +4078,7 @@ export function computeRollbackPlan(
       currentCodeHash: currentDeployment.codeHash,
       currentGraphHash: currentDeployment.graphHash,
       databaseExists: true,
-      appliedMigrations: effectiveApplied,
+      appliedMigrations: currentDeployment.appliedMigrations,
       existingQueues: currentDeployment.queues ?? [],
       currentCrons: currentDeployment.cronTriggers ?? [],
       existingWorkflows: (currentDeployment.workflows ?? []).map((w) => ({
@@ -4133,8 +4088,5 @@ export function computeRollbackPlan(
     },
   );
 
-  return {
-    ...plan,
-    downgradeMigrations,
-  };
+  return { ...plan, rollbackSchema: reviewRollbackSchema(currentDeployment, targetDeployment) };
 }

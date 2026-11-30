@@ -610,6 +610,39 @@ describe("AD-V8: approval binding, release on failure, and the other gated route
     expect(Number(rows?.n)).toBe(0);
   });
 
+  it("an agent's data restore waits for the owner's approval, which states the loss window; the approved retry restores (story 6.4)", async () => {
+    const w = await world();
+    const d1 = await call(`/api/projects/${w.project}/environments/preview/deploy`, { token: w.owner.token, headers: { "x-org-id": w.orgId }, body: {} });
+    expect(d1.status).toBe(200);
+    const firstDeployId = d1.body.deployId as string;
+    await call(`/api/projects/${w.project}/ops`, { token: w.owner.token, body: { ops: [{ opId: "rd-64", type: "enable_brick", brickId: "feature-flags" }] } });
+    const d2 = await call(`/api/projects/${w.project}/environments/preview/deploy`, {
+      token: w.owner.token,
+      headers: { "x-org-id": w.orgId },
+      body: { migrations: [{ name: "0009_restore_gate.sql", sql: "CREATE TABLE restore_gate (id TEXT PRIMARY KEY);" }] },
+    });
+    expect(d2.status, JSON.stringify(d2.body)).toBe(200);
+    // the agent cannot restore on its own, and needs no typed confirmation: the owner's approval is the confirmation
+    const body = { targetDeploymentId: firstDeployId, restoreData: true };
+    const first = await call(`/api/projects/${w.project}/environments/preview/rollback`, { token: w.agent.token, body });
+    expect(first.body.error?.code, JSON.stringify(first.body)).toBe("APPROVAL_REQUIRED");
+    expect(first.body.error.message).toMatch(/Restoring data loses every write made since \d\d:\d\d UTC on \d{4}-\d\d-\d\d/);
+    const id = first.body.error.approvalId as string;
+    const row = await approvalRow(w, id);
+    expect(row?.summary.rollback).toMatchObject({ kind: "code_and_data", dataKept: false });
+    expect(row?.summary.dataRestore.lossWindow).toMatch(/^Restoring data loses every write made since /);
+    const none = await studioDb
+      .prepare("SELECT COUNT(*) AS n FROM deployments WHERE project_id = ? AND action = 'rollback'")
+      .bind(w.project)
+      .first<{ n: number }>();
+    expect(Number(none?.n)).toBe(0);
+    await approve(w, id);
+    const rolled = await call(`/api/projects/${w.project}/environments/preview/rollback`, { token: w.agent.token, body: { ...body, approvalId: id } });
+    expect(rolled.status, JSON.stringify(rolled.body)).toBe(200);
+    expect(rolled.body.restoreData).toMatchObject({ restored: true });
+    expect(rolled.body.rollback).toMatchObject({ kind: "code_and_data", dataKept: false });
+  });
+
   it("an MCP sandbox deploy and promotion to BYOC need approvals; promotion is bound to the destination account and token", async () => {
     const w = await world();
     // Validation first: with no sandbox, the promotion is refused and no approval request is created.

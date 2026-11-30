@@ -331,10 +331,12 @@ export async function requireApproval(
     const generated = Array.isArray(binding.summary?.generateSecrets) ? (binding.summary.generateSecrets as unknown[]).map(String) : [];
     // Story 6.2: an agent cannot acknowledge a major brick upgrade on its own: the owner approves the acknowledgements too.
     const acknowledged = Array.isArray(binding.summary?.acknowledgeUpgrades) ? (binding.summary.acknowledgeUpgrades as unknown[]).map(String) : [];
+    // Story 6.4: a rollback says what it does to the data; a data restore states its loss window, as the owner sees it.
+    const rollback = binding.summary?.rollback as { summary?: unknown } | undefined;
     return refusal(
       403,
       "APPROVAL_REQUIRED",
-      `An MCP agent cannot ${binding.action.replace(/_/g, " ")} without a human approval (AD-V8). Approval request ${id} is pending.${generated.length > 0 ? ` The approved deploy will also generate secrets: ${generated.map((n) => `generate ${n}`).join(", ")} (stored in the vault; no value is ever shown).` : ""}${acknowledged.length > 0 ? ` The owner approves the major upgrades it acknowledges too: ${acknowledged.join(", ")}.` : ""}`,
+      `An MCP agent cannot ${binding.action.replace(/_/g, " ")} without a human approval (AD-V8). Approval request ${id} is pending.${generated.length > 0 ? ` The approved deploy will also generate secrets: ${generated.map((n) => `generate ${n}`).join(", ")} (stored in the vault; no value is ever shown).` : ""}${acknowledged.length > 0 ? ` The owner approves the major upgrades it acknowledges too: ${acknowledged.join(", ")}.` : ""}${typeof rollback?.summary === "string" ? ` ${rollback.summary}` : ""}`,
       RETRY_REMEDIATION(id),
       id,
     );

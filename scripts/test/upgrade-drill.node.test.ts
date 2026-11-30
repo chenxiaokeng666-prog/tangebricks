@@ -4,7 +4,16 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { buildCatalog, renderCatalogSource } from "../build-catalog.ts";
 import { releaseTags, runGit } from "../release.ts";
-import { UPGRADE_DRILL_BRICK, bumpBrickRelease, bumpVersion, catalogWithVersion, prepareUpgradeReleases, releaseBundler } from "../lib/upgrade-drill.ts";
+import {
+  UPGRADE_DRILL_BRICK,
+  bumpBrickRelease,
+  bumpVersion,
+  catalogWithMigration,
+  catalogWithVersion,
+  prepareUpgradeReleases,
+  releaseBundler,
+  rollbackDrillMigration,
+} from "../lib/upgrade-drill.ts";
 import { catalog } from "../../packages/assembler/catalog.generated.ts";
 
 // Story 6.1: how the live upgrade drill gets two versions. Its releases are cut in a temporary clone of a repository (here a
@@ -70,6 +79,36 @@ describe("prepareUpgradeReleases", () => {
       releases.cleanup();
     }
     expect(existsSync(work)).toBe(false);
+  });
+
+  test("story 6.4: with a migration, B is a minor release of the drill brick that adds exactly that additive migration (in the clone only)", () => {
+    const source = fixtureSource();
+    const work = mkdtempSync(join(tmpdir(), "px-drill-work-"));
+    dirs.push(work);
+    const releases = prepareUpgradeReleases({ repoRoot: source, workDir: work, migration: rollbackDrillMigration });
+    try {
+      const from = catalog.bricks[UPGRADE_DRILL_BRICK]!.manifest.version;
+      const aMigrations = releases.a.catalog.bricks[UPGRADE_DRILL_BRICK]!.manifest.migrations;
+      const expected = rollbackDrillMigration(aMigrations.length + 1);
+      expect(releases.migration).toEqual(expected);
+      expect(releases.b.brickVersion).toBe(bumpVersion(from, "minor"));
+      expect(releases.snapshotDiff).toEqual([{ id: UPGRADE_DRILL_BRICK, from, to: bumpVersion(from, "minor"), sourceChanged: true }]);
+      // B's catalog lists the migration after the brick's own and carries its SQL; A's does not
+      expect(releases.b.catalog.bricks[UPGRADE_DRILL_BRICK]!.manifest.migrations).toEqual([...aMigrations, expected.file]);
+      expect(releases.b.catalog.bricks[UPGRADE_DRILL_BRICK]!.files[expected.file]).toBe(expected.sql);
+      expect(aMigrations).not.toContain(expected.file);
+      expect(existsSync(join(releases.a.root, "bricks", UPGRADE_DRILL_BRICK, expected.file))).toBe(false);
+      // (a checkout may turn line endings into CRLF; the catalog normalises them)
+      expect(readFileSync(join(releases.b.root, "bricks", UPGRADE_DRILL_BRICK, expected.file), "utf8").replace(/\r\n/g, "\n")).toBe(expected.sql);
+      // the in-memory catalog the offline drill uses is the same brick entry the clone's release builds
+      const inMemory = catalogWithMigration(releases.a.catalog, UPGRADE_DRILL_BRICK, releases.b.brickVersion, expected).bricks[UPGRADE_DRILL_BRICK]!;
+      expect(inMemory.manifest.migrations).toEqual(releases.b.catalog.bricks[UPGRADE_DRILL_BRICK]!.manifest.migrations);
+      expect(inMemory.files).toEqual(releases.b.catalog.bricks[UPGRADE_DRILL_BRICK]!.files);
+      expect(expected.sql).toMatch(/ADD COLUMN rollback_drill_note TEXT;/);
+      expect(releaseTags(source)).toEqual(["v0.3.0"]);
+    } finally {
+      releases.cleanup();
+    }
   });
 
   test("a failure while cutting removes the clone", () => {

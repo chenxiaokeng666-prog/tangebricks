@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.4: honest rollback
+
+Changed:
+
+- **A rollback restores the code and keeps the data by default.** The previous Worker build goes back, and no migration
+  runs. The rollback plan (`dryRun`) carries `rollback`: `kind: "code"`, `dataKept: true`, and a note that older code runs
+  on the current schema, which only grew. If a migration since the target is not purely additive, the code-only rollback
+  is refused with 422 `ROLLBACK_NEEDS_DATA_RESTORE`. Not purely additive means a drop, a rewrite, a rebuilt table, a
+  `NOT NULL` column with no default, or SQL that is not on record. The answer names each such migration and why.
+  `reviewRollbackSchema` and `describeDataRestoreWindow` are in `@poc/deploy`.
+- **The data restore is opt-in and says what it loses.** `restoreData` goes back to the D1 Time Travel bookmark taken
+  before the migrations of the deployment being undone. The plan states the loss window: "Restoring data loses every write
+  made since 14:02 UTC on 2026-11-30 (about 37 minutes ago)."
+  - The owner confirms by typing the environment's name (`confirmDataLoss`). Without it the answer is 422
+    `DATA_RESTORE_CONFIRMATION_REQUIRED`.
+  - An agent needs the owner's approval. The approval states the loss window and binds the bookmark.
+  - A missing bookmark is 409 `NO_RESTORE_POINT`. One past Time Travel's retention (30 days on Workers Paid, 7 on Free,
+    with a warning past 7) is 409 `RESTORE_POINT_EXPIRED`. Each says why and offers the code-only rollback.
+- **Studio's rollback dialog** shows the code rollback (data kept, or refused with the reason), then the data restore as a
+  separate checkbox with its loss window and a typed confirmation. The pending approval shows an agent's data restore and
+  its loss window.
+- **MCP.** `deploy_plan` with `rollbackTo` reviews a rollback. `deploy_apply` with `rollbackTo` runs it: code only, or
+  with `restoreData`, which waits for the owner's approval. Both return the same review as Studio.
+- **Recorded migrations.** A code rollback now leaves the newer migrations on record for the environment, as the database
+  still has them. Before, it recorded the target's migrations.
+
+Removed:
+
+- **Generated "down" SQL.** `computeRollbackPlan` no longer builds `DROP TABLE` / `DROP COLUMN` statements or placeholder
+  undo SQL from the migrations, and returns no `downgradeMigrations`. A rollback never runs generated SQL, so it no longer
+  asks for `confirmDestructive`; the field is accepted and ignored.
+
+Added:
+
+- **The live rollback drill** (`scripts/live-studio-deploy.ts --blueprint reference-ai-saas --rollback-check`). B adds one
+  additive migration, a fixture patch cut in the drill's clone only. The drill proves that a code rollback keeps both rows
+  and the newer column, and that the confirmed data restore takes the row written after the bookmark away. Only this drill
+  may send a Time Travel restore, and only for its own database. See `docs/live-deploy.md`.
+
 ### Story 6.3: the upgrade review
 
 Added:
