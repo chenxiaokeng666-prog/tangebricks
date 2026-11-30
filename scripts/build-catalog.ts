@@ -1,6 +1,6 @@
 // Usage: node scripts/build-catalog.ts
 // Reads every bricks/*/brick.manifest.json and packages/*/core-nodes.manifest.json, checks them against the
-// assembler's manifest schemas, reads migration files, and writes packages/assembler/catalog.generated.ts and catalog.json.
+// assembler's manifest schemas, reads migration files and each brick's CHANGELOG.md (by version, story 6.3), and writes packages/assembler/catalog.generated.ts and catalog.json.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -13,6 +13,7 @@ import {
   formatIssues,
   projectIntegrationToNodes,
 } from "../packages/assembler/src/schemas.ts";
+import { parseChangelog } from "../packages/assembler/src/upgrade-review.ts";
 import type { Catalog, IntegrationManifestFile, ManifestNodeDefinition, NodePackManifestFile } from "../packages/assembler/src/schemas.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,7 +43,10 @@ export function buildCatalog(repoRoot = root, options: BuildCatalogOptions = {})
             // Line endings are normalised so the catalog (and every project assembled from it) is the same on every machine.
             files[file] = readFileSync(join(base, name, file), "utf8").replace(/\r\n/g, "\n");
           }
-          catalog.bricks[manifest.id] = { manifest, files };
+          // Story 6.3: the brick's release notes by version (bounded, plain text), for Studio's upgrade review.
+          const changelogPath = join(base, name, "CHANGELOG.md");
+          const changelog = existsSync(changelogPath) ? parseChangelog(readFileSync(changelogPath, "utf8")) : {};
+          catalog.bricks[manifest.id] = { manifest, files, ...(Object.keys(changelog).length > 0 ? { changelog } : {}) };
         }
       }
 
@@ -93,6 +97,7 @@ export function buildCatalog(repoRoot = root, options: BuildCatalogOptions = {})
         {
           manifest: brick.manifest,
           files: Object.fromEntries(Object.entries(brick.files).sort(([a], [b]) => (a < b ? -1 : 1))),
+          ...(brick.changelog ? { changelog: brick.changelog } : {}),
         },
       ]),
   );
@@ -211,6 +216,7 @@ function buildSortedCatalog(catalog: Catalog): Catalog {
         {
           manifest: brick.manifest,
           files: Object.fromEntries(Object.entries(brick.files).sort(([a], [b]) => (a < b ? -1 : 1))),
+          ...(brick.changelog ? { changelog: brick.changelog } : {}),
         },
       ]),
   );

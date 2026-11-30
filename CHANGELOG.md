@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.3: the upgrade review
+
+Added:
+
+- **Release notes in the catalog.** `pnpm catalog:build` reads each brick's `CHANGELOG.md` into the catalog as
+  `changelog` (`{ "<x.y.z>": "<title and notes>" }`, newest first, each version cut to 2,000 characters; `Unreleased`
+  sections are left out). The catalogVersion changes with it.
+- **The review on the API.** `GET .../environments/:env/upgrades` and the plan's `upgrades` carry `review`: per brick
+  whose version moves from the upgrade baseline (the deployed lock plus high-water marks) to the next build, its version
+  change and kind with the acknowledgement a major needs (and whether it was given), the changelog excerpt for the
+  versions after `from` up to `to` (null notes when the changelog has no section), the migrations it adds by name (a
+  destructive one flagged with the deploy plan's own analysis, and still blocked until confirmed), and the settings that
+  are added, removed, change their default or need a value (`buildUpgradeReview` in `@poc/assembler`, reusing
+  `checkSettingsUpgrade`).
+- **Studio.** The upgrade badge opens a "Review upgrade" dialog that continues to the deploy plan (preview first, then
+  promote); the deploy plan offers the review of the selected environment before deploying, next to the story 6.2
+  acknowledgement panel, and shows given acknowledgements. Release notes are shown as plain text, never as HTML.
+- **MCP.** `deploy_plan` returns the same review in a compact form (`upgrades.review`; on an `UPGRADE_MAJOR_REQUIRES_ACK`
+  refusal, `upgradeReview`), with each version's notes cut to 280 characters.
+
 ### Story 6.2: major-upgrade acknowledgement in Studio and MCP
 
 Added:

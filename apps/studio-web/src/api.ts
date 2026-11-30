@@ -1074,6 +1074,35 @@ export interface EnvironmentUpgradesPayload {
   highest: "patch" | "minor" | "major" | null;
   bricks: EnvironmentBrickUpgrade[];
   requiresAcknowledgement: string[];
+  /** Story 6.3: what the next deploy changes, brick by brick (absent from an older Studio). */
+  review?: UpgradeReviewPayload;
+}
+
+/** Story 6.3: one brick of the upgrade review: its version change and the four parts the builder reads before preview. */
+export interface UpgradeReviewBrickPayload {
+  id: string;
+  from: string;
+  to: string;
+  kind: "patch" | "minor" | "major";
+  /** A major's acknowledgement (`<brick>@<major>`) and whether it was given; null for a patch or minor. */
+  acknowledgement: { key: string; acknowledged: boolean } | null;
+  /** Release notes for each version after `from` up to `to`; null notes: the changelog has no section for it. Plain text. */
+  changelog: Array<{ version: string; notes: string | null }>;
+  /** The migrations the brick adds (null when there is no deployed build to compare with). */
+  migrations: Array<{ name: string; destructive?: string }> | null;
+  settings: Array<{
+    setting: string;
+    change: "added" | "removed" | "default-changed" | "needs-value";
+    from?: unknown;
+    to?: unknown;
+    needsValue?: true;
+  }>;
+  /** Saved settings the new version refuses. */
+  settingErrors: string[];
+}
+
+export interface UpgradeReviewPayload {
+  bricks: UpgradeReviewBrickPayload[];
 }
 
 export async function fetchEnvironmentUpgrades(project: string, envName: string, orgId?: string): Promise<EnvironmentUpgradesPayload> {

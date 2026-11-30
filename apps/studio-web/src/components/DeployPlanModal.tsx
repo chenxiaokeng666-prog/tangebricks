@@ -4,14 +4,22 @@ import {
   downloadProjectOpenApiSpec,
   executeEnvironmentDeploy,
   fetchEnvironmentDeployPlan,
+  fetchEnvironmentUpgrades,
   getProjectOpenApiUrl,
   promoteEnvironmentDeployment,
   upsertProjectSecret,
 } from "../api.ts";
-import type { DeployExecutionResponse, DeployPlanPayload, DestructiveMigrationWarningPayload, ProjectDeployEnvironmentRecord } from "../api.ts";
+import type {
+  DeployExecutionResponse,
+  DeployPlanPayload,
+  DestructiveMigrationWarningPayload,
+  EnvironmentUpgradesPayload,
+  ProjectDeployEnvironmentRecord,
+} from "../api.ts";
 import { useStudioStore } from "../store.ts";
 import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "./UpgradeAcknowledgement.tsx";
 import type { MajorUpgrade } from "./UpgradeAcknowledgement.tsx";
+import { UpgradeReview } from "./UpgradeReview.tsx";
 
 export interface DeployPlanModalProps {
   open: boolean;
@@ -19,6 +27,8 @@ export interface DeployPlanModalProps {
   orgId?: string;
   initialEnvName?: "preview" | "production";
   initialPlan?: DeployPlanPayload | null;
+  /** Story 6.3: open with the upgrade review expanded (reached from the top bar's upgrade badge). */
+  initialReviewOpen?: boolean;
   onClose: () => void;
   onDeployed?: (result: { envName: "preview" | "production"; buildHash: string; revision: number; environment?: ProjectDeployEnvironmentRecord }) => void;
   onSwitchIdentityOverride?: () => Promise<void> | void;
@@ -37,6 +47,7 @@ export function DeployPlanModal({
   orgId,
   initialEnvName = "preview",
   initialPlan = null,
+  initialReviewOpen = false,
   onClose,
   onDeployed,
   onSwitchIdentityOverride,
@@ -89,6 +100,16 @@ export function DeployPlanModal({
   const ackBannerRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
+  // Story 6.3: the upgrade review of the selected environment (what the next deploy changes, brick by brick), and
+  // whether it is expanded. Each request gets a number; an answer to any but the latest one is dropped.
+  const [upgrades, setUpgrades] = useState<EnvironmentUpgradesPayload | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(initialReviewOpen);
+  const upgradesRequest = useRef(0);
+  // bumped after a deploy, so the review shows what is left to upgrade then
+  const [upgradesNonce, setUpgradesNonce] = useState(0);
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const reviewRegionId = "deploy-plan-upgrade-review-region";
+
   const resetAcknowledgements = () => {
     setPendingMajors([]);
     markRefused("plan");
@@ -113,10 +134,39 @@ export function DeployPlanModal({
       setAcknowledged([]);
       setAckChecked([]);
       setFocusAfterAck(false);
+      setReviewOpen(initialReviewOpen);
       // another project's (or an earlier opening's) plan is never what the buttons below would deploy
       setPlan(initialPlan ?? null);
     }
-  }, [open, initialEnvName, initialPlan, projectSlug, orgId]);
+  }, [open, initialEnvName, initialPlan, initialReviewOpen, projectSlug, orgId]);
+
+  // Story 6.3: the selected environment's upgrade review. An older Studio (or none deployed) has none: nothing shows.
+  useEffect(() => {
+    const request = ++upgradesRequest.current;
+    setUpgrades(null);
+    if (!open || !projectSlug) return;
+    fetchEnvironmentUpgrades(projectSlug, envName, orgId)
+      .then((res) => {
+        if (request === upgradesRequest.current) setUpgrades(res);
+      })
+      .catch(() => {
+        if (request === upgradesRequest.current) setUpgrades(null);
+      });
+  }, [open, projectSlug, orgId, envName, upgradesNonce]);
+
+  const reviewBricks = upgrades?.upgradeAvailable ? (upgrades.review?.bricks ?? []) : [];
+
+  // Opened from the upgrade badge with the review expanded: focus goes to the review once it has loaded (once per opening).
+  const reviewFocusedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      reviewFocusedOnOpen.current = false;
+      return;
+    }
+    if (!initialReviewOpen || !reviewOpen || reviewFocusedOnOpen.current || reviewBricks.length === 0) return;
+    reviewFocusedOnOpen.current = true;
+    reviewHeadingRef.current?.focus();
+  }, [open, initialReviewOpen, reviewOpen, reviewBricks.length]);
 
   const loadPlan = useCallback(
     async (targetEnv: "preview" | "production", acknowledgeUpgrades: string[] = []) => {
@@ -349,6 +399,7 @@ export function DeployPlanModal({
       } else {
         setDeploySuccessMessage(`Deployed revision r${res.revision} (${resultHash}) to ${envName} → ${res.deployment.url}`);
       }
+      setUpgradesNonce((n) => n + 1);
       onDeployed?.({
         envName,
         buildHash: res.buildHash ?? res.deployment.buildHash,
@@ -435,6 +486,35 @@ export function DeployPlanModal({
             </button>
           </div>
         </div>
+
+        {/* Story 6.3: the upgrade review, before anything is deployed to preview and promoted */}
+        {reviewBricks.length > 0 && (
+          <div data-testid="deploy-plan-upgrade-available" className="space-y-3">
+            <div className="p-3 rounded-md bg-surface-raised border border-border-strong text-xs flex items-center justify-between gap-3 flex-wrap">
+              <span className="text-text-primary">
+                Upgrade available ({upgrades?.highest ?? "patch"}) for <span className="font-mono">{envName}</span>: {reviewBricks.length} brick
+                {reviewBricks.length === 1 ? "" : "s"} change. Review it before you deploy.
+              </span>
+              <button
+                type="button"
+                data-testid="deploy-plan-review-upgrade-toggle"
+                aria-expanded={reviewOpen}
+                aria-controls={reviewRegionId}
+                onClick={() => {
+                  const next = !reviewOpen;
+                  setReviewOpen(next);
+                  if (next) requestAnimationFrame(() => reviewHeadingRef.current?.focus());
+                }}
+                className="px-3 py-1 rounded bg-accent text-text-on-accent font-bold text-[11px] hover:opacity-90"
+              >
+                {reviewOpen ? "Hide upgrade review" : "Review upgrade"}
+              </button>
+            </div>
+            <div id={reviewRegionId}>
+              {reviewOpen && <UpgradeReview review={upgrades?.review} acknowledged={acknowledged} testIdPrefix="deploy-plan" headingRef={reviewHeadingRef} />}
+            </div>
+          </div>
+        )}
 
         {/* Production Stub-Identity Blocking Banner (D8, AD-S12) */}
         {stubIdentityBlocker && (

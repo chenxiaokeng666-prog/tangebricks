@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { MAJORS, ROLL_FORWARD_TARGET, stubAcknowledgingApproval, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
+import { MINOR, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 
 async function signInAsAlice(page: Page) {
   await page.goto("/");
@@ -252,6 +253,53 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await page.getByTestId(`rollback-button-${ROLL_FORWARD_TARGET}`).click();
     await expect(page.getByTestId("rollback-upgrade-ack")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: major upgrade acknowledgement");
+  });
+
+  // Story 6.3: the upgrade review (the badge's dialog and the deploy plan's section) passes the audit and works from the
+  // keyboard: the badge opens it, Escape closes it and gives focus back to the badge, and the review toggle is a button.
+  test("Story 6.3 upgrade review: the dialog and the deploy plan's review pass the axe-core audit and work from the keyboard", async ({ page }) => {
+    await stubMajorUpgradeStudio(page);
+    await stubUpgradeReview(page);
+    await signInAsAlice(page);
+
+    const badge = page.getByTestId("topbar-upgrade-badge");
+    await expect(badge).toBeVisible({ timeout: 15_000 });
+    await badge.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByTestId("upgrade-review-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#upgrade-review-dialog-title")).toBeFocused();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Upgrade review dialog");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(badge).toBeFocused();
+
+    // again, then on to the deploy plan with the keyboard alone
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    const cont = dialog.getByTestId("upgrade-review-dialog-continue");
+    await cont.focus();
+    await page.keyboard.press("Enter");
+    const modal = page.getByTestId("deploy-plan-modal");
+    const review = modal.getByTestId("deploy-plan-upgrade-review");
+    await expect(review).toBeVisible();
+    await expect(review.getByTestId(`deploy-plan-upgrade-review-brick-${MINOR.id}`)).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
+    // focus lands on the review once it has loaded, inside the dialog
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="deploy-plan-upgrade-review"]')?.contains(document.activeElement) ?? false))
+      .toBe(true);
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan with the upgrade review and the acknowledgement panel");
+
+    const toggle = modal.getByTestId("deploy-plan-review-upgrade-toggle");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(review).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
+    for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-review-ack-${m.brick}`)).toHaveAttribute("data-acknowledged", "false");
   });
 
   test("AC 4: batched aria-live='polite' announces AI/MCP changes without stealing keyboard focus and respects prefers-reduced-motion", async ({ page }) => {

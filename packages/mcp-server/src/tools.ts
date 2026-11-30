@@ -2678,7 +2678,7 @@ function upgradeAckIssue(body: Record<string, unknown>): { issue: ActionableIssu
       code: "UPGRADE_MAJOR_REQUIRES_ACK",
       path: "/acknowledgeUpgrades",
       message: typeof error.message === "string" && error.message.length > 0 ? error.message : "A major brick upgrade needs acknowledgement.",
-      suggestedFix: `Read each brick's changelog for its breaking changes, then call deploy_plan again with acknowledgeUpgrades: ${JSON.stringify(requiresAcknowledgement)} (one entry per brick; one never covers another). deploy_apply with the same list asks the owner to approve the acknowledgements in Studio; retry it with the approvalId once approved.`,
+      suggestedFix: `Read each brick's release notes for its breaking changes (deploy_plan's upgradeReview), then call deploy_plan again with acknowledgeUpgrades: ${JSON.stringify(requiresAcknowledgement)} (one entry per brick; one never covers another). deploy_apply with the same list asks the owner to approve the acknowledgements in Studio; retry it with the approvalId once approved.`,
     },
   };
 }
@@ -2686,7 +2686,7 @@ function upgradeAckIssue(body: Record<string, unknown>): { issue: ActionableIssu
 const deployPlan: Tool = {
   name: "deploy_plan",
   description:
-    'Generate deployment diff plan, with brick upgrades available (patch/minor/major). A major is refused (UPGRADE_MAJOR_REQUIRES_ACK) until you pass acknowledgeUpgrades: ["<brick>@<major>"]. Generated secrets are created on approval (preview only); optional secrets never block.',
+    'Generate deployment diff plan, with brick upgrades available (patch/minor/major) and their review (notes, migrations, settings). A major is refused (UPGRADE_MAJOR_REQUIRES_ACK) until you pass acknowledgeUpgrades: ["<brick>@<major>"]. Generated secrets are created on approval (preview only); optional secrets never block.',
   input: z.strictObject({
     project: projectName,
     env: z.enum(["preview", "production"]).optional(),
@@ -2758,12 +2758,15 @@ const deployPlan: Tool = {
       }
       const ackNeeded = upgradeAckIssue(body);
       if (ackNeeded) {
+        // Story 6.3: the review the owner reads before acknowledging (the release notes among it), as Studio shows it.
+        const review = await upgradeReviewOf(studioRequest, args.project, targetEnv);
         return {
           isError: true,
           text: JSON.stringify(
             scrubMcpSecrets({
               ...body,
               requiresAcknowledgement: ackNeeded.requiresAcknowledgement,
+              ...(review ? { upgradeReview: review } : {}),
               issues: [ackNeeded.issue],
               blockers: [ackNeeded.issue],
             }),
@@ -2832,15 +2835,85 @@ const deployPlan: Tool = {
 function upgradesOf(raw: unknown): { upgrades?: Record<string, unknown> } {
   if (typeof raw !== "object" || raw === null) return {};
   const u = raw as Record<string, unknown>;
+  const review = compactUpgradeReview(u.review);
   return {
     upgrades: {
       upgradeAvailable: u.upgradeAvailable === true,
       highest: u.highest ?? null,
       bricks: Array.isArray(u.bricks) ? u.bricks : [],
       requiresAcknowledgement: Array.isArray(u.requiresAcknowledgement) ? u.requiresAcknowledgement : [],
+      ...(review ? { review } : {}),
       ...(u.apply && typeof u.apply === "object" ? { apply: u.apply } : {}),
     },
   };
+}
+
+/** Story 6.3: how long one version's release notes may be in MCP's compact review (Studio shows the catalog's full excerpt). */
+const MCP_REVIEW_NOTES_MAX = 280;
+
+function clip(text: string, max: number): string {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  return chars.length <= max ? chars.join("") : `${chars.slice(0, max - 2).join("")} …`;
+}
+
+/**
+ * Story 6.3: Studio's upgrade review in a compact form for an agent's context: per moving brick its move, the
+ * acknowledgement a major needs (and whether it was given), each version's release notes cut to MCP_REVIEW_NOTES_MAX
+ * ("no notes" when the changelog has none), the migrations it adds (marked when destructive) and the settings that
+ * change or need a value. The same information Studio's review shows; null when nothing moves.
+ */
+function compactUpgradeReview(raw: unknown): Array<Record<string, unknown>> | null {
+  const bricks = typeof raw === "object" && raw !== null && Array.isArray((raw as { bricks?: unknown }).bricks) ? (raw as { bricks: unknown[] }).bricks : [];
+  const out = bricks.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const b = entry as {
+      id?: unknown;
+      from?: unknown;
+      to?: unknown;
+      kind?: unknown;
+      acknowledgement?: { key?: unknown; acknowledged?: unknown } | null;
+      changelog?: Array<{ version?: unknown; notes?: unknown }>;
+      migrations?: Array<{ name?: unknown; destructive?: unknown }> | null;
+      settings?: Array<{ setting?: unknown; change?: unknown; from?: unknown; to?: unknown; needsValue?: unknown }>;
+      settingErrors?: unknown[];
+    };
+    const ack = b.acknowledgement && typeof b.acknowledgement === "object" ? b.acknowledgement : null;
+    return [
+      {
+        brick: String(b.id),
+        move: `${String(b.from)} -> ${String(b.to)} (${String(b.kind)})`,
+        ...(ack ? { acknowledgement: `${String(ack.key)} ${ack.acknowledged === true ? "given" : "needed"}` } : {}),
+        notes: (b.changelog ?? []).map((c) =>
+          typeof c.notes === "string" && c.notes.length > 0 ? `${String(c.version)}: ${clip(c.notes, MCP_REVIEW_NOTES_MAX)}` : `${String(c.version)}: no notes`,
+        ),
+        migrations:
+          b.migrations === null || b.migrations === undefined
+            ? "unknown (no deployed build)"
+            : b.migrations.map((m) => (m.destructive ? `${String(m.name)} (destructive, blocked until confirmed)` : String(m.name))),
+        settings: (b.settings ?? []).map((st) => {
+          const name = String(st.setting);
+          const needs = st.needsValue === true ? ", needs a value" : "";
+          if (st.change === "added") return `${name} added (default ${JSON.stringify(st.to)})${needs}`;
+          if (st.change === "removed") return `${name} removed (was ${JSON.stringify(st.from)})`;
+          if (st.change === "default-changed") return `${name} default ${JSON.stringify(st.from)} -> ${JSON.stringify(st.to)}${needs}`;
+          return `${name} needs a value`;
+        }),
+        ...(Array.isArray(b.settingErrors) && b.settingErrors.length > 0 ? { settingErrors: b.settingErrors.map(String) } : {}),
+      },
+    ];
+  });
+  return out.length > 0 ? out : null;
+}
+
+/** Story 6.3: an environment's upgrade review from Studio (GET .../upgrades), compact; null when Studio has none. */
+async function upgradeReviewOf(studioRequest: StudioRequestFn, project: string, env: string): Promise<Array<Record<string, unknown>> | null> {
+  try {
+    const res = await studioRequest(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/upgrades`, { method: "GET" });
+    if (!res.ok) return null;
+    return compactUpgradeReview(((await res.json()) as { review?: unknown }).review);
+  } catch {
+    return null;
+  }
 }
 
 const deployApply: Tool = {

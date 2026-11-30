@@ -193,8 +193,8 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
   `<brick>@<x.y.z>`): it never covers another brick, and a refusal names only the majors still unacknowledged. Patch and
   minor upgrades need none.
   - *Studio.* The deploy plan dialog (plan, deploy, promote) and the rollback dialog show a refusal as one row per brick,
-    `<brick>: <from> → <to> (major)`, with a reminder to read its release notes (Studio does not show them yet) and a
-    checkbox. The confirm sends the refused action again with every acknowledgement given so far; a brick left unchecked
+    `<brick>: <from> → <to> (major)`, with a reminder to read its release notes (in the upgrade review, story 6.3) and
+    a checkbox. The confirm sends the refused action again with every acknowledgement given so far; a brick left unchecked
     is refused again on its own, and the deploy buttons stay disabled while a major is refused. Acknowledgements belong
     to one project, org and environment: switching any of them starts with none, and an answer to an older request is
     dropped. An approval shows a removed-and-re-added brick's real move (from the highest version that environment ran,
@@ -208,6 +208,29 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
     checked brick by brick by `planLockChanges`; an unacknowledged major blocks with `BRICK_MAJOR_UNACKNOWLEDGED`.
     `allowMajor: true` acknowledges every major at once and is for operators only. There is no separate CLI flag:
     `scripts/poc-deploy.ts` plans and deploys a fixed project.
+- **Reviewing an upgrade (story 6.3).** Before a builder previews an upgrade, Studio shows what it changes, brick by
+  brick, for every brick whose version moves between the environment's upgrade baseline (the deployed lock plus the
+  high-water marks above) and the next build:
+  1. the version change and its kind (patch, minor or major), and for a major the acknowledgement it needs and whether it
+     was given;
+  2. the brick's release notes for the versions after `from` up to and including `to`. `pnpm catalog:build` reads each
+     brick's `CHANGELOG.md` into the catalog as `changelog` (`## <x.y.z> …` sections only, newest first, each cut to
+     2,000 characters), so Studio serves them. A version the changelog has no section for shows "No notes for x.y.z".
+     The notes are plain text: Studio renders them as text, never as HTML;
+  3. the migrations it adds (by the name the next build runs them as, compared with the deployed build's files; "not
+     known" when nothing is deployed). A destructive one is flagged with the same analysis the deploy plan uses, and
+     stays blocked until confirmed in the plan's destructive migration guard;
+  4. the settings that are added (with their default), removed, change their default, or need a value (the new
+     version's default is not accepted and the blueprint sets none), and any saved setting the new version refuses
+     (`checkSettingsUpgrade`, which refuses the deploy with `UPGRADE_REFUSED`).
+
+  `GET .../environments/:env/upgrades` answers it as `review` (the blueprint's bricks at the catalog's versions), and the
+  plan's `upgrades.review` reviews exactly the build that plan deploys (with its acknowledgements). The pure function is
+  `buildUpgradeReview` in `@poc/assembler`. In Studio the upgrade badge opens a "Review upgrade" dialog that continues to
+  the deploy plan (preview first, then promote); the deploy plan offers the review of the selected environment ("Review
+  upgrade") above its plan, next to the story 6.2 acknowledgement panel. MCP's `deploy_plan` answers the same review in
+  a compact form (`upgrades.review`, or `upgradeReview` on an `UPGRADE_MAJOR_REQUIRES_ACK` refusal), each version's notes
+  cut to 280 characters.
 - **Stored builds keep their code.** Studio stores a build's assembled files, not the uploaded Worker (a bundle is several
   MB, more than a D1 row holds, and differs per environment), so a promotion, a rollback or a cached revision is bundled
   again. Before that, the brick versions the bundler would resolve (default: the catalog Studio serves; a bundler that

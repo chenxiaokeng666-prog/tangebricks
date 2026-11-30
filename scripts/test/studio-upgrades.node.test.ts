@@ -535,6 +535,132 @@ describe("Studio brick upgrades (story 6.1)", () => {
     },
   );
 
+  test(
+    "story 6.3: the upgrade review of the reference app on GET upgrades, the plan and MCP's deploy_plan: version changes, notes, migrations and settings",
+    { timeout: 180_000 },
+    async () => {
+      const w = await world();
+      const { session, orgId } = w;
+      const P = `/api/projects/${PROJECT}/environments`;
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+      const live = (await w.lockIn("preview"))!;
+      const other = live.bricks!.find((b) => b.id !== BRICK)!;
+      const otherMajor = `${Number(other.version.split(".")[0]) + 1}.0.0`;
+      const minor = `${maj}.${min + 1}.0`;
+      const notes = '<script>alert("review")</script> adds a review column & <b>a scratch table drop</b>';
+
+      // a Studio release: BRICK at its next minor (notes with markup, an additive and a destructive migration, a new
+      // setting), and another brick of the app at its next major (no notes for that version)
+      const release = withVersion(shipped, minor);
+      const entry = release.bricks[BRICK]!;
+      entry.changelog = { [minor]: notes, ...entry.changelog };
+      entry.manifest.migrations = [...entry.manifest.migrations, "migrations/0098_review_column.sql", "migrations/0099_review_scratch_drop.sql"];
+      entry.files["migrations/0098_review_column.sql"] = "ALTER TABLE cw_wallets ADD COLUMN review_note TEXT;\n";
+      entry.files["migrations/0099_review_scratch_drop.sql"] = "DROP TABLE IF EXISTS cw_review_scratch;\n";
+      entry.manifest.settings = { ...entry.manifest.settings, reviewLimit: { type: "integer", min: 0, max: 10, default: 3, since: minor } };
+      release.bricks[other.id]!.manifest.version = otherMajor;
+      const on = w.studioOn(release);
+
+      type ReviewBrick = {
+        id: string;
+        from: string;
+        to: string;
+        kind: string;
+        acknowledgement: { key: string; acknowledged: boolean } | null;
+        changelog: Array<{ version: string; notes: string | null }>;
+        migrations: Array<{ name: string; destructive?: string }> | null;
+        settings: Array<Record<string, unknown>>;
+      };
+      const reviewOf = (body: Record<string, unknown>) => (body.review as { bricks: ReviewBrick[] }).bricks;
+
+      // ---- GET upgrades: all four parts, per brick
+      const upgrades = await on("GET", `${P}/preview/upgrades`, undefined, session, orgId);
+      expect(upgrades.status).toBe(200);
+      const review = reviewOf(upgrades.body);
+      const brick = review.find((b) => b.id === BRICK)!;
+      expect(brick).toMatchObject({ from: A, to: minor, kind: "minor", acknowledgement: null });
+      // the notes as written (Studio renders them as text)
+      expect(brick.changelog).toEqual([{ version: minor, notes }]);
+      expect(brick.migrations!.map((m) => m.name)).toEqual(["0098_review_column.sql", "0099_review_scratch_drop.sql"]);
+      expect(brick.migrations![0]!.destructive).toBeUndefined();
+      expect(String(brick.migrations![1]!.destructive)).toContain("cw_review_scratch");
+      expect(brick.settings).toEqual([{ setting: "reviewLimit", change: "added", to: 3 }]);
+      const major = review.find((b) => b.id === other.id)!;
+      expect(major).toMatchObject({
+        from: other.version,
+        to: otherMajor,
+        kind: "major",
+        acknowledgement: { key: upgradeAckKey(other.id, otherMajor), acknowledged: false },
+        changelog: [{ version: otherMajor, notes: null }],
+        migrations: [],
+      });
+
+      // ---- the plan of the reviewed upgrade, acknowledged: the same review of exactly the build it deploys
+      await w.acceptUpgrade(on);
+      const ack = upgradeAckKey(other.id, otherMajor);
+      const plan = await on("POST", `${P}/preview/plan`, { acknowledgeUpgrades: [ack] }, session, orgId);
+      expect(plan.status, JSON.stringify(plan.body).slice(0, 400)).toBe(200);
+      const planned = reviewOf(plan.body.upgrades as Record<string, unknown>);
+      expect(planned.find((b) => b.id === other.id)!.acknowledgement).toEqual({ key: ack, acknowledged: true });
+      const plannedMigrations = planned.find((b) => b.id === BRICK)!.migrations!;
+      expect(plannedMigrations.map((m) => m.name)).toEqual([
+        expect.stringMatching(new RegExp(`^\\d{4}_${BRICK}__0098_review_column\\.sql$`)),
+        expect.stringMatching(new RegExp(`^\\d{4}_${BRICK}__0099_review_scratch_drop\\.sql$`)),
+      ]);
+      // the destructive one is what the plan's own guard blocks on
+      const destructiveNames = ((plan.body.d1 as { destructiveWarnings: Array<{ migrationName: string }> }).destructiveWarnings ?? []).map(
+        (d) => d.migrationName,
+      );
+      expect(destructiveNames).toContain(plannedMigrations[1]!.name);
+      expect(plannedMigrations[1]!.destructive).toBeTruthy();
+
+      // ---- MCP: the same review, compact; refused without the acknowledgement, with the review to read first
+      const issued = await on(
+        "POST",
+        `/api/orgs/${orgId}/mcp-tokens`,
+        { clientName: "review-agent", projectId: PROJECT, scopes: ["read", "edit", "deploy"] },
+        session,
+      );
+      expect(issued.status).toBe(201);
+      let rpcId = 0;
+      const tool = async (name: string, args: Record<string, unknown>) => {
+        rpcId += 1;
+        const res = await on("POST", "/mcp", { jsonrpc: "2.0", id: rpcId, method: "tools/call", params: { name, arguments: args } }, String(issued.body.token));
+        const result = res.body.result as { isError?: boolean; content?: Array<{ text?: string }> };
+        return { isError: result.isError === true, body: JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, any> };
+      };
+      const refused = await tool("deploy_plan", { project: PROJECT, env: "preview" });
+      expect(refused.isError).toBe(true);
+      const compact = refused.body.upgradeReview as Array<Record<string, unknown>>;
+      expect(compact.find((b) => b.brick === other.id)).toMatchObject({
+        move: `${other.version} -> ${otherMajor} (major)`,
+        acknowledgement: `${ack} needed`,
+        notes: [`${otherMajor}: no notes`],
+      });
+      const compactBrick = compact.find((b) => b.brick === BRICK)!;
+      expect(compactBrick.move).toBe(`${A} -> ${minor} (minor)`);
+      expect((compactBrick.notes as string[])[0]).toContain('<script>alert("review")</script>');
+      expect(compactBrick.migrations).toEqual(["0098_review_column.sql", "0099_review_scratch_drop.sql (destructive, blocked until confirmed)"]);
+      expect(compactBrick.settings).toEqual(["reviewLimit added (default 3)"]);
+      const acked = await tool("deploy_plan", { project: PROJECT, env: "preview", acknowledgeUpgrades: [ack] });
+      expect(acked.isError, JSON.stringify(acked.body).slice(0, 400)).toBe(false);
+      const ackedReview = acked.body.upgrades.review as Array<Record<string, unknown>>;
+      expect(ackedReview.find((b) => b.brick === other.id)!.acknowledgement).toBe(`${ack} given`);
+      expect((ackedReview.find((b) => b.brick === BRICK)!.migrations as string[]).some((m) => m.includes("(destructive"))).toBe(true);
+      // nothing was deployed by any of this
+      expect(await w.lockIn("preview")).toEqual(live);
+
+      // ---- a release whose new setting has no valid default: listed as needing a value
+      const needs = withVersion(shipped, `${maj}.${min}.${pat + 1}`);
+      needs.bricks[BRICK]!.manifest.settings = {
+        ...needs.bricks[BRICK]!.manifest.settings,
+        reviewContact: { type: "string", default: "", maxLength: 100, pattern: "^[a-z]+@[a-z.]+$" },
+      };
+      const needing = await w.studioOn(needs)("GET", `${P}/preview/upgrades`, undefined, session, orgId);
+      expect(reviewOf(needing.body).find((b) => b.id === BRICK)!.settings).toEqual([{ setting: "reviewContact", change: "added", to: "", needsValue: true }]);
+    },
+  );
+
   test("GET upgrades needs a caller with access to the project", async () => {
     const w = await world();
     const anonymous = await w.call("GET", `/api/projects/${PROJECT}/environments/preview/upgrades`);

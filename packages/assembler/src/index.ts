@@ -131,3 +131,14 @@ export {
   withHighWaterMarks,
 } from "./upgrades.ts";
 export type { AssembledDiff, AssembledDiffEntry, BrickUpgrade, BrickUpgradeKind, UpgradeRefusal, UpgradeReport } from "./upgrades.ts";
+
+// Story 6.3: the upgrade review (each moving brick's version change, changelog excerpt, new migrations and settings changes).
+export { CHANGELOG_SECTION_MAX, buildUpgradeReview, changelogExcerpt, parseChangelog } from "./upgrade-review.ts";
+export type {
+  ChangelogExcerptEntry,
+  UpgradeReview,
+  UpgradeReviewBrick,
+  UpgradeReviewInput,
+  UpgradeReviewMigration,
+  UpgradeReviewSetting,
+} from "./upgrade-review.ts";
