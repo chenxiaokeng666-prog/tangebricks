@@ -178,5 +178,7 @@ export type {
   SandboxStorageStats,
   SandboxWorkerRecord,
 } from "./sandbox-dispatcher.ts";
+export { D1_TIME_TRAVEL_RETENTION_DAYS, describeDataRestoreWindow, reviewRollbackSchema } from "./rollback-review.ts";
+export type { DataRestoreWindow, RollbackSchemaMigration, RollbackSchemaReview } from "./rollback-review.ts";
 export { cleanSqlIdentifier, isNarrowerSqlType, lintMigration, parseCreateTableColumns, parseMigrationHeader, parseSqlColumnType } from "./migration-lint.ts";
 export type { MigrationClass, MigrationHeader, MigrationLintResult, ParsedSqlTypeInfo, PriorSchemaInput } from "./migration-lint.ts";

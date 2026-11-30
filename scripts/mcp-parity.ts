@@ -255,8 +255,9 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     method: "POST",
     path: "/api/projects/:project/environments/:envName/rollback",
     category: "mapped",
-    mappedTools: ["deploy_apply"],
-    rationale: "Restore target revision deployment via deploy_apply",
+    mappedTools: ["deploy_plan", "deploy_apply"],
+    rationale:
+      "Story 6.4: review a rollback with deploy_plan rollbackTo (data kept, or a data restore's loss window); run it with deploy_apply rollbackTo (code only) or restoreData (owner-approved)",
   },
   {
     method: "GET",

@@ -504,9 +504,9 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
       ]);
     },
 
-    async getD1Bookmark(accountId, token, databaseId) {
+    async getD1Bookmark(accountId, token, databaseId, timestamp) {
       const c = restClient(accountId, token);
-      return c.getD1Bookmark(await databaseIdOf(c, databaseId));
+      return c.getD1Bookmark(await databaseIdOf(c, databaseId), timestamp);
     },
 
     async restoreD1(accountId, token, databaseId, bookmark) {

@@ -1167,6 +1167,127 @@ describe("deploy_apply reports only real deploy state (story 0.9, R-F)", () => {
   });
 });
 
+describe("rollback over MCP: the same review as Studio's dialog (story 6.4)", () => {
+  const LOSS = "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago).";
+  const review = (restoreData: boolean) => ({
+    kind: restoreData ? "code_and_data" : "code",
+    dataKept: !restoreData,
+    summary: restoreData
+      ? `The code goes back and the data is restored to the snapshot taken at 2026-11-30T14:02:00.000Z. ${LOSS}`
+      : "Code only: the data is kept. ...",
+    schema: { codeOnlyAllowed: true, migrationsSinceTarget: [{ name: "0007_app__0003_note.sql", additive: true }], note: "..." },
+    dataRestore: {
+      available: true,
+      restorePointDeploymentId: "dep_b",
+      takenAt: "2026-11-30T14:02:00.000Z",
+      minutesAgo: 37,
+      ago: "about 37 minutes ago",
+      lossWindow: LOSS,
+    },
+  });
+  const sent: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const rollbackApp = createMcpApp({
+    catalog,
+    allowedOrigins: ["https://studio.example"],
+    callsPerMinute: 10_000,
+    verifyToken: testTokenVerifier,
+    studioRequest: async (path, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      sent.push({ path, body });
+      const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+      if (body.dryRun === true)
+        return json(200, { ok: true, dryRun: true, plan: { d1: { pendingMigrations: [] } }, rollback: review(body.restoreData === true) });
+      if (body.restoreData === true && body.approvalId === undefined)
+        return json(403, {
+          ok: false,
+          error: { code: "APPROVAL_REQUIRED", message: `An MCP agent cannot rollback without a human approval (AD-V8). ${LOSS}`, approvalId: "apr_1" },
+        });
+      return json(200, {
+        ok: true,
+        deployId: "dep_r",
+        revision: 1,
+        buildHash: "b".repeat(64),
+        plan: {},
+        rollback: review(body.restoreData === true),
+        ...(body.restoreData ? { restoreData: { restored: true } } : {}),
+      });
+    },
+  });
+  const tool = (name: string, args: unknown) => post(request("tools/call", { name, arguments: args }), {}, rollbackApp);
+
+  it("deploy_plan rollbackTo reviews the rollback (a dry run): code only by default, with the data restore's loss window", async () => {
+    const reply = await tool("deploy_plan", { project: "viastudio", env: "production", rollbackTo: "dep_a" });
+    expect(reply.body.result.isError).toBeFalsy();
+    expect(toolJson(reply)).toMatchObject({
+      action: "rollback",
+      dryRun: true,
+      rollback: { kind: "code", dataKept: true, codeOnlyAllowed: true, dataRestore: { available: true, lossWindow: LOSS } },
+    });
+    expect(sent.at(-1)).toMatchObject({
+      path: "/api/projects/viastudio/environments/production/rollback",
+      body: { targetDeploymentId: "dep_a", dryRun: true },
+    });
+  });
+
+  it("deploy_apply rollbackTo rolls the code back (data kept); restoreData asks for the owner's approval, which states the loss window", async () => {
+    const code = await tool("deploy_apply", { project: "viastudio", env: "production", rollbackTo: "dep_a" });
+    expect(code.body.result.isError).toBeFalsy();
+    expect(toolJson(code)).toMatchObject({ action: "rollback", deploymentId: "dep_r", dataRestored: false, rollback: { kind: "code", dataKept: true } });
+    expect(sent.at(-1)!.body).toEqual({ targetDeploymentId: "dep_a" });
+
+    const restore = await tool("deploy_apply", { project: "viastudio", env: "production", rollbackTo: "dep_a", restoreData: true });
+    expect(restore.body.result.isError).toBe(true);
+    expect(toolJson(restore).error).toMatchObject({ code: "APPROVAL_REQUIRED", approvalId: "apr_1" });
+    expect(toolText(restore)).toContain(LOSS);
+    // the agent never sends a typed confirmation: the owner's approval is the confirmation
+    expect(sent.at(-1)!.body).toEqual({ targetDeploymentId: "dep_a", restoreData: true });
+
+    const approved = await tool("deploy_apply", { project: "viastudio", env: "production", rollbackTo: "dep_a", restoreData: true, approvalId: "apr_1" });
+    expect(toolJson(approved)).toMatchObject({ dataRestored: true, rollback: { kind: "code_and_data", dataKept: false } });
+  });
+
+  it("a long migration list is capped, and a refusal carries the lists once (in the compact review only)", async () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ name: `00${String(i + 10)}_app__x${i}.sql`, additive: true }));
+    const capApp = createMcpApp({
+      catalog,
+      allowedOrigins: ["https://studio.example"],
+      callsPerMinute: 10_000,
+      verifyToken: testTokenVerifier,
+      studioRequest: async () =>
+        new Response(
+          JSON.stringify({
+            ok: false,
+            error: { code: "ROLLBACK_TARGET_NEEDS_MIGRATIONS", message: "refused", targetMigrationsMissing: ["0002_a.sql"], migrationsSinceTarget: many },
+            rollback: {
+              ...review(false),
+              schema: { codeOnlyAllowed: false, rollbackAllowed: false, targetMigrationsMissing: ["0002_a.sql"], migrationsSinceTarget: many, note: "..." },
+            },
+          }),
+          { status: 422, headers: { "content-type": "application/json" } },
+        ),
+    });
+    const reply = await post(
+      request("tools/call", { name: "deploy_apply", arguments: { project: "viastudio", env: "production", rollbackTo: "dep_b" } }),
+      {},
+      capApp,
+    );
+    const body = toolJson(reply);
+    expect(body.error).toEqual({ code: "ROLLBACK_TARGET_NEEDS_MIGRATIONS", message: "refused" });
+    expect(body.rollback.rollbackAllowed).toBe(false);
+    expect(body.rollback.targetMigrationsMissing).toEqual(["0002_a.sql"]);
+    expect(body.rollback.migrationsSinceTarget).toHaveLength(11);
+    expect(body.rollback.migrationsSinceTarget.at(-1)).toMatch(/5 more/);
+  });
+
+  it("restoreData without rollbackTo is refused before anything is sent", async () => {
+    const before = sent.length;
+    const reply = await tool("deploy_apply", { project: "viastudio", env: "production", restoreData: true });
+    expect(reply.body.result.isError).toBe(true);
+    expect(toolText(reply)).toMatch(/restoreData needs rollbackTo/);
+    expect(sent.length).toBe(before);
+  });
+});
+
 describe("define_entity: relations, date, money and longtext (story 1.18)", () => {
   const customer = { name: "customer", fields: [{ name: "label", type: "text", required: true }] };
   const invoice = {

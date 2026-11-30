@@ -1768,6 +1768,37 @@ export async function checkProjectEnvironmentDrift(
   };
 }
 
+/** Story 6.4: what a rollback does to the data, as Studio's plan states it before anything runs. */
+export interface RollbackReviewPayload {
+  /** "code" (the default: the data is kept) or "code_and_data" (the opt-in data restore). */
+  kind: "code" | "code_and_data";
+  dataKept: boolean;
+  /** The plain sentence: code only with the data kept, or the restore and its loss window. */
+  summary: string;
+  schema: {
+    migrationsSinceTarget: Array<{ name: string; additive: boolean; reason?: string }>;
+    /** False when a migration since the target is not purely additive: only a rollback with the data restore runs. */
+    codeOnlyAllowed: boolean;
+    /** Story 6.4 review: the target's migrations the database does not have; any makes rollbackAllowed false. */
+    targetMigrationsMissing?: string[];
+    /** False when the target needs migrations the database does not have: no rollback runs (deploy it forward instead). */
+    rollbackAllowed?: boolean;
+    note: string;
+  };
+  dataRestore:
+    | {
+        available: true;
+        restorePointDeploymentId: string;
+        takenAt: string;
+        minutesAgo: number;
+        ago: string;
+        /** "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago)." */
+        lossWindow: string;
+        retentionWarning?: string;
+      }
+    | { available: false; code: "NO_RESTORE_POINT" | "RESTORE_POINT_EXPIRED"; reason: string };
+}
+
 export type RollbackExecutionResponse =
   | {
       ok: true;
@@ -1791,6 +1822,10 @@ export type RollbackExecutionResponse =
       liveWithoutRedeploy?: boolean;
       steps?: DeploymentStepPayload[];
       plan: DeployPlanPayload;
+      /** Story 6.4: code only (data kept) or with the data restore, its loss window, and whether older code fits the schema. */
+      rollback?: RollbackReviewPayload;
+      /** Story 6.4: set when the data was restored (the bookmark it went back to). */
+      restoreData?: { restored?: boolean; fromDeploymentId: string; bookmark?: string; takenAt?: string; lossWindow?: string };
       deployment?: EnvironmentDeploymentRecordPayload;
       environment?: ProjectDeployEnvironmentRecord;
     }
@@ -1800,12 +1835,11 @@ export type RollbackExecutionResponse =
       error: {
         code: string;
         message: string;
-        destructiveWarnings?: DestructiveMigrationWarningPayload[];
-        requiredMigrationNames?: string[];
         refusals?: UpgradeRefusalPayload[];
         requiresAcknowledgement?: string[];
       };
       plan?: DeployPlanPayload;
+      rollback?: RollbackReviewPayload;
     };
 
 export async function rollbackProjectEnvironment(
@@ -1813,9 +1847,11 @@ export async function rollbackProjectEnvironment(
   envName: "preview" | "production",
   body: {
     targetDeploymentId: string;
-    confirmDestructive?: boolean;
-    confirmedMigrationNames?: string[];
     dryRun?: boolean;
+    /** Story 6.4: opt-in, also restore the data to the bookmark taken before the migrations of the deployment undone. */
+    restoreData?: boolean;
+    /** Story 6.4: the owner's typed confirmation of the data restore (the environment's name). */
+    confirmDataLoss?: string;
     orgId?: string;
     /** Story 6.2: the major brick upgrades a roll forward acknowledges (`<brick>@<major>`). */
     acknowledgeUpgrades?: string[];
@@ -1840,12 +1876,11 @@ export async function rollbackProjectEnvironment(
     error: {
       code: errObj.code ?? "ROLLBACK_FAILED",
       message: errObj.message ?? "Rollback failed",
-      destructiveWarnings: errObj.destructiveWarnings,
-      requiredMigrationNames: errObj.requiredMigrationNames,
       ...(errObj.refusals ? { refusals: errObj.refusals } : {}),
       ...(errObj.requiresAcknowledgement ? { requiresAcknowledgement: errObj.requiresAcknowledgement } : {}),
     },
     plan: data.plan as DeployPlanPayload | undefined,
+    ...(data.rollback ? { rollback: data.rollback as RollbackReviewPayload } : {}),
   };
 }
 

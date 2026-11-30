@@ -22,7 +22,7 @@ export const UPGRADE_DRILL_MECHANISM =
   "Two real releases cut by pnpm release's own code in a temporary clone of the committed HEAD (local tags only, removed after): A = HEAD, B = A plus a version-only patch release of one reference-app brick. Each release is checked out as its own source tree; Studio runs on A's catalog, then on B's, over the same Studio state, and every build is bundled with the brick sources of the release its lock names. The major is simulated: B's catalog with that brick at the next major, served by Studio but never released, built or deployed.";
 
 /** What a release looks like to the drill (UpgradeReleases without the trees and the cleanup). */
-export type DrillReleases = Pick<UpgradeReleases, "brick" | "snapshotDiff"> & {
+export type DrillReleases = Pick<UpgradeReleases, "brick" | "snapshotDiff" | "migration"> & {
   a: { tag: string; catalog: Catalog; brickVersion: string; snapshot: { catalogVersion: string } };
   b: { tag: string; catalog: Catalog; brickVersion: string; snapshot: { catalogVersion: string } };
   major: { catalog: Catalog; brickVersion: string; simulated: true };
@@ -73,7 +73,7 @@ export async function readDeploymentOfBuild(studio: { env: StudioApiEnv }, proje
   return row?.deploy_id ?? null;
 }
 
-type CookieClient = {
+export type CookieClient = {
   jar: Map<string, string>;
   request(
     method: string,
@@ -87,7 +87,7 @@ type CookieClient = {
  * account's Worker logs), and the start of the body (an app error's code and message, or Cloudflare's error page title).
  * The run's redactor hides every secret in it before it reaches a log line or the evidence.
  */
-function failedAnswer(res: { status: number; text: string; headers?: Headers; contentType?: string }): Record<string, unknown> {
+export function failedAnswer(res: { status: number; text: string; headers?: Headers; contentType?: string }): Record<string, unknown> {
   const title = /<title>([^<]{0,200})<\/title>/i.exec(res.text)?.[1];
   const cfError = /error code:?\s*(1\d{3})/i.exec(res.text)?.[1];
   return {

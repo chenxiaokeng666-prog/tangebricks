@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { getActiveRole, useStudioStore } from "../store.ts";
 import type { ApprovalRequestRecord } from "../api.ts";
+import { describeRestoreWindow } from "./RollbackModal.tsx";
 
 // AD-V8: destructive actions an MCP agent asked for (deploy, promote, rollback, revert, sandbox deploy, promote to your
 // account) wait here until an editor approves or rejects them. Approving does not run the action: the agent retries with
@@ -84,6 +85,10 @@ function summaryLines(approval: ApprovalRequestRecord): string[] {
   if (s.confirmDestructive === true) lines.push("destructive migrations confirmed by the agent");
   if (typeof s.destructiveWarnings === "number" && s.destructiveWarnings > 0) lines.push(`${s.destructiveWarnings} destructive migration warning(s)`);
   if (typeof s.targetRevision === "number") lines.push(`back to r${s.targetRevision} (from r${approval.blueprintRev})`);
+  // Story 6.4: a rollback says what it does to the data: code only (data kept), or the data restore and its loss window.
+  const rollbackKind = (s.rollback as { kind?: unknown } | undefined)?.kind;
+  if (rollbackKind === "code") lines.push("code only: the data is kept");
+  else if (rollbackKind === "code_and_data") lines.push("code and data: the data is restored to a snapshot (see above)");
   if (typeof s.mode === "string" && approval.action === "import") lines.push(`import (${s.mode}) over r${approval.blueprintRev}`);
   lines.push(...diffLines(s.diff));
   if (s.from && typeof s.from === "object") {
@@ -123,6 +128,25 @@ function acknowledgedMajorLines(approval: ApprovalRequestRecord): string[] {
       ? (s.acknowledgeUpgrades as unknown[]).map((acknowledge) => `${String(acknowledge)} (details not recorded)`)
       : [];
   return [...new Set(lines)];
+}
+
+/**
+ * Story 6.4: an agent's rollback with the data restore: the loss window, worked out now from the bookmark's time (the
+ * request may have waited), and the retention warning the server recorded. Null for a code-only rollback.
+ */
+function dataRestoreOf(approval: ApprovalRequestRecord, now: number): { sentence: string; retentionWarning: string | null } | null {
+  const s = approval.summary;
+  const rollback = s.rollback as { kind?: unknown } | undefined;
+  const restore = s.dataRestore as { takenAt?: unknown; lossWindow?: unknown; retentionWarning?: unknown } | undefined;
+  if (rollback?.kind !== "code_and_data" || !restore) return null;
+  const sentence =
+    typeof restore.takenAt === "string"
+      ? describeRestoreWindow(restore.takenAt, now).sentence
+      : typeof restore.lossWindow === "string"
+        ? restore.lossWindow
+        : null;
+  if (!sentence) return null;
+  return { sentence, retentionWarning: typeof restore.retentionWarning === "string" ? restore.retentionWarning : null };
 }
 
 export function PendingApprovals() {
@@ -187,6 +211,25 @@ export function PendingApprovals() {
                   </ul>
                 </div>
               )}
+              {(() => {
+                const restore = dataRestoreOf(approval, now);
+                if (!restore) return null;
+                const headingId = `approval-data-restore-heading-${approval.approvalId}`;
+                return (
+                  <div
+                    role="group"
+                    aria-labelledby={headingId}
+                    data-testid="approval-data-restore"
+                    className="w-full rounded border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
+                  >
+                    <h3 id={headingId} className="font-bold">
+                      Approving also restores the data to a snapshot
+                    </h3>
+                    <p>{restore.sentence}</p>
+                    {restore.retentionWarning && <p data-testid="approval-data-retention-warning">{restore.retentionWarning}</p>}
+                  </div>
+                );
+              })()}
               <ul data-testid="approval-summary" className="font-mono text-[11px] text-text-secondary w-full">
                 {summaryLines(approval).map((line, i) => (
                   <li key={i}>{line}</li>

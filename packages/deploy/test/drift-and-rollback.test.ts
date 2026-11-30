@@ -262,7 +262,7 @@ describe("Story 5.5 — Environment Drift Detection & Rollback Plan (packages/de
     expect(drift.outOfBandDrift[0]?.actual).toBe("tampered_worker_hash_999");
   });
 
-  it("computes rollback DeployPlan and flags destructive warnings when current environment has newer schema tables/columns or D1 migrations", () => {
+  it("computes the code rollback plan: no generated SQL, the newer additive migrations are kept and noted (story 6.4)", () => {
     const cleanPlan = computeRollbackPlan(
       target,
       {
@@ -357,9 +357,15 @@ describe("Story 5.5 — Environment Drift Detection & Rollback Plan (packages/de
       },
     );
 
+    // Story 6.4: no "down" SQL is generated and no migration runs; the newer table is additive, so older code fits
     expect(destructivePlan.action).toBe("update");
-    expect(destructivePlan.d1.destructiveWarnings.length).toBeGreaterThanOrEqual(2);
-    expect(destructivePlan.d1.destructiveWarnings.some((w) => w.affectedTable === "invoices")).toBe(true);
-    expect(destructivePlan.d1.destructiveWarnings.some((w) => w.affectedTable === "orders" && w.affectedColumn === "discount_code")).toBe(true);
+    expect(destructivePlan.d1.pendingMigrations).toEqual([]);
+    expect(destructivePlan.d1.destructiveWarnings).toEqual([]);
+    expect(JSON.stringify(destructivePlan)).not.toMatch(/DROP\s+(TABLE|COLUMN)/i);
+    expect(destructivePlan.rollbackSchema).toMatchObject({
+      codeOnlyAllowed: true,
+      migrationsSinceTarget: [{ name: "0002_invoices.sql", additive: true }],
+    });
+    expect(destructivePlan.rollbackSchema.note).toContain("older code runs on the current schema");
   });
 });

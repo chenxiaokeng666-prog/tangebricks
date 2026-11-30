@@ -229,6 +229,8 @@ import { KEY_HEADER } from "../../../packages/deploy/src/worker/gate.ts";
 import { AssetsRefusedError, assetsFromProjectFiles, assetsHashOf } from "../../../packages/deploy/src/provisioner/assets.ts";
 import { platformBindingsFromProjectFiles } from "../../../packages/deploy/src/provisioner/platform-bindings.ts";
 import { AppliedMigrationSet } from "../../../packages/deploy/src/migration-key.ts";
+import { describeDataRestoreWindow } from "../../../packages/deploy/src/rollback-review.ts";
+import type { RollbackSchemaReview } from "../../../packages/deploy/src/rollback-review.ts";
 import type { AssetFile } from "../../../packages/deploy/src/provisioner/assets.ts";
 import { NO_WORKERS_DEV_SUBDOMAIN_MESSAGE, isHttpWriteCall } from "../../../packages/deploy/src/http-control-plane.ts";
 import type { HttpCloudflareApiClient } from "../../../packages/deploy/src/http-control-plane.ts";
@@ -9775,6 +9777,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     reusedCachedBuild?: boolean;
     /** The D1 Time Travel bookmark taken just before this deployment applied its first pending migration on an existing database. */
     preMigrationBookmark?: string;
+    /**
+     * Story 6.4 review: a data restore whose outcome could not be verified (its answer was lost and the database could not
+     * be read back). Deploys and promotions are refused until a rollback review reads the database again and reconciles.
+     */
+    dataStateUnknown?: { since: string; reason: string };
   }
 
   async function buildEnvironmentPlanContext(params: {
@@ -11023,6 +11030,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   }) {
     const { env, project, orgId, envName, caller, ctx } = params;
     const db = env.STUDIO_DB;
+    // Story 6.4 review: after a data restore whose outcome could not be verified, nothing deploys until it is reconciled.
+    const unknownState = (ctx.deployedState as PersistedDeployedState).dataStateUnknown;
+    if (unknownState)
+      throw new StudioDeployRefusal(
+        "ENVIRONMENT_STATE_UNKNOWN",
+        `${envName}'s data state is unknown since ${unknownState.since} (${unknownState.reason}). Nothing was deployed. Open the rollback review for ${envName} (POST .../environments/${envName}/rollback with dryRun: true): it reads the database's migrations back and reconciles, then deploy again.`,
+        409,
+      );
     const deployId = `dep_${generateUuidV7()}`;
     const controlPlane = getStudioControlPlane(ctx.envRecord.target.accountId, env, appOptions.deploy);
     const fakeControlPlane = asFakeControlPlane(controlPlane);
@@ -13399,11 +13414,20 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
   const RollbackEnvironmentBodySchema = z.object({
     targetDeploymentId: z.string().min(1),
+    /**
+     * Accepted from older clients and ignored (story 6.4): a rollback never runs generated "down" SQL, so it has no
+     * destructive migration to confirm.
+     */
     confirmDestructive: z.boolean().optional(),
     confirmedMigrationNames: z.array(z.string()).optional(),
     dryRun: z.boolean().optional(),
     /** Opt-in: also restore the environment's D1 to the bookmark taken before the first migration after the target deployment. */
     restoreData: z.boolean().optional(),
+    /**
+     * Story 6.4: the owner's typed confirmation of a data restore: the environment's name. An MCP token's restore is
+     * confirmed by the owner's approval instead (its summary states the loss window).
+     */
+    confirmDataLoss: z.string().max(64).optional(),
     orgId: z.string().min(1).max(128).optional(),
     approvalId: z.string().min(1).max(128).optional(),
     /** Story 6.1: a rollback that moves a brick forward across a major (a roll forward) needs it acknowledged. */
@@ -13464,6 +13488,84 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     return row ? { deploymentId: row.deploy_id, createdAt: row.created_at, bookmark: row.bookmark, databaseId: row.database_id } : null;
   }
 
+  /**
+   * Story 6.4: whether the data can be restored for a rollback to the target, and what it would lose: the bookmark's time,
+   * how long ago that was, and the plain sentence. Unavailable (with the reason) when no bookmark was taken after the
+   * target, or it is past D1 Time Travel's retention.
+   */
+  type DataRestoreOption =
+    | {
+        available: true;
+        restorePointDeploymentId: string;
+        takenAt: string;
+        minutesAgo: number;
+        ago: string;
+        lossWindow: string;
+        /** Set when the bookmark is past the Workers Free plan's 7 days: only a Workers Paid account still has it. */
+        retentionWarning?: string;
+      }
+    | { available: false; code: "NO_RESTORE_POINT" | "RESTORE_POINT_EXPIRED"; reason: string };
+
+  function dataRestoreOptionOf(
+    point: { deploymentId: string; createdAt: string; databaseId: string } | null,
+    envName: string,
+    targetDeploymentId: string,
+    currentDatabaseId: string | null,
+    nowMs: number,
+  ): DataRestoreOption {
+    if (!point)
+      return {
+        available: false,
+        code: "NO_RESTORE_POINT",
+        reason: `No D1 restore point exists after deployment ${targetDeploymentId}: no later deployment of ${envName} applied a migration to an existing database, so there is no snapshot to go back to.`,
+      };
+    // Story 6.4 review: a bookmark of another database (the environment's database was recreated since) restores nothing
+    // the environment uses.
+    if (!currentDatabaseId || point.databaseId !== currentDatabaseId)
+      return {
+        available: false,
+        code: "NO_RESTORE_POINT",
+        reason: currentDatabaseId
+          ? `The D1 restore point after deployment ${targetDeploymentId} belongs to database ${point.databaseId}, not to ${envName}'s current database ${currentDatabaseId} (it was recreated since), so there is no snapshot of this database to go back to.`
+          : `${envName}'s current database is not on record, so the restore point after deployment ${targetDeploymentId} cannot be shown to belong to it.`,
+      };
+    const window = describeDataRestoreWindow(point.createdAt, nowMs);
+    if (window.expired)
+      return {
+        available: false,
+        code: "RESTORE_POINT_EXPIRED",
+        reason: `The D1 restore point taken at ${window.takenAt} (${window.ago}) is past D1 Time Travel's retention (30 days on the Workers Paid plan, less a one-hour margin; 7 on the Free plan), so it can no longer be restored.`,
+      };
+    return {
+      available: true,
+      restorePointDeploymentId: point.deploymentId,
+      takenAt: window.takenAt,
+      minutesAgo: window.minutesAgo,
+      ago: window.ago,
+      lossWindow: window.sentence,
+      ...(window.pastFreePlanRetention
+        ? {
+            retentionWarning:
+              "This restore point is older than 7 days: D1 Time Travel keeps it only on the Workers Paid plan (30 days). It is unverified until Cloudflare confirms it, which Studio asks before changing any code; if Cloudflare no longer has it, nothing is changed.",
+          }
+        : {}),
+    };
+  }
+
+  /** Story 6.4: what a rollback does, as the plan, the approval and the answer state it. */
+  function rollbackReviewOf(restoreData: boolean, schema: RollbackSchemaReview, dataRestore: DataRestoreOption) {
+    return {
+      kind: restoreData ? ("code_and_data" as const) : ("code" as const),
+      dataKept: !restoreData,
+      summary:
+        restoreData && dataRestore.available
+          ? `The code goes back and the data is restored to the snapshot taken at ${dataRestore.takenAt}. ${dataRestore.lossWindow}`
+          : `Code only: the data is kept. ${schema.note}`,
+      schema,
+      dataRestore,
+    };
+  }
+
   app.post("/api/projects/:project/environments/:envName/rollback", async (c) => {
     const resolved = await resolveStudioCaller(c.env, c.req.raw);
     if (!resolved.ok) {
@@ -13500,7 +13602,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         : undefined) ??
         c.req.query("orgId") ??
         c.req.header("x-org-id"),
-      "deploy",
+      // Story 6.4: a dry run changes nothing and calls no Cloudflare API, so like a deploy plan any token scope may review
+      // it (still a builder or above); the rollback itself needs the deploy scope.
+      rawBody && typeof rawBody === "object" && (rawBody as { dryRun?: unknown }).dryRun === true ? "any" : "deploy",
     );
     if (!authz.ok) {
       await recordStudioAuditLog(db, {
@@ -13634,12 +13738,71 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         created_at: string;
       }>();
 
-    const currentDeployedState: PersistedDeployedState = (envRecord.deployedState as PersistedDeployedState | null) ?? {};
+    let currentDeployedState: PersistedDeployedState = (envRecord.deployedState as PersistedDeployedState | null) ?? {};
     let targetState: PersistedDeployedState = {};
     try {
       targetState = JSON.parse(targetRow.state_json) as PersistedDeployedState;
     } catch {
       targetState = {};
+    }
+
+    const deployId = `dep_${generateUuidV7()}`;
+    const controlPlane = getStudioControlPlane(envRecord.target.accountId, c.env, appOptions.deploy);
+    const fakeControlPlane = asFakeControlPlane(controlPlane);
+    const tokenResolver = createStudioTokenResolver(db, c.env);
+    const resourceNames = deriveEnvironmentResourceNames(project, envRecord.target);
+    const rollbackToken = async (action: string) => {
+      const plainToken = await tokenResolver(envRecord.target.tokenRef, { actor: resolved.caller.author.id, deployId, action });
+      fakeControlPlane?.registerToken({ token: plainToken, accountId: envRecord.target.accountId, accountName: envRecord.accountName });
+      return plainToken;
+    };
+    /** Story 6.4 review: the migrations the environment's database itself records (read-only), or null when unreadable. */
+    const readDatabaseMigrations = async (action: string): Promise<string[] | null> => {
+      try {
+        if (!controlPlane.getDatabase) return null;
+        const state = await controlPlane.getDatabase(envRecord.target.accountId, await rollbackToken(action), resourceNames.databaseName);
+        return state ? state.appliedMigrations.map((m) => m.name) : null;
+      } catch {
+        return null;
+      }
+    };
+    // Story 6.4 review: a data restore whose outcome could not be verified left the environment's data state unknown. Any
+    // rollback (its review included) first reads the database's own migrations back and records them; until it can,
+    // nothing runs.
+    if (currentDeployedState.dataStateUnknown) {
+      const onDatabase = await readDatabaseMigrations("reconcile_d1_state");
+      if (!onDatabase)
+        return c.json(
+          {
+            ok: false,
+            error: {
+              code: "ENVIRONMENT_STATE_UNKNOWN",
+              message: `${envName}'s data state is unknown since ${currentDeployedState.dataStateUnknown.since} (${currentDeployedState.dataStateUnknown.reason}), and its database could not be read back to reconcile it. Nothing was changed; retry once Cloudflare answers.`,
+            },
+          },
+          409,
+        );
+      const knownSql = { ...targetState.appliedMigrationSql, ...currentDeployedState.appliedMigrationSql };
+      const { dataStateUnknown: _unknown, ...known } = currentDeployedState;
+      currentDeployedState = {
+        ...known,
+        appliedMigrations: onDatabase,
+        appliedMigrationSql: Object.fromEntries(onDatabase.filter((n) => knownSql[n] !== undefined).map((n) => [n, knownSql[n]!])),
+      };
+      await db
+        .prepare("UPDATE project_environments SET deployed_state_json = ?, updated_at = ? WHERE project_id = ? AND env_name = ?")
+        .bind(JSON.stringify(currentDeployedState), new Date().toISOString(), project, envName)
+        .run();
+      await recordStudioAuditLog(db, {
+        orgId: authz.orgId,
+        projectId: project,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "environment.rollback.reconcile",
+        status: "succeeded",
+        targetRef: `${project}:${envName}`,
+        details: { envName, appliedMigrations: onDatabase },
+      });
     }
 
     // Resolve cached build artifact by build_hash without ever running assemble()
@@ -13727,14 +13890,22 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     };
 
     const rollbackPlan = computeRollbackPlan(envRecord.target, currentSnapshot, targetSnapshot);
+    const schema = rollbackPlan.rollbackSchema;
 
     const rollbackFromDeploymentId = currentDeployRow?.deploy_id ?? null;
 
-    // Data restore is opt-in. Without a bookmark taken after the target deployment there is nothing to restore to, and
-    // nothing is changed.
+    // Story 6.4: the code goes back by default and the data is kept. Restoring the data is opt-in: the bookmark taken
+    // before the migrations of the deployment being undone, with its loss window stated before anything runs.
     const restoreData = bodyData.restoreData === true;
-    const restorePoint = restoreData ? await findRestorePoint(db, project, envName, targetRow) : null;
-    if (restoreData && !restorePoint) {
+    const dataRestore = dataRestoreOptionOf(
+      await findRestorePoint(db, project, envName, targetRow),
+      envName,
+      targetRow.deploy_id,
+      currentDeployedState.databaseId ?? null,
+      Date.now(),
+    );
+    const review = rollbackReviewOf(restoreData, schema, dataRestore);
+    const refuseRollback = async (status: 409 | 422, code: string, message: string, extra: Record<string, unknown> = {}) => {
       await recordStudioAuditLog(db, {
         orgId: authz.orgId,
         projectId: project,
@@ -13743,19 +13914,26 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         action: "environment.rollback",
         status: "validation_failed",
         targetRef: `${project}:${envName}`,
-        details: { envName, targetDeploymentId: targetRow.deploy_id, restoreData: true, code: "NO_RESTORE_POINT" },
+        details: { envName, targetDeploymentId: targetRow.deploy_id, ...(restoreData ? { restoreData: true } : {}), code },
       });
-      return c.json(
-        {
-          ok: false,
-          error: {
-            code: "NO_RESTORE_POINT",
-            message: `No D1 restore point exists after deployment ${targetRow.deploy_id}: no later deployment of ${envName} applied a migration to an existing database. Nothing was changed; roll back without restoreData to revert the code only.`,
-          },
-        },
+      return c.json({ ok: false, error: { code, message, ...extra }, rollback: review, plan: rollbackPlan }, status);
+    };
+    // Story 6.4 review: the target ran migrations this database does not have (a roll forward after a data restore): its
+    // code would run without them, and no restore adds them (the review still shows it). It is deployed forward instead (a bookmark, then the migrations).
+    if (!schema.rollbackAllowed && bodyData.dryRun !== true) {
+      return refuseRollback(422, "ROLLBACK_TARGET_NEEDS_MIGRATIONS", `${schema.note} Nothing was changed.`, {
+        targetMigrationsMissing: schema.targetMigrationsMissing,
+      });
+    }
+
+    if (restoreData && !dataRestore.available) {
+      return refuseRollback(
         409,
+        dataRestore.code,
+        `${dataRestore.reason} Nothing was changed; ${schema.codeOnlyAllowed ? "roll back without restoreData to revert the code only (the data is kept)." : `the code-only rollback is refused as well: ${schema.note}`}`,
       );
     }
+    const restorePoint = restoreData && dataRestore.available ? await findRestorePoint(db, project, envName, targetRow) : null;
 
     if (bodyData.dryRun === true) {
       return c.json(
@@ -13772,49 +13950,33 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           reusedCachedBuild: true,
           assembleCount: getProjectAssembleCount(project),
           plan: rollbackPlan,
-          ...(restorePoint ? { restoreData: { fromDeploymentId: restorePoint.deploymentId, takenAt: restorePoint.createdAt } } : {}),
+          rollback: review,
+          ...(restorePoint && dataRestore.available
+            ? { restoreData: { fromDeploymentId: restorePoint.deploymentId, takenAt: restorePoint.createdAt, lossWindow: dataRestore.lossWindow } }
+            : {}),
         },
         200,
       );
     }
 
-    if (rollbackPlan.d1.destructiveWarnings.length > 0) {
-      const requiredMigrationNames = Array.from(new Set(rollbackPlan.d1.destructiveWarnings.map((w) => w.migrationName)));
-      const confirmedList = bodyData.confirmedMigrationNames;
-      const confirmedSet = new Set(confirmedList ?? []);
-      const namesConfirmed = !confirmedList || confirmedList.length === 0 || requiredMigrationNames.every((name) => confirmedSet.has(name));
-      const allConfirmed = bodyData.confirmDestructive === true && namesConfirmed;
+    // A migration since the target that is not purely additive: older code would run on a schema it does not know.
+    if (!restoreData && !schema.codeOnlyAllowed) {
+      return refuseRollback(
+        422,
+        "ROLLBACK_NEEDS_DATA_RESTORE",
+        `${schema.note} ${dataRestore.available ? `Roll back with restoreData to restore the data as well. ${dataRestore.lossWindow}` : `The data cannot be restored either: ${dataRestore.reason} Neither rollback runs; deploy a fix forward instead.`} Nothing was changed.`,
+      );
+    }
 
-      if (!allConfirmed) {
-        await recordStudioAuditLog(db, {
-          orgId: authz.orgId,
-          projectId: project,
-          actorType: resolved.caller.author.type,
-          actorId: resolved.caller.author.id,
-          action: "environment.rollback",
-          status: "validation_failed",
-          details: {
-            envName,
-            targetDeploymentId: targetRow.deploy_id,
-            code: "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED",
-            requiredMigrationNames,
-          },
-        });
-        return c.json(
-          {
-            ok: false,
-            error: {
-              code: "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED",
-              message:
-                "Rolling back to this deployment requires destructive schema downgrade or rolling past applied D1 migrations. Pass confirmDestructive: true to proceed.",
-              destructiveWarnings: rollbackPlan.d1.destructiveWarnings,
-              requiredMigrationNames,
-            },
-            plan: rollbackPlan,
-          },
-          422,
-        );
-      }
+    // The owner confirms a data restore by typing the environment's name; an MCP token's restore needs the owner's
+    // approval instead (below), whose summary states the loss window.
+    if (restorePoint && dataRestore.available && resolved.caller.kind === "session" && bodyData.confirmDataLoss !== envName) {
+      return refuseRollback(
+        422,
+        "DATA_RESTORE_CONFIRMATION_REQUIRED",
+        `${dataRestore.lossWindow} To restore the data, confirm by typing the environment's name ("${envName}") as confirmDataLoss. Nothing was changed.`,
+        { lossWindow: dataRestore.lossWindow, takenAt: dataRestore.takenAt },
+      );
     }
 
     // AD-V8: an MCP token's rollback needs a Studio approval bound to this environment, the target deployment and
@@ -13829,24 +13991,32 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         env: envName,
         target: targetRow.deploy_id,
         blueprintRev: Number(currentSnapshot.revision ?? 0),
-        // The deployment live now, the destructive downgrade warnings and the agent's confirmations are what is
-        // approved: a newer deploy, other warnings or other confirmations make the approval stale.
+        // The deployment live now and the data restore (its bookmark) are what is approved: a newer deploy, or a restore
+        // where a code rollback was approved, makes the approval stale.
         planFingerprint: await sha256Hex(
           JSON.stringify({
             from: rollbackFromDeploymentId ?? "none",
-            destructiveWarnings: rollbackPlan.d1.destructiveWarnings,
-            confirmDestructive: bodyData.confirmDestructive === true,
-            confirmedMigrationNames: [...(bodyData.confirmedMigrationNames ?? [])].sort(),
             // A data restore is another plan: an approval for the code rollback alone does not cover it.
-            ...(restorePoint ? { restoreData: true, restorePointDeploymentId: restorePoint.deploymentId } : {}),
+            ...(restorePoint ? { restoreData: true, restorePointDeploymentId: restorePoint.deploymentId, bookmark: restorePoint.bookmark } : {}),
             ...(bodyData.acknowledgeUpgrades?.length ? { acknowledgeUpgrades: [...bodyData.acknowledgeUpgrades].sort() } : {}),
           }),
         ),
         summary: {
-          ...(restorePoint ? { restoreData: true, restorePointDeploymentId: restorePoint.deploymentId } : {}),
-          destructiveWarnings: rollbackPlan.d1.destructiveWarnings,
-          confirmDestructive: bodyData.confirmDestructive === true,
-          confirmedMigrationNames: bodyData.confirmedMigrationNames ?? [],
+          // Story 6.4: what the owner approves, in plain words: code only (data kept), or the data restore and its loss window.
+          rollback: { kind: review.kind, dataKept: review.dataKept, summary: review.summary },
+          ...(restorePoint && dataRestore.available
+            ? {
+                restoreData: true,
+                restorePointDeploymentId: restorePoint.deploymentId,
+                dataRestore: {
+                  takenAt: dataRestore.takenAt,
+                  ago: dataRestore.ago,
+                  lossWindow: dataRestore.lossWindow,
+                  ...(dataRestore.retentionWarning ? { retentionWarning: dataRestore.retentionWarning } : {}),
+                },
+              }
+            : {}),
+          migrationsSinceTarget: schema.migrationsSinceTarget.map((m) => m.name),
           targetDeploymentId: targetRow.deploy_id,
           rollbackFromDeploymentId,
           currentRevision: currentSnapshot.revision,
@@ -13868,12 +14038,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     );
     if (rollbackGate) return rollbackGate;
 
-    const deployId = `dep_${generateUuidV7()}`;
-    const controlPlane = getStudioControlPlane(envRecord.target.accountId, c.env, appOptions.deploy);
-    const fakeControlPlane = asFakeControlPlane(controlPlane);
-    const tokenResolver = createStudioTokenResolver(db, c.env);
     const stub = getBlueprintStub(c.env, project);
-    const resourceNames = deriveEnvironmentResourceNames(project, envRecord.target);
 
     const provisioner = createByocProvisioner({
       apiClient: controlPlane,
@@ -13887,103 +14052,130 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         return plainToken;
       },
     });
+    const redact = createRedactor([c.env.PX_TELEMETRY_SECRET ?? ""].filter((v) => v.length > 0));
+
+    // Story 6.4 review: before any code changes, Cloudflare must confirm the restore point is still within Time Travel's
+    // retention (the bookmark for its time). A point it no longer has changes nothing.
+    if (restorePoint) {
+      try {
+        await controlPlane.getD1Bookmark(
+          envRecord.target.accountId,
+          await rollbackToken("verify_restore_point"),
+          restorePoint.databaseId,
+          restorePoint.createdAt.replace(/\.\d+Z$/, "Z"),
+        );
+      } catch (error) {
+        const why = redact(error instanceof Error ? error.message : String(error));
+        return refuseRollback(
+          409,
+          "RESTORE_POINT_UNVERIFIED",
+          `Cloudflare did not confirm the D1 restore point taken at ${restorePoint.createdAt} (${why}); it may be past D1 Time Travel's retention. Nothing was changed${schema.codeOnlyAllowed ? "; roll back without restoreData to revert the code only (the data is kept)." : ", and the code-only rollback is refused as well; deploy a fix forward instead."}`,
+        );
+      }
+    }
 
     // Real path: every failure (bundling, reading, uploading, the secret sync, the smoke check) is a structured answer
     // with the audit row, through failRealDeploy, as for a deploy.
     const rollbackSteps: Array<{ stepName: string; action: string; resourceName: string }> = [];
-    let rollbackUpload: Awaited<ReturnType<typeof prepareRealWorkerUpload>> | null = null;
-    let applyResult!: Awaited<ReturnType<typeof provisioner.apply>>;
-    let rollbackSecretHashes: Record<string, string> | undefined;
-    let rollbackStudioVersionIds: string[] | undefined;
-    // restoreData: the code is rolled back first; D1 is restored only after that succeeded.
-    let dataRestore: { bookmark: string; previousBookmark: string; databaseId: string; fromDeploymentId: string } | null = null;
-    const rollbackToken = async (action: string) => {
-      const plainToken = await tokenResolver(envRecord.target.tokenRef, { actor: resolved.caller.author.id, deployId, action });
-      fakeControlPlane?.registerToken({ token: plainToken, accountId: envRecord.target.accountId, accountName: envRecord.accountName });
-      return plainToken;
-    };
-    try {
+    let lastUpload: Awaited<ReturnType<typeof prepareRealWorkerUpload>> | null = null;
+    /**
+     * Uploads one build as the environment's code (the rollback's target, or, story 6.4 review, the build it replaced when a
+     * required data restore failed). `live` is what runs now; `previous` the bookkeeping carried forward. Throws on failure.
+     */
+    const uploadCode = async (
+      b: {
+        buildHash: string;
+        codeHash: string;
+        graphHash: string;
+        state: PersistedDeployedState;
+        bundleCode: string;
+        previous: PersistedDeployedState;
+        live: { buildHash: string | null; codeHash: string | null; graphHash: string | null };
+      },
+      uploadDeployId: string,
+      steps: Array<{ stepName: string; action: string; resourceName: string }>,
+    ) => {
       const liveWorker = fakeControlPlane
         ? await fakeControlPlane.getWorkerScript(envRecord.target.accountId, "", resourceNames.scriptName)
         : await controlPlane.getScript(
             envRecord.target.accountId,
             await tokenResolver(envRecord.target.tokenRef, {
               actor: resolved.caller.author.id,
-              deployId,
+              deployId: uploadDeployId,
               action: "rollback",
             }),
             resourceNames.scriptName,
           );
-      // The real client re-uploads the target build as a real Worker (bundled again from its stored files), under the hash
-      // of that bundle; the account's annotated hash is what it is compared with.
-      rollbackUpload = fakeControlPlane
+      // The real client re-uploads the build as a real Worker (bundled again from its stored files), under the hash of that
+      // bundle; the account's annotated hash is what it is compared with.
+      const upload = fakeControlPlane
         ? null
         : await prepareRealWorkerUpload({
             env: c.env,
             project,
             envName,
-            buildHash: targetRow.build_hash,
+            buildHash: b.buildHash,
             target: envRecord.target,
             // Exactly the vault refs the last deploy resolved each brick secret from (recorded as secretRefs), never a guess by
             // name; a ref no longer in the vault leaves that secret on the Worker untouched (a rollback never deletes a secret).
-            configuredSecretValues: await stillValidVaultRefs(db, project, currentDeployedState.secretRefs ?? {}),
+            configuredSecretValues: await stillValidVaultRefs(db, project, b.previous.secretRefs ?? {}),
             appOrigin: await workersDevOriginFor({
               controlPlane,
               target: envRecord.target,
               project,
               tokenResolver,
               actorId: resolved.caller.author.id,
-              deployId,
+              deployId: uploadDeployId,
             }),
           });
-      const targetCodeHash = rollbackUpload?.bundleSha ?? targetRow.code_hash;
-      const effectiveCurrentCodeHash = liveWorker?.sha256 || (fakeControlPlane ? envRecord.codeHash : null) || null;
+      lastUpload = upload;
+      const nextCodeHash = upload?.bundleSha ?? b.codeHash;
+      const effectiveCurrentCodeHash = liveWorker?.sha256 || (fakeControlPlane ? b.live.codeHash : null) || null;
 
-      const appliedRollback = await provisioner.apply({
+      const applied = await provisioner.apply({
         target: envRecord.target,
         project,
         actor: resolved.caller.author.id,
-        deployId,
-        buildHash: targetRow.build_hash,
-        codeHash: targetCodeHash,
-        graphHash: targetRow.graph_hash,
+        deployId: uploadDeployId,
+        buildHash: b.buildHash,
+        codeHash: nextCodeHash,
+        graphHash: b.graphHash,
         bundle: {
-          code: rollbackUpload?.bundleCode ?? bundleCode,
-          sha256: targetCodeHash,
-          // A rollback re-uploads the target build's assets with its code, so the page goes back with it.
-          ...(rollbackUpload && rollbackUpload.assets.length > 0 ? { assets: rollbackUpload.assets } : {}),
-          ...(rollbackUpload?.identity ? { identity: rollbackUpload.identity } : {}),
+          code: upload?.bundleCode ?? b.bundleCode,
+          sha256: nextCodeHash,
+          // A rollback re-uploads the build's assets with its code, so the page goes back with it.
+          ...(upload && upload.assets.length > 0 ? { assets: upload.assets } : {}),
+          ...(upload?.identity ? { identity: upload.identity } : {}),
         },
         migrations: [],
-        queues: targetState.queues ?? [],
-        cronTriggers: targetState.cronTriggers ?? [],
-        workflows: rollbackUpload?.workflows ?? targetState.workflows ?? [],
-        graphs: targetState.graphs ?? {},
-        schedules: targetState.cronTriggers ?? [],
+        queues: b.state.queues ?? [],
+        cronTriggers: b.state.cronTriggers ?? [],
+        workflows: upload?.workflows ?? b.state.workflows ?? [],
+        graphs: b.state.graphs ?? {},
+        schedules: b.state.cronTriggers ?? [],
         // Real path: secrets are synced after the upload by completeRealDeploy, as for a deploy.
         secrets: {},
-        ...(rollbackUpload ? { workerBindings: rollbackUpload.workerBindings, trustedVersionIds: currentDeployedState.studioVersionIds ?? [] } : {}),
-        ...(rollbackUpload && rollbackUpload.compatibilityFlags.length > 0 ? { compatibilityFlags: rollbackUpload.compatibilityFlags } : {}),
+        ...(upload ? { workerBindings: upload.workerBindings, trustedVersionIds: b.previous.studioVersionIds ?? [] } : {}),
+        ...(upload && upload.compatibilityFlags.length > 0 ? { compatibilityFlags: upload.compatibilityFlags } : {}),
         // Real path: what is deployed is read from the account, as for a deploy.
-        envState: rollbackUpload
+        envState: upload
           ? { deployedRev: envRecord.deployedRev }
           : {
               deployedRev: envRecord.deployedRev,
-              currentBuildHash:
-                effectiveCurrentCodeHash === targetCodeHash && envRecord.graphHash === targetRow.graph_hash ? "force_restore_rollback" : envRecord.buildHash,
+              currentBuildHash: effectiveCurrentCodeHash === nextCodeHash && b.live.graphHash === b.graphHash ? "force_restore_rollback" : b.live.buildHash,
               currentCodeHash: effectiveCurrentCodeHash,
-              currentGraphHash: effectiveCurrentCodeHash === targetCodeHash ? "force_graph_restore" : envRecord.graphHash,
+              currentGraphHash: effectiveCurrentCodeHash === nextCodeHash ? "force_graph_restore" : b.live.graphHash,
               databaseExists: true,
-              appliedMigrations: targetState.appliedMigrations ?? [],
-              existingQueues: currentDeployedState.queues ?? [],
-              currentCrons: currentDeployedState.cronTriggers ?? [],
-              existingWorkflows: (currentDeployedState.workflows ?? []).map((w) => ({
+              appliedMigrations: b.state.appliedMigrations ?? [],
+              existingQueues: b.previous.queues ?? [],
+              currentCrons: b.previous.cronTriggers ?? [],
+              existingWorkflows: (b.previous.workflows ?? []).map((w) => ({
                 workflowName: w.name,
                 className: w.className,
               })),
             },
         onStep: async (step) => {
-          rollbackSteps.push({ stepName: step.stepName, action: step.action, resourceName: step.resourceName });
+          steps.push({ stepName: step.stepName, action: step.action, resourceName: step.resourceName });
           const stepId = `dstep_${generateUuidV7()}`;
           await db
             .prepare(
@@ -13994,7 +14186,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             )
             .bind(
               stepId,
-              deployId,
+              uploadDeployId,
               project,
               envName,
               step.stepOrder,
@@ -14009,29 +14201,51 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             .run();
         },
       });
-      if (rollbackUpload) {
-        // the same secret sync and keyed smoke check as a deploy, and the bookkeeping carried forward
-        const completed = await completeRealDeploy({
-          env: c.env,
-          project,
-          target: envRecord.target,
-          deployId,
-          actorId: resolved.caller.author.id,
-          controlPlane,
-          tokenResolver,
-          upload: rollbackUpload,
-          applied: appliedRollback,
+      if (!upload) return { applyResult: applied, upload, secretHashes: undefined, studioVersionIds: undefined };
+      // the same secret sync and keyed smoke check as a deploy, and the bookkeeping carried forward
+      const completed = await completeRealDeploy({
+        env: c.env,
+        project,
+        target: envRecord.target,
+        deployId: uploadDeployId,
+        actorId: resolved.caller.author.id,
+        controlPlane,
+        tokenResolver,
+        upload,
+        applied,
+        previous: b.previous,
+        mode: "rollback",
+      });
+      return { applyResult: completed.result, upload, secretHashes: completed.secretHashes, studioVersionIds: completed.studioVersionIds };
+    };
+
+    let applyResult!: Awaited<ReturnType<typeof provisioner.apply>>;
+    let rollbackUpload: Awaited<ReturnType<typeof prepareRealWorkerUpload>> | null = null;
+    let rollbackSecretHashes: Record<string, string> | undefined;
+    let rollbackStudioVersionIds: string[] | undefined;
+    // restoreData: the code is rolled back first; D1 is restored only after that succeeded.
+    let restoredData: { bookmark: string; previousBookmark: string | null; databaseId: string; fromDeploymentId: string } | null = null;
+    try {
+      const done = await uploadCode(
+        {
+          buildHash: targetRow.build_hash,
+          codeHash: targetRow.code_hash,
+          graphHash: targetRow.graph_hash,
+          state: targetState,
+          bundleCode,
           previous: currentDeployedState,
-          mode: "rollback",
-        });
-        applyResult = completed.result;
-        rollbackSecretHashes = completed.secretHashes;
-        rollbackStudioVersionIds = completed.studioVersionIds;
-      } else {
-        applyResult = appliedRollback;
-      }
+          live: { buildHash: envRecord.buildHash, codeHash: envRecord.codeHash, graphHash: envRecord.graphHash },
+        },
+        deployId,
+        rollbackSteps,
+      );
+      applyResult = done.applyResult;
+      rollbackUpload = done.upload;
+      rollbackSecretHashes = done.secretHashes;
+      rollbackStudioVersionIds = done.studioVersionIds;
     } catch (error) {
       if (fakeControlPlane) throw error;
+      const upload = lastUpload as Awaited<ReturnType<typeof prepareRealWorkerUpload>> | null;
       return failRealDeploy(error, {
         db,
         orgId: authz.orgId,
@@ -14041,13 +14255,16 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         caller: resolved.caller,
         controlPlane,
         steps: rollbackSteps,
-        hideValues: [c.env.PX_TELEMETRY_SECRET ?? "", ...Object.values(rollbackUpload?.secrets ?? {})],
+        hideValues: [c.env.PX_TELEMETRY_SECRET ?? "", ...Object.values(upload?.secrets ?? {})],
         action: "environment.rollback",
       });
     }
 
-    // The code is rolled back; now the data. A failed restore leaves D1 as it was and is reported as such below.
+    // The code is rolled back; now the data. A restore that fails is verified against the database itself (its answer may
+    // be lost after Cloudflare restored): its own migrations say whether it went back, before anything is recorded.
     let restoreFailure: string | null = null;
+    let restoreOutcome: "restored" | "not_restored" | "unknown" | null = null;
+    let revertFailure: string | null = null;
     if (restorePoint) {
       try {
         const restored = await controlPlane.restoreD1(
@@ -14056,25 +14273,129 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           restorePoint.databaseId,
           restorePoint.bookmark,
         );
-        dataRestore = {
+        restoredData = {
           bookmark: restorePoint.bookmark,
           previousBookmark: restored.previous_bookmark,
           databaseId: restorePoint.databaseId,
           fromDeploymentId: restorePoint.deploymentId,
         };
+        restoreOutcome = "restored";
       } catch (error) {
-        restoreFailure = createRedactor([c.env.PX_TELEMETRY_SECRET ?? ""].filter((v) => v.length > 0))(error instanceof Error ? error.message : String(error));
+        restoreFailure = redact(error instanceof Error ? error.message : String(error));
+        const onDatabase = await readDatabaseMigrations("verify_restore_d1");
+        const sameKeyed = (a: string[], b: string[]) => {
+          const setA = new AppliedMigrationSet(a);
+          const setB = new AppliedMigrationSet(b);
+          return a.every((n) => setB.has(n)) && b.every((n) => setA.has(n));
+        };
+        const asTarget = onDatabase !== null && sameKeyed(onDatabase, targetState.appliedMigrations ?? []);
+        const asBefore = onDatabase !== null && sameKeyed(onDatabase, currentDeployedState.appliedMigrations ?? []);
+        if (asTarget && !asBefore) {
+          // the restore happened; only its answer was lost (no undo token)
+          restoredData = {
+            bookmark: restorePoint.bookmark,
+            previousBookmark: null,
+            databaseId: restorePoint.databaseId,
+            fromDeploymentId: restorePoint.deploymentId,
+          };
+          restoreOutcome = "restored";
+          restoreFailure = null;
+        } else {
+          restoreOutcome = asBefore ? "not_restored" : "unknown";
+        }
       }
     }
 
-    // Ensure the fake's metadata matches the restored target revision state (the real account was written by apply)
+    // Story 6.4 review: this rollback needed the data restore (its code is refused on the current schema) and D1 was not
+    // restored: the code it replaced goes back, so the older code never stays on a schema it was refused on.
+    if (restorePoint && restoreOutcome === "not_restored" && !schema.codeOnlyAllowed) {
+      const fromBuild = envRecord.buildHash
+        ? await db
+            .prepare("SELECT bundle_code FROM builds WHERE build_hash = ? AND project_id = ? LIMIT 1")
+            .bind(envRecord.buildHash, project)
+            .first<{ bundle_code: string }>()
+        : null;
+      const revertId = `dep_${generateUuidV7()}`;
+      try {
+        if (!fromBuild || !envRecord.buildHash) throw new Error(`the build it replaced (${envRecord.buildHash ?? "none"}) is not cached`);
+        const reverted = await uploadCode(
+          {
+            buildHash: envRecord.buildHash,
+            codeHash: envRecord.codeHash ?? "",
+            graphHash: envRecord.graphHash ?? "",
+            state: currentDeployedState,
+            bundleCode: fromBuild.bundle_code,
+            previous: {
+              ...currentDeployedState,
+              ...(rollbackSecretHashes ? { secretHashes: rollbackSecretHashes } : {}),
+              ...(rollbackStudioVersionIds ? { studioVersionIds: rollbackStudioVersionIds } : {}),
+            },
+            live: { buildHash: targetRow.build_hash, codeHash: rollbackUpload?.bundleSha ?? targetRow.code_hash, graphHash: targetRow.graph_hash },
+          },
+          revertId,
+          [],
+        );
+        // the environment stays on the deployment it had; only the bookkeeping of the new upload is carried
+        const revertedState: PersistedDeployedState = {
+          ...currentDeployedState,
+          workerUrl: reverted.applyResult.url,
+          versionId: reverted.applyResult.versionId,
+          ...(reverted.secretHashes ? { secretHashes: reverted.secretHashes } : {}),
+          ...(reverted.studioVersionIds ? { studioVersionIds: reverted.studioVersionIds } : {}),
+          ...(reverted.upload ? { liveCodeHash: reverted.upload.bundleSha } : {}),
+        };
+        await db
+          .prepare("UPDATE project_environments SET deployed_state_json = ?, updated_at = ? WHERE project_id = ? AND env_name = ?")
+          .bind(JSON.stringify(revertedState), new Date().toISOString(), project, envName)
+          .run();
+        await recordStudioAuditLog(db, {
+          orgId: authz.orgId,
+          projectId: project,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "environment.rollback.restore_data",
+          status: "failed",
+          targetRef: `${project}:${envName}`,
+          details: {
+            deployId,
+            revertDeployId: revertId,
+            targetDeploymentId: targetRow.deploy_id,
+            restorePointDeploymentId: restorePoint.deploymentId,
+            codeRolledBack: false,
+            codeRevertedTo: rollbackFromDeploymentId,
+            dataRestored: false,
+            message: restoreFailure,
+          },
+        });
+        return c.json(
+          {
+            ok: false,
+            error: {
+              code: "DATA_RESTORE_FAILED",
+              message: `The data restore failed (${restoreFailure}) and D1 was not restored (its migrations were read back to confirm it). This rollback needed it, because the older code is refused on the current schema, so the code it replaced was put back${rollbackFromDeploymentId ? ` (deployment ${rollbackFromDeploymentId})` : ""}: nothing changed for the app. Retry the rollback with restoreData.`,
+              codeRolledBack: false,
+              codeRevertedTo: rollbackFromDeploymentId,
+              dataRestored: false,
+              restorePointDeploymentId: restorePoint.deploymentId,
+            },
+            rollback: review,
+          },
+          502,
+        );
+      } catch (error) {
+        // the rollback stays recorded below (its code is what runs), with this failure in the answer
+        revertFailure = redact(error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    // Ensure the fake's metadata matches the restored target revision state (the real account was written by apply). Its
+    // migrations are left as they are: a code rollback keeps them, and a data restore already put back the bookmark's.
     fakeControlPlane?.recordEnvironmentMetadata(envRecord.target.accountId, resourceNames.scriptName, resourceNames.databaseName, {
       buildHash: targetRow.build_hash,
       codeHash: targetRow.code_hash,
       graphHash: targetRow.graph_hash,
       graphs: targetState.graphs ?? {},
       schedules: targetState.cronTriggers ?? [],
-      appliedMigrations: targetState.appliedMigrations ?? [],
     });
     fakeControlPlane?.mutateCronTriggersOutOfBand(envRecord.target.accountId, resourceNames.scriptName, targetState.cronTriggers ?? []);
 
@@ -14082,9 +14403,12 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const targetRevision = Number(targetRow.revision);
     const statusMessage = `Rolled back to r${targetRevision}`;
 
+    // Story 6.4: a code rollback leaves the database as it is, so its migrations stay on record (a later deploy must not
+    // run them again); a data restore put the database back to before them, so the target's are on record.
+    const migrationsOnRecord = restoredData ? targetState : currentDeployedState;
     const nextDeployedState: PersistedDeployedState = {
-      appliedMigrations: targetState.appliedMigrations ?? [],
-      appliedMigrationSql: targetState.appliedMigrationSql ?? {},
+      appliedMigrations: migrationsOnRecord.appliedMigrations ?? [],
+      appliedMigrationSql: migrationsOnRecord.appliedMigrationSql ?? {},
       queues: targetState.queues ?? [],
       cronTriggers: targetState.cronTriggers ?? [],
       workflows: targetState.workflows ?? [],
@@ -14107,6 +14431,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ...(rollbackUpload ? { liveCodeHash: rollbackUpload.bundleSha } : {}),
       noChanges: false,
       reusedCachedBuild: true,
+      // Story 6.4 review: whether D1 was restored is unknown: deploys are refused until a rollback review reconciles
+      ...(restoreOutcome === "unknown"
+        ? { dataStateUnknown: { since: nowIso, reason: `a data restore failed (${restoreFailure ?? "no answer"}) and the database could not be read back` } }
+        : {}),
     };
 
     await db
@@ -14216,17 +14544,48 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         revision: targetRevision,
         buildHash: targetRow.build_hash,
         reusedCachedBuild: true,
-        ...(dataRestore
+        dataKept: restoredData === null,
+        ...(restoredData
           ? {
               restoreData: true,
-              restorePointDeploymentId: dataRestore.fromDeploymentId,
-              bookmark: dataRestore.bookmark,
-              previous_bookmark: dataRestore.previousBookmark,
+              ...(dataRestore.available ? { lossWindow: dataRestore.lossWindow } : {}),
+              restorePointDeploymentId: restoredData.fromDeploymentId,
+              bookmark: restoredData.bookmark,
+              previous_bookmark: restoredData.previousBookmark,
             }
           : {}),
-        ...(restoreFailure && restorePoint ? { restoreData: true, dataRestored: false, restorePointDeploymentId: restorePoint.deploymentId } : {}),
+        ...(restoreFailure && restorePoint
+          ? { restoreData: true, dataRestored: restoreOutcome === "unknown" ? "unknown" : false, restorePointDeploymentId: restorePoint.deploymentId }
+          : {}),
       },
     });
+
+    if (restoreFailure && restorePoint && restoreOutcome === "unknown") {
+      await recordStudioAuditLog(db, {
+        orgId: authz.orgId,
+        projectId: project,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "environment.rollback.restore_data",
+        status: "unknown",
+        targetRef: `${project}:${envName}`,
+        details: { deployId, targetDeploymentId: targetRow.deploy_id, restorePointDeploymentId: restorePoint.deploymentId, message: restoreFailure },
+      });
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: "DATA_RESTORE_STATE_UNKNOWN",
+            message: `The code was rolled back to r${targetRevision} (deployment ${deployId}). The data restore failed (${restoreFailure}) and the database could not be read back, so whether D1 was restored is unknown. ${envName} is marked as unknown and deploys are refused until a rollback review reads the database again and reconciles.`,
+            codeRolledBack: true,
+            dataRestored: "unknown",
+            deployId,
+            restorePointDeploymentId: restorePoint.deploymentId,
+          },
+        },
+        502,
+      );
+    }
 
     if (restoreFailure && restorePoint) {
       await recordStudioAuditLog(db, {
@@ -14252,9 +14611,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           ok: false,
           error: {
             code: "DATA_RESTORE_FAILED",
-            message: `The code was rolled back to r${targetRevision} (deployment ${deployId}), but the data was not restored: ${restoreFailure}. D1 is as it was before the rollback; retry with restoreData to restore it.`,
+            message: `The code was rolled back to r${targetRevision} (deployment ${deployId}), but the data was not restored: ${restoreFailure}. D1 is as it was before the rollback (its migrations were read back to confirm it)${schema.codeOnlyAllowed ? "; the older code runs on it as a code rollback would. Retry with restoreData to restore the data." : `. Putting the code back to the deployment it replaced failed too (${revertFailure ?? "unknown"}), so the older code runs on a schema it was refused on: retry with restoreData, or deploy forward now.`}`,
             codeRolledBack: true,
             dataRestored: false,
+            ...(schema.codeOnlyAllowed ? {} : { revertFailed: true }),
             deployId,
             restorePointDeploymentId: restorePoint.deploymentId,
           },
@@ -14294,15 +14654,18 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         liveWithoutRedeploy: applyResult.liveWithoutRedeploy,
         steps: applyResult.steps,
         plan: rollbackPlan,
+        rollback: review,
         // restoreData: D1 is back at the bookmark; previous_bookmark restores the data as it was just before (the undo token).
-        ...(dataRestore
+        ...(restoredData
           ? {
               restoreData: {
                 restored: true,
-                fromDeploymentId: dataRestore.fromDeploymentId,
-                bookmark: dataRestore.bookmark,
+                fromDeploymentId: restoredData.fromDeploymentId,
+                bookmark: restoredData.bookmark,
+                // the restore's answer was lost; the database's migrations show it happened
+                ...(restoredData.previousBookmark === null ? { answerLost: true } : {}),
               },
-              previous_bookmark: dataRestore.previousBookmark,
+              ...(restoredData.previousBookmark !== null ? { previous_bookmark: restoredData.previousBookmark } : {}),
             }
           : {}),
         deployment: enrichedEnv.deployments.find((d) => d.deployId === deployId) ?? {

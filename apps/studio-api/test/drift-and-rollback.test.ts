@@ -355,7 +355,7 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
     ]);
   });
 
-  it("performs one-click rollback to historical v1 without rebuilding (reusedCachedBuild: true), restores D1 workflows & schedules, and guards destructive schema downgrades", async () => {
+  it("performs one-click rollback to historical v1 without rebuilding (reusedCachedBuild: true), restores D1 workflows & schedules, code only: the additive migration and the data are kept (story 6.4)", async () => {
     const project = `cp5-rollback-api-${testCounter}`;
     await seedProjectRevision1(project);
     const conn = await connectCloudflareForOrg(project);
@@ -425,30 +425,44 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
 
     const assembleCountBeforeRollback = getProjectAssembleCount(project);
 
-    // Attempt rollback from v2 -> v1 without confirmDestructive: should be blocked (422)
-    const blockedRes = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+    // Story 6.4: the plan says what the rollback does to the data: code only, the data kept, the additive migration noted
+    const dryRes = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
       token: ownerSessionToken,
-      body: {
-        targetDeploymentId: depV1.deployId,
-      },
+      body: { targetDeploymentId: depV1.deployId, dryRun: true },
     });
-    expect(blockedRes.status).toBe(422);
-    const blockedBody = (await blockedRes.json()) as {
-      ok: false;
-      error: {
-        code: string;
-        destructiveWarnings: Array<{ migrationName: string; kind: string }>;
+    expect(dryRes.status).toBe(200);
+    const dry = (await dryRes.json()) as {
+      plan: { d1: { pendingMigrations: string[]; destructiveWarnings: unknown[] } };
+      rollback: {
+        kind: string;
+        dataKept: boolean;
+        summary: string;
+        schema: { codeOnlyAllowed: boolean; migrationsSinceTarget: Array<{ name: string; additive: boolean }>; note: string };
+        dataRestore: { available: boolean; lossWindow?: string };
       };
     };
-    expect(blockedBody.error.code).toBe("DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED");
-    expect(blockedBody.error.destructiveWarnings.length).toBeGreaterThanOrEqual(1);
+    expect(dry.rollback).toMatchObject({
+      kind: "code",
+      dataKept: true,
+      schema: { codeOnlyAllowed: true },
+      dataRestore: { available: true },
+    });
+    // the invoices entity's table and the custom migration: both newer, both additive
+    expect(dry.rollback.schema.migrationsSinceTarget.map((m) => m.name)).toEqual(expect.arrayContaining(["0002_create_invoices.sql"]));
+    expect(dry.rollback.schema.migrationsSinceTarget.every((m) => m.additive)).toBe(true);
+    expect(dry.rollback.summary).toMatch(/^Code only: the data is kept\./);
+    expect(dry.rollback.schema.note).toContain("older code runs on the current schema");
+    expect(dry.rollback.dataRestore.lossWindow).toMatch(/^Restoring data loses every write made since \d\d:\d\d UTC on \d{4}-\d\d-\d\d \(/);
+    // no generated "down" SQL anywhere in the plan
+    expect(dry.plan.d1.pendingMigrations).toEqual([]);
+    expect(dry.plan.d1.destructiveWarnings).toEqual([]);
+    expect(JSON.stringify(dry)).not.toMatch(/DROP\s+(TABLE|COLUMN)/i);
 
-    // Confirm rollback from v2 -> v1 with confirmDestructive: true
+    // The code rollback needs no destructive confirmation: nothing is dropped
     const rollbackRes = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
       token: ownerSessionToken,
       body: {
         targetDeploymentId: depV1.deployId,
-        confirmDestructive: true,
       },
     });
     expect(rollbackRes.status).toBe(200);
@@ -502,6 +516,14 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
     expect(wfOrdersGraph).toContain('"amount":15');
     const workerMeta = cp.inspectWorker(conn.accountId, `px-${project}-preview`)!;
     expect(workerMeta.sha256).toBe(depV1.codeHash);
+    // the data is untouched: the migration stays applied in D1 and on record, and nothing was restored
+    expect(dbMeta.appliedMigrations.map((m) => m.name)).toContain("0002_create_invoices.sql");
+    expect(cp.calls.some((call) => call.action === "restore_d1")).toBe(false);
+    const envRow = await studioDb
+      .prepare("SELECT deployed_state_json FROM project_environments WHERE project_id = ? AND env_name = 'preview'")
+      .bind(project)
+      .first<{ deployed_state_json: string }>();
+    expect((JSON.parse(envRow!.deployed_state_json) as { appliedMigrations: string[] }).appliedMigrations).toContain("0002_create_invoices.sql");
   });
 
   // Story 1.3: a deploy that applies a migration to an existing D1 records a Time Travel bookmark first; a rollback with
@@ -563,11 +585,35 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
       body: { targetDeploymentId: depV1.deployId, restoreData: true, dryRun: true },
     });
     expect(dry.status).toBe(200);
-    expect(((await dry.json()) as { restoreData?: { fromDeploymentId: string } }).restoreData?.fromDeploymentId).toBe(depV2.deployId);
+    const dryBody = (await dry.json()) as {
+      restoreData?: { fromDeploymentId: string; lossWindow: string };
+      rollback: { kind: string; dataKept: boolean; summary: string; dataRestore: { available: boolean; lossWindow: string; takenAt: string } };
+    };
+    expect(dryBody.restoreData?.fromDeploymentId).toBe(depV2.deployId);
+    // Story 6.4: the plan shows the loss window: the bookmark's time, how long ago, and the plain sentence
+    expect(dryBody.rollback).toMatchObject({ kind: "code_and_data", dataKept: false, dataRestore: { available: true } });
+    expect(dryBody.rollback.dataRestore.lossWindow).toMatch(
+      /^Restoring data loses every write made since .+ \((less than a minute|about \d+ minutes?) ago\)\.$/,
+    );
+    expect(dryBody.rollback.summary).toContain(dryBody.rollback.dataRestore.lossWindow);
+
+    // the owner must type the environment's name: without it (or with another word) nothing runs
+    for (const confirmDataLoss of [undefined, "production", "yes"]) {
+      const unconfirmed = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+        token: ownerSessionToken,
+        body: { targetDeploymentId: depV1.deployId, restoreData: true, ...(confirmDataLoss ? { confirmDataLoss } : {}) },
+      });
+      expect(unconfirmed.status).toBe(422);
+      const refused = (await unconfirmed.json()) as { error: { code: string; message: string; lossWindow: string } };
+      expect(refused.error.code).toBe("DATA_RESTORE_CONFIRMATION_REQUIRED");
+      expect(refused.error.message).toContain("Restoring data loses every write made since");
+    }
+    expect(cp.calls.some((call) => call.action === "restore_d1")).toBe(false);
+    expect(Object.keys(cp.inspectDatabase(conn.accountId, dbName)!.graphs)).toContain("ws_customer:written_after_v2");
 
     const res = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
       token: ownerSessionToken,
-      body: { targetDeploymentId: depV1.deployId, confirmDestructive: true, restoreData: true },
+      body: { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" },
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -613,10 +659,10 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
     const countRow = await studioDb.prepare("SELECT COUNT(*) AS n FROM deployments WHERE project_id = ?").bind(project).first<{ n: number }>();
     expect(Number(countRow!.n)).toBe(2);
 
-    // code only: unchanged behaviour, D1 keeps the migration, no undo token
+    // code only: D1 keeps the migration and the rows written after it, no undo token
     const res = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
       token: ownerSessionToken,
-      body: { targetDeploymentId: depV1.deployId, confirmDestructive: true },
+      body: { targetDeploymentId: depV1.deployId },
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { previous_bookmark?: string; restoreData?: unknown };
@@ -679,7 +725,7 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
     );
     const res = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
       token: ownerSessionToken,
-      body: { targetDeploymentId: depV1.deployId, confirmDestructive: true, restoreData: true },
+      body: { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" },
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { previous_bookmark?: string; restoreData?: { fromDeploymentId: string } };
@@ -701,7 +747,7 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
     try {
       res = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
         token: ownerSessionToken,
-        body: { targetDeploymentId: depV1.deployId, confirmDestructive: true, restoreData: true },
+        body: { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" },
       });
     } finally {
       delete patched.restoreD1;
@@ -727,5 +773,318 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
       .bind(project)
       .all<{ status: string }>();
     expect((audit.results ?? []).map((r) => r.status)).toEqual(["failed"]);
+  });
+  // Story 6.4: a migration since the target that is not purely additive: the older code would run on a schema it does not
+  // know, so the code-only rollback is refused; with the data restore (to before that migration) it runs.
+  it("refuses a code-only rollback across a non-additive migration, with the reason; the data restore rolls it back", async () => {
+    const project = `cp5-restore-nonadd-${testCounter}`;
+    await seedProjectRevision1(project);
+    const conn = await connectCloudflareForOrg(project);
+    const cp = getStudioFakeControlPlane(conn.accountId, TEST_ENV);
+    const depV1Res = await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} });
+    expect(depV1Res.status).toBe(200);
+    const depV1 = (await depV1Res.json()) as { deployId: string; buildHash: string };
+    await callStudio(`/api/projects/${project}/ops`, {
+      token: ownerSessionToken,
+      headers: { "x-org-id": orgId },
+      body: { summary: "r2", ops: [{ opId: "op_r2_nonadd", type: "update_node", workflowId: "wf_orders", nodeId: "n_debit", data: { amount: 70 } }] },
+    });
+    const destructive = { name: "0002_drop_legacy.sql", sql: "DROP TABLE IF EXISTS legacy_notes;" };
+    const depV2Res = await callStudio(`/api/projects/${project}/environments/preview/deploy`, {
+      token: ownerSessionToken,
+      body: { migrations: [destructive], confirmDestructive: true, confirmedMigrationNames: [destructive.name] },
+    });
+    expect(depV2Res.status).toBe(200);
+    const deploymentsBefore = await studioDb.prepare("SELECT COUNT(*) AS n FROM deployments WHERE project_id = ?").bind(project).first<{ n: number }>();
+
+    const codeOnly = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId },
+    });
+    expect(codeOnly.status).toBe(422);
+    const refused = (await codeOnly.json()) as {
+      error: { code: string; message: string };
+      rollback: { schema: { codeOnlyAllowed: boolean; migrationsSinceTarget: Array<{ name: string; additive: boolean; reason: string }> } };
+    };
+    expect(refused.error.code).toBe("ROLLBACK_NEEDS_DATA_RESTORE");
+    expect(refused.rollback.schema.migrationsSinceTarget).toEqual([
+      { name: destructive.name, additive: false, reason: expect.stringContaining("statement not recognised as additive: DROP TABLE IF EXISTS legacy_notes") },
+    ]);
+    expect(refused.error.message).toMatch(/not purely additive/);
+    expect(refused.error.message).toContain("Restoring data loses every write made since");
+    expect(refused.rollback.schema.codeOnlyAllowed).toBe(false);
+    const deploymentsAfter = await studioDb.prepare("SELECT COUNT(*) AS n FROM deployments WHERE project_id = ?").bind(project).first<{ n: number }>();
+    expect(Number(deploymentsAfter!.n)).toBe(Number(deploymentsBefore!.n));
+
+    const withRestore = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" },
+    });
+    expect(withRestore.status).toBe(200);
+    const restored = (await withRestore.json()) as { buildHash: string; restoreData: { restored: boolean }; rollback: { kind: string } };
+    expect(restored).toMatchObject({ buildHash: depV1.buildHash, restoreData: { restored: true }, rollback: { kind: "code_and_data" } });
+    expect(cp.inspectDatabase(conn.accountId, `px-${project}-preview`)!.appliedMigrations.map((m) => m.name)).not.toContain(destructive.name);
+  });
+
+  it("a restore point past D1 Time Travel's retention is unavailable, with the reason; the code-only rollback is offered", async () => {
+    const project = `cp5-restore-expired-${testCounter}`;
+    const { conn, depV1, depV2 } = await deployTwiceWithMigration(project);
+    const cp = getStudioFakeControlPlane(conn.accountId, TEST_ENV);
+    // the whole history moved 31 days back: v1, then the bookmark, then v2
+    const at = (minutes: number) => new Date(Date.now() - 31 * 24 * 60 * 60 * 1000 + minutes * 60_000).toISOString();
+    await studioDb.prepare("UPDATE deployments SET created_at = ? WHERE deploy_id = ?").bind(at(-2), depV1.deployId).run();
+    await studioDb.prepare("UPDATE deploy_restore_points SET created_at = ? WHERE project_id = ?").bind(at(-1), project).run();
+    await studioDb.prepare("UPDATE deployments SET created_at = ? WHERE deploy_id = ?").bind(at(0), depV2.deployId).run();
+
+    const dry = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId, dryRun: true },
+    });
+    expect(dry.status).toBe(200);
+    const dryBody = (await dry.json()) as { rollback: { kind: string; dataRestore: { available: boolean; code: string; reason: string } } };
+    expect(dryBody.rollback).toMatchObject({ kind: "code", dataRestore: { available: false, code: "RESTORE_POINT_EXPIRED" } });
+    expect(dryBody.rollback.dataRestore.reason).toMatch(/30 days on the Workers Paid plan, less a one-hour margin; 7 on the Free plan/);
+
+    const refused = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" },
+    });
+    expect(refused.status).toBe(409);
+    const refusedBody = (await refused.json()) as { error: { code: string; message: string } };
+    expect(refusedBody.error.code).toBe("RESTORE_POINT_EXPIRED");
+    expect(refusedBody.error.message).toMatch(/roll back without restoreData to revert the code only/);
+    expect(cp.calls.some((call) => call.action === "restore_d1")).toBe(false);
+
+    const codeOnly = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId },
+    });
+    expect(codeOnly.status).toBe(200);
+    expect(Object.keys(cp.inspectDatabase(conn.accountId, `px-${project}-preview`)!.graphs)).toContain("ws_customer:written_after_v2");
+  });
+  // ---- Story 6.4 review
+
+  const rollbackTo = (project: string, body: Record<string, unknown>) =>
+    callStudio(`/api/projects/${project}/environments/preview/rollback`, { token: ownerSessionToken, body });
+  const deploymentCount = async (project: string) =>
+    Number((await studioDb.prepare("SELECT COUNT(*) AS n FROM deployments WHERE project_id = ?").bind(project).first<{ n: number }>())!.n);
+  const envState = async (project: string) => {
+    const row = await studioDb
+      .prepare("SELECT build_hash, deployed_state_json FROM project_environments WHERE project_id = ? AND env_name = 'preview'")
+      .bind(project)
+      .first<{ build_hash: string; deployed_state_json: string }>();
+    return { buildHash: row!.build_hash, state: JSON.parse(row!.deployed_state_json) as { appliedMigrations?: string[]; dataStateUnknown?: unknown } };
+  };
+
+  /** v1, then r2 adds an entity (its table is a migration in the build) and is deployed: the bookmark before it is taken. */
+  async function deployEntityUpgrade(project: string) {
+    await seedProjectRevision1(project);
+    const conn = await connectCloudflareForOrg(project);
+    const v1 = await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} });
+    expect(v1.status).toBe(200);
+    const depV1 = (await v1.json()) as { deployId: string; buildHash: string; codeHash: string };
+    const ops = await callStudio(`/api/projects/${project}/ops`, {
+      token: ownerSessionToken,
+      headers: { "x-org-id": orgId },
+      body: {
+        summary: "r2 adds an entity",
+        ops: [{ opId: "op_r2_entity_64", type: "add_entity", entity: { name: "receipts", workspaceScoped: true, fields: [{ name: "memo", type: "text" }] } }],
+      },
+    });
+    expect(ops.status).toBe(200);
+    const v2 = await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} });
+    expect(v2.status).toBe(200);
+    const depV2 = (await v2.json()) as { deployId: string; buildHash: string; codeHash: string };
+    const cp = getStudioFakeControlPlane(conn.accountId, TEST_ENV);
+    const dbName = `px-${project}-preview`;
+    const entityMigration = cp
+      .inspectDatabase(conn.accountId, dbName)!
+      .appliedMigrations.map((m) => m.name)
+      .find((n) => n.includes("receipts"));
+    expect(entityMigration).toBeDefined();
+    return { conn, cp, dbName, depV1, depV2, entityMigration: entityMigration! };
+  }
+
+  it("a forward deploy after a code rollback does not run the migration again; after a data restore it does, and a rollback back to the newer deployment is refused", async () => {
+    const project = `cp5-forward-${testCounter}`;
+    const { conn, cp, dbName, depV1, depV2, entityMigration } = await deployEntityUpgrade(project);
+    const applied = () => cp.inspectDatabase(conn.accountId, dbName)!.appliedMigrations.map((m) => m.name);
+
+    // code rollback: the migration stays applied and on record; the forward deploy runs it no second time
+    expect((await rollbackTo(project, { targetDeploymentId: depV1.deployId })).status).toBe(200);
+    expect((await envState(project)).state.appliedMigrations).toContain(entityMigration);
+    const forward1 = await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} });
+    expect(forward1.status).toBe(200);
+    expect(applied().filter((n) => n === entityMigration)).toHaveLength(1);
+
+    // data restore to before the migration: D1 and the record lose it
+    const restored = await rollbackTo(project, { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" });
+    expect(restored.status).toBe(200);
+    expect(applied()).not.toContain(entityMigration);
+    expect((await envState(project)).state.appliedMigrations).not.toContain(entityMigration);
+
+    // a rollback back to v2 would run v2's code without its migration: refused, nothing changes (deploy forward instead)
+    const before = await deploymentCount(project);
+    for (const body of [{ targetDeploymentId: depV2.deployId }, { targetDeploymentId: depV2.deployId, restoreData: true, confirmDataLoss: "preview" }]) {
+      const refused = await rollbackTo(project, body);
+      expect(refused.status).toBe(422);
+      const refusal = (await refused.json()) as { error: { code: string; message: string; targetMigrationsMissing: string[] } };
+      expect(refusal.error.code).toBe("ROLLBACK_TARGET_NEEDS_MIGRATIONS");
+      expect(refusal.error.targetMigrationsMissing).toEqual([entityMigration]);
+      expect(refusal.error.message).toMatch(/Deploy that revision forward instead/);
+    }
+    const dry = await rollbackTo(project, { targetDeploymentId: depV2.deployId, dryRun: true });
+    expect(((await dry.json()) as { rollback: { schema: { rollbackAllowed: boolean } } }).rollback.schema.rollbackAllowed).toBe(false);
+    expect(await deploymentCount(project)).toBe(before);
+
+    // the forward deploy runs the migration again, and records it
+    const forward2 = await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} });
+    expect(forward2.status).toBe(200);
+    expect(applied()).toContain(entityMigration);
+    expect((await envState(project)).state.appliedMigrations).toContain(entityMigration);
+  });
+
+  it("a restore whose answer is lost but which happened is verified from the database and recorded as restored", async () => {
+    const project = `cp5-restore-lost-${testCounter}`;
+    const { conn, depV1 } = await deployTwiceWithMigration(project);
+    const cp = getStudioFakeControlPlane(conn.accountId, TEST_ENV);
+    const patched = cp as unknown as Record<string, unknown>;
+    const original = cp.restoreD1.bind(cp);
+    patched.restoreD1 = async (...args: Parameters<typeof cp.restoreD1>) => {
+      await original(...args);
+      throw new Error("network error: the answer was lost");
+    };
+    let res: Response;
+    try {
+      res = await rollbackTo(project, { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" });
+    } finally {
+      delete patched.restoreD1;
+    }
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { restoreData: { restored: boolean; answerLost?: boolean }; previous_bookmark?: string };
+    expect(body.restoreData).toMatchObject({ restored: true, answerLost: true });
+    expect(body.previous_bookmark).toBeUndefined();
+    expect(Object.keys(cp.inspectDatabase(conn.accountId, `px-${project}-preview`)!.graphs)).not.toContain("ws_customer:written_after_v2");
+    expect((await envState(project)).state.appliedMigrations).not.toContain("0002_create_invoices.sql");
+  });
+
+  it("a required data restore that fails puts back the code it replaced: the older code never stays on a schema it was refused on", async () => {
+    const project = `cp5-restore-revert-${testCounter}`;
+    await seedProjectRevision1(project);
+    const conn = await connectCloudflareForOrg(project);
+    const cp = getStudioFakeControlPlane(conn.accountId, TEST_ENV);
+    const depV1 = (await (await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} })).json()) as {
+      deployId: string;
+    };
+    await callStudio(`/api/projects/${project}/ops`, {
+      token: ownerSessionToken,
+      headers: { "x-org-id": orgId },
+      body: { summary: "r2", ops: [{ opId: "op_r2_revert", type: "update_node", workflowId: "wf_orders", nodeId: "n_debit", data: { amount: 80 } }] },
+    });
+    const destructive = { name: "0002_drop_legacy.sql", sql: "DROP TABLE IF EXISTS legacy_notes;" };
+    const v2 = await callStudio(`/api/projects/${project}/environments/preview/deploy`, {
+      token: ownerSessionToken,
+      body: { migrations: [destructive], confirmDestructive: true, confirmedMigrationNames: [destructive.name] },
+    });
+    expect(v2.status).toBe(200);
+    const depV2 = (await v2.json()) as { deployId: string; buildHash: string; codeHash: string };
+    const before = await deploymentCount(project);
+    const patched = cp as unknown as Record<string, unknown>;
+    patched.restoreD1 = async () => {
+      throw new Error("time travel unavailable");
+    };
+    let res: Response;
+    try {
+      res = await rollbackTo(project, { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" });
+    } finally {
+      delete patched.restoreD1;
+    }
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { error: { code: string; codeRolledBack: boolean; codeRevertedTo: string; dataRestored: boolean; message: string } };
+    expect(body.error).toMatchObject({ code: "DATA_RESTORE_FAILED", codeRolledBack: false, codeRevertedTo: depV2.deployId, dataRestored: false });
+    expect(body.error.message).toMatch(/the code it replaced was put back/);
+    // the environment is on v2, as before: no rollback deployment is recorded, and v2's code runs
+    expect(await deploymentCount(project)).toBe(before);
+    expect((await envState(project)).buildHash).toBe(depV2.buildHash);
+    expect(cp.inspectWorker(conn.accountId, `px-${project}-preview`)!.sha256).toBe(depV2.codeHash);
+  });
+
+  it("a restore whose outcome cannot be verified marks the environment unknown: deploys are refused until a rollback review reconciles", async () => {
+    const project = `cp5-restore-unknown-${testCounter}`;
+    const { conn, depV1 } = await deployTwiceWithMigration(project);
+    const cp = getStudioFakeControlPlane(conn.accountId, TEST_ENV);
+    const patched = cp as unknown as Record<string, unknown>;
+    patched.restoreD1 = async () => {
+      // the database cannot be read back either
+      patched.getDatabase = async () => {
+        throw new Error("Cloudflare unreachable");
+      };
+      throw new Error("Cloudflare unreachable");
+    };
+    let res: Response;
+    try {
+      res = await rollbackTo(project, { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" });
+    } finally {
+      delete patched.restoreD1;
+      delete patched.getDatabase;
+    }
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: { code: string; dataRestored: unknown } }).error).toMatchObject({
+      code: "DATA_RESTORE_STATE_UNKNOWN",
+      dataRestored: "unknown",
+    });
+    expect((await envState(project)).state.dataStateUnknown).toBeDefined();
+
+    const blocked = await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} });
+    expect(blocked.status).toBe(409);
+    expect(((await blocked.json()) as { error: { code: string } }).error.code).toBe("ENVIRONMENT_STATE_UNKNOWN");
+
+    // the rollback review reads the database back and reconciles; deploys run again
+    const review = await rollbackTo(project, { targetDeploymentId: depV1.deployId, dryRun: true });
+    expect(review.status).toBe(200);
+    const reconciled = await envState(project);
+    expect(reconciled.state.dataStateUnknown).toBeUndefined();
+    expect(reconciled.state.appliedMigrations).toEqual(cp.inspectDatabase(conn.accountId, `px-${project}-preview`)!.appliedMigrations.map((m) => m.name));
+    expect((await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} })).status).toBe(200);
+  });
+
+  it("a restore point Cloudflare no longer confirms (past retention) changes nothing, the code included", async () => {
+    const project = `cp5-restore-unverified-${testCounter}`;
+    const { conn, depV1 } = await deployTwiceWithMigration(project);
+    const cp = getStudioFakeControlPlane(conn.accountId, TEST_ENV);
+    const workerBefore = cp.inspectWorker(conn.accountId, `px-${project}-preview`)!.sha256;
+    const before = await deploymentCount(project);
+    const patched = cp as unknown as Record<string, unknown>;
+    const original = cp.getD1Bookmark.bind(cp);
+    patched.getD1Bookmark = async (accountId: string, token: string, databaseId: string, timestamp?: string) => {
+      if (timestamp !== undefined) throw new Error("timestamp is outside the Time Travel retention window");
+      return original(accountId, token, databaseId);
+    };
+    let res: Response;
+    try {
+      res = await rollbackTo(project, { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" });
+    } finally {
+      delete patched.getD1Bookmark;
+    }
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string; message: string } }).error).toMatchObject({
+      code: "RESTORE_POINT_UNVERIFIED",
+      message: expect.stringContaining("Nothing was changed"),
+    });
+    expect(cp.calls.some((call) => call.action === "restore_d1")).toBe(false);
+    expect(await deploymentCount(project)).toBe(before);
+    expect(cp.inspectWorker(conn.accountId, `px-${project}-preview`)!.sha256).toBe(workerBefore);
+  });
+
+  it("a restore point of another database (the environment's was recreated) is no restore point", async () => {
+    const project = `cp5-restore-otherdb-${testCounter}`;
+    const { depV1 } = await deployTwiceWithMigration(project);
+    await studioDb.prepare("UPDATE deploy_restore_points SET database_id = 'db-recreated-since' WHERE project_id = ?").bind(project).run();
+    const dry = await rollbackTo(project, { targetDeploymentId: depV1.deployId, dryRun: true });
+    const review = ((await dry.json()) as { rollback: { dataRestore: { available: boolean; code: string; reason: string } } }).rollback;
+    expect(review.dataRestore).toMatchObject({ available: false, code: "NO_RESTORE_POINT" });
+    expect(review.dataRestore.reason).toMatch(/recreated/);
+    const refused = await rollbackTo(project, { targetDeploymentId: depV1.deployId, restoreData: true, confirmDataLoss: "preview" });
+    expect(refused.status).toBe(409);
   });
 });

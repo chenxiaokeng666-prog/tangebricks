@@ -63,6 +63,12 @@ export function createGuardedFetch(params: {
   ledger: ReturnType<typeof openLedger>;
   log: CallLine[];
   phase: () => string;
+  /**
+   * Story 6.4: a D1 Time Travel restore of one of this run's own databases is a write this run makes only when this says
+   * so for that database id, at that moment (the rollback drill: its data-restore phase, its production database). Absent:
+   * every proof refuses it.
+   */
+  allowD1Restore?: (databaseId: string) => boolean;
 }) {
   const { ownPrefix, ledger } = params;
   const ownName = (name: unknown): name is string => typeof name === "string" && name.startsWith(ownPrefix) && STUDIO_TEST_NAME_POLICY.isName(name);
@@ -209,7 +215,10 @@ export function createGuardedFetch(params: {
       } else if ((m = path.match(/^\/d1\/database\/([^/]+)(\/.*)?$/))) {
         if (!knownDbIds.has(m[1]!)) refuse(`database id ${m[1]} is not one of this run's databases`);
         const sub = m[2] ?? "";
-        if (!((method === "POST" && sub === "/query") || (method === "DELETE" && sub === ""))) refuse(`${method} ${shown} is not a write this proof makes`);
+        // Story 6.4: a D1 Time Travel restore of one of this run's own databases, only when the run allows it (the rollback drill)
+        const restore = method === "POST" && sub === "/time_travel/restore" && params.allowD1Restore?.(m[1]!) === true;
+        if (!((method === "POST" && sub === "/query") || restore || (method === "DELETE" && sub === "")))
+          refuse(`${method} ${shown} is not a write this proof makes`);
       } else if (path === "/queues" && method === "POST") {
         const name = jsonBody<{ queue_name?: unknown }>(body, shown).queue_name;
         if (!ownName(name)) refuse(`queue "${String(name)}" does not carry ${ownPrefix}`);
@@ -430,6 +439,8 @@ export function openGuardedStudio(params: {
   sleep: (ms: number) => Promise<void>;
   budget?: RequestBudget;
   alsoHide: string[];
+  /** Story 6.4: the rollback drill restores its own production database in its data-restore phase (see createGuardedFetch). */
+  allowD1Restore?: (databaseId: string) => boolean;
 }) {
   const { sleep } = params;
   const budget = params.budget ?? createRequestBudget({ sleep });
@@ -440,6 +451,7 @@ export function openGuardedStudio(params: {
     ledger: params.ledger,
     log: params.calls,
     phase: params.phase,
+    ...(params.allowD1Restore ? { allowD1Restore: params.allowD1Restore } : {}),
   });
   const rest: Client = createClient({ credentials: params.credentials, fetch: guardedFetch, sleep, budget, alsoHide: params.alsoHide });
   return {

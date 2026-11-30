@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rollbackProjectEnvironment } from "../api.ts";
-import type { DeployPlanPayload, EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord } from "../api.ts";
+import type { DeployPlanPayload, EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord, RollbackReviewPayload } from "../api.ts";
 import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "./UpgradeAcknowledgement.tsx";
 import type { MajorUpgrade } from "./UpgradeAcknowledgement.tsx";
 
@@ -26,7 +26,11 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
   const [loadingPlan, setLoadingPlan] = useState(false);
   const [plan, setPlan] = useState<DeployPlanPayload | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [confirmDestructive, setConfirmDestructive] = useState(false);
+  // Story 6.4: what the rollback does to the data (code only by default), and the owner's opt-in data restore: a
+  // separate checkbox, then the environment's name typed to confirm the loss window.
+  const [review, setReview] = useState<RollbackReviewPayload | null>(null);
+  const [restoreData, setRestoreData] = useState(false);
+  const [typedConfirmation, setTypedConfirmation] = useState("");
   const [executing, setExecuting] = useState(false);
   const [rolledBackSuccess, setRolledBackSuccess] = useState<{
     deployId?: string;
@@ -34,6 +38,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
     revision?: number;
     buildHash?: string;
     statusMessage?: string;
+    dataRestored: boolean;
   } | null>(null);
   // Story 6.2: a rollback that moves a brick forward across a major (a roll forward) needs the same acknowledgement as a
   // deploy. The majors refused, the acknowledgements sent, the boxes checked now, and whether the refusal was the dry run.
@@ -67,12 +72,14 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
           if (isCancelled()) return;
           if (res.ok) {
             setPlan(res.plan);
+            setReview(res.rollback ?? null);
             setPendingMajors([]);
           } else {
             setErrorMessage(res.error.message);
             if (res.plan) {
               setPlan(res.plan);
             }
+            if (res.rollback) setReview(res.rollback);
             setPendingMajors(majorUpgradesOf(res.error));
             setRefusedDryRun(true);
           }
@@ -93,7 +100,9 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
 
   useEffect(() => {
     if (!open || !targetDeployment || !projectSlug) return;
-    setConfirmDestructive(false);
+    setReview(null);
+    setRestoreData(false);
+    setTypedConfirmation("");
     setRolledBackSuccess(null);
     setPendingMajors([]);
     setAcknowledged([]);
@@ -116,11 +125,30 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
 
   if (!open || !targetDeployment) return null;
 
-  const destructiveWarnings = plan?.d1.destructiveWarnings ?? [];
-  const hasDestructiveWarnings = destructiveWarnings.length > 0;
-  const requiredMigrationNames = Array.from(new Set(destructiveWarnings.map((w) => w.migrationName)));
-  const canSend = !loadingPlan && !executing && (!hasDestructiveWarnings || confirmDestructive);
+  // Story 6.4: code only unless a migration since the target is not purely additive; a data restore needs its bookmark
+  // and the environment's name typed.
+  const dataRestore = review?.dataRestore ?? null;
+  const restoreAvailable = dataRestore?.available === true;
+  const codeOnlyAllowed = review?.schema.codeOnlyAllowed ?? true;
+  // Story 6.4 review: the target needs migrations the database does not have: no rollback runs (deploy forward instead)
+  const rollbackAllowed = review?.schema.rollbackAllowed !== false;
+  const restoreConfirmed = restoreData && restoreAvailable && typedConfirmation.trim() === envName;
+  const canSend = !loadingPlan && !executing && rollbackAllowed && (restoreData ? restoreConfirmed : codeOnlyAllowed);
   const canConfirm = canSend && pendingMajors.length === 0;
+  // Why the confirm button is disabled, said next to it (and read with it by a screen reader).
+  const confirmBlockedReason =
+    loadingPlan || executing || rolledBackSuccess
+      ? null
+      : !rollbackAllowed
+        ? "This rollback is refused: the target deployment needs migrations this database does not have. Deploy that revision forward instead."
+        : pendingMajors.length > 0
+          ? "Acknowledge the major upgrades above first."
+          : restoreData && !restoreConfirmed
+            ? `Type ${envName} in the confirmation field to enable the data restore.`
+            : !restoreData && !codeOnlyAllowed
+              ? "The code-only rollback is refused (see above): tick Restore the data too to roll back."
+              : null;
+  const confirmReasonId = `rollback-confirm-reason-${envName}`;
 
   /** `acknowledging`: sent from the acknowledgement confirm, so the majors it answers are still listed as pending. */
   const handleConfirmRollback = async (acknowledgeUpgrades: string[] = acknowledged, acknowledging = false) => {
@@ -130,8 +158,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
     try {
       const res = await rollbackProjectEnvironment(projectSlug, envName, {
         targetDeploymentId: targetDeployment.deployId,
-        confirmDestructive: hasDestructiveWarnings ? confirmDestructive : undefined,
-        confirmedMigrationNames: hasDestructiveWarnings && confirmDestructive ? requiredMigrationNames : undefined,
+        ...(restoreData ? { restoreData: true, confirmDataLoss: typedConfirmation.trim() } : {}),
         orgId,
         ...(acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades } : {}),
       });
@@ -141,6 +168,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         if (res.plan) {
           setPlan(res.plan);
         }
+        if (res.rollback) setReview(res.rollback);
         // Story 6.2: refused for a major nobody acknowledged: show which; the confirm sends this rollback again.
         setPendingMajors(majorUpgradesOf(res.error));
         setRefusedDryRun(false);
@@ -154,6 +182,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         revision: res.revision ?? targetDeployment.revision,
         buildHash: res.buildHash ?? targetDeployment.buildHash,
         statusMessage: res.statusMessage ?? `Rolled back to r${targetDeployment.revision}`,
+        dataRestored: res.restoreData?.restored === true,
       });
       onRolledBack?.({
         deployId: res.deployId,
@@ -302,41 +331,22 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
                 </div>
               </div>
             </div>
-
-            {hasDestructiveWarnings && (
-              <div data-testid="rollback-destructive-migration-guard" className="p-3.5 rounded bg-amber-950/70 border border-amber-600/70 space-y-2.5">
-                <div className="font-bold text-amber-200 flex items-center gap-2">
-                  <span>⚠</span>
-                  <span>Destructive Schema Downgrade / Applied Migration Warning</span>
-                </div>
-                <p className="text-amber-100/90 text-[11px]">
-                  The current {envName} environment has applied D1 migrations or schema tables/columns that do not exist in{" "}
-                  <strong>
-                    {targetDeployment.versionLabel} (r
-                    {targetDeployment.revision})
-                  </strong>
-                  :
-                </p>
-                <ul className="list-disc list-inside space-y-1 font-mono text-[11px] text-amber-200">
-                  {destructiveWarnings.map((w, i) => (
-                    <li key={`${w.migrationName}:${i}`} data-testid={`rollback-destructive-warning-${i}`}>
-                      [{w.kind}] {w.migrationName}: {w.message}
-                    </li>
-                  ))}
-                </ul>
-                <label className="flex items-center gap-2 pt-1 cursor-pointer text-amber-100 font-semibold">
-                  <input
-                    type="checkbox"
-                    data-testid="rollback-confirm-destructive-checkbox"
-                    checked={confirmDestructive}
-                    onChange={(e) => setConfirmDestructive(e.target.checked)}
-                    className="rounded border-amber-500"
-                  />
-                  <span>I understand this rollback crosses destructive schema or D1 migration boundaries and confirm proceeding.</span>
-                </label>
-              </div>
-            )}
           </div>
+        )}
+
+        {plan && (
+          <RollbackDataPanel
+            envName={envName}
+            review={review}
+            restoreData={restoreData}
+            typed={typedConfirmation}
+            busy={loadingPlan || executing}
+            onRestoreData={(on) => {
+              setRestoreData(on);
+              if (!on) setTypedConfirmation("");
+            }}
+            onTyped={setTypedConfirmation}
+          />
         )}
 
         {rolledBackSuccess && (
@@ -344,12 +354,21 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
             <div className="font-bold">
               ✓ {rolledBackSuccess.statusMessage} (Cached artifact <code className="font-mono">{rolledBackSuccess.buildHash?.slice(0, 12)}</code>)
             </div>
+            <div data-testid="rollback-success-data" className="text-[11px]">
+              {rolledBackSuccess.dataRestored ? "The data was restored to the snapshot." : "Code only: the data was kept."}
+            </div>
             {rolledBackSuccess.rollbackFromDeploymentId && (
               <div className="font-mono text-[11px] text-emerald-300">
                 Recorded new deployment {rolledBackSuccess.deployId} (rolled back from {rolledBackSuccess.rollbackFromDeploymentId})
               </div>
             )}
           </div>
+        )}
+
+        {confirmBlockedReason && (
+          <p id={confirmReasonId} data-testid="rollback-confirm-reason" className="text-xs text-text-secondary text-right">
+            {confirmBlockedReason}
+          </p>
         )}
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
@@ -367,14 +386,169 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
               type="button"
               data-testid="confirm-rollback-button"
               disabled={!canConfirm}
+              aria-describedby={confirmBlockedReason ? confirmReasonId : undefined}
               onClick={() => void handleConfirmRollback()}
               className="px-3.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {executing ? "Rolling back…" : `Confirm Rollback to ${targetDeployment.versionLabel} (r${targetDeployment.revision})`}
+              {executing
+                ? "Rolling back…"
+                : restoreData
+                  ? `Roll back code and restore data to ${targetDeployment.versionLabel} (r${targetDeployment.revision})`
+                  : `Confirm Rollback to ${targetDeployment.versionLabel} (r${targetDeployment.revision})`}
             </button>
           )}
         </div>
       </div>
     </div>
   );
+}
+
+/**
+ * Story 6.4: what the rollback does to the data. The code goes back by default and the data is kept (older code runs on
+ * the current schema, which only grew). Restoring the data is opt-in: a separate checkbox shows the loss window in plain
+ * words, and the environment's name must be typed to confirm. With no restore point, or one past D1 Time Travel's
+ * retention, the restore is unavailable and says why; the code-only rollback is still offered.
+ */
+function RollbackDataPanel({
+  envName,
+  review,
+  restoreData,
+  typed,
+  busy,
+  onRestoreData,
+  onTyped,
+}: {
+  envName: "preview" | "production";
+  review: RollbackReviewPayload | null;
+  restoreData: boolean;
+  typed: string;
+  busy: boolean;
+  onRestoreData: (on: boolean) => void;
+  onTyped: (value: string) => void;
+}) {
+  const schema = review?.schema ?? null;
+  const dataRestore = review?.dataRestore ?? null;
+  const blocking = schema?.migrationsSinceTarget.filter((m) => !m.additive) ?? [];
+  const confirmId = `rollback-confirm-data-${envName}`;
+  const lossId = `rollback-data-loss-window-${envName}`;
+  // Story 6.4 review: ticking the restore moves focus to the confirmation field it reveals.
+  const confirmRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (restoreData) confirmRef.current?.focus();
+  }, [restoreData]);
+  // the time and "how long ago" are worked out now, from the bookmark's time (never a stale server sentence)
+  const restoreWindow = dataRestore?.available ? describeRestoreWindow(dataRestore.takenAt) : null;
+  return (
+    <div className="space-y-3 text-xs">
+      <section
+        aria-labelledby={`rollback-code-heading-${envName}`}
+        data-testid="rollback-code-only-card"
+        className="p-3 rounded bg-surface-base border border-border space-y-1.5"
+      >
+        <h3 id={`rollback-code-heading-${envName}`} className="font-semibold text-text-primary">
+          Code rollback {schema?.codeOnlyAllowed === false ? "(refused on its own)" : "(default): the data is kept"}
+        </h3>
+        <p data-testid="rollback-schema-note" className="text-text-secondary">
+          {schema?.note ?? "The previous build goes back; no migration runs and the data is kept as it is."}
+        </p>
+        {blocking.length > 0 && (
+          <ul data-testid="rollback-non-additive-migrations" className="list-disc list-inside font-mono text-[11px] text-amber-200">
+            {blocking.map((m) => (
+              <li key={m.name}>
+                {m.name}: {m.reason}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section
+        aria-labelledby={`rollback-data-heading-${envName}`}
+        data-testid="rollback-data-restore"
+        className="p-3 rounded bg-surface-base border border-border space-y-2"
+      >
+        <h3 id={`rollback-data-heading-${envName}`} className="font-semibold text-text-primary">
+          Restore the data too (opt-in)
+        </h3>
+        {dataRestore === null && (
+          <p className="text-text-secondary">Studio did not say whether the data can be restored; this rollback restores the code only.</p>
+        )}
+        {dataRestore && !dataRestore.available && (
+          <p data-testid="rollback-data-restore-unavailable" className="text-text-secondary">
+            Data restore is unavailable: {dataRestore.reason} {schema?.codeOnlyAllowed === false ? "" : "The code-only rollback is offered instead."}
+          </p>
+        )}
+        {dataRestore?.available && (
+          <>
+            <label className="flex items-start gap-2 cursor-pointer text-text-primary">
+              <input
+                type="checkbox"
+                data-testid="rollback-restore-data-checkbox"
+                checked={restoreData}
+                disabled={busy}
+                onChange={(e) => onRestoreData(e.target.checked)}
+                aria-describedby={lossId}
+                className="mt-0.5 rounded border-amber-500"
+              />
+              <span>
+                Also restore the data to the snapshot taken at {restoreWindow?.when} ({restoreWindow?.ago})
+              </span>
+            </label>
+            <p id={lossId} data-testid="rollback-data-loss-window" className="p-2 rounded bg-amber-950/70 border border-amber-600/70 text-amber-100">
+              {restoreWindow?.sentence}
+            </p>
+            {dataRestore.retentionWarning && (
+              <p data-testid="rollback-data-retention-warning" className="text-amber-200">
+                {dataRestore.retentionWarning}
+              </p>
+            )}
+            {restoreData && (
+              <div className="space-y-1">
+                <label htmlFor={confirmId} className="block font-semibold text-text-primary">
+                  Type {envName} to confirm the data restore
+                </label>
+                <input
+                  id={confirmId}
+                  ref={confirmRef}
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-testid="rollback-confirm-data-input"
+                  value={typed}
+                  disabled={busy}
+                  onChange={(e) => onTyped(e.target.value)}
+                  aria-describedby={lossId}
+                  className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-text-primary"
+                />
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Story 6.4 review: a restore point's time for people ("14:02 UTC on 30 Nov 2026"), how long ago that is now, and the
+ * loss-window sentence, worked out when shown (the dialog and the pending approval), never copied from an older answer.
+ */
+export function describeRestoreWindow(takenAt: string, now: number = Date.now()): { when: string; ago: string; sentence: string } {
+  const at = new Date(takenAt);
+  if (Number.isNaN(at.getTime())) return { when: takenAt, ago: "time unknown", sentence: `Restoring data loses every write made since ${takenAt}.` };
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const when = `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC on ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
+  const minutes = Math.max(0, Math.floor((now - at.getTime()) / 60_000));
+  const hours = Math.round(minutes / 60);
+  const ago =
+    minutes < 1
+      ? "less than a minute ago"
+      : minutes < 90
+        ? `about ${minutes} minute${minutes === 1 ? "" : "s"} ago`
+        : hours < 48
+          ? `about ${hours} hours ago`
+          : `about ${Math.round(hours / 24)} days ago`;
+  return { when, ago, sentence: `Restoring data loses every write made since ${when} (${ago}).` };
 }

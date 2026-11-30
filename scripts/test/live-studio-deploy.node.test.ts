@@ -53,9 +53,19 @@ import {
   runTeardownOnly,
   UPGRADE_DRILL_CALLS_FILE,
   UPGRADE_DRILL_RESULT_FILE,
+  ROLLBACK_DRILL_CALLS_FILE,
+  ROLLBACK_DRILL_RESULT_FILE,
 } from "../live-studio-deploy.ts";
 import type { CallLine } from "../live-studio-deploy.ts";
-import { UPGRADE_DRILL_BRICK, bumpVersion, catalogWithVersion, releaseBundleSources } from "../lib/upgrade-drill.ts";
+import {
+  UPGRADE_DRILL_BRICK,
+  bumpVersion,
+  catalogWithMigration,
+  catalogWithVersion,
+  releaseBundleSources,
+  rollbackDrillMigration,
+} from "../lib/upgrade-drill.ts";
+import { LOSS_WINDOW_PATTERN, ROLLBACK_DRILL_MECHANISM } from "../lib/rollback-drill-run.ts";
 import { UPGRADE_DRILL_MECHANISM } from "../lib/upgrade-drill-run.ts";
 import type { DrillReleases } from "../lib/upgrade-drill-run.ts";
 
@@ -471,6 +481,40 @@ describe("the write guard", () => {
     await expect(guarded(req("PUT", "/workflows/unrelated", { class_name: "X", script_name: "y" }))).rejects.toThrow(/does not carry/);
     await expect(guarded(req("POST", "/tokens", {}))).rejects.toThrow(/not a write this proof makes/);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  test("story 6.4: a Time Travel restore passes only where the run allows it (the drill's data-restore phase, its production database)", async () => {
+    const { fake, ledger, req } = setup();
+    const log: CallLine[] = [];
+    let phase = "code-rollback";
+    let allowedDb = "";
+    const guarded = createGuardedFetch({
+      fetch: fake.fetch,
+      accountId: ACCOUNT,
+      ownPrefix: "px-tangebricks-test-a1b2c3d4-",
+      ledger,
+      log,
+      phase: () => phase,
+      allowD1Restore: (databaseId) => phase === "data-restore" && databaseId === allowedDb,
+    });
+    const create = async (name: string) => ((await (await guarded(req("POST", "/d1/database", { name }))).json()) as { result: { uuid: string } }).result.uuid;
+    const prodDb = await create("px-tangebricks-test-a1b2c3d4-production-db");
+    const previewDb = await create("px-tangebricks-test-a1b2c3d4-preview-db");
+    allowedDb = prodDb;
+    const bookmark = ((await (await guarded(req("GET", `/d1/database/${prodDb}/time_travel/bookmark`))).json()) as { result: { bookmark: string } }).result
+      .bookmark;
+    const restore = (db: string) => guarded(req("POST", `/d1/database/${db}/time_travel/restore?bookmark=${encodeURIComponent(bookmark)}`));
+    const before = fake.requests.length;
+    // another phase, or this run's other database, is refused before it is sent
+    await expect(restore(prodDb)).rejects.toThrow(/not a write this proof makes/);
+    phase = "data-restore";
+    await expect(restore(previewDb)).rejects.toThrow(/not a write this proof makes/);
+    const other = fake.seedDatabase("owners-production-db");
+    await expect(restore(other)).rejects.toThrow(/not one of this run's databases/);
+    expect(fake.requests.length).toBe(before);
+    const restored = await restore(prodDb);
+    expect(restored.status).toBe(200);
+    expect(log.at(-1)).toMatchObject({ method: "POST", write: true });
   });
 
   test("is pinned to the one account: a request naming any other account is refused, read or write", async () => {
@@ -1463,6 +1507,144 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         cashfreeFetch: async () => new Response("{}"),
       },
       { ...deps, blueprint: "reference-ai-saas" as const, upgradeCheck: true },
+    ];
+    for (const run of refusals) await expect(runLiveStudioDeploy(run)).rejects.toThrow(LiveProofRefusal);
+    expect(fake.requests).toEqual([]);
+  });
+
+  /** Story 6.4: the rollback drill's releases in memory: A is this catalog, B a minor of the drill brick with its migration. */
+  const rollbackReleases = (): DrillReleases => {
+    const brick = UPGRADE_DRILL_BRICK;
+    const aVersion = catalog.bricks[brick]!.manifest.version;
+    const bVersion = bumpVersion(aVersion, "minor");
+    const migration = rollbackDrillMigration(catalog.bricks[brick]!.manifest.migrations.length + 1);
+    const bCatalog = catalogWithMigration(catalog, brick, bVersion, migration);
+    return {
+      brick,
+      migration,
+      a: { tag: "v0.91.0", catalog, brickVersion: aVersion, snapshot: { catalogVersion: catalog.catalogVersion ?? "" } },
+      b: { tag: "v0.91.1", catalog: bCatalog, brickVersion: bVersion, snapshot: { catalogVersion: bCatalog.catalogVersion ?? "" } },
+      major: { catalog: catalogWithVersion(bCatalog, brick, bumpVersion(bVersion, "major")), brickVersion: bumpVersion(bVersion, "major"), simulated: true },
+      snapshotDiff: [{ id: brick, from: aVersion, to: bVersion, sourceChanged: true }],
+    };
+  };
+  /**
+   * The reference stand-in with its workspaces in the fake's own D1 (multi-workspace's mw_workspaces), as the deployed app
+   * keeps them: a Time Travel restore then takes a workspace written after the bookmark away, as it would live.
+   */
+  const d1WorkspacesWorker = (fake: FakeCloudflare) => {
+    const app = referenceWorker(fake);
+    return async (request: Request): Promise<Response> => {
+      const url = new URL(request.url);
+      if (url.pathname !== "/api/workspaces") return app(request);
+      const me = await app(new Request(`${url.origin}/api/auth/me`, { headers: { cookie: request.headers.get("cookie") ?? "" } }));
+      if (me.status !== 200) return me;
+      const user = ((await me.json()) as { user: { email: string } }).user.email;
+      const dbName = `${url.hostname.split(".")[0]}-db`;
+      if (request.method === "POST") {
+        const { name } = (await request.json()) as { name: string };
+        fake.exec(dbName, "INSERT INTO mw_workspaces (id, name, owner_id) VALUES (?, ?, ?)", [randomBytes(8).toString("hex"), name, user]);
+        return new Response(JSON.stringify({ workspace: { name } }), { status: 201, headers: { "content-type": "application/json" } });
+      }
+      const names = fake.rows(dbName, `SELECT name FROM mw_workspaces WHERE owner_id = '${user.replace(/'/g, "''")}' ORDER BY created_at`);
+      return new Response(JSON.stringify({ workspaces: names.map((r) => ({ name: r.name, role: "owner" })) }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+  };
+
+  test(
+    "story 6.4 --rollback-check: A, a row, B with an additive migration, a row; (a) the code rollback keeps both rows and the column; an agent's restore waits for approval with the loss window; (b) the owner's confirmed data restore takes the row after the bookmark away; torn down",
+    { timeout: 240_000 },
+    async () => {
+      const { fake, root, lines, deps } = world();
+      const releases = rollbackReleases();
+      const bundledVersions: Array<string | undefined> = [];
+      let generated: string | null = null;
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        rollbackCheck: true,
+        rollbackReleases: releases,
+        bundleSources: releaseBundleSources([releases.a, releases.b]),
+        bundle: async (input) => {
+          bundledVersions.push(lockedVersion(input.files));
+          return assetBundle(input);
+        },
+        workerFetch: d1WorkspacesWorker(fake),
+        readGeneratedSecret: async (studio, project, name) => (generated = await readGeneratedSecretFromVault(studio, project, name)),
+      });
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect(result.completed).toBe(true);
+      const drill = (result.steps as Record<string, Record<string, unknown>>).rollback!;
+      const [a, b] = [releases.a.brickVersion, releases.b.brickVersion];
+      expect(drill).toMatchObject({
+        ran: true,
+        brick: UPGRADE_DRILL_BRICK,
+        releases: { migration: { file: releases.migration!.file, table: "audit_events", column: "rollback_drill_note" } },
+        atA: { lockVersion: a, signUp: 200, rowBefore: 201, columnPresent: false },
+        atB: { lockVersion: b, columnPresent: true, rowAfter: 201, checks: { present: { before: true, after: true } } },
+        codeRollback: {
+          plan: { kind: "code", dataKept: true },
+          lockVersion: a,
+          sameBuildAsA: true,
+          sameCodeAsA: true,
+          restoreCalls: 0,
+          columnStillPresent: true,
+          checks: { healthz: 200, landing: 200, signIn: 200, present: { before: true, after: true } },
+        },
+        agentRestore: { isError: true, code: "APPROVAL_REQUIRED", statesLossWindow: true, writes: 0 },
+        dataRestore: {
+          plan: { kind: "code_and_data", dataKept: false },
+          unconfirmed: { status: 422, code: "DATA_RESTORE_CONFIRMATION_REQUIRED" },
+          restored: true,
+          restoreCalls: 1,
+          lockVersion: a,
+          columnGone: true,
+          checks: { healthz: 200, signIn: 200, present: { before: true }, absent: { after: true } },
+        },
+      });
+      expect((drill.codeRollback as { plan: { note: string } }).plan.note).toContain("older code runs on the current schema");
+      expect((drill.dataRestore as { plan: { lossWindow: string } }).plan.lossWindow).toMatch(LOSS_WINDOW_PATTERN);
+      // story 6.4 review: a forward deploy after each rollback; a rollback back to B after the restore is refused
+      expect(drill).toMatchObject({
+        forwardAfterCodeRollback: { status: 200, lockVersion: b, columnPresent: true, checks: { present: { before: true, after: true } } },
+        rollForwardRefused: { status: 422, code: "ROLLBACK_TARGET_NEEDS_MIGRATIONS", writes: 0 },
+        forwardAfterRestore: { status: 200, lockVersion: b, columnPresent: true, checks: { present: { before: true }, absent: { after: true } } },
+      });
+      // A on preview and production, B on preview and production, then A (code rollback), B (forward), A (restore), B
+      // (forward); the restore went to production
+      expect(bundledVersions).toEqual([a, a, b, b, a, b, a, b]);
+      expect(fake.requests.filter((r) => r.method === "POST" && r.path.endsWith("/time_travel/restore"))).toHaveLength(1);
+      expect(result.steps).not.toHaveProperty("payment");
+      expect(result.teardown!.leftBehind).toEqual([]);
+      expect(fake.state().scripts).toEqual([]);
+      expect(fake.state().databases).toEqual([]);
+
+      const resultText = readFileSync(join(root, "evidence", "deployed", ROLLBACK_DRILL_RESULT_FILE), "utf8");
+      const callsText = readFileSync(join(root, "evidence", "deployed", ROLLBACK_DRILL_CALLS_FILE), "utf8");
+      expect(JSON.parse(resultText)).toMatchObject({ blueprint: "reference-ai-saas", rollbackCheck: true, completed: true });
+      expect(resultText).toContain(ROLLBACK_DRILL_MECHANISM.slice(0, 40));
+      expect(callsText).toContain("/time_travel/restore");
+      for (const secret of [TOKEN, ACCOUNT, ROOT_SECRET, generated!]) {
+        expect(resultText).not.toContain(secret);
+        expect(callsText).not.toContain(secret);
+        expect(lines.join("\n")).not.toContain(secret);
+      }
+    },
+  );
+
+  test("story 6.4 --rollback-check is refused before anything is sent: another blueprint, with another drill or check, or without B's migration", async () => {
+    const { fake, deps } = world();
+    const releases = rollbackReleases();
+    const { migration: _migration, ...noMigration } = releases;
+    const refusals = [
+      { ...deps, blueprint: "invoice-flow" as const, rollbackCheck: true, rollbackReleases: releases },
+      { ...deps, blueprint: "reference-ai-saas" as const, rollbackCheck: true, rollbackReleases: releases, upgradeCheck: true, upgradeReleases: releases },
+      { ...deps, blueprint: "reference-ai-saas" as const, rollbackCheck: true, rollbackReleases: releases, llmCheck: true },
+      { ...deps, blueprint: "reference-ai-saas" as const, rollbackCheck: true, rollbackReleases: noMigration },
+      { ...deps, blueprint: "reference-ai-saas" as const, rollbackCheck: true },
     ];
     for (const run of refusals) await expect(runLiveStudioDeploy(run)).rejects.toThrow(LiveProofRefusal);
     expect(fake.requests).toEqual([]);

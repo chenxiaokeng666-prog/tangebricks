@@ -59,8 +59,9 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
     vi.restoreAllMocks();
   });
 
-  it("displays topbar environment badge and Drift warning chip, lists v1/v2 history, and executes rollback with Destructive-Migration Guard", async () => {
+  it("displays topbar environment badge and Drift warning chip, lists v1/v2 history, and executes rollback; across a non-additive migration only with the confirmed data restore (story 6.4)", async () => {
     let previewRolledBack = false;
+    const sentRollbacks: Array<{ dryRun?: boolean; restoreData?: boolean; confirmDataLoss?: string }> = [];
 
     const makeEnvironmentsPayload = () => ({
       project: "drift-ui-app",
@@ -268,7 +269,28 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           targetDeploymentId: string;
           dryRun?: boolean;
-          confirmDestructive?: boolean;
+          restoreData?: boolean;
+          confirmDataLoss?: string;
+        };
+        sentRollbacks.push(body);
+        // Story 6.4: the one migration since v1 drops a column, so only the rollback with the data restore runs
+        const rollback = {
+          kind: body.restoreData ? "code_and_data" : "code",
+          dataKept: !body.restoreData,
+          summary: "Code only: the data is kept. A code-only rollback is refused: ...",
+          schema: {
+            codeOnlyAllowed: false,
+            migrationsSinceTarget: [{ name: "0002_drop_legacy.sql", additive: false, reason: 'Drops column "legacy" from table "orders".' }],
+            note: "A code-only rollback is refused: 0002_drop_legacy.sql is not purely additive.",
+          },
+          dataRestore: {
+            available: true,
+            restorePointDeploymentId: "dep_v2_second",
+            takenAt: "2026-11-30T14:02:00.000Z",
+            minutesAgo: 37,
+            ago: "about 37 minutes ago",
+            lossWindow: "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago).",
+          },
         };
         const plan = {
           action: "update",
@@ -286,15 +308,7 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
             databaseName: "px-drift-ui-app-preview",
             createDatabase: false,
             pendingMigrations: [],
-            destructiveWarnings: [
-              {
-                migrationName: "0002_create_invoices.sql",
-                statement: "DROP TABLE invoices;",
-                kind: "drop_table",
-                affectedTable: "invoices",
-                message: 'Applied D1 migration "0002_create_invoices.sql" created table "invoices" after the rollback target revision.',
-              },
-            ],
+            destructiveWarnings: [],
           },
           queues: [],
           cronTriggers: {
@@ -329,6 +343,7 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
               reusedCachedBuild: true,
               assembleCount: 1,
               plan,
+              rollback,
             }),
             { status: 200, headers: { "content-type": "application/json" } },
           );
@@ -354,6 +369,8 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
             reusedCachedBuild: true,
             assembleCount: 1,
             plan,
+            rollback,
+            restoreData: { restored: true, fromDeploymentId: "dep_v2_second", bookmark: "bm_1" },
             environment: nextPayload.environments[0]!,
           }),
           { status: 200, headers: { "content-type": "application/json" } },
@@ -399,16 +416,21 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
       expect(screen.getByTestId("rollback-confirmation-modal")).toBeTruthy();
     });
 
-    // Wait for destructive migration guard to appear
+    // Story 6.4: the migration since v1 is not additive: the code-only rollback is refused, with the reason
     await waitFor(() => {
-      expect(screen.getByTestId("rollback-destructive-migration-guard")).toBeTruthy();
+      expect(screen.getByTestId("rollback-non-additive-migrations").textContent).toContain("0002_drop_legacy.sql");
     });
+    expect(screen.getByTestId("rollback-data-loss-window").textContent).toContain("Restoring data loses every write made since 14:02 UTC");
 
     const confirmBtn = screen.getByTestId("confirm-rollback-button") as HTMLButtonElement;
     expect(confirmBtn.disabled).toBe(true);
 
-    // Check destructive migration confirmation checkbox
-    fireEvent.click(screen.getByTestId("rollback-confirm-destructive-checkbox"));
+    // the opt-in data restore: the checkbox, then the environment's name typed
+    fireEvent.click(screen.getByTestId("rollback-restore-data-checkbox"));
+    expect(confirmBtn.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "prod" } });
+    expect(confirmBtn.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "preview" } });
     expect(confirmBtn.disabled).toBe(false);
 
     // Confirm rollback
@@ -417,6 +439,8 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
     await waitFor(() => {
       expect(screen.getByTestId("rollback-success-banner").textContent).toContain("Rolled back to r1");
     });
+    expect(screen.getByTestId("rollback-success-data").textContent).toBe("The data was restored to the snapshot.");
+    expect(sentRollbacks.filter((b) => !b.dryRun)).toEqual([expect.objectContaining({ restoreData: true, confirmDataLoss: "preview" })]);
 
     // Close modal and verify v3 is now at the top of deployment history with rollback badge
     fireEvent.click(screen.getByTestId("cancel-rollback-button"));

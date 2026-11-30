@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { MAJORS, ROLL_FORWARD_TARGET, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
+import { ROLLBACK_TARGET, SHOWN_LOSS_WINDOW, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
 
 test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Rollback E2E", () => {
   test("deploys v1 and v2, detects out-of-band Worker script hash drift, and rolls back to v1 creating v3 without rebuilding", async ({ page }) => {
@@ -362,6 +363,64 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     const reviews = sent.filter((r) => r.route === "rollback" && r.body.dryRun === true);
     expect(reviews.some((r) => r.refused && r.body.acknowledgeUpgrades === undefined)).toBe(true);
     expect(reviews.some((r) => !r.refused && JSON.stringify(r.body.acknowledgeUpgrades) === JSON.stringify(acks))).toBe(true);
+    expect(pageErrors).toEqual([]);
+  });
+  // Story 6.4: the rollback restores the code by default (the data is kept, the newer additive migration noted); the data
+  // restore is opt-in: a separate checkbox shows its loss window, and the environment's name must be typed.
+  test("Story 6.4: code rollback by default keeps the data; the opt-in data restore shows its loss window and needs the typed confirmation", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    const sent = await stubRollbackDataStudio(page);
+
+    await page.goto("/");
+    const authScreen = page.getByTestId("auth-screen");
+    const shell = page.getByTestId("studio-shell");
+    await expect(authScreen.or(shell)).toBeVisible({ timeout: 15_000 });
+    if (await authScreen.isVisible()) {
+      await page.getByTestId("auth-email-input").fill("alice@example.com");
+      await page.getByTestId("auth-password-input").fill("password12345");
+      await page.getByTestId("auth-submit-button").click();
+    }
+    await expect(shell).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+    await page.getByTestId("nav-tab-connections").click();
+
+    // code only (the default): the plan says the data is kept, and the rollback sends no restore
+    const rollbackButton = page.getByTestId(`rollback-button-${ROLLBACK_TARGET}`);
+    await expect(rollbackButton).toBeVisible({ timeout: 15_000 });
+    await rollbackButton.click();
+    let modal = page.getByTestId("rollback-confirmation-modal");
+    await expect(modal.getByTestId("rollback-code-only-card")).toContainText("the data is kept");
+    await expect(modal.getByTestId("rollback-schema-note")).toContainText("older code runs on the current schema");
+    await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
+    await expect(modal.getByTestId("rollback-restore-data-checkbox")).not.toBeChecked();
+    await expect(modal.getByTestId("confirm-rollback-button")).toBeEnabled();
+    await modal.getByTestId("confirm-rollback-button").click();
+    await expect(modal.getByTestId("rollback-success-banner")).toContainText("Rolled back to r6");
+    await expect(modal.getByTestId("rollback-success-data")).toHaveText("Code only: the data was kept.");
+    await expect.poll(() => sent.filter((b) => b.dryRun !== true)).toEqual([{ targetDeploymentId: ROLLBACK_TARGET, orgId: expect.any(String) }]);
+    await modal.getByTestId("cancel-rollback-button").click();
+
+    // the opt-in data restore: checkbox, then the environment's name typed; anything else keeps the button disabled
+    await rollbackButton.click();
+    modal = page.getByTestId("rollback-confirmation-modal");
+    await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
+    await modal.getByTestId("rollback-restore-data-checkbox").check();
+    const confirm = modal.getByTestId("confirm-rollback-button");
+    await expect(confirm).toBeDisabled();
+    await expect(confirm).toContainText("restore data");
+    const typed = modal.getByLabel("Type preview to confirm the data restore");
+    await typed.fill("production");
+    await expect(confirm).toBeDisabled();
+    await typed.fill("preview");
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(modal.getByTestId("rollback-success-data")).toHaveText("The data was restored to the snapshot.");
+    await expect
+      .poll(() => sent.filter((b) => b.dryRun !== true && b.restoreData === true))
+      .toEqual([{ targetDeploymentId: ROLLBACK_TARGET, restoreData: true, confirmDataLoss: "preview", orgId: expect.any(String) }]);
     expect(pageErrors).toEqual([]);
   });
 });

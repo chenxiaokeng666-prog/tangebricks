@@ -10,8 +10,12 @@
 // lock names (releaseBundler), so A's code is what runs at A, B's at B, and a rollback re-uploads A's. The major the drill
 // must see refused is SIMULATED: B's catalog with that brick at the next major, served by Studio but never released,
 // bundled or deployed (it is refused before any build). The clone and its tags are removed at the end.
+//
+// Story 6.4 (--rollback-check) cuts its releases the same way, with a B that also adds one additive migration to the drill
+// brick (a test-only fixture patch, cut in the clone only): a nullable column on the brick's own table. The rollback
+// drill then proves a code rollback keeps that column and every row, and the opt-in data restore takes both back.
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Catalog } from "../../packages/assembler/src/index.ts";
@@ -22,6 +26,30 @@ import type { GitRunner, ReleaseSnapshot } from "../release.ts";
 
 /** The reference app's brick the drill's release B patches (version only). */
 export const UPGRADE_DRILL_BRICK = "audit-trail";
+
+/** Story 6.4: one additive migration a release adds to a brick (a test-only fixture patch, cut in the drill's clone only). */
+export interface DrillMigration {
+  /** Its file name under the brick's migrations/ folder, numbered after the brick's own migrations. */
+  file: string;
+  sql: string;
+  /** The table and the column it adds, which the drill looks for in the deployed database. */
+  table: string;
+  column: string;
+}
+
+/**
+ * Story 6.4: the rollback drill's fixture migration on the drill brick: a nullable column on audit_events, so older code
+ * still runs on the newer schema. Numbered after the brick's last migration (`next` is that number).
+ */
+export function rollbackDrillMigration(next: number): DrillMigration {
+  const column = "rollback_drill_note";
+  return {
+    file: `migrations/${String(next).padStart(4, "0")}_rollback_drill.sql`,
+    sql: `-- Story 6.4 rollback drill fixture (cut in the drill's clone only, never released): additive only.\nALTER TABLE audit_events ADD COLUMN ${column} TEXT;\n`,
+    table: "audit_events",
+    column,
+  };
+}
 
 export interface DrillRelease {
   tag: string;
@@ -35,6 +63,8 @@ export interface DrillRelease {
 
 export interface UpgradeReleases {
   brick: string;
+  /** Story 6.4: the additive migration release B adds (the rollback drill); absent for the version-only upgrade drill. */
+  migration?: DrillMigration;
   a: DrillRelease;
   b: DrillRelease;
   /** The simulated major: B's catalog with the drill brick at the next major. Served by Studio only; never released or built. */
@@ -65,18 +95,51 @@ function setJsonVersion(path: string, from: string, to: string): void {
  * A release of one brick in a source tree: its manifest and package.json at the next `kind` version, a CHANGELOG entry
  * naming it, and the tree's generated catalog rebuilt. Returns the new version.
  */
-export function bumpBrickRelease(tree: string, id: string, kind: "patch" | "minor" | "major", note: string): string {
+export function bumpBrickRelease(tree: string, id: string, kind: "patch" | "minor" | "major", note: string, migration?: DrillMigration): string {
   const dir = join(tree, "bricks", id);
   const manifest = JSON.parse(readFileSync(join(dir, "brick.manifest.json"), "utf8")) as { version: string };
   const next = bumpVersion(manifest.version, kind);
   setJsonVersion(join(dir, "brick.manifest.json"), manifest.version, next);
   setJsonVersion(join(dir, "package.json"), manifest.version, next);
+  // Story 6.4: the fixture migration (its file, and its entry in the manifest's migrations list)
+  if (migration) addBrickMigration(dir, migration);
   const changelogPath = join(dir, "CHANGELOG.md");
   const changelog = readFileSync(changelogPath, "utf8").replace(/\r\n/g, "\n");
-  const entry = `## ${next} — ${note}\n\n- Version only: no route, schema or behaviour change.\n\n`;
+  const entry = migration
+    ? `## ${next} — ${note}\n\n- Adds the additive migration ${migration.file} (a nullable column ${migration.table}.${migration.column}); no route or behaviour change.\n\n`
+    : `## ${next} — ${note}\n\n- Version only: no route, schema or behaviour change.\n\n`;
   writeFileSync(changelogPath, changelog.startsWith("# Changelog\n\n") ? changelog.replace("# Changelog\n\n", `# Changelog\n\n${entry}`) : entry + changelog);
   writeFileSync(join(tree, "packages", "assembler", "catalog.generated.ts"), renderCatalogSource(buildCatalog(tree)));
   return next;
+}
+
+/** Adds a migration file to a brick and appends it to the manifest's migrations list, keeping the manifest's formatting. */
+function addBrickMigration(dir: string, migration: DrillMigration): void {
+  const path = join(dir, migration.file);
+  if (existsSync(path)) throw new Error(`${path} already exists: the drill never overwrites a brick's migration`);
+  writeFileSync(path, migration.sql);
+  const manifestPath = join(dir, "brick.manifest.json");
+  const text = readFileSync(manifestPath, "utf8");
+  const listed = /("migrations"\s*:\s*\[)([^\]]*)(\])/.exec(text);
+  if (!listed) throw new Error(`${manifestPath} has no migrations list`);
+  const body = listed[2]!;
+  const indent = /\n(\s*)"/.exec(body)?.[1] ?? "    ";
+  const closing = /\n(\s*)$/.exec(body)?.[1] ?? "  ";
+  const entries = [...body.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+  const rendered = [...entries, migration.file].map((f) => `\n${indent}"${f}"`).join(",");
+  writeFileSync(manifestPath, text.replace(listed[0], `${listed[1]}${rendered}\n${closing}${listed[3]}`));
+}
+
+/** Story 6.4: a copy of a catalog with one brick at another version that also carries the drill's migration. */
+export function catalogWithMigration(base: Catalog, id: string, version: string, migration: DrillMigration): Catalog {
+  const copy = catalogWithVersion(base, id, version);
+  const entry = copy.bricks[id]!;
+  entry.manifest.migrations = [...entry.manifest.migrations, migration.file];
+  entry.files = { ...entry.files, [migration.file]: migration.sql };
+  copy.catalogVersion = createHash("sha256")
+    .update(`${copy.catalogVersion ?? ""}\n${migration.file}`)
+    .digest("hex");
+  return copy;
 }
 
 /** A copy of a catalog with one brick at another version (and a catalogVersion of its own). */
@@ -104,6 +167,11 @@ export function prepareUpgradeReleases(options: {
   workDir?: string;
   git?: GitRunner;
   log?: (line: string) => void;
+  /**
+   * Story 6.4: B is a minor release of the drill brick that also adds this migration (made from the number after the
+   * brick's last migration). Without it, B is the version-only patch of story 6.1.
+   */
+  migration?: (next: number) => DrillMigration;
 }): UpgradeReleases {
   const git = options.git ?? runGit;
   const brick = options.brick ?? UPGRADE_DRILL_BRICK;
@@ -123,9 +191,13 @@ export function prepareUpgradeReleases(options: {
     const tagA = nextReleaseVersion(releaseTags(clone, git), "minor");
     const a = cutRelease({ root: clone, version: tagA, allowBranch: true, git });
     options.log?.(`release A ${a.release} cut in the drill's clone`);
-    const next = bumpBrickRelease(clone, brick, "patch", `upgrade drill patch release (story 6.1, release B of the live drill)`);
+    const brickManifest = JSON.parse(readFileSync(join(clone, "bricks", brick, "brick.manifest.json"), "utf8")) as { migrations?: string[] };
+    const migration = options.migration?.((brickManifest.migrations ?? []).length + 1);
+    const next = migration
+      ? bumpBrickRelease(clone, brick, "minor", "rollback drill minor release (story 6.4, release B of the live drill)", migration)
+      : bumpBrickRelease(clone, brick, "patch", `upgrade drill patch release (story 6.1, release B of the live drill)`);
     git(["add", "-A"], clone);
-    git(["commit", "-s", "-q", "-m", `${brick} ${next}: upgrade drill patch release`], clone);
+    git(["commit", "-s", "-q", "-m", `${brick} ${next}: ${migration ? "rollback drill minor release" : "upgrade drill patch release"}`], clone);
     const b = cutRelease({ root: clone, bump: "patch", allowBranch: true, git });
     options.log?.(`release B ${b.release} (${brick} ${next}) cut in the drill's clone`);
 
@@ -144,6 +216,7 @@ export function prepareUpgradeReleases(options: {
     const majorVersion = bumpVersion(relB.brickVersion, "major");
     return {
       brick,
+      ...(migration ? { migration } : {}),
       a: relA,
       b: relB,
       major: { catalog: catalogWithVersion(relB.catalog, brick, majorVersion), brickVersion: majorVersion, simulated: true },
