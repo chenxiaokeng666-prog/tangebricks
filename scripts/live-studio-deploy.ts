@@ -115,7 +115,7 @@ import { recordLiveIntegrity } from "./lib/live-evidence.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 import { auditCliCheck } from "./lib/app-audit-check.ts";
-import { prepareUpgradeReleases, releaseBundler } from "./lib/upgrade-drill.ts";
+import { prepareUpgradeReleases, releaseBundleSources, releaseBundler } from "./lib/upgrade-drill.ts";
 import type { UpgradeReleases } from "./lib/upgrade-drill.ts";
 import { readDeploymentOfBuild, readEnvironmentBuild, runUpgradeDrill } from "./lib/upgrade-drill-run.ts";
 import type { DrillReleases } from "./lib/upgrade-drill-run.ts";
@@ -410,6 +410,11 @@ export interface LiveStudioDeployDeps {
   workerFetch: (request: Request) => Promise<Response>;
   /** Builds the uploaded Worker from the assembled project (bundleWorker in the CLI). */
   bundle: NonNullable<StudioDeployOptions["bundle"]>;
+  /**
+   * Story 6.1: the brick versions `bundle` resolves for a build. Studio refuses to bundle a build whose lock names other
+   * versions (BUILD_SOURCE_MISMATCH). Default: the catalog Studio serves. The upgrade drill passes releaseBundleSources.
+   */
+  bundleSources?: StudioDeployOptions["bundleSources"];
   ledgerStore: LedgerStore;
   randomHex: (bytes: number) => string;
   /** The repository root the evidence is written under (evidence/deployed). */
@@ -554,6 +559,7 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     cloudflareFetch: deps.cloudflareFetch,
     workerFetch: deps.workerFetch,
     bundle: deps.bundle,
+    ...(deps.bundleSources ? { bundleSources: deps.bundleSources } : {}),
     rootSecret: deps.rootSecret,
     ownPrefix,
     ledger,
@@ -2887,7 +2893,14 @@ async function main(argv: string[]): Promise<number> {
   // Story 3.5: a run stopped by hand (Ctrl+C, a kill) still tears down what its ledger lists.
   const removeSignalTeardown = installSignalTeardown(
     process,
-    () => runTeardownOnly({ credentials, cloudflareFetch: realFetch, ledgerStore }).finally(() => releases?.cleanup()),
+    () =>
+      runTeardownOnly({ credentials, cloudflareFetch: realFetch, ledgerStore }).finally(() => {
+        try {
+          releases?.cleanup();
+        } catch (error) {
+          console.warn(`warning: the drill's temporary clone could not be removed (${error instanceof Error ? error.message : String(error)})`);
+        }
+      }),
     (code) => process.exit(code),
   );
   let result: LiveStudioDeployResult;
@@ -2918,12 +2931,17 @@ async function main(argv: string[]): Promise<number> {
             (tag, envName) => console.log(`bundling ${envName} from release ${tag}`),
           )
         : nodeBundler,
+      ...(releases ? { bundleSources: releaseBundleSources([releases.a, releases.b]) } : {}),
       ledgerStore,
       randomHex: (n) => randomBytes(n).toString("hex"),
       root: repoRoot,
     });
   } finally {
-    releases?.cleanup();
+    try {
+      releases?.cleanup();
+    } catch (error) {
+      console.warn(`warning: the drill's temporary clone could not be removed (${error instanceof Error ? error.message : String(error)}); delete it by hand`);
+    }
   }
   removeSignalTeardown();
   console.log(result.completed ? "live Studio deploy proof: PASSED" : `live Studio deploy proof: FAILED (${result.stoppedBecause})`);

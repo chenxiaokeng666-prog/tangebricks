@@ -16,6 +16,7 @@ import {
   renderReleaseSnapshot,
   runGit,
 } from "../release.ts";
+import type { GitRunner } from "../release.ts";
 
 // Story 6.1: `pnpm release`. Every test that tags runs in its own throwaway repository under the OS temp folder, never in
 // this one, and nothing is ever pushed (the repositories have no remote).
@@ -141,6 +142,45 @@ describe("cutRelease (in a throwaway repository)", () => {
     runGit(["commit", "-q", "-am", "unbuilt"], root);
     expect(() => cutRelease({ root })).toThrow(/catalog:build/);
     expect(releaseTags(root)).toEqual(["v0.2.0"]);
+  });
+
+  test("releases are cut from main; another branch is refused unless allowBranch (--allow-branch)", () => {
+    const root = fixtureRepo();
+    runGit(["checkout", "-q", "-b", "story/x"], root);
+    expect(() => cutRelease({ root })).toThrow(/cut from main.*--allow-branch/);
+    expect(releaseTags(root)).toEqual([]);
+    expect(cutRelease({ root, allowBranch: true })).toMatchObject({ release: "v0.1.0", tagged: true });
+  });
+
+  test("a failed commit leaves no half-cut release: the snapshot is removed and the index is clean", () => {
+    const root = fixtureRepo();
+    const failingCommit: GitRunner = (args, cwd) => {
+      if (args[0] === "commit") throw new Error("commit refused by a hook");
+      return runGit(args, cwd);
+    };
+    expect(() => cutRelease({ root, git: failingCommit })).toThrow(/release commit failed.*snapshot was removed/);
+    expect(existsSync(join(root, "releases", "v0.1.0.json"))).toBe(false);
+    expect(runGit(["status", "--porcelain"], root).trim()).toBe("");
+    expect(releaseTags(root)).toEqual([]);
+  });
+
+  test("a failed tag says how to finish the release or undo its commit", () => {
+    const root = fixtureRepo();
+    const failingTag: GitRunner = (args, cwd) => {
+      if (args[0] === "tag" && args[1] === "-a") throw new Error("tag refused");
+      return runGit(args, cwd);
+    };
+    let message = "";
+    try {
+      cutRelease({ root, git: failingTag });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    const commit = runGit(["rev-parse", "HEAD"], root).trim();
+    expect(message).toContain(`the release commit ${commit} was made, but tagging it failed`);
+    expect(message).toContain(`git tag -a v0.1.0 -m "Release v0.1.0" ${commit}`);
+    expect(message).toContain("git reset --soft HEAD~1");
+    expect(releaseTags(root)).toEqual([]);
   });
 
   test("a dry run writes, commits and tags nothing", () => {

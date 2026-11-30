@@ -6,12 +6,13 @@
 //   pnpm release -- 0.4.0             the version to release (must be newer than every v0.x.y tag)
 //   pnpm release -- --bump patch      or: the next patch (or minor, the default) after the newest v0.x.y tag
 //   pnpm release -- --dry-run         print the snapshot it would write; nothing is written, committed or tagged
+//   pnpm release -- --allow-branch    release from a branch other than main (refused by default)
 //
 // It refuses a working tree with uncommitted changes, a catalog.generated.ts that does not match the bricks (run
 // `pnpm catalog:build` first), an existing tag or snapshot, and any version that is not v0.x.y.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCatalog, renderCatalogSource } from "./build-catalog.ts";
@@ -149,6 +150,8 @@ export interface CutReleaseOptions {
   version?: string;
   bump?: "minor" | "patch";
   dryRun?: boolean;
+  /** Release from a branch other than main (`--allow-branch`); without it any other branch is refused. */
+  allowBranch?: boolean;
   git?: GitRunner;
 }
 
@@ -172,6 +175,9 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
   const snapshotPath = join(root, RELEASES_DIR, `${release}.json`);
   if (existsSync(snapshotPath)) throw new ReleaseRefusal(`${RELEASES_DIR}/${release}.json already exists`);
   if (!options.dryRun) {
+    const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], root).trim();
+    if (branch !== "main" && options.allowBranch !== true)
+      throw new ReleaseRefusal(`releases are cut from main, and this is "${branch}"; switch to main, or pass --allow-branch to release from it anyway`);
     const dirty = git(["status", "--porcelain"], root).trim();
     if (dirty) throw new ReleaseRefusal(`the working tree has uncommitted changes; commit or stash them before a release:\n${dirty}`);
   }
@@ -182,13 +188,38 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
     throw new ReleaseRefusal(`${CATALOG_SOURCE.replace(/\\/g, "/")} does not match the bricks: run pnpm catalog:build and commit it first`);
   const snapshot = buildReleaseSnapshot(root, release, git);
   if (options.dryRun) return { release, snapshotPath, snapshot, committed: false, tagged: false };
+  const file = `${RELEASES_DIR}/${release}.json`;
   mkdirSync(join(root, RELEASES_DIR), { recursive: true });
   writeFileSync(snapshotPath, renderReleaseSnapshot(snapshot));
-  git(["add", "--", `${RELEASES_DIR}/${release}.json`], root);
-  git(["commit", "-s", "-q", "-m", `Release ${release}`, "--", `${RELEASES_DIR}/${release}.json`], root);
-  git(["tag", "-a", release, "-m", `Release ${release}`], root);
+  try {
+    git(["add", "--", file], root);
+    git(["commit", "-s", "-q", "-m", `Release ${release}`, "--", file], root);
+  } catch (error) {
+    // No half-cut release: the snapshot is taken back out of the index and the tree.
+    try {
+      git(["reset", "-q", "--", file], root);
+    } catch {
+      // nothing was staged
+    }
+    rmSync(snapshotPath, { force: true });
+    throw new ReleaseRefusal(`the release commit failed, so nothing was released (the snapshot was removed): ${messageOf(error)}`);
+  }
+  try {
+    git(["tag", "-a", release, "-m", `Release ${release}`], root);
+  } catch (error) {
+    const commit = git(["rev-parse", "HEAD"], root).trim();
+    throw new ReleaseRefusal(
+      [
+        `the release commit ${commit} was made, but tagging it failed: ${messageOf(error)}`,
+        `To finish the release:  git tag -a ${release} -m "Release ${release}" ${commit}`,
+        `To undo it instead:     git reset --soft HEAD~1 && git restore --staged ${file} && rm ${file}`,
+      ].join("\n"),
+    );
+  }
   return { release, snapshotPath, snapshot, committed: true, tagged: true };
 }
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).trim().split("\n")[0] ?? "";
 
 function main(argv: string[]): number {
   const bumpAt = argv.indexOf("--bump");
@@ -199,7 +230,12 @@ function main(argv: string[]): number {
   }
   const version = argv.find((a, i) => !a.startsWith("--") && argv[i - 1] !== "--bump");
   try {
-    const res = cutRelease({ ...(version ? { version } : {}), ...(bump ? { bump } : {}), dryRun: argv.includes("--dry-run") });
+    const res = cutRelease({
+      ...(version ? { version } : {}),
+      ...(bump ? { bump } : {}),
+      dryRun: argv.includes("--dry-run"),
+      allowBranch: argv.includes("--allow-branch"),
+    });
     if (!res.committed) {
       process.stdout.write(renderReleaseSnapshot(res.snapshot));
       console.log(`dry run: ${res.release} would be tagged; nothing was written, committed or tagged`);

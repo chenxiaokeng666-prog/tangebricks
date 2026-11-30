@@ -21,6 +21,13 @@ Added:
   `BRICK_DOWNGRADE_REFUSED`, before anything is built or written. `acknowledgeUpgrades: ["<brick>@<major>"]` acknowledges
   a major. A first deploy is unchanged. Before this, a Studio redeploy could move a brick across a major silently.
 - **`diffAssembledProjects`** in `@poc/assembler`: an upgrade's diff may touch only the lock and generated files.
+- **Stored builds keep their code.** A promotion, rollback or cached build is bundled again only when the bundler resolves
+  exactly the brick versions of its lock (`BUILD_SOURCE_MISMATCH` otherwise). An unreadable deployed lock refuses the
+  deploy (`DEPLOYED_LOCK_UNREADABLE`); a brick removed and added back is checked against the highest version the
+  environment ran; majors are acknowledged brick by brick in the shared planner. A rollback must target its own
+  environment (`ROLLBACK_TARGET_OTHER_ENVIRONMENT`), and one that moves a brick forward across a major needs the
+  acknowledgement. `pnpm release` refuses branches other than `main` (unless `--allow-branch`) and never leaves a
+  half-cut release.
 - **`--upgrade-check`** for `scripts/live-studio-deploy.ts --blueprint reference-ai-saas`: the live drill (releases A and B
   cut in a temporary clone, an upgrade proposed by an agent, accepted, previewed and promoted, a simulated major refused,
   a rollback to A with the data intact). `bundleWorker` takes `brickSourceRoot` to bundle a build with its own release's

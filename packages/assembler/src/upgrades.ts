@@ -207,3 +207,40 @@ export function lockOfFiles(files: Readonly<Record<string, string>> | null | und
     return null;
   }
 }
+
+/** Whether a parsed project.json is a readable lock: `bricks` is an array of `{ id, version }` (x.y.z) entries. */
+export function isReadableLock(value: unknown): value is ProjectLock {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const bricks = (value as { bricks?: unknown }).bricks;
+  return (
+    Array.isArray(bricks) &&
+    bricks.every(
+      (b) =>
+        b !== null &&
+        typeof b === "object" &&
+        typeof (b as { id?: unknown }).id === "string" &&
+        typeof (b as { version?: unknown }).version === "string" &&
+        parse((b as { version: string }).version) !== null,
+    )
+  );
+}
+
+/**
+ * The lock a new build is checked against: the live lock, plus, for each brick in `ids` the live lock does not have (it
+ * was removed and is being added back), the highest version of it any earlier deploy of the environment ran (version
+ * only). So removing a brick and adding it back at the next major still needs the acknowledgement, and adding it back
+ * older is still a downgrade.
+ */
+export function withHighWaterMarks(live: ProjectLock, history: ReadonlyArray<ProjectLock>, ids: Iterable<string>): ProjectLock {
+  const present = new Set((live.bricks ?? []).map((b) => b.id));
+  const highest = new Map<string, string>();
+  for (const lock of history) {
+    for (const b of lock.bricks ?? []) {
+      if (!parse(b.version)) continue;
+      const top = highest.get(b.id);
+      if (top === undefined || compare(b.version, top) > 0) highest.set(b.id, b.version);
+    }
+  }
+  const added = [...new Set(ids)].filter((id) => !present.has(id) && highest.has(id)).map((id) => ({ id, version: highest.get(id)! }));
+  return added.length === 0 ? live : { ...live, bricks: [...(live.bricks ?? []), ...added] };
+}

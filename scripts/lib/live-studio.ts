@@ -420,6 +420,8 @@ export function openGuardedStudio(params: {
   cloudflareFetch: (request: Request) => Promise<Response>;
   workerFetch: (request: Request) => Promise<Response>;
   bundle: NonNullable<StudioDeployOptions["bundle"]>;
+  /** Story 6.1: the brick versions `bundle` resolves for a build (default: the catalog Studio serves). */
+  bundleSources?: StudioDeployOptions["bundleSources"];
   rootSecret: string;
   ownPrefix: string;
   ledger: ReturnType<typeof openLedger>;
@@ -453,7 +455,14 @@ export function openGuardedStudio(params: {
       const appOn = (catalog?: Catalog) =>
         createStudioApiApp({
           ...(catalog ? { catalog } : {}),
-          deploy: { fetch: guardedFetch, workerFetch: params.workerFetch, bundle: params.bundle, sleep, budgetFor: () => budget },
+          deploy: {
+            fetch: guardedFetch,
+            workerFetch: params.workerFetch,
+            bundle: params.bundle,
+            ...(params.bundleSources ? { bundleSources: params.bundleSources } : {}),
+            sleep,
+            budgetFor: () => budget,
+          },
         });
       const app = appOn(options.catalog);
       return { studio, app, call: createStudioCall(app, studio.env), on: (catalog: Catalog) => createStudioCall(appOn(catalog), studio.env) };

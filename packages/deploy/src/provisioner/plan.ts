@@ -83,7 +83,11 @@ export async function planDeploy(input: DeployPlanInput): Promise<DeployPlan> {
   blocking.push(...migrationPlan.blocks.map((b) => b.message));
 
   // bricks and settings, against the lock stored with the live deploy
-  const lockPlan = planLockChanges(deployedLock, lock, { allowMajor: input.allowMajor, ...(input.catalog ? { catalog: input.catalog } : {}) });
+  const lockPlan = planLockChanges(deployedLock, lock, {
+    allowMajor: input.allowMajor,
+    ...(input.acknowledgeUpgrades ? { acknowledgeUpgrades: input.acknowledgeUpgrades } : {}),
+    ...(input.catalog ? { catalog: input.catalog } : {}),
+  });
   const bricks: PlannedBrick[] = lockPlan.bricks;
   const settings: PlannedSetting[] = lockPlan.settings;
   const settingsUpgrade = lockPlan.settingsUpgrade;

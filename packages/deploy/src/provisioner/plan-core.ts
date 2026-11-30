@@ -1,4 +1,4 @@
-import { checkSettingsUpgrade } from "@poc/assembler";
+import { checkSettingsUpgrade, isUpgradeAcknowledged } from "@poc/assembler";
 import type { Catalog, ProjectLock } from "@poc/assembler";
 import { lintMigration } from "../migration-lint.ts";
 import type { MigrationClass } from "../migration-lint.ts";
@@ -113,7 +113,12 @@ export interface LockPlan {
 export function planLockChanges(
   deployed: ProjectLock | null | undefined,
   next: ProjectLock,
-  options: { allowMajor?: boolean; catalog?: Catalog } = {},
+  options: {
+    allowMajor?: boolean;
+    /** Story 6.1: the majors acknowledged one by one (`<brick>@<major>` or `<brick>@<x.y.z>`); allowMajor acknowledges all. */
+    acknowledgeUpgrades?: readonly string[];
+    catalog?: Catalog;
+  } = {},
 ): LockPlan {
   const bricks: PlannedBrick[] = [];
   const settings: PlannedSetting[] = [];
@@ -131,10 +136,10 @@ export function planLockChanges(
       if (was.version !== b.version) {
         const kind = brickKind(was.version, b.version);
         bricks.push({ id, from: was.version, to: b.version, kind });
-        if (kind === "major" && options.allowMajor !== true)
+        if (kind === "major" && options.allowMajor !== true && !isUpgradeAcknowledged({ id, to: b.version }, options.acknowledgeUpgrades ?? []))
           blocks.push({
             code: "BRICK_MAJOR_UNACKNOWLEDGED",
-            message: `brick ${id} would move from ${was.version} to ${b.version}, a major version; deploy again with allowMajor to acknowledge it`,
+            message: `brick ${id} would move from ${was.version} to ${b.version}, a major version; acknowledge it (acknowledgeUpgrades: ["${id}@${b.version.split(".")[0]}"], or allowMajor)`,
           });
       }
       const wasSettings = (was.settings ?? {}) as Record<string, unknown>;

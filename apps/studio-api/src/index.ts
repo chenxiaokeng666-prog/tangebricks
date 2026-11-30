@@ -24,11 +24,13 @@ import {
   enabledSchedules,
   generateOpenApiSpec,
   availableUpgrades,
+  isReadableLock,
   lockOfFiles,
   secretDeclarations,
   sha256Hex,
   sha256Sync,
   upgradeRefusals,
+  withHighWaterMarks,
 } from "@poc/assembler";
 import type { ArtifactHashes, Catalog, CompositeBuildHashInput, ProjectLock, UpgradeRefusal } from "@poc/assembler";
 import { catalog as shippedCatalog } from "@poc/assembler/catalog";
@@ -9888,7 +9890,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const deployedState: PersistedDeployedState = (envRecord.deployedState as PersistedDeployedState | null) ?? {};
     // Story 6.1: the lock of the build live here now; the new build is assembled and checked against it. A fresh
     // environment has none, so nothing below changes for a first deploy.
-    const previousLock = await deployedLockOf(db, project, envRecord.buildHash);
+    const deployedLock = await deployedLockOf(db, project, envRecord.buildHash);
+    if (deployedLock.state === "unreadable") return { ok: false, status: 422, error: deployedLockUnreadable(envName, deployedLock.why) };
+    const previousLock = deployedLock.lock;
+    // Removed and added back: a brick the live lock lacks is checked against the highest version this environment ever ran.
+    const deployHistory = previousLock ? await deployedLockHistory(db, project, envName) : [];
+    const checkedAgainst = (ids: Iterable<string>) => (previousLock ? withHighWaterMarks(previousLock, deployHistory, ids) : null);
+    const blueprintBrickIds = (current.state.bricks ?? []).map((b) => (typeof b === "string" ? b : b.id));
     const acknowledgeUpgrades = params.acknowledgeUpgrades ?? [];
     let nextLock: ProjectLock | null = null;
 
@@ -9960,7 +9968,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       const assembled = assemble(
         toAssemblerBlueprint(current.state),
         catalog,
-        previousLock ? { previousLock, acknowledgeUpgrades: [...acknowledgeUpgrades] } : undefined,
+        previousLock ? { previousLock: checkedAgainst(blueprintBrickIds)!, acknowledgeUpgrades: [...acknowledgeUpgrades] } : undefined,
       );
       if (!assembled.ok && previousLock) {
         // Only the upgrade checks failed when the same blueprint assembles without the deployed lock.
@@ -9969,7 +9977,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           return {
             ok: false,
             status: 422,
-            error: upgradeRefusalError(upgradeRefusals(previousLock, lockOfFiles(plain.files), acknowledgeUpgrades), assembled.errors),
+            error: upgradeRefusalError(upgradeRefusals(checkedAgainst(blueprintBrickIds), lockOfFiles(plain.files), acknowledgeUpgrades), assembled.errors),
           };
         }
       }
@@ -10055,7 +10063,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 6.1: a reused build (a promotion of preview's build, an unchanged revision) is checked against the deployed lock
     // too: a major nobody acknowledged and a downgrade are refused, whatever path produced the build.
     if (previousLock && nextLock) {
-      const refusals = upgradeRefusals(previousLock, nextLock, acknowledgeUpgrades);
+      const refusals = upgradeRefusals(checkedAgainst((nextLock.bricks ?? []).map((b) => b.id)), nextLock, acknowledgeUpgrades);
       if (refusals.length > 0) return { ok: false, status: 422, error: upgradeRefusalError(refusals) };
     }
 
@@ -10319,7 +10327,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         readinessIssues,
         // Story 6.1: the shared planner lists each brick's move (lockPlan) and blocks a major nobody acknowledged
         // (BRICK_MAJOR_UNACKNOWLEDGED); every major left here was acknowledged, or refused above.
-        ...(nextLock ? { lock: nextLock, catalog, allowMajor: acknowledgeUpgrades.length > 0 } : {}),
+        ...(nextLock ? { lock: nextLock, catalog, acknowledgeUpgrades } : {}),
       },
       envState,
     );
@@ -10368,19 +10376,66 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     };
   }
 
-  /** Story 6.1: the lock (project.json) of a stored build of this project, or null for no build or no lock. */
-  async function deployedLockOf(db: D1Like, project: string, buildHash: string | null | undefined): Promise<ProjectLock | null> {
-    if (!buildHash) return null;
+  /**
+   * Story 6.1: the lock (project.json) of the build an environment runs. No build hash: nothing deployed ("none"). A build
+   * hash whose build is missing, does not parse, or whose lock is not `bricks: [{ id, version }]` is "unreadable": the
+   * upgrade checks then refuse rather than pass (they cannot tell what would move).
+   */
+  async function deployedLockOf(
+    db: D1Like,
+    project: string,
+    buildHash: string | null | undefined,
+  ): Promise<{ state: "none"; lock: null } | { state: "ok"; lock: ProjectLock } | { state: "unreadable"; lock: null; why: string }> {
+    if (!buildHash) return { state: "none", lock: null };
     const row = await db
       .prepare("SELECT files_json FROM builds WHERE build_hash = ? AND project_id = ? LIMIT 1")
       .bind(buildHash, project)
       .first<{ files_json: string }>();
-    if (!row) return null;
+    if (!row) return { state: "unreadable", lock: null, why: `the deployed build ${buildHash} is not stored` };
+    let files: unknown;
     try {
-      return lockOfFiles(JSON.parse(row.files_json) as Record<string, string>);
+      files = JSON.parse(row.files_json);
     } catch {
-      return null;
+      return { state: "unreadable", lock: null, why: `the files of the deployed build ${buildHash} do not parse` };
     }
+    const text = files && typeof files === "object" ? (files as Record<string, unknown>)["project.json"] : undefined;
+    if (typeof text !== "string") return { state: "unreadable", lock: null, why: `the deployed build ${buildHash} has no project.json` };
+    let lock: unknown;
+    try {
+      lock = JSON.parse(text);
+    } catch {
+      return { state: "unreadable", lock: null, why: `the project.json of the deployed build ${buildHash} does not parse` };
+    }
+    if (!isReadableLock(lock)) return { state: "unreadable", lock: null, why: `the project.json of the deployed build ${buildHash} has no valid bricks list` };
+    return { state: "ok", lock };
+  }
+
+  /** Story 6.1: the locks of every build an environment has run (its deployments), the readable ones. */
+  async function deployedLockHistory(db: D1Like, project: string, envName: string): Promise<ProjectLock[]> {
+    const rows = await db
+      .prepare(
+        "SELECT DISTINCT b.files_json FROM deployments d JOIN builds b ON b.build_hash = d.build_hash AND b.project_id = d.project_id WHERE d.project_id = ? AND d.env_name = ?",
+      )
+      .bind(project, envName)
+      .all<{ files_json: string }>();
+    const out: ProjectLock[] = [];
+    for (const row of rows.results ?? []) {
+      try {
+        const lock = lockOfFiles(JSON.parse(row.files_json) as Record<string, string>);
+        if (isReadableLock(lock)) out.push(lock);
+      } catch {
+        // an unreadable old build adds no high-water mark
+      }
+    }
+    return out;
+  }
+
+  function deployedLockUnreadable(envName: string, why: string) {
+    return {
+      code: "DEPLOYED_LOCK_UNREADABLE",
+      message: `The lock of the build deployed to ${envName} cannot be read (${why}), so the brick moves of this deploy cannot be checked. Nothing was deployed.`,
+      remediation: "Roll the environment back to a deployment whose build Studio still holds, or redeploy it from Studio, then try again.",
+    };
   }
 
   /**
@@ -10413,8 +10468,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   function upgradeSummary(params: { lock: ProjectLock | null; buildHash: string | null; deployedRev: number | null; blueprintCatalogVersion: string | null }) {
     const report = availableUpgrades(params.lock, catalog);
     const catalogVersion = catalog.catalogVersion ?? null;
-    // The upgrade is a reviewed blueprint change: pinning the blueprint to this catalog makes the next deploy assemble with
-    // it. Already pinned, it needs only a deploy.
+    // Studio assembles every new revision with the catalog it serves: any new revision deploys these versions (a major only
+    // with its acknowledgement). The op below only records this catalog in the blueprint, as a reviewed change, so the
+    // upgrade has its own revision and proposal; the pin itself selects nothing. Already recorded, only a deploy is left.
     const pinned = catalogVersion !== null && params.blueprintCatalogVersion === catalogVersion;
     return {
       catalogVersion,
@@ -10429,7 +10485,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       apply:
         report.upgradeAvailable && catalogVersion !== null
           ? {
-              summary: `Upgrade bricks: ${report.bricks
+              summary: `Record catalog ${catalogVersion.slice(0, 12)} in the blueprint; the next deploy of a new revision moves: ${report.bricks
                 .filter((b) => b.kind !== "downgrade")
                 .map((b) => `${b.id} ${b.from} -> ${b.to} (${b.kind})`)
                 .join(", ")}`,
@@ -10494,6 +10550,27 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         `The blueprint of "${project}" did not assemble into a project, so there is nothing to deploy.`,
         422,
       );
+    }
+    // Story 6.1: a stored build (a promotion, a rollback, a cached revision) is bundled again here. The bricks the bundler
+    // resolves must be the versions the build's lock was assembled for, or the uploaded code would not be the build.
+    const lock = lockOfFiles(files);
+    if (lock?.bricks?.length) {
+      const sources =
+        appOptions.deploy?.bundleSources?.({ project, envName, files }) ??
+        (appOptions.deploy?.bundleSources ? null : Object.fromEntries(Object.entries(catalog.bricks).map(([id, b]) => [id, b.manifest.version])));
+      const mismatched = lock.bricks.filter((b) => sources?.[b.id] !== b.version);
+      if (mismatched.length > 0) {
+        throw new StudioDeployRefusal(
+          "BUILD_SOURCE_MISMATCH",
+          `The build ${params.buildHash} was assembled for ${mismatched.map((b) => `${b.id}@${b.version}`).join(", ")}, but the bundler would put ${mismatched
+            .map((b) => `${b.id}@${sources?.[b.id] ?? "nothing"}`)
+            .join(
+              ", ",
+            )} into the Worker; nothing was uploaded. Deploy a new revision assembled with the current catalog, or use a Studio whose bricks are the build's.`,
+          422,
+          { mismatched: mismatched.map((b) => ({ brick: b.id, locked: b.version, bundled: sources?.[b.id] ?? null })) },
+        );
+      }
     }
     const built = await bundle({ project, envName, files });
     // Story 3.1: the assembled public/ files are the Worker's static assets. Checked (paths, sizes) before anything is written;
@@ -11415,7 +11492,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
     const environments = await listProjectDeployEnvironments(db, { orgId: authz.orgId, projectId: project });
     const envRecord = environments.find((e) => e.envName === envName) ?? null;
-    const lock = await deployedLockOf(db, project, envRecord?.buildHash ?? null);
+    const deployed = await deployedLockOf(db, project, envRecord?.buildHash ?? null);
+    if (deployed.state === "unreadable") return c.json({ error: deployedLockUnreadable(envName, deployed.why) }, 422);
+    const lock = deployed.lock;
     const stateRes = await getBlueprintStub(c.env, project).fetch(`http://blueprint-do/state?project=${encodeURIComponent(project)}`, { method: "GET" });
     const state = stateRes.ok ? ((await stateRes.json()) as Partial<ProjectStatePayload>).state : undefined;
     return c.json(
@@ -13140,6 +13219,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     restoreData: z.boolean().optional(),
     orgId: z.string().min(1).max(128).optional(),
     approvalId: z.string().min(1).max(128).optional(),
+    /** Story 6.1: a rollback that moves a brick forward across a major (a roll forward) needs it acknowledged. */
+    acknowledgeUpgrades: AcknowledgeUpgradesSchema.optional(),
   });
 
   /** D1 restore points: one row per pre-migration bookmark, written as soon as it is taken (before any migration runs). */
@@ -13333,6 +13414,19 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         404,
       );
     }
+    // Story 6.1: a rollback returns this environment to one of its own deployments, never to another environment's.
+    if (targetRow.env_name !== envName) {
+      return c.json(
+        {
+          error: {
+            code: "ROLLBACK_TARGET_OTHER_ENVIRONMENT",
+            message: `Deployment "${targetRow.deploy_id}" was a deployment of ${targetRow.env_name}, not of ${envName}; nothing was changed.`,
+            remediation: `Roll ${envName} back to one of its own deployments (GET .../environments/${envName}/deployments), or promote instead.`,
+          },
+        },
+        422,
+      );
+    }
 
     const currentDeployRow = await db
       .prepare(
@@ -13393,6 +13487,21 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
     const bundleCode = cachedBuild.bundle_code;
+
+    // Story 6.1: the brick moves of the rollback. Moving back is what a rollback is for, but moving a brick forward across a
+    // major (a roll forward) needs the same acknowledgement as a deploy, and a target that is not older than the live
+    // deployment gets every check a deploy gets.
+    const liveLock = await deployedLockOf(db, project, envRecord.buildHash);
+    if (liveLock.state === "unreadable") return c.json({ error: deployedLockUnreadable(envName, liveLock.why) }, 422);
+    const targetLock = await deployedLockOf(db, project, targetRow.build_hash);
+    if (targetLock.state === "unreadable") return c.json({ error: deployedLockUnreadable(`${envName} (rollback target)`, targetLock.why) }, 422);
+    if (liveLock.lock && targetLock.lock) {
+      const notOlder = currentDeployRow !== null && currentDeployRow !== undefined && targetRow.created_at >= currentDeployRow.created_at;
+      const refusals = upgradeRefusals(liveLock.lock, targetLock.lock, bodyData.acknowledgeUpgrades ?? []).filter(
+        (r) => notOlder || r.code === "UPGRADE_MAJOR_REQUIRES_ACK",
+      );
+      if (refusals.length > 0) return c.json({ ok: false, error: upgradeRefusalError(refusals) }, 422);
+    }
 
     const currentSnapshot: RollbackPlanSnapshot = {
       deployId: currentDeployRow?.deploy_id ?? "current",
@@ -13543,6 +13652,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             confirmedMigrationNames: [...(bodyData.confirmedMigrationNames ?? [])].sort(),
             // A data restore is another plan: an approval for the code rollback alone does not cover it.
             ...(restorePoint ? { restoreData: true, restorePointDeploymentId: restorePoint.deploymentId } : {}),
+            ...(bodyData.acknowledgeUpgrades?.length ? { acknowledgeUpgrades: [...bodyData.acknowledgeUpgrades].sort() } : {}),
           }),
         ),
         summary: {

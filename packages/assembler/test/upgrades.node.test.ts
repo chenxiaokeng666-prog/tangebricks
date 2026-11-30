@@ -4,11 +4,13 @@ import {
   availableUpgrades,
   classifyAssembledFile,
   diffAssembledProjects,
+  isReadableLock,
   lockOfFiles,
   lockUpgrades,
   upgradeAckKey,
   upgradeRefusals,
   versionChangeKind,
+  withHighWaterMarks,
 } from "../src/index.ts";
 import type { Catalog, ProjectLock } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
@@ -190,5 +192,51 @@ describe("lockOfFiles", () => {
     expect(lockOfFiles({})).toBeNull();
     expect(lockOfFiles({ "project.json": "{not json" })).toBeNull();
     expect(lockOfFiles(null)).toBeNull();
+  });
+});
+
+describe("isReadableLock and withHighWaterMarks", () => {
+  test("a readable lock has bricks: [{ id, version x.y.z }]", () => {
+    expect(isReadableLock({ bricks: [{ id: "a", version: "1.0.0" }] })).toBe(true);
+    expect(isReadableLock({ bricks: [] })).toBe(true);
+    for (const bad of [null, [], {}, { bricks: "a" }, { bricks: [{ id: "a" }] }, { bricks: [{ id: "a", version: "1.0" }] }, { bricks: [null] }])
+      expect(isReadableLock(bad)).toBe(false);
+  });
+
+  test("a brick missing from the live lock is checked against the highest version it ever ran; present ones against the live lock", () => {
+    const live: ProjectLock = { bricks: [{ id: "a", version: "1.0.0" }] };
+    const history: ProjectLock[] = [
+      {
+        bricks: [
+          { id: "a", version: "1.2.0" },
+          { id: "b", version: "1.4.0" },
+        ],
+      },
+      { bricks: [{ id: "b", version: "1.10.0" }] },
+    ];
+    expect(withHighWaterMarks(live, history, ["a", "b", "c"]).bricks).toEqual([
+      { id: "a", version: "1.0.0" },
+      { id: "b", version: "1.10.0" },
+    ]);
+    // added back at the next major: refused like a direct major; older: a downgrade
+    const effective = withHighWaterMarks(live, history, ["a", "b"]);
+    expect(
+      upgradeRefusals(effective, {
+        bricks: [
+          { id: "a", version: "1.0.0" },
+          { id: "b", version: "2.0.0" },
+        ],
+      }).map((r) => r.code),
+    ).toEqual(["UPGRADE_MAJOR_REQUIRES_ACK"]);
+    expect(
+      upgradeRefusals(effective, {
+        bricks: [
+          { id: "a", version: "1.0.0" },
+          { id: "b", version: "1.4.0" },
+        ],
+      }).map((r) => r.code),
+    ).toEqual(["BRICK_DOWNGRADE_REFUSED"]);
+    // a brick not asked for adds nothing
+    expect(withHighWaterMarks(live, history, ["a"])).toBe(live);
   });
 });

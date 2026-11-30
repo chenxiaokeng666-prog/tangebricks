@@ -119,13 +119,14 @@ export function prepareUpgradeReleases(options: {
     git(["remote", "remove", "origin"], clone);
     if (!readFileSync(join(clone, "bricks", brick, "brick.manifest.json"), "utf8")) throw new Error(`no brick "${brick}"`);
 
+    // The clone is on whatever branch HEAD is; its releases are local and thrown away, so any branch is allowed here.
     const tagA = nextReleaseVersion(releaseTags(clone, git), "minor");
-    const a = cutRelease({ root: clone, version: tagA, git });
+    const a = cutRelease({ root: clone, version: tagA, allowBranch: true, git });
     options.log?.(`release A ${a.release} cut in the drill's clone`);
     const next = bumpBrickRelease(clone, brick, "patch", `upgrade drill patch release (story 6.1, release B of the live drill)`);
     git(["add", "-A"], clone);
     git(["commit", "-s", "-q", "-m", `${brick} ${next}: upgrade drill patch release`], clone);
-    const b = cutRelease({ root: clone, bump: "patch", git });
+    const b = cutRelease({ root: clone, bump: "patch", allowBranch: true, git });
     options.log?.(`release B ${b.release} (${brick} ${next}) cut in the drill's clone`);
 
     const checkout = (tag: string) => {
@@ -166,15 +167,33 @@ type Bundle = (input: {
  * brick versions of the build's own lock. A lock no release holds (the simulated major, a stray build) is refused: the
  * drill never bundles a build with brick sources other than its own.
  */
+/** The release whose catalog holds exactly the brick versions of a build's lock, or undefined. */
+function releaseOfFiles<R extends Pick<DrillRelease, "catalog">>(releases: ReadonlyArray<R>, files: Record<string, string>): R | undefined {
+  const bricks = lockOfFiles(files)?.bricks ?? [];
+  return releases.find((r) => bricks.length > 0 && bricks.every((b) => r.catalog.bricks[b.id]?.manifest.version === b.version));
+}
+
+/**
+ * What releaseBundler would put into the Worker for these files (Studio's `bundleSources`): the brick versions of the
+ * release it would bundle from, or null when no release holds the build (Studio then refuses with BUILD_SOURCE_MISMATCH).
+ */
+export function releaseBundleSources(
+  releases: ReadonlyArray<Pick<DrillRelease, "catalog">>,
+): (input: { files: Record<string, string> }) => Record<string, string> | null {
+  return (input) => {
+    const match = releaseOfFiles(releases, input.files);
+    return match ? Object.fromEntries(Object.entries(match.catalog.bricks).map(([id, b]) => [id, b.manifest.version])) : null;
+  };
+}
+
 export function releaseBundler(
   releases: ReadonlyArray<Pick<DrillRelease, "tag" | "root" | "catalog">>,
   bundleFrom: (input: Parameters<Bundle>[0], brickSourceRoot: string) => ReturnType<Bundle>,
   onBundle?: (tag: string, envName: string) => void,
 ): Bundle {
   return async (input) => {
-    const lock = lockOfFiles(input.files);
-    const bricks = lock?.bricks ?? [];
-    const match = releases.find((r) => bricks.length > 0 && bricks.every((b) => r.catalog.bricks[b.id]?.manifest.version === b.version));
+    const bricks = lockOfFiles(input.files)?.bricks ?? [];
+    const match = releaseOfFiles(releases, input.files);
     if (!match)
       throw new Error(
         `no release of the drill holds this build's brick versions (${bricks.map((b) => `${b.id}@${b.version}`).join(", ") || "no lock"}); nothing was bundled`,

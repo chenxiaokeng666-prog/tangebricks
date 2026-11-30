@@ -55,7 +55,7 @@ import {
   UPGRADE_DRILL_RESULT_FILE,
 } from "../live-studio-deploy.ts";
 import type { CallLine } from "../live-studio-deploy.ts";
-import { UPGRADE_DRILL_BRICK, bumpVersion, catalogWithVersion } from "../lib/upgrade-drill.ts";
+import { UPGRADE_DRILL_BRICK, bumpVersion, catalogWithVersion, releaseBundleSources } from "../lib/upgrade-drill.ts";
 import { UPGRADE_DRILL_MECHANISM } from "../lib/upgrade-drill-run.ts";
 import type { DrillReleases } from "../lib/upgrade-drill-run.ts";
 
@@ -1296,6 +1296,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         blueprint: "reference-ai-saas",
         upgradeCheck: true,
         upgradeReleases: releases,
+        bundleSources: releaseBundleSources([releases.a, releases.b]),
         bundle: async (input) => {
           bundledVersions.push(lockedVersion(input.files));
           return assetBundle(input);
@@ -1373,6 +1374,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         blueprint: "reference-ai-saas",
         upgradeCheck: true,
         upgradeReleases: releases,
+        bundleSources: releaseBundleSources([releases.a, releases.b]),
         bundle: async (input) => {
           bundles += 1;
           // from B's production build on, sign-in fails
@@ -1388,6 +1390,30 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       expect(fake.state().scripts).toEqual([]);
       expect(fake.state().databases).toEqual([]);
       expect(readdirSync(join(root, "evidence", "deployed", "attempts")).some((f) => f.endsWith(UPGRADE_DRILL_RESULT_FILE))).toBe(true);
+    },
+  );
+
+  test(
+    "story 6.1 --upgrade-check: a bundler that only has the current release's bricks is refused at the rollback (BUILD_SOURCE_MISMATCH), so A's build never ships with B's code; it still tears down",
+    { timeout: 240_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      const releases = drillReleases();
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        upgradeCheck: true,
+        upgradeReleases: releases,
+        // no bundleSources: Studio assumes its bundler builds the bricks of the catalog it serves (B by the rollback)
+        bundle: assetBundle,
+        workerFetch: referenceWorker(fake),
+      });
+      expect(result.completed).toBe(false);
+      expect(result.stoppedBecause, lines.join("\n")).toMatch(/rolling production back to A failed.*BUILD_SOURCE_MISMATCH/);
+      const upgrade = (result.steps as Record<string, Record<string, unknown>>).upgrade!;
+      expect(upgrade.upgraded).toMatchObject({ lockVersion: releases.b.brickVersion });
+      expect(result.teardown!.leftBehind).toEqual([]);
+      expect(fake.state().scripts).toEqual([]);
     },
   );
 

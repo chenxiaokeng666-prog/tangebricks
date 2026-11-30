@@ -121,11 +121,13 @@ export {
   classifyAssembledFile,
   compareBrickVersions,
   diffAssembledProjects,
+  isReadableLock,
   isUpgradeAcknowledged,
   lockOfFiles,
   lockUpgrades,
   upgradeAckKey,
   upgradeRefusals,
   versionChangeKind,
+  withHighWaterMarks,
 } from "./upgrades.ts";
 export type { AssembledDiff, AssembledDiffEntry, BrickUpgrade, BrickUpgradeKind, UpgradeRefusal, UpgradeReport } from "./upgrades.ts";

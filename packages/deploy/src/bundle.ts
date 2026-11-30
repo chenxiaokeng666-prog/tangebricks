@@ -163,7 +163,8 @@ export interface BundleWorkerOptions {
    * Story 6.1: the root of another checkout of this repository (a release's source tree). Every @poc/<brick> import, and
    * the catalog the deployed Workflow reads (@poc/assembler/catalog), resolve to that checkout's bricks and catalog, so a
    * build is bundled with the brick sources of the release its lock names. The bricks' own dependencies (the SDK, the
-   * runtime, npm packages) resolve as they do in this repository. Implies resolveRepoBricks.
+   * runtime, npm packages) resolve as they do in this repository. Implies resolveRepoBricks. Intentional: a release tree
+   * supplies bricks only; the platform code around them (SDK, runtime, the gate and Workflow runner) is this Studio's own.
    */
   brickSourceRoot?: string;
   /**
