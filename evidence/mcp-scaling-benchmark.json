@@ -1,6 +1,6 @@
 {
   "tokenizer": "gpt-tokenizer 4.1.0, o200k_base",
-  "timestamp": "2026-11-30T18:13:19.761Z",
+  "timestamp": "2026-11-30T18:36:45.885Z",
   "tenBrickSessionRatioPercent": 2.5,
   "tenBrickSession": {
     "tier": "Tier 3: 10-Brick App (10 Bricks, 2 Tables)",
@@ -68,7 +68,7 @@
       "bricksCount": 16,
       "entitiesCount": 4,
       "filesCount": 47,
-      "conversationTokens": 3714,
+      "conversationTokens": 3712,
       "firstPartySourceTokens": 244109,
       "generatedFilesOnlyTokens": 51009,
       "ratioPercent": 1.5,
@@ -80,7 +80,7 @@
       "bricksCount": 25,
       "entitiesCount": 4,
       "filesCount": 60,
-      "conversationTokens": 4703,
+      "conversationTokens": 4707,
       "firstPartySourceTokens": 308221,
       "generatedFilesOnlyTokens": 65526,
       "ratioPercent": 1.5,
@@ -92,7 +92,7 @@
       "bricksCount": 39,
       "entitiesCount": 4,
       "filesCount": 75,
-      "conversationTokens": 5799,
+      "conversationTokens": 5801,
       "firstPartySourceTokens": 401354,
       "generatedFilesOnlyTokens": 83620,
       "ratioPercent": 1.4,
@@ -101,8 +101,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-11-30T18:13:16.190Z",
-    "gitSha": "b431ff1517fb939bcdeb00d8933baa5e3a806d88",
+    "generatedAt": "2026-11-30T18:36:41.990Z",
+    "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
     "gitDirty": false,
     "generator": "scripts/benchmark-mcp-scale.ts",
     "inputKind": "measured"
