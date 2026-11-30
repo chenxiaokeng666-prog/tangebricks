@@ -2,7 +2,7 @@
 // environment routes of acme-saas are answered here (as story 6.1's refusal shape): the plan, deploy, promote and
 // rollback of acme-saas are refused with UPGRADE_MAJOR_REQUIRES_ACK until both majors are acknowledged. Nothing reaches
 // the backend's deploy target. Every refused or accepted request body is recorded, so a test waits on what was sent.
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 const PROJECT = "acme-saas";
 
@@ -16,6 +16,15 @@ export interface SentRequest {
   envName: "preview" | "production";
   body: Record<string, unknown>;
   refused: boolean;
+  /** Set once the answer has been sent to the page. */
+  answered: boolean;
+}
+
+export interface MajorUpgradeStudioOptions {
+  /** The plan passes without acknowledgements (only deploy, promote and rollback refuse), as when the build is reused. */
+  planAccepts?: boolean;
+  /** The first plan request is answered only once this settles (an answer that arrives late). */
+  holdFirstPlan?: Promise<void>;
 }
 
 const hash = (c: string) => c.repeat(64);
@@ -126,8 +135,9 @@ function environments() {
 }
 
 /** Answers acme-saas's environment routes as a Studio with two unacknowledged majors; returns what was sent. */
-export async function stubMajorUpgradeStudio(page: Page): Promise<SentRequest[]> {
+export async function stubMajorUpgradeStudio(page: Page, options: MajorUpgradeStudioOptions = {}): Promise<SentRequest[]> {
   const sent: SentRequest[] = [];
+  let plans = 0;
   await page.route(/\/api\/projects\/acme-saas\/environments(\?.*)?$/, (route) =>
     route.request().method() === "GET" ? route.fulfill({ json: environments() }) : route.continue(),
   );
@@ -151,50 +161,63 @@ export async function stubMajorUpgradeStudio(page: Page): Promise<SentRequest[]>
     const kind = m[2] as SentRequest["route"];
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
     const acks = Array.isArray(body.acknowledgeUpgrades) ? (body.acknowledgeUpgrades as string[]) : [];
-    const refused = refusal(acks);
-    sent.push({ route: kind, envName, body, refused: refused !== null });
-    if (refused) return route.fulfill({ status: 422, json: refused });
-    if (kind === "plan") return route.fulfill({ json: plan(envName) });
-    if (kind === "rollback") {
-      return route.fulfill({
-        json: {
-          ok: true,
-          ...(body.dryRun === true ? { dryRun: true } : { deployId: "dep_e2e_6_2_r10", statusMessage: "Rolled back to r6", revision: 6, buildHash: hash("c") }),
-          rollbackFromDeploymentId: "dep_e2e_6_2_r8",
-          targetDeploymentId: ROLL_FORWARD_TARGET,
-          project: PROJECT,
-          orgId: "org_e2e",
-          envName,
-          reusedCachedBuild: true,
-          assembleCount: 0,
-          plan: plan(envName),
-        },
-      });
-    }
+    const refused = kind === "plan" && options.planAccepts ? null : refusal(acks);
+    const record: SentRequest = { route: kind, envName, body, refused: refused !== null, answered: false };
+    sent.push(record);
+    if (kind === "plan" && (plans += 1) === 1 && options.holdFirstPlan) await options.holdFirstPlan;
+    await answer(route, refused, kind, envName, body);
+    record.answered = true;
+  });
+  return sent;
+}
+
+async function answer(
+  route: Route,
+  refused: ReturnType<typeof refusal>,
+  kind: SentRequest["route"],
+  envName: SentRequest["envName"],
+  body: Record<string, unknown>,
+): Promise<void> {
+  if (refused) return route.fulfill({ status: 422, json: refused });
+  if (kind === "plan") return route.fulfill({ json: plan(envName) });
+  if (kind === "rollback") {
     return route.fulfill({
       json: {
         ok: true,
-        deployId: "dep_e2e_6_2_r9",
+        ...(body.dryRun === true ? { dryRun: true } : { deployId: "dep_e2e_6_2_r10", statusMessage: "Rolled back to r6", revision: 6, buildHash: hash("c") }),
+        rollbackFromDeploymentId: "dep_e2e_6_2_r8",
+        targetDeploymentId: ROLL_FORWARD_TARGET,
         project: PROJECT,
+        orgId: "org_e2e",
         envName,
-        revision: 9,
-        buildHash: hash("b"),
-        codeHash: hash("b"),
-        graphHash: hash("b"),
-        action: "update",
-        statusMessage: "deployed",
-        reusedCachedBuild: false,
-        assembleCount: 1,
-        liveWithoutRedeploy: false,
-        noChanges: false,
-        steps: [],
-        deployment: { url: `https://px-${PROJECT}-${envName}.example.dev`, buildHash: hash("b") },
+        reusedCachedBuild: true,
+        assembleCount: 0,
         plan: plan(envName),
-        ...(kind === "promote" ? { promotedFromEnv: "preview" } : {}),
       },
     });
+  }
+  return route.fulfill({
+    json: {
+      ok: true,
+      deployId: "dep_e2e_6_2_r9",
+      project: PROJECT,
+      envName,
+      revision: 9,
+      buildHash: hash("b"),
+      codeHash: hash("b"),
+      graphHash: hash("b"),
+      action: "update",
+      statusMessage: "deployed",
+      reusedCachedBuild: false,
+      assembleCount: 1,
+      liveWithoutRedeploy: false,
+      noChanges: false,
+      steps: [],
+      deployment: { url: `https://px-${PROJECT}-${envName}.example.dev`, buildHash: hash("b") },
+      plan: plan(envName),
+      ...(kind === "promote" ? { promotedFromEnv: "preview" } : {}),
+    },
   });
-  return sent;
 }
 
 /** A pending approval of an agent's deploy that acknowledges both majors (answers the approvals list of acme-saas). */

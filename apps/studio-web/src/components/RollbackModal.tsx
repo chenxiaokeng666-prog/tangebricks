@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { rollbackProjectEnvironment } from "../api.ts";
 import type { DeployPlanPayload, EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord } from "../api.ts";
 import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "./UpgradeAcknowledgement.tsx";
@@ -41,10 +41,20 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
   const [acknowledged, setAcknowledged] = useState<string[]>([]);
   const [ackChecked, setAckChecked] = useState<string[]>([]);
   const [refusedDryRun, setRefusedDryRun] = useState(true);
+  // Each dry run gets a number; an answer to any but the latest one (the dialog's first review, a review after an
+  // acknowledgement, or one for a target or project since replaced) is dropped. Closing the dialog drops them all.
+  const dryRunRequest = useRef(0);
+  // After an acknowledgement's request settles, focus moves to what is still there (see the effect below).
+  const [focusAfterAck, setFocusAfterAck] = useState(false);
+  const ackHeadingRef = useRef<HTMLHeadingElement>(null);
+  const ackBannerRef = useRef<HTMLDivElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
   const runDryRun = useCallback(
-    (acknowledgeUpgrades: string[], isCancelled: () => boolean = () => false) => {
+    (acknowledgeUpgrades: string[]) => {
       if (!targetDeployment || !projectSlug) return;
+      const request = ++dryRunRequest.current;
+      const isCancelled = () => request !== dryRunRequest.current;
       setLoadingPlan(true);
       setErrorMessage(null);
       void rollbackProjectEnvironment(projectSlug, envName, {
@@ -83,17 +93,26 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
 
   useEffect(() => {
     if (!open || !targetDeployment || !projectSlug) return;
-    let cancelled = false;
     setConfirmDestructive(false);
     setRolledBackSuccess(null);
     setPendingMajors([]);
     setAcknowledged([]);
     setAckChecked([]);
-    runDryRun([], () => cancelled);
+    setFocusAfterAck(false);
+    runDryRun([]);
     return () => {
-      cancelled = true;
+      dryRunRequest.current += 1;
     };
   }, [open, projectSlug, targetDeployment, runDryRun]);
+
+  // Story 6.2: once an acknowledgement's request settles, focus goes to what is there now: the panel's heading when a
+  // brick is still refused, else the acknowledged banner (or the cancel button).
+  useEffect(() => {
+    if (!focusAfterAck || loadingPlan || executing) return;
+    setFocusAfterAck(false);
+    const target = pendingMajors.length > 0 ? ackHeadingRef.current : (ackBannerRef.current ?? cancelButtonRef.current);
+    target?.focus();
+  }, [focusAfterAck, loadingPlan, executing, pendingMajors.length]);
 
   if (!open || !targetDeployment) return null;
 
@@ -156,6 +175,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
     const next = mergeAcknowledgements(acknowledged, ackChecked);
     setAcknowledged(next);
     setAckChecked([]);
+    setFocusAfterAck(true);
     if (refusedDryRun) {
       runDryRun(next);
     } else {
@@ -242,10 +262,13 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
           busy={loadingPlan || executing}
           confirmLabel={refusedDryRun ? "Acknowledge and review the rollback again" : "Acknowledge and roll back"}
           testIdPrefix="rollback"
+          headingRef={ackHeadingRef}
         />
 
         {pendingMajors.length === 0 && acknowledged.length > 0 && plan && (
           <div
+            ref={ackBannerRef}
+            tabIndex={-1}
             data-testid="rollback-acknowledged-upgrades"
             className="p-2.5 rounded bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
           >
@@ -332,6 +355,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
           <button
             type="button"
+            ref={cancelButtonRef}
             data-testid="cancel-rollback-button"
             onClick={onClose}
             className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs text-text-secondary"

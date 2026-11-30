@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DeployPlanError,
   downloadProjectOpenApiSpec,
@@ -75,15 +75,32 @@ export function DeployPlanModal({
   const [refusedAction, setRefusedAction] = useState<"plan" | "deploy" | "promote">("plan");
   const [acknowledged, setAcknowledged] = useState<string[]>([]);
   const [ackChecked, setAckChecked] = useState<string[]>([]);
+  // the refused action as loadPlan reads it (a plan answer clears only a plan's refusal)
+  const refusedActionRef = useRef<"plan" | "deploy" | "promote">("plan");
+  const markRefused = (action: "plan" | "deploy" | "promote") => {
+    refusedActionRef.current = action;
+    setRefusedAction(action);
+  };
+  // Each plan request gets a number; an answer to any but the latest one is dropped.
+  const planRequest = useRef(0);
+  // After an acknowledgement's request settles, focus moves to what is still there (see the effect below).
+  const [focusAfterAck, setFocusAfterAck] = useState(false);
+  const ackHeadingRef = useRef<HTMLHeadingElement>(null);
+  const ackBannerRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const resetAcknowledgements = () => {
     setPendingMajors([]);
-    setRefusedAction("plan");
+    markRefused("plan");
     setAcknowledged([]);
     setAckChecked([]);
   };
 
+  // Acknowledgements belong to one project, org and environment: opening the dialog, or another project or org, starts
+  // with none, and any answer still on its way for the previous one is dropped.
   useEffect(() => {
+    planRequest.current += 1;
+    setLoadingPlan(false);
     if (open) {
       setEnvName(initialEnvName);
       setConfirmDestructiveChecked(false);
@@ -91,18 +108,20 @@ export function DeployPlanModal({
       setLastDeployResult(null);
       setPlanError(null);
       setPendingMajors([]);
+      refusedActionRef.current = "plan";
       setRefusedAction("plan");
       setAcknowledged([]);
       setAckChecked([]);
-      if (initialPlan) {
-        setPlan(initialPlan);
-      }
+      setFocusAfterAck(false);
+      // another project's (or an earlier opening's) plan is never what the buttons below would deploy
+      setPlan(initialPlan ?? null);
     }
-  }, [open, initialEnvName, initialPlan]);
+  }, [open, initialEnvName, initialPlan, projectSlug, orgId]);
 
   const loadPlan = useCallback(
     async (targetEnv: "preview" | "production", acknowledgeUpgrades: string[] = []) => {
       if (!projectSlug) return;
+      const request = ++planRequest.current;
       setLoadingPlan(true);
       setPlanError(null);
       try {
@@ -110,24 +129,27 @@ export function DeployPlanModal({
           orgId,
           ...(acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades } : {}),
         });
-        setPendingMajors([]);
+        if (request !== planRequest.current) return;
+        // a plan answer settles a plan's refusal only: a refused deploy or promotion stays to be acknowledged
+        if (refusedActionRef.current === "plan") setPendingMajors([]);
         if (fetched && fetched.worker && fetched.d1 && Array.isArray(fetched.blockers)) {
           setPlan(fetched);
         }
       } catch (err) {
+        if (request !== planRequest.current) return;
         // Story 6.2: a major nobody acknowledged: no plan to show, only what needs acknowledging.
         const majors = err instanceof DeployPlanError ? majorUpgradesOf(err) : [];
         if (majors.length > 0) {
           setPlan(null);
           setPendingMajors(majors);
-          setRefusedAction("plan");
+          markRefused("plan");
           setAckChecked([]);
           setPlanError(err instanceof Error ? err.message : null);
         } else if (!initialPlan) {
           setPlanError(err instanceof Error ? err.message : "Failed to compute Pre-deploy Plan & Diff");
         }
       } finally {
-        setLoadingPlan(false);
+        if (request === planRequest.current) setLoadingPlan(false);
       }
     },
     [projectSlug, orgId, initialPlan],
@@ -143,6 +165,15 @@ export function DeployPlanModal({
       void loadPlan(envName);
     }
   }, [open, envName, initialPlan, loadPlan]);
+
+  // Story 6.2: once an acknowledgement's request settles, focus goes to what is there now: the panel's heading when a
+  // brick is still refused, else the acknowledged banner (or the close button), never to a control that went away.
+  useEffect(() => {
+    if (!focusAfterAck || loadingPlan || deploying) return;
+    setFocusAfterAck(false);
+    const target = pendingMajors.length > 0 ? ackHeadingRef.current : (ackBannerRef.current ?? closeButtonRef.current);
+    target?.focus();
+  }, [focusAfterAck, loadingPlan, deploying, pendingMajors.length]);
 
   const handleSelectEnvTab = (nextEnv: "preview" | "production") => {
     setEnvName(nextEnv);
@@ -164,7 +195,9 @@ export function DeployPlanModal({
   const hasBlockers = (plan?.blockers?.length ?? 0) > 0;
   const requiresDestructiveConfirm = destructiveWarnings.length > 0;
 
-  const canConfirmDeploy = Boolean(plan) && !loadingPlan && !deploying && !hasBlockers && (!requiresDestructiveConfirm || confirmDestructiveChecked);
+  const canSendDeploy = Boolean(plan) && !loadingPlan && !deploying && !hasBlockers && (!requiresDestructiveConfirm || confirmDestructiveChecked);
+  // Story 6.2: while a major is refused, only the acknowledgement's confirm sends the action again.
+  const canConfirmDeploy = canSendDeploy && pendingMajors.length === 0;
 
   const effectiveRevision = plan?.revision ?? currentRevision ?? 1;
   const shortBuildHash = (plan?.worker?.nextBuildHash ?? "sha256").slice(0, 12);
@@ -248,8 +281,9 @@ export function DeployPlanModal({
     }
   };
 
-  const handleConfirmAndDeploy = async (usePromote?: boolean, acknowledgeUpgrades: string[] = acknowledged) => {
-    if (!plan || !canConfirmDeploy) return;
+  /** `acknowledging`: sent from the acknowledgement's confirm, so the majors it answers are still listed as refused. */
+  const handleConfirmAndDeploy = async (usePromote?: boolean, acknowledgeUpgrades: string[] = acknowledged, acknowledging = false) => {
+    if (!plan || !(acknowledging ? canSendDeploy : canConfirmDeploy)) return;
 
     const confirmedMigrationNames = Array.from(new Set(destructiveWarnings.map((w) => w.migrationName)));
     const acks = acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades } : {};
@@ -293,7 +327,7 @@ export function DeployPlanModal({
         const majors = majorUpgradesOf(res.error);
         setPendingMajors(majors);
         if (majors.length > 0) {
-          setRefusedAction(shouldPromote ? "promote" : "deploy");
+          markRefused(shouldPromote ? "promote" : "deploy");
           setAckChecked([]);
         }
         return;
@@ -334,10 +368,11 @@ export function DeployPlanModal({
     const next = mergeAcknowledgements(acknowledged, ackChecked);
     setAcknowledged(next);
     setAckChecked([]);
+    setFocusAfterAck(true);
     if (refusedAction === "plan") {
       void loadPlan(envName, next);
     } else {
-      void handleConfirmAndDeploy(refusedAction === "promote", next);
+      void handleConfirmAndDeploy(refusedAction === "promote", next, true);
     }
   };
 
@@ -391,6 +426,7 @@ export function DeployPlanModal({
 
             <button
               type="button"
+              ref={closeButtonRef}
               data-testid="close-deploy-plan-modal"
               onClick={onClose}
               className="px-2.5 py-1 rounded bg-surface-control border border-border text-xs text-text-secondary hover:text-text-primary"
@@ -787,10 +823,13 @@ export function DeployPlanModal({
                 : `Acknowledge and deploy to ${envName}`
           }
           testIdPrefix="deploy-plan"
+          headingRef={ackHeadingRef}
         />
 
         {pendingMajors.length === 0 && acknowledged.length > 0 && plan && (
           <div
+            ref={ackBannerRef}
+            tabIndex={-1}
             data-testid="deploy-plan-acknowledged-upgrades"
             className="p-2.5 rounded bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
           >

@@ -13,7 +13,7 @@ Added:
 
 - **Acknowledging a major in Studio.** When a plan, deploy, promotion or rollback is refused with
   `UPGRADE_MAJOR_REQUIRES_ACK`, the deploy plan and rollback dialogs list each brick as `<brick>: <from> → <to> (major)`
-  with where its upgrade notes are, one checkbox per brick and a confirm that sends the refused action again with
+  with a reminder to read its release notes, one checkbox per brick and a confirm that sends the refused action again with
   `acknowledgeUpgrades`. An acknowledgement covers its own brick only: an unchecked brick stays refused. Before this, the
   refusal was a dead end in the UI.
 - **The owner sees what an agent acknowledges.** An agent's deploy, promotion or rollback that carries acknowledgements

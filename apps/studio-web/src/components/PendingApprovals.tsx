@@ -107,20 +107,22 @@ function summaryLines(approval: ApprovalRequestRecord): string[] {
 
 /**
  * Story 6.2: the major brick upgrades the agent's request acknowledges, as the server recorded them in the approval (and
- * bound into its fingerprint): `<brick>: <from> → <to> (major)`, or the bare acknowledgement when no move matches it.
+ * bound into its fingerprint): `<brick>: <from> → <to> (major)`. With details recorded but no move matching an
+ * acknowledgement, it is not needed by this plan; an older approval recorded only the list, so each entry is shown as it
+ * is. Each line once (the lines are also the list's keys).
  */
 function acknowledgedMajorLines(approval: ApprovalRequestRecord): string[] {
   const s = approval.summary;
-  const majors: Array<{ acknowledge?: unknown; brick?: unknown; from?: unknown; to?: unknown }> = Array.isArray(s.acknowledgedMajors)
-    ? (s.acknowledgedMajors as Array<{ acknowledge?: unknown; brick?: unknown; from?: unknown; to?: unknown }>)
+  const lines = Array.isArray(s.acknowledgedMajors)
+    ? (s.acknowledgedMajors as Array<{ acknowledge?: unknown; brick?: unknown; from?: unknown; to?: unknown }>).map((m) =>
+        typeof m.brick === "string" && typeof m.from === "string" && typeof m.to === "string"
+          ? `${m.brick}: ${m.from} → ${m.to} (major)`
+          : `${String(m.acknowledge)} (no major in this plan)`,
+      )
     : Array.isArray(s.acknowledgeUpgrades)
-      ? (s.acknowledgeUpgrades as unknown[]).map((acknowledge) => ({ acknowledge }))
+      ? (s.acknowledgeUpgrades as unknown[]).map((acknowledge) => `${String(acknowledge)} (details not recorded)`)
       : [];
-  return majors.map((m) =>
-    typeof m.brick === "string" && typeof m.from === "string" && typeof m.to === "string"
-      ? `${m.brick}: ${m.from} → ${m.to} (major)`
-      : `${String(m.acknowledge)} (no major in this plan)`,
-  );
+  return [...new Set(lines)];
 }
 
 export function PendingApprovals() {

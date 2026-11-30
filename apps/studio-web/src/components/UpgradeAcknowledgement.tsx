@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { Ref } from "react";
 import type { UpgradeRefusalPayload } from "../api.ts";
 
 // Story 6.2: Studio refuses a major brick upgrade nobody acknowledged (UPGRADE_MAJOR_REQUIRES_ACK, story 6.1). This panel
@@ -50,6 +51,8 @@ export interface UpgradeAcknowledgementProps {
   /** What the confirm does, e.g. "Acknowledge and plan again". */
   confirmLabel: string;
   testIdPrefix: string;
+  /** The heading, focusable from code (tabIndex -1): where focus goes when a brick is still refused after a confirm. */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 export function UpgradeAcknowledgement({
@@ -61,6 +64,7 @@ export function UpgradeAcknowledgement({
   busy,
   confirmLabel,
   testIdPrefix,
+  headingRef,
 }: UpgradeAcknowledgementProps) {
   const headingId = useId();
   if (upgrades.length === 0) return null;
@@ -70,12 +74,17 @@ export function UpgradeAcknowledgement({
       data-testid={`${testIdPrefix}-upgrade-ack`}
       className="p-4 rounded-md bg-amber-950/80 border-2 border-amber-500 text-amber-50 space-y-3 text-xs"
     >
-      <h4 id={headingId} className="font-bold text-amber-100">
+      <h4
+        id={headingId}
+        ref={headingRef}
+        tabIndex={-1}
+        className="font-bold text-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+      >
         Major brick upgrade needs your acknowledgement (<code className="font-mono">UPGRADE_MAJOR_REQUIRES_ACK</code>)
       </h4>
       <p className="text-amber-100/90">
-        A major version can change how a brick behaves. Nothing was deployed. Read each brick&apos;s changelog for its breaking changes, then acknowledge the
-        bricks you accept. Each acknowledgement covers that brick&apos;s major only.
+        A major version can change how a brick behaves. Nothing was deployed. Before you acknowledge a brick, read its release notes (the brick&apos;s
+        changelog) for the breaking changes; Studio does not show them yet. Each acknowledgement covers that brick&apos;s major only.
       </p>
       <fieldset className="space-y-1.5">
         <legend className="sr-only">Bricks to acknowledge</legend>
@@ -98,7 +107,7 @@ export function UpgradeAcknowledgement({
               </span>
             </label>
             <div className="pl-6 text-[11px] text-amber-200/90">
-              Upgrade notes: <code className="font-mono">bricks/{u.brick}/CHANGELOG.md</code> · acknowledges <code className="font-mono">{u.acknowledge}</code>
+              Check the {u.to} release notes in this brick&apos;s changelog first · acknowledges <code className="font-mono">{u.acknowledge}</code>
             </div>
           </div>
         ))}
@@ -112,9 +121,13 @@ export function UpgradeAcknowledgement({
         <button
           type="button"
           data-testid={`${testIdPrefix}-upgrade-ack-confirm`}
-          disabled={busy || checked.length === 0}
-          onClick={onConfirm}
-          className="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+          // busy: aria-disabled, not disabled, so the button keeps focus while the request runs
+          disabled={checked.length === 0}
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) onConfirm();
+          }}
+          className="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:cursor-wait"
         >
           {confirmLabel}
         </button>

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { MAJORS, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 
 test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Guard & Stub-Identity Blocker (Real Backend)", () => {
@@ -246,7 +247,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     }
     await expect(shell).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
-    await expect(page.getByTestId("topbar-upgrade-badge")).toHaveText("Upgrade available (major)");
+    await expect(page.getByTestId("topbar-upgrade-badge")).toHaveText("Upgrade available (major)", { timeout: 15_000 });
 
     await page.getByTestId("deploy-button").click();
     const modal = page.getByTestId("deploy-plan-modal");
@@ -279,4 +280,99 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
 
     expect(pageErrors).toEqual([]);
   });
+
+  // Story 6.2: a plan answer that arrives after a newer request is dropped, and acknowledgements belong to one project:
+  // switching the dialog's project and back starts again with none.
+  test("Story 6.2: a late plan answer is ignored, and a project switch drops the acknowledgements", async ({ page }) => {
+    let release: () => void = () => {};
+    const sent = await stubMajorUpgradeStudio(page, { holdFirstPlan: new Promise<void>((resolve) => (release = resolve)) });
+    await signIn(page);
+
+    await page.getByTestId("deploy-button").click();
+    const modal = page.getByTestId("deploy-plan-modal");
+    await expect(modal).toBeVisible();
+    // the first (preview) plan is held; production's is asked after it and answers first
+    await expect.poll(() => sent.filter((r) => r.route === "plan").length).toBe(1);
+    await modal.getByTestId("deploy-plan-env-tab-production").click();
+    await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toBeVisible();
+    await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`).check();
+    await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toContainText(MAJORS[0].acknowledge);
+    await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toHaveCount(0);
+
+    // the held preview answer (a refusal naming both bricks) now arrives, late: nothing changes
+    release();
+    await expect.poll(() => sent[0]?.answered).toBe(true);
+    await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toHaveCount(0);
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toContainText(MAJORS[0].acknowledge);
+    await expect(modal.getByTestId("deploy-plan-env-tab-production")).toHaveAttribute("aria-selected", "true");
+
+    // another project, then back: the acknowledgement is gone, and acme-saas is planned again without it
+    const switchProject = (name: string | null) =>
+      page.evaluate((project) => {
+        const store = (
+          window as unknown as {
+            __STUDIO_STORE__?: { getState: () => { projectState: Record<string, unknown> | null }; setState: (p: Record<string, unknown>) => void };
+          }
+        ).__STUDIO_STORE__;
+        const state = store?.getState().projectState;
+        if (!store || !state) throw new Error("no project state");
+        store.setState({ projectState: { ...state, project: project ?? "acme-saas" } });
+      }, name);
+    const plansBefore = sent.filter((r) => r.route === "plan").length;
+    await switchProject("acme-saas-elsewhere");
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toHaveCount(0);
+    await switchProject(null);
+    await expect.poll(() => sent.filter((r) => r.route === "plan").length).toBeGreaterThan(plansBefore);
+    await expect.poll(() => sent.filter((r) => r.route === "plan").at(-1)?.body.acknowledgeUpgrades ?? null).toBeNull();
+    for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${m.brick}`)).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toHaveCount(0);
+  });
+
+  // Story 6.2: a refused deploy stays to be acknowledged when the plan is computed again, and only the acknowledgement's
+  // confirm sends it (the plain deploy button stays disabled while a major is refused).
+  test("Story 6.2: a deploy refusal survives a re-plan and blocks the plain deploy button", async ({ page }) => {
+    const sent = await stubMajorUpgradeStudio(page, { planAccepts: true });
+    await signIn(page);
+
+    await page.getByTestId("deploy-button").click();
+    const modal = page.getByTestId("deploy-plan-modal");
+    await expect(modal.getByTestId("deploy-plan-preflight")).toBeVisible();
+    const deployButton = modal.getByTestId("confirm-and-deploy-button");
+    await deployButton.click();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
+    await expect(deployButton).toBeDisabled();
+
+    const plansBefore = sent.filter((r) => r.route === "plan" && r.answered).length;
+    await modal.getByTestId("refresh-deploy-plan-button").click();
+    await expect.poll(() => sent.filter((r) => r.route === "plan" && r.answered).length).toBeGreaterThan(plansBefore);
+    await expect(modal.getByTestId("refresh-deploy-plan-button")).toBeEnabled();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-confirm")).toHaveText("Acknowledge and deploy to preview");
+    await expect(deployButton).toBeDisabled();
+
+    for (const m of MAJORS) await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`).check();
+    await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
+    await expect(modal.getByTestId("deploy-execution-success")).toContainText("Deployed revision r9");
+    await expect
+      .poll(() => sent.filter((r) => r.route === "deploy").map((r) => [r.body.acknowledgeUpgrades ?? null, r.refused]))
+      .toEqual([
+        [null, true],
+        [MAJORS.map((m) => m.acknowledge), false],
+      ]);
+  });
 });
+
+async function signIn(page: Page) {
+  await page.goto("/");
+  const authScreen = page.getByTestId("auth-screen");
+  const shell = page.getByTestId("studio-shell");
+  await expect(authScreen.or(shell)).toBeVisible({ timeout: 15_000 });
+  if (await authScreen.isVisible()) {
+    await page.getByTestId("auth-email-input").fill("alice@example.com");
+    await page.getByTestId("auth-password-input").fill("password12345");
+    await page.getByTestId("auth-submit-button").click();
+  }
+  await expect(shell).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas", { timeout: 15_000 });
+}

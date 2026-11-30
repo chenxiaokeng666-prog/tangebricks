@@ -9810,6 +9810,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         previousLock: ProjectLock | null;
         /** Story 6.1: the lock of the build this plan deploys. */
         nextLock: ProjectLock | null;
+        /**
+         * Story 6.2: what the upgrade gate compared nextLock with: the deployed lock, plus the highest version this
+         * environment ever ran of a brick it lacks (removed, then added back). Null when nothing is deployed.
+         */
+        upgradeBaseline: ProjectLock | null;
         preflight: {
           tokenPermissions: {
             ok: boolean;
@@ -10374,6 +10379,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       deployedState,
       previousLock,
       nextLock,
+      upgradeBaseline: nextLock ? checkedAgainst((nextLock.bricks ?? []).map((b) => b.id)) : null,
       preflight,
     };
   }
@@ -11745,7 +11751,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             ? {
                 acknowledgeUpgrades: bodyData.acknowledgeUpgrades,
                 // Story 6.2: what each acknowledgement allows, shown to the owner in the approval.
-                acknowledgedMajors: acknowledgedMajors(ctx.previousLock, ctx.nextLock, bodyData.acknowledgeUpgrades),
+                acknowledgedMajors: acknowledgedMajors(ctx.upgradeBaseline, ctx.nextLock, bodyData.acknowledgeUpgrades),
               }
             : {}),
         },
@@ -12127,7 +12133,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           ...(bodyData?.acknowledgeUpgrades?.length
             ? {
                 acknowledgeUpgrades: bodyData.acknowledgeUpgrades,
-                acknowledgedMajors: acknowledgedMajors(ctx.previousLock, ctx.nextLock, bodyData.acknowledgeUpgrades),
+                acknowledgedMajors: acknowledgedMajors(ctx.upgradeBaseline, ctx.nextLock, bodyData.acknowledgeUpgrades),
               }
             : {}),
         },

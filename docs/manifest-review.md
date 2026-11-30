@@ -193,10 +193,12 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
   `<brick>@<x.y.z>`): it never covers another brick, and a refusal names only the majors still unacknowledged. Patch and
   minor upgrades need none.
   - *Studio.* The deploy plan dialog (plan, deploy, promote) and the rollback dialog show a refusal as one row per brick,
-    `<brick>: <from> → <to> (major)`, with its upgrade notes (`bricks/<brick>/CHANGELOG.md`) and a checkbox. The confirm
-    sends the refused action again with every acknowledgement given so far; a brick left unchecked is refused again on
-    its own. Acknowledgements belong to one environment's deploy: switching the dialog to the other environment starts
-    with none.
+    `<brick>: <from> → <to> (major)`, with a reminder to read its release notes (Studio does not show them yet) and a
+    checkbox. The confirm sends the refused action again with every acknowledgement given so far; a brick left unchecked
+    is refused again on its own, and the deploy buttons stay disabled while a major is refused. Acknowledgements belong
+    to one project, org and environment: switching any of them starts with none, and an answer to an older request is
+    dropped. An approval shows a removed-and-re-added brick's real move (from the highest version that environment ran,
+    as the gate compares it).
   - *MCP.* A refused `deploy_plan` or `deploy_apply` answers `requiresAcknowledgement` and an `UPGRADE_MAJOR_REQUIRES_ACK`
     issue whose fix says which `acknowledgeUpgrades` to pass. An agent never acknowledges on its own: `deploy_apply` with
     acknowledgements asks for the owner's approval like any agent deploy, the approval lists them as

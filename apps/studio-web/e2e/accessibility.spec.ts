@@ -236,6 +236,11 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(modal.getByTestId("deploy-plan-upgrade-ack-confirm")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(modal.getByTestId("deploy-plan-acknowledged-upgrades")).toBeVisible();
+    // focus is not lost with the panel: it moves to the acknowledged banner, inside the dialog
+    await expect(modal.getByTestId("deploy-plan-acknowledged-upgrades")).toBeFocused();
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('[data-testid="deploy-plan-modal"]')?.contains(document.activeElement) ?? false))
+      .toBe(true);
     await expect
       .poll(() => sent.filter((r) => r.route === "plan" && !r.refused).map((r) => r.body.acknowledgeUpgrades))
       .toContainEqual(MAJORS.map((m) => m.acknowledge));
