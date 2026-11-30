@@ -27,6 +27,7 @@
     "bricks/*/src",
     "bricks/*/test",
     "packages/assembler/catalog.generated.ts",
+    "packages/assembler/changelogs.generated.ts",
     "test",
     "vitest.config.ts",
     "vitest.workers.config.ts",

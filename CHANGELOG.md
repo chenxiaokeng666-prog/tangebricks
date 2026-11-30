@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.3: the upgrade review
+
+Added:
+
+- **Release notes from the bricks.** `pnpm catalog:build` reads each brick's `CHANGELOG.md` (`## <x.y.z>` sections
+  only: `Unreleased` and prerelease headings are left out; newest first, each version cut to 2,000 characters) into
+  `catalog.json` and into `packages/assembler/changelogs.generated.ts`, which only Studio's API imports. They are kept out
+  of `catalog.generated.ts`, which the MCP Worker bundles, and out of the catalogVersion hash, so fixing a changelog typo
+  is not a new catalog release.
+- **The review on the API.** `GET .../environments/:env/upgrades` (the next new revision; `?acknowledgeUpgrades=` marks
+  given acknowledgements) and the plan's `upgrades` (exactly the build that plan deploys, a cached or promoted one too)
+  carry `review`: per brick whose version moves from the upgrade baseline (the deployed lock plus high-water marks), its
+  version change and kind with the acknowledgement a major needs (and whether it was given), the changelog excerpt for the
+  versions after `from` up to `to` (null notes when the changelog has no section), the migrations it adds that have not
+  run in the environment (by the planner's rule, keyed without the counter; a destructive one flagged with the deploy
+  plan's own analysis over everything applied, and still blocked until confirmed), and the settings that are added,
+  removed, changed, change their default, need a value or hold a value the new version refuses (`settingsUnknown` when
+  Studio's catalog does not serve the version). `buildUpgradeReview` in `@poc/assembler`, reusing `checkSettingsUpgrade`.
+  GET upgrades reads the environment's build history only when a brick was re-added, and then only each build's
+  `project.json`, for its latest 500 deployments, cached per build.
+- **Studio.** The upgrade badge opens a "Review upgrade" dialog that names the environment it reviewed and continues to
+  that environment's deploy plan; the deploy plan offers the review (of the next new revision until its plan loads, then
+  of the plan's own build) next to the story 6.2 acknowledgement panel, and shows given acknowledgements. The dialog keeps
+  focus inside and closes on its own Escape. Release notes are the changelog's markdown, shown as text, never as HTML.
+- **MCP.** `deploy_plan` returns the same review in a compact form (`upgrades.review`; on an `UPGRADE_MAJOR_REQUIRES_ACK`,
+  `UPGRADE_REFUSED` or `BRICK_DOWNGRADE_REFUSED` refusal, `upgradeReview`, with the agent's acknowledgements), bounded:
+  the newest 3 versions per brick, notes cut to 280 characters, at most 4,000 characters in all with a "more" marker.
+
+Fixed:
+
+- **Renumbered migrations no longer run twice.** The assembler numbers an app's migrations with one counter across all
+  bricks, so a brick that adds a migration renumbers every later one. Studio's BYOC plan and apply, the sandbox plan and
+  apply, `computeDeployPlan`, the rollback plan, drift, the sandbox dispatcher, the mock control plane and Studio's own
+  applied-migrations record matched applied migrations by full file name: a renumbered `ALTER TABLE ... ADD COLUMN` ran
+  again, failed, and left D1 half-migrated. They now decide by `migrationKey` (the name without its counter) on both
+  sides, so existing ledgers with full names still match (`AppliedMigrationSet`, `packages/deploy/src/migration-key.ts`),
+  as the provisioner already did. The mock D1 now fails a migration that already ran under another counter, as D1 would.
+
 ### Story 6.2: major-upgrade acknowledgement in Studio and MCP
 
 Added:

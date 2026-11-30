@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-30T11:59:45.614Z",
-  "finishedAt": "2026-11-30T12:03:31.503Z",
+  "commandStartedAt": "2026-11-30T14:20:16.722Z",
+  "finishedAt": "2026-11-30T14:24:34.291Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-9826144e",
-  "prefix": "px-tangebricks-test-9826144e-",
+  "project": "tangebricks-test-e83491ef",
+  "prefix": "px-tangebricks-test-e83491ef-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -164,34 +164,34 @@
           "workspaceFromAStillThere": true
         }
       },
-      "completedAt": "2026-11-30T12:03:21.916Z"
+      "completedAt": "2026-11-30T14:24:23.697Z"
     }
   },
   "teardown": {
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-9826144e-preview-graphs"
+        "name": "px-tangebricks-test-e83491ef-preview-graphs"
       },
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-9826144e-production-graphs"
+        "name": "px-tangebricks-test-e83491ef-production-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-9826144e-preview"
+        "name": "px-tangebricks-test-e83491ef-preview"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-9826144e-production"
+        "name": "px-tangebricks-test-e83491ef-production"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-9826144e-preview-db"
+        "name": "px-tangebricks-test-e83491ef-preview-db"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-9826144e-production-db"
+        "name": "px-tangebricks-test-e83491ef-production-db"
       }
     ],
     "alreadyGone": [],
@@ -201,5 +201,5 @@
   "blueprint": "reference-ai-saas",
   "upgradeCheck": true,
   "callsFile": "studio-upgrade-drill-calls.json",
-  "callsSha256": "fd6902c656a00e71a7ff83efc119021ac93d3fe6fd7db8ea972842050c79d47d"
+  "callsSha256": "078de14db753026dbf2c8935c8e64855c4c123e70b4449eeca6cfe77ef70df13"
 }

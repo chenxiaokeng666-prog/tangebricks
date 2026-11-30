@@ -2,6 +2,7 @@ import { applyMigration } from "@poc/sdk";
 import { checkControlPlaneSignature, ensureTelemetryTables } from "@poc/telemetry";
 import type { D1Like, D1Result, D1Statement } from "@poc/sdk";
 import { APP_WORKSPACE, GRAPH_MIGRATIONS, GRAPH_TABLE, TELEMETRY_MIGRATION } from "./worker/graph-run.ts";
+import { migrationKey } from "./migration-key.ts";
 
 export const SANDBOX_DAILY_REQUEST_LIMIT = 10_000;
 export const SANDBOX_DAILY_REQUEST_QUOTA = SANDBOX_DAILY_REQUEST_LIMIT;
@@ -1033,7 +1034,8 @@ export class SandboxDispatchPlatform {
 
   async applyMigration(sandboxId: string, migration: { name: string; sql: string; sha256: string }): Promise<void> {
     const db = await this.ensureDatabase(sandboxId);
-    if (db.appliedMigrations.some((m) => m.name === migration.name)) {
+    // keyed: a migration that only moved to a new counter (a brick added one before it) has already run
+    if (db.appliedMigrations.some((m) => migrationKey(m.name) === migrationKey(migration.name))) {
       return;
     }
     this.mutatingOps += 1;

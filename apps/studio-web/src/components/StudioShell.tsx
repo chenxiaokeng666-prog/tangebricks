@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   createOrgProject,
@@ -18,6 +18,7 @@ import { CommandPalette } from "./CommandPalette.tsx";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
+import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { EntitiesView } from "./EntitiesView.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { OverviewBackendMap } from "./OverviewBackendMap.tsx";
@@ -119,6 +120,11 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
   const [topBarSandbox, setTopBarSandbox] = useState<StudioSandboxSummaryPayload | null>(null);
   // Story 6.1: brick upgrades available for the live environment (production, else preview).
   const [topBarUpgrades, setTopBarUpgrades] = useState<EnvironmentUpgradesPayload | null>(null);
+  // Story 6.3: the upgrade review opened from the badge, and whether the deploy plan opens with its review expanded.
+  const [upgradeReviewOpen, setUpgradeReviewOpen] = useState(false);
+  const [deployModalReviewOpen, setDeployModalReviewOpen] = useState(false);
+  const [deployModalEnv, setDeployModalEnv] = useState<"preview" | "production">("preview");
+  const upgradeBadgeRef = useRef<HTMLButtonElement>(null);
   const [zeroCredModalOpen, setZeroCredModalOpen] = useState(false);
   const [moveToByocModalOpen, setMoveToByocModalOpen] = useState(false);
   const [deployingSandbox, setDeployingSandbox] = useState(false);
@@ -134,6 +140,11 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
     oldSandboxDestroyed: boolean;
     assembleCalledDuringPromote: boolean;
   } | null>(null);
+
+  const closeUpgradeReview = useCallback(() => {
+    setUpgradeReviewOpen(false);
+    upgradeBadgeRef.current?.focus();
+  }, []);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
   const activeRole = getActiveRole({ orgs, activeOrgId });
@@ -440,9 +451,11 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
                   return (
                     <button
                       type="button"
+                      ref={upgradeBadgeRef}
                       data-testid="topbar-upgrade-badge"
                       data-upgrade-kind={topBarUpgrades?.highest ?? ""}
-                      onClick={() => setActiveNav("connections")}
+                      aria-haspopup="dialog"
+                      onClick={() => setUpgradeReviewOpen(true)}
                       title={`${upgrade.title}${upgrade.major ? "\nA major upgrade needs acknowledgement before it deploys." : ""}`}
                       className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
                         upgrade.major ? "bg-rose-500/15 border-rose-500/40 text-rose-200" : "bg-sky-500/15 border-sky-500/40 text-sky-200"
@@ -842,12 +855,31 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
       <CommandPalette />
 
       {/* Pre-deploy Plan & Diff Modal triggered from Top Bar Deploy button */}
+      {/* Story 6.3: the upgrade review, from the top bar's upgrade badge; it continues to the deploy plan (preview first) */}
+      <UpgradeReviewDialog
+        open={upgradeReviewOpen}
+        upgrades={topBarUpgrades}
+        onClose={closeUpgradeReview}
+        onContinue={(envName) => {
+          setUpgradeReviewOpen(false);
+          // the deploy plan of the environment the review described
+          setDeployModalEnv(envName);
+          setDeployModalReviewOpen(true);
+          setTopBarDeployModalOpen(true);
+        }}
+      />
+
       <DeployPlanModal
         open={topBarDeployModalOpen}
         projectSlug={displayProjectName}
         orgId={activeOrg?.id}
-        initialEnvName="preview"
-        onClose={() => setTopBarDeployModalOpen(false)}
+        initialEnvName={deployModalEnv}
+        initialReviewOpen={deployModalReviewOpen}
+        onClose={() => {
+          setTopBarDeployModalOpen(false);
+          setDeployModalReviewOpen(false);
+          setDeployModalEnv("preview");
+        }}
         onDeployed={() => {
           window.dispatchEvent(new CustomEvent("studio:environments-updated"));
         }}

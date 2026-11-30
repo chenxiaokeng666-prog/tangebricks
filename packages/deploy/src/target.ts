@@ -4,6 +4,7 @@ import type { GraphEdge, GraphNode, Registry } from "@poc/sdk";
 import { lintMigration, parseCreateTableColumns, type DestructiveMigrationKind, type DestructiveMigrationWarning } from "./migration-lint.ts";
 import type { Catalog, ProjectLock } from "@poc/assembler";
 import { planLockChanges, planMigrations } from "./provisioner/plan-core.ts";
+import { AppliedMigrationSet, migrationKey } from "./migration-key.ts";
 import type { LockPlan, MigrationPlan } from "./provisioner/plan-core.ts";
 import { APP_WORKSPACE, GRAPH_TABLE, LATENCY_TABLE } from "./worker/graph-run.ts";
 import { synthesizeDeterministicTokenEntry } from "./fake-token-classifier.ts";
@@ -1187,7 +1188,13 @@ export class MockCloudflareControlPlane implements CloudflareApiClient {
     this.assertAuthorized(accountId, token, "D1: Edit", "POST", `/accounts/${accountId}/d1/database/${databaseId}/query`, "apply_database_migration");
     for (const [k, v] of this.databases.entries()) {
       if (k.startsWith(`${accountId}:`) && (v.uuid === databaseId || v.name === databaseId)) {
-        if (!v.appliedMigrations.some((m) => m.name === migration.name)) {
+        // As D1 would: running a migration that already ran under another counter (renumbered because a brick added one
+        // before it) fails (an ALTER TABLE ... ADD COLUMN a second time is "duplicate column"). The same name again is a no-op.
+        const sameKey = v.appliedMigrations.find((m) => migrationKey(m.name) === migrationKey(migration.name));
+        if (sameKey && sameKey.name !== migration.name) {
+          throw new Error(`D1_ERROR: migration ${migration.name} already ran as ${sameKey.name} (re-running it would fail half-way)`);
+        }
+        if (!sameKey) {
           v.appliedMigrations.push({
             name: migration.name,
             sha256: migration.sha256,
@@ -1830,7 +1837,10 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
       const envState = normalizedInput.envState;
       const dbExists = envState?.databaseExists !== undefined ? envState.databaseExists : apiDbExists || Boolean(envState?.deployedRev);
 
-      const appliedMigrationNames = new Set<string>([...(existingDbState?.appliedMigrations.map((m) => m.name) ?? []), ...(envState?.appliedMigrations ?? [])]);
+      const appliedMigrationNames = new AppliedMigrationSet([
+        ...(existingDbState?.appliedMigrations.map((m) => m.name) ?? []),
+        ...(envState?.appliedMigrations ?? []),
+      ]);
 
       return computeDeployPlanFromResolvedState({
         target,
@@ -1896,7 +1906,7 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
             .map((wf) => ({ workflowName: wf.name, className: wf.className }))
         : undefined;
 
-      const appliedMigrationNames = new Set<string>([
+      const appliedMigrationNames = new AppliedMigrationSet([
         ...(existingDbState?.appliedMigrations.map((m) => m.name) ?? []),
         ...(input.envState?.appliedMigrations ?? []),
       ]);
@@ -2459,7 +2469,10 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const envState = normalizedInput.envState;
       const dbExists = envState?.databaseExists !== undefined ? envState.databaseExists : Boolean(existingDb) || Boolean(existingRecord?.buildHash);
 
-      const appliedMigrationNames = new Set<string>([...(existingDb?.appliedMigrations.map((m) => m.name) ?? []), ...(envState?.appliedMigrations ?? [])]);
+      const appliedMigrationNames = new AppliedMigrationSet([
+        ...(existingDb?.appliedMigrations.map((m) => m.name) ?? []),
+        ...(envState?.appliedMigrations ?? []),
+      ]);
 
       return computeDeployPlanFromResolvedState({
         target,
@@ -2511,7 +2524,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const existingDb = platform.getDatabase(target.sandboxId);
       const existingScript = toExistingScriptState(existingRecord);
       const hadExistingDatabase = Boolean(existingDb);
-      const appliedMigrationNames = new Set<string>([
+      const appliedMigrationNames = new AppliedMigrationSet([
         ...(existingDb?.appliedMigrations.map((m) => m.name) ?? []),
         ...(input.envState?.appliedMigrations ?? []),
       ]);
@@ -3550,7 +3563,8 @@ function computeDeployPlanFromResolvedState(params: {
   input: ProvisionerPlanInput;
   existingScript: CloudflareWorkerScriptState | null;
   dbExists: boolean;
-  appliedMigrationNames: Set<string>;
+  /** Keyed by migrationKey (a renumbered migration has run). */
+  appliedMigrationNames: AppliedMigrationSet;
 }): ProvisionerPlanResult {
   const { target, scriptName, databaseName, input, existingScript, dbExists, appliedMigrationNames } = params;
 
@@ -3960,7 +3974,7 @@ export function computeDeployPlan(
     input,
     existingScript: syntheticExistingScript,
     dbExists,
-    appliedMigrationNames: new Set(envState?.appliedMigrations ?? []),
+    appliedMigrationNames: new AppliedMigrationSet(envState?.appliedMigrations ?? []),
   });
 }
 
@@ -4030,7 +4044,8 @@ export function computeRollbackPlan(
           targetDeployment: maybeTargetDeployment!,
         };
   const { target, project, currentDeployment, targetDeployment } = params;
-  const targetMigSet = new Set(targetDeployment.appliedMigrations);
+  // keyed: the same migration under another counter (renumbered by a later brick migration) is not a downgrade
+  const targetMigSet = new AppliedMigrationSet(targetDeployment.appliedMigrations);
   const downgradeMigrations = currentDeployment.appliedMigrations.filter((m) => !targetMigSet.has(m));
 
   // Synthesize downgrade SQL statements for schema evolution between currentDeployment and targetDeployment

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { MAJORS, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
+import { MARKUP_NOTES, MINOR, PATCH, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 
 test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Guard & Stub-Identity Blocker (Real Backend)", () => {
   test("verifies first-time create plan, SQL preview, noop repeat plan, production stub-identity blocker + switch to core-auth, inline secret addition, destructive migration confirmation guard, computed styles, and F5 reload persistence", async ({
@@ -360,6 +361,77 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
         [null, true],
         [MAJORS.map((m) => m.acknowledge), false],
       ]);
+  });
+
+  // Story 6.3: the upgrade review, from the top bar's badge and in the deploy plan before preview: each brick's version
+  // change and acknowledgement, its release notes (markup shown as text), the migrations it adds (a destructive one
+  // flagged) and the settings that change or need a value; then the acknowledged deploy, as in story 6.2.
+  test("Story 6.3: the upgrade review shows each brick's version change, notes, migrations and settings before preview", async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    const sent = await stubMajorUpgradeStudio(page);
+    await stubUpgradeReview(page);
+    await signIn(page);
+
+    // ---- from the badge: the review dialog
+    const badge = page.getByTestId("topbar-upgrade-badge");
+    await expect(badge).toHaveText("Upgrade available (major)", { timeout: 15_000 });
+    await badge.click();
+    const dialog = page.getByTestId("upgrade-review-dialog");
+    await expect(dialog).toBeVisible();
+    const p = "upgrade-review-dialog-upgrade-review";
+    // a patch: version change and its notes, no migrations, no settings changes
+    await expect(dialog.getByTestId(`${p}-version-${PATCH.id}`)).toHaveText(`${PATCH.id}: ${PATCH.from} → ${PATCH.to} (patch)`);
+    await expect(dialog.getByTestId(`${p}-notes-${PATCH.id}-${PATCH.to}`)).toContainText(PATCH.notes);
+    await expect(dialog.getByTestId(`${p}-migrations-${PATCH.id}`)).toContainText("No new migrations");
+    await expect(dialog.getByTestId(`${p}-settings-${PATCH.id}`)).toContainText("No settings change");
+    // a minor: no notes for its version, a migration by name, a destructive one flagged, a setting needing a value
+    await expect(dialog.getByTestId(`${p}-notes-${MINOR.id}-${MINOR.to}`)).toHaveText(`No notes for ${MINOR.to}`);
+    await expect(dialog.getByTestId(`${p}-migration-${MINOR.migration}`)).toHaveAttribute("data-destructive", "false");
+    const destructive = dialog.getByTestId(`${p}-migration-${MINOR.destructive}`);
+    await expect(destructive).toHaveAttribute("data-destructive", "true");
+    await expect(destructive).toContainText("blocked until you confirm it");
+    await expect(dialog.getByTestId(`${p}-setting-${MINOR.id}-${MINOR.setting}`)).toContainText("needs a value");
+    // the majors: acknowledgement needed, and notes with markup shown as literal text (nothing of it runs)
+    for (const m of MAJORS) {
+      await expect(dialog.getByTestId(`${p}-version-${m.brick}`)).toHaveText(`${m.brick}: ${m.from} → ${m.to} (major)`);
+      await expect(dialog.getByTestId(`${p}-ack-${m.brick}`)).toHaveText(`Needs acknowledgement (${m.acknowledge})`);
+      await expect(dialog.getByTestId(`${p}-notes-${m.brick}-${m.to}`)).toContainText(MARKUP_NOTES);
+    }
+    await expect(dialog.locator("script, img")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __upgradeReviewPwned?: boolean }).__upgradeReviewPwned ?? null)).toBeNull();
+
+    // ---- on to the deploy plan (preview): the review is expanded there, with the 6.2 acknowledgement panel
+    await dialog.getByTestId("upgrade-review-dialog-continue").click();
+    await expect(dialog).toHaveCount(0);
+    const modal = page.getByTestId("deploy-plan-modal");
+    await expect(modal).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-env-tab-preview")).toHaveAttribute("aria-selected", "true");
+    const toggle = modal.getByTestId("deploy-plan-review-upgrade-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const review = modal.getByTestId("deploy-plan-upgrade-review");
+    await expect(review.getByTestId(`deploy-plan-upgrade-review-version-${MINOR.id}`)).toHaveText(`${MINOR.id}: ${MINOR.from} → ${MINOR.to} (minor)`);
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
+
+    // acknowledged in the panel: the review shows them as given, and the deploy carries both
+    for (const m of MAJORS) await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`).check();
+    await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
+    await expect(modal.getByTestId("deploy-plan-preflight")).toBeVisible();
+    for (const m of MAJORS) await expect(review.getByTestId(`deploy-plan-upgrade-review-ack-${m.brick}`)).toHaveAttribute("data-acknowledged", "true");
+    await modal.getByTestId("confirm-and-deploy-button").click();
+    await expect(modal.getByTestId("deploy-execution-success")).toContainText("Deployed revision r9");
+    await expect
+      .poll(() => sent.filter((r) => r.route === "deploy" && !r.refused).map((r) => r.body.acknowledgeUpgrades))
+      .toEqual([MAJORS.map((m) => m.acknowledge)]);
+
+    // the review can be folded away and back
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(modal.getByTestId("deploy-plan-upgrade-review")).toHaveCount(0);
+    await toggle.click();
+    await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
   });
 });
 

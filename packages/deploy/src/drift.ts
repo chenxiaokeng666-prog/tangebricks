@@ -1,6 +1,7 @@
 // Drift detection for a deployed environment, kept out of target.ts (refactor-sweep line budget, story 1.3).
 import { DeployTargetSchema, MockCloudflareControlPlane, deriveEnvironmentResourceNames } from "./target.ts";
 import type { CloudflareApiClient, DeployTarget, TokenResolver } from "./target.ts";
+import { migrationKey } from "./migration-key.ts";
 
 export interface OutOfBandDriftItem {
   resource: "worker" | "d1" | "queue" | "cron";
@@ -138,7 +139,8 @@ export async function checkEnvironmentDrift(
           });
         } else if (liveDb) {
           const liveMigs = liveDb.appliedMigrations.map((m) => m.name);
-          if (expectedMigs.join(",") !== liveMigs.join(",")) {
+          // compared by migrationKey: the same migration recorded under another counter is not drift
+          if (expectedMigs.map(migrationKey).join(",") !== liveMigs.map(migrationKey).join(",")) {
             outOfBandDrift.push({
               resource: "d1",
               expected: expectedMigs.join(", ") || "(none)",

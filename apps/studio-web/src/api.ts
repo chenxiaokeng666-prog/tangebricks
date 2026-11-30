@@ -1074,6 +1074,38 @@ export interface EnvironmentUpgradesPayload {
   highest: "patch" | "minor" | "major" | null;
   bricks: EnvironmentBrickUpgrade[];
   requiresAcknowledgement: string[];
+  /** Story 6.3: what the next deploy changes, brick by brick (absent from an older Studio). */
+  review?: UpgradeReviewPayload;
+}
+
+/** Story 6.3: one brick of the upgrade review: its version change and the four parts the builder reads before preview. */
+export interface UpgradeReviewBrickPayload {
+  id: string;
+  from: string;
+  to: string;
+  kind: "patch" | "minor" | "major";
+  /** A major's acknowledgement (`<brick>@<major>`) and whether it was given; null for a patch or minor. */
+  acknowledgement: { key: string; acknowledged: boolean } | null;
+  /** Release notes for each version after `from` up to `to` (markdown, shown as text); null: the changelog has no section for it. */
+  changelog: Array<{ version: string; notes: string | null }>;
+  /** The migrations the brick adds that have not run here (null: not known, Studio's catalog does not serve `to`). */
+  migrations: Array<{ name: string; destructive?: string }> | null;
+  settings: Array<{
+    setting: string;
+    change: "added" | "removed" | "changed" | "default-changed" | "needs-value" | "invalid";
+    from?: unknown;
+    to?: unknown;
+    needsValue?: true;
+    problem?: string;
+  }>;
+  /** The settings cannot be told: Studio's catalog does not serve `to`. */
+  settingsUnknown?: true;
+  /** Saved settings the new version refuses. */
+  settingErrors: string[];
+}
+
+export interface UpgradeReviewPayload {
+  bricks: UpgradeReviewBrickPayload[];
 }
 
 export async function fetchEnvironmentUpgrades(project: string, envName: string, orgId?: string): Promise<EnvironmentUpgradesPayload> {
@@ -1460,6 +1492,8 @@ export interface DeployPlanPayload {
   assembleCount?: number;
   liveWithoutRedeploy?: boolean;
   identity?: string;
+  /** Story 6.1/6.3: the upgrade this plan deploys; `review` describes exactly this plan's build (cached or promoted too). */
+  upgrades?: Pick<EnvironmentUpgradesPayload, "upgradeAvailable" | "highest" | "review">;
   action: "create" | "update" | "hot_apply_graphs" | "noop";
   noChanges?: boolean;
   worker: {

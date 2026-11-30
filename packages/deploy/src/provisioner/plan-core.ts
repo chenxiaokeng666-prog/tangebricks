@@ -1,6 +1,7 @@
 import { checkSettingsUpgrade, isUpgradeAcknowledged } from "@poc/assembler";
 import type { Catalog, ProjectLock } from "@poc/assembler";
 import { lintMigration } from "../migration-lint.ts";
+import { migrationKey } from "../migration-key.ts";
 import type { MigrationClass } from "../migration-lint.ts";
 
 // The pure part of a deploy plan: no network, no clock, no Node built-ins. planDeploy (the provisioner, which reads the account)
@@ -30,14 +31,8 @@ export interface PlanBlock {
   message: string;
 }
 
-/**
- * The stable identity of an emitted migration: its name without the leading counter the assembler gives it
- * (`0003_credit-wallet__0002_x.sql` -> `credit-wallet__0002_x.sql`). Adding a brick migration renumbers every later one, so
- * "has this run?" is decided on this key, never on the full name; otherwise a renumbered migration would run a second time.
- */
-export function migrationKey(name: string): string {
-  return name.replace(/^\d+_/, "");
-}
+// The stable identity of an emitted migration (its name without the assembler's counter): see migration-key.ts.
+export { migrationKey };
 
 export interface MigrationPlan {
   migrations: PlannedMigration[];
@@ -73,7 +68,7 @@ export function planMigrations(
     if (lint.class !== "destructive" || options.allowDestructive) continue;
     if (lint.header?.phase === "contract") {
       const expands = lint.header.expands;
-      if (!expands || !applied.has(expands))
+      if (!expands || !appliedByKey.has(migrationKey(expands)))
         blocks.push({
           code: "MIGRATION_DESTRUCTIVE_BLOCKED",
           message: `MIGRATION_DESTRUCTIVE_BLOCKED: contract migration "${migration.name}" requires expand migration "${expands ?? "none"}" to be already applied`,

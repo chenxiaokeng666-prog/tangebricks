@@ -24,6 +24,7 @@ import {
   enabledSchedules,
   generateOpenApiSpec,
   availableUpgrades,
+  buildUpgradeReview,
   isReadableLock,
   isUpgradeAcknowledged,
   lockOfFiles,
@@ -34,8 +35,10 @@ import {
   upgradeRefusals,
   withHighWaterMarks,
 } from "@poc/assembler";
-import type { ArtifactHashes, Catalog, CompositeBuildHashInput, ProjectLock, UpgradeRefusal } from "@poc/assembler";
+import type { ArtifactHashes, Catalog, CompositeBuildHashInput, ProjectLock, UpgradeRefusal, UpgradeReview } from "@poc/assembler";
 import { catalog as shippedCatalog } from "@poc/assembler/catalog";
+// Story 6.3: the bricks' release notes for the upgrade review (kept out of the catalog module the MCP Worker bundles)
+import { brickChangelogs } from "@poc/assembler/changelogs";
 import {
   EntityDefinitionSchema,
   PROJECT_SLUG_PATTERN,
@@ -225,6 +228,7 @@ import { WORKFLOW_BINDING, WORKFLOW_CLASS } from "../../../packages/deploy/src/w
 import { KEY_HEADER } from "../../../packages/deploy/src/worker/gate.ts";
 import { AssetsRefusedError, assetsFromProjectFiles, assetsHashOf } from "../../../packages/deploy/src/provisioner/assets.ts";
 import { platformBindingsFromProjectFiles } from "../../../packages/deploy/src/provisioner/platform-bindings.ts";
+import { AppliedMigrationSet } from "../../../packages/deploy/src/migration-key.ts";
 import type { AssetFile } from "../../../packages/deploy/src/provisioner/assets.ts";
 import { NO_WORKERS_DEV_SUBDOMAIN_MESSAGE, isHttpWriteCall } from "../../../packages/deploy/src/http-control-plane.ts";
 import type { HttpCloudflareApiClient } from "../../../packages/deploy/src/http-control-plane.ts";
@@ -1461,6 +1465,10 @@ function isDeployFallbackToken(token: { status: string; scopes: string[] }): boo
 export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   const app = new Hono<{ Bindings: StudioApiEnv }>();
   const catalog: Catalog = appOptions.catalog ?? shippedCatalog;
+  // Story 6.3: the lock of each build (by project and build hash), read once; and how many past builds the high-water marks look at.
+  const buildLockCache = new Map<string, ProjectLock | null>();
+  const BUILD_LOCK_CACHE_MAX = 2000;
+  const DEPLOYED_LOCK_HISTORY_LIMIT = 500;
 
   // Studio keeps an HMAC of each Worker secret in its own state (secretHashes). It is bookkeeping, never part of an answer:
   // every JSON response from the API and MCP routes has the key removed, wherever it sits.
@@ -9815,6 +9823,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
          * environment ever ran of a brick it lacks (removed, then added back). Null when nothing is deployed.
          */
         upgradeBaseline: ProjectLock | null;
+        /** Story 6.3: the files of the build live in this environment, and of the build this plan deploys (null if unknown). */
+        previousFiles: Record<string, string> | null;
+        nextFiles: Record<string, string> | null;
         preflight: {
           tokenPermissions: {
             ok: boolean;
@@ -9900,6 +9911,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const deployedLock = await deployedLockOf(db, project, envRecord.buildHash);
     if (deployedLock.state === "unreadable") return { ok: false, status: 422, error: deployedLockUnreadable(envName, deployedLock.why) };
     const previousLock = deployedLock.lock;
+    const previousFiles = deployedLock.state === "ok" ? deployedLock.files : null;
+    let nextFiles: Record<string, string> | null = null;
     // Removed and added back: a brick the live lock lacks is checked against the highest version this environment ever ran.
     const deployHistory = previousLock ? await deployedLockHistory(db, project, envName) : [];
     const checkedAgainst = (ids: Iterable<string>) => (previousLock ? withHighWaterMarks(previousLock, deployHistory, ids) : null);
@@ -9959,6 +9972,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       assembleCount = Math.max(assembleCount, Number(cachedRow.assemble_count || 1));
       const cachedFiles = JSON.parse(cachedRow.files_json) as Record<string, string>;
       nextLock = lockOfFiles(cachedFiles);
+      nextFiles = cachedFiles;
       for (const [filePath, sqlText] of Object.entries(cachedFiles)) {
         if (filePath.startsWith("migrations/") && filePath.endsWith(".sql")) {
           const shortName = filePath.replace(/^migrations\//, "");
@@ -9990,6 +10004,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
       if (assembled.ok) {
         nextLock = lockOfFiles(assembled.files);
+        nextFiles = assembled.files;
         const revKey = `${project}:r${current.revision}`;
         const nextRevCount = (studioProjectAssembleCounts.get(revKey) ?? 0) + 1;
         studioProjectAssembleCounts.set(revKey, nextRevCount);
@@ -10380,6 +10395,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       previousLock,
       nextLock,
       upgradeBaseline: nextLock ? checkedAgainst((nextLock.bricks ?? []).map((b) => b.id)) : null,
+      previousFiles,
+      nextFiles,
       preflight,
     };
   }
@@ -10393,7 +10410,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     db: D1Like,
     project: string,
     buildHash: string | null | undefined,
-  ): Promise<{ state: "none"; lock: null } | { state: "ok"; lock: ProjectLock } | { state: "unreadable"; lock: null; why: string }> {
+  ): Promise<
+    { state: "none"; lock: null } | { state: "ok"; lock: ProjectLock; files: Record<string, string> } | { state: "unreadable"; lock: null; why: string }
+  > {
     if (!buildHash) return { state: "none", lock: null };
     const row = await db
       .prepare("SELECT files_json FROM builds WHERE build_hash = ? AND project_id = ? LIMIT 1")
@@ -10415,27 +10434,50 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return { state: "unreadable", lock: null, why: `the project.json of the deployed build ${buildHash} does not parse` };
     }
     if (!isReadableLock(lock)) return { state: "unreadable", lock: null, why: `the project.json of the deployed build ${buildHash} has no valid bricks list` };
-    return { state: "ok", lock };
+    // story 6.3: the build's files too (the upgrade review compares its migrations with the next build's)
+    return { state: "ok", lock, files: files as Record<string, string> };
   }
 
   /** Story 6.1: the locks of every build an environment has run (its deployments), the readable ones. */
+  /**
+   * Story 6.1: the locks of the builds an environment has run (its deployments), the readable ones. Story 6.3: bounded and
+   * cheap, as GET upgrades asks it: only the distinct build hashes of its latest DEPLOYED_LOCK_HISTORY_LIMIT deployments,
+   * and of each build only its project.json (extracted in SQL), cached per build hash (a build's files never change).
+   */
   async function deployedLockHistory(db: D1Like, project: string, envName: string): Promise<ProjectLock[]> {
-    const rows = await db
-      .prepare(
-        "SELECT DISTINCT b.files_json FROM deployments d JOIN builds b ON b.build_hash = d.build_hash AND b.project_id = d.project_id WHERE d.project_id = ? AND d.env_name = ?",
-      )
-      .bind(project, envName)
-      .all<{ files_json: string }>();
-    const out: ProjectLock[] = [];
-    for (const row of rows.results ?? []) {
-      try {
-        const lock = lockOfFiles(JSON.parse(row.files_json) as Record<string, string>);
-        if (isReadableLock(lock)) out.push(lock);
-      } catch {
-        // an unreadable old build adds no high-water mark
+    const hashes = (
+      (
+        await db
+          .prepare(
+            "SELECT build_hash FROM deployments WHERE project_id = ? AND env_name = ? AND build_hash IS NOT NULL GROUP BY build_hash ORDER BY MAX(created_at) DESC LIMIT ?",
+          )
+          .bind(project, envName, DEPLOYED_LOCK_HISTORY_LIMIT)
+          .all<{ build_hash: string }>()
+      ).results ?? []
+    ).map((r) => r.build_hash);
+    const missing = hashes.filter((h) => !buildLockCache.has(`${project}:${h}`));
+    for (let i = 0; i < missing.length; i += 50) {
+      const chunk = missing.slice(i, i + 50);
+      const rows = await db
+        .prepare(
+          `SELECT build_hash, json_extract(files_json, '$."project.json"') AS lock_json FROM builds WHERE project_id = ? AND build_hash IN (${chunk.map(() => "?").join(", ")})`,
+        )
+        .bind(project, ...chunk)
+        .all<{ build_hash: string; lock_json: string | null }>();
+      const found = new Map((rows.results ?? []).map((r) => [r.build_hash, r.lock_json]));
+      for (const hash of chunk) {
+        let lock: ProjectLock | null = null;
+        try {
+          const parsed = JSON.parse(String(found.get(hash) ?? "null")) as unknown;
+          lock = isReadableLock(parsed) ? parsed : null;
+        } catch {
+          // an unreadable old build adds no high-water mark
+        }
+        if (buildLockCache.size >= BUILD_LOCK_CACHE_MAX) buildLockCache.delete(buildLockCache.keys().next().value!);
+        buildLockCache.set(`${project}:${hash}`, lock);
       }
     }
-    return out;
+    return hashes.map((h) => buildLockCache.get(`${project}:${h}`)).filter((l): l is ProjectLock => Boolean(l));
   }
 
   function deployedLockUnreadable(envName: string, why: string) {
@@ -10487,8 +10529,58 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     });
   }
 
+  /**
+   * Story 6.3: the upgrade review of an environment: per brick moving from the upgrade baseline (the deployed lock plus
+   * high-water marks) to `next`, its version change and acknowledgement, changelog excerpt, new migrations (flagged when
+   * destructive, by the same analysis the deploy plan blocks on) and settings changes.
+   */
+  function upgradeReviewFor(params: {
+    baseline: ProjectLock | null;
+    next: ReadonlyMap<string, string>;
+    previousFiles: Record<string, string> | null;
+    nextFiles: Record<string, string> | null;
+    /** The environment's ledger: what has run (names as recorded, compared without the counter) and its SQL. */
+    deployedState: PersistedDeployedState | null;
+    /** The build being deployed: its lock's resolved settings (the plan); else the blueprint's config is used. */
+    nextLock?: ProjectLock | null;
+    blueprintBricks: ReadonlyArray<string | { id: string; config?: Record<string, unknown> }>;
+    acknowledgeUpgrades?: readonly string[];
+  }): UpgradeReview {
+    const ledger = params.deployedState?.appliedMigrations;
+    const appliedSql = params.deployedState?.appliedMigrationSql ? Object.values(params.deployedState.appliedMigrationSql) : null;
+    return buildUpgradeReview({
+      baseline: params.baseline,
+      next: params.next,
+      catalog,
+      changelogs: brickChangelogs,
+      previousFiles: params.previousFiles,
+      nextFiles: params.nextFiles,
+      // the planner's own rules: a migration is new when its key has not run here (re-added bricks, renumbering)
+      ...(ledger && ledger.length > 0 ? { appliedMigrations: ledger } : {}),
+      ...(appliedSql && appliedSql.length > 0 ? { appliedSql } : {}),
+      ...(params.nextLock?.bricks
+        ? { nextSettings: new Map(params.nextLock.bricks.filter((b) => b.settings).map((b) => [b.id, b.settings as Record<string, unknown>])) }
+        : {}),
+      blueprintConfig: Object.fromEntries(
+        params.blueprintBricks.map((b) => (typeof b === "string" ? [b, {}] : [b.id, (b.config ?? {}) as Record<string, number | string | boolean>])),
+      ),
+      acknowledgeUpgrades: params.acknowledgeUpgrades ?? [],
+      destructive: (name, sql, priorSql) => {
+        const warnings = analyzeSqlMigrations([{ name, sql }], { previousSql: [...priorSql] });
+        return warnings.length > 0 ? warnings.map((w) => w.message).join("; ") : null;
+      },
+    });
+  }
+
   /** Story 6.1: the "upgrade available" answer for an environment: its deployed lock against this Studio's catalog. */
-  function upgradeSummary(params: { lock: ProjectLock | null; buildHash: string | null; deployedRev: number | null; blueprintCatalogVersion: string | null }) {
+  function upgradeSummary(params: {
+    lock: ProjectLock | null;
+    buildHash: string | null;
+    deployedRev: number | null;
+    blueprintCatalogVersion: string | null;
+    /** Story 6.3: what the next deploy would change, brick by brick. */
+    review: UpgradeReview;
+  }) {
     const report = availableUpgrades(params.lock, catalog);
     const catalogVersion = catalog.catalogVersion ?? null;
     // Studio assembles every new revision with the catalog it serves: any new revision deploys these versions (a major only
@@ -10505,6 +10597,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       requiresAcknowledgement: report.requiresAcknowledgement,
       downgrades: report.downgrades,
       missing: report.missing,
+      review: params.review,
       apply:
         report.upgradeAvailable && catalogVersion !== null
           ? {
@@ -11127,11 +11220,17 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
 
-    const mergedAppliedMigrations = Array.from(new Set([...(ctx.deployedState.appliedMigrations ?? []), ...ctx.allMigrations.map((m) => m.name)]));
+    // Keyed by migrationKey, as the deploy itself decides what runs: a migration that only moved to a new counter (a brick
+    // added one before it) has run under its old name, which stays the recorded one, as in the account's own ledger.
+    const appliedSoFar = new AppliedMigrationSet(ctx.deployedState.appliedMigrations ?? []);
+    const mergedAppliedMigrations = [...appliedSoFar];
     const mergedAppliedMigrationSql: Record<string, string> = {
       ...ctx.deployedState.appliedMigrationSql,
     };
     for (const m of ctx.allMigrations) {
+      if (appliedSoFar.has(m.name)) continue;
+      appliedSoFar.add(m.name);
+      mergedAppliedMigrations.push(m.name);
       mergedAppliedMigrationSql[m.name] = m.sql;
     }
 
@@ -11501,6 +11600,18 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           buildHash: ctx.envRecord.buildHash ?? null,
           deployedRev: ctx.envRecord.deployedRev ?? null,
           blueprintCatalogVersion: ctx.current.state.metadata?.catalogVersion ?? null,
+          // Story 6.3: the review of exactly this plan: the gate's baseline against the build it deploys
+          review: upgradeReviewFor({
+            baseline: ctx.upgradeBaseline,
+            next: new Map((ctx.nextLock?.bricks ?? []).map((b) => [b.id, b.version])),
+            previousFiles: ctx.previousFiles,
+            nextFiles: ctx.nextFiles,
+            deployedState: ctx.deployedState,
+            // the build being deployed (a cached or promoted one too): its settings, not the blueprint's
+            nextLock: ctx.nextLock,
+            blueprintBricks: ctx.current.state.bricks ?? [],
+            acknowledgeUpgrades: bodyData?.acknowledgeUpgrades ?? [],
+          }),
         }),
       },
       200,
@@ -11533,6 +11644,24 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const lock = deployed.lock;
     const stateRes = await getBlueprintStub(c.env, project).fetch(`http://blueprint-do/state?project=${encodeURIComponent(project)}`, { method: "GET" });
     const state = stateRes.ok ? ((await stateRes.json()) as Partial<ProjectStatePayload>).state : undefined;
+    // Story 6.3: the review of the next deploy of a new revision: the blueprint's bricks at this catalog's versions,
+    // against the gate's baseline (the deployed lock, plus the highest version this environment ran of a re-added brick).
+    const blueprintBricks = state?.bricks ?? [];
+    const nextIds = blueprintBricks.length > 0 ? blueprintBricks.map((b) => (typeof b === "string" ? b : b.id)) : (lock?.bricks ?? []).map((b) => b.id);
+    // the history only matters for a brick the live lock lacks (removed, then added back): not asked otherwise
+    const live = new Set((lock?.bricks ?? []).map((b) => b.id));
+    const baseline = lock
+      ? nextIds.every((id) => live.has(id))
+        ? lock
+        : withHighWaterMarks(lock, await deployedLockHistory(db, project, envName), nextIds)
+      : null;
+    // MCP passes the agent's acknowledgements, so the review says which majors it has acknowledged
+    const acknowledgeUpgrades = (c.req.query("acknowledgeUpgrades") ?? "")
+      .split(",")
+      .map((a) => a.trim())
+      .filter((a) => /^[a-z][a-z0-9-]*@\d+(\.\d+\.\d+)?$/.test(a))
+      .slice(0, 64);
+    const next = new Map(nextIds.flatMap((id) => (catalog.bricks[id] ? [[id, catalog.bricks[id]!.manifest.version] as const] : [])));
     return c.json(
       {
         project,
@@ -11543,6 +11672,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           buildHash: envRecord?.buildHash ?? null,
           deployedRev: envRecord?.deployedRev ?? null,
           blueprintCatalogVersion: state?.metadata?.catalogVersion ?? null,
+          review: upgradeReviewFor({
+            baseline,
+            next,
+            previousFiles: deployed.state === "ok" ? deployed.files : null,
+            nextFiles: null,
+            deployedState: (envRecord?.deployedState as PersistedDeployedState | null | undefined) ?? null,
+            blueprintBricks,
+            acknowledgeUpgrades,
+          }),
         }),
       },
       200,

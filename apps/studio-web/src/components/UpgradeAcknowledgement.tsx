@@ -83,8 +83,8 @@ export function UpgradeAcknowledgement({
         Major brick upgrade needs your acknowledgement (<code className="font-mono">UPGRADE_MAJOR_REQUIRES_ACK</code>)
       </h4>
       <p className="text-amber-100/90">
-        A major version can change how a brick behaves. Nothing was deployed. Before you acknowledge a brick, read its release notes (the brick&apos;s
-        changelog) for the breaking changes; Studio does not show them yet. Each acknowledgement covers that brick&apos;s major only.
+        A major version can change how a brick behaves. Nothing was deployed. Before you acknowledge a brick, read its release notes for the breaking changes
+        (the upgrade review shows them, with the migrations and settings that change). Each acknowledgement covers that brick&apos;s major only.
       </p>
       <fieldset className="space-y-1.5">
         <legend className="sr-only">Bricks to acknowledge</legend>
@@ -107,7 +107,7 @@ export function UpgradeAcknowledgement({
               </span>
             </label>
             <div className="pl-6 text-[11px] text-amber-200/90">
-              Check the {u.to} release notes in this brick&apos;s changelog first · acknowledges <code className="font-mono">{u.acknowledge}</code>
+              Read the {u.to} release notes in the upgrade review first · acknowledges <code className="font-mono">{u.acknowledge}</code>
             </div>
           </div>
         ))}

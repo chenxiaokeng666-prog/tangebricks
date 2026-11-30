@@ -5,6 +5,7 @@
 evidence/
 catalog.json
 packages/assembler/catalog.generated.ts
+packages/assembler/changelogs.generated.ts
 apps/studio-web/src/catalog-data.json
 corpus/
 fixtures/

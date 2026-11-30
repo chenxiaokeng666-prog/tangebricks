@@ -1583,7 +1583,11 @@ export interface ProjectLock {
 /** The bricks the assembler may choose from: each manifest and the text of the files it lists. */
 export interface Catalog {
   catalogVersion?: string;
-  bricks: Record<string, { manifest: BrickManifestFile; files: Record<string, string> }>;
+  /**
+   * Each brick's manifest, the text of the files it lists, and (story 6.3) its CHANGELOG.md by version
+   * (`{ "<x.y.z>": "<title and notes>" }`, newest first, each cut to a bounded length): the upgrade review's release notes.
+   */
+  bricks: Record<string, { manifest: BrickManifestFile; files: Record<string, string>; changelog?: Record<string, string> }>;
   nodePacks?: Record<string, { manifest: NodePackManifestFile }>;
   integrations?: Record<string, { manifest: IntegrationManifestFile; nodes: ManifestNodeDefinition[] }>;
 }
