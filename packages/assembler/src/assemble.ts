@@ -1414,7 +1414,7 @@ function renderEntry(
     if (schedules.length > 0) {
       footerLines.push(
         "",
-        "async function scheduled(controller: { scheduledTime?: number; cron?: string }, env: { DB: unknown; PX_RUN_RETENTION_DAYS?: number | string; [key: string]: unknown }, ctx?: unknown): Promise<void> {",
+        "async function scheduled(controller: { scheduledTime?: number; cron?: string }, env: { DB: D1Like; PX_RUN_RETENTION_DAYS?: number | string; [key: string]: unknown }, ctx?: unknown): Promise<void> {",
         "  const nowMs = controller?.scheduledTime ?? Date.now();",
         "  const nowIso = new Date(nowMs).toISOString();",
         "  const retentionDays = Math.max(7, Math.floor(Number(env.PX_RUN_RETENTION_DAYS ?? 14) || 14));",
@@ -1438,7 +1438,7 @@ function renderEntry(
     if (queues.length > 0) {
       footerLines.push(
         "",
-        "async function queue(batch: { queue: string; messages: readonly unknown[] }, env: { DB: unknown; [key: string]: unknown }, ctx?: unknown): Promise<void> {",
+        "async function queue(batch: { queue: string; messages: readonly unknown[] }, env: { DB: D1Like; [key: string]: unknown }, ctx?: unknown): Promise<void> {",
         "  switch (batch.queue) {",
         ...queues.flatMap((q) => [`    case ${JSON.stringify(q.id)}:`, `      await ${q.handler}(batch, env, ctx);`, "      return;"]),
         "    default:",
@@ -1466,7 +1466,8 @@ function renderEntry(
       ...(identityGuard ? [] : ['import { stubIdentity } from "./identity.stub.ts";']),
       ...(needsEntities ? ['import entities from "./entities.json";'] : []),
       ...(needsPrivacy ? ['import { eraseTenant, exportTenant } from "./privacy.generated.ts";'] : []),
-      ...(needsWorkspaceData ? ['import type { D1Like } from "@poc/sdk";'] : []),
+      // The D1 binding's type: the workspace-data purge and the scheduled and queue handlers take it.
+      ...(needsWorkspaceData || hasTriggers ? ['import type { D1Like } from "@poc/sdk";'] : []),
       'import openapiSpec from "../openapi.json";',
       ...(mcp ? ['import mcpTools from "../mcp-tools.json";'] : []),
       "",

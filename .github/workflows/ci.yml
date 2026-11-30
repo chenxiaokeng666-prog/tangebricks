@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The gate is split into five parallel jobs. Together they run every check the old single
-  # sequential `cp0` job ran (ci:cp4 -> cp0..cp3, then cp5..cp10 and mcp:budget), each exactly once:
+  # The gate is split into six parallel jobs. The first five together run every check the old single
+  # sequential `cp0` job ran (ci:cp4 -> cp0..cp3, then cp5..cp10 and mcp:budget), each exactly once; eject is new:
   #   vitest (3 shards) - the full `vitest run` (workers, dom and node projects). It covers every
   #                       `vitest run <subset>` in ci:cp1..cp10 and the @poc/studio-web unit tests.
   #   e2e               - `pnpm ci:e2e`: the full Playwright suite (covers studio:a11y, the cp5..cp7
@@ -34,6 +34,10 @@ jobs:
   #   proof             - `pnpm ci:proof`: boot, proof, restore drill and the studio/beta/sandbox gates.
   #   coverage          - `pnpm coverage:money` against its thresholds (money and auth code only), the coverage
   #                       table in the step summary, the json summary as an artifact, then `pnpm coverage:proof`.
+  #   eject             - `pnpm eject:check` (story 6.5): ejects the reference app (presets/reference-ai-saas) to a folder
+  #                       outside the checkout, locks and installs it with `npm ci` (public packages only), builds it with
+  #                       `npx wrangler deploy --dry-run --outdir dist`, applies its migrations with wrangler to a local D1
+  #                       and checks /readyz; fails if anything resolves into the repo.
   # `cp0` aggregates them. Branch protection requires a check named `cp0`; this job fails unless
   # every job above succeeded (cancelled or skipped counts as failure), so the required check
   # keeps blocking merges without a branch-protection change.
@@ -224,16 +228,48 @@ jobs:
       - name: Prove a threshold failure fails the run
         run: pnpm coverage:proof
 
+  # Story 6.5: an ejected app builds on its own, outside the repository, with public npm packages only. Nothing deploys.
+  eject:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm 10.18.0
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.18.0
+
+      - name: Setup Node.js >= 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # The ejected app's package-lock.json is written during the check, so npm's download cache is keyed on what decides
+      # it. No fallback key: a cache from other inputs is never restored.
+      - name: Cache npm downloads for the ejected app
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: eject-npm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'packages/cli/src/eject.ts') }}
+
+      - name: Eject the reference app outside the repo, npm ci, build and migrate it with wrangler, check /readyz
+        run: pnpm eject:check
+
   # The required check. Fails closed: passes only when every parallel job ended in success.
   # A matrix job's result is success only when all of its shards succeeded.
   cp0:
-    needs: [vitest, e2e, gates, proof, coverage]
+    needs: [vitest, e2e, gates, proof, coverage, eject]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require every parallel job to succeed
         run: |
-          for r in "${{ needs.vitest.result }}" "${{ needs.e2e.result }}" "${{ needs.gates.result }}" "${{ needs.proof.result }}" "${{ needs.coverage.result }}"; do
+          for r in "${{ needs.vitest.result }}" "${{ needs.e2e.result }}" "${{ needs.gates.result }}" "${{ needs.proof.result }}" "${{ needs.coverage.result }}" "${{ needs.eject.result }}"; do
             [ "$r" = "success" ] || { echo "a required job ended: $r"; exit 1; }
           done
           echo "all parallel jobs succeeded"

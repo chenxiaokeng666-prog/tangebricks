@@ -1,0 +1,546 @@
+// `projectx eject`: an assembled app as a self-contained folder its owner can keep, edit, build and deploy with plain
+// tooling, with no dependency on this repository. Generic: it knows no brick by name. What it vendors is what the app's
+// code reaches, followed import by import from the generated sources into this repository's first-party packages.
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, posix, resolve, sep } from "node:path";
+import { GENERATED_FILE_HEADERS, assemble, secretDeclarations } from "@poc/assembler";
+import type { Catalog } from "@poc/assembler";
+import { SOURCE_FILE, escapes, exportTarget, importSpecifiers, isRelative, isRuntimeModule, packageNameOf, resolveRelative } from "./imports.ts";
+import { isExactVersion, parseLockImporters } from "./lockfile.ts";
+import type { LockVersions } from "./lockfile.ts";
+import { FIRST_PARTY_SCOPE, VENDOR_DIR, checkEjectedFiles, pathSpellings } from "./self-check.ts";
+
+/** The wrangler the ejected app builds and deploys with. Not in this repository's lockfile (the repo deploys through its own client), so pinned here. */
+export const WRANGLER_VERSION = "4.162.0";
+/** The Workers types the ejected app type-checks against (the runtime that wrangler ships), pinned. */
+export const WORKERS_TYPES_VERSION = "5.20261113.1";
+/** The table `wrangler d1 migrations apply` records applied migrations in; written into the ejected wrangler.jsonc. */
+export const WRANGLER_MIGRATIONS_TABLE = "d1_migrations";
+/** The file that marks a folder as written by eject; `--force` overwrites only such a folder. */
+export const EJECT_MARKER = ".tangebricks-eject.json";
+/** Where workspace packages that may be vendored live (apps are never vendored). */
+const PACKAGE_FOLDERS = ["packages", "bricks"];
+/** A package's own notices and docs, copied with its sources when present. */
+const PACKAGE_META = ["README.md", "CHANGELOG.md", "LICENSE", "NOTICE"];
+/** Browser assets of the app, served as they are: never followed as Worker code. */
+const ASSET_DIR = "public/";
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** The placeholder the assembler leaves for the D1 database id; the owner fills it in. */
+const DATABASE_ID_PLACEHOLDER = "REPLACE_AT_DEPLOY";
+
+interface PackageJson {
+  name: string;
+  version?: string;
+  license?: string;
+  exports?: unknown;
+  main?: unknown;
+  dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+}
+
+interface WorkspacePackage {
+  name: string;
+  dir: string;
+  /** Repo-relative folder with forward slashes, as the lockfile names it. */
+  rel: string;
+  json: PackageJson;
+}
+
+export interface EjectOptions {
+  /** The blueprint (a parsed blueprint or preset file). */
+  blueprint: unknown;
+  catalog: Catalog;
+  /** The root of this repository: where the first-party packages and the lockfile are read from. */
+  repoRoot: string;
+  /** The date written in the headers (YYYY-MM-DD); tests pin it. */
+  date: string;
+  /** Eject a project whose identity is the header-trusting test stub (refused by default). */
+  allowStubIdentity?: boolean;
+}
+
+export type EjectPlan =
+  | {
+      ok: true;
+      project: string;
+      /** Folder-relative path (forward slashes) -> text, keys sorted. */
+      files: Record<string, string>;
+      /** The first-party packages copied into vendor/, by name. */
+      vendored: string[];
+      warnings: string[];
+    }
+  | { ok: false; errors: string[] };
+
+const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+const sortKeys = <T>(record: Record<string, T>): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const shortName = (name: string) => name.slice(FIRST_PARTY_SCOPE.length);
+
+/** Every first-party package of the repository that may be vendored, by name. */
+function workspacePackages(repoRoot: string): Map<string, WorkspacePackage> {
+  const out = new Map<string, WorkspacePackage>();
+  for (const folder of PACKAGE_FOLDERS) {
+    const base = join(repoRoot, folder);
+    if (!existsSync(base)) continue;
+    for (const entry of readdirSync(base).sort()) {
+      const file = join(base, entry, "package.json");
+      if (!existsSync(file)) continue;
+      const pkg = JSON.parse(readFileSync(file, "utf8")) as PackageJson;
+      if (typeof pkg.name === "string" && pkg.name.startsWith(FIRST_PARTY_SCOPE))
+        out.set(pkg.name, { name: pkg.name, dir: join(base, entry), rel: `${folder}/${entry}`, json: pkg });
+    }
+  }
+  return out;
+}
+
+const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
+
+/** The first line a generated file starts with when it is one the assembler wrote in full ("Assembled by" / "Emitted by"). */
+function generatedHeader(text: string): boolean {
+  return GENERATED_FILE_HEADERS.some((h) => h.includes("@poc/assembler") && text.startsWith(h));
+}
+
+export function ejectedHeader(catalogVersion: string, date: string): string {
+  return `// Ejected from Tangebricks ${catalogVersion} on ${date}. This code is yours to edit.`;
+}
+
+/** The "yours to edit" header in place of a generated file's first line; other files unchanged. */
+function rewriteHeader(path: string, text: string, header: string): string {
+  if (!generatedHeader(text)) return text;
+  const rest = text.slice(text.indexOf("\n") + 1);
+  const isWrangler = path === "wrangler.jsonc" || path.endsWith("/wrangler.jsonc");
+  const note =
+    isWrangler && text.includes(DATABASE_ID_PLACEHOLDER)
+      ? `// Set database_id to your D1 database's id (npx wrangler d1 create <name> prints it) before deploying.\n`
+      : "";
+  return `${header}\n${note}${rest}`;
+}
+
+/** Plans an eject: assembles the blueprint, follows its imports and returns the folder's files. Writes nothing. */
+export function planEject(options: EjectOptions): EjectPlan {
+  const { catalog, repoRoot } = options;
+  if (!DATE.test(options.date)) return { ok: false, errors: [`date "${options.date}" is not YYYY-MM-DD`] };
+  const assembled = assemble(options.blueprint, catalog);
+  if (!assembled.ok) return { ok: false, errors: assembled.errors };
+  const errors: string[] = [];
+  const warnings = [...(assembled.warnings ?? [])];
+  const lock = JSON.parse(assembled.files["project.json"] ?? "{}") as {
+    identity?: string;
+    bricks?: Array<{ id: string }>;
+    secretRefs?: Array<{ secretName?: string }>;
+  };
+  if ((lock.identity ?? "stub") === "stub" && !options.allowStubIdentity) {
+    return {
+      ok: false,
+      errors: [
+        'identity "stub" trusts a request header, so anyone can claim to be anyone; an ejected app has no access-key gate in front of it. Choose a brick that provides user identity, or pass --allow-stub-identity for a local experiment',
+      ],
+    };
+  }
+
+  // 1. Follow every import from the generated sources into first-party packages, file by file.
+  const index = workspacePackages(repoRoot);
+  const appFiles = assembled.files;
+  const kept = new Map<string, Set<string>>();
+  const firstPartyOf = new Map<string, Set<string>>([["", new Set()]]);
+  const thirdPartyOf = new Map<string, Set<string>>([["", new Set()]]);
+  const queue: Array<{ pkg: WorkspacePackage; file: string; via: string[] }> = [];
+  // An error inside a package names what the app imported that led there: the brick (by its package) and the chain.
+  const brickOf = new Map(Object.values(catalog.bricks).map((b) => [b.manifest.worker.package, b.manifest.id]));
+  const fail = (via: string[], problem: string) => {
+    const head = via[0];
+    const who = head && brickOf.has(head) ? `brick "${brickOf.get(head)}"` : `package ${head ?? "?"}`;
+    errors.push(`${who} cannot be ejected yet: ${problem}${via.length > 1 ? ` (reached through ${via.join(" -> ")})` : ""}`);
+  };
+  const reach = (owner: string, spec: string, from: string, via: string[]) => {
+    const { name, subpath } = packageNameOf(spec);
+    const chain = via.at(-1) === name ? via : [...via, name];
+    const pkg = index.get(name);
+    if (!pkg) return fail(chain, `${from} imports "${spec}", which is not a first-party package of this repository`);
+    const target = exportTarget(pkg.json, subpath);
+    if (!target || escapes(target) || !isFile(join(pkg.dir, target))) return fail(chain, `${from}: "${spec}" is not exported by ${name}`);
+    if (owner !== name) firstPartyOf.get(owner)!.add(name);
+    queue.push({ pkg, file: target, via: chain });
+    return undefined;
+  };
+  for (const [path, text] of Object.entries(appFiles)) {
+    if (!SOURCE_FILE.test(path) || path.startsWith(ASSET_DIR)) continue;
+    for (const spec of importSpecifiers(text)) {
+      if (isRuntimeModule(spec)) continue;
+      if (isRelative(spec)) {
+        const found = resolveRelative(path, spec, (p) => Object.hasOwn(appFiles, p));
+        if (found === undefined || escapes(found)) errors.push(`${path}: "${spec}" does not resolve inside the app`);
+      } else if (spec.startsWith(FIRST_PARTY_SCOPE)) reach("", spec, path, []);
+      else thirdPartyOf.get("")!.add(packageNameOf(spec).name);
+    }
+  }
+  while (queue.length > 0) {
+    const { pkg, file, via } = queue.pop()!;
+    const files = kept.get(pkg.name) ?? new Set<string>();
+    kept.set(pkg.name, files);
+    if (files.has(file)) continue;
+    files.add(file);
+    if (!firstPartyOf.has(pkg.name)) firstPartyOf.set(pkg.name, new Set());
+    if (!thirdPartyOf.has(pkg.name)) thirdPartyOf.set(pkg.name, new Set());
+    if (!SOURCE_FILE.test(file)) continue;
+    const from = `${pkg.rel}/${file}`;
+    for (const spec of importSpecifiers(readFileSync(join(pkg.dir, file), "utf8"))) {
+      if (isRuntimeModule(spec)) continue;
+      if (isRelative(spec)) {
+        const found = resolveRelative(file, spec, (p) => !escapes(p) && isFile(join(pkg.dir, p)));
+        if (found === undefined) fail(via, `${from}: "${spec}" does not resolve`);
+        else if (escapes(found)) fail(via, `${from}: "${spec}" reaches outside ${pkg.name}, so ${pkg.name} cannot be vendored on its own`);
+        else queue.push({ pkg, file: found, via });
+        continue;
+      }
+      const { name } = packageNameOf(spec);
+      if (name === pkg.name) {
+        reach(pkg.name, spec, from, via);
+        continue;
+      }
+      if (!pkg.json.dependencies?.[name] && !pkg.json.peerDependencies?.[name]) {
+        fail(via, `${from} imports "${name}", which ${pkg.rel}/package.json does not declare in dependencies or peerDependencies`);
+        continue;
+      }
+      if (name.startsWith(FIRST_PARTY_SCOPE)) reach(pkg.name, spec, from, via);
+      else thirdPartyOf.get(pkg.name)!.add(name);
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors: [...new Set(errors)].sort() };
+
+  // 2. Exact third-party versions, from the repository's lockfile.
+  const lockPath = join(repoRoot, "pnpm-lock.yaml");
+  const lockVersions: LockVersions = existsSync(lockPath) ? parseLockImporters(readFileSync(lockPath, "utf8")) : new Map();
+  const anywhereInLock = (dep: string) => new Set([...lockVersions.values()].flatMap((deps) => (deps.has(dep) ? [deps.get(dep)!] : [])));
+  const versionOf = (pkg: WorkspacePackage, dep: string): string | undefined => {
+    const locked = lockVersions.get(pkg.rel)?.get(dep);
+    if (locked) return locked;
+    const declared = pkg.json.dependencies?.[dep] ?? pkg.json.peerDependencies?.[dep];
+    if (declared && isExactVersion(declared)) return declared;
+    errors.push(`${pkg.rel}: no exact version of "${dep}" in pnpm-lock.yaml`);
+    return undefined;
+  };
+
+  // 3. The vendored packages: the files the app reaches, their notices, and a package.json pointing into vendor/.
+  const vendored = [...kept.keys()].sort();
+  const files: Record<string, string> = {};
+  const rootLicense = readFileSync(join(repoRoot, "LICENSE"), "utf8");
+  const rootNotice = existsSync(join(repoRoot, "NOTICE")) ? readFileSync(join(repoRoot, "NOTICE"), "utf8") : undefined;
+  const rootThirdParty = new Map<string, Set<string>>();
+  const markdown: string[] = [];
+  for (const name of vendored) {
+    const pkg = index.get(name)!;
+    const dir = `${VENDOR_DIR}/${shortName(name)}`;
+    const reached = kept.get(name)!;
+    for (const file of [...reached].sort()) files[`${dir}/${file}`] = readFileSync(join(pkg.dir, file), "utf8");
+    for (const meta of PACKAGE_META) {
+      if (!isFile(join(pkg.dir, meta))) continue;
+      files[`${dir}/${meta}`] = readFileSync(join(pkg.dir, meta), "utf8");
+      if (meta.endsWith(".md")) markdown.push(`${dir}/${meta}`);
+    }
+    if (!files[`${dir}/LICENSE`]) files[`${dir}/LICENSE`] = rootLicense;
+    if (!files[`${dir}/NOTICE`] && rootNotice) files[`${dir}/NOTICE`] = rootNotice;
+    const exportsField = pkg.json.exports;
+    const exportsKept =
+      exportsField && typeof exportsField === "object"
+        ? Object.fromEntries(
+            Object.entries(exportsField as Record<string, unknown>).filter(([subpath]) => {
+              const target = exportTarget(pkg.json, subpath);
+              return target !== undefined && reached.has(target);
+            }),
+          )
+        : exportsField;
+    const dependencies: Record<string, string> = {};
+    for (const dep of firstPartyOf.get(name) ?? []) dependencies[dep] = `file:../${shortName(dep)}`;
+    for (const dep of thirdPartyOf.get(name) ?? []) {
+      const version = versionOf(pkg, dep);
+      if (!version) continue;
+      dependencies[dep] = version;
+      rootThirdParty.set(dep, (rootThirdParty.get(dep) ?? new Set()).add(version));
+    }
+    files[`${dir}/package.json`] = json({
+      name,
+      version: pkg.json.version ?? "0.0.0",
+      private: true,
+      license: pkg.json.license ?? "Apache-2.0",
+      type: "module",
+      ...(exportsKept !== undefined ? { exports: exportsKept } : {}),
+      ...(Object.keys(dependencies).length > 0 ? { dependencies: sortKeys(dependencies) } : {}),
+    });
+  }
+
+  // 4. The app's package.json: every vendored package from vendor/, third-party packages at their locked versions.
+  const emitted = JSON.parse(appFiles["package.json"] ?? "{}") as { dependencies?: Record<string, string> };
+  const appDependencies: Record<string, string> = {};
+  for (const name of vendored) appDependencies[name] = `file:./${VENDOR_DIR}/${shortName(name)}`;
+  const thirdParty = new Set([
+    ...Object.keys(emitted.dependencies ?? {}).filter((d) => !d.startsWith(FIRST_PARTY_SCOPE)),
+    ...thirdPartyOf.get("")!,
+    ...rootThirdParty.keys(),
+  ]);
+  for (const dep of [...thirdParty].sort()) {
+    const locked = anywhereInLock(dep);
+    const spec = emitted.dependencies?.[dep];
+    const fromVendored = [...(rootThirdParty.get(dep) ?? [])];
+    let version: string | undefined;
+    if (spec && isExactVersion(spec) && locked.has(spec)) version = spec;
+    else if (fromVendored.length === 1) version = fromVendored[0];
+    else if (locked.size === 1) version = [...locked][0];
+    if (!version) errors.push(`package.json: no single locked version of "${dep}" in pnpm-lock.yaml`);
+    else appDependencies[dep] = version;
+  }
+  if (errors.length > 0) return { ok: false, errors: [...new Set(errors)].sort() };
+
+  // 5. The app's own files: "yours to edit" headers, the lock marked ejected, and what a plain checkout needs.
+  const catalogVersion = (catalog.catalogVersion ?? "").slice(0, 12) || "unknown";
+  const header = ejectedHeader(catalogVersion, options.date);
+  for (const [path, text] of Object.entries(appFiles)) {
+    if (path === "package.json" || path === "project.json") continue;
+    if (path.startsWith(ASSET_DIR)) {
+      files[path] = text;
+      continue;
+    }
+    const headed = rewriteHeader(path, text, header);
+    files[path] = ejectMigrationsTable(path, headed);
+    if (SOURCE_FILE.test(path) && text.includes(PIPELINE_MIGRATIONS_TABLE) && files[path] === headed)
+      errors.push(
+        `${path}: reads ${PIPELINE_MIGRATIONS_TABLE} in a way eject does not recognise, so its readiness check would never see wrangler's migrations`,
+      );
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  for (const path of markdown) files[path] = unlinkBrokenRelativeLinks(path, files[path]!, files);
+  files["project.json"] = json({
+    ...(JSON.parse(appFiles["project.json"]!) as Record<string, unknown>),
+    ejected: { from: "Tangebricks", catalogVersion: catalog.catalogVersion ?? null, date: options.date },
+  });
+  const typescriptVersion = [...anywhereInLock("typescript")];
+  if (typescriptVersion.length !== 1) return { ok: false, errors: ['package.json: no single locked version of "typescript" in pnpm-lock.yaml'] };
+  // No licence is stamped on the app itself: that is the owner's choice (the vendored packages keep theirs).
+  files["package.json"] = json({
+    name: assembled.project,
+    version: "0.0.0",
+    private: true,
+    type: "module",
+    scripts: { dev: "wrangler dev", build: "wrangler deploy --dry-run --outdir dist", deploy: "wrangler deploy", typecheck: "tsc --noEmit" },
+    dependencies: sortKeys(appDependencies),
+    devDependencies: { "@cloudflare/workers-types": WORKERS_TYPES_VERSION, typescript: typescriptVersion[0]!, wrangler: WRANGLER_VERSION },
+  });
+  files["tsconfig.json"] = json({
+    compilerOptions: {
+      target: "ES2022",
+      lib: ["ES2023"],
+      module: "ESNext",
+      moduleResolution: "Bundler",
+      types: ["@cloudflare/workers-types"],
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      allowImportingTsExtensions: true,
+      resolveJsonModule: true,
+      verbatimModuleSyntax: true,
+    },
+    include: ["**/*.ts"],
+    exclude: ["node_modules", "dist", ".wrangler", "public"],
+  });
+  const secretNames = new Set([...secretNamesOf(assembled.order, catalog), ...(lock.secretRefs ?? []).flatMap((r) => (r.secretName ? [r.secretName] : []))]);
+  const settings = settingsRead(files, secretNames);
+  files["LICENSE"] = rootLicense;
+  if (rootNotice) files["NOTICE"] = rootNotice;
+  files[".gitignore"] = ["node_modules/", "dist/", ".wrangler/", ".dev.vars", ""].join("\n");
+  files[".dev.vars.example"] = devVarsExample(assembled.order, catalog, lock.secretRefs ?? [], settings);
+  files["README.md"] = readme(assembled.project, vendored, Boolean(appFiles["src/workflows.json"]), settings);
+  // The marker's list of written files and their hashes is added when the folder is written (writeEject).
+  files[EJECT_MARKER] = json({ ejectedFrom: "Tangebricks", project: assembled.project, catalogVersion: catalog.catalogVersion ?? null, date: options.date });
+
+  const sorted = sortKeys(files);
+  const problems = checkEjectedFiles(sorted, { forbiddenPaths: forbiddenPaths(repoRoot) });
+  if (problems.length > 0) return { ok: false, errors: problems.map((p) => `self-check: ${p}`) };
+  return { ok: true, project: assembled.project, files: sorted, vendored, warnings };
+}
+
+/** The repository's location and this machine's home folder, in every spelling a file could carry them. */
+export function forbiddenPaths(repoRoot: string): string[] {
+  const home = homedir().replace(/[\\/]+$/, "");
+  return [...pathSpellings(resolve(repoRoot)), ...(home.length > 1 ? pathSpellings(home + sep) : [])];
+}
+
+/** Placeholders for every secret the app's bricks declare (and the blueprint's secret references). Never a value. */
+function devVarsExample(order: string[], catalog: Catalog, secretRefs: Array<{ secretName?: string }>, settings: string[]): string {
+  const lines = [
+    "# Copy to .dev.vars for `wrangler dev`, and set each one in production with `npx wrangler secret put <NAME>`.",
+    "# Never commit .dev.vars. Values are left empty on purpose.",
+  ];
+  const seen = new Set<string>();
+  for (const id of order) {
+    const manifest = catalog.bricks[id]?.manifest;
+    if (!manifest) continue;
+    for (const secret of secretDeclarations(manifest)) {
+      if (seen.has(secret.name)) continue;
+      seen.add(secret.name);
+      const note = secret.generate ? "required; generate one: openssl rand -hex 32" : secret.optional ? "optional" : "required";
+      lines.push("", `# ${id}: ${note}`, `${secret.name}=`);
+    }
+  }
+  for (const ref of secretRefs) {
+    if (!ref.secretName || seen.has(ref.secretName)) continue;
+    seen.add(ref.secretName);
+    lines.push("", "# from the blueprint's secret references", `${ref.secretName}=`);
+  }
+  if (settings.length > 0) {
+    lines.push(
+      "",
+      "# Settings the code reads that no brick declares as a secret. All optional: uncomment the ones you use (in production,",
+      "# put them under `vars` in wrangler.jsonc, or use `wrangler secret put` when the value is sensitive).",
+      ...settings.map((name) => `# ${name}=`),
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** The secret names the app's bricks declare. */
+function secretNamesOf(order: string[], catalog: Catalog): string[] {
+  return order.flatMap((id) => {
+    const manifest = catalog.bricks[id]?.manifest;
+    return manifest ? secretDeclarations(manifest).map((s) => s.name) : [];
+  });
+}
+
+/** Binding names a wrangler.jsonc declares (`"binding": "DB"`): bindings, not settings. */
+const BINDING = /"binding"\s*:\s*"([A-Za-z_][A-Za-z0-9_]*)"/g;
+/** `env.NAME`, `env?.NAME` and `env["NAME"]` reads, and quoted `PX_*` names (the platform's convention for settings). */
+const ENV_READ = /\benv\??\.([A-Z][A-Z0-9_]+)\b|\benv\??\.?\[\s*["']([A-Z][A-Z0-9_]+)["']\s*\]|["'](PX_[A-Z0-9_]+)["']/g;
+
+/** The environment settings the app's code (vendored code included) reads, minus secrets and bindings, sorted. */
+function settingsRead(files: Record<string, string>, secrets: Set<string>): string[] {
+  const bindings = new Set<string>();
+  const found = new Set<string>();
+  for (const [path, text] of Object.entries(files)) {
+    if (path.endsWith("wrangler.jsonc")) for (const m of text.matchAll(BINDING)) bindings.add(m[1]!);
+    if (!SOURCE_FILE.test(path) || path.startsWith(ASSET_DIR)) continue;
+    for (const m of text.matchAll(ENV_READ)) found.add((m[1] ?? m[2] ?? m[3])!);
+  }
+  return [...found].filter((name) => !secrets.has(name) && !bindings.has(name)).sort();
+}
+
+/**
+ * The readiness check of an ejected app. A Tangebricks deploy records each migration in the pipeline's table (with its
+ * sha256); `wrangler d1 migrations apply` records it in wrangler's table (name only). The generated query reads the first;
+ * the ejected one reads whichever exist, so a database migrated either way reports ready, and a sha256 is still compared
+ * where one was recorded. What the assembler emits for Tangebricks deploys is unchanged.
+ */
+const PIPELINE_MIGRATIONS_TABLE = "_projectx_migrations";
+const GENERATED_READINESS_QUERY = `db!.prepare("SELECT name, sha256 FROM ${PIPELINE_MIGRATIONS_TABLE}").all<{ name: string; sha256?: string }>()`;
+const EJECTED_READINESS_QUERY = [
+  "(async () => {",
+  `      // Ejected: migrations recorded by a Tangebricks deploy (${PIPELINE_MIGRATIONS_TABLE}, with sha256) or by`,
+  `      // wrangler d1 migrations apply (${WRANGLER_MIGRATIONS_TABLE}, names only; keep wrangler.jsonc's migrations_table in step).`,
+  `      const found = await db!.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('${PIPELINE_MIGRATIONS_TABLE}', '${WRANGLER_MIGRATIONS_TABLE}')").all<{ name: string }>();`,
+  "      const tables = new Set((found.results ?? []).map((t) => t.name));",
+  "      const parts = [",
+  `        ...(tables.has("${PIPELINE_MIGRATIONS_TABLE}") ? ["SELECT name, sha256 FROM ${PIPELINE_MIGRATIONS_TABLE}"] : []),`,
+  `        ...(tables.has("${WRANGLER_MIGRATIONS_TABLE}") ? ["SELECT name, NULL AS sha256 FROM ${WRANGLER_MIGRATIONS_TABLE}"] : []),`,
+  "      ];",
+  "      if (parts.length === 0) return { results: [] as Array<{ name: string; sha256?: string }> };",
+  '      return db!.prepare(parts.join(" UNION ALL ")).all<{ name: string; sha256?: string }>();',
+  "    })()",
+].join("\n");
+const MIGRATIONS_DIR_LINE = /("migrations_dir"\s*:\s*"[^"]*")/g;
+
+/** wrangler's migrations table named in wrangler.jsonc files, and the ejected readiness query in source files. */
+function ejectMigrationsTable(path: string, text: string): string {
+  if (path === "wrangler.jsonc" || path.endsWith("/wrangler.jsonc")) {
+    if (text.includes('"migrations_table"')) return text;
+    return text.replace(MIGRATIONS_DIR_LINE, `$1,\n      "migrations_table": "${WRANGLER_MIGRATIONS_TABLE}"`);
+  }
+  if (SOURCE_FILE.test(path)) return text.split(GENERATED_READINESS_QUERY).join(EJECTED_READINESS_QUERY);
+  return text;
+}
+
+/** Markdown links to relative targets that the ejected folder does not have become plain text. */
+function unlinkBrokenRelativeLinks(path: string, text: string, files: Record<string, string>): string {
+  const paths = Object.keys(files);
+  return text.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (whole: string, label: string, target: string) => {
+    if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) return whole;
+    const resolved = posix.normalize(posix.join(posix.dirname(path), target.split("#")[0]!));
+    const exists = !escapes(resolved) && (Object.hasOwn(files, resolved) || paths.some((f) => f.startsWith(`${resolved}/`)));
+    return exists ? whole : label;
+  });
+}
+
+function readme(project: string, vendored: string[], hasWorkflows: boolean, settings: string[]): string {
+  return [
+    `# ${project}`,
+    "",
+    "This app was ejected from Tangebricks. It builds and deploys with plain npm and wrangler, and it needs nothing",
+    "from the Tangebricks repository. The code is yours to edit.",
+    "",
+    "## What is here",
+    "",
+    "- `src/`: the app's Worker (a Hono app). `src/index.ts` mounts every route and the scheduled handler.",
+    "- `migrations/`: the D1 migrations, in the order they run.",
+    `- \`${VENDOR_DIR}/\`: the Tangebricks packages the app uses (${vendored.join(", ")}), copied as TypeScript source.`,
+    "  Only the files the app reaches are copied. Each keeps its licence.",
+    "- `project.json`: a record of what was assembled (bricks, versions, settings), marked `ejected`. Nothing reads it.",
+    "- `wrangler.jsonc`: the Worker's configuration. `tsconfig.json`: type-checking (`npm run typecheck`).",
+    "- `.dev.vars.example`: the secrets and settings the app reads, with no values.",
+    "",
+    `**Keep the \`${FIRST_PARTY_SCOPE}*\` dependencies as \`file:./${VENDOR_DIR}/...\`.** The \`${FIRST_PARTY_SCOPE.slice(0, -1)}\` scope on the`,
+    "public npm registry belongs to someone else: changing these to registry versions would install their code, not this.",
+    "",
+    "## Install",
+    "",
+    "```sh",
+    "npm ci        # or npm install when there is no package-lock.json",
+    "```",
+    "",
+    "## Run locally",
+    "",
+    "```sh",
+    "cp .dev.vars.example .dev.vars   # then fill in the values",
+    `npx wrangler d1 migrations apply ${project} --local`,
+    "npx wrangler dev",
+    "```",
+    "",
+    "## Deploy",
+    "",
+    "```sh",
+    `npx wrangler d1 create ${project}         # put the database id it prints in wrangler.jsonc (database_id)`,
+    `npx wrangler d1 migrations apply ${project} --remote`,
+    "npx wrangler secret put <NAME>             # once per secret in .dev.vars.example",
+    "npx wrangler deploy",
+    "```",
+    "",
+    "`npm run build` bundles the Worker into `dist/` without deploying (`wrangler deploy --dry-run`).",
+    "",
+    "## Migrations and `/readyz`",
+    "",
+    `\`/readyz\` answers 200 once every migration listed in \`MIGRATIONS\` (in \`src/index.ts\`) has run. It accepts migrations`,
+    `recorded by \`wrangler d1 migrations apply\` (the \`${WRANGLER_MIGRATIONS_TABLE}\` table named by \`migrations_table\` in`,
+    "`wrangler.jsonc`) and those recorded by an earlier Tangebricks deploy. When you add a migration, add its file name to",
+    "`MIGRATIONS` too, or `/readyz` will not wait for it. Leave the migrations that have already run as they are.",
+    ...(settings.length > 0
+      ? [
+          "",
+          "## Settings",
+          "",
+          "The code reads these settings when they are set (all optional; see `.dev.vars.example`):",
+          "",
+          ...settings.map((s) => `- \`${s}\``),
+        ]
+      : []),
+    "",
+    "## Differences from a Tangebricks deploy",
+    "",
+    "- There is no access-key gate in front of the app: every route is public, behind the app's own identity guard.",
+    ...(hasWorkflows
+      ? ["- `src/workflows.json` is kept as a record. The Tangebricks graph runner that ran these workflows is not part of", "  the ejected app."]
+      : []),
+    "- Upgrades are yours: the vendored packages no longer follow Tangebricks releases.",
+    "",
+    "## Licence",
+    "",
+    "The vendored packages are Apache-2.0: see `LICENSE`, `NOTICE` and each package's own `LICENSE`. `package.json` names no",
+    "licence for the app itself; choose your own.",
+    "",
+  ].join("\n");
+}

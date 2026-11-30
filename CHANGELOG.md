@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.5: `projectx eject`
+
+Added:
+
+- **`pnpm projectx eject <blueprint-or-preset> --out <dir>`** (new package `@poc/cli`, bin `projectx`) writes an app as a
+  self-contained folder that builds and deploys with plain `npm` and `wrangler`, with nothing from this repository.
+  - It vendors only the first-party packages the app's code reaches, file by file, into `vendor/<package>/`, with their
+    licences. Each `workspace:*` dependency becomes `file:./vendor/<package>`. Third-party packages are pinned to the
+    lockfile's exact versions. `wrangler`, `typescript` and `@cloudflare/workers-types` are pinned dev dependencies.
+    Eject writes a `package-lock.json` with `npm install --package-lock-only --ignore-scripts`; `--no-lockfile` skips it.
+  - Generated headers now read "Ejected from Tangebricks <catalog version> on <date>. This code is yours to edit."
+    `project.json` is kept and marked `ejected`.
+  - It also writes:
+    - a README, with a warning that the `@poc` npm scope belongs to someone else;
+    - `LICENSE`/`NOTICE` for the vendored code (the app itself is not stamped with a licence);
+    - `tsconfig.json` and a `.gitignore`;
+    - `.dev.vars.example`, with empty secret placeholders and every other setting the code reads.
+  - **Readiness after plain wrangler.** The ejected `wrangler.jsonc` names `migrations_table: d1_migrations`. The ejected
+    `/readyz` accepts migrations recorded there as well as those a Tangebricks deploy recorded. What the assembler emits
+    for Tangebricks deploys is unchanged.
+  - **Safe `--force`.** The marker records every written file's sha256. `--force` refuses a folder with `.git`, an invalid
+    marker, or any file that is unknown or changed, and lists them; only then does it remove eject's own files.
+    `--out` inside the repository is refused, and relative paths are read from the user's folder (`INIT_CWD`).
+  - It refuses the `stub` identity unless `--allow-stub-identity` is passed. Bricks that reach `@poc/assembler` at run
+    time are refused by name with the import chain: webhook-gateway, integration-connections and identity-federation.
+  - Its self-check fails on any `workspace:` dependency, any path out of the folder, any `@poc/*` import not resolved
+    from `vendor/`, and the repository's or home folder's path in any spelling.
+  - SQL migrations are kept byte for byte, so they match what ran on a database a Tangebricks deploy migrated.
+  - See [docs/eject.md](docs/eject.md).
+- **CI job `eject`** (`pnpm eject:check`, required through `cp0`). It ejects the reference app to a folder outside the
+  checkout and installs it with `npm ci`. It builds with `npx wrangler deploy --dry-run --outdir dist`, applies the
+  migrations with `wrangler d1 migrations apply --local`, and checks that `/readyz` answers 503 before them and 200 after.
+  It fails if any installed (at any depth) or bundled file resolves into the repository, or if `npm run typecheck` fails.
+
+Changed:
+
+- `@poc/sdk` declares `hono` as a peer dependency (`^4`); it imports hono's types.
+- The assembled `src/index.ts` types the scheduled and queue handlers' `env.DB` as `D1Like` (it was `unknown`), so the
+  generated code type-checks against the Workers types. Three spots in `@poc/sdk` now type-check against them too:
+  `TextDecoder` options, a timer that may be unset, and associated data copied into a fresh `ArrayBuffer`. Behaviour is
+  unchanged.
+
 ### Story 6.4: honest rollback
 
 Changed:

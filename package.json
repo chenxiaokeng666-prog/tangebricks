@@ -67,6 +67,8 @@
     "poc:teardown": "node scripts/poc-teardown.ts",
     "live:studio-deploy": "node scripts/live-studio-deploy.ts",
     "app:audit": "node scripts/app-audit.ts",
+    "projectx": "node packages/cli/src/bin.ts",
+    "eject:check": "node scripts/eject-build-check.ts",
     "poc:restore": "node scripts/poc-restore.ts",
     "poc:rollback": "node scripts/poc-rollback.ts",
     "ops:restore-drill": "node scripts/restore-drill.ts",

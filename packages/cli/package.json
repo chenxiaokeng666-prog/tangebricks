@@ -1,0 +1,17 @@
+{
+  "name": "@poc/cli",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "projectx": "./src/bin.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@poc/assembler": "workspace:*",
+    "typescript": "5.9.3"
+  }
+}

@@ -54,7 +54,8 @@ function associatedData(options: SealOptions): Uint8Array<ArrayBuffer> {
   if (typeof options.associatedData !== "string" || options.associatedData.trim().length === 0) {
     throw new SealedJsonError("MISSING_ASSOCIATED_DATA", "associated data is required for sealing");
   }
-  return encoder.encode(options.associatedData);
+  // A copy in a fresh ArrayBuffer: Web Crypto takes Uint8Array<ArrayBuffer>, and encode() is typed ArrayBufferLike.
+  return new Uint8Array(encoder.encode(options.associatedData));
 }
 
 /** Whether a secret value is present (non-blank), without deriving anything. */
