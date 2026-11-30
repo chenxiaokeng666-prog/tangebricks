@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { rollbackProjectEnvironment } from "../api.ts";
 import type { DeployPlanPayload, EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord } from "../api.ts";
+import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "./UpgradeAcknowledgement.tsx";
+import type { MajorUpgrade } from "./UpgradeAcknowledgement.tsx";
 
 export interface RollbackModalProps {
   open: boolean;
@@ -33,56 +35,77 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
     buildHash?: string;
     statusMessage?: string;
   } | null>(null);
+  // Story 6.2: a rollback that moves a brick forward across a major (a roll forward) needs the same acknowledgement as a
+  // deploy. The majors refused, the acknowledgements sent, the boxes checked now, and whether the refusal was the dry run.
+  const [pendingMajors, setPendingMajors] = useState<MajorUpgrade[]>([]);
+  const [acknowledged, setAcknowledged] = useState<string[]>([]);
+  const [ackChecked, setAckChecked] = useState<string[]>([]);
+  const [refusedDryRun, setRefusedDryRun] = useState(true);
+
+  const runDryRun = useCallback(
+    (acknowledgeUpgrades: string[], isCancelled: () => boolean = () => false) => {
+      if (!targetDeployment || !projectSlug) return;
+      setLoadingPlan(true);
+      setErrorMessage(null);
+      void rollbackProjectEnvironment(projectSlug, envName, {
+        targetDeploymentId: targetDeployment.deployId,
+        dryRun: true,
+        orgId,
+        ...(acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades } : {}),
+      })
+        .then((res) => {
+          if (isCancelled()) return;
+          if (res.ok) {
+            setPlan(res.plan);
+            setPendingMajors([]);
+          } else {
+            setErrorMessage(res.error.message);
+            if (res.plan) {
+              setPlan(res.plan);
+            }
+            setPendingMajors(majorUpgradesOf(res.error));
+            setRefusedDryRun(true);
+          }
+        })
+        .catch((err) => {
+          if (!isCancelled()) {
+            setErrorMessage(err instanceof Error ? err.message : "Failed to load rollback diff plan");
+          }
+        })
+        .finally(() => {
+          if (!isCancelled()) {
+            setLoadingPlan(false);
+          }
+        });
+    },
+    [projectSlug, orgId, envName, targetDeployment],
+  );
 
   useEffect(() => {
     if (!open || !targetDeployment || !projectSlug) return;
     let cancelled = false;
-    setLoadingPlan(true);
-    setErrorMessage(null);
     setConfirmDestructive(false);
     setRolledBackSuccess(null);
-
-    void rollbackProjectEnvironment(projectSlug, envName, {
-      targetDeploymentId: targetDeployment.deployId,
-      dryRun: true,
-      orgId,
-    })
-      .then((res) => {
-        if (cancelled) return;
-        if (res.ok) {
-          setPlan(res.plan);
-        } else {
-          setErrorMessage(res.error.message);
-          if (res.plan) {
-            setPlan(res.plan);
-          }
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setErrorMessage(err instanceof Error ? err.message : "Failed to load rollback diff plan");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoadingPlan(false);
-        }
-      });
-
+    setPendingMajors([]);
+    setAcknowledged([]);
+    setAckChecked([]);
+    runDryRun([], () => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [open, projectSlug, orgId, envName, targetDeployment]);
+  }, [open, projectSlug, targetDeployment, runDryRun]);
 
   if (!open || !targetDeployment) return null;
 
   const destructiveWarnings = plan?.d1.destructiveWarnings ?? [];
   const hasDestructiveWarnings = destructiveWarnings.length > 0;
   const requiredMigrationNames = Array.from(new Set(destructiveWarnings.map((w) => w.migrationName)));
-  const canConfirm = !loadingPlan && !executing && (!hasDestructiveWarnings || confirmDestructive);
+  const canSend = !loadingPlan && !executing && (!hasDestructiveWarnings || confirmDestructive);
+  const canConfirm = canSend && pendingMajors.length === 0;
 
-  const handleConfirmRollback = async () => {
-    if (!canConfirm) return;
+  /** `acknowledging`: sent from the acknowledgement confirm, so the majors it answers are still listed as pending. */
+  const handleConfirmRollback = async (acknowledgeUpgrades: string[] = acknowledged, acknowledging = false) => {
+    if (!(acknowledging ? canSend : canConfirm)) return;
     setExecuting(true);
     setErrorMessage(null);
     try {
@@ -91,6 +114,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         confirmDestructive: hasDestructiveWarnings ? confirmDestructive : undefined,
         confirmedMigrationNames: hasDestructiveWarnings && confirmDestructive ? requiredMigrationNames : undefined,
         orgId,
+        ...(acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades } : {}),
       });
 
       if (!res.ok) {
@@ -98,8 +122,12 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         if (res.plan) {
           setPlan(res.plan);
         }
+        // Story 6.2: refused for a major nobody acknowledged: show which; the confirm sends this rollback again.
+        setPendingMajors(majorUpgradesOf(res.error));
+        setRefusedDryRun(false);
         return;
       }
+      setPendingMajors([]);
 
       setRolledBackSuccess({
         deployId: res.deployId,
@@ -120,6 +148,18 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
       setErrorMessage(err instanceof Error ? err.message : "Failed to execute rollback");
     } finally {
       setExecuting(false);
+    }
+  };
+
+  /** Story 6.2: the acknowledgement confirm: the refused dry run or rollback again, with every acknowledgement so far. */
+  const handleAcknowledgeUpgrades = () => {
+    const next = mergeAcknowledgements(acknowledged, ackChecked);
+    setAcknowledged(next);
+    setAckChecked([]);
+    if (refusedDryRun) {
+      runDryRun(next);
+    } else {
+      void handleConfirmRollback(next, true);
     }
   };
 
@@ -190,6 +230,26 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         {errorMessage && (
           <div role="alert" data-testid="rollback-error-banner" className="p-3 rounded bg-rose-950/80 border border-rose-700 text-rose-200 text-xs">
             ✕ {errorMessage}
+          </div>
+        )}
+
+        <UpgradeAcknowledgement
+          upgrades={pendingMajors}
+          acknowledged={acknowledged}
+          checked={ackChecked}
+          onToggle={(key, on) => setAckChecked((prev) => (on ? mergeAcknowledgements(prev, [key]) : prev.filter((k) => k !== key)))}
+          onConfirm={handleAcknowledgeUpgrades}
+          busy={loadingPlan || executing}
+          confirmLabel={refusedDryRun ? "Acknowledge and review the rollback again" : "Acknowledge and roll back"}
+          testIdPrefix="rollback"
+        />
+
+        {pendingMajors.length === 0 && acknowledged.length > 0 && plan && (
+          <div
+            data-testid="rollback-acknowledged-upgrades"
+            className="p-2.5 rounded bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
+          >
+            Major upgrades acknowledged for this rollback: {acknowledged.join(", ")}
           </div>
         )}
 

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { MAJORS, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 
 test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Guard & Stub-Identity Blocker (Real Backend)", () => {
   test("verifies first-time create plan, SQL preview, noop repeat plan, production stub-identity blocker + switch to core-auth, inline secret addition, destructive migration confirmation guard, computed styles, and F5 reload persistence", async ({
@@ -223,6 +224,58 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     const productionBuildHash = await productionBadge.getAttribute("data-build-hash");
     expect(previewBuildHash).toBeTruthy();
     expect(previewBuildHash).toBe(productionBuildHash);
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  // Story 6.2: a deploy moving two bricks across a major is refused (UPGRADE_MAJOR_REQUIRES_ACK) with each brick's move;
+  // acknowledging one leaves the other refused; acknowledging both lets the plan and the deploy through, carrying them.
+  test("Story 6.2: a major upgrade is refused until each brick is acknowledged, then the deploy carries the acknowledgements", async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    const sent = await stubMajorUpgradeStudio(page);
+
+    await page.goto("/");
+    const authScreen = page.getByTestId("auth-screen");
+    const shell = page.getByTestId("studio-shell");
+    await expect(authScreen.or(shell)).toBeVisible({ timeout: 15_000 });
+    if (await authScreen.isVisible()) {
+      await page.getByTestId("auth-email-input").fill("alice@example.com");
+      await page.getByTestId("auth-password-input").fill("password12345");
+      await page.getByTestId("auth-submit-button").click();
+    }
+    await expect(shell).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+    await expect(page.getByTestId("topbar-upgrade-badge")).toHaveText("Upgrade available (major)");
+
+    await page.getByTestId("deploy-button").click();
+    const modal = page.getByTestId("deploy-plan-modal");
+    await expect(modal).toBeVisible();
+    const panel = modal.getByTestId("deploy-plan-upgrade-ack");
+    await expect(panel).toBeVisible();
+    for (const m of MAJORS) await expect(panel).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
+    await expect(modal.getByTestId("deploy-plan-preflight")).toHaveCount(0);
+    await expect(modal.getByTestId("confirm-and-deploy-button")).toBeDisabled();
+
+    // one brick acknowledged: the plan is asked again with it, and the other brick is still refused
+    await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`).check();
+    await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
+    await expect.poll(() => sent.filter((r) => r.route === "plan").map((r) => r.body.acknowledgeUpgrades ?? null)).toContainEqual([MAJORS[0].acknowledge]);
+    await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toHaveCount(0);
+    await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[1].brick}`)).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toContainText(MAJORS[0].acknowledge);
+
+    // both acknowledged: the plan shows, then the deploy carries both acknowledgements
+    await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[1].brick}`).check();
+    await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
+    await expect(modal.getByTestId("deploy-plan-preflight")).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-acknowledged-upgrades")).toContainText(MAJORS.map((m) => m.acknowledge).join(", "));
+    await modal.getByTestId("confirm-and-deploy-button").click();
+    await expect(modal.getByTestId("deploy-execution-success")).toContainText("Deployed revision r9");
+    await expect
+      .poll(() => sent.filter((r) => r.route === "deploy" && !r.refused).map((r) => r.body.acknowledgeUpgrades))
+      .toEqual([MAJORS.map((m) => m.acknowledge)]);
+    expect(sent.filter((r) => r.route === "deploy" && r.refused)).toEqual([]);
 
     expect(pageErrors).toEqual([]);
   });

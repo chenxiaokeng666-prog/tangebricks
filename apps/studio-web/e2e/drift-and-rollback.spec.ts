@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { MAJORS, ROLL_FORWARD_TARGET, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 
 test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Rollback E2E", () => {
   test("deploys v1 and v2, detects out-of-band Worker script hash drift, and rolls back to v1 creating v3 without rebuilding", async ({ page }) => {
@@ -313,6 +314,54 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await expect(page.getByTestId("deployment-history-preview")).toContainText(`rolled back from ${dep2.deployId.slice(0, 12)}`);
     await expect(page.getByTestId("cloudflare-env-badge-preview")).toHaveAttribute("data-build-hash", dep1.buildHash);
 
+    expect(pageErrors).toEqual([]);
+  });
+
+  // Story 6.2: a rollback whose target runs bricks at a later major (a roll forward) gets the same acknowledgement UI as
+  // a deploy: its review is refused with each brick's move, then reviewed and run again with the acknowledgements.
+  test("Story 6.2: rolling forward across a major needs the same per-brick acknowledgement", async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    const sent = await stubMajorUpgradeStudio(page);
+
+    await page.goto("/");
+    const authScreen = page.getByTestId("auth-screen");
+    const shell = page.getByTestId("studio-shell");
+    await expect(authScreen.or(shell)).toBeVisible({ timeout: 15_000 });
+    if (await authScreen.isVisible()) {
+      await page.getByTestId("auth-email-input").fill("alice@example.com");
+      await page.getByTestId("auth-password-input").fill("password12345");
+      await page.getByTestId("auth-submit-button").click();
+    }
+    await expect(shell).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+
+    await page.getByTestId("nav-tab-connections").click();
+    const rollbackButton = page.getByTestId(`rollback-button-${ROLL_FORWARD_TARGET}`);
+    await expect(rollbackButton).toBeVisible({ timeout: 15_000 });
+    await rollbackButton.click();
+
+    const modal = page.getByTestId("rollback-confirmation-modal");
+    const panel = modal.getByTestId("rollback-upgrade-ack");
+    await expect(panel).toBeVisible();
+    for (const m of MAJORS) await expect(panel).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
+    await expect(modal.getByTestId("confirm-rollback-button")).toBeDisabled();
+
+    for (const m of MAJORS) await modal.getByTestId(`rollback-upgrade-ack-checkbox-${m.brick}`).check();
+    await modal.getByTestId("rollback-upgrade-ack-confirm").click();
+    await expect(modal.getByTestId("rollback-acknowledged-upgrades")).toContainText(MAJORS.map((m) => m.acknowledge).join(", "));
+    await expect(modal.getByTestId("confirm-rollback-button")).toBeEnabled();
+    await modal.getByTestId("confirm-rollback-button").click();
+    await expect(modal.getByTestId("rollback-success-banner")).toContainText("Rolled back to r6");
+
+    const acks = MAJORS.map((m) => m.acknowledge);
+    // the review without acknowledgements was refused, the one with them passed, and the one rollback run carried them
+    await expect
+      .poll(() => sent.filter((r) => r.route === "rollback" && r.body.dryRun !== true).map((r) => [r.body.acknowledgeUpgrades ?? null, r.refused]))
+      .toEqual([[acks, false]]);
+    const reviews = sent.filter((r) => r.route === "rollback" && r.body.dryRun === true);
+    expect(reviews.some((r) => r.refused && r.body.acknowledgeUpgrades === undefined)).toBe(true);
+    expect(reviews.some((r) => !r.refused && JSON.stringify(r.body.acknowledgeUpgrades) === JSON.stringify(acks))).toBe(true);
     expect(pageErrors).toEqual([]);
   });
 });

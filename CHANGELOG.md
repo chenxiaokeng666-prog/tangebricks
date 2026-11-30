@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.2: major-upgrade acknowledgement in Studio and MCP
+
+Added:
+
+- **Acknowledging a major in Studio.** When a plan, deploy, promotion or rollback is refused with
+  `UPGRADE_MAJOR_REQUIRES_ACK`, the deploy plan and rollback dialogs list each brick as `<brick>: <from> → <to> (major)`
+  with where its upgrade notes are, one checkbox per brick and a confirm that sends the refused action again with
+  `acknowledgeUpgrades`. An acknowledgement covers its own brick only: an unchecked brick stays refused. Before this, the
+  refusal was a dead end in the UI.
+- **The owner sees what an agent acknowledges.** An agent's deploy, promotion or rollback that carries acknowledgements
+  records them in its approval as `acknowledgedMajors` (each with its brick, from and to), the pending-approvals bar
+  shows them in their own block, and the `APPROVAL_REQUIRED` message names them. They were already bound into the
+  approval's fingerprint (story 6.1): a retry with other acknowledgements is `APPROVAL_STALE`.
+- **MCP.** `deploy_plan` and `deploy_apply` say how to pass `acknowledgeUpgrades`. A refusal answers
+  `requiresAcknowledgement` and an `UPGRADE_MAJOR_REQUIRES_ACK` issue whose fix names the acknowledgements and the owner's
+  approval, instead of the generic "validate the blueprint" hint.
+
 ### Story 6.1: tracer, two releases, one upgrade, one rollback
 
 Added:

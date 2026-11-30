@@ -188,7 +188,24 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
   parse, or `bricks` is not a list of `{ id, version }`), the deploy is refused with `DEPLOYED_LOCK_UNREADABLE` instead of
   passing unchecked. Nothing is deployed in any of these cases. A first deploy (no deployed lock) is unchanged, which is
   why the existing live proofs, all of which start fresh, are unaffected. The acknowledgement parameter is the deliberate
-  escape hatch; its review UX is story 6.2.
+  escape hatch; how each surface gives it is below.
+- **Acknowledging a major (story 6.2).** An acknowledgement is per brick and per major (`<brick>@<major>`, or the exact
+  `<brick>@<x.y.z>`): it never covers another brick, and a refusal names only the majors still unacknowledged. Patch and
+  minor upgrades need none.
+  - *Studio.* The deploy plan dialog (plan, deploy, promote) and the rollback dialog show a refusal as one row per brick,
+    `<brick>: <from> → <to> (major)`, with its upgrade notes (`bricks/<brick>/CHANGELOG.md`) and a checkbox. The confirm
+    sends the refused action again with every acknowledgement given so far; a brick left unchecked is refused again on
+    its own. Acknowledgements belong to one environment's deploy: switching the dialog to the other environment starts
+    with none.
+  - *MCP.* A refused `deploy_plan` or `deploy_apply` answers `requiresAcknowledgement` and an `UPGRADE_MAJOR_REQUIRES_ACK`
+    issue whose fix says which `acknowledgeUpgrades` to pass. An agent never acknowledges on its own: `deploy_apply` with
+    acknowledgements asks for the owner's approval like any agent deploy, the approval lists them as
+    `acknowledgedMajors` (brick, from, to) and Studio's pending-approvals bar shows them in their own block, and they are
+    part of the approval's fingerprint, so a retry with other acknowledgements is `APPROVAL_STALE`.
+  - *CLI and library.* `@poc/deploy`'s `plan()` / `deploy()` (and `planDeploy`) take the same `acknowledgeUpgrades` list,
+    checked brick by brick by `planLockChanges`; an unacknowledged major blocks with `BRICK_MAJOR_UNACKNOWLEDGED`.
+    `allowMajor: true` acknowledges every major at once and is for operators only. There is no separate CLI flag:
+    `scripts/poc-deploy.ts` plans and deploys a fixed project.
 - **Stored builds keep their code.** Studio stores a build's assembled files, not the uploaded Worker (a bundle is several
   MB, more than a D1 row holds, and differs per environment), so a promotion, a rollback or a cached revision is bundled
   again. Before that, the brick versions the bundler would resolve (default: the catalog Studio serves; a bundler that

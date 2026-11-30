@@ -1408,6 +1408,46 @@ interface DeployPlanBlockerPayload {
   remediation: string;
 }
 
+/**
+ * Story 6.2: one brick move behind an upgrade refusal (story 6.1). A major nobody acknowledged
+ * (UPGRADE_MAJOR_REQUIRES_ACK) carries the acknowledgement that allows it (`<brick>@<major>`).
+ */
+export interface UpgradeRefusalPayload {
+  code: "UPGRADE_MAJOR_REQUIRES_ACK" | "BRICK_DOWNGRADE_REFUSED";
+  brick: string;
+  from: string;
+  to: string;
+  acknowledge?: string;
+  message: string;
+}
+
+/** Story 6.2: what a plan, deploy, promote or rollback answers when it is refused (the `error` of a 4xx answer). */
+interface StudioActionErrorPayload {
+  code?: string;
+  message?: string;
+  remediation?: string;
+  blockers?: DeployPlanBlockerPayload[];
+  destructiveWarnings?: DestructiveMigrationWarningPayload[];
+  requiredMigrationNames?: string[];
+  refusals?: UpgradeRefusalPayload[];
+  requiresAcknowledgement?: string[];
+}
+
+/** Story 6.2: a refused plan, with the refusal's code and, for an unacknowledged major, its per-brick details. */
+export class DeployPlanError extends Error {
+  readonly code: string | undefined;
+  readonly refusals: UpgradeRefusalPayload[];
+  readonly requiresAcknowledgement: string[];
+
+  constructor(message: string, error: StudioActionErrorPayload | undefined) {
+    super(message);
+    this.name = "DeployPlanError";
+    this.code = error?.code;
+    this.refusals = Array.isArray(error?.refusals) ? error.refusals : [];
+    this.requiresAcknowledgement = Array.isArray(error?.requiresAcknowledgement) ? error.requiresAcknowledgement : [];
+  }
+}
+
 export interface DeployPlanPayload {
   project?: string;
   orgId?: string;
@@ -1537,6 +1577,8 @@ export type DeployExecutionResponse =
         blockers?: DeployPlanBlockerPayload[];
         destructiveWarnings?: DestructiveMigrationWarningPayload[];
         requiredMigrationNames?: string[];
+        refusals?: UpgradeRefusalPayload[];
+        requiresAcknowledgement?: string[];
       };
       plan?: DeployPlanPayload;
     };
@@ -1548,6 +1590,8 @@ export async function fetchEnvironmentDeployPlan(
     orgId?: string;
     rev?: number;
     migrations?: Array<{ name?: string; sql: string }>;
+    /** Story 6.2: the major brick upgrades acknowledged (`<brick>@<major>`). */
+    acknowledgeUpgrades?: string[];
   } = {},
 ): Promise<DeployPlanPayload> {
   const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/plan`, {
@@ -1558,10 +1602,10 @@ export async function fetchEnvironmentDeployPlan(
   });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string; code?: string };
+      error?: StudioActionErrorPayload;
       message?: string;
     } | null;
-    throw new Error(errBody?.error?.message ?? errBody?.message ?? `Failed to compute deploy plan (${res.status})`);
+    throw new DeployPlanError(errBody?.error?.message ?? errBody?.message ?? `Failed to compute deploy plan (${res.status})`, errBody?.error);
   }
   return (await res.json()) as DeployPlanPayload;
 }
@@ -1574,6 +1618,8 @@ export async function executeEnvironmentDeploy(
     confirmDestructive?: boolean;
     confirmedMigrationNames?: string[];
     migrations?: Array<{ name?: string; sql: string }>;
+    /** Story 6.2: the major brick upgrades acknowledged (`<brick>@<major>`). */
+    acknowledgeUpgrades?: string[];
   } = {},
 ): Promise<DeployExecutionResponse> {
   const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/deploy`, {
@@ -1587,14 +1633,7 @@ export async function executeEnvironmentDeploy(
     return data as unknown as Extract<DeployExecutionResponse, { ok: true }>;
   }
 
-  const errObj = (data.error ?? {}) as {
-    code?: string;
-    message?: string;
-    remediation?: string;
-    blockers?: DeployPlanBlockerPayload[];
-    destructiveWarnings?: DestructiveMigrationWarningPayload[];
-    requiredMigrationNames?: string[];
-  };
+  const errObj = (data.error ?? {}) as StudioActionErrorPayload;
 
   return {
     ok: false,
@@ -1606,6 +1645,8 @@ export async function executeEnvironmentDeploy(
       blockers: errObj.blockers,
       destructiveWarnings: errObj.destructiveWarnings,
       requiredMigrationNames: errObj.requiredMigrationNames,
+      ...(errObj.refusals ? { refusals: errObj.refusals } : {}),
+      ...(errObj.requiresAcknowledgement ? { requiresAcknowledgement: errObj.requiresAcknowledgement } : {}),
     },
     plan: data.plan as DeployPlanPayload | undefined,
   };
@@ -1619,6 +1660,8 @@ export async function promoteEnvironmentDeployment(
     confirmDestructive?: boolean;
     confirmedMigrationNames?: string[];
     migrations?: Array<{ name?: string; sql: string }>;
+    /** Story 6.2: the major brick upgrades acknowledged (`<brick>@<major>`). */
+    acknowledgeUpgrades?: string[];
   } = {},
 ): Promise<DeployExecutionResponse> {
   const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/promote`, {
@@ -1632,14 +1675,7 @@ export async function promoteEnvironmentDeployment(
     return data as unknown as Extract<DeployExecutionResponse, { ok: true }>;
   }
 
-  const errObj = (data.error ?? {}) as {
-    code?: string;
-    message?: string;
-    remediation?: string;
-    blockers?: DeployPlanBlockerPayload[];
-    destructiveWarnings?: DestructiveMigrationWarningPayload[];
-    requiredMigrationNames?: string[];
-  };
+  const errObj = (data.error ?? {}) as StudioActionErrorPayload;
 
   return {
     ok: false,
@@ -1651,6 +1687,8 @@ export async function promoteEnvironmentDeployment(
       blockers: errObj.blockers,
       destructiveWarnings: errObj.destructiveWarnings,
       requiredMigrationNames: errObj.requiredMigrationNames,
+      ...(errObj.refusals ? { refusals: errObj.refusals } : {}),
+      ...(errObj.requiresAcknowledgement ? { requiresAcknowledgement: errObj.requiresAcknowledgement } : {}),
     },
     plan: data.plan as DeployPlanPayload | undefined,
   };
@@ -1730,6 +1768,8 @@ export type RollbackExecutionResponse =
         message: string;
         destructiveWarnings?: DestructiveMigrationWarningPayload[];
         requiredMigrationNames?: string[];
+        refusals?: UpgradeRefusalPayload[];
+        requiresAcknowledgement?: string[];
       };
       plan?: DeployPlanPayload;
     };
@@ -1743,6 +1783,8 @@ export async function rollbackProjectEnvironment(
     confirmedMigrationNames?: string[];
     dryRun?: boolean;
     orgId?: string;
+    /** Story 6.2: the major brick upgrades a roll forward acknowledges (`<brick>@<major>`). */
+    acknowledgeUpgrades?: string[];
   },
 ): Promise<RollbackExecutionResponse> {
   const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/rollback`, {
@@ -1756,12 +1798,7 @@ export async function rollbackProjectEnvironment(
     return data as unknown as Extract<RollbackExecutionResponse, { ok: true }>;
   }
 
-  const errObj = (data.error ?? {}) as {
-    code?: string;
-    message?: string;
-    destructiveWarnings?: DestructiveMigrationWarningPayload[];
-    requiredMigrationNames?: string[];
-  };
+  const errObj = (data.error ?? {}) as StudioActionErrorPayload;
 
   return {
     ok: false,
@@ -1771,6 +1808,8 @@ export async function rollbackProjectEnvironment(
       message: errObj.message ?? "Rollback failed",
       destructiveWarnings: errObj.destructiveWarnings,
       requiredMigrationNames: errObj.requiredMigrationNames,
+      ...(errObj.refusals ? { refusals: errObj.refusals } : {}),
+      ...(errObj.requiresAcknowledgement ? { requiresAcknowledgement: errObj.requiresAcknowledgement } : {}),
     },
     plan: data.plan as DeployPlanPayload | undefined,
   };

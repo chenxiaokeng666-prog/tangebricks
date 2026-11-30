@@ -23,7 +23,7 @@ The deploy sequence in `packages/deploy/src/provisioner/deploy.ts` enforces cras
 - `bricks`: version moves between the lock stored with the live deploy and the new lock (`major`, `minor`, `patch`, `added`, `removed`), and `settings`: changed setting values; with a `catalog`, `settingsUpgrade` carries the `checkSettingsUpgrade` errors and warnings;
 - `worker`: whether the Worker would be uploaded, and why (`new`, `bundle`, `bindings`, `config`, `drift`);
 - `workflow.action` (`none`, `register`, `update`) and `rollbackTo` (the version live now, or `null`);
-- `blocking`: what `deploy()` refuses, namely destructive migrations without an expand/contract header or `allowDestructive`, major brick bumps without `allowMajor`, settings errors, and an edited already-applied migration. `empty` is true when nothing differs.
+- `blocking`: what `deploy()` refuses, namely destructive migrations without an expand/contract header or `allowDestructive`, major brick bumps nobody acknowledged (`acknowledgeUpgrades: ["<brick>@<major>"]`, brick by brick, or `allowMajor` for all), settings errors, and an edited already-applied migration. `empty` is true when nothing differs.
 
 `deploy()` plans first when it is given `lock` and throws `DEPLOY_PLAN_BLOCKED: ...` before any write if the plan lists blocking items. It also stores the lock (`project.json`) in `_projectx_deploy_history.lock_json` (the column is added to an older table), which is what the next plan diffs against. A project deployed without `lock` has no stored lock, so its first plan reports no brick or setting changes.
 

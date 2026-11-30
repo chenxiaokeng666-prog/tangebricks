@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { MAJORS, ROLL_FORWARD_TARGET, stubAcknowledgingApproval, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 
 async function signInAsAlice(page: Page) {
   await page.goto("/");
@@ -200,6 +201,52 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(section).toContainText("index.html");
     await expect(section).toContainText("old.css");
     await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review with a public page files diff");
+  });
+
+  // Story 6.2: the major-upgrade acknowledgement (deploy plan and rollback) and the approval that lists acknowledged
+  // majors pass the audit, and the acknowledgement is done with the keyboard alone (Tab to each box, Space, Enter).
+  test("Story 6.2 upgrade acknowledgement: the panels and the approval pass the axe-core audit and work from the keyboard", async ({ page }) => {
+    const sent = await stubMajorUpgradeStudio(page);
+    await stubAcknowledgingApproval(page);
+    await signInAsAlice(page);
+
+    // the approval of an agent's deploy names each acknowledged major
+    const approval = page.getByTestId("approval-acknowledged-majors");
+    await expect(approval).toBeVisible({ timeout: 15_000 });
+    for (const m of MAJORS) await expect(approval).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Pending approval acknowledging major upgrades");
+
+    // the deploy plan's acknowledgement panel
+    await page.getByTestId("deploy-button").click();
+    const modal = page.getByTestId("deploy-plan-modal");
+    const panel = modal.getByTestId("deploy-plan-upgrade-ack");
+    await expect(panel).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan: major upgrade acknowledgement");
+
+    const first = modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`);
+    await first.focus();
+    await page.keyboard.press("Space");
+    await expect(first).toBeChecked();
+    await page.keyboard.press("Tab");
+    const second = modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[1].brick}`);
+    await expect(second).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(second).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-confirm")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(modal.getByTestId("deploy-plan-acknowledged-upgrades")).toBeVisible();
+    await expect
+      .poll(() => sent.filter((r) => r.route === "plan" && !r.refused).map((r) => r.body.acknowledgeUpgrades))
+      .toContainEqual(MAJORS.map((m) => m.acknowledge));
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan with acknowledged major upgrades");
+    await modal.getByTestId("close-deploy-plan-modal").click();
+
+    // the rollback's acknowledgement panel
+    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId(`rollback-button-${ROLL_FORWARD_TARGET}`).click();
+    await expect(page.getByTestId("rollback-upgrade-ack")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: major upgrade acknowledgement");
   });
 
   test("AC 4: batched aria-live='polite' announces AI/MCP changes without stealing keyboard focus and respects prefers-reduced-motion", async ({ page }) => {
