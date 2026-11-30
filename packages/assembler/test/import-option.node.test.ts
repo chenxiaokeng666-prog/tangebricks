@@ -4,6 +4,7 @@
 // configured payment gateway: with no provider set, the assembled entry has no trace of it.
 import { describe, expect, test } from "vitest";
 import { IMPORTABLE_MODULES, ManifestSchema, assemble } from "../src/index.ts";
+import { normalizeImportSpecifier } from "../src/schemas.ts";
 import type { Catalog } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
 
@@ -71,6 +72,50 @@ describe("the $import route option (story 3.6)", () => {
     expect(parse("@tangebricks/gateway-adapters").issues).toContain("is not an importable module");
     expect(parse("@tangebricks/sdk").ok).toBe(false);
     for (const bad of ["left-pad", "@evil/pkg", "@tangebricks/../x", "@tangebricks/a/b/c", "./local"]) expect(parse(bad).ok, bad).toBe(false);
+  });
+
+  test("story 6.15: a pre-rename manifest's @poc/* $import is read as the renamed module; nothing else is rewritten", () => {
+    const parsedWith = (spec: string) => {
+      const manifest = structuredClone(catalog.bricks["credit-wallet"]!.manifest) as unknown as Editable;
+      manifest.worker.routes[0]!.options.gatewayResolver = { $import: spec, export: "resolvePaymentGateway" };
+      return ManifestSchema.safeParse(manifest);
+    };
+    const legacy = parsedWith("@poc/gateway-adapters/configured");
+    expect(legacy.success).toBe(true);
+    // what build-catalog writes is the parsed manifest, so the catalog carries the new name
+    expect((legacy.data!.worker.routes[0]!.options as Record<string, { $import?: string }>).gatewayResolver!.$import).toBe(
+      "@tangebricks/gateway-adapters/configured",
+    );
+    expect(normalizeImportSpecifier("@poc/gateway-adapters/configured")).toBe("@tangebricks/gateway-adapters/configured");
+    for (const other of ["@tangebricks/gateway-adapters/configured", "@evil/gateway-adapters/configured", "poc/x", "@pocx/y"])
+      expect(normalizeImportSpecifier(other), other).toBe(other);
+    // the old name of a module that is not importable is still refused
+    expect(parsedWith("@poc/sdk").success).toBe(false);
+  });
+
+  test("story 6.15: a catalog whose manifests still say @poc/* (a pre-rename release tree's, unparsed) assembles the renamed import", () => {
+    const toLegacy = (v: unknown): unknown =>
+      Array.isArray(v)
+        ? v.map(toLegacy)
+        : v && typeof v === "object"
+          ? Object.fromEntries(
+              Object.entries(v).map(([k, x]) => [k, k === "$import" && typeof x === "string" ? x.replace("@tangebricks/", "@poc/") : toLegacy(x)]),
+            )
+          : v;
+    const wallet = catalog.bricks["credit-wallet"]!;
+    const manifest = toLegacy(wallet.manifest) as typeof wallet.manifest;
+    expect(JSON.stringify(manifest)).toContain('"$import":"@poc/gateway-adapters/configured"');
+    const c = { ...catalog, bricks: { ...catalog.bricks, "credit-wallet": { ...wallet, manifest } } } as Catalog;
+    const files = filesOf(
+      {
+        project: "pay-app",
+        bricks: ["multi-workspace", { id: "credit-wallet", config: { paymentProvider: "cashfree", paymentEnvironment: "sandbox", paymentCurrency: "INR" } }],
+      },
+      c,
+    );
+    expect(files["src/index.ts"]).toContain('import { resolvePaymentGateway } from "@tangebricks/gateway-adapters/configured";');
+    expect(files["src/index.ts"]).not.toContain("@poc/");
+    expect(JSON.parse(files["package.json"]!).dependencies["@tangebricks/gateway-adapters"]).toBe("workspace:*");
   });
 
   test("an $import option whose requiredWhen names an unknown setting is refused", () => {

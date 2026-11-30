@@ -80,6 +80,27 @@ describe("bundleWorker with brickSourceRoot", () => {
     expect(fromTree.code).not.toMatch(/from\s*["'](?:@poc|@tangebricks)\//);
   });
 
+  test("a build assembled before the package rename (@poc/* imports) bundles in every mode, as the renamed build does", { timeout: 240_000 }, async () => {
+    const assembled = assemble(INVOICE_FLOW_BLUEPRINT, catalog);
+    if (!assembled.ok) throw new Error(assembled.errors.join("; "));
+    const preRename = Object.fromEntries(Object.entries(assembled.files).map(([p, text]) => [p, text.replaceAll("@tangebricks/", "@poc/")]));
+    expect(preRename["src/index.ts"]).toMatch(/from "@poc\//);
+    // one level below out/<project>/: the workers tests load every out/*/src/index.ts, and these @poc/* files are not theirs
+    const oldDir = join(OUT_DIR, "pre-rename", "bundle-pre-rename-build");
+    const newDir = join(OUT_DIR, "pre-rename", "bundle-renamed-build");
+    await writeProject(oldDir, preRename);
+    await writeProject(newDir, assembled.files);
+    const tree = releaseTree("9.8.5");
+
+    for (const mode of [{}, { resolveRepoBricks: true }, { brickSourceRoot: tree }]) {
+      const old = await bundleWorker({ projectDir: oldDir, demoHtml: "<p>demo</p>", ...mode });
+      const renamed = await bundleWorker({ projectDir: newDir, demoHtml: "<p>demo</p>", ...mode });
+      expect(old.code, JSON.stringify(mode)).not.toMatch(/from\s*["'](?:@poc|@tangebricks)\//);
+      expect(old.inputs, JSON.stringify(mode)).toBe(renamed.inputs);
+      if ("brickSourceRoot" in mode) expect(old.code).toContain(MARKER);
+    }
+  });
+
   test("refuses a folder that is not a source tree of this repository", async () => {
     const empty = mkdtempSync(join(tmpdir(), "px-not-a-tree-"));
     dirs.push(empty);

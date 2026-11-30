@@ -117,6 +117,21 @@ export const SEED = { A: 1234, B: 567 } as const;
 export const SPEND = 200;
 export const TOP_UP = 500;
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/**
+ * Story 6.15 rename shim: H12 was recorded live before the packages were renamed from @poc/* to @tangebricks/*, and a
+ * scanned file changed only by that rename is still the file the run scanned. When its hash differs, it is compared once
+ * more with every "@tangebricks/" in its text mapped back to "@poc/", and only an exact match is accepted; any other edit
+ * still leaves the check unreported. Story 6.16 removes this shim once H12 is re-recorded live.
+ */
+export const RENAME_SHIM_6_15 = { from: "@tangebricks/", to: "@poc/" } as const;
+
+/** Whether a scanned file's text now is the text the run hashed (exactly, or but for the 6.15 package rename). */
+export function scannedAsRecorded(recorded: string | undefined, text: string): boolean {
+  if (recorded === undefined) return false;
+  if (recorded === sha256(text)) return true;
+  return text.includes(RENAME_SHIM_6_15.from) && recorded === sha256(text.replaceAll(RENAME_SHIM_6_15.from, RENAME_SHIM_6_15.to));
+}
 export const canonical12 = (calls: H12Calls): string => `${JSON.stringify(calls, null, 2)}\n`;
 export const formatCredits = (n: number): string => n.toLocaleString("en-US");
 
@@ -470,7 +485,7 @@ export function evaluateH12(input: H12EvaluationInput): H12Evaluation {
   // 3. no glue code: the page, the widget and the tests that mount it contain no network code of their own
   {
     const files = GLUE_SCAN_FILES.filter((p) => input.sources[p] !== undefined);
-    const hashesAgree = files.length === GLUE_SCAN_FILES.length && files.every((p) => input.result.scanned[p] === sha256(input.sources[p]!));
+    const hashesAgree = files.length === GLUE_SCAN_FILES.length && files.every((p) => scannedAsRecorded(input.result.scanned[p], input.sources[p]!));
     const clean = files.every(
       (p) =>
         !NETWORK_CODE.test(

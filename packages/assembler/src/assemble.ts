@@ -1,4 +1,4 @@
-import { BlueprintSchema, IMPORTABLE_MODULES, capabilityReference, entryBindingClash, formatIssues, secretNames } from "./schemas.ts";
+import { BlueprintSchema, IMPORTABLE_MODULES, capabilityReference, entryBindingClash, formatIssues, normalizeImportSpecifier, secretNames } from "./schemas.ts";
 import type { ObservabilityConfig } from "./schemas.ts";
 import { lintMigration } from "../../deploy/src/migration-lint.ts";
 import {
@@ -328,10 +328,11 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
           // Story 3.6: first-party code imported into the entry; only a first-party brick in the main worker takes it.
           // An option whose requiredWhen does not hold is neither checked nor wired.
           if (value.requiredWhen && !conditionHolds(value.requiredWhen, brick.settings)) continue;
-          const where = `${brick.id}: option "${name}" of ${route.factory} imports ${value.export} from ${value.$import}`;
+          const from = normalizeImportSpecifier(value.$import);
+          const where = `${brick.id}: option "${name}" of ${route.factory} imports ${value.export} from ${from}`;
           if (brick.manifest.isolation === "dispatch" || brick.manifest.trust !== "first-party") {
             errors.push(`${where}, which only a first-party, non-isolated brick may take`);
-          } else if (!IMPORTABLE_MODULES.includes(value.$import)) {
+          } else if (!IMPORTABLE_MODULES.includes(from)) {
             errors.push(`${where}, which is not an importable module`);
           } else if (entryBindingClash(value.export)) {
             errors.push(`${where}, which cannot be imported into the assembled entry: ${entryBindingClash(value.export)}`);
@@ -1156,7 +1157,7 @@ function importedPackages(ordered: Chosen[]): string[] {
       for (const value of Object.values(options)) {
         if (typeof value !== "object" || value === null || !("$import" in value)) continue;
         if (value.requiredWhen && !conditionHolds(value.requiredWhen, brick.settings)) continue;
-        names.add(value.$import.split("/").slice(0, 2).join("/"));
+        names.add(normalizeImportSpecifier(value.$import).split("/").slice(0, 2).join("/"));
       }
     }
   }
@@ -1311,7 +1312,7 @@ function renderEntry(
       if (typeof value === "object" && value !== null && "$import" in value) {
         // Story 3.6: left out (and its package not imported) while its requiredWhen does not hold.
         if (value.requiredWhen && !conditionHolds(value.requiredWhen, settings)) return [];
-        use(value.$import, value.export);
+        use(normalizeImportSpecifier(value.$import), value.export);
       }
       if (typeof value === "object" && value !== null && "$permissions" in value) {
         // Story 3.4: every enabled brick's declared permissions, as a literal.

@@ -15,6 +15,8 @@ Changed:
   belongs to someone else; the owner holds `@tangebricks`). Imports, dependencies, the assembler's emitted code, its
   emitted `package.json` and "Assembled by" headers, the catalog, the bundler's aliases, eject, the lint and import
   rules, the docs and the tests use the new names. Nothing is published to npm.
+- Brick sources changed (package names only) without version bumps. The next release's snapshots will show those
+  bricks with `sourceChanged` at the same version.
 - Ejected apps: the README now says the `@tangebricks/*` packages are installed from `vendor/` (`file:`), not from npm.
 - Unchanged: env, secret and binding names (`POC_ACCESS_KEY`, the `x-poc-key` header, `PX_*`, ...), the `poc:*`
   scripts, the `/poc/*` routes and the `projectx` bin.
@@ -23,8 +25,16 @@ Migration note (the only places the old names are still read):
 
 - A project assembled before the rename has files that start with `// Assembled by @poc/assembler` or
   `// Emitted by @poc/assembler`. An upgrade still classifies them as generated (`classifyAssembledFile`).
-- A release source tree cut before the rename (story 6.1's `brickSourceRoot`) imports `@poc/*`. The bundler resolves
-  those imports inside that tree as their `@tangebricks/*` names.
+- The bundler resolves every `@poc/<name>` import, from any importer and with or without `brickSourceRoot`, as the
+  `@tangebricks/<name>` import it was renamed to. So a stored build assembled before the rename (promoted, rolled back
+  to or served from a cached revision) is still bundled and deployed, and so is a release source tree cut before it
+  (story 6.1).
+- A brick manifest written before the rename names its `$import` module `@poc/...`. The manifest schema (and so
+  `build-catalog`) and the assembler read it as `@tangebricks/...` (`normalizeImportSpecifier`); any other value is
+  checked as before.
+- H12's "no glue code" check compares the files it scans with the hashes the live run took. A scanned file that differs
+  only by the rename (every `@tangebricks/` back to `@poc/` gives the recorded hash exactly) still matches; any other
+  edit leaves the check unreported. This shim goes when story 6.16 re-records H12 live.
 - Code outside this repository that imports `@poc/*` (a vendored tarball, an ejected app) keeps working with the copies
   it has. It switches names when it next takes packages from a commit with the rename.
 

@@ -10,7 +10,7 @@ evidence stay in git history. This file records what each one measured last, why
   executed (a multiplication, a JSONPath extract and a WebAssembly image decode); the other 287 were shown to load, not to be correct.
 - **Retired:** 2026-11-06, by the owner's decision, as a one-off cleanup (not a plan story). Merge message: "Retire the vendored
   Dafthunk bridge and hypothesis H4 (restore from tag dafthunk-bridge-final)".
-- **Reason:** no product code uses the bridge. No app, brick or package imports the `dafthunk` bridge package, `scripts/build-catalog.ts` excluded the
+- **Reason:** no product code uses the bridge. No app, brick or package imports `@poc/dafthunk`, `scripts/build-catalog.ts` excluded the
   adapter by default, and the catalog's only node pack is `core-nodes`. Keeping it cost a 666-file vendored tree, special test
   configuration (wasm and Node-API workarounds) and a hypothesis that no longer guards anything we ship.
 - **Restore tag:** `dafthunk-bridge-final` (the last commit with the bridge intact, `d74ac2a`). The tag is local; push it before
@@ -18,7 +18,7 @@ evidence stay in git history. This file records what each one measured last, why
 - **What was removed:** `vendor/dafthunk`, `packages/dafthunk` (adapter, census, H4 tests), `shim/dafthunk-runtime.ts`,
   `scripts/{vendor-sync,vendor-check,read-dafthunk-lock,run-census,run-load,survey-imports,survey-runnable,mutate-h4,make-test-png}.ts`,
   the evidence files `evidence/census.json` and `evidence/load-results.json` (only the H4 census test produced them), the
-  `@dafthunk/*` aliases and the wasm plugin in `vitest.workers.config.ts`, the `dafthunk` bridge package dependency and the `vendor:*`, `poc:load`,
+  `@dafthunk/*` aliases and the wasm plugin in `vitest.workers.config.ts`, the `@poc/dafthunk` dependency and the `vendor:*`, `poc:load`,
   `poc:census` and `poc:h4` scripts.
 - **Not removed at the time:** the third-party devDependencies that only the vendored nodes used (`@cf-wasm/*`, `@gltf-transform/core`,
   `@mapbox/martini`, `d3-*`, `geotiff`, `exifreader` and similar) and the Dafthunk entries in `scripts/build-ua-graph.ts`. Story 1.31

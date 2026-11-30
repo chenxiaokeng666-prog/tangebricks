@@ -186,10 +186,30 @@ function repoBrickAliases(root = repoRoot): Record<string, string> {
 }
 
 /**
- * Story 6.15 migration note: the first-party packages were named @poc/* before they were renamed to @tangebricks/*. A
- * release tree cut before the rename still imports them by the old names; inside such a tree they resolve as the new ones.
+ * Story 6.15 migration note: the first-party packages were named @poc/* before they were renamed to @tangebricks/*.
+ * Files assembled before the rename (a stored build promoted, rolled back to or served from a cached revision) and
+ * release trees cut before it still import the old names. Every bundle resolves an @poc/<name> import, from any
+ * importer, exactly as the @tangebricks/<name> import it was renamed to.
  */
 const PRE_RENAME_SCOPE = "@poc/";
+const NEW_SCOPE = "@tangebricks/";
+
+function preRenamePlugin(aliases: Readonly<Record<string, string>> = {}): Plugin {
+  return {
+    name: "pre-rename-scope",
+    setup(build: PluginBuild) {
+      build.onResolve({ filter: /^@poc\// }, async (args) => {
+        if (args.pluginData === "pre-rename-scope") return undefined;
+        const renamed = `${NEW_SCOPE}${args.path.slice(PRE_RENAME_SCOPE.length)}`;
+        const aliased = aliases[renamed];
+        if (aliased) return { path: resolve(aliased) };
+        const found = await build.resolve(renamed, { importer: args.importer, resolveDir: args.resolveDir, kind: args.kind, pluginData: "pre-rename-scope" });
+        if (found.errors.length > 0) return { errors: found.errors };
+        return { path: found.path, external: found.external, sideEffects: found.sideEffects };
+      });
+    },
+  };
+}
 
 /** Story 6.1: the source-tree plugin (see BundleWorkerOptions.brickSourceRoot). */
 function brickSourcePlugin(sourceRoot: string): Plugin {
@@ -204,12 +224,11 @@ function brickSourcePlugin(sourceRoot: string): Plugin {
       // A bare package name: not relative, not absolute, not a runtime module (node:*, cloudflare:*).
       build.onResolve({ filter: /^[^./\\][^:]*$/ }, async (args) => {
         if (args.pluginData === "brick-source-root") return undefined;
-        const fromTree = args.importer !== "" && inside(args.importer);
-        const path = fromTree && args.path.startsWith(PRE_RENAME_SCOPE) ? `@tangebricks/${args.path.slice(PRE_RENAME_SCOPE.length)}` : args.path;
+        const path = args.path;
         if (path === "@tangebricks/assembler/catalog") return { path: catalogFile };
         const brick = bricks[path];
         if (brick) return { path: brick };
-        if (!fromTree) return undefined;
+        if (!args.importer || !inside(args.importer)) return undefined;
         // A dependency of the release's own source: resolved from the same place in this repository.
         const mirrored = join(repoRoot, relative(root, dirname(args.importer)));
         const found = await build.resolve(path, { resolveDir: mirrored, kind: args.kind, pluginData: "brick-source-root" });
@@ -218,6 +237,16 @@ function brickSourcePlugin(sourceRoot: string): Plugin {
       });
     },
   };
+}
+
+/** How bare imports resolve: the release tree's bricks, this repository's bricks, or node_modules; always with the 6.15 remap. */
+function resolution(options: BundleWorkerOptions): { plugins: Plugin[]; alias?: Record<string, string> } {
+  if (options.brickSourceRoot) return { plugins: [preRenamePlugin(), brickSourcePlugin(options.brickSourceRoot)] };
+  if (options.resolveRepoBricks) {
+    const alias = repoBrickAliases();
+    return { plugins: [preRenamePlugin(alias)], alias };
+  }
+  return { plugins: [preRenamePlugin()] };
 }
 
 export async function bundleWorker(options: BundleWorkerOptions): Promise<WorkerBundle> {
@@ -261,7 +290,7 @@ export async function bundleWorker(options: BundleWorkerOptions): Promise<Worker
     mainFields: ["module", "main"],
     // node:* is left as an import the Workers runtime provides under nodejs_compat (compatibilityFlags says when it is needed).
     external: ["cloudflare:*", "node:*"],
-    ...(options.brickSourceRoot ? { plugins: [brickSourcePlugin(options.brickSourceRoot)] } : options.resolveRepoBricks ? { alias: repoBrickAliases() } : {}),
+    ...resolution(options),
     legalComments: "none",
     metafile: true,
     logLevel: "silent",

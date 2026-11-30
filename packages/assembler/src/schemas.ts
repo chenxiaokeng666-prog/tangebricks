@@ -19,6 +19,14 @@ const IMPORT_SPECIFIER = /^@tangebricks\/[a-z0-9][a-z0-9-]{0,39}(\/[a-z0-9][a-z0
  * reads its keys from the Worker's env and holds no state); adding one is a reviewed change here.
  */
 export const IMPORTABLE_MODULES: readonly string[] = Object.freeze(["@tangebricks/gateway-adapters/configured"]);
+/**
+ * Story 6.15 migration note: a manifest written before the packages were renamed from @poc/* to @tangebricks/* (a
+ * pre-rename release tree's) names a `$import` module by its old name. It is read as the renamed module, before the
+ * schema checks it and before the assembler renders it. Any other value is returned as it is.
+ */
+export function normalizeImportSpecifier(specifier: string): string {
+  return specifier.startsWith("@poc/") ? `@tangebricks/${specifier.slice("@poc/".length)}` : specifier;
+}
 const MOUNT_PATH = /^\/[A-Za-z0-9/_*-]{0,100}$/;
 // A guard path may also contain the token {entity}, which stands for each declared entity's name in turn.
 const GUARD_PATH = /^\/(?:[A-Za-z0-9/_*-]|\{entity\}){0,100}$/;
@@ -83,7 +91,11 @@ export const valueExpr = z.union([
    * package added) only while that condition on the brick's settings holds. Refused for an isolated or non-first-party
    * brick.
    */
-  z.strictObject({ $import: z.string().regex(IMPORT_SPECIFIER), export: identifier, requiredWhen: settingCondition.optional() }),
+  z.strictObject({
+    $import: z.preprocess((v) => (typeof v === "string" ? normalizeImportSpecifier(v) : v), z.string().regex(IMPORT_SPECIFIER)),
+    export: identifier,
+    requiredWhen: settingCondition.optional(),
+  }),
   /** The entities the owner declared, passed in as data (the assembler writes them to entities.json). */
   z.strictObject({ $entities: z.literal(true) }),
   z.strictObject({ $privacy: z.enum(["exportTenant", "eraseTenant"]) }),
