@@ -214,23 +214,43 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
   1. the version change and its kind (patch, minor or major), and for a major the acknowledgement it needs and whether it
      was given;
   2. the brick's release notes for the versions after `from` up to and including `to`. `pnpm catalog:build` reads each
-     brick's `CHANGELOG.md` into the catalog as `changelog` (`## <x.y.z> …` sections only, newest first, each cut to
-     2,000 characters), so Studio serves them. A version the changelog has no section for shows "No notes for x.y.z".
-     The notes are plain text: Studio renders them as text, never as HTML;
-  3. the migrations it adds (by the name the next build runs them as, compared with the deployed build's files; "not
-     known" when nothing is deployed). A destructive one is flagged with the same analysis the deploy plan uses, and
-     stays blocked until confirmed in the plan's destructive migration guard;
-  4. the settings that are added (with their default), removed, change their default, or need a value (the new
-     version's default is not accepted and the blueprint sets none), and any saved setting the new version refuses
-     (`checkSettingsUpgrade`, which refuses the deploy with `UPGRADE_REFUSED`).
+     brick's `CHANGELOG.md` (`## <x.y.z> …` sections only; `Unreleased` and prerelease headings such as `1.2.3-beta`
+     are skipped; newest first, each cut to 2,000 characters) into `catalog.json` and
+     `packages/assembler/changelogs.generated.ts`, which only Studio's API imports. The notes stay out of
+     `catalog.generated.ts` (the MCP Worker bundles it, and must hold no brick's prose or code) and out of the
+     catalogVersion hash (a changelog fix is not a new catalog). A version the changelog has no section for shows "No
+     notes for x.y.z". The notes are the changelog's markdown, shown as text: Studio never renders them as HTML;
+  3. the migrations it adds that have not run in the environment, decided as the deploy plan decides it: against the
+     environment's applied-migrations record, by name without the assembler's counter (so a renumbered migration and a
+     removed-and-re-added brick's migrations are not new), named as the planned build runs them (from its files when
+     the plan has assembled or reused one, else from the catalog as `<brick>__<file>`; "not known" when Studio's catalog
+     does not serve the version and no build of it is planned). A destructive one is flagged with the same analysis the
+     deploy plan uses, over everything already applied (brick, entity and custom migrations), and stays blocked until
+     confirmed in the plan's destructive migration guard;
+  4. the settings that are added (with their default), removed, changed (the plan compares the planned build's settings
+     with the deployed ones), change their default, need a value (the new version's default is not accepted and the
+     blueprint sets none) or hold a value the new version refuses, and any saved setting the new version refuses
+     (`checkSettingsUpgrade`, which refuses the deploy with `UPGRADE_REFUSED`). When Studio's catalog does not serve the
+     version (a promoted or cached build of another release), the settings are marked as not known.
 
-  `GET .../environments/:env/upgrades` answers it as `review` (the blueprint's bricks at the catalog's versions), and the
-  plan's `upgrades.review` reviews exactly the build that plan deploys (with its acknowledgements). The pure function is
-  `buildUpgradeReview` in `@poc/assembler`. In Studio the upgrade badge opens a "Review upgrade" dialog that continues to
-  the deploy plan (preview first, then promote); the deploy plan offers the review of the selected environment ("Review
-  upgrade") above its plan, next to the story 6.2 acknowledgement panel. MCP's `deploy_plan` answers the same review in
-  a compact form (`upgrades.review`, or `upgradeReview` on an `UPGRADE_MAJOR_REQUIRES_ACK` refusal), each version's notes
-  cut to 280 characters.
+  `GET .../environments/:env/upgrades` answers it as `review` for the next new revision (the blueprint's bricks at the
+  catalog's versions; `?acknowledgeUpgrades=a,b` marks acknowledgements as given). It reads the environment's build
+  history only when a blueprint brick is missing from the deployed lock (re-added), and then only each build's
+  `project.json`, for the latest 500 deployments, cached per build hash. The plan's `upgrades.review` reviews exactly the
+  build that plan deploys (a cached or promoted one too, with its acknowledgements). The pure function is
+  `buildUpgradeReview` in `@poc/assembler`. In Studio the upgrade badge opens a "Review upgrade" dialog that says which
+  environment it reviewed and continues to that environment's deploy plan; the deploy plan offers the review ("Review
+  upgrade") above its plan, next to the story 6.2 acknowledgement panel: of the next new revision until the plan has
+  loaded, then the plan's own. MCP's `deploy_plan` answers the same review in a compact form (`upgrades.review`, or
+  `upgradeReview` on an `UPGRADE_MAJOR_REQUIRES_ACK`, `UPGRADE_REFUSED` or `BRICK_DOWNGRADE_REFUSED` refusal, with the
+  agent's acknowledgements), bounded: the newest 3 versions per brick, each cut to 280 characters, at most 4,000
+  characters in all (a "more" marker says what was left out).
+- **Migrations are matched without their counter.** The assembler numbers an app's migrations with one counter across
+  all bricks, so a brick that adds a migration renumbers every later one. Every "has this run?" decision (the
+  provisioner, Studio's BYOC and sandbox plan and apply, the rollback plan, drift, the sandbox dispatcher, Studio's own
+  applied-migrations record and the upgrade review) compares `migrationKey` (the name without the counter) on both sides,
+  so a renumbered migration never runs twice and existing records with full names still match. A migration edited after
+  it ran is still `MIGRATION_EDITED` under its new counter.
 - **Stored builds keep their code.** Studio stores a build's assembled files, not the uploaded Worker (a bundle is several
   MB, more than a D1 row holds, and differs per environment), so a promotion, a rollback or a cached revision is bundled
   again. Before that, the brick versions the bundler would resolve (default: the catalog Studio serves; a bundler that

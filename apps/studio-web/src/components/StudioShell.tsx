@@ -123,6 +123,7 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
   // Story 6.3: the upgrade review opened from the badge, and whether the deploy plan opens with its review expanded.
   const [upgradeReviewOpen, setUpgradeReviewOpen] = useState(false);
   const [deployModalReviewOpen, setDeployModalReviewOpen] = useState(false);
+  const [deployModalEnv, setDeployModalEnv] = useState<"preview" | "production">("preview");
   const upgradeBadgeRef = useRef<HTMLButtonElement>(null);
   const [zeroCredModalOpen, setZeroCredModalOpen] = useState(false);
   const [moveToByocModalOpen, setMoveToByocModalOpen] = useState(false);
@@ -859,8 +860,10 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
         open={upgradeReviewOpen}
         upgrades={topBarUpgrades}
         onClose={closeUpgradeReview}
-        onContinue={() => {
+        onContinue={(envName) => {
           setUpgradeReviewOpen(false);
+          // the deploy plan of the environment the review described
+          setDeployModalEnv(envName);
           setDeployModalReviewOpen(true);
           setTopBarDeployModalOpen(true);
         }}
@@ -870,11 +873,12 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
         open={topBarDeployModalOpen}
         projectSlug={displayProjectName}
         orgId={activeOrg?.id}
-        initialEnvName="preview"
+        initialEnvName={deployModalEnv}
         initialReviewOpen={deployModalReviewOpen}
         onClose={() => {
           setTopBarDeployModalOpen(false);
           setDeployModalReviewOpen(false);
+          setDeployModalEnv("preview");
         }}
         onDeployed={() => {
           window.dispatchEvent(new CustomEvent("studio:environments-updated"));

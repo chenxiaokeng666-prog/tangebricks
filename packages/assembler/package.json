@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./catalog": "./catalog.generated.ts",
+    "./changelogs": "./changelogs.generated.ts",
     "./schedules": "./src/schedules.ts"
   },
   "dependencies": {

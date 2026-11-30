@@ -159,4 +159,79 @@ describe("the upgrade review (story 6.3)", () => {
     await waitFor(() => expect(within(modal).getByTestId("deploy-plan-upgrade-review")).toBeTruthy());
     expect(within(modal).getByTestId("deploy-plan-review-upgrade-toggle").getAttribute("aria-expanded")).toBe("true");
   });
+
+  it("the badge's review continues to the environment it reviewed, says which, keeps Tab inside and closes on its own Escape", async () => {
+    const production = { ...upgrades, envName: "production" };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (/\/environments\/[a-z]+\/upgrades/.test(url)) return json(production);
+      if (/\/environments(\?|$)/.test(url))
+        return json({
+          project: "acme-saas",
+          orgId: "org_acme",
+          activeToken: null,
+          environments: [{ envName: "production", deployedRev: 3, buildHash: "a".repeat(64) }],
+          sandbox: null,
+        });
+      return json({});
+    });
+    render(<StudioApp />);
+    const badge = await screen.findByTestId("topbar-upgrade-badge");
+    fireEvent.click(badge);
+    const dialog = await screen.findByTestId("upgrade-review-dialog");
+    expect(within(dialog).getByTestId("upgrade-review-dialog-env").textContent).toContain("production");
+    // Tab from the last control wraps to the first, Shift+Tab from the first to the last
+    const cont = within(dialog).getByTestId("upgrade-review-dialog-continue");
+    const close = within(dialog).getByTestId("upgrade-review-dialog-close");
+    cont.focus();
+    fireEvent.keyDown(cont, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(cont);
+    fireEvent.keyDown(cont, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("upgrade-review-dialog")).toBeNull());
+    expect(document.activeElement).toBe(badge);
+    fireEvent.click(badge);
+    fireEvent.click(within(await screen.findByTestId("upgrade-review-dialog")).getByTestId("upgrade-review-dialog-continue"));
+    const modal = await screen.findByTestId("deploy-plan-modal");
+    expect(within(modal).getByTestId("deploy-plan-env-tab-production").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("once the plan has loaded, the review is the plan's own (the build it deploys); before, the next new revision's", async () => {
+    const planReview: UpgradeReviewPayload = { bricks: [{ ...REVIEW.bricks[0]!, id: "plan-only-brick" }] };
+    let releasePlan: () => void = () => {};
+    const planHeld = new Promise<void>((resolve) => (releasePlan = resolve));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (/\/environments\/preview\/upgrades/.test(url)) return json(upgrades);
+      if (/\/environments\/preview\/plan/.test(url)) {
+        await planHeld;
+        return json({
+          project: "acme-saas",
+          envName: "preview",
+          revision: 8,
+          action: "update",
+          worker: { scriptName: "px-acme-saas-preview", currentBuildHash: "a".repeat(64), nextBuildHash: "b".repeat(64), changed: true },
+          d1: { databaseName: "px-acme-saas-preview-db", createDatabase: false, pendingMigrations: [], pendingMigrationSql: {}, destructiveWarnings: [] },
+          queues: [],
+          cronTriggers: { currentCrons: [], nextCrons: [], schedulesCount: 0, changed: false },
+          workflows: [],
+          secrets: [],
+          blockers: [],
+          upgrades: { upgradeAvailable: true, highest: "patch", review: planReview },
+        });
+      }
+      return json({});
+    });
+    render(<DeployPlanModal open projectSlug="acme-saas" orgId="org_acme" initialEnvName="preview" initialReviewOpen onClose={() => {}} />);
+    const source = await screen.findByTestId("deploy-plan-upgrade-review-source");
+    expect(source.getAttribute("data-source")).toBe("next-revision");
+    expect(screen.getByTestId("deploy-plan-upgrade-review-brick-credit-wallet")).toBeTruthy();
+    releasePlan();
+    await waitFor(() => expect(screen.getByTestId("deploy-plan-upgrade-review-source").getAttribute("data-source")).toBe("plan"));
+    expect(screen.getByTestId("deploy-plan-upgrade-review-brick-plan-only-brick")).toBeTruthy();
+    expect(screen.queryByTestId("deploy-plan-upgrade-review-brick-credit-wallet")).toBeNull();
+    // the toggle stayed mounted throughout
+    expect(screen.getByTestId("deploy-plan-review-upgrade-toggle").getAttribute("aria-expanded")).toBe("true");
+  });
 });

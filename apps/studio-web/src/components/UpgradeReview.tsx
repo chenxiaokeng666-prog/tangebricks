@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef } from "react";
-import type { Ref } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, Ref } from "react";
 import type { EnvironmentUpgradesPayload, UpgradeReviewBrickPayload, UpgradeReviewPayload } from "../api.ts";
 
 // Story 6.3: the upgrade review. Before a builder previews an upgrade, Studio shows for each brick whose version moves:
 // the version change (and a major's acknowledgement), the brick's release notes for the versions it gains, the
 // migrations it adds (a destructive one flagged, and still blocked until confirmed in the deploy plan), and the settings
-// that change or need a value. Release notes are plain text from the brick's changelog: rendered as text, never as HTML.
+// that change or need a value. Release notes are the changelog's markdown, shown as text: never rendered as HTML.
 
 function formatValue(value: unknown): string {
   return value === undefined ? "(none)" : JSON.stringify(value);
@@ -17,10 +17,14 @@ function settingLine(s: UpgradeReviewBrickPayload["settings"][number]): string {
       return `added, default ${formatValue(s.to)}`;
     case "removed":
       return `removed (was ${formatValue(s.from)})`;
+    case "changed":
+      return `changes from ${formatValue(s.from)} to ${formatValue(s.to)}`;
     case "default-changed":
       return `default changes from ${formatValue(s.from)} to ${formatValue(s.to)}`;
+    case "invalid":
+      return `${formatValue(s.from)} is refused by the new version${s.problem ? ` (${s.problem})` : ""}`;
     default:
-      return "has no value";
+      return `has no value${s.problem ? ` (${s.problem})` : ""}`;
   }
 }
 
@@ -37,9 +41,14 @@ export interface UpgradeReviewProps {
   testIdPrefix: string;
   id?: string;
   headingRef?: Ref<HTMLHeadingElement>;
+  /**
+   * What the review describes: the build a loaded deploy plan deploys ("plan"), or the next new revision assembled from
+   * Studio's catalog ("next-revision", before a plan has loaded and from the upgrade badge).
+   */
+  source?: "plan" | "next-revision";
 }
 
-export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, headingRef }: UpgradeReviewProps) {
+export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, headingRef, source = "next-revision" }: UpgradeReviewProps) {
   const headingId = useId();
   const bricks = review?.bricks ?? [];
   if (bricks.length === 0) return null;
@@ -57,10 +66,14 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
         tabIndex={-1}
         className="font-bold text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        Upgrade review: {bricks.length} brick{bricks.length === 1 ? "" : "s"} change
+        Upgrade review of {source === "plan" ? "the build this plan deploys" : "the next new revision"}: {bricks.length} brick
+        {bricks.length === 1 ? "" : "s"} change
       </h4>
-      <p className="text-text-secondary">
-        What the next deploy changes, brick by brick: read it before you deploy to preview, then promote. Nothing changes until you deploy.
+      <p data-testid={`${p}-source`} data-source={source} className="text-text-secondary">
+        {source === "plan"
+          ? "What this plan's build changes against what runs here, brick by brick (a cached or promoted build included)."
+          : "What the next new revision, assembled from this Studio's catalog, changes against what runs here."}{" "}
+        Read it before you deploy to preview, then promote. Nothing changes until you deploy. Release notes are the changelog&apos;s markdown, shown as text.
       </p>
       <ul className="space-y-3">
         {bricks.map((b) => {
@@ -106,7 +119,9 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
               <div data-testid={`${p}-migrations-${b.id}`} className="space-y-1">
                 <div className="font-semibold text-text-secondary">Migrations</div>
                 {b.migrations === null ? (
-                  <div className="text-[11px] text-text-secondary">Not known: nothing is deployed here to compare with.</div>
+                  <div className="text-[11px] text-text-secondary">
+                    Not known: this Studio&apos;s catalog does not serve {b.to}, and no build of it is planned.
+                  </div>
                 ) : b.migrations.length === 0 ? (
                   <div className="text-[11px] text-text-secondary">No new migrations</div>
                 ) : (
@@ -134,7 +149,9 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
 
               <div data-testid={`${p}-settings-${b.id}`} className="space-y-1">
                 <div className="font-semibold text-text-secondary">Settings</div>
-                {b.settings.length === 0 && b.settingErrors.length === 0 ? (
+                {b.settingsUnknown ? (
+                  <div className="text-[11px] text-text-secondary">Not known: this Studio&apos;s catalog does not serve {b.to}.</div>
+                ) : b.settings.length === 0 && b.settingErrors.length === 0 ? (
                   <div className="text-[11px] text-text-secondary">No settings change</div>
                 ) : (
                   <ul className="space-y-1">
@@ -166,33 +183,55 @@ export interface UpgradeReviewDialogProps {
   open: boolean;
   upgrades: EnvironmentUpgradesPayload | null;
   onClose: () => void;
-  /** Continue to the deploy plan (preview first, then promote). */
-  onContinue: () => void;
+  /** Continue to the deploy plan of the environment reviewed (preview first, then promote). */
+  onContinue: (envName: "preview" | "production") => void;
 }
 
-/** Story 6.3: the review reached from the top bar's upgrade badge, with the way on to the deploy plan. */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Story 6.3: the review reached from the top bar's upgrade badge, with the way on to the deploy plan of that environment. */
 export function UpgradeReviewDialog({ open, upgrades, onClose, onContinue }: UpgradeReviewDialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
-    titleRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    if (open) titleRef.current?.focus();
+  }, [open]);
   if (!open || !upgrades) return null;
-  const envName = upgrades.envName;
+  const envName: "preview" | "production" = upgrades.envName === "production" ? "production" : "preview";
+  // Escape closes this dialog only, and Tab stays inside it
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (e.key !== "Tab" || !panelRef.current) return;
+    const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (items.length === 0) return;
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === titleRef.current || !panelRef.current.contains(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !panelRef.current.contains(active))) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   return (
     <div
       data-testid="upgrade-review-dialog"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upgrade-review-dialog-title"
+      onKeyDown={onKeyDown}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
     >
-      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-lg bg-surface-overlay border border-border-strong shadow-2xl p-6 space-y-4 text-text-primary">
+      <div
+        ref={panelRef}
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-lg bg-surface-overlay border border-border-strong shadow-2xl p-6 space-y-4 text-text-primary"
+      >
         <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
           <h3
             id="upgrade-review-dialog-title"
@@ -212,6 +251,10 @@ export function UpgradeReviewDialog({ open, upgrades, onClose, onContinue }: Upg
             ✕
           </button>
         </div>
+        <p data-testid="upgrade-review-dialog-env" className="text-xs text-text-secondary">
+          This review compares what runs in <span className="font-mono text-text-primary">{envName}</span> with the next new revision; the deploy plan opens on{" "}
+          <span className="font-mono text-text-primary">{envName}</span>.
+        </p>
         {upgrades.review && upgrades.review.bricks.length > 0 ? (
           <UpgradeReview review={upgrades.review} testIdPrefix="upgrade-review-dialog" />
         ) : (
@@ -229,10 +272,10 @@ export function UpgradeReviewDialog({ open, upgrades, onClose, onContinue }: Upg
           <button
             type="button"
             data-testid="upgrade-review-dialog-continue"
-            onClick={onContinue}
+            onClick={() => onContinue(envName)}
             className="px-4 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs hover:opacity-90"
           >
-            Continue to the deploy plan (preview)
+            Continue to the deploy plan ({envName})
           </button>
         </div>
       </div>

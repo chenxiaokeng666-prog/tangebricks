@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { buildCatalog, renderChangelogsSource } from "../../../scripts/build-catalog.ts";
+import { brickChangelogs } from "../changelogs.generated.ts";
 import { assemble, buildUpgradeReview, changelogExcerpt, lockOfFiles, parseChangelog, upgradeAckKey } from "../src/index.ts";
 import type { Catalog, ProjectLock } from "../src/index.ts";
 import { catalog } from "../catalog.generated.ts";
@@ -57,11 +61,22 @@ describe("parseChangelog", () => {
     expect(long.endsWith("[…]")).toBe(true);
   });
 
-  test("the catalog carries every brick's changelog, bounded", () => {
+  test("a prerelease or build heading is not that release", () => {
+    expect(Object.keys(parseChangelog("## 1.2.3-beta.1 — preview\n- early\n## 1.2.3+build.5\n- x\n## 1.2.2\n- done"))).toEqual(["1.2.2"]);
+  });
+
+  test("every brick's changelog is in changelogs.generated.ts (bounded, current), and none of it is in the catalog module", () => {
+    const root = resolve(import.meta.dirname, "..", "..", "..");
+    expect(readFileSync(join(root, "packages", "assembler", "changelogs.generated.ts"), "utf8").replace(/\r\n/g, "\n")).toBe(
+      renderChangelogsSource(buildCatalog(root)),
+    );
     for (const [id, entry] of Object.entries(catalog.bricks)) {
-      expect(entry.changelog, id).toBeDefined();
-      expect(entry.changelog![entry.manifest.version], `${id} notes for its own version`).toBeDefined();
-      for (const text of Object.values(entry.changelog!)) expect(text.length).toBeLessThanOrEqual(2000);
+      // the catalog module is bundled into the MCP Worker: it holds manifests and migrations, never a brick's prose
+      expect(entry.changelog, id).toBeUndefined();
+      const log = brickChangelogs[id];
+      expect(log, id).toBeDefined();
+      expect(log![entry.manifest.version], `${id} notes for its own version`).toBeDefined();
+      for (const text of Object.values(log!)) expect(text.length).toBeLessThanOrEqual(2000);
     }
   });
 
@@ -124,11 +139,22 @@ describe("buildUpgradeReview", () => {
     const brick = review.bricks[0]!;
     expect(brick).toMatchObject({ id: BRICK, from, to, kind: "minor", acknowledgement: null });
     expect(brick.changelog).toEqual([{ version: to, notes: null }]);
-    expect(brick.migrations).toEqual([{ name: "0099_review_column.sql" }]);
+    expect(brick.migrations).toEqual([{ name: `${BRICK}__0099_review_column.sql` }]);
     expect(brick.settings).toEqual([
-      { setting: "reviewContact", change: "added", to: "", needsValue: true },
+      { setting: "reviewContact", change: "added", to: "", needsValue: true, problem: expect.stringContaining("reviewContact") },
       { setting: "reviewLimit", change: "added", to: 3 },
     ]);
+    // a value the blueprint sets that the new version refuses: invalid, with why
+    const refused = buildUpgradeReview({
+      baseline: lockA,
+      next: nextOf(cat, IDS),
+      catalog: cat,
+      previousFiles: filesA,
+      blueprintConfig: { [BRICK]: { reviewContact: "Not An Email", reviewLimit: 99 } },
+    });
+    expect(refused.bricks[0]!.settings.find((x) => x.setting === "reviewLimit")).toMatchObject({ change: "added", problem: expect.any(String) });
+    expect(refused.bricks[0]!.settings.find((x) => x.setting === "reviewContact")).toMatchObject({ change: "added", problem: expect.any(String) });
+    expect(refused.bricks[0]!.settings.find((x) => x.setting === "reviewContact")!.needsValue).toBeUndefined();
     // with the next build, the migration is named as the build runs it; the blueprint sets the contact, so the build
     // assembles and nothing needs a value
     const configured = assemble({ ...blueprint, bricks: [...blueprint.bricks.slice(0, 2), { id: BRICK, config: { reviewContact: "ops@example.com" } }] }, cat);
@@ -164,7 +190,7 @@ describe("buildUpgradeReview", () => {
     const review = buildUpgradeReview({ baseline: lockA, next: nextOf(cat, IDS), catalog: cat, previousFiles: filesA });
     const brick = review.bricks[0]!;
     expect(brick.migrations).toHaveLength(1);
-    expect(brick.migrations![0]!.name).toBe("0099_drop.sql");
+    expect(brick.migrations![0]!.name).toBe(`${BRICK}__0099_drop.sql`);
     expect(brick.migrations![0]!.destructive).toBeTruthy();
     expect(brick.settings.find((s) => s.setting === firstSetting)).toEqual({ setting: firstSetting, change: "removed", from: firstDef.default });
     expect(brick.settings.some((s) => s.change === "default-changed")).toBe(true);
@@ -172,7 +198,7 @@ describe("buildUpgradeReview", () => {
     expect(brick.settingErrors.join("\n")).toContain(`setting ${BRICK}.${firstSetting}`);
     // a caller's own analysis (Studio's deploy plan) decides what is destructive
     const custom = buildUpgradeReview({ baseline: lockA, next: nextOf(cat, IDS), catalog: cat, previousFiles: filesA, destructive: () => null });
-    expect(custom.bricks[0]!.migrations).toEqual([{ name: "0099_drop.sql" }]);
+    expect(custom.bricks[0]!.migrations).toEqual([{ name: `${BRICK}__0099_drop.sql` }]);
   });
 
   test("a major shows its acknowledgement, needed or given; notes with markup stay plain text", () => {
@@ -207,5 +233,57 @@ describe("buildUpgradeReview", () => {
     const review = buildUpgradeReview({ baseline, next: nextOf(cat, IDS), catalog: cat, previousFiles: filesA });
     expect(review.bricks.map((b) => b.id).sort()).toEqual([BRICK, OTHER].sort());
     expect(review.bricks.find((b) => b.id === OTHER)).toMatchObject({ from: "0.9.0", settings: [] });
+  });
+
+  test("the planner's rules: renumbered migrations and a re-added brick's are not new; the next build's settings; a version the catalog does not serve", () => {
+    // a brick ordered before BRICK adds a migration: every later file gets a new counter
+    const first = lockA.bricks![0]!.id;
+    expect(first).not.toBe(BRICK);
+    const firstFrom = lockA.bricks![0]!.version;
+    const [fa, fb] = firstFrom.split(".").map(Number) as [number, number, number];
+    const to = `${fa}.${fb + 1}.0`;
+    const cat = release(catalog, first, to, (e) => {
+      e.manifest.migrations = [...e.manifest.migrations, "migrations/0098_first_extra.sql"];
+      e.files["migrations/0098_first_extra.sql"] = "ALTER TABLE mw_workspaces ADD COLUMN review_flag INTEGER;\n";
+    });
+    const filesB = assembled(cat);
+    const renamed = Object.keys(filesB).filter((p) => p.startsWith(`migrations/`) && p.includes(`_${BRICK}__`) && !(p in filesA));
+    expect(renamed.length).toBeGreaterThan(0); // the later brick's files did move to new counters
+    const ledger = Object.keys(filesA)
+      .filter((p) => p.startsWith("migrations/"))
+      .map((p) => p.slice("migrations/".length));
+    const review = buildUpgradeReview({ baseline: lockA, next: nextOf(cat, IDS), catalog: cat, appliedMigrations: ledger, nextFiles: filesB });
+    expect(review.bricks.map((b) => b.id)).toEqual([first]);
+    expect(review.bricks[0]!.migrations).toEqual([{ name: expect.stringMatching(new RegExp(`^\\d{4}_${first}__0098_first_extra\\.sql$`)) }]);
+
+    // a re-added brick (in the baseline by high-water mark only) whose migrations the ledger already ran: none listed
+    const reAdded: ProjectLock = { bricks: [...lockA.bricks!.filter((b) => b.id !== BRICK), { id: BRICK, version: `${maj}.${min}.${pat}` }] };
+    const patch = release(catalog, BRICK, `${maj}.${min}.${pat + 1}`);
+    const again = buildUpgradeReview({ baseline: reAdded, next: nextOf(patch, IDS), catalog: patch, appliedMigrations: ledger, nextFiles: assembled(patch) });
+    expect(again.bricks.find((b) => b.id === BRICK)!.migrations).toEqual([]);
+
+    // the build being deployed: its lock's settings against the baseline's
+    const nextLockSettings: Record<string, unknown> = { ...lockA.bricks!.find((b) => b.id === BRICK)!.settings, extraSetting: 7 };
+    const firstKey = Object.keys(nextLockSettings)[0]!;
+    nextLockSettings[firstKey] = "changed-value";
+    const fromBuild = buildUpgradeReview({
+      baseline: lockA,
+      next: nextOf(patch, IDS),
+      catalog: patch,
+      appliedMigrations: ledger,
+      nextSettings: new Map([[BRICK, nextLockSettings]]),
+    });
+    expect(fromBuild.bricks[0]!.settings).toEqual(
+      expect.arrayContaining([
+        { setting: "extraSetting", change: "added", to: 7 },
+        { setting: firstKey, change: "changed", from: expect.anything(), to: "changed-value" },
+      ]),
+    );
+
+    // a version the catalog does not serve (a promoted or cached build): migrations from the build, settings unknown
+    const elsewhere = buildUpgradeReview({ baseline: lockA, next: new Map([[BRICK, "9.9.9"]]), catalog, appliedMigrations: ledger, nextFiles: filesA });
+    expect(elsewhere.bricks[0]).toMatchObject({ id: BRICK, to: "9.9.9", migrations: [], settings: [], settingsUnknown: true, settingErrors: [] });
+    const unknown = buildUpgradeReview({ baseline: lockA, next: new Map([[BRICK, "9.9.9"]]), catalog, appliedMigrations: ledger });
+    expect(unknown.bricks[0]!.migrations).toBeNull();
   });
 });

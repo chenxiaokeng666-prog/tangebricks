@@ -102,7 +102,9 @@ export function DeployPlanModal({
 
   // Story 6.3: the upgrade review of the selected environment (what the next deploy changes, brick by brick), and
   // whether it is expanded. Each request gets a number; an answer to any but the latest one is dropped.
-  const [upgrades, setUpgrades] = useState<EnvironmentUpgradesPayload | null>(null);
+  // the answer, with the project and environment it is for (an older answer stays only to keep the toggle mounted)
+  const [upgrades, setUpgradesState] = useState<{ for: string; payload: EnvironmentUpgradesPayload } | null>(null);
+  const [upgradesLoading, setUpgradesLoading] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(initialReviewOpen);
   const upgradesRequest = useRef(0);
   // bumped after a deploy, so the review shows what is left to upgrade then
@@ -143,18 +145,36 @@ export function DeployPlanModal({
   // Story 6.3: the selected environment's upgrade review. An older Studio (or none deployed) has none: nothing shows.
   useEffect(() => {
     const request = ++upgradesRequest.current;
-    setUpgrades(null);
-    if (!open || !projectSlug) return;
+    if (!open || !projectSlug) {
+      setUpgradesState(null);
+      setUpgradesLoading(false);
+      return;
+    }
+    // the previous answer stays shown (its toggle disabled) until this one arrives, so focus is never lost
+    setUpgradesLoading(true);
     fetchEnvironmentUpgrades(projectSlug, envName, orgId)
       .then((res) => {
-        if (request === upgradesRequest.current) setUpgrades(res);
+        if (request === upgradesRequest.current) setUpgradesState({ for: `${projectSlug}\n${envName}`, payload: res });
       })
       .catch(() => {
-        if (request === upgradesRequest.current) setUpgrades(null);
+        if (request === upgradesRequest.current) setUpgradesState(null);
+      })
+      .finally(() => {
+        if (request === upgradesRequest.current) setUpgradesLoading(false);
       });
   }, [open, projectSlug, orgId, envName, upgradesNonce]);
 
-  const reviewBricks = upgrades?.upgradeAvailable ? (upgrades.review?.bricks ?? []) : [];
+  // Story 6.3: once a plan has loaded, its own review (the build it deploys, a cached or promoted one too); before that,
+  // or from a Studio whose plan carries none, the review of the next new revision (GET upgrades).
+  const planReview = plan?.upgrades?.review;
+  const reviewSource: "plan" | "next-revision" = plan && planReview ? "plan" : "next-revision";
+  const current = upgrades && upgrades.for === `${projectSlug}\n${envName}` ? upgrades.payload : null;
+  const shownReview = reviewSource === "plan" ? planReview : current?.upgradeAvailable ? current.review : undefined;
+  const reviewBricks = shownReview?.bricks ?? [];
+  const reviewBusy = upgradesLoading || loadingPlan;
+  // while a new answer loads, the bar stays (toggle disabled) if the last one offered a review
+  const keepBarWhileLoading = reviewBusy && Boolean(upgrades?.payload.upgradeAvailable && (upgrades.payload.review?.bricks.length ?? 0) > 0);
+  const reviewHighest = reviewSource === "plan" ? (plan?.upgrades?.highest ?? null) : (current?.highest ?? null);
 
   // Opened from the upgrade badge with the review expanded: focus goes to the review once it has loaded (once per opening).
   const reviewFocusedOnOpen = useRef(false);
@@ -488,19 +508,28 @@ export function DeployPlanModal({
         </div>
 
         {/* Story 6.3: the upgrade review, before anything is deployed to preview and promoted */}
-        {reviewBricks.length > 0 && (
+        {(reviewBricks.length > 0 || keepBarWhileLoading) && (
           <div data-testid="deploy-plan-upgrade-available" className="space-y-3">
             <div className="p-3 rounded-md bg-surface-raised border border-border-strong text-xs flex items-center justify-between gap-3 flex-wrap">
-              <span className="text-text-primary">
-                Upgrade available ({upgrades?.highest ?? "patch"}) for <span className="font-mono">{envName}</span>: {reviewBricks.length} brick
-                {reviewBricks.length === 1 ? "" : "s"} change. Review it before you deploy.
+              <span className="text-text-primary" aria-live="polite">
+                {reviewBricks.length > 0 ? (
+                  <>
+                    Upgrade available ({reviewHighest ?? "patch"}) for <span className="font-mono">{envName}</span>: {reviewBricks.length} brick
+                    {reviewBricks.length === 1 ? "" : "s"} change. Review it before you deploy.
+                  </>
+                ) : (
+                  "Checking for brick upgrades…"
+                )}
               </span>
               <button
                 type="button"
                 data-testid="deploy-plan-review-upgrade-toggle"
                 aria-expanded={reviewOpen}
                 aria-controls={reviewRegionId}
+                // while it loads: aria-disabled, not disabled, so a focused toggle keeps focus
+                aria-disabled={reviewBricks.length === 0 || undefined}
                 onClick={() => {
+                  if (reviewBricks.length === 0) return;
                   const next = !reviewOpen;
                   setReviewOpen(next);
                   if (next) requestAnimationFrame(() => reviewHeadingRef.current?.focus());
@@ -511,7 +540,15 @@ export function DeployPlanModal({
               </button>
             </div>
             <div id={reviewRegionId}>
-              {reviewOpen && <UpgradeReview review={upgrades?.review} acknowledged={acknowledged} testIdPrefix="deploy-plan" headingRef={reviewHeadingRef} />}
+              {reviewOpen && (
+                <UpgradeReview
+                  review={shownReview}
+                  acknowledged={acknowledged}
+                  testIdPrefix="deploy-plan"
+                  headingRef={reviewHeadingRef}
+                  source={reviewSource}
+                />
+              )}
             </div>
           </div>
         )}

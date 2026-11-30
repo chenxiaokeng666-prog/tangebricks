@@ -581,7 +581,7 @@ describe("Studio brick upgrades (story 6.1)", () => {
       expect(brick).toMatchObject({ from: A, to: minor, kind: "minor", acknowledgement: null });
       // the notes as written (Studio renders them as text)
       expect(brick.changelog).toEqual([{ version: minor, notes }]);
-      expect(brick.migrations!.map((m) => m.name)).toEqual(["0098_review_column.sql", "0099_review_scratch_drop.sql"]);
+      expect(brick.migrations!.map((m) => m.name)).toEqual([`${BRICK}__0098_review_column.sql`, `${BRICK}__0099_review_scratch_drop.sql`]);
       expect(brick.migrations![0]!.destructive).toBeUndefined();
       expect(String(brick.migrations![1]!.destructive)).toContain("cw_review_scratch");
       expect(brick.settings).toEqual([{ setting: "reviewLimit", change: "added", to: 3 }]);
@@ -594,6 +594,16 @@ describe("Studio brick upgrades (story 6.1)", () => {
         changelog: [{ version: otherMajor, notes: null }],
         migrations: [],
       });
+
+      // the agent's acknowledgements, passed to GET upgrades (as MCP does on a refusal), show as given
+      const withAck = await on(
+        "GET",
+        `${P}/preview/upgrades?acknowledgeUpgrades=${encodeURIComponent(upgradeAckKey(other.id, otherMajor))}`,
+        undefined,
+        session,
+        orgId,
+      );
+      expect(reviewOf(withAck.body).find((b) => b.id === other.id)!.acknowledgement).toEqual({ key: upgradeAckKey(other.id, otherMajor), acknowledged: true });
 
       // ---- the plan of the reviewed upgrade, acknowledged: the same review of exactly the build it deploys
       await w.acceptUpgrade(on);
@@ -640,7 +650,10 @@ describe("Studio brick upgrades (story 6.1)", () => {
       const compactBrick = compact.find((b) => b.brick === BRICK)!;
       expect(compactBrick.move).toBe(`${A} -> ${minor} (minor)`);
       expect((compactBrick.notes as string[])[0]).toContain('<script>alert("review")</script>');
-      expect(compactBrick.migrations).toEqual(["0098_review_column.sql", "0099_review_scratch_drop.sql (destructive, blocked until confirmed)"]);
+      expect(compactBrick.migrations).toEqual([
+        `${BRICK}__0098_review_column.sql`,
+        `${BRICK}__0099_review_scratch_drop.sql (destructive, blocked until confirmed)`,
+      ]);
       expect(compactBrick.settings).toEqual(["reviewLimit added (default 3)"]);
       const acked = await tool("deploy_plan", { project: PROJECT, env: "preview", acknowledgeUpgrades: [ack] });
       expect(acked.isError, JSON.stringify(acked.body).slice(0, 400)).toBe(false);
@@ -657,7 +670,109 @@ describe("Studio brick upgrades (story 6.1)", () => {
         reviewContact: { type: "string", default: "", maxLength: 100, pattern: "^[a-z]+@[a-z.]+$" },
       };
       const needing = await w.studioOn(needs)("GET", `${P}/preview/upgrades`, undefined, session, orgId);
-      expect(reviewOf(needing.body).find((b) => b.id === BRICK)!.settings).toEqual([{ setting: "reviewContact", change: "added", to: "", needsValue: true }]);
+      expect(reviewOf(needing.body).find((b) => b.id === BRICK)!.settings).toEqual([
+        { setting: "reviewContact", change: "added", to: "", needsValue: true, problem: expect.stringContaining("reviewContact") },
+      ]);
+    },
+  );
+
+  test(
+    "story 6.3 review: an earlier brick's new migration renumbers the later ones; only it is pending and runs, nothing re-runs; the review is the server's own (re-added brick, cached build)",
+    { timeout: 180_000 },
+    async () => {
+      const w = await world();
+      const { session, orgId } = w;
+      const P = `/api/projects/${PROJECT}/environments`;
+      const EXTRA = "feature-flags";
+      const ops = (on: ReturnType<typeof w.studioOn>, list: unknown[]) =>
+        on("POST", `/api/projects/${PROJECT}/ops`, { summary: "edit", ops: list }, session, orgId);
+      // A with the extra brick, to preview and production; then the extra brick removed (deployed to preview)
+      expect((await ops(w.call, [{ opId: "ff-on", type: "enable_brick", brickId: EXTRA, config: {} }])).status).toBe(200);
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+      expect((await w.call("POST", `${P}/production/promote`, {}, session, orgId)).status).toBe(200);
+      expect((await ops(w.call, [{ opId: "ff-off", type: "remove_brick", brickId: EXTRA }])).status).toBe(200);
+      const previewA = await w.call("POST", `${P}/preview/deploy`, {}, session, orgId);
+      expect(previewA.status, JSON.stringify(previewA.body).slice(0, 400)).toBe(200);
+      const live = (await w.lockIn("preview"))!;
+      const filesBefore = await w.filesIn("preview");
+      const migrationsBefore = Object.keys(filesBefore).filter((p) => p.startsWith("migrations/"));
+      // the first brick in the app's order adds a migration: every later migration file gets a new counter
+      const first = live.bricks![0]!.id;
+      const firstFrom = live.bricks![0]!.version;
+      const [fa, fb] = firstFrom.split(".").map(Number) as [number, number, number];
+      const firstTo = `${fa}.${fb + 1}.0`;
+      const extraFrom = shipped.bricks[EXTRA]!.manifest.version;
+      const [ea, eb, ec] = extraFrom.split(".").map(Number) as [number, number, number];
+      const release = withVersion(shipped, A);
+      const entry = release.bricks[first]!;
+      entry.manifest.version = firstTo;
+      entry.manifest.migrations = [...entry.manifest.migrations, "migrations/0097_review_extra.sql"];
+      entry.files["migrations/0097_review_extra.sql"] = "CREATE TABLE IF NOT EXISTS review_extra (id TEXT PRIMARY KEY, note TEXT);\n";
+      release.bricks[EXTRA]!.manifest.version = `${ea}.${eb}.${ec + 1}`;
+      release.catalogVersion = createHash("sha256").update(`${release.catalogVersion}:${first}@${firstTo}`).digest("hex");
+      const on = w.studioOn(release);
+      // the extra brick is added back (at a patch): its migrations already ran in this environment
+      expect((await ops(on, [{ opId: "ff-back", type: "enable_brick", brickId: EXTRA, config: {} }])).status).toBe(200);
+      await w.acceptUpgrade(on);
+
+      type ReviewBrick = { id: string; migrations: Array<{ name: string }> | null };
+      const newKey = `${first}__0097_review_extra.sql`;
+      // ---- GET upgrades: the first brick's one new migration; the re-added brick lists none
+      const got = ((await on("GET", `${P}/preview/upgrades`, undefined, session, orgId)).body.review as { bricks: ReviewBrick[] }).bricks;
+      expect(got.find((b) => b.id === first)!.migrations).toEqual([{ name: newKey }]);
+      expect(got.find((b) => b.id === EXTRA)!.migrations).toEqual([]);
+
+      // ---- the plan: only the genuinely new migration is pending (the renumbered ones and the re-added brick's are not)
+      const plan = await on("POST", `${P}/preview/plan`, {}, session, orgId);
+      expect(plan.status, JSON.stringify(plan.body).slice(0, 400)).toBe(200);
+      const pending = (plan.body.d1 as { pendingMigrations: string[] }).pendingMigrations;
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatch(new RegExp(`^\\d{4}_${newKey.replace(/[.]/g, "\\.")}$`));
+      const planned = (plan.body.upgrades as { review: { bricks: ReviewBrick[] } }).review.bricks;
+      expect(planned.find((b) => b.id === first)!.migrations).toEqual([{ name: pending[0] }]);
+      expect(planned.find((b) => b.id === EXTRA)!.migrations).toEqual([]);
+      // the build did renumber: files of later bricks moved to new counters
+      const filesAfterPlan = (await w.studio.env.STUDIO_DB.prepare("SELECT files_json FROM builds WHERE build_hash = ?")
+        .bind(String(plan.body.buildHash ?? (plan.body.worker as { nextBuildHash: string }).nextBuildHash))
+        .first<{ files_json: string }>())!;
+      const renumbered = Object.keys(JSON.parse(filesAfterPlan.files_json) as Record<string, string>).filter(
+        (p) => p.startsWith("migrations/") && !migrationsBefore.includes(p) && !p.endsWith(newKey),
+      );
+      expect(renumbered.length).toBeGreaterThan(0);
+
+      // ---- deploy: the account's ledger gets exactly one new row, and nothing ran twice
+      const ledger = () =>
+        w.fake
+          .rows(String((plan.body.d1 as { databaseName: string }).databaseName), "SELECT name FROM _projectx_migrations ORDER BY rowid")
+          .map((r) => String(r.name));
+      const before = ledger();
+      const deployed = await on("POST", `${P}/preview/deploy`, {}, session, orgId);
+      expect(deployed.status, JSON.stringify(deployed.body).slice(0, 600)).toBe(200);
+      const after = ledger();
+      expect(after.slice(0, before.length)).toEqual(before);
+      expect(after.slice(before.length)).toEqual([pending[0]]);
+      // Studio's own record keeps the names that ran, and adds only the new one
+      const state = await w.studio.env.STUDIO_DB.prepare("SELECT deployed_state_json FROM project_environments WHERE project_id = ? AND env_name = 'preview'")
+        .bind(PROJECT)
+        .first<{ deployed_state_json: string }>();
+      const recorded = (JSON.parse(state!.deployed_state_json) as { appliedMigrations: string[] }).appliedMigrations;
+      expect(recorded.filter((n) => n.endsWith(newKey))).toEqual([pending[0]]);
+      expect(new Set(recorded.map((n) => n.replace(/^\d+_/, ""))).size).toBe(recorded.length);
+      // a plan of the same revision again: nothing pending, no review left
+      const again = await on("POST", `${P}/preview/plan`, {}, session, orgId);
+      expect((again.body.d1 as { pendingMigrations: string[] }).pendingMigrations).toEqual([]);
+
+      // ---- production's plan reuses preview's cached build: its review is of that build (the server's own)
+      const prodPlan = await on("POST", `${P}/production/plan`, {}, session, orgId);
+      expect(prodPlan.status, JSON.stringify(prodPlan.body).slice(0, 400)).toBe(200);
+      expect(prodPlan.body.reusedCachedBuild).toBe(true);
+      const prodReview = (prodPlan.body.upgrades as { review: { bricks: Array<ReviewBrick & { from: string; to: string }> } }).review.bricks;
+      expect(prodReview.find((b) => b.id === first)).toMatchObject({ from: firstFrom, to: firstTo, migrations: [{ name: pending[0] }] });
+      // production still runs the extra brick (never removed there): a patch, nothing new to run
+      expect(prodReview.find((b) => b.id === EXTRA)!.migrations).toEqual([]);
+      expect((prodPlan.body.d1 as { pendingMigrations: string[] }).pendingMigrations).toEqual([pending[0]]);
+      const promoted = await on("POST", `${P}/production/promote`, {}, session, orgId);
+      expect(promoted.status, JSON.stringify(promoted.body).slice(0, 600)).toBe(200);
     },
   );
 

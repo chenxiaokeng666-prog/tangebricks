@@ -2759,7 +2759,7 @@ const deployPlan: Tool = {
       const ackNeeded = upgradeAckIssue(body);
       if (ackNeeded) {
         // Story 6.3: the review the owner reads before acknowledging (the release notes among it), as Studio shows it.
-        const review = await upgradeReviewOf(studioRequest, args.project, targetEnv);
+        const review = await upgradeReviewOf(studioRequest, args.project, targetEnv, args.acknowledgeUpgrades ?? []);
         return {
           isError: true,
           text: JSON.stringify(
@@ -2779,11 +2779,17 @@ const deployPlan: Tool = {
             ? String((body.error as { message: string }).message)
             : "Deploy plan blocked";
         const actionable = buildDeployBlockerActionableIssue(errMsg, { connectionsUrl });
+        // Story 6.3: a refused upgrade (a setting the new version refuses, a downgrade) comes with the review as well
+        const review =
+          errCode === "UPGRADE_REFUSED" || errCode === "BRICK_DOWNGRADE_REFUSED"
+            ? await upgradeReviewOf(studioRequest, args.project, targetEnv, args.acknowledgeUpgrades ?? [])
+            : null;
         return {
           isError: true,
           text: JSON.stringify(
             scrubMcpSecrets({
               ...body,
+              ...(review ? { upgradeReview: review } : {}),
               issues: [actionable],
               blockers: [actionable],
             }),
@@ -2850,65 +2856,100 @@ function upgradesOf(raw: unknown): { upgrades?: Record<string, unknown> } {
 
 /** Story 6.3: how long one version's release notes may be in MCP's compact review (Studio shows the catalog's full excerpt). */
 const MCP_REVIEW_NOTES_MAX = 280;
+/** At most this many versions' notes per brick (the newest; the rest are counted). */
+const MCP_REVIEW_VERSIONS_MAX = 3;
+/** The whole compact review stays under this many characters (notes are cut harder, then bricks are left out, with a marker). */
+const MCP_REVIEW_CHARS_MAX = 4000;
 
 function clip(text: string, max: number): string {
   const chars = Array.from(text.replace(/\s+/g, " ").trim());
   return chars.length <= max ? chars.join("") : `${chars.slice(0, max - 2).join("")} …`;
 }
 
+type ReviewEntry = {
+  id?: unknown;
+  from?: unknown;
+  to?: unknown;
+  kind?: unknown;
+  acknowledgement?: { key?: unknown; acknowledged?: unknown } | null;
+  changelog?: Array<{ version?: unknown; notes?: unknown }>;
+  migrations?: Array<{ name?: unknown; destructive?: unknown }> | null;
+  settings?: Array<{ setting?: unknown; change?: unknown; from?: unknown; to?: unknown; needsValue?: unknown; problem?: unknown }>;
+  settingsUnknown?: unknown;
+  settingErrors?: unknown[];
+};
+
+function compactBrick(b: ReviewEntry, notesMax: number): Record<string, unknown> {
+  const ack = b.acknowledgement && typeof b.acknowledgement === "object" ? b.acknowledgement : null;
+  const changelog = b.changelog ?? [];
+  const shown = changelog.slice(-MCP_REVIEW_VERSIONS_MAX);
+  const notes = shown.map((c) =>
+    typeof c.notes === "string" && c.notes.length > 0 ? `${String(c.version)}: ${clip(c.notes, notesMax)}` : `${String(c.version)}: no notes`,
+  );
+  if (changelog.length > shown.length) notes.unshift(`(${changelog.length - shown.length} earlier versions' notes: see Studio's upgrade review)`);
+  return {
+    brick: String(b.id),
+    move: `${String(b.from)} -> ${String(b.to)} (${String(b.kind)})`,
+    ...(ack ? { acknowledgement: `${String(ack.key)} ${ack.acknowledged === true ? "given" : "needed"}` } : {}),
+    notes,
+    migrations:
+      b.migrations === null || b.migrations === undefined
+        ? "not known (Studio's catalog does not serve this version and no build of it is planned)"
+        : b.migrations.map((m) => (m.destructive ? `${String(m.name)} (destructive, blocked until confirmed)` : String(m.name))),
+    settings:
+      b.settingsUnknown === true
+        ? "not known (Studio's catalog does not serve this version)"
+        : (b.settings ?? []).map((st) => {
+            const name = String(st.setting);
+            const needs = st.needsValue === true ? ", needs a value" : "";
+            if (st.change === "added") return `${name} added (default ${JSON.stringify(st.to)})${needs}`;
+            if (st.change === "removed") return `${name} removed (was ${JSON.stringify(st.from)})`;
+            if (st.change === "changed") return `${name} ${JSON.stringify(st.from)} -> ${JSON.stringify(st.to)}`;
+            if (st.change === "default-changed") return `${name} default ${JSON.stringify(st.from)} -> ${JSON.stringify(st.to)}${needs}`;
+            if (st.change === "invalid")
+              return `${name}=${JSON.stringify(st.from)} refused by the new version${typeof st.problem === "string" ? ` (${st.problem})` : ""}`;
+            return `${name} needs a value`;
+          }),
+    ...(Array.isArray(b.settingErrors) && b.settingErrors.length > 0 ? { settingErrors: b.settingErrors.map(String) } : {}),
+  };
+}
+
 /**
  * Story 6.3: Studio's upgrade review in a compact form for an agent's context: per moving brick its move, the
- * acknowledgement a major needs (and whether it was given), each version's release notes cut to MCP_REVIEW_NOTES_MAX
- * ("no notes" when the changelog has none), the migrations it adds (marked when destructive) and the settings that
- * change or need a value. The same information Studio's review shows; null when nothing moves.
+ * acknowledgement a major needs (and whether it was given), the newest versions' release notes cut short ("no notes"
+ * when the changelog has none), the migrations it adds (marked when destructive) and the settings that change or need a
+ * value. The same information Studio's review shows, bounded: the notes are cut harder and then bricks left out (with a
+ * "more" marker) to stay under MCP_REVIEW_CHARS_MAX. Null when nothing moves.
  */
 function compactUpgradeReview(raw: unknown): Array<Record<string, unknown>> | null {
-  const bricks = typeof raw === "object" && raw !== null && Array.isArray((raw as { bricks?: unknown }).bricks) ? (raw as { bricks: unknown[] }).bricks : [];
-  const out = bricks.flatMap((entry) => {
-    if (typeof entry !== "object" || entry === null) return [];
-    const b = entry as {
-      id?: unknown;
-      from?: unknown;
-      to?: unknown;
-      kind?: unknown;
-      acknowledgement?: { key?: unknown; acknowledged?: unknown } | null;
-      changelog?: Array<{ version?: unknown; notes?: unknown }>;
-      migrations?: Array<{ name?: unknown; destructive?: unknown }> | null;
-      settings?: Array<{ setting?: unknown; change?: unknown; from?: unknown; to?: unknown; needsValue?: unknown }>;
-      settingErrors?: unknown[];
-    };
-    const ack = b.acknowledgement && typeof b.acknowledgement === "object" ? b.acknowledgement : null;
-    return [
-      {
-        brick: String(b.id),
-        move: `${String(b.from)} -> ${String(b.to)} (${String(b.kind)})`,
-        ...(ack ? { acknowledgement: `${String(ack.key)} ${ack.acknowledged === true ? "given" : "needed"}` } : {}),
-        notes: (b.changelog ?? []).map((c) =>
-          typeof c.notes === "string" && c.notes.length > 0 ? `${String(c.version)}: ${clip(c.notes, MCP_REVIEW_NOTES_MAX)}` : `${String(c.version)}: no notes`,
-        ),
-        migrations:
-          b.migrations === null || b.migrations === undefined
-            ? "unknown (no deployed build)"
-            : b.migrations.map((m) => (m.destructive ? `${String(m.name)} (destructive, blocked until confirmed)` : String(m.name))),
-        settings: (b.settings ?? []).map((st) => {
-          const name = String(st.setting);
-          const needs = st.needsValue === true ? ", needs a value" : "";
-          if (st.change === "added") return `${name} added (default ${JSON.stringify(st.to)})${needs}`;
-          if (st.change === "removed") return `${name} removed (was ${JSON.stringify(st.from)})`;
-          if (st.change === "default-changed") return `${name} default ${JSON.stringify(st.from)} -> ${JSON.stringify(st.to)}${needs}`;
-          return `${name} needs a value`;
-        }),
-        ...(Array.isArray(b.settingErrors) && b.settingErrors.length > 0 ? { settingErrors: b.settingErrors.map(String) } : {}),
-      },
-    ];
-  });
-  return out.length > 0 ? out : null;
+  const bricks = (
+    typeof raw === "object" && raw !== null && Array.isArray((raw as { bricks?: unknown }).bricks) ? (raw as { bricks: unknown[] }).bricks : []
+  ).filter((e): e is ReviewEntry => typeof e === "object" && e !== null);
+  if (bricks.length === 0) return null;
+  for (const notesMax of [MCP_REVIEW_NOTES_MAX, 120, 40]) {
+    const out = bricks.map((b) => compactBrick(b, notesMax));
+    if (JSON.stringify(out).length <= MCP_REVIEW_CHARS_MAX) return out;
+  }
+  const out: Array<Record<string, unknown>> = [];
+  for (const b of bricks) {
+    const next = compactBrick(b, 40);
+    if (JSON.stringify([...out, next]).length > MCP_REVIEW_CHARS_MAX - 120) break;
+    out.push(next);
+  }
+  out.push({ more: `${bricks.length - out.length} more brick(s) change: see Studio's upgrade review (GET .../upgrades)` });
+  return out;
 }
 
 /** Story 6.3: an environment's upgrade review from Studio (GET .../upgrades), compact; null when Studio has none. */
-async function upgradeReviewOf(studioRequest: StudioRequestFn, project: string, env: string): Promise<Array<Record<string, unknown>> | null> {
+async function upgradeReviewOf(
+  studioRequest: StudioRequestFn,
+  project: string,
+  env: string,
+  acknowledgeUpgrades: readonly string[] = [],
+): Promise<Array<Record<string, unknown>> | null> {
   try {
-    const res = await studioRequest(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/upgrades`, { method: "GET" });
+    const qs = acknowledgeUpgrades.length > 0 ? `?${new URLSearchParams({ acknowledgeUpgrades: acknowledgeUpgrades.join(",") }).toString()}` : "";
+    const res = await studioRequest(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/upgrades${qs}`, { method: "GET" });
     if (!res.ok) return null;
     return compactUpgradeReview(((await res.json()) as { review?: unknown }).review);
   } catch {
