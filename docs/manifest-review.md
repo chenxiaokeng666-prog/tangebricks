@@ -158,6 +158,37 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
   - Contains `bricks: { [id]: { version, capabilities: { [cap]: version } } }`.
   - Contains top-level `capabilities: { [cap]: { provider: brickId, version } }` recording resolved capability versions next to brick versions.
 
+### Upgrading bricks (story 6.1)
+
+- **Releases.** `pnpm release -- <0.x.y>` (or `--bump patch|minor`, or `--dry-run`) writes `releases/v0.x.y.json` (every
+  brick's id, version and a sha256 of its tracked source files, line endings normalised, plus the release's
+  `catalogVersion`), commits that one file signed off, and tags `v0.x.y` locally. It refuses a dirty tree, a
+  `catalog.generated.ts` that does not match the bricks, and an existing or older tag. It never pushes and never publishes;
+  pushing the tag is the owner's own step.
+- **Upgrade available.** Studio compares an environment's deployed lock (the `project.json` of its live build, or of the
+  deployment a rollback returned to) with the catalog it serves: `GET /api/projects/:project/environments/:env/upgrades`
+  lists each brick's `from`, `to` and `patch` / `minor` / `major` (a lock newer than the catalog is listed under
+  `downgrades`), the acknowledgements a major needs, and the reviewed change that applies it (a `set_metadata` op pinning
+  the blueprint to the catalog). The plan route answers the same as `upgrades`, so MCP's `deploy_plan` shows it, and the
+  Studio top bar shows "Upgrade available (patch | minor | major)".
+- **Applying.** The upgrade is a blueprint change, so it goes through review: proposed (an agent's `apply_ops` of it is a
+  proposal), accepted by the owner, deployed to preview, then promoted. A redeploy with no change reuses the same build
+  and never upgrades anything on its own.
+- **Refusals.** Studio's plan, deploy and promote (and MCP's `deploy_plan` / `deploy_apply`, which use them) assemble with
+  `previousLock` set to the deployed lock and check reused builds against it too. A major nobody acknowledged is refused
+  with `UPGRADE_MAJOR_REQUIRES_ACK` (and `requiresAcknowledgement: ["<brick>@<major>"]`); pass
+  `acknowledgeUpgrades: ["<brick>@<major>"]` to plan, deploy or promote (part of what an MCP approval binds). A downgrade
+  is refused with `BRICK_DOWNGRADE_REFUSED` (roll back instead), and a saved setting the new version no longer accepts with
+  `UPGRADE_REFUSED`. Nothing is deployed in any of these cases. A first deploy (no deployed lock) is unchanged, which is
+  why the existing live proofs, all of which start fresh, are unaffected. The acknowledgement parameter is the deliberate
+  escape hatch; its review UX is story 6.2.
+- **0 hand-merged files.** `diffAssembledProjects` (`@poc/assembler`) lists the files that differ between two assembled
+  projects: an upgrade may change only the lock (`project.json`) and files the assembler writes in full (its
+  `// Assembled by` / `// Emitted by` headers, its JSON, migrations). A changed `public/` asset or any other file is
+  reported as hand-merged.
+- **Rollback.** `POST .../environments/:env/rollback` re-uploads the target deployment's build; the environment's deployed
+  lock is that build's again, so the upgrade shows as available again. Code only: data restore is story 6.4.
+
 ### 4. Setting Lifecycle & Upgrade Re-Validation (UC8.3 / F-DEP-1)
 - **Setting Metadata**:
   - `settingDefinition` supports lifecycle fields across all types (`integer`, `enum`, `boolean`):

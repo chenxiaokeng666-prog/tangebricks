@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.1: tracer, two releases, one upgrade, one rollback
+
+Added:
+
+- **`pnpm release`.** Cuts a local release: `releases/v0.x.y.json` (each brick's id, version and source hash, and the
+  catalogVersion), a signed-off commit of it and a local tag `v0.x.y`. It never pushes and never publishes.
+- **Upgrade available.** `GET /api/projects/:project/environments/:env/upgrades` compares the environment's deployed lock
+  with Studio's catalog (per brick from, to, and patch, minor or major). The plan answer carries it as `upgrades`, MCP's
+  `deploy_plan` shows it, and the Studio top bar shows "Upgrade available".
+- **Upgrade refusals.** Studio's plan, deploy and promote (and MCP's deploy tools) pass the deployed lock as
+  `previousLock`: a major nobody acknowledged is refused with `UPGRADE_MAJOR_REQUIRES_ACK`, a downgrade with
+  `BRICK_DOWNGRADE_REFUSED`, before anything is built or written. `acknowledgeUpgrades: ["<brick>@<major>"]` acknowledges
+  a major. A first deploy is unchanged. Before this, a Studio redeploy could move a brick across a major silently.
+- **`diffAssembledProjects`** in `@poc/assembler`: an upgrade's diff may touch only the lock and generated files.
+- **`--upgrade-check`** for `scripts/live-studio-deploy.ts --blueprint reference-ai-saas`: the live drill (releases A and B
+  cut in a temporary clone, an upgrade proposed by an agent, accepted, previewed and promoted, a simulated major refused,
+  a rollback to A with the data intact). `bundleWorker` takes `brickSourceRoot` to bundle a build with its own release's
+  brick sources, and `createStudioApiApp` takes the `catalog` it serves.
+
 ### Story 3.11: refactor sweep (Phase 2a deferrals)
 
 Fixed:

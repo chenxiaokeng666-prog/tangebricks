@@ -126,6 +126,7 @@ describe("the assembler knows no brick", () => {
       "schemas.ts",
       "semver.ts",
       "tail-worker.ts",
+      "upgrades.ts",
     ]);
   });
 

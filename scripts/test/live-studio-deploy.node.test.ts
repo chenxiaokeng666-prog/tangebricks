@@ -51,8 +51,13 @@ import {
   referenceLlmCapsOps,
   runLiveStudioDeploy,
   runTeardownOnly,
+  UPGRADE_DRILL_CALLS_FILE,
+  UPGRADE_DRILL_RESULT_FILE,
 } from "../live-studio-deploy.ts";
 import type { CallLine } from "../live-studio-deploy.ts";
+import { UPGRADE_DRILL_BRICK, bumpVersion, catalogWithVersion } from "../lib/upgrade-drill.ts";
+import { UPGRADE_DRILL_MECHANISM } from "../lib/upgrade-drill-run.ts";
+import type { DrillReleases } from "../lib/upgrade-drill-run.ts";
 
 // Story R53: the live Studio deploy proof's whole flow, offline. Cloudflare's API is the fake (real SQLite D1, documented
 // shapes); the deployed Worker is stood in for by a small simulator that checks what the real gate and signed route check
@@ -1257,6 +1262,177 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       expect(callsText).not.toMatch(/fake-asset-(upload|completion)-/);
     },
   );
+
+  /** Story 6.1: the drill's releases in memory: A is this catalog, B a patch of the drill brick, the major a major over B. */
+  const drillReleases = (patch: Partial<DrillReleases> = {}): DrillReleases => {
+    const brick = UPGRADE_DRILL_BRICK;
+    const aVersion = catalog.bricks[brick]!.manifest.version;
+    const bVersion = bumpVersion(aVersion, "patch");
+    const bCatalog = catalogWithVersion(catalog, brick, bVersion);
+    return {
+      brick,
+      a: { tag: "v0.90.0", catalog, brickVersion: aVersion, snapshot: { catalogVersion: catalog.catalogVersion ?? "" } },
+      b: { tag: "v0.90.1", catalog: bCatalog, brickVersion: bVersion, snapshot: { catalogVersion: bCatalog.catalogVersion ?? "" } },
+      major: { catalog: catalogWithVersion(bCatalog, brick, bumpVersion(bVersion, "major")), brickVersion: bumpVersion(bVersion, "major"), simulated: true },
+      snapshotDiff: [{ id: brick, from: aVersion, to: bVersion, sourceChanged: true }],
+      ...patch,
+    };
+  };
+  /** The version of the drill brick in the lock a bundle is asked to build. */
+  const lockedVersion = (files: Record<string, string>) =>
+    (JSON.parse(files["project.json"] ?? "{}") as { bricks?: Array<{ id: string; version: string }> }).bricks?.find((b) => b.id === UPGRADE_DRILL_BRICK)
+      ?.version;
+
+  test(
+    "story 6.1 --upgrade-check: A deployed and checked, upgrade available (patch), proposed by the agent and accepted, preview then production on B with only generated files changed, a major refused with nothing written, rollback to A with the data intact; torn down",
+    { timeout: 240_000 },
+    async () => {
+      const { fake, root, lines, deps } = world();
+      const releases = drillReleases();
+      const bundledVersions: Array<string | undefined> = [];
+      let generated: string | null = null;
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        upgradeCheck: true,
+        upgradeReleases: releases,
+        bundle: async (input) => {
+          bundledVersions.push(lockedVersion(input.files));
+          return assetBundle(input);
+        },
+        workerFetch: referenceWorker(fake),
+        readGeneratedSecret: async (studio, project, name) => (generated = await readGeneratedSecretFromVault(studio, project, name)),
+      });
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect(result.completed).toBe(true);
+      const upgrade = (result.steps as Record<string, Record<string, unknown>>).upgrade!;
+      const [a, b] = [releases.a.brickVersion, releases.b.brickVersion];
+      expect(upgrade).toMatchObject({
+        ran: true,
+        brick: UPGRADE_DRILL_BRICK,
+        releases: { a: { tag: "v0.90.0", brickVersion: a }, b: { tag: "v0.90.1", brickVersion: b }, major: { simulated: true } },
+        atA: { lockVersion: a, signUp: 200, workspaceCreated: 201, checks: { healthz: 200, landing: 200, signIn: 200, workspaceFromAStillThere: true } },
+        available: { status: 200, upgradeAvailable: true, highest: "patch", bricks: [{ id: UPGRADE_DRILL_BRICK, from: a, to: b, kind: "patch" }] },
+        proposal: { agentSawUpgrade: { isError: false, highest: "patch" }, proposed: true, accepted: 200 },
+        upgraded: { lockVersion: b, lockChanged: true, bundleChanged: true, handMerged: [], checks: { signIn: 200, workspaceFromAStillThere: true } },
+        major: {
+          simulated: true,
+          available: { highest: "major", requiresAcknowledgement: [`${UPGRADE_DRILL_BRICK}@${releases.major.brickVersion.split(".")[0]}`] },
+          agentDeploy: { isError: true, code: "UPGRADE_MAJOR_REQUIRES_ACK" },
+          ownerDeploy: { status: 422, code: "UPGRADE_MAJOR_REQUIRES_ACK" },
+          nothingDeployed: true,
+          cloudflareWrites: 0,
+        },
+        rollback: {
+          lockVersion: a,
+          sameBuildAsA: true,
+          sameCodeAsA: true,
+          dataRestored: false,
+          upgradeAvailableAgain: { highest: "patch", upgradeAvailable: true },
+          checks: { healthz: 200, landing: 200, signIn: 200, workspaceFromAStillThere: true },
+        },
+      });
+      // only the lock and generated files changed between A's build and B's
+      const changed = (upgrade.upgraded as { changedFiles: Array<{ path: string; class: string }> }).changedFiles;
+      expect(changed.map((c) => c.path)).toContain("project.json");
+      expect(changed.every((c) => c.class === "lock" || c.class === "generated")).toBe(true);
+      // every build was bundled from its own release: A twice (preview, production), B twice, A again on the rollback; the
+      // major was never bundled
+      expect(bundledVersions).toEqual([a, a, b, b, a]);
+      // no model call is possible and nothing was paid for
+      expect(result.steps).not.toHaveProperty("payment");
+      expect(result.teardown!.leftBehind).toEqual([]);
+      expect(fake.state().scripts).toEqual([]);
+
+      const resultText = readFileSync(join(root, "evidence", "deployed", UPGRADE_DRILL_RESULT_FILE), "utf8");
+      const callsText = readFileSync(join(root, "evidence", "deployed", UPGRADE_DRILL_CALLS_FILE), "utf8");
+      expect(JSON.parse(resultText)).toMatchObject({ blueprint: "reference-ai-saas", upgradeCheck: true, completed: true });
+      expect(resultText).toContain(UPGRADE_DRILL_MECHANISM.slice(0, 40));
+      expect(resultText).not.toContain("fake-subdomain");
+      for (const secret of [TOKEN, ACCOUNT, ROOT_SECRET, generated!]) {
+        expect(resultText).not.toContain(secret);
+        expect(callsText).not.toContain(secret);
+        expect(lines.join("\n")).not.toContain(secret);
+      }
+      const integrity = JSON.parse(readFileSync(join(root, "evidence", "deployed", "integrity.json"), "utf8")) as { files: Record<string, unknown> };
+      expect(integrity.files[`evidence/deployed/${UPGRADE_DRILL_RESULT_FILE}`]).toBeDefined();
+    },
+  );
+
+  test(
+    "story 6.1 --upgrade-check: an upgrade that breaks the app stops the drill at the checks after B, and it still tears down",
+    { timeout: 240_000 },
+    async () => {
+      const { fake, root, lines, deps } = world();
+      const releases = drillReleases();
+      let brokenFrom = Number.POSITIVE_INFINITY;
+      let bundles = 0;
+      const app = referenceWorker(fake);
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        upgradeCheck: true,
+        upgradeReleases: releases,
+        bundle: async (input) => {
+          bundles += 1;
+          // from B's production build on, sign-in fails
+          if (input.envName === "production" && lockedVersion(input.files) === releases.b.brickVersion) brokenFrom = bundles;
+          return assetBundle(input);
+        },
+        workerFetch: async (request) =>
+          bundles >= brokenFrom && new URL(request.url).pathname === "/api/auth/sign-in/email" ? new Response("{}", { status: 500 }) : app(request),
+      });
+      expect(result.completed).toBe(false);
+      expect(result.stoppedBecause, lines.join("\n")).toMatch(/the checks at B/);
+      expect(result.teardown!.leftBehind).toEqual([]);
+      expect(fake.state().scripts).toEqual([]);
+      expect(fake.state().databases).toEqual([]);
+      expect(readdirSync(join(root, "evidence", "deployed", "attempts")).some((f) => f.endsWith(UPGRADE_DRILL_RESULT_FILE))).toBe(true);
+    },
+  );
+
+  test(
+    "story 6.1 --upgrade-check: release B must patch exactly the drill brick; otherwise the drill stops before it deploys anything",
+    { timeout: 120_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      const releases = drillReleases();
+      const twoBricks = drillReleases({ snapshotDiff: [...releases.snapshotDiff, { id: "core-auth", from: "2.2.0", to: "2.2.1", sourceChanged: true }] });
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        upgradeCheck: true,
+        upgradeReleases: twoBricks,
+        bundle: assetBundle,
+        workerFetch: referenceWorker(fake),
+      });
+      expect(result.completed).toBe(false);
+      expect(result.stoppedBecause, lines.join("\n")).toMatch(/release B moves exactly the drill brick/);
+      expect(fake.state().scripts).toEqual([]);
+      expect(result.teardown!.leftBehind).toEqual([]);
+    },
+  );
+
+  test("story 6.1 --upgrade-check is refused before anything is sent: another blueprint, with a model call or a payment step, or without releases", async () => {
+    const { fake, deps } = world();
+    const releases = drillReleases();
+    const refusals = [
+      { ...deps, blueprint: "invoice-flow" as const, upgradeCheck: true, upgradeReleases: releases },
+      { ...deps, blueprint: "reference-ai-saas" as const, upgradeCheck: true, upgradeReleases: releases, llmCheck: true },
+      {
+        ...deps,
+        blueprint: "reference-ai-saas" as const,
+        upgradeCheck: true,
+        upgradeReleases: releases,
+        paymentCheck: true,
+        paymentKeys: { appId: CASHFREE_APP_ID, secretKey: CASHFREE_SECRET_KEY },
+        cashfreeFetch: async () => new Response("{}"),
+      },
+      { ...deps, blueprint: "reference-ai-saas" as const, upgradeCheck: true },
+    ];
+    for (const run of refusals) await expect(runLiveStudioDeploy(run)).rejects.toThrow(LiveProofRefusal);
+    expect(fake.requests).toEqual([]);
+  });
 
   test(
     "story 3.5: without --llm-check the test deploy runs llm-gateway with dailyCallCap 0, and the Worker gets the AI binding",

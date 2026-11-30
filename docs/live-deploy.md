@@ -154,6 +154,39 @@ It proves that a stranger can open a deployed app and sign up, with no access ke
 The email is new on every run (`user-<random>@tangebricks.test`), and the run signs up once, so a repeat stays inside
 core-auth's sign-up limit (5 per hour per IP). The run also records the security headers `GET /` was served with.
 
+### The upgrade drill (`--blueprint reference-ai-saas --upgrade-check`, story 6.1)
+
+```
+node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-dir <path-outside-repo>/studio-state --blueprint reference-ai-saas --upgrade-check --foreign-ledger <path-outside-repo>/<other-run>/ledger.json
+```
+
+The tracer of brick upgrades: two releases, one upgrade, one rollback. It makes no model call (llm-gateway runs with
+`dailyCallCap` 0, checked in the deployed build) and no payment, so it refuses `--llm-check`, `--payment-check` and
+`--plan-check`.
+
+How two versions exist: before connecting, the command clones the repository's committed HEAD into a temporary folder
+outside it and cuts two releases there with `pnpm release`'s own code (local tags in the clone only; nothing is pushed,
+and the repository itself gets no tag and no file). Release A is HEAD; release B is A plus a version-only patch release of
+one reference-app brick (`audit-trail`). Each release is checked out as its own source tree. Studio runs on A's catalog,
+then on B's, over the same Studio state, and every build is bundled with the brick sources of the release its own lock
+names (a build no release holds is refused, never bundled). The major the drill must see refused is simulated: B's catalog
+with that brick at the next major, served by Studio but never released, built or deployed. The clone is removed at the
+end, on failure and on Ctrl+C.
+
+1. A is deployed to preview and promoted to production. The checks: `/healthz`, the landing page, a user signs up and
+   creates a workspace, then a fresh client signs in as that user and lists the workspace.
+2. Studio on B: `GET .../environments/production/upgrades` must show the brick's patch (A to B) and the reviewed change
+   that applies it. An agent with an MCP token sees the same in `deploy_plan` and proposes it with `apply_ops`; the owner
+   accepts the proposal, deploys preview and promotes. The checks pass again, production's lock is B, the uploaded bundle
+   changed, and between A's build and B's only the lock (`project.json`) and generated files differ (0 hand-merged files).
+3. Studio on the simulated major: the agent's `deploy_apply` and the owner's deploy are both refused with
+   `UPGRADE_MAJOR_REQUIRES_ACK`; no environment changes and no write reaches Cloudflare.
+4. Studio back on B: production is rolled back to A's deployment (code only; no data restore). The checks pass, the lock,
+   build and uploaded code are A's again, the user and workspace made at A are still there, and the patch shows as
+   available again.
+5. It tears down and writes `evidence/deployed/studio-upgrade-drill-result.json` and `studio-upgrade-drill-calls.json`
+   (workers.dev subdomain and account redacted; every token, password and cookie refused in them).
+
 ### Another run's resources on the same account (`--foreign-ledger`)
 
 The run refuses to start when the account holds a `px-tangebricks-test-*` resource its own ledger does not list. When a

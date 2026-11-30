@@ -17,6 +17,7 @@ import {
   teardown,
 } from "../../packages/deploy/src/provisioner/index.ts";
 import type { Client, LedgerStore, RequestBudget, TeardownResult } from "../../packages/deploy/src/provisioner/index.ts";
+import type { Catalog } from "../../packages/assembler/src/index.ts";
 import { createNodeStudioEnv } from "./studio-node-env.ts";
 
 /** A live run refused or stopped by one of its own checks (never a Cloudflare error passed through). */
@@ -391,13 +392,21 @@ export async function runTeardownOnly(deps: {
   return teardown(client, ledger, STUDIO_TEST_NAME_POLICY);
 }
 
-/** The bundler the live commands give Studio: the assembled files written under out/, then bundleWorker (esbuild). */
-export async function nodeBundler(input: { project: string; envName: string; files: Record<string, string> }) {
+/**
+ * The bundler the live commands give Studio: the assembled files written under out/, then bundleWorker (esbuild). Story 6.1:
+ * with `brickSourceRoot` (a release's source tree) the bricks come from that tree instead of this repository.
+ */
+export async function nodeBundler(input: { project: string; envName: string; files: Record<string, string> }, brickSourceRoot?: string) {
   const { bundleWorker } = await import("../../packages/deploy/src/bundle.ts");
   const { OUT_DIR, writeProject } = await import("../../test/support/emitted.ts");
   const projectDir = join(OUT_DIR, "live-studio", `${input.project}-${input.envName}`);
   await writeProject(projectDir, input.files);
-  const bundle = await bundleWorker({ projectDir, environment: input.envName, resolveRepoBricks: true });
+  const bundle = await bundleWorker({
+    projectDir,
+    environment: input.envName,
+    resolveRepoBricks: true,
+    ...(brickSourceRoot ? { brickSourceRoot } : {}),
+  });
   return { code: bundle.code, sha256: bundle.sha256, bytes: bundle.bytes, gzipBytes: bundle.gzipBytes, compatibilityFlags: bundle.compatibilityFlags };
 }
 
@@ -435,12 +444,19 @@ export function openGuardedStudio(params: {
     budget,
     guardedFetch,
     rest,
-    boot() {
+    /**
+     * Story 6.1: `catalog` is the brick catalog Studio serves (default: the shipped one); `on(catalog)` is the same Studio
+     * state served by a Studio on another catalog, as after a Studio release (the upgrade drill's releases A, B and C).
+     */
+    boot(options: { catalog?: Catalog } = {}) {
       const studio = createNodeStudioEnv({ rootSecret: params.rootSecret });
-      const app = createStudioApiApp({
-        deploy: { fetch: guardedFetch, workerFetch: params.workerFetch, bundle: params.bundle, sleep, budgetFor: () => budget },
-      });
-      return { studio, app, call: createStudioCall(app, studio.env) };
+      const appOn = (catalog?: Catalog) =>
+        createStudioApiApp({
+          ...(catalog ? { catalog } : {}),
+          deploy: { fetch: guardedFetch, workerFetch: params.workerFetch, bundle: params.bundle, sleep, budgetFor: () => budget },
+        });
+      const app = appOn(options.catalog);
+      return { studio, app, call: createStudioCall(app, studio.env), on: (catalog: Catalog) => createStudioCall(appOn(catalog), studio.env) };
     },
   };
 }

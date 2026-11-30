@@ -9,6 +9,7 @@
 //   pnpm live:studio-deploy -- --state-dir <folder> --blueprint reference-ai-saas --llm-check  story 3.5: plus the charged model call
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --payment-check  story 3.6: plus one Cashfree sandbox payment
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --plan-check     story 3.7: plus one paid plan upgrade
+//   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --upgrade-check  story 6.1: the upgrade drill (below)
 //   (SIGINT or SIGTERM during any run tears down what the ledger lists before the process exits.)
 //
 // --blueprint core-auth (story 1.19) proves the safe secrets path instead: a core-auth project whose only secret value is
@@ -52,6 +53,16 @@
 // webhook (signed with the sandbox key) changes nothing. With --payment-check too, the run creates at most 2 sandbox
 // orders in all. Then the benchmark's change-live-app task, scripted through Studio's MCP server as an agent: a reports
 // workflow that debits 5 credits and the free plan at 150 credits (not the template's 100, so only the change itself can pass the check), proposed, accepted by the owner, deployed to preview.
+//
+// --upgrade-check (story 6.1, opt-in, reference-ai-saas only; not with --llm-check, --payment-check or --plan-check): the
+// tracer of brick upgrades. Two real releases of this repository are cut in a temporary clone (scripts/lib/upgrade-drill.ts:
+// A = the committed HEAD, B = A plus a version-only patch of one reference-app brick; local tags in the clone only). Studio
+// runs on A's catalog: A is deployed to preview and promoted, and the checks pass. Studio then runs on B's catalog over the
+// same state: "upgrade available" shows the patch, an agent proposes it through MCP, the owner accepts, deploys preview and
+// promotes; the checks pass and only the lock and generated files differ. A simulated major is refused without
+// acknowledgement (UPGRADE_MAJOR_REQUIRES_ACK), with nothing written. Production is rolled back to A's deployment; the
+// checks pass, the lock and code are A's, and the data made at A is intact. No model call, no payment. Its evidence is
+// studio-upgrade-drill-result.json and studio-upgrade-drill-calls.json.
 //
 // Env (from an env file OUTSIDE the repositories, never printed): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (the scoped
 // deploy token), PX_TELEMETRY_SECRET (Studio's root secret; the Workers get only values derived from it).
@@ -104,6 +115,10 @@ import { recordLiveIntegrity } from "./lib/live-evidence.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 import { auditCliCheck } from "./lib/app-audit-check.ts";
+import { prepareUpgradeReleases, releaseBundler } from "./lib/upgrade-drill.ts";
+import type { UpgradeReleases } from "./lib/upgrade-drill.ts";
+import { readDeploymentOfBuild, readEnvironmentBuild, runUpgradeDrill } from "./lib/upgrade-drill-run.ts";
+import type { DrillReleases } from "./lib/upgrade-drill-run.ts";
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
 export { LiveProofRefusal, createGuardedFetch, nodeBundler, runTeardownOnly } from "./lib/live-studio.ts";
@@ -117,6 +132,9 @@ export const CORE_AUTH_CALLS_FILE = "studio-core-auth-calls.json";
 /** Story 3.1: the public reference app proof's evidence (--blueprint reference-ai-saas). */
 export const REFERENCE_APP_RESULT_FILE = "studio-reference-app-result.json";
 export const REFERENCE_APP_CALLS_FILE = "studio-reference-app-calls.json";
+/** Story 6.1: the upgrade drill's evidence (--blueprint reference-ai-saas --upgrade-check). */
+export const UPGRADE_DRILL_RESULT_FILE = "studio-upgrade-drill-result.json";
+export const UPGRADE_DRILL_CALLS_FILE = "studio-upgrade-drill-calls.json";
 export const REFERENCE_TEMPLATE_ID = "reference-ai-saas";
 /** Story 3.5 (--llm-check): the most generate requests the script ever sends, whatever happens. */
 export const LIVE_LLM_MAX_GENERATE_REQUESTS = 5;
@@ -432,6 +450,13 @@ export interface LiveStudioDeployDeps {
    * the verified webhook, then the change-live-app task through Studio's MCP server. Uses paymentKeys and cashfreeFetch.
    */
   planCheck?: boolean;
+  /**
+   * Story 6.1 (--upgrade-check, reference-ai-saas only): the upgrade drill on releases A and B (and the simulated major).
+   * `upgradeReleases` are the releases (main cuts them in a temporary clone); `bundle` must bundle each build with its own
+   * release's brick sources (releaseBundler).
+   */
+  upgradeCheck?: boolean;
+  upgradeReleases?: DrillReleases;
 }
 
 export interface LiveStudioDeployResult {
@@ -467,6 +492,14 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     throw new LiveProofRefusal("--payment-check runs only with --blueprint reference-ai-saas; nothing was sent");
   if (deps.planCheck && deps.blueprint !== "reference-ai-saas")
     throw new LiveProofRefusal("--plan-check runs only with --blueprint reference-ai-saas; nothing was sent");
+  if (deps.upgradeCheck) {
+    if (deps.blueprint !== "reference-ai-saas") throw new LiveProofRefusal("--upgrade-check runs only with --blueprint reference-ai-saas; nothing was sent");
+    if (deps.llmCheck || deps.paymentCheck || deps.planCheck)
+      throw new LiveProofRefusal(
+        "--upgrade-check makes no model call and no payment: it cannot run with --llm-check, --payment-check or --plan-check; nothing was sent",
+      );
+    if (!deps.upgradeReleases) throw new LiveProofRefusal("--upgrade-check needs the drill's releases A and B; nothing was sent");
+  }
   if (
     (deps.paymentCheck || deps.planCheck) &&
     (!deps.paymentKeys || deps.paymentKeys.appId.trim().length < 4 || deps.paymentKeys.secretKey.trim().length < 8 || !deps.cashfreeFetch)
@@ -557,7 +590,8 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     );
   }
 
-  const booted = guarded.boot();
+  // Story 6.1: the upgrade drill's Studio starts on release A's catalog.
+  const booted = guarded.boot(deps.upgradeCheck && deps.upgradeReleases ? { catalog: deps.upgradeReleases.a.catalog } : {});
   const { studio } = booted;
   // Story 1.19: every Studio answer (HTTP and MCP) this run receives, so none can be shown to hold a secret value.
   const studioAnswers: string[] = [];
@@ -567,8 +601,21 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     return answer;
   };
   const variant: LiveBlueprint = deps.blueprint ?? "invoice-flow";
-  const resultFile = variant === "core-auth" ? CORE_AUTH_RESULT_FILE : variant === "reference-ai-saas" ? REFERENCE_APP_RESULT_FILE : RESULT_FILE;
-  const callsFile = variant === "core-auth" ? CORE_AUTH_CALLS_FILE : variant === "reference-ai-saas" ? REFERENCE_APP_CALLS_FILE : CALLS_FILE;
+  const upgradeDrill = deps.upgradeCheck === true && deps.upgradeReleases !== undefined;
+  const resultFile = upgradeDrill
+    ? UPGRADE_DRILL_RESULT_FILE
+    : variant === "core-auth"
+      ? CORE_AUTH_RESULT_FILE
+      : variant === "reference-ai-saas"
+        ? REFERENCE_APP_RESULT_FILE
+        : RESULT_FILE;
+  const callsFile = upgradeDrill
+    ? UPGRADE_DRILL_CALLS_FILE
+    : variant === "core-auth"
+      ? CORE_AUTH_CALLS_FILE
+      : variant === "reference-ai-saas"
+        ? REFERENCE_APP_CALLS_FILE
+        : CALLS_FILE;
   const must = (what: string, ok: boolean, detail: unknown) => {
     if (!ok) throw new LiveProofRefusal(`${what} failed: ${hide(JSON.stringify(detail)).slice(0, 1200)}`);
   };
@@ -622,6 +669,44 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
           pollIntervalMs,
           studioAnswers,
           readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
+        });
+        result.completed = true;
+        break proof;
+      }
+
+      if (variant === "reference-ai-saas" && upgradeDrill) {
+        // Story 6.1: the upgrade drill instead of the reference proof's own steps.
+        await runUpgradeDrill({
+          call,
+          callOn: (catalog) => {
+            const on = booted.on(catalog);
+            return async (...args) => {
+              const answer = await on(...args);
+              studioAnswers.push(JSON.stringify(answer.body));
+              return answer;
+            };
+          },
+          releases: deps.upgradeReleases!,
+          session,
+          orgId,
+          project,
+          steps,
+          secrets,
+          say,
+          must,
+          setPhase: (p) => (phase = p),
+          calls,
+          workerFetch: deps.workerFetch,
+          createCookieClient,
+          randomHex: deps.randomHex,
+          sleep,
+          pollTimeoutMs,
+          pollIntervalMs,
+          readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
+          readEnvBuild: (envName) => readEnvironmentBuild(studio, project, envName),
+          readDeploymentOf: (envName, buildHash) => readDeploymentOfBuild(studio, project, envName, buildHash),
+          llmCapsOps: referenceLlmCapsOps(false),
+          llmCapsFromEntry,
         });
         result.completed = true;
         break proof;
@@ -912,7 +997,7 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   // The account's workers.dev subdomain never reaches the evidence: both files are redacted before any hash is taken.
   const callsText = `${JSON.stringify(redactWorkersDevSubdomains({ commandStartedAt, project, calls }), null, 2)}\n`;
   // The calls file is covered by the integrity record through its hash in the result file (only *-result.json are recorded).
-  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
+  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), ...(upgradeDrill ? { upgradeCheck: true } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
   for (const [name, text] of [
     [resultFile, resultText],
     [callsFile, callsText],
@@ -2751,6 +2836,16 @@ async function main(argv: string[]): Promise<number> {
     console.error("--plan-check runs only with --blueprint reference-ai-saas");
     return 2;
   }
+  // Story 6.1: the upgrade drill is opt-in, only for the reference app, and never with a model call or a payment.
+  const upgradeCheck = argv.includes("--upgrade-check");
+  if (upgradeCheck && blueprintArg !== "reference-ai-saas") {
+    console.error("--upgrade-check runs only with --blueprint reference-ai-saas");
+    return 2;
+  }
+  if (upgradeCheck && (llmCheck || paymentCheck || planCheck)) {
+    console.error("--upgrade-check makes no model call and no payment: run it without --llm-check, --payment-check and --plan-check");
+    return 2;
+  }
   const paymentKeys =
     paymentCheck || planCheck
       ? { appId: process.env.CASHFREE_SANDBOX_APP_ID?.trim() ?? "", secretKey: process.env.CASHFREE_SANDBOX_SECRET_KEY?.trim() ?? "" }
@@ -2779,29 +2874,57 @@ async function main(argv: string[]): Promise<number> {
     }
     for (const r of foreignResources) console.log(`left alone (listed in --foreign-ledger): ${r.kind} ${r.name}`);
   }
+  // Story 6.1: the drill's releases A and B, cut in a temporary clone of the committed HEAD (never in this repository).
+  let releases: UpgradeReleases | undefined;
+  if (upgradeCheck) {
+    try {
+      releases = prepareUpgradeReleases({ repoRoot, log: (line) => console.log(line) });
+    } catch (error) {
+      console.error(`--upgrade-check: the drill's releases could not be cut: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  }
   // Story 3.5: a run stopped by hand (Ctrl+C, a kill) still tears down what its ledger lists.
   const removeSignalTeardown = installSignalTeardown(
     process,
-    () => runTeardownOnly({ credentials, cloudflareFetch: realFetch, ledgerStore }),
+    () => runTeardownOnly({ credentials, cloudflareFetch: realFetch, ledgerStore }).finally(() => releases?.cleanup()),
     (code) => process.exit(code),
   );
-  const result = await runLiveStudioDeploy({
-    ...(foreignResources.length > 0 ? { foreignResources } : {}),
-    blueprint: blueprintArg,
-    ...(llmCheck ? { llmCheck } : {}),
-    // The Cashfree fetch is wrapped again inside the run (sandbox host only); a redirect is never followed.
-    ...(paymentCheck && paymentKeys ? { paymentCheck, paymentKeys, cashfreeFetch: realFetch } : {}),
-    ...(planCheck && paymentKeys ? { planCheck, paymentKeys, cashfreeFetch: realFetch } : {}),
-    credentials,
-    rootSecret,
-    ...(revokedToken ? { revokedToken } : {}),
-    cloudflareFetch: realFetch,
-    workerFetch: appFetch,
-    bundle: nodeBundler,
-    ledgerStore,
-    randomHex: (n) => randomBytes(n).toString("hex"),
-    root: repoRoot,
-  });
+  let result: LiveStudioDeployResult;
+  try {
+    result = await runLiveStudioDeploy({
+      ...(releases
+        ? {
+            upgradeCheck: true,
+            upgradeReleases: releases,
+          }
+        : {}),
+      ...(foreignResources.length > 0 ? { foreignResources } : {}),
+      blueprint: blueprintArg,
+      ...(llmCheck ? { llmCheck } : {}),
+      // The Cashfree fetch is wrapped again inside the run (sandbox host only); a redirect is never followed.
+      ...(paymentCheck && paymentKeys ? { paymentCheck, paymentKeys, cashfreeFetch: realFetch } : {}),
+      ...(planCheck && paymentKeys ? { planCheck, paymentKeys, cashfreeFetch: realFetch } : {}),
+      credentials,
+      rootSecret,
+      ...(revokedToken ? { revokedToken } : {}),
+      cloudflareFetch: realFetch,
+      workerFetch: appFetch,
+      // Story 6.1: each build bundled with the brick sources of the release its lock names.
+      bundle: releases
+        ? releaseBundler(
+            [releases.a, releases.b],
+            (input, root) => nodeBundler(input, root),
+            (tag, envName) => console.log(`bundling ${envName} from release ${tag}`),
+          )
+        : nodeBundler,
+      ledgerStore,
+      randomHex: (n) => randomBytes(n).toString("hex"),
+      root: repoRoot,
+    });
+  } finally {
+    releases?.cleanup();
+  }
   removeSignalTeardown();
   console.log(result.completed ? "live Studio deploy proof: PASSED" : `live Studio deploy proof: FAILED (${result.stoppedBecause})`);
   return result.completed ? 0 : 1;

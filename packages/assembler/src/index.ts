@@ -112,3 +112,20 @@ export type { TailTraceItem } from "./tail-worker.ts";
 
 export { FIDELITY_CODES } from "./integration-fidelity-codes.ts";
 export type { FidelityCodeInfo, FidelityCodeName, FidelityCodeStatus } from "./integration-fidelity-codes.ts";
+
+// Story 6.1: brick upgrades of a deployed project, and the generated-files-only check of an upgrade's diff.
+export {
+  GENERATED_FILE_HEADERS,
+  LOCK_FILE,
+  availableUpgrades,
+  classifyAssembledFile,
+  compareBrickVersions,
+  diffAssembledProjects,
+  isUpgradeAcknowledged,
+  lockOfFiles,
+  lockUpgrades,
+  upgradeAckKey,
+  upgradeRefusals,
+  versionChangeKind,
+} from "./upgrades.ts";
+export type { AssembledDiff, AssembledDiffEntry, BrickUpgrade, BrickUpgradeKind, UpgradeRefusal, UpgradeReport } from "./upgrades.ts";

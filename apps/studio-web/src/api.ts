@@ -1056,6 +1056,52 @@ export async function fetchProjectEnvironments(
   };
 }
 
+/** Story 6.1: one brick's move from the environment's deployed version to the catalog's. */
+interface EnvironmentBrickUpgrade {
+  id: string;
+  from: string;
+  to: string;
+  kind: "patch" | "minor" | "major" | "downgrade";
+}
+
+/** Story 6.1: GET /environments/:envName/upgrades, the deployed lock against Studio's current catalog. */
+export interface EnvironmentUpgradesPayload {
+  project: string;
+  envName: string;
+  catalogVersion: string | null;
+  deployed: { buildHash: string | null; revision: number | null } | null;
+  upgradeAvailable: boolean;
+  highest: "patch" | "minor" | "major" | null;
+  bricks: EnvironmentBrickUpgrade[];
+  requiresAcknowledgement: string[];
+}
+
+export async function fetchEnvironmentUpgrades(project: string, envName: string, orgId?: string): Promise<EnvironmentUpgradesPayload> {
+  const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
+  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/upgrades${qs}`, {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch environment upgrades (${res.status})`);
+  }
+  return (await res.json()) as EnvironmentUpgradesPayload;
+}
+
+/** Story 6.1: the top bar's indicator text for an upgrade report, or null when nothing can be upgraded. */
+export function describeUpgradeIndicator(upgrades: Pick<EnvironmentUpgradesPayload, "upgradeAvailable" | "highest" | "bricks"> | null): {
+  label: string;
+  title: string;
+  major: boolean;
+} | null {
+  if (!upgrades || !upgrades.upgradeAvailable || !upgrades.highest) return null;
+  const moves = upgrades.bricks.filter((b) => b.kind !== "downgrade");
+  return {
+    label: `Upgrade available (${upgrades.highest})`,
+    title: moves.map((b) => `${b.id} ${b.from} → ${b.to} (${b.kind})`).join("\n"),
+    major: upgrades.highest === "major",
+  };
+}
+
 export async function deployProjectToSandbox(
   project: string,
   body: {

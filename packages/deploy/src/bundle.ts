@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
+import type { Plugin, PluginBuild } from "esbuild";
 import { findDynamicEvaluation } from "@poc/harness";
 import { STARTUP_LIMIT_MS, WORKER_SIZE_LIMIT_BYTES } from "@poc/sdk";
 import { WORKFLOW_CLASS } from "./worker/graph-run.ts";
@@ -159,14 +160,21 @@ export interface BundleWorkerOptions {
    */
   resolveRepoBricks?: boolean;
   /**
+   * Story 6.1: the root of another checkout of this repository (a release's source tree). Every @poc/<brick> import, and
+   * the catalog the deployed Workflow reads (@poc/assembler/catalog), resolve to that checkout's bricks and catalog, so a
+   * build is bundled with the brick sources of the release its lock names. The bricks' own dependencies (the SDK, the
+   * runtime, npm packages) resolve as they do in this repository. Implies resolveRepoBricks.
+   */
+  brickSourceRoot?: string;
+  /**
    * Story 3.1: serve /api and GET /healthz without the access key. Defaults to "the project's identity (project.json) is not
    * the stub". true with the stub identity is refused (PublicModeRefusedError); false keeps the gate for every request.
    */
   publicMode?: boolean;
 }
 
-function repoBrickAliases(): Record<string, string> {
-  const bricks = join(repoRoot, "bricks");
+function repoBrickAliases(root = repoRoot): Record<string, string> {
+  const bricks = join(root, "bricks");
   if (!existsSync(bricks)) return {};
   const out: Record<string, string> = {};
   for (const dir of readdirSync(bricks)) {
@@ -174,6 +182,33 @@ function repoBrickAliases(): Record<string, string> {
     if (existsSync(entry)) out[`@poc/${dir}`] = slash(entry);
   }
   return out;
+}
+
+/** Story 6.1: the source-tree plugin (see BundleWorkerOptions.brickSourceRoot). */
+function brickSourcePlugin(sourceRoot: string): Plugin {
+  const root = resolve(sourceRoot);
+  const bricks = repoBrickAliases(root);
+  const catalogFile = join(root, "packages", "assembler", "catalog.generated.ts");
+  if (!existsSync(catalogFile)) throw new Error(`${root} has no packages/assembler/catalog.generated.ts: it is not a source tree of this repository`);
+  const inside = (file: string) => (resolve(file) + sep).toLowerCase().startsWith((root + sep).toLowerCase());
+  return {
+    name: "brick-source-root",
+    setup(build: PluginBuild) {
+      // A bare package name: not relative, not absolute, not a runtime module (node:*, cloudflare:*).
+      build.onResolve({ filter: /^[^./\\][^:]*$/ }, async (args) => {
+        if (args.pluginData === "brick-source-root") return undefined;
+        if (args.path === "@poc/assembler/catalog") return { path: catalogFile };
+        const brick = bricks[args.path];
+        if (brick) return { path: brick };
+        if (!args.importer || !inside(args.importer)) return undefined;
+        // A dependency of the release's own source: resolved from the same place in this repository.
+        const mirrored = join(repoRoot, relative(root, dirname(args.importer)));
+        const found = await build.resolve(args.path, { resolveDir: mirrored, kind: args.kind, pluginData: "brick-source-root" });
+        if (found.errors.length > 0) return { errors: found.errors };
+        return { path: found.path, external: found.external, sideEffects: found.sideEffects };
+      });
+    },
+  };
 }
 
 export async function bundleWorker(options: BundleWorkerOptions): Promise<WorkerBundle> {
@@ -217,7 +252,7 @@ export async function bundleWorker(options: BundleWorkerOptions): Promise<Worker
     mainFields: ["module", "main"],
     // node:* is left as an import the Workers runtime provides under nodejs_compat (compatibilityFlags says when it is needed).
     external: ["cloudflare:*", "node:*"],
-    ...(options.resolveRepoBricks ? { alias: repoBrickAliases() } : {}),
+    ...(options.brickSourceRoot ? { plugins: [brickSourcePlugin(options.brickSourceRoot)] } : options.resolveRepoBricks ? { alias: repoBrickAliases() } : {}),
     legalComments: "none",
     metafile: true,
     logLevel: "silent",
