@@ -3,7 +3,7 @@
   "story": "story-ci-token-budget-enforcement",
   "tokenizer": "gpt-tokenizer 4.1.0, o200k_base",
   "ok": true,
-  "toolsListTokens": 1364,
+  "toolsListTokens": 1409,
   "perToolDefTokens": {
     "search_bricks": 109,
     "get_brick": 57,
@@ -19,10 +19,10 @@
     "list_runs": 78,
     "get_run_trace": 77,
     "query_logs": 93,
-    "deploy_plan": 84,
-    "deploy_apply": 111
+    "deploy_plan": 112,
+    "deploy_apply": 128
   },
-  "perPageMaxTokens": 369,
+  "perPageMaxTokens": 374,
   "perPageCeiling": 400,
   "perPageByTool": {
     "search_bricks": {
@@ -44,7 +44,7 @@
     "list_runs": {
       "tool": "list_runs",
       "pagesChecked": 1,
-      "maxPageTokens": 369,
+      "maxPageTokens": 374,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -52,7 +52,7 @@
     "query_logs": {
       "tool": "query_logs",
       "pagesChecked": 1,
-      "maxPageTokens": 299,
+      "maxPageTokens": 304,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -69,7 +69,7 @@
   "sessionA": {
     "calls": 4,
     "maxCalls": 5,
-    "tokens": 2804,
+    "tokens": 2849,
     "emittedTokens": 61549,
     "ratioPct": 4.6,
     "maxRatioPct": 15,
@@ -77,9 +77,9 @@
   },
   "sessionB": {
     "calls": 7,
-    "toolDefTokens": 1364,
-    "ioTokens": 5919,
-    "totalTokens": 7283,
+    "toolDefTokens": 1409,
+    "ioTokens": 5940,
+    "totalTokens": 7349,
     "maxTotalTokens": 8000,
     "passed": true,
     "byCall": [
@@ -122,15 +122,15 @@
       {
         "tool": "test_workflow",
         "requestTokens": 37,
-        "responseTokens": 1915,
-        "totalTokens": 1952
+        "responseTokens": 1936,
+        "totalTokens": 1973
       }
     ]
   },
   "violations": [],
   "provenance": {
-    "generatedAt": "2026-11-30T09:16:21.442Z",
-    "gitSha": "02a4d908a7f3c96dd8a1f7d6587a083c264e05dc",
+    "generatedAt": "2026-11-30T12:04:44.671Z",
+    "gitSha": "1a1010797fcda357debfc5bdd4be4fe37d124384",
     "gitDirty": false,
     "generator": "scripts/mcp-budget.ts",
     "inputKind": "measured"
