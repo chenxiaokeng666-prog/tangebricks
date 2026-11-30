@@ -1382,10 +1382,18 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           return assetBundle(input);
         },
         workerFetch: async (request) =>
-          bundles >= brokenFrom && new URL(request.url).pathname === "/api/auth/sign-in/email" ? new Response("{}", { status: 500 }) : app(request),
+          bundles >= brokenFrom && new URL(request.url).pathname === "/api/auth/sign-in/email"
+            ? new Response(JSON.stringify({ error: { code: "INTERNAL", message: "Missing required secret BETTER_AUTH_SECRET" } }), {
+                status: 500,
+                headers: { "content-type": "application/json", "cf-ray": "8f00drill0000-SIN" },
+              })
+            : app(request),
       });
       expect(result.completed).toBe(false);
       expect(result.stoppedBecause, lines.join("\n")).toMatch(/the checks at B/);
+      // the failing answer is on record: its status, Cloudflare's ray id and the app's own error
+      expect(result.stoppedBecause).toContain('"signInAnswer":{"status":500,"cfRay":"8f00drill0000-SIN"');
+      expect(result.stoppedBecause).toContain("Missing required secret BETTER_AUTH_SECRET");
       expect(result.teardown!.leftBehind).toEqual([]);
       expect(fake.state().scripts).toEqual([]);
       expect(fake.state().databases).toEqual([]);

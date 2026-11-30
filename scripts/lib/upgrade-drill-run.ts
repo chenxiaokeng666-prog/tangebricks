@@ -75,8 +75,29 @@ export async function readDeploymentOfBuild(studio: { env: StudioApiEnv }, proje
 
 type CookieClient = {
   jar: Map<string, string>;
-  request(method: string, path: string, body?: unknown): Promise<{ status: number; text: string; json: Record<string, unknown> }>;
+  request(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; text: string; json: Record<string, unknown>; headers?: Headers; contentType?: string }>;
 };
+
+/**
+ * What the deployed app answered when a check failed: the status, Cloudflare's ray id (to find the request in the
+ * account's Worker logs), and the start of the body (an app error's code and message, or Cloudflare's error page title).
+ * The run's redactor hides every secret in it before it reaches a log line or the evidence.
+ */
+function failedAnswer(res: { status: number; text: string; headers?: Headers; contentType?: string }): Record<string, unknown> {
+  const title = /<title>([^<]{0,200})<\/title>/i.exec(res.text)?.[1];
+  const cfError = /error code:?\s*(1\d{3})/i.exec(res.text)?.[1];
+  return {
+    status: res.status,
+    cfRay: res.headers?.get("cf-ray") ?? null,
+    ...(cfError ? { cloudflareError: Number(cfError) } : {}),
+    ...(title ? { pageTitle: title.trim() } : {}),
+    body: (title ? "" : res.text).slice(0, 600),
+  };
+}
 
 export interface UpgradeDrillParams {
   /** Studio on release A (the catalog it was booted on). */
@@ -193,13 +214,13 @@ export async function runUpgradeDrill(p: UpgradeDrillParams): Promise<void> {
   const created = await owner.request("POST", "/api/workspaces", { name: workspaceName });
   for (const [name, value] of owner.jar) p.secrets[`drill_cookie_${name}`] = value;
   must("production /healthz at A", health === 200, { health });
-  must("signing up on production at A", signUp.status === 200, { status: signUp.status });
-  must("creating a workspace on production at A", created.status === 201, { status: created.status });
+  must("signing up on production at A", signUp.status === 200, failedAnswer(signUp));
+  must("creating a workspace on production at A", created.status === 201, failedAnswer(created));
   /** The app works and the data made at A is still there: a fresh client signs in as that user and lists the workspace. */
   const checks = async (label: string) => {
     const healthz = await waitHealthy(origin);
     const client = p.createCookieClient(p.workerFetch, origin);
-    let landing = { status: 0, text: "" };
+    let landing: { status: number; text: string; headers?: Headers } = { status: 0, text: "" };
     for (const started = Date.now(); Date.now() - started < p.pollTimeoutMs; await p.sleep(p.pollIntervalMs)) {
       landing = await client.request("GET", "/");
       if (landing.status === 200 && landing.text.includes("<title>")) break;
@@ -219,7 +240,13 @@ export async function runUpgradeDrill(p: UpgradeDrillParams): Promise<void> {
     must(
       `the checks at ${label} (health, landing page, sign-in, the workspace made at A)`,
       healthz === 200 && landing.status === 200 && signIn.status === 200 && result.workspaceFromAStillThere,
-      result,
+      {
+        ...result,
+        // the failing answer itself, for the next run's diagnosis
+        ...(landing.status !== 200 ? { landingAnswer: failedAnswer(landing) } : {}),
+        ...(signIn.status !== 200 ? { signInAnswer: failedAnswer(signIn) } : {}),
+        ...(!result.workspaceFromAStillThere ? { workspacesAnswer: failedAnswer(listed) } : {}),
+      },
     );
     return result;
   };

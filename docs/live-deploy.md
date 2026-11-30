@@ -293,7 +293,11 @@ exercised against the live API are marked in `packages/deploy/src/provisioner/cl
   migrations. A Worker missing in the account is redeployed whatever Studio remembers.
 - Secrets: Studio keeps an HMAC of each secret value (never the value). A changed value (a rotated root secret, a new vault
   value) is put again; a secret no longer bound is deleted. A brick secret bound to a vault entry that is gone fails the deploy
-  with 422 `SECRET_NOT_IN_VAULT`.
+  with 422 `SECRET_NOT_IN_VAULT`. Each secret put makes a new Worker version holding the secrets put before it, so the
+  access key is put last, and again after any other changed secret (story 6.1): the keyed smoke check below then answers
+  only from a version that holds every secret of the deploy. Before, the key went first and a brick secret last, so a
+  first deploy (or a promotion) could pass the smoke check while requests were still served by a version without
+  `BETTER_AUTH_SECRET`; the upgrade drill's sign-up straight after its promotion answered 500.
 - Generated secrets (story 1.19): a brick secret its manifest marks `"generate": "random-32-bytes"` is made by Studio on a
   preview deploy, after the deploy's approval (an MCP token's deploy needs one, AD-V8; the approval's fingerprint and summary
   name the secrets it generates). Studio takes 32 random bytes from Web Crypto, seals them in the vault as a `brick_secret`

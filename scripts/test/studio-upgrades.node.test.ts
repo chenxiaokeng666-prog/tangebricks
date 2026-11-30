@@ -40,6 +40,14 @@ const C = `${maj + 1}.0.0`;
 
 async function world() {
   const fake = createFakeCloudflare({ token: TOKEN, accountId: ACCOUNT, tokenKind: "user" });
+  /** The names of the Worker secrets Studio puts, in the order it puts them. */
+  const secretPuts: string[] = [];
+  const cloudflare = async (request: Request) => {
+    if (request.method === "PUT" && /\/workers\/scripts\/[^/]+\/secrets$/.test(new URL(request.url).pathname)) {
+      secretPuts.push(String(((await request.clone().json()) as { name?: unknown }).name));
+    }
+    return fake.fetch(request);
+  };
   const studio = createNodeStudioEnv({ rootSecret: ROOT });
   closers.push(() => studio.close());
   const bundled: Array<{ envName: string; lock: string | undefined }> = [];
@@ -60,7 +68,7 @@ async function world() {
   /** `bundleSources`: a bundler that keeps other releases' brick sources answers by the build's lock (see the rollback). */
   const studioOn = (catalog: Catalog, bundleSources?: (input: { files: Record<string, string> }) => Record<string, string> | null) =>
     createStudioCall(
-      createStudioApiApp({ catalog, deploy: { fetch: fake.fetch, workerFetch, bundle, ...(bundleSources ? { bundleSources } : {}), sleep: async () => {} } }),
+      createStudioApiApp({ catalog, deploy: { fetch: cloudflare, workerFetch, bundle, ...(bundleSources ? { bundleSources } : {}), sleep: async () => {} } }),
       studio.env,
     );
   const call = studioOn(withVersion(shipped, A));
@@ -99,7 +107,7 @@ async function world() {
     expect(accepted.status, JSON.stringify(accepted.body).slice(0, 400)).toBe(200);
     return upgrades;
   };
-  return { fake, studio, studioOn, call, session, orgId, lockIn, filesIn, versionOf, acceptUpgrade, bundled };
+  return { fake, studio, studioOn, call, session, orgId, lockIn, filesIn, versionOf, acceptUpgrade, bundled, secretPuts };
 }
 
 /** The first deployment of an environment whose build runs this version of the brick. */
@@ -362,6 +370,53 @@ describe("Studio brick upgrades (story 6.1)", () => {
     const gone = await w.call("POST", `${P}/preview/deploy`, {}, session, orgId);
     expect((gone.body.error as { code?: string }).code).toBe("DEPLOYED_LOCK_UNREADABLE");
   });
+
+  test(
+    "the access key is the last secret put, and is put again after any other secret: a keyed smoke check proves every secret is on the serving version",
+    { timeout: 120_000 },
+    async () => {
+      // Story 6.1 live drill: a promotion passed its keyed smoke check while the version serving requests still lacked
+      // BETTER_AUTH_SECRET (the key was put first, the brick secret last), and the sign-up straight after answered 500.
+      const w = await world();
+      const { session, orgId } = w;
+      const P = `/api/projects/${PROJECT}/environments`;
+      const store = (value: string) =>
+        w.call(
+          "POST",
+          `/api/projects/${PROJECT}/secrets`,
+          {
+            ref: "sec_px_drill_secret",
+            kind: "brick_secret",
+            label: "PX_DRILL_SECRET",
+            appOrBrick: BRICK,
+            value,
+            bindTarget: { targetKind: "brick", targetId: BRICK, secretName: "PX_DRILL_SECRET" },
+          },
+          session,
+          orgId,
+        );
+      expect((await store("first-value-0123456789")).status).toBe(200);
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+      expect(w.secretPuts.at(-1)).toBe("POC_ACCESS_KEY");
+      expect(w.secretPuts).toContain("PX_DRILL_SECRET");
+      expect(w.secretPuts.indexOf("PX_DRILL_SECRET")).toBeLessThan(w.secretPuts.indexOf("POC_ACCESS_KEY"));
+      // the promotion of that build: production gets every secret before its key, too
+      w.secretPuts.length = 0;
+      expect((await w.call("POST", `${P}/production/promote`, {}, session, orgId)).status).toBe(200);
+      expect(w.secretPuts.at(-1)).toBe("POC_ACCESS_KEY");
+      expect(w.secretPuts.filter((n) => n === "POC_ACCESS_KEY")).toHaveLength(1);
+      expect(w.secretPuts).toContain("PX_DRILL_SECRET");
+      // only a brick secret changes: it is put, then the (unchanged) key again, so the keyed check still proves it
+      w.secretPuts.length = 0;
+      expect((await store("second-value-0123456789")).status).toBe(200);
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+      expect(w.secretPuts).toEqual(["PX_DRILL_SECRET", "POC_ACCESS_KEY"]);
+      // nothing changes: nothing is put
+      w.secretPuts.length = 0;
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).body.action).toBe("noop");
+      expect(w.secretPuts).toEqual([]);
+    },
+  );
 
   test("GET upgrades needs a caller with access to the project", async () => {
     const w = await world();

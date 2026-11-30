@@ -28,6 +28,10 @@ Added:
   environment (`ROLLBACK_TARGET_OTHER_ENVIRONMENT`), and one that moves a brick forward across a major needs the
   acknowledgement. `pnpm release` refuses branches other than `main` (unless `--allow-branch`) and never leaves a
   half-cut release.
+- **Secrets before the smoke check.** Studio puts a Worker's access key last, and again after any other changed secret, so
+  its keyed smoke check proves every secret of the deploy is on the serving version (a promotion could otherwise answer
+  500 on a sign-up made right after it, before `BETTER_AUTH_SECRET` reached the serving version). The upgrade drill
+  records a failing answer's status, `cf-ray` and body (redacted) in its stop reason.
 - **`--upgrade-check`** for `scripts/live-studio-deploy.ts --blueprint reference-ai-saas`: the live drill (releases A and B
   cut in a temporary clone, an upgrade proposed by an agent, accepted, previewed and promoted, a simulated major refused,
   a rollback to A with the data intact). `bundleWorker` takes `brickSourceRoot` to bundle a build with its own release's

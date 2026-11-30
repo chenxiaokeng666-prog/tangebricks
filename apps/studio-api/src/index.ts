@@ -10744,6 +10744,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
    * After the real upload: put the secrets whose value changed (or that the Worker lacks), delete the ones no longer bound,
    * give the result its real address, and smoke-check the Worker when its code or secrets changed.
    */
+  /** The access key secret every Studio Worker gets; the smoke check answers with it (see completeRealDeploy). */
+  const ACCESS_KEY_SECRET = "POC_ACCESS_KEY";
+
   async function completeRealDeploy(p: {
     env: StudioApiEnv;
     project: string;
@@ -10769,8 +10772,18 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const actions = [...applied.appliedActions];
     let secretsChanged = false;
     const putVersionIds: Array<string | undefined> = [];
-    for (const [name, value] of Object.entries(upload.secrets)) {
-      if (previousHashes[name] === hashes[name] && liveSecrets.has(name)) continue;
+    // Story 6.1: every secret put makes a new Worker version holding the secrets put before it, and the smoke check below
+    // proves only that a version holding the access key answers. So the access key goes last, and is put again whenever
+    // another secret changed: a keyed answer then comes from a version holding every secret of this deploy. (Before, the
+    // key went first and a brick secret last: a first deploy could pass the smoke check while the version serving requests
+    // still lacked BETTER_AUTH_SECRET, and a sign-up straight after the promotion answered 500.)
+    const changed = Object.keys(upload.secrets).filter((name) => !(previousHashes[name] === hashes[name] && liveSecrets.has(name)));
+    const others = changed.filter((name) => name !== ACCESS_KEY_SECRET);
+    const putOrder = [...others, ...(others.length > 0 || changed.includes(ACCESS_KEY_SECRET) ? [ACCESS_KEY_SECRET] : [])].filter(
+      (name) => name in upload.secrets,
+    );
+    for (const name of putOrder) {
+      const value = upload.secrets[name]!;
       const put = await controlPlane.putScriptSecret(target.accountId, token, scriptName, name, value);
       putVersionIds.push(put.versionId);
       secretsChanged = true;
