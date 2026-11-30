@@ -22,13 +22,13 @@
     "deploy_plan": 84,
     "deploy_apply": 111
   },
-  "perPageMaxTokens": 371,
+  "perPageMaxTokens": 373,
   "perPageCeiling": 400,
   "perPageByTool": {
     "search_bricks": {
       "tool": "search_bricks",
       "pagesChecked": 4,
-      "maxPageTokens": 342,
+      "maxPageTokens": 345,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -44,7 +44,7 @@
     "list_runs": {
       "tool": "list_runs",
       "pagesChecked": 1,
-      "maxPageTokens": 371,
+      "maxPageTokens": 373,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -52,7 +52,7 @@
     "query_logs": {
       "tool": "query_logs",
       "pagesChecked": 1,
-      "maxPageTokens": 301,
+      "maxPageTokens": 303,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -69,8 +69,8 @@
   "sessionA": {
     "calls": 4,
     "maxCalls": 5,
-    "tokens": 2806,
-    "emittedTokens": 61418,
+    "tokens": 2804,
+    "emittedTokens": 61549,
     "ratioPct": 4.6,
     "maxRatioPct": 15,
     "passed": true
@@ -129,8 +129,8 @@
   },
   "violations": [],
   "provenance": {
-    "generatedAt": "2026-11-29T09:19:56.377Z",
-    "gitSha": "4a6053feecadbcae43b386d183f73cd87eab248f",
+    "generatedAt": "2026-11-30T08:59:59.183Z",
+    "gitSha": "de49261b1eb4bf7e7d744977e644c23809ee2a6d",
     "gitDirty": false,
     "generator": "scripts/mcp-budget.ts",
     "inputKind": "measured"
