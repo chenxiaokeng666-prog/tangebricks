@@ -1,0 +1,97 @@
+{
+  "commandStartedAt": "2026-11-30T11:43:39.792Z",
+  "finishedAt": "2026-11-30T11:46:06.234Z",
+  "completed": false,
+  "stoppedBecause": "signing up on production at A failed: {\"status\":500}",
+  "project": "tangebricks-test-3acc8246",
+  "prefix": "px-tangebricks-test-3acc8246-",
+  "steps": {
+    "foreignResourcesLeftAlone": 2,
+    "connect": {
+      "httpStatus": 201,
+      "status": "active",
+      "permissions": [
+        {
+          "label": "Account Settings: Read",
+          "granted": true
+        },
+        {
+          "label": "Workers Scripts: Edit",
+          "granted": true
+        },
+        {
+          "label": "D1: Edit",
+          "granted": true
+        },
+        {
+          "label": "Queues: Edit",
+          "granted": true
+        }
+      ]
+    },
+    "upgrade": {
+      "ran": true,
+      "brick": "audit-trail",
+      "mechanism": "Two real releases cut by pnpm release's own code in a temporary clone of the committed HEAD (local tags only, removed after): A = HEAD, B = A plus a version-only patch release of one reference-app brick. Each release is checked out as its own source tree; Studio runs on A's catalog, then on B's, over the same Studio state, and every build is bundled with the brick sources of the release its lock names. The major is simulated: B's catalog with that brick at the next major, served by Studio but never released, built or deployed.",
+      "releases": {
+        "a": {
+          "tag": "v0.4.0",
+          "catalogVersion": "7b71217254caea61448e4ac4d85adbafc99a6b3ecafdd5a8bac504b743fd7fe0",
+          "brickVersion": "1.3.0"
+        },
+        "b": {
+          "tag": "v0.4.1",
+          "catalogVersion": "1664736d2b4c25e68c949db8a4aee27b8ad723512cdb7ea7548390cd1e181b53",
+          "brickVersion": "1.3.1"
+        },
+        "major": {
+          "brickVersion": "2.0.0",
+          "simulated": true
+        },
+        "snapshotDiff": [
+          {
+            "id": "audit-trail",
+            "from": "1.3.0",
+            "to": "1.3.1",
+            "sourceChanged": true
+          }
+        ]
+      }
+    }
+  },
+  "teardown": {
+    "removed": [
+      {
+        "kind": "workflow",
+        "name": "px-tangebricks-test-3acc8246-preview-graphs"
+      },
+      {
+        "kind": "workflow",
+        "name": "px-tangebricks-test-3acc8246-production-graphs"
+      },
+      {
+        "kind": "worker_script",
+        "name": "px-tangebricks-test-3acc8246-preview"
+      },
+      {
+        "kind": "worker_script",
+        "name": "px-tangebricks-test-3acc8246-production"
+      },
+      {
+        "kind": "d1_database",
+        "name": "px-tangebricks-test-3acc8246-preview-db"
+      },
+      {
+        "kind": "d1_database",
+        "name": "px-tangebricks-test-3acc8246-production-db"
+      }
+    ],
+    "alreadyGone": [],
+    "leftBehind": []
+  },
+  "writesDuringRedeploy": -1,
+  "blueprint": "reference-ai-saas",
+  "upgradeCheck": true,
+  "callsFile": "studio-upgrade-drill-calls.json",
+  "callsSha256": "9ac4baac230d80d6a9af186221dbe71b449bc45ee13f96eefe21dacd0f1d754f"
+}

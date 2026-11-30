@@ -69,6 +69,25 @@ describe("Studio plan consumes the shared planner (UC8.8 AC3)", () => {
     const acked = await provisioner().plan({ ...base, migrations: [M1, M_DROP], lock: major, allowMajor: true, envState: env });
     expect(acked.blockers.map((b) => b.code)).not.toContain("BRICK_MAJOR_UNACKNOWLEDGED");
   });
+
+  it("story 6.1: acknowledges majors one brick at a time; an acknowledgement of one brick does not clear another's", async () => {
+    const twoMajors: ProjectLock = {
+      ...PREVIOUS,
+      bricks: [
+        { id: "alpha", version: "2.0.0", settings: { limit: 5 } },
+        { id: "beta", version: "3.0.0", settings: {} },
+      ],
+    };
+    const env = { databaseExists: true, appliedMigrations: ["0001_initial.sql"], previousLock: PREVIOUS };
+    const majorBlocks = async (acknowledgeUpgrades: string[]) =>
+      (await provisioner().plan({ ...base, migrations: [M1], lock: twoMajors, acknowledgeUpgrades, envState: env })).blockers
+        .filter((b) => b.code === "BRICK_MAJOR_UNACKNOWLEDGED")
+        .map((b) => b.message.split(" ")[1]);
+    expect(await majorBlocks([])).toEqual(["alpha", "beta"]);
+    expect(await majorBlocks(["alpha@2"])).toEqual(["beta"]);
+    expect(await majorBlocks(["alpha@3", "beta@2"])).toEqual(["alpha", "beta"]);
+    expect(await majorBlocks(["alpha@2", "beta@3.0.0"])).toEqual([]);
+  });
 });
 
 describe("formatPlan", () => {

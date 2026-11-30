@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.1: tracer, two releases, one upgrade, one rollback
+
+Added:
+
+- **`pnpm release`.** Cuts a local release: `releases/v0.x.y.json` (each brick's id, version and source hash, and the
+  catalogVersion), a signed-off commit of it and a local tag `v0.x.y`. It never pushes and never publishes.
+- **Upgrade available.** `GET /api/projects/:project/environments/:env/upgrades` compares the environment's deployed lock
+  with Studio's catalog (per brick from, to, and patch, minor or major). The plan answer carries it as `upgrades`, MCP's
+  `deploy_plan` shows it, and the Studio top bar shows "Upgrade available".
+- **Upgrade refusals.** Studio's plan, deploy and promote (and MCP's deploy tools) pass the deployed lock as
+  `previousLock`: a major nobody acknowledged is refused with `UPGRADE_MAJOR_REQUIRES_ACK`, a downgrade with
+  `BRICK_DOWNGRADE_REFUSED`, before anything is built or written. `acknowledgeUpgrades: ["<brick>@<major>"]` acknowledges
+  a major. A first deploy is unchanged. Before this, a Studio redeploy could move a brick across a major silently.
+- **`diffAssembledProjects`** in `@poc/assembler`: an upgrade's diff may touch only the lock and generated files.
+- **Stored builds keep their code.** A promotion, rollback or cached build is bundled again only when the bundler resolves
+  exactly the brick versions of its lock (`BUILD_SOURCE_MISMATCH` otherwise). An unreadable deployed lock refuses the
+  deploy (`DEPLOYED_LOCK_UNREADABLE`); a brick removed and added back is checked against the highest version the
+  environment ran; majors are acknowledged brick by brick in the shared planner. A rollback must target its own
+  environment (`ROLLBACK_TARGET_OTHER_ENVIRONMENT`), and one that moves a brick forward across a major needs the
+  acknowledgement. `pnpm release` refuses branches other than `main` (unless `--allow-branch`) and never leaves a
+  half-cut release.
+- **Secrets before the smoke check.** Studio puts a Worker's access key last, and again after any other changed secret, so
+  its keyed smoke check proves every secret of the deploy is on the serving version (a promotion could otherwise answer
+  500 on a sign-up made right after it, before `BETTER_AUTH_SECRET` reached the serving version). The upgrade drill
+  records a failing answer's status, `cf-ray` and body (redacted) in its stop reason.
+- **`--upgrade-check`** for `scripts/live-studio-deploy.ts --blueprint reference-ai-saas`: the live drill (releases A and B
+  cut in a temporary clone, an upgrade proposed by an agent, accepted, previewed and promoted, a simulated major refused,
+  a rollback to A with the data intact). `bundleWorker` takes `brickSourceRoot` to bundle a build with its own release's
+  brick sources, and `createStudioApiApp` takes the `catalog` it serves.
+
 ### Story 3.11: refactor sweep (Phase 2a deferrals)
 
 Fixed:

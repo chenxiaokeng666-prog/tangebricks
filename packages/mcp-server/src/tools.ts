@@ -2649,14 +2649,26 @@ function studioConnectionsUrl(baseUrl: string | undefined, project: string): str
   return `${(baseUrl ?? "https://studio.projectx.local").replace(/\/$/, "")}/?${new URLSearchParams({ project, nav: "connections" }).toString()}`;
 }
 
+/** Story 6.1: the major brick upgrades a deploy acknowledges (`<brick>@<major>`); without one a major is refused. */
+const acknowledgeUpgrades = z
+  .array(
+    z
+      .string()
+      .max(140)
+      .regex(/^[a-z][a-z0-9-]*@\d+(\.\d+\.\d+)?$/),
+  )
+  .max(64);
+
 const deployPlan: Tool = {
   name: "deploy_plan",
-  description: "Generate deployment diff plan. Generated secrets are created on approval (preview only); optional secrets never block.",
+  description:
+    "Generate deployment diff plan, with brick upgrades available (patch/minor/major). Generated secrets are created on approval (preview only); optional secrets never block.",
   input: z.strictObject({
     project: projectName,
     env: z.enum(["preview", "production"]).optional(),
     target: z.enum(["preview", "production"]).optional(),
     rev: z.number().int().min(0).optional(),
+    acknowledgeUpgrades: acknowledgeUpgrades.optional(),
   }),
   readOnly: true,
   annotations: {
@@ -2671,6 +2683,7 @@ const deployPlan: Tool = {
       env?: "preview" | "production";
       target?: "preview" | "production";
       rev?: number;
+      acknowledgeUpgrades?: string[];
     },
   ) {
     const targetEnv = args.env ?? args.target ?? "preview";
@@ -2679,7 +2692,10 @@ const deployPlan: Tool = {
       const res = await studioRequest(`/api/projects/${encodeURIComponent(args.project)}/environments/${encodeURIComponent(targetEnv)}/plan`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(args.rev !== undefined ? { rev: args.rev } : {}),
+        body: JSON.stringify({
+          ...(args.rev !== undefined ? { rev: args.rev } : {}),
+          ...(args.acknowledgeUpgrades !== undefined ? { acknowledgeUpgrades: args.acknowledgeUpgrades } : {}),
+        }),
       });
       const body = (await res.json()) as Record<string, unknown>;
       const errCode = (body.error as { code?: string } | undefined)?.code;
@@ -2713,6 +2729,7 @@ const deployPlan: Tool = {
             typeof body.d1 === "object" && body.d1 !== null && Array.isArray((body.d1 as { destructiveWarnings?: unknown[] }).destructiveWarnings)
               ? (body.d1 as { destructiveWarnings: unknown[] }).destructiveWarnings
               : [],
+          ...upgradesOf(body.upgrades),
         });
       }
       if (errCode !== "DEPLOY_TARGET_NOT_CONNECTED") {
@@ -2770,6 +2787,24 @@ const deployPlan: Tool = {
   },
 };
 
+/**
+ * Story 6.1: the "upgrade available" part of Studio's plan answer, as the agent sees it: per brick from, to and kind, and
+ * the acknowledgement each major needs. Nothing when Studio sent none.
+ */
+function upgradesOf(raw: unknown): { upgrades?: Record<string, unknown> } {
+  if (typeof raw !== "object" || raw === null) return {};
+  const u = raw as Record<string, unknown>;
+  return {
+    upgrades: {
+      upgradeAvailable: u.upgradeAvailable === true,
+      highest: u.highest ?? null,
+      bricks: Array.isArray(u.bricks) ? u.bricks : [],
+      requiresAcknowledgement: Array.isArray(u.requiresAcknowledgement) ? u.requiresAcknowledgement : [],
+      ...(u.apply && typeof u.apply === "object" ? { apply: u.apply } : {}),
+    },
+  };
+}
+
 const deployApply: Tool = {
   name: "deploy_apply",
   description:
@@ -2783,6 +2818,7 @@ const deployApply: Tool = {
     confirmDestructive: z.boolean().optional(),
     confirmedMigrationNames: z.array(z.string()).optional(),
     approvalId: z.string().min(1).max(128).optional(),
+    acknowledgeUpgrades: acknowledgeUpgrades.optional(),
   }),
   readOnly: false,
   annotations: {
@@ -2801,6 +2837,7 @@ const deployApply: Tool = {
       confirmDestructive?: boolean;
       confirmedMigrationNames?: string[];
       approvalId?: string;
+      acknowledgeUpgrades?: string[];
     },
   ) {
     const targetEnv = args.env ?? args.target ?? "preview";
@@ -2815,6 +2852,7 @@ const deployApply: Tool = {
           ...(args.confirmDestructive !== undefined ? { confirmDestructive: args.confirmDestructive } : {}),
           ...(args.confirmedMigrationNames !== undefined ? { confirmedMigrationNames: args.confirmedMigrationNames } : {}),
           ...(args.approvalId !== undefined ? { approvalId: args.approvalId } : {}),
+          ...(args.acknowledgeUpgrades !== undefined ? { acknowledgeUpgrades: args.acknowledgeUpgrades } : {}),
         }),
       });
       const body = (await res.json()) as Record<string, unknown>;

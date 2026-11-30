@@ -1,0 +1,433 @@
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, test } from "vitest";
+import { createStudioApiApp } from "../../apps/studio-api/src/index.ts";
+import type { Catalog } from "../../packages/assembler/src/index.ts";
+import { diffAssembledProjects, lockOfFiles, upgradeAckKey } from "../../packages/assembler/src/index.ts";
+import { catalog as shipped } from "../../packages/assembler/catalog.generated.ts";
+import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
+import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
+import { createStudioCall } from "../lib/live-studio.ts";
+import { createNodeStudioEnv } from "../lib/studio-node-env.ts";
+import { releaseBundleSources } from "../lib/upgrade-drill.ts";
+import { liveProofOps } from "../live-studio-deploy.ts";
+
+// Story 6.1: Studio's brick upgrades end to end on its real routes (in-process, Studio's real Cloudflare client against the
+// fake Cloudflare). Studio is booted on catalog A, then on a catalog with a patch (B), a major (C) and an older version of
+// one brick, always over the same Studio state, as a Studio release would change its catalog.
+
+const TOKEN = "cfut_StudioUpgradesOfflineToken61aaaaaaaaaaaaaaaaaaaaaaa";
+const ACCOUNT = "0123456789abcdef0123456789abcdef";
+const ROOT = "upgrade-root-secret-0123456789abcdef";
+const BRICK = "credit-wallet";
+const PROJECT = "tangebricks-test-6a6a6a6a";
+
+const closers: Array<() => void> = [];
+afterEach(() => {
+  for (const c of closers.splice(0)) c();
+});
+
+function withVersion(base: Catalog, version: string): Catalog {
+  const copy = structuredClone(base);
+  copy.bricks[BRICK]!.manifest.version = version;
+  // a release changes the catalog's own version too
+  copy.catalogVersion = createHash("sha256").update(`${base.catalogVersion}:${BRICK}@${version}`).digest("hex");
+  return copy;
+}
+const A = shipped.bricks[BRICK]!.manifest.version;
+const [maj, min, pat] = A.split(".").map(Number) as [number, number, number];
+const B = `${maj}.${min}.${pat + 1}`;
+const C = `${maj + 1}.0.0`;
+
+async function world() {
+  const fake = createFakeCloudflare({ token: TOKEN, accountId: ACCOUNT, tokenKind: "user" });
+  /** The names of the Worker secrets Studio puts, in the order it puts them. */
+  const secretPuts: string[] = [];
+  const cloudflare = async (request: Request) => {
+    if (request.method === "PUT" && /\/workers\/scripts\/[^/]+\/secrets$/.test(new URL(request.url).pathname)) {
+      secretPuts.push(String(((await request.clone().json()) as { name?: unknown }).name));
+    }
+    return fake.fetch(request);
+  };
+  const studio = createNodeStudioEnv({ rootSecret: ROOT });
+  closers.push(() => studio.close());
+  const bundled: Array<{ envName: string; lock: string | undefined }> = [];
+  // The uploaded Worker stands for its build: its text carries the build's lock, so A and B are different code.
+  const bundle = async (input: { project: string; envName: string; files: Record<string, string> }) => {
+    bundled.push({ envName: input.envName, lock: input.files["project.json"] });
+    const digest = createHash("sha256")
+      .update(input.files["project.json"] ?? "")
+      .digest("hex");
+    return { code: `// ${digest}\nexport class GraphRunner {}\nexport default { fetch() { return new Response("ok"); } };` };
+  };
+  // The deployed Worker: its keyed /healthz answers.
+  const workerFetch = async (request: Request) =>
+    new Response(JSON.stringify(request.headers.get(KEY_HEADER) ? { ok: true } : { error: "unauthorized" }), {
+      status: request.headers.get(KEY_HEADER) ? 200 : 401,
+      headers: { "content-type": "application/json" },
+    });
+  /** `bundleSources`: a bundler that keeps other releases' brick sources answers by the build's lock (see the rollback). */
+  const studioOn = (catalog: Catalog, bundleSources?: (input: { files: Record<string, string> }) => Record<string, string> | null) =>
+    createStudioCall(
+      createStudioApiApp({ catalog, deploy: { fetch: cloudflare, workerFetch, bundle, ...(bundleSources ? { bundleSources } : {}), sleep: async () => {} } }),
+      studio.env,
+    );
+  const call = studioOn(withVersion(shipped, A));
+  const signup = await call("POST", "/api/auth/signup", { email: "owner@upgrades.test", password: "Password12345!", name: "Owner" });
+  const session = String(signup.body.token);
+  const orgId = String((await call("POST", "/api/orgs", { name: "Upgrades", slug: "upgrades-6-1" }, session)).body.id);
+  await call("POST", `/api/orgs/${orgId}/projects`, { project: PROJECT }, session);
+  const connect = await call("POST", `/api/orgs/${orgId}/cloudflare-tokens/verify-and-save`, { token: TOKEN, accountId: ACCOUNT, projectId: PROJECT }, session);
+  expect(connect.status).toBe(201);
+  const ops = await call("POST", `/api/projects/${PROJECT}/ops`, { summary: "app", ops: liveProofOps() }, session, orgId);
+  expect(ops.status, JSON.stringify(ops.body).slice(0, 600)).toBe(200);
+  const lockIn = async (envName: string) => {
+    const row = await studio.env.STUDIO_DB.prepare(
+      "SELECT b.files_json FROM project_environments e JOIN builds b ON b.build_hash = e.build_hash AND b.project_id = e.project_id WHERE e.project_id = ? AND e.env_name = ?",
+    )
+      .bind(PROJECT, envName)
+      .first<{ files_json: string }>();
+    return row ? lockOfFiles(JSON.parse(row.files_json) as Record<string, string>) : null;
+  };
+  const filesIn = async (envName: string) => {
+    const row = await studio.env.STUDIO_DB.prepare(
+      "SELECT b.files_json FROM project_environments e JOIN builds b ON b.build_hash = e.build_hash AND b.project_id = e.project_id WHERE e.project_id = ? AND e.env_name = ?",
+    )
+      .bind(PROJECT, envName)
+      .first<{ files_json: string }>();
+    return JSON.parse(row!.files_json) as Record<string, string>;
+  };
+  const versionOf = async (envName: string) => (await lockIn(envName))?.bricks?.find((b) => b.id === BRICK)?.version ?? null;
+  /** The reviewed change: the upgrade's own ops, proposed and accepted by the owner. */
+  const acceptUpgrade = async (on: ReturnType<typeof studioOn>) => {
+    const upgrades = await on("GET", `/api/projects/${PROJECT}/environments/preview/upgrades`, undefined, session, orgId);
+    const apply = upgrades.body.apply as { ops: unknown[] };
+    const proposal = await on("POST", `/api/projects/${PROJECT}/proposals`, { summary: "Upgrade bricks", ops: apply.ops }, session, orgId);
+    expect(proposal.status, JSON.stringify(proposal.body).slice(0, 400)).toBe(200);
+    const accepted = await on("POST", `/api/projects/${PROJECT}/proposals/${String(proposal.body.proposalId)}/accept`, {}, session, orgId);
+    expect(accepted.status, JSON.stringify(accepted.body).slice(0, 400)).toBe(200);
+    return upgrades;
+  };
+  return { fake, studio, studioOn, call, session, orgId, lockIn, filesIn, versionOf, acceptUpgrade, bundled, secretPuts };
+}
+
+/** The first deployment of an environment whose build runs this version of the brick. */
+async function readDeployId(w: Awaited<ReturnType<typeof world>>, envName: string, version: string): Promise<string> {
+  const rows = await w.studio.env.STUDIO_DB.prepare(
+    "SELECT d.deploy_id, b.files_json FROM deployments d JOIN builds b ON b.build_hash = d.build_hash AND b.project_id = d.project_id WHERE d.project_id = ? AND d.env_name = ? ORDER BY d.created_at ASC, d.rowid ASC",
+  )
+    .bind(PROJECT, envName)
+    .all<{ deploy_id: string; files_json: string }>();
+  const hit = (rows.results ?? []).find(
+    (r) => lockOfFiles(JSON.parse(r.files_json) as Record<string, string>)?.bricks?.find((b) => b.id === BRICK)?.version === version,
+  );
+  if (!hit) throw new Error(`no ${envName} deployment of ${BRICK}@${version}`);
+  return hit.deploy_id;
+}
+
+describe("Studio brick upgrades (story 6.1)", () => {
+  test(
+    "upgrade available, a reviewed patch upgrade to preview then production, a major refused until acknowledged, a downgrade refused, and a rollback back to A",
+    { timeout: 180_000 },
+    async () => {
+      const w = await world();
+      const { session, orgId } = w;
+      const P = `/api/projects/${PROJECT}/environments`;
+
+      // ---- A: a fresh deploy has no previous lock and behaves as before
+      const first = await w.call("POST", `${P}/preview/deploy`, {}, session, orgId);
+      expect(first.status, JSON.stringify(first.body).slice(0, 600)).toBe(200);
+      const promotedA = await w.call("POST", `${P}/production/promote`, {}, session, orgId);
+      expect(promotedA.status, JSON.stringify(promotedA.body).slice(0, 600)).toBe(200);
+      expect(await w.versionOf("production")).toBe(A);
+      const filesA = await w.filesIn("production");
+      const none = await w.call("GET", `${P}/production/upgrades`, undefined, session, orgId);
+      expect(none.body).toMatchObject({ upgradeAvailable: false, highest: null, bricks: [], apply: null });
+
+      // ---- Studio now serves release B (a patch of one brick)
+      const onB = w.studioOn(withVersion(shipped, B));
+      const available = await onB("GET", `${P}/production/upgrades`, undefined, session, orgId);
+      expect(available.status).toBe(200);
+      expect(available.body).toMatchObject({
+        upgradeAvailable: true,
+        highest: "patch",
+        bricks: [{ id: BRICK, from: A, to: B, kind: "patch" }],
+        requiresAcknowledgement: [],
+        deployed: { revision: expect.any(Number) },
+      });
+      // the plan answers the same, for the agent's deploy_plan
+      const plan = await onB("POST", `${P}/production/plan`, {}, session, orgId);
+      expect((plan.body.upgrades as { highest?: string }).highest).toBe("patch");
+      // a redeploy with no reviewed change does not upgrade anything: the build is the same revision's (A), and a Studio
+      // whose bricks are B's will not bundle it (its code would not be the build): refused, nothing uploaded
+      const redeploy = await onB("POST", `${P}/preview/deploy`, {}, session, orgId);
+      expect((redeploy.body.error as { code?: string } | undefined)?.code, JSON.stringify(redeploy.body).slice(0, 400)).toBe("BUILD_SOURCE_MISMATCH");
+      expect(await w.versionOf("preview")).toBe(A);
+
+      // the upgrade is a reviewed change: proposed, accepted, deployed to preview, then promoted
+      await w.acceptUpgrade(onB);
+      const preview = await onB("POST", `${P}/preview/deploy`, {}, session, orgId);
+      expect(preview.status, JSON.stringify(preview.body).slice(0, 600)).toBe(200);
+      expect(await w.versionOf("preview")).toBe(B);
+      const promotedB = await onB("POST", `${P}/production/promote`, {}, session, orgId);
+      expect(promotedB.status, JSON.stringify(promotedB.body).slice(0, 600)).toBe(200);
+      expect(await w.versionOf("production")).toBe(B);
+      // 0 hand-merged files: only the lock and generated files differ between A's build and B's
+      const diff = diffAssembledProjects(filesA, await w.filesIn("production"));
+      expect(diff).toMatchObject({ ok: true, lockChanged: true, handMerged: [] });
+      expect((await onB("GET", `${P}/production/upgrades`, undefined, session, orgId)).body.upgradeAvailable).toBe(false);
+
+      // ---- a major (C): available, flagged, and refused by default; nothing is deployed
+      const onC = w.studioOn(withVersion(shipped, C));
+      const major = await onC("GET", `${P}/preview/upgrades`, undefined, session, orgId);
+      expect(major.body).toMatchObject({ highest: "major", requiresAcknowledgement: [upgradeAckKey(BRICK, C)] });
+      await w.acceptUpgrade(onC);
+      const previewBefore = await w.lockIn("preview");
+      const refusedPlan = await onC("POST", `${P}/preview/plan`, {}, session, orgId);
+      expect(refusedPlan.status).toBe(422);
+      const refused = await onC("POST", `${P}/preview/deploy`, {}, session, orgId);
+      expect(refused.status).toBe(422);
+      expect(refused.body.error).toMatchObject({ code: "UPGRADE_MAJOR_REQUIRES_ACK", requiresAcknowledgement: [upgradeAckKey(BRICK, C)] });
+      expect(String((refused.body.error as { message: string }).message)).toMatch(/Nothing was deployed/);
+      expect(await w.lockIn("preview")).toEqual(previewBefore);
+      // a malformed acknowledgement acknowledges nothing
+      const malformed = await onC("POST", `${P}/preview/deploy`, { acknowledgeUpgrades: [`${BRICK}@${maj + 1}; drop`] }, session, orgId);
+      expect((malformed.body.error as { code?: string }).code).toBe("UPGRADE_MAJOR_REQUIRES_ACK");
+      // an agent's deploy is refused the same way, before any approval is even asked
+      const issued = await onC(
+        "POST",
+        `/api/orgs/${orgId}/mcp-tokens`,
+        { clientName: "upgrade-agent", projectId: PROJECT, scopes: ["read", "edit", "deploy"] },
+        session,
+      );
+      expect(issued.status).toBe(201);
+      const agent = await onC(
+        "POST",
+        "/mcp",
+        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "deploy_apply", arguments: { project: PROJECT, env: "preview" } } },
+        String(issued.body.token),
+      );
+      const agentResult = agent.body.result as { isError?: boolean; content?: Array<{ text?: string }> };
+      expect(agentResult.isError).toBe(true);
+      expect(agentResult.content?.[0]?.text).toContain("UPGRADE_MAJOR_REQUIRES_ACK");
+      const agentPlan = await onC(
+        "POST",
+        "/mcp",
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "deploy_plan", arguments: { project: PROJECT, env: "production" } } },
+        String(issued.body.token),
+      );
+      expect((agentPlan.body.result as { content?: Array<{ text?: string }> }).content?.[0]?.text).toContain("UPGRADE_MAJOR_REQUIRES_ACK");
+      expect(await w.lockIn("preview")).toEqual(previewBefore);
+      // acknowledged through the API parameter, it deploys
+      const acked = await onC("POST", `${P}/preview/deploy`, { acknowledgeUpgrades: [upgradeAckKey(BRICK, C)] }, session, orgId);
+      expect(acked.status, JSON.stringify(acked.body).slice(0, 600)).toBe(200);
+      expect(await w.versionOf("preview")).toBe(C);
+      // promoting that build to production checks the reused build too
+      const promoteRefused = await onC("POST", `${P}/production/promote`, {}, session, orgId);
+      expect((promoteRefused.body.error as { code?: string }).code).toBe("UPGRADE_MAJOR_REQUIRES_ACK");
+      expect(await w.versionOf("production")).toBe(B);
+
+      // ---- a downgrade (Studio back on B while preview runs C) is refused, acknowledged or not
+      await w.acceptUpgrade(onB).catch(() => undefined);
+      const bump = await onB(
+        "POST",
+        `/api/projects/${PROJECT}/ops`,
+        { summary: "touch", ops: [{ opId: "touch-1", type: "set_metadata", metadata: { description: "a new revision" } }] },
+        session,
+        orgId,
+      );
+      expect(bump.status).toBe(200);
+      const down = await onB("POST", `${P}/preview/deploy`, { acknowledgeUpgrades: [`${BRICK}@${maj}`] }, session, orgId);
+      expect(down.status).toBe(422);
+      expect((down.body.error as { code?: string }).code).toBe("BRICK_DOWNGRADE_REFUSED");
+      expect(await w.versionOf("preview")).toBe(C);
+
+      // ---- rollback of production to A's deployment: the lock is A again, and the upgrade shows as available again
+      const history = await onB("GET", `${P}/production/deployments`, undefined, session, orgId);
+      const deployments = (history.body.deployments as Array<{ deployId?: string; deploymentId?: string; buildHash?: string }>) ?? [];
+      const target = deployments.find((d) => d.buildHash === (promotedA.body.buildHash ?? (promotedA.body.environment as { buildHash?: string })?.buildHash));
+      const targetId = target?.deployId ?? target?.deploymentId ?? String(promotedA.body.deployId);
+      // a Studio whose bricks are B's would re-bundle A's build with B's code: refused before anything is uploaded
+      const wrongCode = await onB("POST", `${P}/production/rollback`, { targetDeploymentId: targetId }, session, orgId);
+      expect((wrongCode.body.error as { code?: string } | undefined)?.code, JSON.stringify(wrongCode.body).slice(0, 400)).toBe("BUILD_SOURCE_MISMATCH");
+      expect(await w.versionOf("production")).toBe(B);
+      // a rollback is tied to its environment: a preview deployment is not production's to return to
+      const previewDeployId = await readDeployId(w, "preview", A);
+      const otherEnv = await onB("POST", `${P}/production/rollback`, { targetDeploymentId: previewDeployId }, session, orgId);
+      expect((otherEnv.body.error as { code?: string } | undefined)?.code).toBe("ROLLBACK_TARGET_OTHER_ENVIRONMENT");
+      // the Studio that keeps every release's bricks (as the live drill's bundler does) bundles A's build with A's code
+      const releases = releaseBundleSources([{ catalog: withVersion(shipped, A) }, { catalog: withVersion(shipped, B) }, { catalog: withVersion(shipped, C) }]);
+      const onAll = w.studioOn(withVersion(shipped, B), releases);
+      const rollback = await onAll("POST", `${P}/production/rollback`, { targetDeploymentId: targetId }, session, orgId);
+      expect(rollback.status, JSON.stringify(rollback.body).slice(0, 600)).toBe(200);
+      expect(await w.versionOf("production")).toBe(A);
+      expect((await onB("GET", `${P}/production/upgrades`, undefined, session, orgId)).body).toMatchObject({ highest: "patch" });
+      // what was uploaded each time is the build's own lock (A, B, C, then A again on rollback)
+      const uploaded = w.bundled.map((b) => lockOfFiles({ "project.json": b.lock ?? "" })?.bricks?.find((x) => x.id === BRICK)?.version);
+      expect(uploaded.at(-1)).toBe(A);
+
+      // ---- preview runs C; rolled back to A, then "back" to C's deployment: moving forward across a major needs the ack
+      const previewC = await readDeployId(w, "preview", C);
+      const previewA = await onAll("POST", `${P}/preview/rollback`, { targetDeploymentId: await readDeployId(w, "preview", A) }, session, orgId);
+      expect(previewA.status, JSON.stringify(previewA.body).slice(0, 400)).toBe(200);
+      expect(await w.versionOf("preview")).toBe(A);
+      const forward = await onAll("POST", `${P}/preview/rollback`, { targetDeploymentId: previewC }, session, orgId);
+      expect(forward.status).toBe(422);
+      expect(forward.body.error).toMatchObject({ code: "UPGRADE_MAJOR_REQUIRES_ACK", requiresAcknowledgement: [upgradeAckKey(BRICK, C)] });
+      expect(await w.versionOf("preview")).toBe(A);
+      const forwardAcked = await onAll(
+        "POST",
+        `${P}/preview/rollback`,
+        { targetDeploymentId: previewC, acknowledgeUpgrades: [upgradeAckKey(BRICK, C)] },
+        session,
+        orgId,
+      );
+      expect(forwardAcked.status, JSON.stringify(forwardAcked.body).slice(0, 400)).toBe(200);
+      expect(await w.versionOf("preview")).toBe(C);
+    },
+  );
+
+  test("a brick removed and added back is checked against the highest version the environment ever ran", { timeout: 180_000 }, async () => {
+    const w = await world();
+    const { session, orgId } = w;
+    const P = `/api/projects/${PROJECT}/environments`;
+    const EXTRA = "feature-flags";
+    const v = shipped.bricks[EXTRA]!.manifest.version;
+    const at = (version: string) => {
+      const copy = withVersion(shipped, A);
+      copy.bricks[EXTRA]!.manifest.version = version;
+      copy.catalogVersion = createHash("sha256").update(`${copy.catalogVersion}:${EXTRA}@${version}`).digest("hex");
+      return copy;
+    };
+    const ops = (list: unknown[]) => w.call("POST", `/api/projects/${PROJECT}/ops`, { summary: "edit", ops: list }, session, orgId);
+    expect((await ops([{ opId: "ff-on", type: "enable_brick", brickId: EXTRA, config: {} }])).status).toBe(200);
+    expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+    expect((await ops([{ opId: "ff-off", type: "remove_brick", brickId: EXTRA }])).status).toBe(200);
+    expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+    expect((await w.lockIn("preview"))?.bricks?.some((b) => b.id === EXTRA)).toBe(false);
+
+    // added back at the next major: the same refusal as a direct major
+    const major = `${Number(v.split(".")[0]) + 1}.0.0`;
+    const onMajor = w.studioOn(at(major));
+    const back = await onMajor(
+      "POST",
+      `/api/projects/${PROJECT}/ops`,
+      { summary: "back", ops: [{ opId: "ff-back", type: "enable_brick", brickId: EXTRA, config: {} }] },
+      session,
+      orgId,
+    );
+    expect(back.status).toBe(200);
+    const refused = await onMajor("POST", `${P}/preview/deploy`, {}, session, orgId);
+    expect(refused.body.error).toMatchObject({ code: "UPGRADE_MAJOR_REQUIRES_ACK", requiresAcknowledgement: [upgradeAckKey(EXTRA, major)] });
+    // added back older than it ran: a downgrade
+    const older = w.studioOn(at("0.1.0"));
+    const down = await older("POST", `${P}/preview/deploy`, {}, session, orgId);
+    expect((down.body.error as { code?: string }).code).toBe("BRICK_DOWNGRADE_REFUSED");
+    // acknowledged, the major deploys
+    const acked = await onMajor("POST", `${P}/preview/deploy`, { acknowledgeUpgrades: [upgradeAckKey(EXTRA, major)] }, session, orgId);
+    expect(acked.status, JSON.stringify(acked.body).slice(0, 400)).toBe(200);
+  });
+
+  test("an unreadable deployed lock refuses the plan, the deploy and the upgrade check (DEPLOYED_LOCK_UNREADABLE)", { timeout: 120_000 }, async () => {
+    const w = await world();
+    const { session, orgId } = w;
+    const P = `/api/projects/${PROJECT}/environments`;
+    expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+    const row = await w.studio.env.STUDIO_DB.prepare("SELECT build_hash FROM project_environments WHERE project_id = ? AND env_name = 'preview'")
+      .bind(PROJECT)
+      .first<{ build_hash: string }>();
+    const files = await w.filesIn("preview");
+    let n = 0;
+    const touch = async () => {
+      n += 1;
+      const res = await w.call(
+        "POST",
+        `/api/projects/${PROJECT}/ops`,
+        { summary: "t", ops: [{ opId: `touch-${n}`, type: "set_metadata", metadata: { description: `edit ${n}` } }] },
+        session,
+        orgId,
+      );
+      expect(res.status).toBe(200);
+    };
+    for (const broken of [
+      JSON.stringify({ ...files, "project.json": "{not json" }),
+      JSON.stringify({ ...files, "project.json": JSON.stringify({ bricks: "all of them" }) }),
+      JSON.stringify({ ...files, "project.json": JSON.stringify({ bricks: [{ id: BRICK }] }) }),
+      "{not json",
+    ]) {
+      await w.studio.env.STUDIO_DB.prepare("UPDATE builds SET files_json = ? WHERE build_hash = ?").bind(broken, row!.build_hash).run();
+      await touch();
+      for (const route of ["plan", "deploy"]) {
+        const res = await w.call("POST", `${P}/preview/${route}`, {}, session, orgId);
+        expect(res.status, route).toBe(422);
+        expect((res.body.error as { code?: string }).code, route).toBe("DEPLOYED_LOCK_UNREADABLE");
+      }
+      const upgrades = await w.call("GET", `${P}/preview/upgrades`, undefined, session, orgId);
+      expect((upgrades.body.error as { code?: string }).code).toBe("DEPLOYED_LOCK_UNREADABLE");
+    }
+    // the deployed build gone altogether
+    await w.studio.env.STUDIO_DB.prepare("DELETE FROM builds WHERE build_hash = ?").bind(row!.build_hash).run();
+    await touch();
+    const gone = await w.call("POST", `${P}/preview/deploy`, {}, session, orgId);
+    expect((gone.body.error as { code?: string }).code).toBe("DEPLOYED_LOCK_UNREADABLE");
+  });
+
+  test(
+    "the access key is the last secret put, and is put again after any other secret: a keyed smoke check proves every secret is on the serving version",
+    { timeout: 120_000 },
+    async () => {
+      // Story 6.1 live drill: a promotion passed its keyed smoke check while the version serving requests still lacked
+      // BETTER_AUTH_SECRET (the key was put first, the brick secret last), and the sign-up straight after answered 500.
+      const w = await world();
+      const { session, orgId } = w;
+      const P = `/api/projects/${PROJECT}/environments`;
+      const store = (value: string) =>
+        w.call(
+          "POST",
+          `/api/projects/${PROJECT}/secrets`,
+          {
+            ref: "sec_px_drill_secret",
+            kind: "brick_secret",
+            label: "PX_DRILL_SECRET",
+            appOrBrick: BRICK,
+            value,
+            bindTarget: { targetKind: "brick", targetId: BRICK, secretName: "PX_DRILL_SECRET" },
+          },
+          session,
+          orgId,
+        );
+      expect((await store("first-value-0123456789")).status).toBe(200);
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+      expect(w.secretPuts.at(-1)).toBe("POC_ACCESS_KEY");
+      expect(w.secretPuts).toContain("PX_DRILL_SECRET");
+      expect(w.secretPuts.indexOf("PX_DRILL_SECRET")).toBeLessThan(w.secretPuts.indexOf("POC_ACCESS_KEY"));
+      // the promotion of that build: production gets every secret before its key, too
+      w.secretPuts.length = 0;
+      expect((await w.call("POST", `${P}/production/promote`, {}, session, orgId)).status).toBe(200);
+      expect(w.secretPuts.at(-1)).toBe("POC_ACCESS_KEY");
+      expect(w.secretPuts.filter((n) => n === "POC_ACCESS_KEY")).toHaveLength(1);
+      expect(w.secretPuts).toContain("PX_DRILL_SECRET");
+      // only a brick secret changes: it is put, then the (unchanged) key again, so the keyed check still proves it
+      w.secretPuts.length = 0;
+      expect((await store("second-value-0123456789")).status).toBe(200);
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
+      expect(w.secretPuts).toEqual(["PX_DRILL_SECRET", "POC_ACCESS_KEY"]);
+      // nothing changes: nothing is put
+      w.secretPuts.length = 0;
+      expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).body.action).toBe("noop");
+      expect(w.secretPuts).toEqual([]);
+    },
+  );
+
+  test("GET upgrades needs a caller with access to the project", async () => {
+    const w = await world();
+    const anonymous = await w.call("GET", `/api/projects/${PROJECT}/environments/preview/upgrades`);
+    expect(anonymous.status).toBe(401);
+    const stranger = String(
+      (await w.call("POST", "/api/auth/signup", { email: "stranger@upgrades.test", password: "Password12345!", name: "Stranger" })).body.token,
+    );
+    const denied = await w.call("GET", `/api/projects/${PROJECT}/environments/preview/upgrades`, undefined, stranger, w.orgId);
+    expect([403, 404]).toContain(denied.status);
+    const badEnv = await w.call("GET", `/api/projects/${PROJECT}/environments/staging/upgrades`, undefined, w.session, w.orgId);
+    expect(badEnv.status).toBe(400);
+  });
+});

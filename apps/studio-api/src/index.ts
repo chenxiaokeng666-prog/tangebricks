@@ -23,11 +23,17 @@ import {
   computeGraphHash,
   enabledSchedules,
   generateOpenApiSpec,
+  availableUpgrades,
+  isReadableLock,
+  lockOfFiles,
   secretDeclarations,
   sha256Hex,
+  sha256Sync,
+  upgradeRefusals,
+  withHighWaterMarks,
 } from "@poc/assembler";
-import type { ArtifactHashes, CompositeBuildHashInput } from "@poc/assembler";
-import { catalog } from "@poc/assembler/catalog";
+import type { ArtifactHashes, Catalog, CompositeBuildHashInput, ProjectLock, UpgradeRefusal } from "@poc/assembler";
+import { catalog as shippedCatalog } from "@poc/assembler/catalog";
 import {
   EntityDefinitionSchema,
   PROJECT_SLUG_PATTERN,
@@ -541,14 +547,14 @@ const signingSecretNotConfigured = () =>
     { status: 503 },
   );
 
-const runtimeRegistry = buildRegistryFromCatalog(catalog);
+const runtimeRegistry = buildRegistryFromCatalog(shippedCatalog);
 /**
  * Story 0.9 (R-B): the default executors carry no placeholder brick executors.
  * A brick action node with no real executor fails NOT_CONFIGURED. Tests that
  * want fakes pass them through `createStudioApiApp({ executors })`.
  */
-export const defaultStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(catalog);
-const productionStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(catalog, { environment: "production" });
+export const defaultStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(shippedCatalog);
+const productionStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(shippedCatalog, { environment: "production" });
 
 /**
  * The executors for one request. The default map is built with the request's `PX_ENVIRONMENT`, and any map
@@ -579,6 +585,12 @@ export interface StudioApiAppOptions {
    * through `deploy.fetch`, like every other Cloudflare call.
    */
   readonly connectedProjects?: StatusFetchDeps;
+  /**
+   * Story 6.1: the brick catalog this Studio serves (its "current release"): what it assembles with and what a deployed
+   * lock is compared with for upgrades. Default: the catalog shipped with Studio. The live upgrade drill boots Studio on
+   * release A's catalog, then on release B's, over the same Studio state.
+   */
+  readonly catalog?: Catalog;
 }
 
 export {
@@ -909,7 +921,7 @@ function getIntegrationOAuthConfig(appSlug: string): {
   tokenUrl: string;
   defaultScopes: string[];
 } {
-  const pack = (catalog.nodePacks ?? {})[appSlug] as
+  const pack = (shippedCatalog.nodePacks ?? {})[appSlug] as
     | {
         manifest?: {
           kind?: string;
@@ -1446,6 +1458,7 @@ function isDeployFallbackToken(token: { status: string; scopes: string[] }): boo
 
 export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   const app = new Hono<{ Bindings: StudioApiEnv }>();
+  const catalog: Catalog = appOptions.catalog ?? shippedCatalog;
 
   // Studio keeps an HMAC of each Worker secret in its own state (secretHashes). It is bookkeeping, never part of an answer:
   // every JSON response from the API and MCP routes has the key removed, wherever it sits.
@@ -9645,11 +9658,22 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     );
   });
 
+  /** Story 6.1: the major brick upgrades a deploy acknowledges, as `<brick>@<major>` (or the exact `<brick>@<x.y.z>`). */
+  const AcknowledgeUpgradesSchema = z
+    .array(
+      z
+        .string()
+        .max(140)
+        .regex(/^[a-z][a-z0-9-]*@\d+(\.\d+\.\d+)?$/),
+    )
+    .max(64);
+
   const EnvironmentPlanBodySchema = z
     .object({
       rev: z.number().int().min(0).optional(),
       revision: z.number().int().min(0).optional(),
       orgId: z.string().min(1).max(128).optional(),
+      acknowledgeUpgrades: AcknowledgeUpgradesSchema.optional(),
       migrations: z
         .array(
           z.object({
@@ -9681,6 +9705,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       approvalId: z.string().min(1).max(128).optional(),
       confirmDestructive: z.boolean().optional(),
       confirmedMigrationNames: z.array(z.string()).optional(),
+      acknowledgeUpgrades: AcknowledgeUpgradesSchema.optional(),
       migrations: z
         .array(
           z.object({
@@ -9757,6 +9782,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       sha256?: string;
     }>;
     persistCustomMigrations?: boolean;
+    /** Story 6.1: the major brick upgrades this plan or deploy acknowledges (`<brick>@<major>`). */
+    acknowledgeUpgrades?: readonly string[];
   }): Promise<
     | {
         ok: true;
@@ -9777,6 +9804,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         graphs: Record<string, string>;
         configuredSecretValues: Record<string, string>;
         deployedState: PersistedDeployedState;
+        /** Story 6.1: the lock of the build live in this environment (null when nothing is deployed there yet). */
+        previousLock: ProjectLock | null;
+        /** Story 6.1: the lock of the build this plan deploys. */
+        nextLock: ProjectLock | null;
         preflight: {
           tokenPermissions: {
             ok: boolean;
@@ -9802,6 +9833,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         error: {
           code: string;
           message: string;
+          remediation?: string;
+          refusals?: UpgradeRefusal[];
+          requiresAcknowledgement?: string[];
         };
       }
   > {
@@ -9854,6 +9888,17 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const current = (await stateRes.json()) as ProjectStatePayload;
 
     const deployedState: PersistedDeployedState = (envRecord.deployedState as PersistedDeployedState | null) ?? {};
+    // Story 6.1: the lock of the build live here now; the new build is assembled and checked against it. A fresh
+    // environment has none, so nothing below changes for a first deploy.
+    const deployedLock = await deployedLockOf(db, project, envRecord.buildHash);
+    if (deployedLock.state === "unreadable") return { ok: false, status: 422, error: deployedLockUnreadable(envName, deployedLock.why) };
+    const previousLock = deployedLock.lock;
+    // Removed and added back: a brick the live lock lacks is checked against the highest version this environment ever ran.
+    const deployHistory = previousLock ? await deployedLockHistory(db, project, envName) : [];
+    const checkedAgainst = (ids: Iterable<string>) => (previousLock ? withHighWaterMarks(previousLock, deployHistory, ids) : null);
+    const blueprintBrickIds = (current.state.bricks ?? []).map((b) => (typeof b === "string" ? b : b.id));
+    const acknowledgeUpgrades = params.acknowledgeUpgrades ?? [];
+    let nextLock: ProjectLock | null = null;
 
     // Check content-addressed builds cache first so promoting or re-planning never re-runs assemble()
     const cachedRow = params.preferredBuildHash
@@ -9906,6 +9951,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       bundleCode = cachedRow.bundle_code;
       assembleCount = Math.max(assembleCount, Number(cachedRow.assemble_count || 1));
       const cachedFiles = JSON.parse(cachedRow.files_json) as Record<string, string>;
+      nextLock = lockOfFiles(cachedFiles);
       for (const [filePath, sqlText] of Object.entries(cachedFiles)) {
         if (filePath.startsWith("migrations/") && filePath.endsWith(".sql")) {
           const shortName = filePath.replace(/^migrations\//, "");
@@ -9917,8 +9963,26 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         }
       }
     } else {
-      const assembled = assemble(toAssemblerBlueprint(current.state), catalog);
+      // Story 6.1: assembled against the deployed lock, so a major brick upgrade nobody acknowledged (or a downgrade) is
+      // refused here, before anything is built or written.
+      const assembled = assemble(
+        toAssemblerBlueprint(current.state),
+        catalog,
+        previousLock ? { previousLock: checkedAgainst(blueprintBrickIds)!, acknowledgeUpgrades: [...acknowledgeUpgrades] } : undefined,
+      );
+      if (!assembled.ok && previousLock) {
+        // Only the upgrade checks failed when the same blueprint assembles without the deployed lock.
+        const plain = assemble(toAssemblerBlueprint(current.state), catalog);
+        if (plain.ok) {
+          return {
+            ok: false,
+            status: 422,
+            error: upgradeRefusalError(upgradeRefusals(checkedAgainst(blueprintBrickIds), lockOfFiles(plain.files), acknowledgeUpgrades), assembled.errors),
+          };
+        }
+      }
       if (assembled.ok) {
+        nextLock = lockOfFiles(assembled.files);
         const revKey = `${project}:r${current.revision}`;
         const nextRevCount = (studioProjectAssembleCounts.get(revKey) ?? 0) + 1;
         studioProjectAssembleCounts.set(revKey, nextRevCount);
@@ -9994,6 +10058,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         graphHash = computeBlueprintGraphHash(current.state);
         bundleCode = "export default { fetch() { return new Response('ok'); } };";
       }
+    }
+
+    // Story 6.1: a reused build (a promotion of preview's build, an unchanged revision) is checked against the deployed lock
+    // too: a major nobody acknowledged and a downgrade are refused, whatever path produced the build.
+    if (previousLock && nextLock) {
+      const refusals = upgradeRefusals(checkedAgainst((nextLock.bricks ?? []).map((b) => b.id)), nextLock, acknowledgeUpgrades);
+      if (refusals.length > 0) return { ok: false, status: 422, error: upgradeRefusalError(refusals) };
     }
 
     // Check for entity schema evolution against previously deployed entities
@@ -10229,6 +10300,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       })),
       configuredSecrets: [...configuredSecretNames],
       previousSchemaSql: previouslyAppliedSql,
+      ...(previousLock ? { previousLock } : {}),
     };
 
     const plan = computeDeployPlan(
@@ -10253,6 +10325,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         configuredSecrets: [...configuredSecretNames],
         identity: current.state.identity,
         readinessIssues,
+        // Story 6.1: the shared planner lists each brick's move (lockPlan) and blocks a major nobody acknowledged
+        // (BRICK_MAJOR_UNACKNOWLEDGED); every major left here was acknowledged, or refused above.
+        ...(nextLock ? { lock: nextLock, catalog, acknowledgeUpgrades } : {}),
       },
       envState,
     );
@@ -10295,7 +10370,130 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       graphs,
       configuredSecretValues,
       deployedState,
+      previousLock,
+      nextLock,
       preflight,
+    };
+  }
+
+  /**
+   * Story 6.1: the lock (project.json) of the build an environment runs. No build hash: nothing deployed ("none"). A build
+   * hash whose build is missing, does not parse, or whose lock is not `bricks: [{ id, version }]` is "unreadable": the
+   * upgrade checks then refuse rather than pass (they cannot tell what would move).
+   */
+  async function deployedLockOf(
+    db: D1Like,
+    project: string,
+    buildHash: string | null | undefined,
+  ): Promise<{ state: "none"; lock: null } | { state: "ok"; lock: ProjectLock } | { state: "unreadable"; lock: null; why: string }> {
+    if (!buildHash) return { state: "none", lock: null };
+    const row = await db
+      .prepare("SELECT files_json FROM builds WHERE build_hash = ? AND project_id = ? LIMIT 1")
+      .bind(buildHash, project)
+      .first<{ files_json: string }>();
+    if (!row) return { state: "unreadable", lock: null, why: `the deployed build ${buildHash} is not stored` };
+    let files: unknown;
+    try {
+      files = JSON.parse(row.files_json);
+    } catch {
+      return { state: "unreadable", lock: null, why: `the files of the deployed build ${buildHash} do not parse` };
+    }
+    const text = files && typeof files === "object" ? (files as Record<string, unknown>)["project.json"] : undefined;
+    if (typeof text !== "string") return { state: "unreadable", lock: null, why: `the deployed build ${buildHash} has no project.json` };
+    let lock: unknown;
+    try {
+      lock = JSON.parse(text);
+    } catch {
+      return { state: "unreadable", lock: null, why: `the project.json of the deployed build ${buildHash} does not parse` };
+    }
+    if (!isReadableLock(lock)) return { state: "unreadable", lock: null, why: `the project.json of the deployed build ${buildHash} has no valid bricks list` };
+    return { state: "ok", lock };
+  }
+
+  /** Story 6.1: the locks of every build an environment has run (its deployments), the readable ones. */
+  async function deployedLockHistory(db: D1Like, project: string, envName: string): Promise<ProjectLock[]> {
+    const rows = await db
+      .prepare(
+        "SELECT DISTINCT b.files_json FROM deployments d JOIN builds b ON b.build_hash = d.build_hash AND b.project_id = d.project_id WHERE d.project_id = ? AND d.env_name = ?",
+      )
+      .bind(project, envName)
+      .all<{ files_json: string }>();
+    const out: ProjectLock[] = [];
+    for (const row of rows.results ?? []) {
+      try {
+        const lock = lockOfFiles(JSON.parse(row.files_json) as Record<string, string>);
+        if (isReadableLock(lock)) out.push(lock);
+      } catch {
+        // an unreadable old build adds no high-water mark
+      }
+    }
+    return out;
+  }
+
+  function deployedLockUnreadable(envName: string, why: string) {
+    return {
+      code: "DEPLOYED_LOCK_UNREADABLE",
+      message: `The lock of the build deployed to ${envName} cannot be read (${why}), so the brick moves of this deploy cannot be checked. Nothing was deployed.`,
+      remediation: "Roll the environment back to a deployment whose build Studio still holds, or redeploy it from Studio, then try again.",
+    };
+  }
+
+  /**
+   * Story 6.1: why a deploy is refused by the upgrade checks: a major nobody acknowledged (UPGRADE_MAJOR_REQUIRES_ACK), a
+   * downgrade (BRICK_DOWNGRADE_REFUSED), or a saved setting the new brick version no longer accepts (UPGRADE_REFUSED).
+   */
+  function upgradeRefusalError(refusals: UpgradeRefusal[], assemblerErrors: readonly string[] = []) {
+    const majors = refusals.filter((r) => r.code === "UPGRADE_MAJOR_REQUIRES_ACK");
+    const code = refusals.some((r) => r.code === "BRICK_DOWNGRADE_REFUSED")
+      ? "BRICK_DOWNGRADE_REFUSED"
+      : majors.length > 0
+        ? "UPGRADE_MAJOR_REQUIRES_ACK"
+        : "UPGRADE_REFUSED";
+    const requiresAcknowledgement = majors.map((r) => r.acknowledge ?? `${r.brick}@${r.to}`);
+    return {
+      code,
+      message: `${(refusals.length > 0 ? refusals.map((r) => r.message) : [...assemblerErrors]).join("; ")}. Nothing was deployed.`,
+      remediation:
+        code === "UPGRADE_MAJOR_REQUIRES_ACK"
+          ? `Read the brick's changelog for the breaking changes, then plan and deploy again with acknowledgeUpgrades: ${JSON.stringify(requiresAcknowledgement)}.`
+          : code === "BRICK_DOWNGRADE_REFUSED"
+            ? "A deploy never moves a brick back to an older version: roll the environment back to an earlier deployment instead."
+            : "Fix the saved setting named in the message (the new brick version no longer accepts it), then deploy again.",
+      refusals,
+      ...(requiresAcknowledgement.length > 0 ? { requiresAcknowledgement } : {}),
+    };
+  }
+
+  /** Story 6.1: the "upgrade available" answer for an environment: its deployed lock against this Studio's catalog. */
+  function upgradeSummary(params: { lock: ProjectLock | null; buildHash: string | null; deployedRev: number | null; blueprintCatalogVersion: string | null }) {
+    const report = availableUpgrades(params.lock, catalog);
+    const catalogVersion = catalog.catalogVersion ?? null;
+    // Studio assembles every new revision with the catalog it serves: any new revision deploys these versions (a major only
+    // with its acknowledgement). The op below only records this catalog in the blueprint, as a reviewed change, so the
+    // upgrade has its own revision and proposal; the pin itself selects nothing. Already recorded, only a deploy is left.
+    const pinned = catalogVersion !== null && params.blueprintCatalogVersion === catalogVersion;
+    return {
+      catalogVersion,
+      blueprintCatalogVersion: params.blueprintCatalogVersion,
+      deployed: params.lock ? { buildHash: params.buildHash, revision: params.deployedRev } : null,
+      upgradeAvailable: report.upgradeAvailable,
+      highest: report.highest,
+      bricks: report.bricks,
+      requiresAcknowledgement: report.requiresAcknowledgement,
+      downgrades: report.downgrades,
+      missing: report.missing,
+      apply:
+        report.upgradeAvailable && catalogVersion !== null
+          ? {
+              summary: `Record catalog ${catalogVersion.slice(0, 12)} in the blueprint; the next deploy of a new revision moves: ${report.bricks
+                .filter((b) => b.kind !== "downgrade")
+                .map((b) => `${b.id} ${b.from} -> ${b.to} (${b.kind})`)
+                .join(", ")}`,
+              // the opId names this catalog (an op id is applied once): another release's upgrade is another op
+              ops: pinned ? [] : [{ opId: `upgrade-catalog-${sha256Sync(catalogVersion).slice(0, 16)}`, type: "set_metadata", metadata: { catalogVersion } }],
+              next: "deploy to preview, then promote",
+            }
+          : null,
     };
   }
 
@@ -10352,6 +10550,27 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         `The blueprint of "${project}" did not assemble into a project, so there is nothing to deploy.`,
         422,
       );
+    }
+    // Story 6.1: a stored build (a promotion, a rollback, a cached revision) is bundled again here. The bricks the bundler
+    // resolves must be the versions the build's lock was assembled for, or the uploaded code would not be the build.
+    const lock = lockOfFiles(files);
+    if (lock?.bricks?.length) {
+      const sources =
+        appOptions.deploy?.bundleSources?.({ project, envName, files }) ??
+        (appOptions.deploy?.bundleSources ? null : Object.fromEntries(Object.entries(catalog.bricks).map(([id, b]) => [id, b.manifest.version])));
+      const mismatched = lock.bricks.filter((b) => sources?.[b.id] !== b.version);
+      if (mismatched.length > 0) {
+        throw new StudioDeployRefusal(
+          "BUILD_SOURCE_MISMATCH",
+          `The build ${params.buildHash} was assembled for ${mismatched.map((b) => `${b.id}@${b.version}`).join(", ")}, but the bundler would put ${mismatched
+            .map((b) => `${b.id}@${sources?.[b.id] ?? "nothing"}`)
+            .join(
+              ", ",
+            )} into the Worker; nothing was uploaded. Deploy a new revision assembled with the current catalog, or use a Studio whose bricks are the build's.`,
+          422,
+          { mismatched: mismatched.map((b) => ({ brick: b.id, locked: b.version, bundled: sources?.[b.id] ?? null })) },
+        );
+      }
     }
     const built = await bundle({ project, envName, files });
     // Story 3.1: the assembled public/ files are the Worker's static assets. Checked (paths, sizes) before anything is written;
@@ -10525,6 +10744,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
    * After the real upload: put the secrets whose value changed (or that the Worker lacks), delete the ones no longer bound,
    * give the result its real address, and smoke-check the Worker when its code or secrets changed.
    */
+  /** The access key secret every Studio Worker gets; the smoke check answers with it (see completeRealDeploy). */
+  const ACCESS_KEY_SECRET = "POC_ACCESS_KEY";
+
   async function completeRealDeploy(p: {
     env: StudioApiEnv;
     project: string;
@@ -10550,8 +10772,18 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const actions = [...applied.appliedActions];
     let secretsChanged = false;
     const putVersionIds: Array<string | undefined> = [];
-    for (const [name, value] of Object.entries(upload.secrets)) {
-      if (previousHashes[name] === hashes[name] && liveSecrets.has(name)) continue;
+    // Story 6.1: every secret put makes a new Worker version holding the secrets put before it, and the smoke check below
+    // proves only that a version holding the access key answers. So the access key goes last, and is put again whenever
+    // another secret changed: a keyed answer then comes from a version holding every secret of this deploy. (Before, the
+    // key went first and a brick secret last: a first deploy could pass the smoke check while the version serving requests
+    // still lacked BETTER_AUTH_SECRET, and a sign-up straight after the promotion answered 500.)
+    const changed = Object.keys(upload.secrets).filter((name) => !(previousHashes[name] === hashes[name] && liveSecrets.has(name)));
+    const others = changed.filter((name) => name !== ACCESS_KEY_SECRET);
+    const putOrder = [...others, ...(others.length > 0 || changed.includes(ACCESS_KEY_SECRET) ? [ACCESS_KEY_SECRET] : [])].filter(
+      (name) => name in upload.secrets,
+    );
+    for (const name of putOrder) {
+      const value = upload.secrets[name]!;
       const put = await controlPlane.putScriptSecret(target.accountId, token, scriptName, name, value);
       putVersionIds.push(put.versionId);
       secretsChanged = true;
@@ -11204,6 +11436,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       envName,
       customMigrationsInput: customMigs,
       persistCustomMigrations: Boolean(customMigs && customMigs.length > 0),
+      ...(bodyData?.acknowledgeUpgrades ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
     });
 
     if (!ctx.ok) {
@@ -11239,6 +11472,55 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         identity: ctx.current.state.identity,
         preflight: ctx.preflight,
         environment: ctx.envRecord,
+        // Story 6.1: what the deployed lock could move to under this Studio's catalog ("upgrade available").
+        upgrades: upgradeSummary({
+          lock: ctx.previousLock,
+          buildHash: ctx.envRecord.buildHash ?? null,
+          deployedRev: ctx.envRecord.deployedRev ?? null,
+          blueprintCatalogVersion: ctx.current.state.metadata?.catalogVersion ?? null,
+        }),
+      },
+      200,
+    );
+  });
+
+  // Story 6.1: "upgrade available" for one environment: the lock of its live build (project.json of the last deploy, or
+  // of the deployment a rollback returned to) against this Studio's catalog, per brick from, to and patch/minor/major.
+  app.get("/api/projects/:project/environments/:envName/upgrades", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+    const project = c.req.param("project");
+    const parsedEnvName = DeployEnvNameSchema.safeParse(c.req.param("envName"));
+    if (!parsedEnvName.success) {
+      return c.json({ error: { code: "INVALID_ENVIRONMENT_NAME", message: `Environment "${c.req.param("envName")}" must be "preview" or "production"` } }, 400);
+    }
+    const envName = parsedEnvName.data;
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+    const authz = await authorizeProjectAccess(db, resolved.caller, project, "read", c.req.query("orgId") ?? c.req.header("x-org-id"), "read");
+    if (!authz.ok) {
+      return c.json({ error: authz.error }, authz.status);
+    }
+    const environments = await listProjectDeployEnvironments(db, { orgId: authz.orgId, projectId: project });
+    const envRecord = environments.find((e) => e.envName === envName) ?? null;
+    const deployed = await deployedLockOf(db, project, envRecord?.buildHash ?? null);
+    if (deployed.state === "unreadable") return c.json({ error: deployedLockUnreadable(envName, deployed.why) }, 422);
+    const lock = deployed.lock;
+    const stateRes = await getBlueprintStub(c.env, project).fetch(`http://blueprint-do/state?project=${encodeURIComponent(project)}`, { method: "GET" });
+    const state = stateRes.ok ? ((await stateRes.json()) as Partial<ProjectStatePayload>).state : undefined;
+    return c.json(
+      {
+        project,
+        orgId: authz.orgId,
+        envName,
+        ...upgradeSummary({
+          lock,
+          buildHash: envRecord?.buildHash ?? null,
+          deployedRev: envRecord?.deployedRev ?? null,
+          blueprintCatalogVersion: state?.metadata?.catalogVersion ?? null,
+        }),
       },
       200,
     );
@@ -11303,6 +11585,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       envName,
       customMigrationsInput: customMigs,
       persistCustomMigrations: false,
+      ...(bodyData?.acknowledgeUpgrades ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
     });
 
     if (!ctx.ok) {
@@ -11421,7 +11704,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           migrations: deployMigrations,
           ...(bodyData?.confirmDestructive !== undefined ? { confirmDestructive: bodyData.confirmDestructive } : {}),
           ...(bodyData?.confirmedMigrationNames ? { confirmedMigrationNames: bodyData.confirmedMigrationNames } : {}),
-          ...(generateSecrets.length > 0 ? { extra: { generateSecrets } } : {}),
+          ...(generateSecrets.length > 0 || bodyData?.acknowledgeUpgrades?.length
+            ? {
+                extra: {
+                  ...(generateSecrets.length > 0 ? { generateSecrets } : {}),
+                  // Story 6.1: the major upgrades this deploy acknowledges are part of what is approved.
+                  ...(bodyData?.acknowledgeUpgrades?.length ? { acknowledgeUpgrades: [...bodyData.acknowledgeUpgrades].sort() } : {}),
+                },
+              }
+            : {}),
         }),
         summary: {
           planAction: ctx.plan.action,
@@ -11433,6 +11724,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           destructiveWarnings: ctx.plan.d1.destructiveWarnings.length,
           confirmDestructive: bodyData?.confirmDestructive === true,
           ...(generateSecrets.length > 0 ? { generateSecrets, generate: generateSecrets.map((n) => `generate ${n}`) } : {}),
+          ...(bodyData?.acknowledgeUpgrades?.length ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
         },
       },
       bodyData?.approvalId,
@@ -11451,6 +11743,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         caller: resolved.caller,
         secrets: ctx.plan.secrets.filter((s) => s.status === "will_generate"),
         customMigs,
+        ...(bodyData?.acknowledgeUpgrades ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
         approved: { revision: ctx.current.revision, state: ctx.current.state },
       });
       if (!generated.ok) return c.json({ ok: false, error: generated.error }, generated.status);
@@ -11497,6 +11790,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     caller: StudioCaller;
     secrets: ReadonlyArray<{ name: string; requiredByBrick: string }>;
     customMigs: Parameters<typeof buildEnvironmentPlanContext>[0]["customMigrationsInput"];
+    /** Story 6.1: the major upgrades the deploy acknowledged; the plan built again after the bind keeps them. */
+    acknowledgeUpgrades?: readonly string[];
     /** What the approval (or the session's request) covered: the bind may move the revision by one, and nothing else. */
     approved: { revision: number; state: ProjectStatePayload["state"] };
   }): Promise<
@@ -11581,6 +11876,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       envName: p.envName,
       customMigrationsInput: p.customMigs,
       persistCustomMigrations: false,
+      ...(p.acknowledgeUpgrades ? { acknowledgeUpgrades: p.acknowledgeUpgrades } : {}),
     });
     if (!ctx.ok) return { ok: false, status: 422, error: ctx.error };
     // Only the bind may have changed the blueprint: any other op that landed after the approval is not deployed under it. The
@@ -11688,6 +11984,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       allowPreviewScopedSecrets: true,
       customMigrationsInput: customMigs,
       persistCustomMigrations: false,
+      ...(bodyData?.acknowledgeUpgrades ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
     });
 
     if (!ctx.ok) {
@@ -11791,6 +12088,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           migrations: promoteMigrations,
           ...(bodyData?.confirmDestructive !== undefined ? { confirmDestructive: bodyData.confirmDestructive } : {}),
           ...(bodyData?.confirmedMigrationNames ? { confirmedMigrationNames: bodyData.confirmedMigrationNames } : {}),
+          ...(bodyData?.acknowledgeUpgrades?.length ? { extra: { acknowledgeUpgrades: [...bodyData.acknowledgeUpgrades].sort() } } : {}),
         }),
         summary: {
           planAction: ctx.plan.action,
@@ -12934,6 +13232,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     restoreData: z.boolean().optional(),
     orgId: z.string().min(1).max(128).optional(),
     approvalId: z.string().min(1).max(128).optional(),
+    /** Story 6.1: a rollback that moves a brick forward across a major (a roll forward) needs it acknowledged. */
+    acknowledgeUpgrades: AcknowledgeUpgradesSchema.optional(),
   });
 
   /** D1 restore points: one row per pre-migration bookmark, written as soon as it is taken (before any migration runs). */
@@ -13127,6 +13427,19 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         404,
       );
     }
+    // Story 6.1: a rollback returns this environment to one of its own deployments, never to another environment's.
+    if (targetRow.env_name !== envName) {
+      return c.json(
+        {
+          error: {
+            code: "ROLLBACK_TARGET_OTHER_ENVIRONMENT",
+            message: `Deployment "${targetRow.deploy_id}" was a deployment of ${targetRow.env_name}, not of ${envName}; nothing was changed.`,
+            remediation: `Roll ${envName} back to one of its own deployments (GET .../environments/${envName}/deployments), or promote instead.`,
+          },
+        },
+        422,
+      );
+    }
 
     const currentDeployRow = await db
       .prepare(
@@ -13187,6 +13500,21 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
     const bundleCode = cachedBuild.bundle_code;
+
+    // Story 6.1: the brick moves of the rollback. Moving back is what a rollback is for, but moving a brick forward across a
+    // major (a roll forward) needs the same acknowledgement as a deploy, and a target that is not older than the live
+    // deployment gets every check a deploy gets.
+    const liveLock = await deployedLockOf(db, project, envRecord.buildHash);
+    if (liveLock.state === "unreadable") return c.json({ error: deployedLockUnreadable(envName, liveLock.why) }, 422);
+    const targetLock = await deployedLockOf(db, project, targetRow.build_hash);
+    if (targetLock.state === "unreadable") return c.json({ error: deployedLockUnreadable(`${envName} (rollback target)`, targetLock.why) }, 422);
+    if (liveLock.lock && targetLock.lock) {
+      const notOlder = currentDeployRow !== null && currentDeployRow !== undefined && targetRow.created_at >= currentDeployRow.created_at;
+      const refusals = upgradeRefusals(liveLock.lock, targetLock.lock, bodyData.acknowledgeUpgrades ?? []).filter(
+        (r) => notOlder || r.code === "UPGRADE_MAJOR_REQUIRES_ACK",
+      );
+      if (refusals.length > 0) return c.json({ ok: false, error: upgradeRefusalError(refusals) }, 422);
+    }
 
     const currentSnapshot: RollbackPlanSnapshot = {
       deployId: currentDeployRow?.deploy_id ?? "current",
@@ -13337,6 +13665,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             confirmedMigrationNames: [...(bodyData.confirmedMigrationNames ?? [])].sort(),
             // A data restore is another plan: an approval for the code rollback alone does not cover it.
             ...(restorePoint ? { restoreData: true, restorePointDeploymentId: restorePoint.deploymentId } : {}),
+            ...(bodyData.acknowledgeUpgrades?.length ? { acknowledgeUpgrades: [...bodyData.acknowledgeUpgrades].sort() } : {}),
           }),
         ),
         summary: {

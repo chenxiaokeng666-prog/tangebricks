@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { createOrgProject, deployProjectToSandbox, fetchProjectEnvironments, promoteSandboxToByoc } from "../api.ts";
-import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
+import {
+  createOrgProject,
+  deployProjectToSandbox,
+  describeUpgradeIndicator,
+  fetchEnvironmentUpgrades,
+  fetchProjectEnvironments,
+  promoteSandboxToByoc,
+} from "../api.ts";
+import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
 import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
 import type { StudioNavTab } from "../types.ts";
@@ -110,6 +117,8 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
   const [topBarDeployModalOpen, setTopBarDeployModalOpen] = useState(false);
   const [topBarEnvironments, setTopBarEnvironments] = useState<ProjectDeployEnvironmentRecord[]>([]);
   const [topBarSandbox, setTopBarSandbox] = useState<StudioSandboxSummaryPayload | null>(null);
+  // Story 6.1: brick upgrades available for the live environment (production, else preview).
+  const [topBarUpgrades, setTopBarUpgrades] = useState<EnvironmentUpgradesPayload | null>(null);
   const [zeroCredModalOpen, setZeroCredModalOpen] = useState(false);
   const [moveToByocModalOpen, setMoveToByocModalOpen] = useState(false);
   const [deployingSandbox, setDeployingSandbox] = useState(false);
@@ -146,6 +155,17 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
             setTopBarEnvironments(res.environments ?? []);
             setTopBarSandbox(res.sandbox ?? null);
           }
+          const envs = res.environments ?? [];
+          const live =
+            envs.find((e) => e.envName === "production" && e.deployedRev !== null && e.deployedRev !== undefined) ??
+            envs.find((e) => e.envName === "preview" && e.deployedRev !== null && e.deployedRev !== undefined);
+          if (!live) {
+            if (!cancelled) setTopBarUpgrades(null);
+            return;
+          }
+          return fetchEnvironmentUpgrades(displayProjectName, live.envName, activeOrg?.id).then((upgrades) => {
+            if (!cancelled) setTopBarUpgrades(upgrades);
+          });
         })
         .catch(() => {
           // Ignore in unit tests without mocked /environments endpoint
@@ -414,6 +434,24 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
                     </button>
                   </>
                 )}
+                {(() => {
+                  const upgrade = describeUpgradeIndicator(topBarUpgrades);
+                  if (!upgrade) return null;
+                  return (
+                    <button
+                      type="button"
+                      data-testid="topbar-upgrade-badge"
+                      data-upgrade-kind={topBarUpgrades?.highest ?? ""}
+                      onClick={() => setActiveNav("connections")}
+                      title={`${upgrade.title}${upgrade.major ? "\nA major upgrade needs acknowledgement before it deploys." : ""}`}
+                      className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
+                        upgrade.major ? "bg-rose-500/15 border-rose-500/40 text-rose-200" : "bg-sky-500/15 border-sky-500/40 text-sky-200"
+                      }`}
+                    >
+                      {upgrade.label}
+                    </button>
+                  );
+                })()}
                 {hasDrift && (
                   <button
                     type="button"

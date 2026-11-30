@@ -158,6 +158,56 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
   - Contains `bricks: { [id]: { version, capabilities: { [cap]: version } } }`.
   - Contains top-level `capabilities: { [cap]: { provider: brickId, version } }` recording resolved capability versions next to brick versions.
 
+### Upgrading bricks (story 6.1)
+
+- **Releases.** `pnpm release -- <0.x.y>` (or `--bump patch|minor`, or `--dry-run`) writes `releases/v0.x.y.json` (every
+  brick's id, version and a sha256 of its tracked source files, line endings normalised, plus the release's
+  `catalogVersion`), commits that one file signed off, and tags `v0.x.y` locally. It refuses a branch other than `main`
+  (unless `--allow-branch`), a dirty tree, a `catalog.generated.ts` that does not match the bricks, and an existing or
+  older tag. A failed commit removes the snapshot again; a failed tag prints how to finish or undo the release. It never
+  pushes and never publishes; pushing the tag is the owner's own step.
+- **Upgrade available.** Studio compares an environment's deployed lock (the `project.json` of its live build, or of the
+  deployment a rollback returned to) with the catalog it serves: `GET /api/projects/:project/environments/:env/upgrades`
+  lists each brick's `from`, `to` and `patch` / `minor` / `major` (a lock newer than the catalog is listed under
+  `downgrades`), the acknowledgements a major needs, and a reviewed change to make it with (a `set_metadata` op that records
+  the catalog in the blueprint). The plan route answers the same as `upgrades`, so MCP's `deploy_plan` shows it, and the
+  Studio top bar shows "Upgrade available (patch | minor | major)".
+- **Applying.** Studio assembles every new revision with the catalog it serves: **any** new revision deploys the catalog's
+  brick versions (a patch or minor without asking; a major only with its acknowledgement). The recorded `catalogVersion`
+  selects nothing; the op exists so the upgrade has its own reviewed revision: proposed (an agent's `apply_ops` of it is a
+  proposal), accepted by the owner, deployed to preview, then promoted. A redeploy with no new revision reuses the stored
+  build and never upgrades anything on its own.
+- **Refusals.** Studio's plan, deploy and promote (and MCP's `deploy_plan` / `deploy_apply`, which use them) assemble with
+  `previousLock` set to the deployed lock and check reused builds against it too. A major nobody acknowledged is refused
+  with `UPGRADE_MAJOR_REQUIRES_ACK` (and `requiresAcknowledgement: ["<brick>@<major>"]`); pass
+  `acknowledgeUpgrades: ["<brick>@<major>"]` to plan, deploy or promote (part of what an MCP approval binds). A downgrade
+  is refused with `BRICK_DOWNGRADE_REFUSED` (roll back instead), and a saved setting the new version no longer accepts with
+  `UPGRADE_REFUSED`. A brick the live lock lacks (removed, then added back) is checked against the highest version that
+  environment ever ran, so the same majors and downgrades are refused. The shared planner (`planLockChanges`) checks the
+  acknowledgements brick by brick. When the environment's deployed lock cannot be read (its build is missing, does not
+  parse, or `bricks` is not a list of `{ id, version }`), the deploy is refused with `DEPLOYED_LOCK_UNREADABLE` instead of
+  passing unchecked. Nothing is deployed in any of these cases. A first deploy (no deployed lock) is unchanged, which is
+  why the existing live proofs, all of which start fresh, are unaffected. The acknowledgement parameter is the deliberate
+  escape hatch; its review UX is story 6.2.
+- **Stored builds keep their code.** Studio stores a build's assembled files, not the uploaded Worker (a bundle is several
+  MB, more than a D1 row holds, and differs per environment), so a promotion, a rollback or a cached revision is bundled
+  again. Before that, the brick versions the bundler would resolve (default: the catalog Studio serves; a bundler that
+  keeps several releases answers through `bundleSources`) must equal the build's lock, or the deploy is refused with
+  `BUILD_SOURCE_MISMATCH` and nothing is uploaded. So after a Studio release, an old build is redeployed only by a
+  bundler that still holds its bricks; otherwise a new revision is needed.
+- **0 hand-merged files.** `diffAssembledProjects` (`@poc/assembler`) lists the files that differ between two assembled
+  projects: an upgrade may change only the lock (`project.json`) and files the assembler writes in full (its
+  `// Assembled by` / `// Emitted by` headers, its JSON, migrations). A changed `public/` asset or any other file is
+  reported as hand-merged.
+- **Rollback.** `POST .../environments/:env/rollback` re-uploads the target deployment's build; the environment's deployed
+  lock is that build's again, so the upgrade shows as available again. The target must be a deployment of the same
+  environment (`ROLLBACK_TARGET_OTHER_ENVIRONMENT` otherwise). Moving bricks back is what a rollback is for, but a target
+  that moves a brick forward across a major needs `acknowledgeUpgrades` like a deploy, and a target that is not older than
+  the live deployment gets every check a deploy gets. Code only: data restore is story 6.4.
+- **Release builds and platform code.** A release's source tree supplies the bricks only. The bundle's platform code
+  (`@poc/sdk`, `@poc/runtime`, the deploy gate and Workflow runner) is the running Studio's own, on purpose: a Studio
+  release ships its platform together, and mixing an old SDK with the current gate would be the riskier mix.
+
 ### 4. Setting Lifecycle & Upgrade Re-Validation (UC8.3 / F-DEP-1)
 - **Setting Metadata**:
   - `settingDefinition` supports lifecycle fields across all types (`integer`, `enum`, `boolean`):

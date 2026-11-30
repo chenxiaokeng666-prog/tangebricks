@@ -105,6 +105,8 @@ export interface DeployInput {
   catalog?: Catalog;
   /** Acknowledges brick major-version bumps the plan would otherwise block. */
   allowMajor?: boolean;
+  /** Story 6.1: acknowledges the named majors only (`<brick>@<major>`). */
+  acknowledgeUpgrades?: readonly string[];
   /**
    * Story 1.4 / 1.17: the project's control-plane and telemetry bindings (build them with telemetryWebhookConfig): its
    * project id, its derived control-plane secret, its derived webhook-signing secret and, when the Worker pushes telemetry

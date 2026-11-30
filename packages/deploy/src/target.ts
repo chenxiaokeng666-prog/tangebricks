@@ -553,6 +553,8 @@ export interface DeployBuildArtifactInput {
   lock?: ProjectLock;
   catalog?: Catalog;
   allowMajor?: boolean;
+  /** Story 6.1: the brick majors acknowledged one by one (`<brick>@<major>`); allowMajor acknowledges every one. */
+  acknowledgeUpgrades?: readonly string[];
 }
 
 export interface ProvisionerPlanInput {
@@ -593,6 +595,8 @@ export interface ProvisionerPlanInput {
   catalog?: Catalog;
   /** Acknowledges brick major-version bumps. */
   allowMajor?: boolean;
+  /** Story 6.1: the brick majors acknowledged one by one (`<brick>@<major>`); allowMajor acknowledges every one. */
+  acknowledgeUpgrades?: readonly string[];
   /** Bindings the uploaded Worker gets besides its D1 database (see CloudflareApiClient.putScript deployBindings). */
   workerBindings?: Array<Record<string, unknown>>;
   /** Compatibility flags the uploaded Worker needs (["nodejs_compat"] when its bundle imports `node:*`); absent leaves the metadata as before. */
@@ -1566,6 +1570,7 @@ function normalizeArtifactToPlanInput(
     ...(artifact.lock ? { lock: artifact.lock } : {}),
     ...(artifact.catalog ? { catalog: artifact.catalog } : {}),
     ...(artifact.allowMajor !== undefined ? { allowMajor: artifact.allowMajor } : {}),
+    ...(artifact.acknowledgeUpgrades !== undefined ? { acknowledgeUpgrades: artifact.acknowledgeUpgrades } : {}),
   };
 }
 
@@ -3805,6 +3810,7 @@ function computeDeployPlanFromResolvedState(params: {
     const migrationPlan = planMigrations(input.migrations ?? [], applied, { allowDestructive: true }); // destructive migrations are Studio's own warning and confirmation, not a second blocker here
     const changes = planLockChanges(envState?.previousLock, input.lock, {
       ...(input.allowMajor !== undefined ? { allowMajor: input.allowMajor } : {}),
+      ...(input.acknowledgeUpgrades !== undefined ? { acknowledgeUpgrades: input.acknowledgeUpgrades } : {}),
       ...(input.catalog ? { catalog: input.catalog } : {}),
     });
     lockPlan = {
@@ -3819,7 +3825,7 @@ function computeDeployPlanFromResolvedState(params: {
         message: block.message,
         remediation:
           block.code === "BRICK_MAJOR_UNACKNOWLEDGED"
-            ? "Review the brick's migration notes, then plan again with allowMajor set."
+            ? "Review the brick's changelog, then plan again acknowledging the major (acknowledgeUpgrades)."
             : "Fix the saved setting named in the message, then plan again.",
       });
     }

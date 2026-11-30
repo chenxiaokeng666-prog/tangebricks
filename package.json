@@ -79,6 +79,7 @@
     "evidence:record-live": "node scripts/record-live-evidence.ts",
     "readme:generate": "node scripts/generate-readme.ts",
     "readme:check": "node scripts/generate-readme.ts --check",
+    "release": "node scripts/release.ts",
     "release:check": "node scripts/release-check.ts",
     "stories:gate": "node scripts/check-story-gate.ts",
     "fidelity:fetch": "node scripts/fetch-real-specs.ts",

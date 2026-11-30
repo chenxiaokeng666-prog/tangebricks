@@ -156,6 +156,19 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
       route.request().method() === "GET" ? route.fulfill({ json: { proposals: [proposal] } }) : route.continue(),
     );
 
+    // The project's state loads after the project is selected; on a slow runner it may not be there yet when the shell
+    // first renders, so wait for acme-saas's own state before reading it (the check below still fails without it).
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const store = (window as unknown as { __STUDIO_STORE__?: { getState: () => { projectState: { project?: string } | null } } }).__STUDIO_STORE__;
+            return store?.getState().projectState?.project ?? null;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe("acme-saas");
+
     await page.evaluate(
       ({ proposal, baseAssets }) => {
         const store = (

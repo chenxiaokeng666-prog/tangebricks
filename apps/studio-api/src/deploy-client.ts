@@ -47,6 +47,14 @@ export interface StudioDeployOptions {
     envName: string;
     files: Record<string, string>;
   }) => Promise<{ code: string; sha256?: string; compatibilityFlags?: string[] }>;
+  /**
+   * Story 6.1: the brick versions `bundle` would put into the Worker for these files (null: none it can bundle). Studio
+   * compares them with the build's own lock before bundling and refuses a mismatch (BUILD_SOURCE_MISMATCH), so a stored
+   * build is never shipped with other brick code than it was assembled for. Default: the versions of the catalog Studio
+   * serves (a bundler bundles the bricks shipped with Studio). A bundler that keeps every release's sources (the live
+   * upgrade drill) answers by the lock.
+   */
+  bundleSources?: (input: { project: string; envName: string; files: Record<string, string> }) => Record<string, string> | null;
   /** Test seam (story 1.19): runs after a deploy's approval gate, before Studio binds the secrets it generated. */
   beforeGeneratedSecretBind?: (input: { project: string; envName: string }) => Promise<void>;
 }

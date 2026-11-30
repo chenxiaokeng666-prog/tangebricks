@@ -231,6 +231,13 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     rationale: "Generate deployment diff plan for preview or production",
   },
   {
+    method: "GET",
+    path: "/api/projects/:project/environments/:envName/upgrades",
+    category: "mapped",
+    mappedTools: ["deploy_plan"],
+    rationale: "Story 6.1: brick upgrades available for an environment's deployed lock (deploy_plan answers them as upgrades)",
+  },
+  {
     method: "POST",
     path: "/api/projects/:project/environments/:envName/deploy",
     category: "mapped",
@@ -703,7 +710,7 @@ export const MCP_TOOL_PARITY_MAPPINGS: ReadonlyArray<McpToolParityMapping> = [
   {
     toolName: "deploy_plan",
     surfaceKind: "query",
-    sharedTargets: ["POST /api/projects/:project/environments/:envName/plan"],
+    sharedTargets: ["POST /api/projects/:project/environments/:envName/plan", "GET /api/projects/:project/environments/:envName/upgrades"],
   },
   {
     toolName: "deploy_apply",
