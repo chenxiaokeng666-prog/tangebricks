@@ -281,33 +281,58 @@ describe("the assembled app's MCP server (story 3.8)", () => {
     expect(big.status).toBe(413);
     const limited = { ...(env as unknown as Record<string, unknown>), PX_RATE_LIMITS: JSON.stringify({ "mcp-key": { limit: 1, windowSeconds: 60 } }) };
     const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
-    const over = await mcp(readKey.rawKey, ping, { env: limited });
-    expect(over.status).toBe(429);
-    expect(over.json!.error.data.code).toBe("RATE_LIMITED");
-    // Another key has its own count.
-    const freshKey = await mintKey(wsA, "alice");
-    expect((await mcp(freshKey.rawKey, ping, { env: limited })).status).toBe(200);
-    expect((await mcp(freshKey.rawKey, ping, { env: limited })).status).toBe(429);
+    // The limiter's windows are aligned to the clock (window_start = now - now % 60), so two calls that straddle a minute
+    // boundary count in two windows and the second is not over the limit. (Before, this step relied on the read key's
+    // call in step 8 sharing the window with the one here, and failed whenever a minute rolled over in between.) Each
+    // pair runs on a new key and is kept only when both calls fell in one window; then it is asserted strictly.
+    const windowOf = () => Math.floor(Date.now() / 60_000);
+    const pairInOneWindow = async () => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const key = await mintKey(wsA, "alice");
+        const window = windowOf();
+        const first = await mcp(key.rawKey, ping, { env: limited });
+        const second = await mcp(key.rawKey, ping, { env: limited });
+        if (windowOf() === window) return { first, second };
+      }
+      throw new Error("three pairs of calls in a row straddled a minute boundary");
+    };
+    const pair = await pairInOneWindow();
+    expect(pair.first.status).toBe(200);
+    expect(pair.second.status).toBe(429);
+    expect(pair.second.json!.error.data.code).toBe("RATE_LIMITED");
+    // Another key has its own count: its first call in that window is not limited by the first key's.
+    const other = await pairInOneWindow();
+    expect(other.first.status).toBe(200);
+    expect(other.second.status).toBe(429);
 
     // 10. One tools/call costs one against the per-IP key limiter: the re-entry into the app is not counted again.
     const ipLimited = {
       ...(env as unknown as Record<string, unknown>),
       PX_RATE_LIMITS: JSON.stringify({ "api-key-auth-ip": { limit: 2, windowSeconds: 60 } }),
     };
-    const ipCall = () =>
+    const ipCall = (ip: string) =>
       mcp(
         adminKey.rawKey,
         { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_records", arguments: {} } },
         {
           env: ipLimited,
-          headers: { "cf-connecting-ip": "198.51.100.77" },
+          headers: { "cf-connecting-ip": ip },
         },
       );
-    for (let i = 0; i < 2; i += 1) {
-      const res = await ipCall();
-      expect(res.status, `call ${i + 1}`).toBe(200);
-      expect(res.json!.result.structuredContent.status, `call ${i + 1}`).toBe(200);
+    // The same clock-aligned windows as step 9: the three calls are kept only when they fell in one window (a new IP each try).
+    let ipCalls: Awaited<ReturnType<typeof ipCall>>[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const ip = `198.51.100.${77 + attempt}`;
+      const window = windowOf();
+      ipCalls = [await ipCall(ip), await ipCall(ip), await ipCall(ip)];
+      if (windowOf() === window) break;
+      ipCalls = [];
     }
-    expect((await ipCall()).status).toBe(429);
+    expect(ipCalls, "three tries in a row straddled a minute boundary").toHaveLength(3);
+    for (let i = 0; i < 2; i += 1) {
+      expect(ipCalls[i]!.status, `call ${i + 1}`).toBe(200);
+      expect(ipCalls[i]!.json!.result.structuredContent.status, `call ${i + 1}`).toBe(200);
+    }
+    expect(ipCalls[2]!.status).toBe(429);
   });
 });
