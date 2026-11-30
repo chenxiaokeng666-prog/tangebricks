@@ -8,13 +8,15 @@
  *   3. Session B (10-brick + 20-node scale session): combined `tools/list` definition tokens + all tool call
  *      request/response tokens across the session <= 8,000 tokens.
  *
- * Writes `evidence/mcp-token-budget.json` and exits 0 if all gates hold, or exits 1 with a table of offending tools.
+ * Exits 0 if all gates hold, or exits 1 with a table of offending tools. It writes `mcp-token-budget.json` only when asked:
+ * into POC_EVIDENCE_DIR (evidence:refresh), or into evidence/ with `--write`. A plain run (as in `pnpm ci:gates`) changes
+ * no tracked file.
  */
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { getEvidenceDir, stampEvidence, writeEvidence } from "./lib/evidence-stamp.ts";
+import { gateEvidenceDir, stampEvidence, writeEvidence } from "./lib/evidence-stamp.ts";
 import { catalog } from "../packages/assembler/catalog.generated.ts";
 import { formatMcpTokenBudgetSummary, runMcpTokenBudgetSuite } from "../packages/mcp-server/src/token-budget.ts";
 import { applyMigration } from "../packages/sdk/src/index.ts";
@@ -86,12 +88,15 @@ async function main() {
     sessionAEmittedTokens: measureH9EmittedSourceTokens(rootDir),
   });
 
-  const outPath = resolve(getEvidenceDir(), "mcp-token-budget.json");
-  const prov = stampEvidence("scripts/mcp-budget.ts", "measured");
-  writeEvidence(outPath, report, prov);
-
   console.log(formatMcpTokenBudgetSummary(report));
-  console.log(`[mcp:budget] Evidence written to ${outPath}`);
+  const outDir = gateEvidenceDir();
+  if (outDir) {
+    const outPath = resolve(outDir, "mcp-token-budget.json");
+    writeEvidence(outPath, report, stampEvidence("scripts/mcp-budget.ts", "measured"));
+    console.log(`[mcp:budget] Evidence written to ${outPath}`);
+  } else {
+    console.log("[mcp:budget] Check only; no evidence written (pass --write to update evidence/mcp-token-budget.json).");
+  }
 
   if (!report.ok) {
     process.exit(1);

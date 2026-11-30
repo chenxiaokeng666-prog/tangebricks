@@ -57,7 +57,8 @@ const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "all", "o
 // Route-factory options a host passes in code, not manifest settings. `knownPermissions` (rbac-policy, story 0.19) is
 // a string[] allowlist a host sets for its own app; manifest settings have no list type. `isOperator` (platform-admin,
 // story 2.8) is a function a host passes to back operator identity with its own store; settings hold no functions.
-const DI_OPTION_KEYS = new Set(["adapter", "adapters", "gateway", "publicBaseUrl", "knownPermissions", "isOperator"]);
+// `clientVerifyCredits` (credit-wallet, story 3.11) is a host's opt-in that goes only with its own `gateway`.
+const DI_OPTION_KEYS = new Set(["adapter", "adapters", "gateway", "clientVerifyCredits", "publicBaseUrl", "knownPermissions", "isOperator"]);
 // Optional app-config env vars a host sets for its own app, not bindings or secrets a brick needs to boot,
 // keyed by the one brick allowed to read each, so rule 8 stays strict for every other brick.
 // `CRON_WORKFLOW_TARGETS` (cron-alarms, story 0.20) is the comma-separated Workflow binding allowlist; unset fails closed.
@@ -703,6 +704,16 @@ export function checkBrickConformance(brickDir: string, brickName = brickDir.spl
   const optionToSetting = new Map<string, string>();
   for (const route of manifest.worker.routes) {
     for (const [optName, optVal] of Object.entries(route.options)) {
+      // Story 3.11: a host option (a gateway, an adapter, an opt-in such as clientVerifyCredits) is passed by a host in its
+      // own code, never wired by a manifest, so an assembled app can never set one.
+      if (DI_OPTION_KEYS.has(optName)) {
+        violations.push({
+          brick: brickName,
+          field: "worker.routes",
+          detail: `route option "${optName}" (${route.factory}) is a host option a host passes in code; a manifest may not set it`,
+        });
+        continue;
+      }
       if (
         typeof optVal === "object" &&
         ("$call" in optVal ||

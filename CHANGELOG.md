@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 3.11: refactor sweep (Phase 2a deferrals)
+
+Fixed:
+
+- **Local test runs no longer change tracked files.** The clean-tree test reset `evidence/` with `git checkout` after
+  each test (discarding uncommitted evidence) and staged a marker file in the real index; it now compares `evidence/`
+  byte for byte and proves the dirty-tree refusal in a throwaway git repository. Tests that seed files into the tree or
+  run whole-repo gates (knip, dependency-cruiser, oxlint, lefthook, evidence stamp, proof-check tamper, the clean-tree
+  and verify-run tests) run in a `node-serial` vitest project: one file at a time, after every other project
+  (`vitest.node-serial.config.ts`). `pnpm mcp:budget` (in `ci:gates`) and `pnpm catalog:tiers` (`ci:tiers`) only check
+  unless asked to write: `--write` updates `evidence/`, and `evidence:refresh` still writes through `POC_EVIDENCE_DIR`.
+  `catalog:tiers` now derives tiers from the evidence its own test run measured, not from the previous committed file.
+- **Catalog and tier evidence agree.** llm-gateway's test evidence derived production (conformance kit, 48 assertions),
+  so Studio's badge said Production for a brick that is not: two of its mutating routes (`POST /ai/generate`,
+  `POST /ai/templates`) check no permission, which story 3.4's gate refuses in a production brick. The tier derivation
+  in `pnpm catalog:tiers` now applies that rule (blocker `ROUTE_PERMISSIONS_UNCHECKED`, or `ROUTE_PERMISSIONS_INVALID`
+  for the gate's other problems), so llm-gateway derives beta, as declared. `catalog:tiers` fails when the committed
+  tiers differ from what it derives (a warning only while the evidence is stale); `evidence:stale` also reports tier
+  drift and dirty committed evidence; `evidence:refresh` rebuilds the catalog and the refresh workflow commits it; and
+  in CI `evidence:check` refuses committed evidence stamped from a dirty tree. A manifest may no longer set a host
+  option (`gateway`, `clientVerifyCredits` and the like) as a route option. `evidence/brick-tiers.json` and the catalog are regenerated from the current files; no build depends on
+  an older tiers file any more.
+- **Data Browser reload race.** The rows load keys on the active table's name, so a catalog reload no longer starts a
+  second rows load; a load with nothing to show invalidates any still in flight. The test waits until the view is quiet.
+- **Accessibility.** The axe audit covers the public page files section of a review (an added, a changed and a removed
+  file).
+- **Versions.** checkout-gateway 1.2.0 and credit-wallet 2.0.0 release the story 3.7 entries.
+- **credit-wallet 2.0.0 (breaking):** a host-passed `gateway` is credited only by the verified webhook unless the host
+  opts in with `clientVerifyCredits: true`. See `bricks/credit-wallet/CHANGELOG.md` for the required host change.
+
+Re-deferred, with reasons:
+
+- **Live sign-up 500 (seen once in 3.8).** core-auth hashes with Better Auth's scrypt (N=16384, r=16, p=1, 64-byte key;
+  about 32 MiB and tens of milliseconds of CPU per sign-up or sign-in, through workerd's native `node:crypto`). That can
+  exceed the Workers Free plan's 10 ms CPU limit, which is enforced loosely, so an occasional failure fits. The stored
+  hash does not record its parameters, so lowering them would lock out every existing password; a safe change needs a
+  versioned hash format with rehash-on-login. Not reproduced in about eight live runs since; the next live run should
+  record the Worker's outcome (`exceededCpu`) if it recurs.
+- **A free-plan cap for llm-gateway (`unpaidDailyCallCap`).** The wallet capability llm-gateway receives
+  (`balanceMilli`, `debit`, `refund`, `settled`) cannot tell whether a workspace was ever paid for: `settled` needs an
+  exact key, and paid credits sit under per-order keys. It needs a new capability method and a definition of "paid"
+  (plan upgrade, top-up, test mode), so it becomes a new story.
+- **Brick routes as MCP tools (3.8).** Needs per-route manifest declarations; a new story.
+- **Anthropic provider for llm-gateway (3.5).** Deferred by owner decision.
+- **Stripe live test-mode check (3.6).** An optional owner step.
+- **Recommended follow-up reviews (3.1, 3.2, 3.3, 3.4, 3.8, 3.9).** Moved to the release review before the epic 4
+  launch.
+
 ## [0.3.0] - 2026-11-24
 
 Phase 0 (trust fixes) is complete. The exit check is recorded in [docs/phase-0-exit.md](docs/phase-0-exit.md).

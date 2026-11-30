@@ -54,6 +54,12 @@ export interface WalletRoutesOptions {
    */
   gateway?: PaymentGateway;
   /**
+   * Story 3.11: lets `POST /payments/verify` (the client's return path) credit a paid order when the host passes its own
+   * `gateway`. Off by default: the wallet is then credited only by the verified webhook, as with a gateway built from
+   * configuration (which ignores this option). A host option in code, never a manifest setting.
+   */
+  clientVerifyCredits?: boolean;
+  /**
    * Credits added per unit of money paid (cephlow's CREDITS_PER_RUPEE). Default 1. Story 2.5: a decimal with up to
    * three places is accepted (a number or decimal text) and held as thousandths.
    */
@@ -179,10 +185,11 @@ export function createWalletRoutes(options: WalletRoutesOptions): Hono<WalletEnv
   // Payments need both a provider and a currency; either one missing is NOT_CONFIGURED, never a guessed default.
   const configuredProvider = typeof options.paymentProvider === "string" && options.paymentProvider.trim().length > 0;
   const paymentsConfigured = (Boolean(options.gateway) || (Boolean(options.gatewayResolver) && configuredProvider)) && isPaymentCurrency(options.currency);
-  // Story 3.6: with a gateway built from configuration (an assembled app), the wallet is credited only by the verified
-  // webhook: `POST /payments/verify`, the client's return path, then only reports the stored order's state. A host that
-  // passes its own `gateway` keeps the earlier behaviour (verify re-fetches the order and may credit it).
-  const clientVerifyCredits = Boolean(options.gateway);
+  // Story 3.6: the wallet is credited only by the verified webhook: `POST /payments/verify`, the client's return path,
+  // only reports the stored order's state. Story 3.11: that is now the default for a host-passed `gateway` too; only a host
+  // that passes its own gateway and opts in with `clientVerifyCredits: true` gets the earlier behaviour (verify re-fetches
+  // the order and may credit it). A gateway built from configuration never credits on verify.
+  const clientVerifyCredits = Boolean(options.gateway) && options.clientVerifyCredits === true;
   /**
    * The gateway for this request: the host's own, or (story 3.6) one built from configuration and the Worker's secrets,
    * told to notify this brick's own webhook. Throws NotConfiguredError when the configuration or a secret is missing.

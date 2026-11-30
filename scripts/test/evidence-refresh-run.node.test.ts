@@ -82,7 +82,13 @@ describe("finishRefresh: PROOF.md is regenerated and proof:check ends the pass",
     });
     expect(res.ok).toBe(true);
     expect(res.stepsRun).toEqual([...FINALIZE_STEPS]);
-    expect(seenAtStep.map((s) => s.step.replace(/^.*[\\/]/, ""))).toEqual(["generate-proof.ts", "generate-readme.ts", "proof-check.ts", "check-evidence.ts"]);
+    expect(seenAtStep.map((s) => s.step.replace(/^.*[\\/]/, ""))).toEqual([
+      "build-catalog.ts",
+      "generate-proof.ts",
+      "generate-readme.ts",
+      "proof-check.ts",
+      "check-evidence.ts",
+    ]);
     // each step ran only once the new evidence was already in place
     expect(seenAtStep.every((s) => s.gitSha === baseProv.gitSha)).toBe(true);
   });
@@ -98,14 +104,14 @@ describe("finishRefresh: PROOF.md is regenerated and proof:check ends the pass",
     expect(res.ok).toBe(false);
     expect(res.code).toBe(3);
     expect(res.error).toContain("proof-check.ts");
-    expect(res.stepsRun.map((s) => s.replace(/^.*[\\/]/, ""))).toEqual(["generate-proof.ts", "generate-readme.ts", "proof-check.ts"]);
+    expect(res.stepsRun.map((s) => s.replace(/^.*[\\/]/, ""))).toEqual(["build-catalog.ts", "generate-proof.ts", "generate-readme.ts", "proof-check.ts"]);
   });
 
   it("a failing generate-proof stops before proof-check", () => {
     const { stagingDir, evidenceDir } = setup();
     const res = finishRefresh({ stagingDir, evidenceDir, baseProv, runStep: (step) => (step.endsWith("generate-proof.ts") ? 1 : 0) });
     expect(res.ok).toBe(false);
-    expect(res.stepsRun).toHaveLength(1);
+    expect(res.stepsRun.map((s) => s.replace(/^.*[\\/]/, ""))).toEqual(["build-catalog.ts", "generate-proof.ts"]);
   });
 });
 

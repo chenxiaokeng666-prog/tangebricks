@@ -22,6 +22,17 @@ export function getEvidenceDir(): string {
   return process.env.POC_EVIDENCE_DIR ? resolve(process.env.POC_EVIDENCE_DIR) : resolve(repoRoot, "evidence");
 }
 
+/**
+ * Where a generator that also runs as a gate (`pnpm ci:gates`, `pnpm ci:tiers`) writes its evidence. evidence:refresh names
+ * a run directory with POC_EVIDENCE_DIR; `--write` asks for the committed evidence/ explicitly. Otherwise it returns null:
+ * a check-only run, which must not change a tracked file (story 3.11).
+ */
+export function gateEvidenceDir(argv: readonly string[] = process.argv): string | null {
+  if (process.env.POC_EVIDENCE_DIR) return resolve(process.env.POC_EVIDENCE_DIR);
+  if (argv.includes("--write")) return getEvidenceDir();
+  return null;
+}
+
 export function getGitSha(cwd: string = repoRoot): string {
   try {
     const sha = execSync("git rev-parse HEAD", { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();

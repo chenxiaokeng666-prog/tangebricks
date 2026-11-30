@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isRefreshable } from "./lib/refresh-evidence-core.ts";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const evidenceDir = resolve(repoRoot, "evidence");
@@ -50,7 +51,18 @@ export function getAllEvidenceJsonFiles(dir: string, root: string = dir): string
   return results;
 }
 
-export function validateEvidenceFiles(dir: string = evidenceDir): EvidenceValidationFailure[] {
+/**
+ * Story 3.11: committed evidence that `evidence:refresh` regenerates must be stamped from a clean tree (`gitDirty: false`),
+ * as the refresh stamps it. Refused in CI only (CI set), so a local `--write` while working is never blocked; a committed
+ * dirty file also makes `evidence:stale` report stale, so the refresh bot replaces it. Files the refresh never touches
+ * (baselines, quarantine, deployed) keep their own provenance.
+ */
+export interface EvidenceValidationOptions {
+  refuseDirty?: boolean;
+}
+
+export function validateEvidenceFiles(dir: string = evidenceDir, options: EvidenceValidationOptions = {}): EvidenceValidationFailure[] {
+  const refuseDirty = options.refuseDirty ?? Boolean(process.env.CI);
   const failures: EvidenceValidationFailure[] = [];
 
   const cp8Top = join(dir, "cp8-beta-readiness.json");
@@ -132,6 +144,8 @@ export function validateEvidenceFiles(dir: string = evidenceDir): EvidenceValida
 
     if (typeof prov.gitDirty !== "boolean") {
       failures.push({ file: rel, reason: `provenance.gitDirty is not boolean: ${prov.gitDirty}` });
+    } else if (refuseDirty && prov.gitDirty && isRefreshable(relative(dir, file))) {
+      failures.push({ file: rel, reason: "provenance.gitDirty is true: committed evidence must come from a clean tree (pnpm evidence:refresh)" });
     }
 
     if (typeof prov.generator !== "string" || !prov.generator) {

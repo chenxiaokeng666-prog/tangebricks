@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "feee0ef5afed5ebaa24c43d1a7a08be7eb624fd048a758ff070c5b7ac1ef1765",
+  "catalogVersion": "7b71217254caea61448e4ac4d85adbafc99a6b3ecafdd5a8bac504b743fd7fe0",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -388,7 +388,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "checkout-gateway",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -875,7 +875,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "credit-wallet",
-        "version": "1.3.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [

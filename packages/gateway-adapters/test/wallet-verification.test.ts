@@ -58,7 +58,7 @@ describe.each(providers)("wallet verification with the %s gateway", (_name, make
     const wallet = createWallet(db, provider.gateway, { currency, creditsPerUnit: 10 });
     const app = new Hono();
     app.use("/api/*", stubIdentity);
-    app.route("/api", createWalletRoutes({ gateway: provider.gateway, currency, creditsPerUnit: 10 }));
+    app.route("/api", createWalletRoutes({ gateway: provider.gateway, clientVerifyCredits: true, currency, creditsPerUnit: 10 }));
     const verify = (orderId: string, user = OWNER) =>
       app.fetch(
         new Request("http://localhost/api/payments/verify", {

@@ -118,6 +118,77 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "9. Connected projects");
   });
 
+  // Story 3.11 (deferred from 3.1): the public page files section of a review (AssetsDiffSection) is audited too. The
+  // proposal exists only in this page: the proposals list the page fetches is answered with it (no backend write), and
+  // the page's current state gets two files, so the proposal adds one, changes one and removes one. Every part of the
+  // section renders: the review banner, the three kinds of entry and the scrollable diff blocks.
+  test("Story 3.1 assets diff: a proposal changing public page files passes the axe-core audit", async ({ page }) => {
+    await signInAsAlice(page);
+
+    const baseAssets = {
+      "index.html": "<!doctype html>\n<title>Acme</title>\n<h1>Welcome</h1>\n",
+      "old.css": "body { color: black; }\n",
+    };
+    const proposal = {
+      proposalId: "prop_a11y_assets",
+      project: "acme-saas",
+      baseRev: 0,
+      actor: { type: "agent", id: "claude-a11y", client: "Claude Desktop" },
+      ops: [
+        {
+          opId: "a11y-assets",
+          type: "set_assets",
+          assets: {
+            "index.html": '<!doctype html>\n<title>Acme</title>\n<h1>Welcome back</h1>\n<script src="app.js"></script>\n',
+            "app.js": "document.querySelector('h1').dataset.ready = '1';\n",
+          },
+        },
+      ],
+      summary: "Update the landing page files",
+      status: "pending",
+      diff: null,
+      proposedState: null,
+      proposedReadiness: { ready: true, needs: [] },
+      createdAt: new Date().toISOString(),
+    };
+    // Any refetch of the proposals list (the shell reloads it) answers with this proposal, so the review stays open.
+    await page.route("**/api/projects/acme-saas/proposals*", (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json: { proposals: [proposal] } }) : route.continue(),
+    );
+
+    await page.evaluate(
+      ({ proposal, baseAssets }) => {
+        const store = (
+          window as unknown as {
+            __STUDIO_STORE__?: {
+              getState: () => {
+                projectState: Record<string, unknown> | null;
+                currentRevision: number;
+                startProposalReview: (proposalId: string, navigateTo?: string) => void;
+              };
+              setState: (partial: Record<string, unknown>) => void;
+            };
+          }
+        ).__STUDIO_STORE__;
+        if (!store) throw new Error("the e2e store hook is missing");
+        const state = store.getState();
+        if (!state.projectState) throw new Error("no project state");
+        const projectState = { ...state.projectState, assets: baseAssets };
+        store.setState({ projectState, proposals: [{ ...proposal, baseRev: state.currentRevision, proposedState: projectState }] });
+        store.getState().startProposalReview(proposal.proposalId, "overview");
+      },
+      { proposal, baseAssets },
+    );
+
+    const section = page.getByTestId("diff-section-assets");
+    await expect(section).toBeVisible();
+    await expect(page.getByTestId("assets-review-banner")).toBeVisible();
+    await expect(page.getByTestId("asset-added-app.js")).toBeVisible();
+    await expect(section).toContainText("index.html");
+    await expect(section).toContainText("old.css");
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review with a public page files diff");
+  });
+
   test("AC 4: batched aria-live='polite' announces AI/MCP changes without stealing keyboard focus and respects prefers-reduced-motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await signInAsAlice(page);

@@ -23,10 +23,22 @@ function trackInflight<A extends unknown[], R>(fn: (...args: A) => Promise<R>): 
     }
   };
 }
-const settled = () =>
-  waitFor(() => {
-    expect(inflight).toBe(0);
-  });
+/**
+ * Story 3.11: "no request in flight" alone was not enough. A load that finishes can make the view start the next one
+ * only after React re-renders, so the count could read 0 between two loads (the CI flake: the table was caught empty).
+ * Settled now means no request in flight, no rows load showing, and both still true after the view had three chances to
+ * start another one.
+ */
+async function settled(): Promise<void> {
+  for (let quiet = 0; quiet < 3;) {
+    await waitFor(() => {
+      expect(inflight).toBe(0);
+      expect(screen.queryByText(/Loading rows for workspace/)).toBeNull();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    quiet = inflight === 0 && screen.queryByText(/Loading rows for workspace/) === null ? quiet + 1 : 0;
+  }
+}
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
 import { EntitiesView } from "../src/components/EntitiesView.tsx";
 import { useStudioStore } from "../src/store.ts";
