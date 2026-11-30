@@ -35,8 +35,9 @@ jobs:
   #   coverage          - `pnpm coverage:money` against its thresholds (money and auth code only), the coverage
   #                       table in the step summary, the json summary as an artifact, then `pnpm coverage:proof`.
   #   eject             - `pnpm eject:check` (story 6.5): ejects the reference app (presets/reference-ai-saas) to a folder
-  #                       outside the checkout, installs it with plain `npm install` (public packages only) and builds it
-  #                       with `npx wrangler deploy --dry-run --outdir dist`; fails if anything resolves into the repo.
+  #                       outside the checkout, locks and installs it with `npm ci` (public packages only), builds it with
+  #                       `npx wrangler deploy --dry-run --outdir dist`, applies its migrations with wrangler to a local D1
+  #                       and checks /readyz; fails if anything resolves into the repo.
   # `cp0` aggregates them. Branch protection requires a check named `cp0`; this job fails unless
   # every job above succeeded (cancelled or skipped counts as failure), so the required check
   # keeps blocking merges without a branch-protection change.
@@ -248,15 +249,15 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
-      # The ejected app has no lockfile of its own, so npm's download cache is keyed on what decides its dependencies.
+      # The ejected app's package-lock.json is written during the check, so npm's download cache is keyed on what decides
+      # it. No fallback key: a cache from other inputs is never restored.
       - name: Cache npm downloads for the ejected app
         uses: actions/cache@v6
         with:
           path: ~/.npm
           key: eject-npm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'packages/cli/src/eject.ts') }}
-          restore-keys: eject-npm-${{ runner.os }}-
 
-      - name: Eject the reference app, install it with npm and build it with wrangler, outside the repo
+      - name: Eject the reference app outside the repo, npm ci, build and migrate it with wrangler, check /readyz
         run: pnpm eject:check
 
   # The required check. Fails closed: passes only when every parallel job ended in success.

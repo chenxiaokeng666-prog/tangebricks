@@ -1,11 +1,23 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import { catalog } from "@poc/assembler/catalog";
-import { EJECT_MARKER, WRANGLER_VERSION, checkEjectedFiles, checkEjectedFolder, ejectedHeader, planEject, writeEject } from "../src/index.ts";
-import { blueprintPath, main, parseEjectArgs } from "../src/bin.ts";
+import {
+  EJECT_MARKER,
+  WORKERS_TYPES_VERSION,
+  WRANGLER_MIGRATIONS_TABLE,
+  WRANGLER_VERSION,
+  checkEjectedFiles,
+  checkEjectedFolder,
+  ejectedHeader,
+  forbiddenPaths,
+  planEject,
+  unsafePath,
+  writeEject,
+} from "../src/index.ts";
+import { blueprintPath, main, parseEjectArgs, userCwd } from "../src/bin.ts";
 import { parseLockImporters } from "../src/lockfile.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -68,7 +80,7 @@ describe("ejecting the reference preset", () => {
     const locked = parseLockImporters(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8"));
     const lockedAnywhere = (dep: string) => [...locked.values()].some((deps) => deps.get(dep) === pkg.dependencies[dep]);
     for (const dep of Object.keys(pkg.dependencies).filter((d) => !d.startsWith("@poc/"))) expect(lockedAnywhere(dep), dep).toBe(true);
-    expect(pkg.devDependencies).toEqual({ wrangler: WRANGLER_VERSION });
+    expect(pkg.devDependencies.wrangler).toBe(WRANGLER_VERSION);
   });
 
   test('generated headers say "yours to edit"; no "Do not edit" is left outside the migrations', () => {
@@ -176,12 +188,20 @@ describe("the self-check catches a folder that is not self-contained", () => {
 
 describe("writing the folder", () => {
   const files = okPlan().files;
+  const marker = (out: string) => JSON.parse(readFileSync(join(out, EJECT_MARKER), "utf8")) as { files: Record<string, string> };
 
-  test("writes into an empty folder and checks what is on disk", () => {
+  test("writes into an empty folder, records every file it wrote with its sha256, and checks what is on disk", () => {
     const out = join(scratch(), "app");
     expect(writeEject(out, files, { repoRoot })).toEqual([]);
     expect(readdirSync(join(out, "vendor")).length).toBeGreaterThan(1);
     expect(checkEjectedFolder(out)).toEqual([]);
+    const recorded = marker(out).files;
+    expect(Object.keys(recorded).sort()).toEqual(
+      Object.keys(files)
+        .filter((p) => p !== EJECT_MARKER)
+        .sort(),
+    );
+    expect(recorded["src/index.ts"]).toMatch(/^[0-9a-f]{64}$/);
   });
 
   test("refuses a non-empty folder without --force, and with --force one that eject did not write", () => {
@@ -192,16 +212,60 @@ describe("writing the folder", () => {
     expect(readFileSync(join(out, "notes.txt"), "utf8")).toBe("mine");
   });
 
-  test("--force replaces an earlier eject, leaving nothing of it behind", () => {
+  test("--force replaces an earlier eject whose files are unchanged; install and build output stay", () => {
+    const out = join(scratch(), "app");
+    expect(writeEject(out, files)).toEqual([]);
+    mkdirSync(join(out, "node_modules", "x"), { recursive: true });
+    writeFileSync(join(out, "node_modules", "x", "index.js"), "1");
+    rmSync(join(out, "README.md"));
+    expect(writeEject(out, files, { force: true })).toEqual([]);
+    expect(existsSync(join(out, "README.md"))).toBe(true);
+    expect(existsSync(join(out, "node_modules", "x", "index.js"))).toBe(true);
+  });
+
+  test("--force removes nothing when a file was added or changed, and lists them", () => {
     const out = join(scratch(), "app");
     expect(writeEject(out, files)).toEqual([]);
     mkdirSync(join(out, "extra"));
-    writeFileSync(join(out, "extra", "old.ts"), "export {};\n");
-    expect(writeEject(out, files, { force: true })).toEqual([]);
-    expect(existsSync(join(out, "extra"))).toBe(false);
+    writeFileSync(join(out, "extra", "mine.ts"), "export {};\n");
+    writeFileSync(join(out, "src", "index.ts"), "// my edit\n");
+    const problems = writeEject(out, files, { force: true }).join("\n");
+    expect(problems).toContain("not written by eject: extra/mine.ts");
+    expect(problems).toContain("changed since the eject: src/index.ts");
+    expect(readFileSync(join(out, "src", "index.ts"), "utf8")).toBe("// my edit\n");
+    expect(existsSync(join(out, "README.md"))).toBe(true);
   });
 
-  test("never writes to the repository root or a folder above it", () => {
+  test("--force never touches a git repository", () => {
+    const out = join(scratch(), "app");
+    expect(writeEject(out, files)).toEqual([]);
+    mkdirSync(join(out, ".git"));
+    expect(writeEject(out, files, { force: true }).join("\n")).toContain(".git");
+    expect(existsSync(join(out, "README.md"))).toBe(true);
+  });
+
+  test("--force refuses a marker that is not valid, or that lists a path outside the folder", () => {
+    for (const bad of [
+      "{not json",
+      JSON.stringify({ ejectedFrom: "Tangebricks" }),
+      JSON.stringify({ ejectedFrom: "Tangebricks", files: { "../x": "0".repeat(64) } }),
+    ]) {
+      const out = join(scratch(), "app");
+      expect(writeEject(out, files)).toEqual([]);
+      writeFileSync(join(out, EJECT_MARKER), bad);
+      expect(writeEject(out, files, { force: true }).join("\n"), bad).toMatch(/not valid JSON|lists no written files|\.\./);
+      expect(existsSync(join(out, "README.md"))).toBe(true);
+    }
+  });
+
+  test("paths to write or remove are plain relative paths", () => {
+    for (const bad of ["../x", "/etc/x", "C:/x", "a\\b", "a/../b", "a//b", "./a", ""]) expect(unsafePath(bad), bad).toBeDefined();
+    expect(unsafePath("vendor/sdk/src/index.ts")).toBeUndefined();
+    expect(writeEject(join(scratch(), "app"), { ...files, "../escape.txt": "x" }).join("\n")).toContain("refusing to write");
+  });
+
+  test("never writes inside the repository, to its root, or above it", () => {
+    expect(writeEject(join(repoRoot, "out", "ejected-app"), files, { repoRoot }).join("\n")).toContain("inside the repository");
     expect(writeEject(repoRoot, files, { repoRoot, force: true }).join("\n")).toContain("the repository");
     expect(writeEject(resolve(repoRoot, ".."), files, { repoRoot, force: true }).join("\n")).toContain("the repository");
   });
@@ -209,30 +273,118 @@ describe("writing the folder", () => {
 
 describe("the projectx command", () => {
   test("parses eject's arguments", () => {
-    expect(parseEjectArgs(["reference-ai-saas", "--out", "x", "--force", "--date", DATE])).toEqual({
+    expect(parseEjectArgs(["reference-ai-saas", "--out", "x", "--force", "--no-lockfile", "--date", DATE])).toEqual({
       input: "reference-ai-saas",
       out: "x",
       force: true,
+      lockfile: false,
       allowStubIdentity: false,
       date: DATE,
     });
+    expect(parseEjectArgs(["reference-ai-saas", "--out", "x"])).toMatchObject({ lockfile: true });
     expect(parseEjectArgs(["reference-ai-saas"])).toContain("--out");
     expect(parseEjectArgs(["--out", "x"])).toContain("blueprint");
     expect(parseEjectArgs(["a", "--bogus", "--out", "x"])).toContain("--bogus");
   });
 
-  test("finds a preset by name or a blueprint by path", () => {
+  test("finds a preset by name, or a blueprint by a path relative to the user's folder (INIT_CWD)", () => {
     expect(blueprintPath("reference-ai-saas", repoRoot)).toBe(join(repoRoot, "presets", "reference-ai-saas.blueprint.json"));
-    expect(blueprintPath(join(repoRoot, "presets", "marketplace.blueprint.json"), repoRoot)).toBe(join(repoRoot, "presets", "marketplace.blueprint.json"));
+    expect(blueprintPath("marketplace.blueprint.json", repoRoot, join(repoRoot, "presets"))).toBe(join(repoRoot, "presets", "marketplace.blueprint.json"));
     expect(blueprintPath("no-such-preset", repoRoot)).toBeUndefined();
+    expect(userCwd({ INIT_CWD: "/somewhere" })).toBe("/somewhere");
+    expect(userCwd({})).toBe(process.cwd());
   });
 
   test("ejects end to end and exits 0", () => {
     const out = join(scratch(), "app");
-    expect(main(["eject", "reference-ai-saas", "--out", out, "--date", DATE])).toBe(0);
+    expect(main(["eject", "reference-ai-saas", "--out", out, "--date", DATE, "--no-lockfile"])).toBe(0);
     expect(JSON.parse(readFileSync(join(out, EJECT_MARKER), "utf8"))).toMatchObject({ date: DATE });
-    expect(main(["eject", "reference-ai-saas", "--out", out])).toBe(1);
+    expect(main(["eject", "reference-ai-saas", "--out", out, "--no-lockfile"])).toBe(1);
     expect(main(["nope"])).toBe(2);
+  });
+});
+
+describe("every preset", () => {
+  const presets = readdirSync(join(repoRoot, "presets")).filter((f) => f.endsWith(".blueprint.json"));
+
+  test.each(presets)("%s ejects, or is refused naming the brick that cannot be ejected yet", (file) => {
+    const blueprint = JSON.parse(readFileSync(join(repoRoot, "presets", file), "utf8")) as { bricks: Array<string | { id: string }> };
+    const ids = blueprint.bricks.map((b) => (typeof b === "string" ? b : b.id));
+    const result = planEject({ blueprint, catalog, repoRoot, date: DATE, allowStubIdentity: true });
+    if (result.ok) {
+      expect(checkEjectedFiles(result.files)).toEqual([]);
+      return;
+    }
+    for (const error of result.errors) {
+      const named = /^brick "([a-z0-9-]+)" cannot be ejected yet: /.exec(error);
+      expect(named, error).not.toBeNull();
+      expect(ids, error).toContain(named![1]);
+    }
+  });
+
+  test("a brick that imports @poc/assembler at run time is refused by name, with the chain", () => {
+    const blueprint = { project: "hooks", identity: "core-auth", bricks: ["multi-workspace", "core-auth", "webhook-gateway"] };
+    const result = planEject({ blueprint, catalog, repoRoot, date: DATE });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join("\n")).toMatch(/^brick "webhook-gateway" cannot be ejected yet: .*@poc\/webhook-gateway -> @poc\/assembler/m);
+  });
+});
+
+describe("the ejected app's readiness and settings", () => {
+  const files = okPlan().files;
+
+  test("/readyz accepts migrations recorded by wrangler (d1_migrations) as well as by a Tangebricks deploy", () => {
+    const entry = files["src/index.ts"]!;
+    expect(entry).toContain(`SELECT name, NULL AS sha256 FROM ${WRANGLER_MIGRATIONS_TABLE}`);
+    expect(entry).toContain("SELECT name, sha256 FROM _projectx_migrations");
+    expect(entry).not.toContain('db!.prepare("SELECT name, sha256 FROM _projectx_migrations").all');
+    expect(files["wrangler.jsonc"]).toContain(`"migrations_table": "${WRANGLER_MIGRATIONS_TABLE}"`);
+  });
+
+  test("the settings the code reads are listed without values, and secrets are not repeated there", () => {
+    const vars = files[".dev.vars.example"]!;
+    for (const name of ["PX_ALLOWED_ORIGINS", "PX_APP_BASE_URL"]) {
+      expect(vars).toContain(`# ${name}=`);
+      expect(files["README.md"]).toContain(`\`${name}\``);
+    }
+    expect(vars).not.toContain("# BETTER_AUTH_SECRET=");
+    expect(vars).not.toMatch(/^# DB=$/m);
+  });
+
+  test("type-checking is set up, the app is not stamped with a licence, and the README warns about the npm scope", () => {
+    const pkg = JSON.parse(files["package.json"]!) as { license?: string; scripts: Record<string, string>; devDependencies: Record<string, string> };
+    expect(pkg.license).toBeUndefined();
+    expect(pkg.scripts.typecheck).toBe("tsc --noEmit");
+    expect(pkg.devDependencies["@cloudflare/workers-types"]).toBe(WORKERS_TYPES_VERSION);
+    expect(pkg.devDependencies.typescript).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(JSON.parse(files["tsconfig.json"]!)).toMatchObject({ compilerOptions: { types: ["@cloudflare/workers-types"] } });
+    expect(files["README.md"]).toContain("belongs to someone else");
+  });
+
+  test("relative links in vendored READMEs that point outside the folder become plain text", () => {
+    for (const [path, text] of Object.entries(files)) {
+      if (!path.startsWith("vendor/") || !path.endsWith(".md")) continue;
+      for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        const target = m[1]!;
+        if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) continue;
+        const resolved = join(path, "..", target.split("#")[0]!).split("\\").join("/");
+        expect(
+          Object.keys(files).some((f) => f === resolved || f.startsWith(`${resolved}/`)),
+          `${path}: ${target}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  test("the repository's location is caught in every spelling, and the home folder too", () => {
+    const spellings = forbiddenPaths(repoRoot);
+    const base = { ...files };
+    for (const spelling of spellings) {
+      const problems = checkEjectedFiles({ ...base, "src/note.ts": `// built at ${spelling.toUpperCase()}\n` }, { forbiddenPaths: spellings });
+      expect(problems.join("\n"), spelling).toContain("names a path");
+    }
+    expect(spellings.some((s) => s.startsWith("file:"))).toBe(true);
+    expect(spellings.some((s) => s.toLowerCase().includes(homedir().split("\\").join("/").toLowerCase()))).toBe(true);
   });
 });
 

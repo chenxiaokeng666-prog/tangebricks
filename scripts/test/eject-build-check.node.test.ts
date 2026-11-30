@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanEnv, installProblems, isInside, metafileProblems } from "../eject-build-check.ts";
+import { cleanEnv } from "../../packages/cli/src/index.ts";
+import { installProblems, isInside, metafileProblems } from "../eject-build-check.ts";
 
 const made: string[] = [];
 const scratch = () => {

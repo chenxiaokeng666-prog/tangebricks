@@ -1,24 +1,27 @@
 #!/usr/bin/env node
 // The `projectx` command line.
 //
-//   pnpm projectx eject <blueprint-file-or-preset> --out <dir> [--force] [--date YYYY-MM-DD] [--allow-stub-identity]
+//   pnpm projectx eject <blueprint-file-or-preset> --out <dir> [--force] [--no-lockfile] [--date YYYY-MM-DD] [--allow-stub-identity]
 //
 // <blueprint-file-or-preset> is a blueprint JSON file, or the name of a preset in presets/ (for example
-// `reference-ai-saas` for presets/reference-ai-saas.blueprint.json).
+// `reference-ai-saas` for presets/reference-ai-saas.blueprint.json). Relative paths are read from the folder the command
+// was started in (pnpm passes it as INIT_CWD), not from the repository root that pnpm runs scripts in.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalog } from "@poc/assembler/catalog";
-import { planEject, writeEject } from "./eject.ts";
+import { planEject } from "./eject.ts";
+import { writeEject, writeLockfile } from "./write.ts";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
-const USAGE = "usage: projectx eject <blueprint-file-or-preset> --out <dir> [--force] [--date YYYY-MM-DD] [--allow-stub-identity]";
+const USAGE = "usage: projectx eject <blueprint-file-or-preset> --out <dir> [--force] [--no-lockfile] [--date YYYY-MM-DD] [--allow-stub-identity]";
 
 export interface EjectArgs {
   input: string;
   out: string;
   force: boolean;
+  lockfile: boolean;
   date?: string;
   allowStubIdentity: boolean;
 }
@@ -29,12 +32,14 @@ export function parseEjectArgs(argv: string[]): EjectArgs | string {
   let out: string | undefined;
   let date: string | undefined;
   let force = false;
+  let lockfile = true;
   let allowStubIdentity = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--out") out = argv[++i];
     else if (arg === "--date") date = argv[++i];
     else if (arg === "--force") force = true;
+    else if (arg === "--no-lockfile") lockfile = false;
     else if (arg === "--allow-stub-identity") allowStubIdentity = true;
     else if (arg.startsWith("--")) return `unknown option ${arg}`;
     else if (input === undefined) input = arg;
@@ -42,12 +47,18 @@ export function parseEjectArgs(argv: string[]): EjectArgs | string {
   }
   if (!input) return "name a blueprint file or preset";
   if (!out) return "--out <dir> is required";
-  return { input, out, force, allowStubIdentity, ...(date ? { date } : {}) };
+  return { input, out, force, lockfile, allowStubIdentity, ...(date ? { date } : {}) };
 }
 
-/** The blueprint file an input names: the path itself, or presets/<name>.blueprint.json. */
-export function blueprintPath(input: string, root: string = repoRoot): string | undefined {
-  if (existsSync(input)) return resolve(input);
+/** The folder the user started the command in: pnpm runs scripts from the repository root and passes it as INIT_CWD. */
+export function userCwd(env: NodeJS.ProcessEnv = process.env): string {
+  return env.INIT_CWD && env.INIT_CWD.length > 0 ? env.INIT_CWD : process.cwd();
+}
+
+/** The blueprint file an input names: the path (relative to the user's folder), or presets/<name>.blueprint.json. */
+export function blueprintPath(input: string, root: string = repoRoot, cwd: string = userCwd()): string | undefined {
+  const asPath = resolve(cwd, input);
+  if (existsSync(asPath)) return asPath;
   const preset = join(root, "presets", `${input}.blueprint.json`);
   return existsSync(preset) ? preset : undefined;
 }
@@ -81,15 +92,18 @@ function runEject(argv: string[]): number {
     console.error(`projectx eject: refused\n  ${plan.errors.join("\n  ")}`);
     return 1;
   }
-  const problems = writeEject(args.out, plan.files, { force: args.force, repoRoot });
+  const out = resolve(userCwd(), args.out);
+  const problems = writeEject(out, plan.files, { force: args.force, repoRoot });
   if (problems.length > 0) {
-    console.error(`projectx eject: ${resolve(args.out)} failed\n  ${problems.join("\n  ")}`);
+    console.error(`projectx eject: ${out} failed\n  ${problems.join("\n  ")}`);
     return 1;
   }
   for (const warning of plan.warnings) console.warn(`warning: ${warning}`);
+  const lockProblem = args.lockfile ? writeLockfile(out) : "--no-lockfile";
+  if (lockProblem && args.lockfile) console.warn(`warning: no package-lock.json: ${lockProblem}`);
   console.log(
-    `ejected ${plan.project} to ${resolve(args.out)}: ${Object.keys(plan.files).length} files, vendored ${plan.vendored.join(", ")}\n` +
-      `next: cd ${resolve(args.out)} && npm install && npx wrangler dev`,
+    `ejected ${plan.project} to ${out}: ${Object.keys(plan.files).length} files, vendored ${plan.vendored.join(", ")}\n` +
+      `next: cd ${out} && ${lockProblem ? "npm install" : "npm ci"} && npx wrangler dev`,
   );
   return 0;
 }

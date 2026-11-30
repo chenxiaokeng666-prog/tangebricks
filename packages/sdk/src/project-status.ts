@@ -160,7 +160,7 @@ async function runReporter<E>(reporter: ProjectShadowReporter<E>, env: E, timeou
   } catch {
     return { group: reporter.group, error: true };
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

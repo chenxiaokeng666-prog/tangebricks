@@ -183,7 +183,7 @@ export function decodeMcpHeaderValue(value: string): string | null {
   if (!m) return value;
   try {
     const bytes = Uint8Array.from(atob(m[1]!), (ch) => ch.charCodeAt(0));
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
   } catch {
     return null;
   }

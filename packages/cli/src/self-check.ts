@@ -3,6 +3,7 @@
 // every third-party package declared at an exact version, and no generated "do not edit" header left behind.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
+import { pathToFileURL } from "node:url";
 import { isExactVersion } from "./lockfile.ts";
 import { SOURCE_FILE, escapes, exportTarget, importSpecifiers, isRelative, isRuntimeModule, packageNameOf, resolveRelative } from "./imports.ts";
 
@@ -31,8 +32,20 @@ interface PackageJson {
 }
 
 export interface SelfCheckOptions {
-  /** Absolute paths that must not appear in any file (the source repository's own location). */
+  /** Text that must not appear in any file, compared case-insensitively (see `pathSpellings`). */
   forbiddenPaths?: string[];
+}
+
+/**
+ * Every spelling a file could carry an absolute path in: as written, with forward slashes, JSON-escaped (doubled
+ * backslashes), URL-encoded and as a file:// URL. Callers compare case-insensitively.
+ */
+export function pathSpellings(path: string): string[] {
+  const forward = path.split("\\").join("/");
+  const fileUrl = pathToFileURL(path).href;
+  return [...new Set([path, forward, path.split("\\").join("\\\\"), encodeURI(forward), fileUrl, fileUrl.replace(/^file:\/\/\/?/, "")])].filter(
+    (p) => p.length > 0,
+  );
 }
 
 function parsePackage(path: string, text: string, problems: string[]): PackageJson | undefined {
@@ -83,10 +96,10 @@ export function checkEjectedFiles(files: Record<string, string>, options: SelfCh
     }
   }
 
+  const forbidden = (options.forbiddenPaths ?? []).filter((p) => p.length > 0).map((p) => p.toLowerCase());
   for (const [file, text] of Object.entries(files)) {
-    for (const path of options.forbiddenPaths ?? []) {
-      if (path && text.includes(path)) problems.push(`${file}: names a path of the source repository`);
-    }
+    const lower = text.toLowerCase();
+    if (forbidden.some((path) => lower.includes(path))) problems.push(`${file}: names a path of the source repository or of this machine`);
     const vendored = file.startsWith(`${VENDOR_DIR}/`);
     if (!vendored && !file.startsWith(ASSET_DIR) && !MIGRATION_FILE.test(file)) {
       for (const phrase of FORBIDDEN_HEADER_TEXT) if (text.includes(phrase)) problems.push(`${file}: still says "${phrase}"`);
@@ -136,8 +149,8 @@ export function checkEjectedFiles(files: Record<string, string>, options: SelfCh
   return [...new Set(problems)].sort();
 }
 
-/** Folders of an ejected app that are build or install output, not part of what eject wrote. */
-const OUTPUT_DIRS = new Set(["node_modules", "dist", ".wrangler"]);
+/** Folders of an ejected app that eject never wrote: install and build output, local state, and a git folder. */
+export const OUTPUT_DIRS: ReadonlySet<string> = new Set(["node_modules", "dist", ".wrangler", ".git"]);
 
 /** Reads an ejected folder from disk (skipping install and build output) and checks it. */
 export function checkEjectedFolder(dir: string, options: SelfCheckOptions = {}): string[] {

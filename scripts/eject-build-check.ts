@@ -3,45 +3,35 @@
  * scripts/eject-build-check.ts (`pnpm eject:check`, story 6.5)
  *
  * Proves an ejected app stands on its own. It ejects the reference preset (presets/reference-ai-saas) to a new folder
- * outside this repository, installs it with plain `npm install` (public packages only), and builds it with
- * `npx wrangler deploy --dry-run --outdir dist`. Nothing is deployed. Fails unless:
+ * outside this repository, writes its package-lock.json, installs it with `npm ci` (public packages only), type-checks it
+ * (`npm run typecheck`, which must pass), builds it with `npx wrangler deploy --dry-run --outdir dist`, applies its migrations to a local D1
+ * with `npx wrangler d1 migrations apply --local`, and runs the built Worker on that database (the folder's own Miniflare)
+ * to check that GET /readyz answers ready. Nothing is deployed. Fails unless:
  * - eject's own self-check passes on the written folder (no `workspace:`, no path out of the folder, every @poc/* from vendor/);
- * - after the install, every installed @poc/* package is the folder's own vendor/ copy, and no installed package resolves
- *   into this repository;
- * - wrangler's build reads nothing outside the folder and no @poc/* source from outside vendor/ (its metafile says).
+ * - after the install, every installed @poc/* package, at any depth of node_modules, is the folder's own vendor/ copy, and
+ *   no installed package resolves into this repository;
+ * - wrangler's build reads nothing outside the folder and no @poc/* source from outside vendor/ (its metafile says);
+ * - /readyz answers 200 with every check ok once wrangler has applied the migrations.
  *
  * Usage:
  *   node scripts/eject-build-check.ts [--out <empty folder outside the repo>] [--keep]
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { catalog } from "../packages/assembler/catalog.generated.ts";
-import { checkEjectedFolder, planEject, writeEject } from "../packages/cli/src/index.ts";
+import { checkEjectedFolder, forbiddenPaths, planEject, runNpm, writeEject, writeLockfile } from "../packages/cli/src/index.ts";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PRESET = "reference-ai-saas";
 
-/** Whether `path` is `folder` or inside it (case-insensitive on Windows). */
+/** Whether `path` is `folder` or inside it. */
 export function isInside(path: string, folder: string): boolean {
   const rel = relative(folder, path);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-/** The environment for npm and wrangler: no pnpm or npm settings inherited from the repo's script runner, no Cloudflare credentials, no telemetry. */
-export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(env)) {
-    const k = key.toLowerCase();
-    if (k.startsWith("npm_") || k.startsWith("pnpm") || k.startsWith("cloudflare_") || k === "init_cwd") continue;
-    out[key] = value;
-  }
-  out.WRANGLER_SEND_METRICS = "false";
-  out.CI = env.CI ?? "1";
-  return out;
 }
 
 /** Problems with wrangler's metafile: an input outside the folder, or a first-party source not read from vendor/. */
@@ -55,31 +45,88 @@ export function metafileProblems(meta: { inputs?: Record<string, unknown> }, fol
   return problems;
 }
 
-/** Problems with what npm installed: a @poc/* package that is not the folder's vendor/ copy, or any package resolving into the repo. */
+/** Every package folder under a node_modules folder, at any depth (scoped ones as `@scope/name`), as absolute paths. */
+function installedPackages(modules: string): Array<{ name: string; path: string }> {
+  const out: Array<{ name: string; path: string }> = [];
+  const visit = (dir: string) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir)) {
+      if (entry.startsWith(".")) continue;
+      const full = join(dir, entry);
+      if (entry.startsWith("@") && lstatSync(full).isDirectory()) {
+        for (const inner of readdirSync(full)) {
+          out.push({ name: `${entry}/${inner}`, path: join(full, inner) });
+          if (!lstatSync(join(full, inner)).isSymbolicLink()) visit(join(full, inner, "node_modules"));
+        }
+      } else {
+        out.push({ name: entry, path: full });
+        if (!lstatSync(full).isSymbolicLink()) visit(join(full, "node_modules"));
+      }
+    }
+  };
+  visit(modules);
+  return out;
+}
+
+/** Problems with what npm installed: a @poc/* package (at any depth) that is not the folder's vendor/ copy, or any package resolving into the repo. */
 export function installProblems(folder: string, repo: string): string[] {
   const problems: string[] = [];
   const modules = join(folder, "node_modules");
-  if (!existsSync(modules)) return ["npm install left no node_modules"];
+  if (!existsSync(modules)) return ["npm left no node_modules"];
   const vendor = realpathSync(join(folder, "vendor"));
-  const entries = readdirSync(modules).flatMap((name) =>
-    name.startsWith("@") && lstatSync(join(modules, name)).isDirectory() ? readdirSync(join(modules, name)).map((n) => `${name}/${n}`) : [name],
-  );
-  for (const name of entries) {
-    const real = realpathSync(join(modules, name));
-    if (isInside(real, repo)) problems.push(`node_modules/${name} resolves into the repository (${real})`);
-    if (name.startsWith("@poc/") && !isInside(real, vendor)) problems.push(`node_modules/${name} is not from vendor/ (${real})`);
+  const roots = [modules, ...(existsSync(vendor) ? readdirSync(vendor).map((p) => join(vendor, p, "node_modules")) : [])];
+  for (const { name, path } of roots.flatMap(installedPackages)) {
+    const real = realpathSync(path);
+    const shown = relative(folder, path).split("\\").join("/");
+    if (isInside(real, repo)) problems.push(`${shown} resolves into the repository (${real})`);
+    if (name.startsWith("@poc/") && !isInside(real, vendor)) problems.push(`${shown} is not from vendor/ (${real})`);
   }
   return problems;
 }
 
-function run(command: string, args: string[], cwd: string): void {
+/** The Worker's compatibility settings and its D1 database, read from the ejected wrangler.jsonc. */
+function wranglerSettings(folder: string): { date: string; flags: string[]; database: string; databaseId: string } {
+  const text = readFileSync(join(folder, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const config = JSON.parse(text) as {
+    compatibility_date: string;
+    compatibility_flags?: string[];
+    d1_databases?: Array<{ database_name: string; database_id: string }>;
+  };
+  const db = config.d1_databases?.[0];
+  if (!db) throw new Error("wrangler.jsonc declares no D1 database");
+  return { date: config.compatibility_date, flags: config.compatibility_flags ?? [], database: db.database_name, databaseId: db.database_id };
+}
+
+/** Runs the built Worker on the local D1 that wrangler migrated, with the folder's own Miniflare, and reads GET /readyz. */
+async function readyz(folder: string): Promise<{ status: number; body: unknown }> {
+  const settings = wranglerSettings(folder);
+  const require = createRequire(join(folder, "package.json"));
+  const { Miniflare, convertV4MiniflareOptions } = (await import(pathToFileURL(require.resolve("miniflare")).href)) as typeof import("miniflare");
+  // The same layout wrangler gives Miniflare locally: the database keyed by its id, stored under .wrangler/state/v3.
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      // Relative to the app, not to wherever this script runs (a root path with spaces breaks workerd's startup).
+      rootPath: folder,
+      modules: true,
+      scriptPath: join(folder, "dist", "index.js"),
+      compatibilityDate: settings.date,
+      compatibilityFlags: settings.flags,
+      d1Databases: { DB: settings.databaseId },
+      resourcePersistencePath: join(folder, ".wrangler", "state", "v3"),
+    } as never),
+  );
+  try {
+    const res = await mf.dispatchFetch("http://localhost/readyz");
+    return { status: res.status, body: await res.json() };
+  } finally {
+    await mf.dispose();
+  }
+}
+
+function run(command: "npm" | "npx", args: string[], cwd: string): void {
   console.log(`$ ${command} ${args.join(" ")}`);
-  // On Windows npm and npx are .cmd files, which only a shell runs; the arguments are fixed words with no spaces or quotes.
-  const result =
-    process.platform === "win32"
-      ? spawnSync([command, ...args].join(" "), { cwd, env: cleanEnv(process.env), stdio: "inherit", shell: true })
-      : spawnSync(command, args, { cwd, env: cleanEnv(process.env), stdio: "inherit" });
-  if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status ?? result.signal}`);
+  const { status, error } = runNpm(command, args, cwd);
+  if (error || status !== 0) throw new Error(`${command} ${args.join(" ")} ${error ? `could not run (${error.message})` : `exited ${status}`}`);
 }
 
 function fail(problems: string[], what: string): void {
@@ -87,7 +134,7 @@ function fail(problems: string[], what: string): void {
   throw new Error(`${what}:\n  ${problems.join("\n  ")}`);
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   const keep = argv.includes("--keep");
   const outArg = argv.includes("--out") ? argv[argv.indexOf("--out") + 1] : undefined;
   const folder = resolve(outArg ?? join(mkdtempSync(join(tmpdir(), "px-eject-")), PRESET));
@@ -99,17 +146,30 @@ export function main(argv: string[]): number {
     fail(writeEject(folder, plan.files, { repoRoot }), "eject's self-check");
     console.log(`ejected ${plan.project} to ${folder}; vendored ${plan.vendored.join(", ")}`);
 
-    run("npm", ["install", "--no-audit", "--no-fund"], folder);
+    const lockProblem = writeLockfile(folder, "inherit");
+    if (lockProblem) throw new Error(lockProblem);
+    run("npm", ["ci", "--no-audit", "--no-fund"], folder);
     fail(installProblems(folder, repoRoot), "the install");
+    run("npm", ["run", "typecheck"], folder);
     run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], folder);
 
     const bundle = join(folder, "dist", "index.js");
     if (!existsSync(bundle)) throw new Error("wrangler wrote no dist/index.js");
     fail(metafileProblems(JSON.parse(readFileSync(join(folder, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> }, folder), "the build");
-    fail(checkEjectedFolder(folder), "the folder after install and build");
+    fail(checkEjectedFolder(folder, { forbiddenPaths: forbiddenPaths(repoRoot) }), "the folder after install and build");
+
+    const before = await readyz(folder);
+    if (before.status !== 503) throw new Error(`/readyz before any migration answered ${before.status}, not 503: ${JSON.stringify(before.body)}`);
+    run("npx", ["--no-install", "wrangler", "d1", "migrations", "apply", wranglerSettings(folder).database, "--local"], folder);
+    const after = await readyz(folder);
+    const checks = (after.body as { ok?: boolean; checks?: Record<string, string> }) ?? {};
+    if (after.status !== 200 || checks.ok !== true)
+      throw new Error(`/readyz after wrangler's migrations answered ${after.status}: ${JSON.stringify(after.body)}`);
+    console.log(`/readyz: 503 before the migrations, 200 after them (${JSON.stringify(checks.checks)})`);
+
     const code = readFileSync(bundle);
     console.log(
-      `eject check passed: ${plan.project} built outside the repository with public packages only; dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`,
+      `eject check passed: ${plan.project} installed (npm ci) and built outside the repository with public packages only, type-checked, and ready on a local D1 migrated by wrangler; dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`,
     );
     return 0;
   } catch (error) {
@@ -121,4 +181,4 @@ export function main(argv: string[]): number {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
