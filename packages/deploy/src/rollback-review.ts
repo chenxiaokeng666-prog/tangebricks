@@ -1,20 +1,23 @@
 // Story 6.4, honest rollback: what a rollback does to the data, said before it runs.
 //
 // A rollback puts the previous Worker build back (code). It never runs generated "down" SQL: the database keeps every
-// migration it has. Because destructive migrations are blocked at deploy, the schema only grows, so older code normally
-// runs on a schema with newer, additive-only tables or columns. When a migration since the target deployment is not
-// purely additive, the code-only rollback is refused: the older code would run on a schema it does not know. Restoring the
-// data is opt-in: D1 Time Travel goes back to the bookmark taken before the migrations of the deployment being undone,
-// and every write made since that bookmark is lost. The loss window is stated in plain words before anything runs.
+// migration it has. Because destructive migrations are blocked at deploy, the schema normally only grows, so older code
+// runs on a schema with newer, additive-only tables or columns. "Additive" is an allowlist (additiveStatement): anything
+// not recognised as additive makes the code-only rollback refused, since the older code would run on a schema it does not
+// know. A target whose migrations the live database does not have (a roll forward after a data restore) is refused too:
+// its code would run without them, so it is deployed forward instead. Restoring the data is opt-in: D1 Time Travel goes
+// back to the bookmark taken before the migrations of the deployment being undone, and every write made since that
+// bookmark is lost. The loss window is stated in plain words before anything runs.
+import { splitStatements } from "@poc/sdk";
 import { AppliedMigrationSet } from "./migration-key.ts";
-import { lintMigration } from "./migration-lint.ts";
+import { cleanSqlIdentifier } from "./migration-lint.ts";
 
 /** One migration the live database holds that the rollback target's deployment did not. */
 export interface RollbackSchemaMigration {
   name: string;
-  /** True when it only adds (tables, nullable or defaulted columns, indexes): older code still runs on the schema. */
+  /** True when every statement is on the additive allowlist: older code still runs on the schema. */
   additive: boolean;
-  /** Why it is not purely additive (a destructive or rewriting statement, or its SQL is not on record). */
+  /** Why it is not purely additive (the first statement off the allowlist, or its SQL is not on record). */
   reason?: string;
 }
 
@@ -22,8 +25,12 @@ export interface RollbackSchemaMigration {
 export interface RollbackSchemaReview {
   /** In the order they ran. */
   migrationsSinceTarget: RollbackSchemaMigration[];
+  /** The target deployment's migrations the live database does not have (keyed); non-empty refuses the rollback. */
+  targetMigrationsMissing: string[];
   /** False when any migration since the target is not purely additive: then only a rollback with the data restore runs. */
   codeOnlyAllowed: boolean;
+  /** False when the target needs migrations the database does not have: no rollback runs; deploy it forward instead. */
+  rollbackAllowed: boolean;
   /** What the code rollback does to the schema, in one or two sentences. */
   note: string;
 }
@@ -33,15 +40,74 @@ export interface RollbackSchemaSide {
   appliedMigrationSql?: Record<string, string>;
 }
 
+const NAME = String.raw`([\w."\`\[\]]+)`;
+const CREATE_TABLE = new RegExp(String.raw`^CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?${NAME}`, "i");
+const CREATE_INDEX = new RegExp(String.raw`^CREATE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}\s+ON\s+${NAME}`, "i");
+const ADD_COLUMN = new RegExp(String.raw`^ALTER\s+TABLE\s+${NAME}\s+ADD\s+(?:COLUMN\s+)?${NAME}\s*([\s\S]*)$`, "i");
+const INSERT_INTO = new RegExp(String.raw`^INSERT\s+INTO\s+${NAME}`, "i");
+
+/** The tables a list of migrations creates (CREATE TABLE names). */
+function tablesCreatedBy(sqls: string[]): Set<string> {
+  const tables = new Set<string>();
+  for (const sql of sqls)
+    for (const stmt of splitStatements(sql)) {
+      const m = stripComments(stmt).match(CREATE_TABLE);
+      if (m) tables.add(cleanSqlIdentifier(m[2]!).toLowerCase());
+    }
+  return tables;
+}
+
+function stripComments(stmt: string): string {
+  return stmt
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--[^\n]*/g, " ")
+    .trim();
+}
+
+/**
+ * Story 6.4: the additive allowlist. A statement is additive only when it is one of: a CREATE TABLE with a new name; a
+ * CREATE INDEX that is not UNIQUE; an ADD COLUMN that is nullable or has a DEFAULT, with no CHECK, REFERENCES, UNIQUE,
+ * PRIMARY KEY or GENERATED clause; a plain INSERT INTO a table this same migration created. Everything else (RENAME,
+ * DROP of anything, UNIQUE indexes, triggers, views, REPLACE, INSERT OR ..., UPDATE, DELETE) is not. Returns the reason, or
+ * null when additive. `known` holds the tables that exist before the statement; `createdHere` those this migration made.
+ */
+function additiveStatement(raw: string, known: Set<string>, createdHere: Set<string>): string | null {
+  const stmt = stripComments(raw);
+  if (stmt === "" || stmt === ";") return null;
+  const shown = stmt.replace(/\s+/g, " ").slice(0, 80);
+  const refused = `statement not recognised as additive: ${shown}`;
+  let m: RegExpMatchArray | null;
+  if ((m = stmt.match(CREATE_TABLE))) {
+    const table = cleanSqlIdentifier(m[2]!).toLowerCase();
+    if (known.has(table)) return `CREATE TABLE ${table}: the table already exists, so this is not a new table (${refused})`;
+    known.add(table);
+    createdHere.add(table);
+    return null;
+  }
+  if ((m = stmt.match(CREATE_INDEX))) return null;
+  if ((m = stmt.match(ADD_COLUMN))) {
+    const rest = m[3] ?? "";
+    if (/\b(CHECK|REFERENCES|UNIQUE|PRIMARY\s+KEY|GENERATED|AS\s*\()/i.test(rest)) return refused;
+    if (/\bNOT\s+NULL\b/i.test(rest) && !/\bDEFAULT\b/i.test(rest)) return `${refused} (NOT NULL with no DEFAULT)`;
+    return null;
+  }
+  if ((m = stmt.match(INSERT_INTO))) {
+    const table = cleanSqlIdentifier(m[1]!).toLowerCase();
+    return createdHere.has(table) ? null : `${refused} (an INSERT into a table this migration did not create)`;
+  }
+  return refused;
+}
+
 /**
  * Compares what the live database holds (`current`) with what the target deployment's database held (`target`). Keyed:
  * a migration renumbered by a later brick migration is the same migration, not a newer one.
  */
 export function reviewRollbackSchema(current: RollbackSchemaSide, target: RollbackSchemaSide): RollbackSchemaReview {
   const targetSet = new AppliedMigrationSet(target.appliedMigrations);
+  const currentSet = new AppliedMigrationSet(current.appliedMigrations);
   const sqlOf = (name: string) => current.appliedMigrationSql?.[name] ?? target.appliedMigrationSql?.[name];
-  // what the schema looked like at the target: the SQL of every migration it held (known tables and columns)
-  const prior: string[] = target.appliedMigrations.map(sqlOf).filter((s): s is string => typeof s === "string");
+  // the tables that existed at the target: those its migrations created
+  const known = tablesCreatedBy(target.appliedMigrations.map(sqlOf).filter((s): s is string => typeof s === "string"));
   const migrationsSinceTarget: RollbackSchemaMigration[] = [];
   for (const name of current.appliedMigrations) {
     if (targetSet.has(name)) continue;
@@ -50,25 +116,34 @@ export function reviewRollbackSchema(current: RollbackSchemaSide, target: Rollba
       migrationsSinceTarget.push({ name, additive: false, reason: "its SQL is not on record, so it cannot be shown to only add" });
       continue;
     }
-    const lint = lintMigration(name, sql, [...prior]);
-    prior.push(sql);
-    if (lint.findings.length > 0) {
-      migrationsSinceTarget.push({ name, additive: false, reason: lint.findings.map((f) => f.message).join(" ") });
-    } else if (lint.class !== "additive") {
-      migrationsSinceTarget.push({ name, additive: false, reason: "it rewrites existing tables or rows" });
-    } else {
-      migrationsSinceTarget.push({ name, additive: true });
+    const createdHere = new Set<string>();
+    let reason: string | null = null;
+    for (const stmt of splitStatements(sql)) {
+      reason = additiveStatement(stmt, known, createdHere);
+      if (reason) break;
     }
+    // later migrations see this one's tables even when it was refused
+    for (const t of tablesCreatedBy([sql])) known.add(t);
+    migrationsSinceTarget.push(reason ? { name, additive: false, reason } : { name, additive: true });
   }
+  const targetMigrationsMissing = target.appliedMigrations.filter((name) => !currentSet.has(name));
   const blocking = migrationsSinceTarget.filter((m) => !m.additive);
   const names = (list: RollbackSchemaMigration[]) => list.map((m) => m.name).join(", ");
   const note =
-    migrationsSinceTarget.length === 0
-      ? "No migration ran since the target deployment: the code goes back and the data is kept as it is."
-      : blocking.length === 0
-        ? `The data is kept. The older code runs on the current schema, which has ${migrationsSinceTarget.length} newer migration(s) (${names(migrationsSinceTarget)}); they only add, so the older code still works on it.`
-        : `A code-only rollback is refused: ${blocking.map((m) => `${m.name} is not purely additive (${m.reason})`).join("; ")}. The older code would run on a schema it does not know. Restore the data to the snapshot taken before these migrations as well, or deploy a fix forward.`;
-  return { migrationsSinceTarget, codeOnlyAllowed: blocking.length === 0, note };
+    targetMigrationsMissing.length > 0
+      ? `This rollback is refused: the target deployment ran ${targetMigrationsMissing.length} migration(s) the database does not have now (${targetMigrationsMissing.join(", ")}), so its code would run without them. Deploy that revision forward instead: a deploy takes a bookmark and runs them.`
+      : migrationsSinceTarget.length === 0
+        ? "No migration ran since the target deployment: the code goes back and the data is kept as it is."
+        : blocking.length === 0
+          ? `The data is kept. The older code runs on the current schema, which has ${migrationsSinceTarget.length} newer migration(s) (${names(migrationsSinceTarget)}); they only add, so the older code still works on it.`
+          : `A code-only rollback is refused: ${blocking.map((m) => `${m.name} is not purely additive (${m.reason})`).join("; ")}. The older code would run on a schema it does not know. Restore the data to the snapshot taken before these migrations as well, or deploy a fix forward.`;
+  return {
+    migrationsSinceTarget,
+    targetMigrationsMissing,
+    codeOnlyAllowed: blocking.length === 0 && targetMigrationsMissing.length === 0,
+    rollbackAllowed: targetMigrationsMissing.length === 0,
+    note,
+  };
 }
 
 /**
@@ -76,6 +151,9 @@ export function reviewRollbackSchema(current: RollbackSchemaSide, target: Rollba
  * (https://developers.cloudflare.com/d1/reference/time-travel/). A bookmark older than that cannot be restored.
  */
 export const D1_TIME_TRAVEL_RETENTION_DAYS = { paid: 30, free: 7 } as const;
+
+/** Story 6.4 review: a bookmark this close to the 30-day limit counts as expired (it could lapse mid-rollback). */
+const D1_TIME_TRAVEL_RETENTION_MARGIN_MINUTES = 60;
 
 /** The loss window of a data restore to a bookmark taken at `takenAt`. */
 export interface DataRestoreWindow {
@@ -87,9 +165,9 @@ export interface DataRestoreWindow {
   ago: string;
   /** "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago)." */
   sentence: string;
-  /** Past the Workers Paid plan's retention: no plan can restore it. */
+  /** Past the Workers Paid plan's retention, less a one-hour margin: no plan can restore it. */
   expired: boolean;
-  /** Past the Workers Free plan's retention (only a Workers Paid account still has it). */
+  /** Past the Workers Free plan's retention (only a Workers Paid account still has it): unverified until Cloudflare confirms. */
   pastFreePlanRetention: boolean;
 }
 
@@ -114,7 +192,7 @@ export function describeDataRestoreWindow(takenAt: string, nowMs: number): DataR
     minutesAgo,
     ago,
     sentence: `Restoring data loses every write made since ${iso.slice(11, 16)} UTC on ${iso.slice(0, 10)} (${ago}).`,
-    expired: minutesAgo > D1_TIME_TRAVEL_RETENTION_DAYS.paid * day,
+    expired: minutesAgo > D1_TIME_TRAVEL_RETENTION_DAYS.paid * day - D1_TIME_TRAVEL_RETENTION_MARGIN_MINUTES,
     pastFreePlanRetention: minutesAgo > D1_TIME_TRAVEL_RETENTION_DAYS.free * day,
   };
 }

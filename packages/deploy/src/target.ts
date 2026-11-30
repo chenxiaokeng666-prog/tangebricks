@@ -364,8 +364,11 @@ export interface CloudflareApiClient {
   ensureDatabase(accountId: string, token: string, name: string): Promise<CloudflareD1DatabaseState>;
   deleteDatabase(accountId: string, token: string, databaseId: string): Promise<void>;
   applyDatabaseMigration(accountId: string, token: string, databaseId: string, migration: { name: string; sql: string; sha256: string }): Promise<void>;
-  /** A D1 Time Travel bookmark for the database's current state (taken before a deploy applies pending migrations). */
-  getD1Bookmark(accountId: string, token: string, databaseId: string): Promise<string>;
+  /**
+   * A D1 Time Travel bookmark for the database's current state (taken before a deploy applies pending migrations), or,
+   * with `timestamp` (RFC 3339), for that past time: Cloudflare refuses a time past Time Travel's retention (story 6.4).
+   */
+  getD1Bookmark(accountId: string, token: string, databaseId: string, timestamp?: string): Promise<string>;
   /** Restores the database to a bookmark; the answer's previous_bookmark undoes the restore. */
   restoreD1(accountId: string, token: string, databaseId: string, bookmark: string): Promise<{ previous_bookmark: string }>;
   /** Stores a graph row for one workspace; the Studio deploy path writes app-wide graphs, under APP_WORKSPACE. */
@@ -1207,10 +1210,12 @@ export class MockCloudflareControlPlane implements CloudflareApiClient {
     }
   }
 
-  async getD1Bookmark(accountId: string, token: string, databaseId: string): Promise<string> {
+  async getD1Bookmark(accountId: string, token: string, databaseId: string, timestamp?: string): Promise<string> {
     this.assertAuthorized(accountId, token, "D1: Edit", "GET", `/accounts/${accountId}/d1/database/${databaseId}/time_travel/bookmark`, "get_d1_bookmark");
     const key = this.databaseKey(accountId, databaseId);
     if (!key) throw new Error(`D1 database ${databaseId} not found`);
+    // a past time is only looked up (the fake keeps every bookmark it made)
+    if (timestamp !== undefined) return `bm_mock_at_${timestamp}`;
     const bookmark = `bm_mock_${this.bookmarkCounter++}`;
     this.bookmarks.set(bookmark, { key, state: structuredClone(this.databases.get(key)!) });
     return bookmark;

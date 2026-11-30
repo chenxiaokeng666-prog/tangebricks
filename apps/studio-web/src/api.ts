@@ -1779,6 +1779,10 @@ export interface RollbackReviewPayload {
     migrationsSinceTarget: Array<{ name: string; additive: boolean; reason?: string }>;
     /** False when a migration since the target is not purely additive: only a rollback with the data restore runs. */
     codeOnlyAllowed: boolean;
+    /** Story 6.4 review: the target's migrations the database does not have; any makes rollbackAllowed false. */
+    targetMigrationsMissing?: string[];
+    /** False when the target needs migrations the database does not have: no rollback runs (deploy it forward instead). */
+    rollbackAllowed?: boolean;
     note: string;
   };
   dataRestore:

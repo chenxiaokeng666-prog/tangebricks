@@ -2693,7 +2693,12 @@ function compactRollbackReview(raw: unknown): Record<string, unknown> | null {
     kind?: unknown;
     dataKept?: unknown;
     summary?: unknown;
-    schema?: { codeOnlyAllowed?: unknown; migrationsSinceTarget?: Array<{ name?: unknown; additive?: unknown; reason?: unknown }> };
+    schema?: {
+      codeOnlyAllowed?: unknown;
+      rollbackAllowed?: unknown;
+      targetMigrationsMissing?: unknown[];
+      migrationsSinceTarget?: Array<{ name?: unknown; additive?: unknown; reason?: unknown }>;
+    };
     dataRestore?: { available?: unknown; lossWindow?: unknown; takenAt?: unknown; reason?: unknown; retentionWarning?: unknown };
   };
   const d = r.dataRestore ?? {};
@@ -2702,8 +2707,13 @@ function compactRollbackReview(raw: unknown): Record<string, unknown> | null {
     dataKept: r.dataKept,
     summary: r.summary,
     codeOnlyAllowed: r.schema?.codeOnlyAllowed,
-    migrationsSinceTarget: (r.schema?.migrationsSinceTarget ?? []).map((m) =>
-      m.additive === true ? String(m.name) : `${String(m.name)} (not additive: ${String(m.reason)})`,
+    ...(r.schema?.rollbackAllowed === false
+      ? { rollbackAllowed: false, targetMigrationsMissing: capped((r.schema.targetMigrationsMissing ?? []).map(String)) }
+      : {}),
+    migrationsSinceTarget: capped(
+      (r.schema?.migrationsSinceTarget ?? []).map((m) =>
+        m.additive === true ? String(m.name) : `${String(m.name)} (not additive: ${clip(String(m.reason), 160)})`,
+      ),
     ),
     dataRestore:
       d.available === true
@@ -2717,7 +2727,18 @@ function compactRollbackReview(raw: unknown): Record<string, unknown> | null {
   };
 }
 
-/** Story 6.4: a rollback through Studio's own route (a dry run for deploy_plan); the owner approves an agent's real one. */
+/** Story 6.4: at most MCP_ROLLBACK_LIST_MAX entries of a list, then how many more (Studio's review has them all). */
+const MCP_ROLLBACK_LIST_MAX = 10;
+function capped(list: string[]): string[] {
+  return list.length <= MCP_ROLLBACK_LIST_MAX
+    ? list
+    : [...list.slice(0, MCP_ROLLBACK_LIST_MAX), `(${list.length - MCP_ROLLBACK_LIST_MAX} more: see Studio's rollback review)`];
+}
+
+/**
+ * Story 6.4: a rollback through Studio's own route (a dry run for deploy_plan, which any token scope may review); the
+ * owner approves an agent's real one.
+ */
 async function rollbackViaStudio(
   studioRequest: StudioRequestFn,
   args: { project: string; rollbackTo: string; restoreData?: boolean; approvalId?: string; acknowledgeUpgrades?: string[] },
@@ -2738,7 +2759,12 @@ async function rollbackViaStudio(
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const rollback = compactRollbackReview(body.rollback);
   if (!res.ok || body.ok === false) {
+    // the compact review carries the lists once: the error's own copies are left out
     const rest = Object.fromEntries(Object.entries(body).filter(([k]) => k !== "plan" && k !== "rollback"));
+    if (typeof rest.error === "object" && rest.error !== null) {
+      const { migrationsSinceTarget: _since, targetMigrationsMissing: _missing, ...error } = rest.error as Record<string, unknown>;
+      rest.error = error;
+    }
     return { isError: true, text: JSON.stringify(scrubMcpSecrets({ ...rest, ...(rollback ? { rollback } : {}) })) };
   }
   const restored = typeof body.restoreData === "object" && body.restoreData !== null ? (body.restoreData as { restored?: unknown }) : null;

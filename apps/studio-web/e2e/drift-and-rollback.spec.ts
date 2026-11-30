@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { MAJORS, ROLL_FORWARD_TARGET, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
-import { LOSS_WINDOW, ROLLBACK_TARGET, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
+import { ROLLBACK_TARGET, SHOWN_LOSS_WINDOW, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
 
 test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Rollback E2E", () => {
   test("deploys v1 and v2, detects out-of-band Worker script hash drift, and rolls back to v1 creating v3 without rebuilding", async ({ page }) => {
@@ -394,7 +394,7 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     let modal = page.getByTestId("rollback-confirmation-modal");
     await expect(modal.getByTestId("rollback-code-only-card")).toContainText("the data is kept");
     await expect(modal.getByTestId("rollback-schema-note")).toContainText("older code runs on the current schema");
-    await expect(modal.getByTestId("rollback-data-loss-window")).toHaveText(LOSS_WINDOW);
+    await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
     await expect(modal.getByTestId("rollback-restore-data-checkbox")).not.toBeChecked();
     await expect(modal.getByTestId("confirm-rollback-button")).toBeEnabled();
     await modal.getByTestId("confirm-rollback-button").click();
@@ -406,7 +406,7 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     // the opt-in data restore: checkbox, then the environment's name typed; anything else keeps the button disabled
     await rollbackButton.click();
     modal = page.getByTestId("rollback-confirmation-modal");
-    await expect(modal.getByTestId("rollback-data-loss-window")).toHaveText(LOSS_WINDOW);
+    await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
     await modal.getByTestId("rollback-restore-data-checkbox").check();
     const confirm = modal.getByTestId("confirm-rollback-button");
     await expect(confirm).toBeDisabled();

@@ -33,6 +33,34 @@ Changed:
 - **Recorded migrations.** A code rollback now leaves the newer migrations on record for the environment, as the database
   still has them. Before, it recorded the target's migrations.
 
+Review fixes:
+
+- **Additive is an allowlist.** A migration counts as additive only when every statement is one of: a new `CREATE TABLE`;
+  a non-unique `CREATE INDEX`; an `ADD COLUMN` that is nullable or has a default, with no `CHECK` or `REFERENCES`; or a
+  plain `INSERT INTO` a table the same migration created. Anything else is "statement not recognised as additive".
+- **A target the database is behind is refused.** Rolling back to a deployment whose migrations the database no longer
+  has (for example after a data restore) gives 422 `ROLLBACK_TARGET_NEEDS_MIGRATIONS`. Deploy it forward instead.
+- **Restores are checked before and after.**
+  - Before any code changes, Studio asks Cloudflare for the bookmark at the restore point's time. A refusal gives 409
+    `RESTORE_POINT_UNVERIFIED` and nothing changes.
+  - A failed restore is checked against the database's own migrations:
+    - if it actually happened (only the answer was lost), it is recorded as restored;
+    - if it did not happen and the code-only rollback was refused, the code it replaced is uploaded again;
+    - if the database cannot be read, the environment is marked unknown and deploys are refused (409
+      `ENVIRONMENT_STATE_UNKNOWN`) until a rollback review reconciles it.
+- **Restore point checks.** A restore point of another database (the environment's database was recreated) gives
+  `NO_RESTORE_POINT`. The 30-day retention limit keeps a one-hour margin, and the retention warning appears in the
+  approval too.
+- **Who can review.** A rollback review (dry run) is allowed for any MCP token scope, `read` included.
+- **MCP lists.** The MCP lists are capped and appear only once.
+- **Studio.** The dialog and the approval work out "how long ago" when they are shown, and show a readable UTC time.
+  - The disabled confirm button says why.
+  - Ticking the data restore moves focus to the confirmation field.
+  - The approval's data restore box is a labelled group.
+- **The live drill** now does a forward deploy after the code rollback and again after the restore. After the restore it
+  also tries a rollback back to B, which must be refused. The Time Travel exception in the write guard covers only the
+  data-restore phase and the production database.
+
 Removed:
 
 - **Generated "down" SQL.** `computeRollbackPlan` no longer builds `DROP TABLE` / `DROP COLUMN` statements or placeholder

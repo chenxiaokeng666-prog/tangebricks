@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { getActiveRole, useStudioStore } from "../store.ts";
 import type { ApprovalRequestRecord } from "../api.ts";
+import { describeRestoreWindow } from "./RollbackModal.tsx";
 
 // AD-V8: destructive actions an MCP agent asked for (deploy, promote, rollback, revert, sandbox deploy, promote to your
 // account) wait here until an editor approves or rejects them. Approving does not run the action: the agent retries with
@@ -129,12 +130,23 @@ function acknowledgedMajorLines(approval: ApprovalRequestRecord): string[] {
   return [...new Set(lines)];
 }
 
-/** Story 6.4: the loss window of a rollback's data restore, as the server recorded it in the approval; null for code only. */
-function dataRestoreLossWindow(approval: ApprovalRequestRecord): string | null {
+/**
+ * Story 6.4: an agent's rollback with the data restore: the loss window, worked out now from the bookmark's time (the
+ * request may have waited), and the retention warning the server recorded. Null for a code-only rollback.
+ */
+function dataRestoreOf(approval: ApprovalRequestRecord, now: number): { sentence: string; retentionWarning: string | null } | null {
   const s = approval.summary;
   const rollback = s.rollback as { kind?: unknown } | undefined;
-  const lossWindow = (s.dataRestore as { lossWindow?: unknown } | undefined)?.lossWindow;
-  return rollback?.kind === "code_and_data" && typeof lossWindow === "string" ? lossWindow : null;
+  const restore = s.dataRestore as { takenAt?: unknown; lossWindow?: unknown; retentionWarning?: unknown } | undefined;
+  if (rollback?.kind !== "code_and_data" || !restore) return null;
+  const sentence =
+    typeof restore.takenAt === "string"
+      ? describeRestoreWindow(restore.takenAt, now).sentence
+      : typeof restore.lossWindow === "string"
+        ? restore.lossWindow
+        : null;
+  if (!sentence) return null;
+  return { sentence, retentionWarning: typeof restore.retentionWarning === "string" ? restore.retentionWarning : null };
 }
 
 export function PendingApprovals() {
@@ -199,15 +211,25 @@ export function PendingApprovals() {
                   </ul>
                 </div>
               )}
-              {dataRestoreLossWindow(approval) && (
-                <div
-                  data-testid="approval-data-restore"
-                  className="w-full rounded border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
-                >
-                  <div className="font-bold">Approving also restores the data to a snapshot:</div>
-                  <div>{dataRestoreLossWindow(approval)}</div>
-                </div>
-              )}
+              {(() => {
+                const restore = dataRestoreOf(approval, now);
+                if (!restore) return null;
+                const headingId = `approval-data-restore-heading-${approval.approvalId}`;
+                return (
+                  <div
+                    role="group"
+                    aria-labelledby={headingId}
+                    data-testid="approval-data-restore"
+                    className="w-full rounded border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
+                  >
+                    <h3 id={headingId} className="font-bold">
+                      Approving also restores the data to a snapshot
+                    </h3>
+                    <p>{restore.sentence}</p>
+                    {restore.retentionWarning && <p data-testid="approval-data-retention-warning">{restore.retentionWarning}</p>}
+                  </div>
+                );
+              })()}
               <ul data-testid="approval-summary" className="font-mono text-[11px] text-text-secondary w-full">
                 {summaryLines(approval).map((line, i) => (
                   <li key={i}>{line}</li>

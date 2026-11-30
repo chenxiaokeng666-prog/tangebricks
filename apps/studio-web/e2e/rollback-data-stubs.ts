@@ -6,7 +6,9 @@ import type { Page } from "@playwright/test";
 import { ROLL_FORWARD_TARGET, acmeEnvironments } from "./upgrade-ack-stubs.ts";
 
 export const ROLLBACK_TARGET = ROLL_FORWARD_TARGET;
-export const LOSS_WINDOW = "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago).";
+const LOSS_WINDOW = "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago).";
+/** Story 6.4 review: what Studio shows, worked out from the bookmark's time when shown (the "ago" part changes with time). */
+export const SHOWN_LOSS_WINDOW = "Restoring data loses every write made since 14:02 UTC on 30 Nov 2026 (";
 const SCHEMA_NOTE =
   "The data is kept. The older code runs on the current schema, which has 1 newer migration(s) (0012_audit-trail__0003_note.sql); they only add, so the older code still works on it.";
 

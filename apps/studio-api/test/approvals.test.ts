@@ -643,6 +643,33 @@ describe("AD-V8: approval binding, release on failure, and the other gated route
     expect(rolled.body.rollback).toMatchObject({ kind: "code_and_data", dataKept: false });
   });
 
+  it("a read-scope token may review a rollback (dry run, no approval asked) but not run one (story 6.4 review)", async () => {
+    const w = await world();
+    const d1 = await call(`/api/projects/${w.project}/environments/preview/deploy`, { token: w.owner.token, headers: { "x-org-id": w.orgId }, body: {} });
+    expect(d1.status).toBe(200);
+    const firstDeployId = d1.body.deployId as string;
+    await call(`/api/projects/${w.project}/ops`, { token: w.owner.token, body: { ops: [{ opId: "rs-64", type: "enable_brick", brickId: "feature-flags" }] } });
+    expect(
+      (await call(`/api/projects/${w.project}/environments/preview/deploy`, { token: w.owner.token, headers: { "x-org-id": w.orgId }, body: {} })).status,
+    ).toBe(200);
+    const issued = await call(`/api/orgs/${w.orgId}/mcp-tokens`, {
+      token: w.owner.token,
+      body: { clientName: "read-only-agent", projectId: w.project, scopes: ["read"] },
+    });
+    expect(issued.status).toBe(201);
+    const reader = issued.body.token as string;
+    const dry = await call(`/api/projects/${w.project}/environments/preview/rollback`, {
+      token: reader,
+      body: { targetDeploymentId: firstDeployId, dryRun: true },
+    });
+    expect(dry.status, JSON.stringify(dry.body)).toBe(200);
+    expect(dry.body.rollback).toMatchObject({ kind: "code", dataKept: true });
+    const run = await call(`/api/projects/${w.project}/environments/preview/rollback`, { token: reader, body: { targetDeploymentId: firstDeployId } });
+    expect(run.status).toBe(403);
+    expect(run.body.error.code).toBe("FORBIDDEN_ROLE");
+    expect((await call(`/api/projects/${w.project}/approvals`, { token: w.owner.token })).body.approvals).toEqual([]);
+  });
+
   it("an MCP sandbox deploy and promotion to BYOC need approvals; promotion is bound to the destination account and token", async () => {
     const w = await world();
     // Validation first: with no sandbox, the promotion is refused and no approval request is created.

@@ -1246,6 +1246,39 @@ describe("rollback over MCP: the same review as Studio's dialog (story 6.4)", ()
     expect(toolJson(approved)).toMatchObject({ dataRestored: true, rollback: { kind: "code_and_data", dataKept: false } });
   });
 
+  it("a long migration list is capped, and a refusal carries the lists once (in the compact review only)", async () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ name: `00${String(i + 10)}_app__x${i}.sql`, additive: true }));
+    const capApp = createMcpApp({
+      catalog,
+      allowedOrigins: ["https://studio.example"],
+      callsPerMinute: 10_000,
+      verifyToken: testTokenVerifier,
+      studioRequest: async () =>
+        new Response(
+          JSON.stringify({
+            ok: false,
+            error: { code: "ROLLBACK_TARGET_NEEDS_MIGRATIONS", message: "refused", targetMigrationsMissing: ["0002_a.sql"], migrationsSinceTarget: many },
+            rollback: {
+              ...review(false),
+              schema: { codeOnlyAllowed: false, rollbackAllowed: false, targetMigrationsMissing: ["0002_a.sql"], migrationsSinceTarget: many, note: "..." },
+            },
+          }),
+          { status: 422, headers: { "content-type": "application/json" } },
+        ),
+    });
+    const reply = await post(
+      request("tools/call", { name: "deploy_apply", arguments: { project: "viastudio", env: "production", rollbackTo: "dep_b" } }),
+      {},
+      capApp,
+    );
+    const body = toolJson(reply);
+    expect(body.error).toEqual({ code: "ROLLBACK_TARGET_NEEDS_MIGRATIONS", message: "refused" });
+    expect(body.rollback.rollbackAllowed).toBe(false);
+    expect(body.rollback.targetMigrationsMissing).toEqual(["0002_a.sql"]);
+    expect(body.rollback.migrationsSinceTarget).toHaveLength(11);
+    expect(body.rollback.migrationsSinceTarget.at(-1)).toMatch(/5 more/);
+  });
+
   it("restoreData without rollbackTo is refused before anything is sent", async () => {
     const before = sent.length;
     const reply = await tool("deploy_apply", { project: "viastudio", env: "production", restoreData: true });

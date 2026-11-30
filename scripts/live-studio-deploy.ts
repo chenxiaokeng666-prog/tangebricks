@@ -599,8 +599,14 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     sleep,
     ...(deps.budget ? { budget: deps.budget } : {}),
     alsoHide: Object.values(secrets),
-    // Story 6.4: only the rollback drill may restore (its own) D1 to a bookmark
-    ...(deps.rollbackCheck ? { allowD1Restore: true } : {}),
+    // Story 6.4: only the rollback drill may restore D1 to a bookmark: in its data-restore phase, its production database
+    ...(deps.rollbackCheck
+      ? {
+          allowD1Restore: (databaseId: string) =>
+            phase === "data-restore" &&
+            ledger.entries().some((e) => e.kind === "d1_database" && e.status !== "removed" && e.name === `${ownPrefix}production-db` && e.id === databaseId),
+        }
+      : {}),
   });
   const { budget, guardedFetch, rest } = guarded;
 

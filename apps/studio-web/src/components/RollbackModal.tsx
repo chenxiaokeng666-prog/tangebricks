@@ -130,9 +130,25 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
   const dataRestore = review?.dataRestore ?? null;
   const restoreAvailable = dataRestore?.available === true;
   const codeOnlyAllowed = review?.schema.codeOnlyAllowed ?? true;
+  // Story 6.4 review: the target needs migrations the database does not have: no rollback runs (deploy forward instead)
+  const rollbackAllowed = review?.schema.rollbackAllowed !== false;
   const restoreConfirmed = restoreData && restoreAvailable && typedConfirmation.trim() === envName;
-  const canSend = !loadingPlan && !executing && (restoreData ? restoreConfirmed : codeOnlyAllowed);
+  const canSend = !loadingPlan && !executing && rollbackAllowed && (restoreData ? restoreConfirmed : codeOnlyAllowed);
   const canConfirm = canSend && pendingMajors.length === 0;
+  // Why the confirm button is disabled, said next to it (and read with it by a screen reader).
+  const confirmBlockedReason =
+    loadingPlan || executing || rolledBackSuccess
+      ? null
+      : !rollbackAllowed
+        ? "This rollback is refused: the target deployment needs migrations this database does not have. Deploy that revision forward instead."
+        : pendingMajors.length > 0
+          ? "Acknowledge the major upgrades above first."
+          : restoreData && !restoreConfirmed
+            ? `Type ${envName} in the confirmation field to enable the data restore.`
+            : !restoreData && !codeOnlyAllowed
+              ? "The code-only rollback is refused (see above): tick Restore the data too to roll back."
+              : null;
+  const confirmReasonId = `rollback-confirm-reason-${envName}`;
 
   /** `acknowledging`: sent from the acknowledgement confirm, so the majors it answers are still listed as pending. */
   const handleConfirmRollback = async (acknowledgeUpgrades: string[] = acknowledged, acknowledging = false) => {
@@ -349,6 +365,12 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
           </div>
         )}
 
+        {confirmBlockedReason && (
+          <p id={confirmReasonId} data-testid="rollback-confirm-reason" className="text-xs text-text-secondary text-right">
+            {confirmBlockedReason}
+          </p>
+        )}
+
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
           <button
             type="button"
@@ -364,6 +386,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
               type="button"
               data-testid="confirm-rollback-button"
               disabled={!canConfirm}
+              aria-describedby={confirmBlockedReason ? confirmReasonId : undefined}
               onClick={() => void handleConfirmRollback()}
               className="px-3.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
             >
@@ -408,6 +431,13 @@ function RollbackDataPanel({
   const blocking = schema?.migrationsSinceTarget.filter((m) => !m.additive) ?? [];
   const confirmId = `rollback-confirm-data-${envName}`;
   const lossId = `rollback-data-loss-window-${envName}`;
+  // Story 6.4 review: ticking the restore moves focus to the confirmation field it reveals.
+  const confirmRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (restoreData) confirmRef.current?.focus();
+  }, [restoreData]);
+  // the time and "how long ago" are worked out now, from the bookmark's time (never a stale server sentence)
+  const restoreWindow = dataRestore?.available ? describeRestoreWindow(dataRestore.takenAt) : null;
   return (
     <div className="space-y-3 text-xs">
       <section
@@ -461,11 +491,11 @@ function RollbackDataPanel({
                 className="mt-0.5 rounded border-amber-500"
               />
               <span>
-                Also restore the data to the snapshot taken at {dataRestore.takenAt} ({dataRestore.ago})
+                Also restore the data to the snapshot taken at {restoreWindow?.when} ({restoreWindow?.ago})
               </span>
             </label>
             <p id={lossId} data-testid="rollback-data-loss-window" className="p-2 rounded bg-amber-950/70 border border-amber-600/70 text-amber-100">
-              {dataRestore.lossWindow}
+              {restoreWindow?.sentence}
             </p>
             {dataRestore.retentionWarning && (
               <p data-testid="rollback-data-retention-warning" className="text-amber-200">
@@ -479,6 +509,7 @@ function RollbackDataPanel({
                 </label>
                 <input
                   id={confirmId}
+                  ref={confirmRef}
                   type="text"
                   autoComplete="off"
                   spellCheck={false}
@@ -496,4 +527,28 @@ function RollbackDataPanel({
       </section>
     </div>
   );
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Story 6.4 review: a restore point's time for people ("14:02 UTC on 30 Nov 2026"), how long ago that is now, and the
+ * loss-window sentence, worked out when shown (the dialog and the pending approval), never copied from an older answer.
+ */
+export function describeRestoreWindow(takenAt: string, now: number = Date.now()): { when: string; ago: string; sentence: string } {
+  const at = new Date(takenAt);
+  if (Number.isNaN(at.getTime())) return { when: takenAt, ago: "time unknown", sentence: `Restoring data loses every write made since ${takenAt}.` };
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const when = `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC on ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
+  const minutes = Math.max(0, Math.floor((now - at.getTime()) / 60_000));
+  const hours = Math.round(minutes / 60);
+  const ago =
+    minutes < 1
+      ? "less than a minute ago"
+      : minutes < 90
+        ? `about ${minutes} minute${minutes === 1 ? "" : "s"} ago`
+        : hours < 48
+          ? `about ${hours} hours ago`
+          : `about ${Math.round(hours / 24)} days ago`;
+  return { when, ago, sentence: `Restoring data loses every write made since ${when} (${ago}).` };
 }

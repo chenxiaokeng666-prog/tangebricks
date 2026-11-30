@@ -209,17 +209,28 @@ test-only fixture patch: it exists only in the clone and is never released.
 3. (a) Code rollback to A, the default. The dry run must say `kind: "code"` and `dataKept: true`, and must note that older
    code runs on the newer, additive schema. After the rollback, production must run A's lock, build and uploaded code.
    Both workspaces and the column must still be there, and no restore call may have been sent.
-4. An agent asks over MCP for the data restore (`deploy_apply` with `rollbackTo` and `restoreData`). The answer must be
+4. Forward deploy: production is promoted again from preview, which is on B. It must succeed without running B's
+   migration a second time. Production must be on B again with its column, and both workspaces must be there.
+5. An agent asks over MCP for the data restore (`deploy_apply` with `rollbackTo` and `restoreData`). The answer must be
    `APPROVAL_REQUIRED`, its message must state the loss window, and nothing may be written.
-5. (b) The owner's data restore. The dry run with `restoreData` must show the loss window ("Restoring data loses every
-   write made since HH:MM UTC on YYYY-MM-DD (... ago)."). Without `confirmDataLoss` the restore must be refused with 422
-   `DATA_RESTORE_CONFIRMATION_REQUIRED`, with nothing written. With `confirmDataLoss: "production"`, exactly one restore
-   call is sent. Afterwards the workspace written after the bookmark must be gone, the one written before it must remain,
-   the column must be gone, and the checks (health, landing page, sign-in) must pass.
-6. It tears down and writes `evidence/deployed/studio-rollback-drill-result.json` and `studio-rollback-drill-calls.json`.
+6. (b) The owner's data restore to A.
+   - The dry run with `restoreData` must show the loss window ("Restoring data loses every write made since HH:MM UTC on
+     YYYY-MM-DD (... ago).").
+   - Without `confirmDataLoss` the restore must be refused with 422 `DATA_RESTORE_CONFIRMATION_REQUIRED`, with nothing
+     written.
+   - With `confirmDataLoss: "production"`, Studio first asks Cloudflare for the bookmark at the restore point's time (a
+     read), then rolls the code back, then sends exactly one restore call.
+   - Afterwards the workspace written after the bookmark must be gone, the one written before it must remain, the column
+     must be gone, and the checks (health, landing page, sign-in) must pass.
+7. A rollback back to B's first production deployment must be refused with 422 `ROLLBACK_TARGET_NEEDS_MIGRATIONS`, because
+   B's migration is no longer in the database. Nothing may be written.
+8. Forward deploy again: the promotion must run B's migration again, so the column is back. The workspace written before
+   the bookmark must still be there and the one written after it must still be gone.
+9. It tears down and writes `evidence/deployed/studio-rollback-drill-result.json` and `studio-rollback-drill-calls.json`.
    The workers.dev subdomain and account are redacted, and every token, password and cookie is refused in them.
 
-The run's write guard allows a Time Travel restore only in this drill, and only of a database the run created.
+The run's write guard allows a Time Travel restore only in this drill, only in its data-restore phase, and only of the
+production database the run created.
 
 ### Another run's resources on the same account (`--foreign-ledger`)
 
@@ -358,28 +369,65 @@ A rollback (`POST /api/projects/:project/environments/:env/rollback`, the dialog
 target must be one of that environment's own deployments, high-water marks hold, a major moving forward needs an
 acknowledgement, and the build is bundled from lock-matched sources.
 
+**Who can do what.** Running a rollback, with or without the data restore, takes deploy rights. In Studio that is an org
+member whose role is owner, admin or builder (a viewer cannot). An MCP token needs the `deploy` scope and the owner's
+approval. Only such a member can confirm a data restore: by typing the environment's name, or by approving an agent's
+request. The review (`dryRun: true`, or MCP's `deploy_plan` with `rollbackTo`) changes nothing. Any builder or above may
+run it, and so may an MCP token with any scope, including `read`.
+
 - **Code only, the default.** The previous Worker build is re-uploaded. No migration runs and no SQL is generated: the
-  database keeps every migration and every row. Destructive migrations are blocked at deploy, so the schema only grows,
-  and the older code runs on the current schema. The plan (`dryRun: true`) says so in `rollback`:
+  database keeps every migration and every row. Destructive migrations are blocked at deploy, so the schema normally only
+  grows, and the older code runs on the current schema. The plan (`dryRun: true`) says so in `rollback`:
   `kind: "code"`, `dataKept: true`, and `schema.note`, which lists the newer migrations.
-- **A non-additive migration since the target.** If a migration since the target is not purely additive, the code-only
-  rollback is refused with 422 `ROLLBACK_NEEDS_DATA_RESTORE`. That covers a drop, a rewrite, a rebuilt table, a `NOT NULL`
-  column with no default, and a migration whose SQL is not on record. The answer names each such migration and why it is
-  not additive. Only the rollback with the data restore runs then.
+- **What counts as additive.** It is an allowlist. Every statement of every migration since the target must be one of:
+  - a `CREATE TABLE` with a new name;
+  - a `CREATE INDEX` that is not `UNIQUE`;
+  - an `ADD COLUMN` that is nullable or has a `DEFAULT`, with no `CHECK`, `REFERENCES`, `UNIQUE`, `PRIMARY KEY` or
+    generated clause;
+  - a plain `INSERT INTO` a table the same migration created.
+
+  Anything else is "not recognised as additive". That includes renames, drops of anything, unique indexes, triggers,
+  views, `REPLACE` and `INSERT OR ...`, updates, deletes, and a migration whose SQL is not on record. Any of these makes
+  the code-only rollback refused with 422 `ROLLBACK_NEEDS_DATA_RESTORE`, naming the migration and its first statement off
+  the list. Only the rollback with the data restore runs then. If the data cannot be restored either, neither runs, and
+  the remedy is a fix deployed forward.
+- **A target the database is behind.** If the target deployment ran migrations the database no longer has (a rollback
+  "back" to a newer deployment after a data restore), its code would run without them. That rollback is refused with 422
+  `ROLLBACK_TARGET_NEEDS_MIGRATIONS`, listing them; the review shows `schema.rollbackAllowed: false`. Deploy that revision
+  forward instead: a deploy takes a bookmark and runs the migrations.
 - **Data restore, opt-in.** With `restoreData: true`, D1 also goes back to the Time Travel bookmark Studio took before the
-  migrations of the deployment being undone. That is the first restore point after the target. The plan states the loss
-  window: the bookmark's time, how long ago that was, and the sentence "Restoring data loses every write made since
-  14:02 UTC on 2026-11-30 (about 37 minutes ago)."
+  migrations of the deployment being undone. That is the first restore point after the target, and it must belong to the
+  environment's current database. The plan states the loss window: the bookmark's time, how long ago that was, and the
+  sentence "Restoring data loses every write made since 14:02 UTC on 2026-11-30 (about 37 minutes ago)." Studio's dialog
+  and approval work out "how long ago" when they are shown.
   - The owner confirms by typing the environment's name (`confirmDataLoss`). In Studio this is a separate checkbox, then
     a text field. Without it the answer is 422 `DATA_RESTORE_CONFIRMATION_REQUIRED`.
-  - An agent (an MCP token) cannot restore without the owner's approval. The approval request states the loss window,
-    and the approval binds the bookmark.
-  - With no bookmark the answer is 409 `NO_RESTORE_POINT`. A bookmark past D1 Time Travel's retention is 409
-    `RESTORE_POINT_EXPIRED`. Retention is 30 days on Workers Paid and 7 days on Workers Free; Studio does not know the
-    plan, so past 7 days the plan carries a warning. In each case nothing is changed and the code-only rollback is offered.
+  - An agent (an MCP token) cannot restore without the owner's approval. The approval request states the loss window and
+    any retention warning, and the approval binds the bookmark.
+  - These are each 409, with nothing changed:
+    - `NO_RESTORE_POINT`: there is no bookmark, or the bookmark belongs to a database the environment no longer uses.
+    - `RESTORE_POINT_EXPIRED`: the bookmark is past D1 Time Travel's retention. That is 30 days on Workers Paid, kept here
+      with a one-hour margin, and 7 days on Workers Free.
+
+    The code-only rollback is offered only when it is allowed.
+  - Studio does not know the account's plan. Before changing any code it asks Cloudflare for the bookmark at the restore
+    point's time. If Cloudflare refuses, the answer is 409 `RESTORE_POINT_UNVERIFIED` and nothing is changed. Past 7
+    days the plan also carries a warning.
   - The code goes back first, then the data. The answer carries `previous_bookmark`, which undoes the restore.
+  - If the restore call fails, Studio reads the database's own migrations back before recording anything:
+    - **They show the restore happened** (only its answer was lost): it is recorded as restored, with `answerLost: true`
+      and no undo token.
+    - **They show it did not happen, and the code-only rollback was allowed:** the code stays rolled back and the answer
+      is 502 `DATA_RESTORE_FAILED`.
+    - **They show it did not happen, and the code-only rollback was refused:** the code it replaced is uploaded again, so
+      the older code never stays on a schema it was refused on. The answer is 502 `DATA_RESTORE_FAILED` with
+      `codeRolledBack: false`.
+    - **They cannot be read:** the answer is 502 `DATA_RESTORE_STATE_UNKNOWN`. The environment is marked unknown, and
+      deploys and promotions are refused with 409 `ENVIRONMENT_STATE_UNKNOWN` until any rollback review reads the
+      database back and reconciles.
 - **What is recorded.** After a code rollback, the environment keeps its newer migrations on record, so a later deploy does
-  not run them again. After a data restore, the target's migrations are on record.
+  not run them again. After a data restore, the target's migrations are on record, and the next deploy runs the newer ones
+  again.
 
 ## Known limit
 

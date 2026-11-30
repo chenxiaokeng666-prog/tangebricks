@@ -301,6 +301,32 @@ export async function runRollbackDrill(p: RollbackDrillParams): Promise<void> {
   );
   say("4r. code rollback to A: both rows and the newer column are still there; no restore call; checks pass");
 
+  /**
+   * Story 6.4 review: a forward deploy after a rollback (production promoted again from preview, which is on B): it must
+   * run, B's migration must have run exactly as the database needs (not again after the code rollback, again after the
+   * restore), and the expected rows must be there.
+   */
+  const forward = async (label: string, expectRows: { present: string[]; absent: string[] }) => {
+    const promoted = await deploy(callB, "production");
+    const build = await p.readEnvBuild("production");
+    const result = {
+      status: promoted.dep.status,
+      error: (promoted.dep.body.error as { code?: string } | undefined)?.code ?? null,
+      lockVersion: versionIn(build),
+      columnPresent: await columnPresent(),
+      checks: await checks(label, expectRows),
+    };
+    must(
+      `the forward deploy ${label}: production promoted to B again, with B's column`,
+      promoted.dep.status === 200 && promoted.dep.body.ok === true && result.lockVersion === b.brickVersion && result.columnPresent,
+      result,
+    );
+    return result;
+  };
+  p.setPhase("forward-after-code-rollback");
+  drill.forwardAfterCodeRollback = await forward("after the code rollback", { present: [before, after], absent: [] });
+  say("4r'. forward deploy after the code rollback: B again, its migration not run twice; both rows; checks pass");
+
   // ---- 7. an agent asks for the data restore: the owner's approval is required, and it states the loss window
   p.setPhase("agent-restore");
   const issued = await callB(
@@ -396,5 +422,25 @@ export async function runRollbackDrill(p: RollbackDrillParams): Promise<void> {
   );
   must("after the data restore production runs A's lock", versionIn(buildD) === a.brickVersion, drill.dataRestore);
   say("6r. data restore to the bookmark: the row written after it is gone, the row before it remains; checks pass");
+
+  // ---- 9. a rollback back to B's deployment now: refused (B's migration is not in the database); nothing is written
+  p.setPhase("roll-forward-refused");
+  const bDeploymentId = await p.readDeploymentOf("production", buildB!.buildHash);
+  const rollForward = await callB("POST", envPath("production", "rollback"), { targetDeploymentId: bDeploymentId }, session, orgId);
+  drill.rollForwardRefused = {
+    status: rollForward.status,
+    code: errorCode(rollForward.body) ?? null,
+    writes: writesIn("roll-forward-refused"),
+  };
+  must(
+    "a rollback to B after the restore is refused (ROLLBACK_TARGET_NEEDS_MIGRATIONS) with nothing written: B is deployed forward instead",
+    rollForward.status === 422 && errorCode(rollForward.body) === "ROLLBACK_TARGET_NEEDS_MIGRATIONS" && writesIn("roll-forward-refused") === 0,
+    drill.rollForwardRefused,
+  );
+
+  // ---- 10. the forward deploy after the restore runs B's migration again (the record says it is not there)
+  p.setPhase("forward-after-restore");
+  drill.forwardAfterRestore = await forward("after the restore", { present: [before], absent: [after] });
+  say("7r. after the restore: a rollback to B is refused; the forward deploy runs B's migration again; checks pass");
   drill.completedAt = new Date().toISOString();
 }

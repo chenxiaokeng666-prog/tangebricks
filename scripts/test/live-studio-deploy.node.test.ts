@@ -483,31 +483,38 @@ describe("the write guard", () => {
     expect(fake.requests).toHaveLength(0);
   });
 
-  test("story 6.4: when the run allows it (the rollback drill), a Time Travel restore passes only for this run's own database", async () => {
+  test("story 6.4: a Time Travel restore passes only where the run allows it (the drill's data-restore phase, its production database)", async () => {
     const { fake, ledger, req } = setup();
     const log: CallLine[] = [];
+    let phase = "code-rollback";
+    let allowedDb = "";
     const guarded = createGuardedFetch({
       fetch: fake.fetch,
       accountId: ACCOUNT,
       ownPrefix: "px-tangebricks-test-a1b2c3d4-",
       ledger,
       log,
-      phase: () => "test",
-      allowD1Restore: true,
+      phase: () => phase,
+      allowD1Restore: (databaseId) => phase === "data-restore" && databaseId === allowedDb,
     });
-    const created = await guarded(req("POST", "/d1/database", { name: "px-tangebricks-test-a1b2c3d4-production-db" }));
-    const ownDb = ((await created.json()) as { result: { uuid: string } }).result.uuid;
-    const bookmark = ((await (await guarded(req("GET", `/d1/database/${ownDb}/time_travel/bookmark`))).json()) as { result: { bookmark: string } }).result
+    const create = async (name: string) => ((await (await guarded(req("POST", "/d1/database", { name }))).json()) as { result: { uuid: string } }).result.uuid;
+    const prodDb = await create("px-tangebricks-test-a1b2c3d4-production-db");
+    const previewDb = await create("px-tangebricks-test-a1b2c3d4-preview-db");
+    allowedDb = prodDb;
+    const bookmark = ((await (await guarded(req("GET", `/d1/database/${prodDb}/time_travel/bookmark`))).json()) as { result: { bookmark: string } }).result
       .bookmark;
-    const restored = await guarded(req("POST", `/d1/database/${ownDb}/time_travel/restore?bookmark=${encodeURIComponent(bookmark)}`));
+    const restore = (db: string) => guarded(req("POST", `/d1/database/${db}/time_travel/restore?bookmark=${encodeURIComponent(bookmark)}`));
+    const before = fake.requests.length;
+    // another phase, or this run's other database, is refused before it is sent
+    await expect(restore(prodDb)).rejects.toThrow(/not a write this proof makes/);
+    phase = "data-restore";
+    await expect(restore(previewDb)).rejects.toThrow(/not a write this proof makes/);
+    const other = fake.seedDatabase("owners-production-db");
+    await expect(restore(other)).rejects.toThrow(/not one of this run's databases/);
+    expect(fake.requests.length).toBe(before);
+    const restored = await restore(prodDb);
     expect(restored.status).toBe(200);
     expect(log.at(-1)).toMatchObject({ method: "POST", write: true });
-    const other = fake.seedDatabase("owners-production-db");
-    const before = fake.requests.length;
-    await expect(guarded(req("POST", `/d1/database/${other}/time_travel/restore?bookmark=${encodeURIComponent(bookmark)}`))).rejects.toThrow(
-      /not one of this run's databases/,
-    );
-    expect(fake.requests.length).toBe(before);
   });
 
   test("is pinned to the one account: a request naming any other account is refused, read or write", async () => {
@@ -1600,8 +1607,15 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       });
       expect((drill.codeRollback as { plan: { note: string } }).plan.note).toContain("older code runs on the current schema");
       expect((drill.dataRestore as { plan: { lossWindow: string } }).plan.lossWindow).toMatch(LOSS_WINDOW_PATTERN);
-      // A on preview and production, B on preview and production, A again on each rollback; the restore went to production
-      expect(bundledVersions).toEqual([a, a, b, b, a, a]);
+      // story 6.4 review: a forward deploy after each rollback; a rollback back to B after the restore is refused
+      expect(drill).toMatchObject({
+        forwardAfterCodeRollback: { status: 200, lockVersion: b, columnPresent: true, checks: { present: { before: true, after: true } } },
+        rollForwardRefused: { status: 422, code: "ROLLBACK_TARGET_NEEDS_MIGRATIONS", writes: 0 },
+        forwardAfterRestore: { status: 200, lockVersion: b, columnPresent: true, checks: { present: { before: true }, absent: { after: true } } },
+      });
+      // A on preview and production, B on preview and production, then A (code rollback), B (forward), A (restore), B
+      // (forward); the restore went to production
+      expect(bundledVersions).toEqual([a, a, b, b, a, b, a, b]);
       expect(fake.requests.filter((r) => r.method === "POST" && r.path.endsWith("/time_travel/restore"))).toHaveLength(1);
       expect(result.steps).not.toHaveProperty("payment");
       expect(result.teardown!.leftBehind).toEqual([]);
