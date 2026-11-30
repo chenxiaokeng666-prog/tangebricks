@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.5: `projectx eject`
+
+Added:
+
+- **`pnpm projectx eject <blueprint-or-preset> --out <dir>`** (new package `@poc/cli`, bin `projectx`) writes an app as a
+  self-contained folder that builds and deploys with plain `npm` and `wrangler`, with nothing from this repository.
+  - It vendors only the first-party packages the app's code reaches, file by file, into `vendor/<package>/`, with their
+    licences. Each `workspace:*` dependency becomes `file:./vendor/<package>`. Third-party packages are pinned to the
+    lockfile's exact versions, and `wrangler` is a dev dependency.
+  - Generated headers now read "Ejected from Tangebricks <catalog version> on <date>. This code is yours to edit."
+    `project.json` is kept and marked `ejected`. Eject also writes a README, `LICENSE`/`NOTICE`, a `.gitignore` and
+    `.dev.vars.example` with empty placeholders.
+  - It refuses a non-empty folder unless `--force` is passed and the folder was ejected before (it holds the marker
+    file). It refuses the `stub` identity unless `--allow-stub-identity` is passed. Its self-check fails on any
+    `workspace:` dependency, any path out of the folder, and any `@poc/*` import not resolved from `vendor/`.
+  - SQL migrations are kept byte for byte, because the app checks their sha256.
+  - See [docs/eject.md](docs/eject.md).
+- **CI job `eject`** (`pnpm eject:check`, required through `cp0`). It ejects the reference app to a folder outside the
+  checkout, runs `npm install`, and runs `npx wrangler deploy --dry-run --outdir dist`. It fails if any installed or
+  bundled file resolves into the repository.
+
 ### Story 6.4: honest rollback
 
 Changed:
