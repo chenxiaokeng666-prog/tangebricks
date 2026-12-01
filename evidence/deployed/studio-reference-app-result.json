@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-12-01T13:38:01.819Z",
-  "finishedAt": "2026-12-01T13:41:15.297Z",
+  "commandStartedAt": "2026-12-01T15:54:50.377Z",
+  "finishedAt": "2026-12-01T15:58:27.206Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-d4343781",
-  "prefix": "px-tangebricks-test-d4343781-",
+  "project": "tangebricks-test-2262b281",
+  "prefix": "px-tangebricks-test-2262b281-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,7 +31,7 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-d4343781-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-2262b281-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "deployedLlmCaps": {
@@ -55,12 +55,25 @@
     },
     "cpuTail": {
       "opened": true,
-      "script": "px-tangebricks-test-d4343781-preview",
-      "eventsSeen": 52,
-      "authEvents": 17,
+      "script": "px-tangebricks-test-2262b281-preview",
+      "eventsSeen": 60,
+      "authEvents": 23,
       "exceededCpu": [],
       "codeSignInAfterRedeploy": 200,
       "passwordSignInAfterRedeploy": 403,
+      "passkey": {
+        "registerOptions": 200,
+        "registered": 200,
+        "registeredToUser": true,
+        "signOut": 200,
+        "signedOutMe": 401,
+        "authOptions": 200,
+        "signIn": 200,
+        "sameUser": true,
+        "me": 200,
+        "replay": 400
+      },
+      "authFailures": [],
       "tailDeleted": true
     },
     "publicClient": {
@@ -69,7 +82,7 @@
         "status": 200,
         "contentType": "text/html",
         "isTemplatePage": true,
-        "bytes": 4305,
+        "bytes": 4821,
         "securityHeaders": {
           "contentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
           "xContentTypeOptions": "nosniff",
@@ -78,14 +91,17 @@
       },
       "script": {
         "status": 200,
-        "contentType": "text/javascript"
+        "contentType": "text/javascript",
+        "attempts": 1,
+        "firstStatus": 200
       },
       "noSessionWorkspaces": 401,
       "authMethods": {
         "status": 200,
         "profile": "free",
         "passwords": false,
-        "emailOtp": true
+        "emailOtp": true,
+        "passkeys": true
       },
       "passwordSignUp": {
         "status": 403,
@@ -94,6 +110,23 @@
       "codeMails": {
         "signUp": true,
         "signIn": true
+      },
+      "codeSends": {
+        "signUp": {
+          "status": 200,
+          "sendCode": null,
+          "outboxReads": 4,
+          "outboxRefusals": [
+            404,
+            404
+          ]
+        },
+        "signIn": {
+          "status": 200,
+          "sendCode": null,
+          "outboxReads": 2,
+          "outboxRefusals": []
+        }
       },
       "signUp": 200,
       "signOut": 200,
@@ -105,7 +138,7 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace 74d6"
+        "name": "Reference workspace ecc4"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
@@ -255,15 +288,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-d4343781-preview-graphs"
+        "name": "px-tangebricks-test-2262b281-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-d4343781-preview"
+        "name": "px-tangebricks-test-2262b281-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-d4343781-preview-db"
+        "name": "px-tangebricks-test-2262b281-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -272,5 +305,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "f98e0cb445965ded2a17863d4d11f3f88f5969db7658b992bb66cb22877d92d4"
+  "callsSha256": "688e099ab46aaaa797c38e67eca7e481ba49014023ef1497887fe20f8142d3cb"
 }
