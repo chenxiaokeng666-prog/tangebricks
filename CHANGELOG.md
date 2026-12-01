@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.7: release notes and evidence per release
+
+Added:
+
+- **`pnpm release:prepare`** (`scripts/release-prepare.ts`, `scripts/lib/release-notes.ts`), run on a clean `main`
+  before `pnpm release`. It moves the Unreleased content of this file into a new `## [0.x.y] - date` section, leaves a
+  fresh Unreleased, and adds a "Bricks" subsection: each brick whose version changed since the previous release, quoting
+  the brick's own CHANGELOG for the versions it gained (parsed with `parseChangelog`, as `catalog:build` parses them). It
+  regenerates the README's "What works today" section, whose staleness reference is the newest release here. It writes
+  `releases/v0.x.y.evidence.json`: the verdicts and inputsHash, the live evidence index of
+  `evidence/deployed/integrity.json` (file, sha256, `commandStartedAt`, label), and the `release:check` result at
+  preparation time, with stale and unlabelled runs listed. It commits nothing, and `--dry-run` writes nothing.
+- **`pnpm release`** commits the catalog snapshot together with those prepared files. It refuses when the version was
+  not prepared; when its prepared files are stale (HEAD moved, the evidence or README changed, the evidence snapshot
+  was edited, or its date differs from the CHANGELOG section's); when the snapshot records live-evidence integrity
+  errors or no verdicts; and when the tree has any other change. A failed `release:check` result is printed as a loud
+  warning, not refused. The live upgrade drill prepares each release in its clone before cutting it. "Cutting a release"
+  in CONTRIBUTING.md has the steps. Nothing is pushed or published.
+
+Changed:
+
+- **`release:check` uses the README's staleness rule.** A live run is stale for a release when it started before the
+  release's day (`isStale`), and the release is the newest one in CHANGELOG.md at `--ref`. Before, the cut-off was the
+  release commit's time, so a run from the release day itself counted as current in the README but failed
+  release:check. `commitDateOf` is removed.
+
 ### Story 6.6: an ejected app goes live and keeps its data
 
 Added:

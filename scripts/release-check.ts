@@ -1,14 +1,19 @@
-// release:check (story 0.12, R54): fails when any live evidence predates the release commit unless the README's
-// generated "What works today" section labels it stale. Story 0.13 runs it when tagging a release.
+// release:check (story 0.12, R54): fails when live evidence is stale for a release and the README's generated "What
+// works today" section does not label it so. Story 0.13 runs it when tagging a release.
+//
+// A run is stale for a release when it started before the release's day (the `## [x.y.z] - YYYY-MM-DD` heading of
+// CHANGELOG.md, start of that day, UTC): the same predicate (`isStale`) the README generator labels with, so a run from
+// the release day itself is current in both (story 6.7).
 //
 // Usage: node scripts/release-check.ts [--root <dir>] [--ref <revision>]
-//   --ref  the commit being released (default HEAD); its commit date is the cut-off
+//   --ref  the commit being released (default HEAD); the newest release in its CHANGELOG.md is the cut-off
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractWhatWorks } from "./generate-readme.ts";
-import { commitDateOf, loadLiveRuns, staleLabel } from "./lib/live-evidence.ts";
-import type { LiveRunInfo } from "./lib/live-evidence.ts";
+import { isStale, latestReleaseFromChangelog, loadLiveRuns, staleLabel } from "./lib/live-evidence.ts";
+import type { LiveRunInfo, ReleaseRef } from "./lib/live-evidence.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
@@ -27,24 +32,33 @@ export function liveEvidenceLines(readme: string): string[] {
 }
 
 /**
- * Live runs that predate `releaseDate` and are not labelled "stale (run YYYY-MM-DD)" on their row of the README's
- * generated section. A missing row or section counts as unlabelled.
+ * Live runs that are stale for a release of day `releaseDay` (`isStale`: started before that day, or with no run
+ * timestamp) and are not labelled "stale (run YYYY-MM-DD)" on their row of the README's generated section. A missing row
+ * or section counts as unlabelled. Without a release day, only runs with no timestamp are stale.
  */
-export function findUnlabelledLiveEvidence(readme: string, runs: readonly LiveRunInfo[], releaseDate: string): string[] {
+export function findUnlabelledLiveEvidence(readme: string, runs: readonly LiveRunInfo[], releaseDay: string | undefined): string[] {
   const liveTable = liveEvidenceLines(readme);
-  const cutoff = Date.parse(releaseDate);
   const problems: string[] = [];
   for (const run of runs) {
-    const run_ms = run.runTimestamp ? Date.parse(run.runTimestamp) : Number.NaN;
-    if (Number.isFinite(run_ms) && run_ms >= cutoff) continue;
+    if (!isStale(run.runTimestamp, releaseDay)) continue;
     const row = liveTable.find((line) => line.startsWith(`| ${run.key} |`));
     if (!row || !row.includes(staleLabel(run.runDate))) {
       problems.push(
-        `${run.key} (${run.file}) ran ${run.runTimestamp ?? "at an unknown time"}, before the release commit (${releaseDate}), and the README does not label it "${staleLabel(run.runDate)}"`,
+        `${run.key} (${run.file}) ran ${run.runTimestamp ?? "at an unknown time"}, before the release (${releaseDay ?? "no release"}), and the README does not label it "${staleLabel(run.runDate)}"`,
       );
     }
   }
   return problems;
+}
+
+/** The newest release in CHANGELOG.md at `ref` (git show), or undefined when the file or a release heading is missing. */
+function releaseAt(root: string, ref: string): ReleaseRef | undefined | null {
+  try {
+    const text = execFileSync("git", ["show", `${ref}:CHANGELOG.md`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return latestReleaseFromChangelog(text);
+  } catch {
+    return null;
+  }
 }
 
 export function runReleaseCheckCli(argv: string[] = process.argv.slice(2)): number {
@@ -59,9 +73,10 @@ export function runReleaseCheckCli(argv: string[] = process.argv.slice(2)): numb
       i += 1;
     }
   }
-  const releaseDate = commitDateOf(targetRoot, ref) ?? commitDateOf(repoRoot, ref);
-  if (!releaseDate) {
-    console.error(`release:check FAILED: cannot read the commit date of ${ref}`);
+  let release = releaseAt(targetRoot, ref);
+  if (release === null) release = releaseAt(repoRoot, ref);
+  if (release === null) {
+    console.error(`release:check FAILED: cannot read CHANGELOG.md at ${ref}`);
     return 2;
   }
   const readmePath = join(targetRoot, "README.md");
@@ -69,13 +84,14 @@ export function runReleaseCheckCli(argv: string[] = process.argv.slice(2)): numb
     console.error(`release:check FAILED: README.md does not exist at ${readmePath}`);
     return 2;
   }
-  const problems = findUnlabelledLiveEvidence(readFileSync(readmePath, "utf8"), loadLiveRuns(targetRoot), releaseDate);
+  const problems = findUnlabelledLiveEvidence(readFileSync(readmePath, "utf8"), loadLiveRuns(targetRoot), release?.date);
+  const which = release ? `${release.version} (${release.date}, the newest release in CHANGELOG.md at ${ref})` : `${ref} (its CHANGELOG.md has no release)`;
   if (problems.length > 0) {
-    console.error("release:check FAILED: live evidence predates the release commit and is not labelled stale:");
+    console.error(`release:check FAILED: live evidence older than release ${which} is not labelled stale:`);
     for (const p of problems) console.error(`  - ${p}`);
     return 1;
   }
-  console.log(`release:check passed: every live run older than ${ref} (${releaseDate}) is labelled stale in README.md.`);
+  console.log(`release:check passed: every live run older than release ${which} is labelled stale in README.md.`);
   return 0;
 }
 

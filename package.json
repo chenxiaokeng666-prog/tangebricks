@@ -83,6 +83,7 @@
     "readme:check": "node scripts/generate-readme.ts --check",
     "release": "node scripts/release.ts",
     "release:check": "node scripts/release-check.ts",
+    "release:prepare": "node scripts/release-prepare.ts",
     "stories:gate": "node scripts/check-story-gate.ts",
     "fidelity:fetch": "node scripts/fetch-real-specs.ts",
     "fidelity:measure": "node scripts/measure-importer-fidelity.ts",

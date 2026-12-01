@@ -22,6 +22,7 @@ import type { Catalog } from "../../packages/assembler/src/index.ts";
 import { lockOfFiles } from "../../packages/assembler/src/index.ts";
 import { buildCatalog, renderCatalogSource } from "../build-catalog.ts";
 import { cutRelease, diffReleaseSnapshots, nextReleaseVersion, releaseTags, runGit } from "../release.ts";
+import { prepareRelease } from "../release-prepare.ts";
 import type { GitRunner, ReleaseSnapshot } from "../release.ts";
 
 /** The reference app's brick the drill's release B patches (version only). */
@@ -189,6 +190,8 @@ export function prepareUpgradeReleases(options: {
 
     // The clone is on whatever branch HEAD is; its releases are local and thrown away, so any branch is allowed here.
     const tagA = nextReleaseVersion(releaseTags(clone, git), "minor");
+    // Each release is prepared first, as `pnpm release` requires (story 6.7): its notes and evidence snapshot.
+    prepareRelease({ root: clone, version: tagA, allowBranch: true, git });
     const a = cutRelease({ root: clone, version: tagA, allowBranch: true, git });
     options.log?.(`release A ${a.release} cut in the drill's clone`);
     const brickManifest = JSON.parse(readFileSync(join(clone, "bricks", brick, "brick.manifest.json"), "utf8")) as { migrations?: string[] };
@@ -198,6 +201,7 @@ export function prepareUpgradeReleases(options: {
       : bumpBrickRelease(clone, brick, "patch", `upgrade drill patch release (story 6.1, release B of the live drill)`);
     git(["add", "-A"], clone);
     git(["commit", "-s", "-q", "-m", `${brick} ${next}: ${migration ? "rollback drill minor release" : "upgrade drill patch release"}`], clone);
+    prepareRelease({ root: clone, bump: "patch", allowBranch: true, git });
     const b = cutRelease({ root: clone, bump: "patch", allowBranch: true, git });
     options.log?.(`release B ${b.release} (${brick} ${next}) cut in the drill's clone`);
 

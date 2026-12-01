@@ -8,9 +8,9 @@
  *   bytes change while its run timestamp stays the same was edited without a re-run: `checkLiveIntegrity` fails on it.
  *   A genuine re-run (new timestamp) is recorded with `pnpm evidence:record-live` (`recordLiveIntegrity`), never by hand.
  * - Staleness for the README is judged against the newest released version in CHANGELOG.md (a committed file), so the
- *   generated README section depends on committed files only. Git dates are used only by release:check.
+ *   generated README section depends on committed files only. release:check uses the same day-based predicate (`isStale`)
+ *   with the newest release in CHANGELOG.md at the ref it checks (story 6.7).
  */
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -328,17 +328,4 @@ export function isStale(runTimestamp: string | undefined, releaseDate: string | 
 
 export function staleLabel(runDate: string): string {
   return `stale (run ${runDate})`;
-}
-
-function git(cwd: string, args: string[]): string | undefined {
-  try {
-    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Commit date (ISO) of any revision, or undefined. Used only by release:check, never by the README generator. */
-export function commitDateOf(cwd: string, rev: string): string | undefined {
-  return git(cwd, ["log", "-1", "--format=%cI", `${rev}^{commit}`]);
 }

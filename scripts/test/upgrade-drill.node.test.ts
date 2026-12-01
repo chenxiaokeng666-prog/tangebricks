@@ -37,6 +37,9 @@ function fixtureSource(): string {
   }
   mkdirSync(join(root, "packages", "assembler"), { recursive: true });
   writeFileSync(join(root, "packages", "assembler", "catalog.generated.ts"), renderCatalogSource(buildCatalog(root)));
+  writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\n\n## [Unreleased]\n");
+  mkdirSync(join(root, "evidence"), { recursive: true });
+  cpSync(join(repoRoot, "evidence", "verdicts.json"), join(root, "evidence", "verdicts.json"));
   runGit(["init", "-q", "-b", "main"], root);
   runGit(["config", "user.name", "Fixture"], root);
   runGit(["config", "user.email", "fixture@tangebricks.test"], root);
