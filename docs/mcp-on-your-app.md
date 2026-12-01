@@ -21,25 +21,44 @@ Without public-api-keys there is no `/mcp` at all. The reference template (`pres
 At assembly, the tools are derived from the app's `openapi.json` and written beside it as `mcp-tools.json`, in a fixed
 order (the same blueprint always gives the same bytes). One tool per real route a key can call:
 
-- **Included:** only routes the assembler knows are mounted, behind the workspace guard and the API-key identity. Today
-  these are the declared entities' CRUD routes (`list_`, `create_`, `get_`, `update_`, `delete_<entity>`), served by the
-  entity brick and kept only when its workspace guard covers them. The OpenAPI document's brick-level entries
-  (`GET`/`POST /api/<prefix>`) are placeholders, not declared routes, so they are never tools; a brick's own routes become
-  tools once a manifest declares them route by route.
+- **Included:** only routes the assembler knows are mounted, behind the workspace guard and the API-key identity:
+  - the declared entities' CRUD routes (`list_`, `create_`, `get_`, `update_`, `delete_<entity>`), served by the entity
+    brick and kept only when its workspace guard covers them;
+  - the routes a brick declares one by one in its manifest (`httpRoutes`, story 6.11) that are eligible. A declared
+    route is a tool only when every rule holds (fail closed): its path is under the brick's own workspace-guard paths
+    (a `guardWith` other than the session identity); it is not under the denylist below; it is not exempt (no
+    `permissionExempt` entry of any kind: `operator`, `owner`, `auth`, `webhook`, `public` or `self`); a write names a
+    `permission` the brick declares (a `GET` needs none); a route that checks a permission is left out when no API key
+    can hold it (none of the authenticator's `keyRoles`, `["member", "admin"]` for public-api-keys, is among the
+    permission's `defaultRoles`: a key is never granted more than its role's defaults); it is not declared `tool: false`;
+    and its brick is not the one that authenticates MCP callers. `self` and `owner` routes are left out because a key
+    acts for a workspace, not a person. The segment bricks declare theirs: on the reference template, subscription-plans
+    (`get_current_subscription`, `change_subscription`, `start_subscription_checkout`, `cancel_subscription`),
+    metered-usage (`list_meters`, `record_usage_event`, `get_usage_summary`) and edge-traffic-armor (`list_ip_rules`,
+    `add_ip_rule`, `remove_ip_rule`, `list_armor_incidents`); with them, rbac-policy (`check_permission` only: its role
+    routes are owner-only) and in-app-notifications (`list_notifications`, `get_unread_notification_count`,
+    `send_notification`).
+
+  A brick that declares no routes keeps the OpenAPI document's brick-level placeholders (`GET`/`POST /api/<prefix>`),
+  which are never tools. A declaring brick's placeholders are replaced by its declared operations, each with its
+  `operationId`, security, path, query and Idempotency-Key parameters and body schema.
 - **Never included:** sign-in and other routes outside the workspace guard; webhook ingress; any path under `/api/auth`,
-  `/api/platform`, `/api/message-outbox`, `/api/mcp`, `/platform`, `/__px`, `/poc` or `/mcp`; routes a brick declares
-  operator-only (`permissionExempt` with `kind: "operator"`); and the key brick's own key-management routes.
+  `/api/platform`, `/api/message-outbox`, `/api/mcp`, `/platform`, `/__px`, `/poc` or `/mcp`; every route a brick
+  declares exempt from permission checks (`permissionExempt`, any kind); and the key brick's own key-management routes.
 - **Name:** the operation's `operationId` (`create_usage_ledgers`), or the method and path when it has none. A name used
   twice gets the first free numeric suffix; names are unique.
 - **Arguments:** the path parameters, the query parameters, and `body` (the request body schema) when the operation takes
-  one. Nothing else is accepted: an unknown argument is a tool error and nothing is sent. The workspace is never an
+  one; and `idempotencyKey` (1 to 200 visible characters) when the route reads an `Idempotency-Key` header, sent as that
+  header and as nothing else, so a retry replays exactly as over HTTP. Nothing else is accepted: an unknown argument
+  (`idempotencyKey` on a tool whose route reads no such header included) is a tool error and nothing is sent. The workspace is never an
   argument; the key decides it. A path parameter is one encoded segment: `.`, `..` or empty are refused, and the built URL
   must be the tool's own route exactly, so no argument can reach another route.
 
 ## What a tool call is
 
 A tool call is re-entered into the app as the HTTP request it stands for, with the caller's own `Authorization: Bearer`
-header and nothing else of the MCP request (no cookie, no workspace header, no other credential). So every guard the
+header and nothing else of the MCP request (no cookie, no workspace header, no other credential, not even the MCP
+request's own `Idempotency-Key`: only the `idempotencyKey` argument sets one). So every guard the
 route has applies unchanged: the key identity, the workspace guard and suspension check, the key's scope, the route's
 permission (`requirePermission`), the route's rate limits. The result is the route's own answer:
 
@@ -102,8 +121,18 @@ stays behind the access key, like every other path.
 ## Where it lives
 
 - `packages/sdk/src/app-mcp.ts`: the handler (`createAppMcpHandler`).
-- `packages/assembler/src/mcp-tools.ts`: the tool derivation; `assemble.ts` mounts it.
+- `packages/assembler/src/mcp-tools.ts`: the tool derivation and the eligibility of declared routes
+  (`declaredToolExclusion`); `declared-routes.ts` resolves a brick's `httpRoutes`; `openapi.ts` writes their operations;
+  `assemble.ts` mounts it all.
+- Declarations: each brick's `brick.manifest.json` `httpRoutes`. `pnpm lint:route-permissions` (in `ci:gates`) fails
+  when they differ from the code: a route registered but not declared (GET included) or declared but not registered,
+  another permission, exemption, query name or Idempotency-Key header, or a body schema that is not exactly
+  `z.toJSONSchema(<the route's zod schema>, { io: "input" })` (the schema is exported from the brick's `src/routes.ts`
+  under the declared `body.from`). `pnpm routes:schemas` writes the body schemas from the code.
 - `bricks/public-api-keys/src/middleware.ts`: `apiKeyMcpAuthenticator`.
-- Tests: `packages/sdk/test/app-mcp.test.ts`, `packages/assembler/test/app-mcp.node.test.ts` and the attack suite
+- Tests: `packages/sdk/test/app-mcp.test.ts`, `packages/assembler/test/app-mcp.node.test.ts`,
+  `packages/assembler/test/http-routes.node.test.ts` (declarations, OpenAPI operations, eligibility per excluded kind),
+  `scripts/test/lint-route-permissions.node.test.ts` (the drift gate), and the attack suites
   `packages/assembler/test/app-mcp.attack.test.ts` (cross-tenant, over-scope, permission, cookie-only, origin, oversized,
-  rate limit, audit). The live proof is step 4a of `--blueprint reference-ai-saas` in `docs/live-deploy.md`.
+  rate limit, audit) and `packages/assembler/test/brick-tools.attack.test.ts` (every brick tool against the same HTTP
+  request: scope, permission, tenant, invalid body, the checkout's rate-limit bucket, idempotency replay). The live proof is step 4a of `--blueprint reference-ai-saas` in `docs/live-deploy.md`.

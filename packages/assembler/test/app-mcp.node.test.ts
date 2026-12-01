@@ -145,24 +145,45 @@ describe("mounting the app's MCP server (story 3.8)", () => {
     expect(result.ok && result.warnings?.[0]).toMatch(/^mcp: \/mcp is not mounted/);
   });
 
-  test("the reference template mounts /mcp: its entity is a tool set, internal routes are not", () => {
+  test("the reference template mounts /mcp: its entity and its bricks' eligible declared routes are tools, internal routes are not", () => {
     const result = assemble(referencePreset, catalog);
     expect(result.ok, result.ok ? "" : result.errors.join("; ")).toBe(true);
     if (!result.ok) return;
-    const tools = (JSON.parse(result.files["mcp-tools.json"]!) as { tools: Array<{ name: string; path: string; readOnly: boolean }> }).tools;
-    // Exactly the entity's five working routes: no brick-level placeholder, no webhook prefix (/api/payments,
-    // /api/message-webhooks), nothing that is not mounted behind the workspace guard and the key identity.
+    const tools = (
+      JSON.parse(result.files["mcp-tools.json"]!) as {
+        tools: Array<{ name: string; method: string; path: string; readOnly: boolean; brick?: string; idempotencyKey?: string }>;
+      }
+    ).tools;
+    // The entity's five working routes, and (story 6.11) the routes subscription-plans, metered-usage and
+    // edge-traffic-armor declare behind their workspace guard: no brick-level placeholder, no webhook prefix
+    // (/api/payments, /api/message-webhooks), nothing that is not mounted behind the workspace guard and the key identity.
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "add_ip_rule",
+      "cancel_subscription",
+      "change_subscription",
       "create_usage_ledgers",
       "delete_usage_ledgers",
+      "get_current_subscription",
       "get_usage_ledgers",
+      "get_usage_summary",
+      "list_armor_incidents",
+      "list_ip_rules",
+      "list_meters",
       "list_usage_ledgers",
+      "record_usage_event",
+      "remove_ip_rule",
+      "start_subscription_checkout",
       "update_usage_ledgers",
     ]);
     for (const t of tools) {
       expect(isDeniedMcpPath(t.path), t.path).toBe(false);
-      expect(t.path).not.toMatch(/^\/api\/(api-keys|workspaces|auth)(\/|$)/);
+      expect(t.path).not.toMatch(/^\/api\/(api-keys|workspaces|auth|platform)(\/|$)/);
     }
+    // Never an operator, webhook, key-management or auth route, nor the public plan list (no workspace guard there).
+    const routes = tools.map((t) => `${t.method} ${t.path}`);
+    for (const never of ["POST /api/plans", "GET /api/plans", "POST /api/plans/webhook", "POST /api/meters", "GET /api/api-keys", "POST /api/api-keys"])
+      expect(routes, never).not.toContain(never);
+    expect(tools.find((t) => t.name === "record_usage_event")).toMatchObject({ brick: "metered-usage", idempotencyKey: "optional", readOnly: false });
   });
 });
 
@@ -210,10 +231,10 @@ describe("deriving the tools from an OpenAPI document (story 3.8)", () => {
     // /api/workspaces has no workspace guard (a key is not accepted there): not a tool.
     expect(tools.some((t) => t.path.startsWith("/api/workspaces"))).toBe(false);
     expect(JSON.stringify(deriveMcpTools(spec, { routes: ROUTES }))).toBe(JSON.stringify(deriveMcpTools(spec, { routes: ROUTES })));
-    // Operator routes (by their declared kind) are excluded even when listed.
-    expect(
-      deriveMcpTools(spec, { routes: ROUTES, operatorRoutes: [{ method: "POST", path: "/api/notes" }] }).tools.some((t) => t.name === "create_notes"),
-    ).toBe(false);
+    // Exempt routes (any declared kind, story 6.11) are excluded even when listed.
+    expect(deriveMcpTools(spec, { routes: ROUTES, exemptRoutes: [{ method: "POST", path: "/api/notes" }] }).tools.some((t) => t.name === "create_notes")).toBe(
+      false,
+    );
   });
 
   test("the denylist holds every internal prefix, matched on whole segments", () => {

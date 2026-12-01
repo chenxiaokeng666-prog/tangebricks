@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "rbac-policy",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "trust": "first-party",
   "provides": [
     "policy-guard",
@@ -74,6 +74,146 @@
       "defaultRoles": [
         "owner"
       ]
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/roles",
+      "operationId": "list_roles",
+      "summary": "List the workspace's roles",
+      "permission": "roles.read"
+    },
+    {
+      "method": "POST",
+      "path": "/roles",
+      "operationId": "create_role",
+      "summary": "Create a custom role",
+      "permission": "roles.write",
+      "idempotencyKey": "optional",
+      "body": {
+        "from": "CreateRoleSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "permissions": {
+              "default": [],
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "resource": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "action": {
+                    "type": "string",
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "resource",
+                  "action"
+                ]
+              }
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/roles/assign",
+      "operationId": "assign_role",
+      "summary": "Assign a role to a workspace member",
+      "permission": "roles.assign",
+      "body": {
+        "from": "AssignRoleSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "roleId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "userId",
+            "roleId"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/roles/revoke",
+      "operationId": "revoke_role",
+      "summary": "Revoke a role from a workspace member",
+      "permission": "roles.assign",
+      "body": {
+        "from": "AssignRoleSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "roleId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "userId",
+            "roleId"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/policies/check",
+      "operationId": "check_permission",
+      "summary": "Whether the caller holds a permission",
+      "query": {
+        "permission": {
+          "type": "string",
+          "description": "A brick permission, as brick/resource.action"
+        },
+        "resource": {
+          "type": "string",
+          "description": "A custom permission's resource (with action)"
+        },
+        "action": {
+          "type": "string",
+          "description": "A custom permission's action (with resource)"
+        }
+      }
     }
   ],
   "worker": {

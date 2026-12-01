@@ -1,6 +1,8 @@
 import { parseEntities } from "@tangebricks/sdk";
 import type { Entity, EntityField } from "@tangebricks/sdk";
 import type { Blueprint, BrickManifestFile, Catalog } from "./schemas.ts";
+import { resolveDeclaredRoutes } from "./declared-routes.ts";
+import type { ResolvedRoute } from "./declared-routes.ts";
 
 // Builds a deterministic OpenAPI 3.1.0 specification from a blueprint and its enabled bricks.
 // All keys are sorted canonically so repeated assemblies produce byte-identical JSON.
@@ -235,6 +237,90 @@ function hasWebhookTriggerInWorkflows(workflows: unknown[] | undefined): boolean
   return false;
 }
 
+/**
+ * Story 6.11: the OpenAPI operation of one declared brick route. Its security follows its guard: behind a workspace guard,
+ * bearer or session plus the workspace header (like the entity routes); exempt as a webhook, public or auth route
+ * (sign-up, sign-in: no caller yet), none;
+ * otherwise bearer or session. The `x-px-*` fields carry the declaration's facts (permission, exemption, tool: false,
+ * Idempotency-Key) for the MCP tool derivation and for readers.
+ */
+function declaredOperation(brickId: string, resolved: ResolvedRoute): Record<string, unknown> {
+  const { route } = resolved;
+  const security: Array<Record<string, string[]>> = resolved.workspaceGuarded
+    ? [
+        { BearerAuth: [], WorkspaceHeader: [] },
+        { SessionCookie: [], WorkspaceHeader: [] },
+      ]
+    : route.exempt === "webhook" || route.exempt === "public" || route.exempt === "auth"
+      ? []
+      : [{ BearerAuth: [] }, { SessionCookie: [] }];
+  const parameters: Array<Record<string, unknown>> = [];
+  if (resolved.workspaceGuarded)
+    parameters.push({ name: "X-Workspace-Id", in: "header", required: true, schema: { type: "string" }, description: "Workspace context identifier" });
+  for (const name of resolved.pathParams) parameters.push({ name, in: "path", required: true, schema: { type: "string" } });
+  for (const [name, q] of Object.entries(route.query ?? {})) {
+    parameters.push({
+      name,
+      in: "query",
+      required: q.required === true,
+      schema: { type: q.type },
+      ...(q.description ? { description: q.description } : {}),
+    });
+  }
+  if (route.idempotencyKey)
+    parameters.push({
+      name: "Idempotency-Key",
+      in: "header",
+      required: route.idempotencyKey === "required",
+      schema: { type: "string", minLength: 1, maxLength: 200 },
+      description: "A retry with the same key answers what the first request did",
+    });
+  return {
+    operationId: route.operationId,
+    summary: route.summary,
+    tags: [brickId],
+    "x-px-brick": brickId,
+    ...(route.permission ? { "x-px-permission": `${brickId}/${route.permission}` } : {}),
+    ...(route.exempt ? { "x-px-exempt": route.exempt } : {}),
+    ...(route.tool === false ? { "x-px-tool": false } : {}),
+    ...(route.idempotencyKey ? { "x-px-idempotency-key": route.idempotencyKey } : {}),
+    security,
+    ...(parameters.length > 0 ? { parameters } : {}),
+    ...(route.body ? { requestBody: { required: route.body.required, content: { "application/json": { schema: structuredClone(route.body.schema) } } } } : {}),
+    responses: {
+      default: {
+        description: "The route's JSON answer: its own status, and `{ error: { code, message } }` on a refusal",
+        content: { "application/json": { schema: { type: "object", additionalProperties: true } } },
+      },
+    },
+  };
+}
+
+/**
+ * Story 6.11: every operationId used by more than one operation of an app's document, as one error each naming both
+ * operations and where they come from (a declared brick route, an entity's CRUD route). An OpenAPI document needs them
+ * unique, and so do the MCP tools made from them.
+ */
+export function duplicateOperationIds(spec: OpenApiSpec): string[] {
+  const seen = new Map<string, string>();
+  const errors: string[] = [];
+  for (const path of Object.keys(spec.paths).sort()) {
+    const item = spec.paths[path] as Record<string, unknown>;
+    for (const method of ["get", "post", "put", "patch", "delete"]) {
+      const operation = item[method] as { operationId?: unknown; tags?: unknown; "x-px-brick"?: unknown } | undefined;
+      if (!operation || typeof operation.operationId !== "string") continue;
+      const tags = Array.isArray(operation.tags) ? operation.tags : [];
+      const source =
+        tags.length > 1 ? `entity ${String(tags[1])}` : typeof operation["x-px-brick"] === "string" ? `brick ${operation["x-px-brick"]}` : "the app";
+      const here = `${method.toUpperCase()} ${path} (${source})`;
+      const first = seen.get(operation.operationId);
+      if (first) errors.push(`operationId "${operation.operationId}" is used twice: by ${first} and by ${here}; rename the entity or the route`);
+      else seen.set(operation.operationId, here);
+    }
+  }
+  return errors;
+}
+
 export function generateOpenApiSpec(
   blueprint: Pick<Blueprint, "project"> & Partial<Pick<Blueprint, "identity" | "bricks" | "entities" | "workflows">>,
   orderedBricks?: ReadonlyArray<OrderedBrickInput> | Catalog,
@@ -293,6 +379,27 @@ export function generateOpenApiSpec(
           },
         ]
       : [];
+
+    // Story 6.11: a brick that declares its routes gets exactly those operations, never the prefix placeholders.
+    if (brick.manifest.httpRoutes !== undefined) {
+      if (!securitySchemes.WorkspaceHeader && resolveDeclaredRoutes(brick.id, brick.manifest).some((r) => r.workspaceGuarded)) {
+        securitySchemes.WorkspaceHeader = {
+          type: "apiKey",
+          in: "header",
+          name: "X-Workspace-Id",
+          description: "Active workspace identifier header",
+        };
+      }
+      for (const resolved of resolveDeclaredRoutes(brick.id, brick.manifest)) {
+        const method = resolved.route.method.toLowerCase();
+        // A wildcard (`ALL /auth/*`, a library's own handler) is no single operation: it stays out of the document.
+        if (method === "all" || resolved.openApiPath.includes("*")) continue;
+        const item = (paths[resolved.openApiPath] ??= { "x-px-brick": brick.id });
+        if (item[method] !== undefined) continue;
+        item[method] = declaredOperation(brick.id, resolved);
+      }
+      continue;
+    }
 
     for (const prefix of brick.manifest.routePrefixes) {
       const routePath = `${mountAt}/${prefix}`;

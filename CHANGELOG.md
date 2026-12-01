@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.11: brick routes as MCP tools on built apps
+
+Added:
+
+- **Routes declared one by one** (assembler, generic). Manifest `httpRoutes`: each route's method, path (relative to the
+  mount), `operationId`, summary, the `permission` it checks or its `exempt` kind, its query parameters, whether it reads
+  an `Idempotency-Key` header, its JSON body (`body.from`, the zod schema it parses, and `body.schema`, that schema as
+  JSON Schema) and `tool: false`. The schema refuses a duplicate route or operationId, a permission the brick does not
+  declare, a write with neither a permission nor an exemption (or both), an exemption that is not exactly its
+  `permissionExempt` entry, and a GET with an exemption, a body or an Idempotency-Key. A brick without `httpRoutes` is
+  valid as before.
+- **OpenAPI from declarations.** A declaring brick's operations replace its `GET`/`POST /api/<prefix>` placeholders: the
+  declared `operationId`, the security of its guard (workspace header behind a workspace guard), path, query and
+  `Idempotency-Key` parameters, the body schema, and `x-px-brick`, `x-px-permission`, `x-px-exempt`, `x-px-tool`,
+  `x-px-idempotency-key`. Bricks without declarations keep the placeholders.
+- **Brick routes as MCP tools.** `mcp-tools.json` adds every eligible declared route (fail closed: under the brick's own
+  workspace-guard paths, not denylisted, not exempt of any kind, a write naming a declared permission, not `tool: false`,
+  not the authenticator brick's, and a permission that one of the authenticator's `worker.mcpAuthenticator.keyRoles`
+  holds by default, since a key is never granted more). Every `permissionExempt` route is excluded now, not only
+  operator ones. Assembly fails, naming both operations, when two operations of an app share an `operationId` (an
+  entity's CRUD id and a declared route's, say). `auth` exemptions are documented with no security, like webhook and
+  public routes. A tool for a
+  route that reads `Idempotency-Key` takes an `idempotencyKey` argument (sdk), sent as that header and nothing else.
+  Tool calls still go through the existing `/mcp` sub-request path, so every guard runs unchanged.
+- **The eight segment bricks declare every route:** core-auth 2.6.0, rbac-policy 3.1.0, subscription-plans 4.2.0,
+  metered-usage 2.2.0, public-api-keys 3.2.0, edge-traffic-armor 3.1.0, platform-admin 2.2.0, in-app-notifications 3.1.0
+  (their route body schemas are now exported). The reference template's app gains the subscription-plans, metered-usage
+  and edge-traffic-armor tools; no operator, webhook, self, auth or key route is a tool.
+- **Drift gate.** `pnpm lint:route-permissions` (in `ci:gates`) fails, for a declaring brick, when a registered route
+  (GET included) is not declared or a declared one is not registered, naming it; when the declared permission, exemption,
+  query names or Idempotency-Key header differ from the code; and when a declared body schema is not exactly
+  `z.toJSONSchema(<from>, { io: "input" })` of the zod schema the brick's `src/routes.ts` exports (zod 4.6.7 generates
+  it; `pnpm routes:schemas` writes them).
+- **Attack suite.** `packages/assembler/test/brick-tools.attack.test.ts` calls every brick tool of the route-permissions
+  app through `/mcp` and the same request over HTTP with the same key: the same status and body for an admin, member and
+  read-only key, cross-tenant, an invalid body, the checkout's rate-limit bucket and Idempotency-Key replays.
+
 ### Story 6.18: passkeys and automatic plan detection for auth profiles
 
 Added:

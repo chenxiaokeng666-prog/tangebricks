@@ -1,18 +1,14 @@
 {
-  "routeCount": 42,
+  "routeCount": 64,
   "honoRouteCount": 217,
   "specOnlyRoutes": [
     "GET /api/ai",
     "POST /api/ai",
     "GET /api/analytics",
     "POST /api/analytics",
-    "GET /api/armor",
-    "POST /api/armor",
     "POST /api/assets",
     "GET /api/audit",
     "POST /api/audit",
-    "GET /api/auth",
-    "POST /api/auth",
     "GET /api/chat",
     "POST /api/chat",
     "GET /api/checkout",
@@ -20,7 +16,6 @@
     "GET /api/connect",
     "POST /api/connect",
     "POST /api/docs",
-    "GET /api/events",
     "POST /api/integrations",
     "POST /api/jobs",
     "GET /api/me",
@@ -34,10 +29,6 @@
     "POST /api/onboarding",
     "GET /api/payments",
     "POST /api/payments",
-    "GET /api/platform",
-    "POST /api/platform",
-    "GET /api/policies",
-    "POST /api/policies",
     "GET /api/privacy",
     "POST /api/privacy",
     "POST /api/search",
@@ -45,7 +36,6 @@
     "POST /api/subscriptions",
     "GET /api/tabular",
     "POST /api/tabular",
-    "POST /api/usage",
     "GET /api/users",
     "POST /api/users",
     "GET /api/vectors",
@@ -54,14 +44,14 @@
     "GET /api/webhooks",
     "POST /api/webhooks"
   ],
-  "cases": 2009,
+  "cases": 1945,
   "casesByAttack": {
-    "HEADER_B": 1072,
-    "QUERY_B": 268,
-    "BODY_B": 139,
+    "HEADER_B": 1032,
+    "QUERY_B": 258,
+    "BODY_B": 134,
     "ID_GUESS": 206,
-    "ROLE_ESCALATION": 26,
-    "UNAUTH": 232,
+    "ROLE_ESCALATION": 25,
+    "UNAUTH": 224,
     "NOT_OPERATOR": 66
   },
   "attacks": [
@@ -597,18 +587,6 @@
       "route": "/api/webhooks/ingress/:slug",
       "attack": "UNAUTH",
       "reason": "webhook ingress is called by third parties and authenticated by signature"
-    },
-    {
-      "method": "GET",
-      "route": "/api/auth",
-      "attack": "UNAUTH",
-      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
-    },
-    {
-      "method": "POST",
-      "route": "/api/auth",
-      "attack": "UNAUTH",
-      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
     },
     {
       "method": "POST",
@@ -3236,18 +3214,6 @@
       "failures": []
     },
     {
-      "route": "/api/armor",
-      "method": "GET",
-      "cases": 6,
-      "failures": []
-    },
-    {
-      "route": "/api/armor",
-      "method": "POST",
-      "cases": 7,
-      "failures": []
-    },
-    {
       "route": "/api/assets",
       "method": "POST",
       "cases": 7,
@@ -3263,18 +3229,6 @@
       "route": "/api/audit",
       "method": "POST",
       "cases": 7,
-      "failures": []
-    },
-    {
-      "route": "/api/auth",
-      "method": "GET",
-      "cases": 5,
-      "failures": []
-    },
-    {
-      "route": "/api/auth",
-      "method": "POST",
-      "cases": 6,
       "failures": []
     },
     {
@@ -3317,12 +3271,6 @@
       "route": "/api/docs",
       "method": "POST",
       "cases": 7,
-      "failures": []
-    },
-    {
-      "route": "/api/events",
-      "method": "GET",
-      "cases": 6,
       "failures": []
     },
     {
@@ -3404,30 +3352,6 @@
       "failures": []
     },
     {
-      "route": "/api/platform",
-      "method": "GET",
-      "cases": 6,
-      "failures": []
-    },
-    {
-      "route": "/api/platform",
-      "method": "POST",
-      "cases": 7,
-      "failures": []
-    },
-    {
-      "route": "/api/policies",
-      "method": "GET",
-      "cases": 6,
-      "failures": []
-    },
-    {
-      "route": "/api/policies",
-      "method": "POST",
-      "cases": 8,
-      "failures": []
-    },
-    {
       "route": "/api/privacy",
       "method": "GET",
       "cases": 6,
@@ -3465,12 +3389,6 @@
     },
     {
       "route": "/api/tabular",
-      "method": "POST",
-      "cases": 7,
-      "failures": []
-    },
-    {
-      "route": "/api/usage",
       "method": "POST",
       "cases": 7,
       "failures": []
@@ -3621,8 +3539,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-12-01T15:59:27.907Z",
-    "gitSha": "31266514bec6549a1e5811834958576b59448473",
+    "generatedAt": "2026-12-01T17:14:53.240Z",
+    "gitSha": "8523d0b0d11f454a162c981f81f670625e1b6ed8",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"

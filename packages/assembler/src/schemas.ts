@@ -1332,6 +1332,9 @@ export const permissionDefinition = z.strictObject({
 });
 export type PermissionDeclaration = z.infer<typeof permissionDefinition>;
 
+/** Story 6.11: the kinds of `permissionExempt` routes; a declared route of any of these kinds is never an MCP tool. */
+export const EXEMPT_KINDS = ["operator", "owner", "auth", "webhook", "public", "self"] as const;
+
 /** Story 3.4: a mutating route that checks no permission, and why (the route-permission gate reads these). */
 export const permissionExemptDefinition = z.strictObject({
   method: z.enum(["POST", "PUT", "PATCH", "DELETE", "ALL"]),
@@ -1348,9 +1351,104 @@ export const permissionExemptDefinition = z.strictObject({
    * operators only), `owner` (the caller's own account or workspace ownership), `auth` (sign-in and sessions), `webhook`
    * (signed ingress), `public` (no caller), `self` (acts only on the caller's own rows).
    */
-  kind: z.enum(["operator", "owner", "auth", "webhook", "public", "self"]),
+  kind: z.enum(EXEMPT_KINDS),
 });
 export type PermissionExemption = z.infer<typeof permissionExemptDefinition>;
+
+/** A declared route path: relative to the brick's mount, `:param` segments, and `*` only as a whole last segment. */
+const HTTP_ROUTE_PATH = /^(?:\/(?:[a-z0-9][a-z0-9_.-]{0,39}|:[A-Za-z][A-Za-z0-9_]{0,39})){1,10}(?:\/\*)?$/;
+/** A tool and OpenAPI operation name: readable, because agents choose tools by name. */
+const OPERATION_ID = /^[a-z][a-z0-9_]{0,63}$/;
+/** A query parameter name. */
+const QUERY_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/** A JSON Schema object, bounded (it is copied into openapi.json and mcp-tools.json). */
+const jsonSchemaObject = z
+  .record(z.string(), z.unknown())
+  .refine((value) => JSON.stringify(value).length <= 16_384, "a declared JSON Schema is at most 16 KiB");
+
+/**
+ * Story 6.11: one HTTP route of the brick, declared so the app's OpenAPI document and its MCP tools are made from facts,
+ * never from the route prefixes. `path` is relative to the brick's mount (like `rateLimits`). The route-permission gate
+ * (`pnpm lint:route-permissions`) keeps the list equal to the routes the code registers: every method and path, the
+ * permission checked, the exemption, the query names read, the Idempotency-Key header and the body schema.
+ */
+export const httpRouteDefinition = z.strictObject({
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "ALL"]),
+  path: z.string().max(200).regex(HTTP_ROUTE_PATH),
+  operationId: z.string().regex(OPERATION_ID),
+  summary: z.string().min(1).max(120).regex(SAFE_TEXT),
+  /** The permission id the route checks (`requirePermission`), one of the brick's `permissions`. */
+  permission: z.string().regex(PERMISSION_ID).optional(),
+  /** The kind of the route's `permissionExempt` entry (mutating routes that check no permission). */
+  exempt: z.enum(EXEMPT_KINDS).optional(),
+  /** `false`: never an MCP tool, whatever else holds. */
+  tool: z.literal(false).optional(),
+  /** Whether the route reads an `Idempotency-Key` header: a tool for it takes an `idempotencyKey` argument. */
+  idempotencyKey: z.enum(["optional", "required"]).optional(),
+  /** The query parameters the route reads, by name. */
+  query: z
+    .record(
+      z.string().regex(QUERY_NAME),
+      z.strictObject({
+        type: z.enum(["string", "integer", "boolean"]),
+        required: z.boolean().optional(),
+        description: z.string().min(1).max(200).regex(SAFE_TEXT).optional(),
+      }),
+    )
+    .refine((q) => Object.keys(q).length <= 20, "at most 20 query parameters")
+    .optional(),
+  /**
+   * The JSON body: `from` names the zod schema the route parses it with (exported by the brick's src/routes.ts), and
+   * `schema` is that schema as JSON Schema (`z.toJSONSchema(<from>, { io: "input" })`), written and checked by
+   * `pnpm lint:route-permissions` (`--write-schemas` writes it), so it never drifts from the code.
+   */
+  body: z.strictObject({ from: identifier, required: z.boolean(), schema: jsonSchemaObject }).optional(),
+});
+export type HttpRouteDeclaration = z.infer<typeof httpRouteDefinition>;
+
+/**
+ * Story 6.11: the rules a brick's `httpRoutes` follow beyond their shape. Each `method path` and each operationId once; a
+ * GET route has no exemption, body or Idempotency-Key; every other route either checks a permission the brick declares
+ * or is exempt, and its exemption is exactly its `permissionExempt` entry (and every entry has its declared route).
+ */
+function checkHttpRoutes(
+  routes: ReadonlyArray<HttpRouteDeclaration>,
+  permissionIds: ReadonlySet<string>,
+  exemptions: ReadonlyArray<{ method: string; path: string; kind: string }>,
+  problem: (message: string, path?: (string | number)[]) => void,
+): void {
+  const seen = new Set<string>();
+  const operations = new Set<string>();
+  routes.forEach((r, i) => {
+    const at = ["httpRoutes", i];
+    const key = `${r.method} ${r.path}`;
+    if (seen.has(key)) problem(`httpRoutes lists ${key} more than once`, at);
+    seen.add(key);
+    if (operations.has(r.operationId)) problem(`httpRoutes operationId "${r.operationId}" is used more than once`, at);
+    operations.add(r.operationId);
+    if (r.permission !== undefined && !permissionIds.has(r.permission))
+      problem(`httpRoutes ${key} checks permission "${r.permission}", which is not in this brick's permissions`, at);
+    const entry = exemptions.find((e) => e.method === r.method && e.path === r.path);
+    if (r.method === "GET") {
+      if (r.exempt !== undefined) problem(`httpRoutes ${key}: a GET route is never exempt (permissionExempt lists mutating routes only)`, at);
+      if (r.body !== undefined) problem(`httpRoutes ${key}: a GET route has no body`, at);
+      if (r.idempotencyKey !== undefined) problem(`httpRoutes ${key}: a GET route takes no Idempotency-Key`, at);
+      return;
+    }
+    if (r.permission === undefined && r.exempt === undefined) problem(`httpRoutes ${key} names neither the permission it checks nor its exemption`, at);
+    if (r.permission !== undefined && r.exempt !== undefined) problem(`httpRoutes ${key} names both a permission and an exemption`, at);
+    if (r.exempt !== undefined && !entry) problem(`httpRoutes ${key} is exempt "${r.exempt}", but permissionExempt has no ${key}`, at);
+    if (r.exempt !== undefined && entry && entry.kind !== r.exempt)
+      problem(`httpRoutes ${key} is exempt "${r.exempt}", but its permissionExempt kind is "${entry.kind}"`, at);
+  });
+  for (const e of exemptions) {
+    const key = `${e.method} ${e.path}`;
+    const declared = routes.find((r) => r.method === e.method && r.path === e.path);
+    if (!declared) problem(`permissionExempt ${key} has no route in httpRoutes`, ["httpRoutes"]);
+    else if (declared.exempt === undefined) problem(`httpRoutes ${key} is in permissionExempt (kind "${e.kind}") but does not say exempt`, ["httpRoutes"]);
+  }
+}
 
 export const ManifestSchema = z
   .strictObject({
@@ -1388,6 +1486,12 @@ export const ManifestSchema = z
     permissions: z.array(permissionDefinition).max(100).optional(),
     /** Story 3.4: the mutating routes that check no permission, each with its reason. */
     permissionExempt: z.array(permissionExemptDefinition).max(100).optional(),
+    /**
+     * Story 6.11: every HTTP route the brick registers, one by one (see `httpRouteDefinition`). With it, the app's
+     * OpenAPI document has these operations instead of the route-prefix placeholders, and eligible routes become MCP
+     * tools. A brick without it keeps the placeholders and offers no tools.
+     */
+    httpRoutes: z.array(httpRouteDefinition).max(100).optional(),
     /**
      * Story 3.4: the brick's own functions that check a permission for a route (they call `requirePermission` and pass
      * its refusal back). The route-permission gate accepts a route that calls one with a declared permission id.
@@ -1448,8 +1552,21 @@ export const ManifestSchema = z
        * endpoint, and `auditWith`, the `<capability>.<export>` every tool call is audited through (an object with the sdk
        * `AppMcpAuditRecorder` shape). With an enabled provider of that export the assembler mounts `/mcp`, whose tools are
        * the app's OpenAPI operations; each tool call is sent back into the app with the caller's own bearer header.
+       * Story 6.11: `keyRoles`, the workspace roles a key it authenticates can act with. A declared route whose permission's
+       * `defaultRoles` holds none of them is never a tool (a key is never granted a permission beyond its role's defaults);
+       * without `keyRoles`, no route that checks a permission is a tool (fail closed).
        */
-      mcpAuthenticator: z.strictObject({ export: identifier, auditWith: z.string().regex(CAPABILITY_EXPORT) }).optional(),
+      mcpAuthenticator: z
+        .strictObject({
+          export: identifier,
+          auditWith: z.string().regex(CAPABILITY_EXPORT),
+          keyRoles: z
+            .array(z.enum(["owner", "admin", "member"]))
+            .min(1)
+            .max(3)
+            .optional(),
+        })
+        .optional(),
       /**
        * Story 2.6: a middleware export that refuses a signed-in user the brick has not approved. The assembler mounts it
        * on every workspace-guarded path, after the identity steps and before the workspace guard, and only while the
@@ -1614,6 +1731,7 @@ export const ManifestSchema = z
         if (exempt.has(key)) problem(`permissionExempt lists ${key} more than once`, ["permissionExempt"]);
         exempt.add(key);
       }
+      if (m.httpRoutes) checkHttpRoutes(m.httpRoutes, ids, m.permissionExempt ?? [], problem);
     }
     if (m.worker.guard) {
       const guardCap = m.worker.guard.capability;

@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.0 — routes declared one by one (story 6.11)
+
+### Added
+
+- Declares its routes one by one in the manifest (`httpRoutes`), with the permission each checks, its query parameters
+  and its body schema (generated from `CreateRoleSchema` and `AssignRoleSchema`, now exported from the package). On an
+  app with an MCP server, `check_permission` is a tool (the HTTP request, with the same checks); the role routes are
+  not, since their permissions are owner-only and no API key can hold them. No behaviour change over HTTP.
+
 ## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
 
 ### Breaking

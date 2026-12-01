@@ -1,9 +1,18 @@
 # Changelog
 
-## Unreleased — story 3.8
+## 2.2.0 — routes declared one by one (story 6.11)
+
+### Added
+
+- Declares its routes one by one in the manifest (`httpRoutes`). On an app with an MCP server, `list_meters`,
+  `record_usage_event` (with an `idempotencyKey` argument, sent as the Idempotency-Key header) and `get_usage_summary`
+  are tools; the operator's `POST /meters` is not. The body schemas are generated from `DefineMeterSchema` and
+  `IngestEventSchema`, now exported from the package. No behaviour change over HTTP.
+
+### Also in this version (story 3.8)
 
 - Manifest only: each `permissionExempt` entry names its `kind` (`"operator"`), so the app's MCP tools exclude routes by type
-  rather than by reading the guard's text. No route or behaviour change; the version is unchanged.
+  rather than by reading the guard's text. No route or behaviour change.
 
 ## 2.1.0 — permissions (story 3.4: rbac-policy on every mutating route)
 

@@ -6,17 +6,14 @@
 //   - a browser Origin that is not allowed: 403;
 //   - a read-only key lists read tools only, and a write tool it calls anyway is refused as over HTTP (403 API_KEY_SCOPE);
 //   - a key for A naming B's record: the same 404 as over HTTP; B's row is untouched and never shown;
-//   - a member key calling a write its role lacks (in-app-notifications send): 403 FORBIDDEN_PERMISSION, as over HTTP;
+//   - a member key calling a write its role lacks (in-app-notifications' declared send_notification tool): 403
+//     FORBIDDEN_PERMISSION, as over HTTP;
 //   - auth, platform-operator, outbox, key-management, deploy and MCP routes are never tools;
 //   - every tool call writes one audit row (mcp.tool_call: tool, status, key id), never the arguments or the key;
 //   - per-key rate limit (429), oversized bodies (413) and batches (400) are refused.
 import { env } from "cloudflare:workers";
-import { Hono } from "hono";
 import { describe, expect, test } from "vitest";
-import { auditRecorder } from "../../../bricks/audit-trail/src/index.ts";
-import { apiKeyMcpAuthenticator } from "../../../bricks/public-api-keys/src/index.ts";
-import { createAppMcpHandler } from "@tangebricks/sdk";
-import type { AppMcpTool, D1Like } from "@tangebricks/sdk";
+import type { D1Like } from "@tangebricks/sdk";
 import { call, resetAndMigrate } from "./support/assembled-app.ts";
 import type { App } from "./support/assembled-app.ts";
 
@@ -79,9 +76,27 @@ describe("the assembled app's MCP server (story 3.8)", () => {
   test("mcp-tools.json: only the real routes behind the workspace guard and the key identity; never a placeholder or an internal route", () => {
     expect(toolSet, "out/max-compatible/mcp-tools.json was not assembled").toBeDefined();
     const names = toolSet!.tools.map((t) => t.name);
-    // The declared entity's CRUD routes, and nothing else: no brick-level placeholder (GET/POST /api/<prefix>), no
-    // webhook prefix, no route the key identity is not mounted on. Each is called for real in the next test.
-    expect(names.sort()).toEqual(["create_records", "delete_records", "get_records", "list_records", "update_records"]);
+    // The declared entity's CRUD routes (each called for real in the next test) and, story 6.11, the eligible routes the
+    // bricks declare one by one (called for real in brick-tools.attack.test.ts), and nothing else: no brick-level
+    // placeholder (GET/POST /api/<prefix>), no webhook prefix, no route the key identity is not mounted on, no exempt route.
+    expect(names.sort()).toEqual([
+      "add_ip_rule",
+      "check_permission",
+      "create_records",
+      "delete_records",
+      "get_records",
+      "get_unread_notification_count",
+      "get_usage_summary",
+      "list_armor_incidents",
+      "list_ip_rules",
+      "list_meters",
+      "list_notifications",
+      "list_records",
+      "record_usage_event",
+      "remove_ip_rule",
+      "send_notification",
+      "update_records",
+    ]);
     for (const tool of toolSet!.tools) {
       expect(tool.path, tool.name).not.toMatch(/^\/api\/(auth|platform|message-outbox|api-keys|mcp|workspaces|webhooks\/in|webhooks\/ingress)(\/|$)/);
       expect(tool.path, tool.name).not.toMatch(/^\/(__px|poc|mcp|platform)(\/|$)/);
@@ -189,42 +204,10 @@ describe("the assembled app's MCP server (story 3.8)", () => {
     const smuggle = await toolCall(adminKey.rawKey, "list_records", { workspaceId: wsB });
     expect(smuggle.json!.result.isError).toBe(true);
 
-    // 7. A permission the key's role lacks (story 3.4): 403 FORBIDDEN_PERMISSION, as over HTTP. No derived tool needs a
-    // permission a member lacks (entity writes are member-level), so a handler with a send-notification tool is pointed
-    // at the same app, with the same authenticator and audit recorder the entry mounts: dispatch keeps the route's check.
-    const sendTool: AppMcpTool = {
-      name: "send_notification",
-      description: "Send an in-app notification",
-      method: "POST",
-      path: "/api/notifications",
-      pathParams: [],
-      queryParams: [],
-      body: "required",
-      readOnly: false,
-      inputSchema: { type: "object", properties: { body: { type: "object" } }, required: ["body"], additionalProperties: false },
-    };
-    const sendHandler = createAppMcpHandler({
-      tools: [sendTool],
-      authenticate: apiKeyMcpAuthenticator,
-      audit: auditRecorder,
-      dispatch: (request, e) => app!.fetch(request, e as never),
-    });
-    const sendApp = new Hono();
-    sendApp.all("/mcp", (c) => sendHandler(c));
-    const permRes = await sendApp.fetch(
-      new Request("https://example.test/mcp", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${memberKey.rawKey}` },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name: "send_notification", arguments: { body: { userId: "alice", title: "hi", body: "there" } } },
-        }),
-      }),
-      env,
-    );
-    const permMcp = { json: (await permRes.json()) as Json };
+    // 7. A permission the key's role lacks (story 3.4): 403 FORBIDDEN_PERMISSION, as over HTTP. Story 6.11: in-app-notifications
+    // declares its routes, so send_notification is one of the app's own tools (owner/admin by default; this key is a member).
+    expect(toolSet!.tools.some((t) => t.name === "send_notification")).toBe(true);
+    const permMcp = await toolCall(memberKey.rawKey, "send_notification", { body: { userId: "alice", title: "hi", body: "there" } });
     const permHttp = await http("POST", "/api/notifications", { key: memberKey.rawKey, body: { userId: "alice", title: "hi", body: "there" } });
     expect(permHttp.status).toBe(403);
     expect((permHttp.body as Json).error.code).toBe("FORBIDDEN_PERMISSION");

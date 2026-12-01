@@ -58,7 +58,10 @@ export const PLAN_CREDITS_BLUEPRINT = {
 /**
  * Story 3.4: the segment bricks whose mutating routes check permissions, with rbac-policy (so its permission resolver is
  * mounted) and subscription-plans (left out of max-compatible), for the route-permission attack suite
- * (packages/assembler/test/route-permissions.attack.test.ts).
+ * (packages/assembler/test/route-permissions.attack.test.ts). Story 6.11: subscription-plans has a Cashfree sandbox
+ * provider configured, so the brick-tools attack suite (packages/assembler/test/brick-tools.attack.test.ts) can show a
+ * checkout succeed; the keys are never in the blueprint (without them a checkout is 503 NOT_CONFIGURED, as before), and
+ * that test stubs every outbound call.
  */
 export const ROUTE_PERMISSIONS_BLUEPRINT = {
   project: "route-permissions",
@@ -66,7 +69,7 @@ export const ROUTE_PERMISSIONS_BLUEPRINT = {
     "multi-workspace",
     { id: "core-auth", config: { authProfile: "paid" } },
     "rbac-policy",
-    "subscription-plans",
+    { id: "subscription-plans", config: { paymentProvider: "cashfree", paymentEnvironment: "sandbox", paymentCurrency: "INR" } },
     "public-api-keys",
     "edge-traffic-armor",
     "in-app-notifications",

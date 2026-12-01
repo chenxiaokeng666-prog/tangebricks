@@ -1,20 +1,25 @@
 import type { AppMcpTool, AppMcpToolSet } from "@tangebricks/sdk";
 import type { OpenApiSpec } from "./openapi.ts";
+import type { BrickManifestFile } from "./schemas.ts";
+import { resolveDeclaredRoutes } from "./declared-routes.ts";
+import type { ResolvedRoute } from "./declared-routes.ts";
 
 // Story 3.8: the tools of an assembled app's MCP server (`/mcp`), derived from the app's own OpenAPI document at assembly
 // and written to `mcp-tools.json` beside `openapi.json`. A pure function: the same document gives the same bytes.
 //
 // One tool per real route an API key can call: the assembler passes the routes it knows are mounted behind the workspace
-// guard and the API-key identity (today the declared entities' CRUD routes), and the operation's security must name the
-// workspace header too. A brick-level placeholder operation of the OpenAPI document is never a tool. Never a tool either:
+// guard and the API-key identity (the declared entities' CRUD routes, and story 6.11's eligible declared brick routes,
+// `declaredToolRoutes`), and the operation's security must name the workspace header too. A brick-level placeholder
+// operation of the OpenAPI document is never a tool. Never a tool either:
 //   - an operation outside the workspace-guarded routes (sign-in, workspace management, webhook ingress: a key is
 //     ignored there);
 //   - a path under an internal prefix (MCP_TOOL_DENYLIST), whatever the document says;
-//   - a route a brick declares as operator-guarded (`permissionExempt` with an operator guard);
+//   - a route a brick declares exempt from permission checks (`permissionExempt`, any kind: operator, owner, auth,
+//     webhook, public, self);
 //   - a route of the brick that authenticates the MCP caller (key management never accepts a key).
-// The input schema has the path parameters, the query parameters and, when the operation takes one, `body` (the
-// request body schema, its component references resolved). The workspace header is never an argument: the key decides
-// the workspace.
+// The input schema has the path parameters, the query parameters, when the operation takes one `body` (the request
+// body schema, its component references resolved) and, when the route reads an Idempotency-Key header,
+// `idempotencyKey`. The workspace header is never an argument: the key decides the workspace.
 
 /** Internal path prefixes that are never tools (matched on whole segments). */
 export const MCP_TOOL_DENYLIST: readonly string[] = Object.freeze([
@@ -40,8 +45,56 @@ export interface DeriveMcpToolsOptions {
   routes?: ReadonlyArray<{ method: string; path: string }>;
   /** Bricks whose operations are never tools (the brick that authenticates MCP callers). */
   excludeBricks?: readonly string[];
-  /** Operator-guarded routes, `{ method, path }` with the full path (`:param` or `{param}`); method "ALL" is every method. */
-  operatorRoutes?: ReadonlyArray<{ method: string; path: string }>;
+  /**
+   * Routes exempt from permission checks (every `permissionExempt` kind), `{ method, path }` with the full path (`:param`
+   * or `{param}`); method "ALL" is every method.
+   */
+  exemptRoutes?: ReadonlyArray<{ method: string; path: string }>;
+}
+
+/**
+ * Story 6.11: why a declared brick route is not a tool, or undefined when it is one. Fail closed: a route is a tool only
+ * when every rule holds.
+ */
+export function declaredToolExclusion(
+  resolved: ResolvedRoute,
+  manifest: BrickManifestFile,
+  options: { authBrick?: string; keyRoles?: readonly string[] } = {},
+): string | undefined {
+  const { route } = resolved;
+  if (options.authBrick !== undefined && resolved.brick === options.authBrick) return "the brick authenticates MCP callers";
+  if (route.tool === false) return "declared tool: false";
+  if (route.method === "ALL" || route.path.includes("*")) return "a wildcard route";
+  if (route.exempt !== undefined) return `exempt (${route.exempt})`;
+  if ((manifest.permissionExempt ?? []).some((e) => (e.method === "ALL" || e.method === route.method) && e.path === route.path))
+    return "listed in permissionExempt";
+  if (!resolved.workspaceGuarded) return "not behind the brick's workspace guard";
+  if (isDeniedMcpPath(resolved.openApiPath)) return "an internal path";
+  if (route.method !== "GET") {
+    if (route.permission === undefined) return "a write that names no permission";
+    if (!(manifest.permissions ?? []).some((p) => p.id === route.permission)) return `permission ${route.permission} is not declared`;
+  }
+  // A key acts with its own role and is never granted more than the permission's default roles: a permission none of the
+  // key roles holds by default would refuse every call.
+  if (route.permission !== undefined) {
+    const declared = (manifest.permissions ?? []).find((p) => p.id === route.permission);
+    const keyRoles = options.keyRoles ?? [];
+    if (!declared) return `permission ${route.permission} is not declared`;
+    if (!declared.defaultRoles.some((role) => keyRoles.includes(role))) return `no API key can hold permission ${route.permission}`;
+  }
+  return undefined;
+}
+
+/** Story 6.11: every declared brick route that is a tool, as `{ method, path }` (`{param}` paths), in manifest order. */
+export function declaredToolRoutes(
+  bricks: ReadonlyArray<{ id: string; manifest: BrickManifestFile }>,
+  options: { authBrick?: string; keyRoles?: readonly string[] } = {},
+): Array<{ method: string; path: string }> {
+  return bricks.flatMap((b) =>
+    resolveDeclaredRoutes(b.id, b.manifest)
+      .filter((r) => declaredToolExclusion(r, b.manifest, options) === undefined)
+      .map((r) => ({ method: r.route.method, path: r.openApiPath })),
+  );
 }
 
 const underPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
@@ -86,7 +139,7 @@ function toolNameFor(method: string, path: string, operationId: unknown): string
 export function deriveMcpTools(spec: OpenApiSpec, options: DeriveMcpToolsOptions = {}): AppMcpToolSet {
   const exclude = new Set(options.excludeBricks ?? []);
   const real = new Set((options.routes ?? []).map((r) => `${r.method.toUpperCase()} ${normalisePath(r.path)}`));
-  const operator = (options.operatorRoutes ?? []).map((r) => ({ method: r.method.toUpperCase(), path: normalisePath(r.path) }));
+  const exempt = (options.exemptRoutes ?? []).map((r) => ({ method: r.method.toUpperCase(), path: normalisePath(r.path) }));
   const schemas = (spec.components?.schemas ?? {}) as Record<string, unknown>;
   const tools: AppMcpTool[] = [];
   for (const path of Object.keys(spec.paths).sort()) {
@@ -100,7 +153,7 @@ export function deriveMcpTools(spec: OpenApiSpec, options: DeriveMcpToolsOptions
       if (!workspaceGuarded(operation)) continue;
       const brick = typeof operation["x-px-brick"] === "string" ? operation["x-px-brick"] : undefined;
       if (brick && exclude.has(brick)) continue;
-      if (operator.some((r) => (r.method === "ALL" || r.method === upper) && r.path === normalisePath(path))) continue;
+      if (exempt.some((r) => (r.method === "ALL" || r.method === upper) && r.path === normalisePath(path))) continue;
 
       const parameters = Array.isArray(operation.parameters) ? (operation.parameters as Array<Record<string, unknown>>) : [];
       const properties: Record<string, unknown> = {};
@@ -109,7 +162,7 @@ export function deriveMcpTools(spec: OpenApiSpec, options: DeriveMcpToolsOptions
       const queryParams: string[] = [];
       for (const param of parameters) {
         const name = typeof param.name === "string" ? param.name : "";
-        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || name === "body") continue;
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || name === "body" || name === "idempotencyKey") continue;
         if (param.in === "path") pathParams.push(name);
         else if (param.in === "query") queryParams.push(name);
         else continue; // headers (the workspace header among them) are never arguments
@@ -126,6 +179,18 @@ export function deriveMcpTools(spec: OpenApiSpec, options: DeriveMcpToolsOptions
         properties.body = { ...(resolveRefs(bodySchema, schemas) as Record<string, unknown>), description: "The JSON request body" };
         if (body === "required") required.push("body");
       }
+      // Story 6.11: a route that reads an Idempotency-Key header takes it as an argument (sent as that header only).
+      const idempotency = operation["x-px-idempotency-key"];
+      const idempotencyKey = idempotency === "optional" || idempotency === "required" ? idempotency : undefined;
+      if (idempotencyKey) {
+        properties.idempotencyKey = {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Sent as the Idempotency-Key header: a retry with the same key answers what the first call did",
+        };
+        if (idempotencyKey === "required") required.push("idempotencyKey");
+      }
       const summary = typeof operation.summary === "string" ? operation.summary : `${upper} ${path}`;
       tools.push({
         name: toolNameFor(method, path, operation.operationId),
@@ -137,6 +202,7 @@ export function deriveMcpTools(spec: OpenApiSpec, options: DeriveMcpToolsOptions
         queryParams,
         body,
         readOnly: upper === "GET",
+        ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(brick ? { brick } : {}),
         inputSchema: {
           type: "object",

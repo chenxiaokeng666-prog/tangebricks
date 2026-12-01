@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.0 — routes declared one by one (story 6.11)
+
+### Added
+
+- Declares its routes one by one in the manifest (`httpRoutes`), with their permissions and the `CreateKeySchema` body
+  (now exported from the package). Key management is never an MCP tool: this brick authenticates MCP callers, and an
+  API key can never manage keys. `worker.mcpAuthenticator.keyRoles: ["member", "admin"]` names the roles a key can
+  carry, so a route whose permission neither role holds by default is never offered as a tool. No behaviour change.
+
 ## 3.1.0 — the app's MCP endpoint (story 3.8)
 
 ### Added

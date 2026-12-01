@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "platform-admin",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "trust": "first-party",
   "provides": [
     "platform-admin"
@@ -153,6 +153,148 @@
       "reason": "platform-operator route: the platform middleware admits platform operators only, never a workspace role",
       "guard": "resolveOperator",
       "kind": "operator"
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/platform/workspaces",
+      "operationId": "platform_list_workspaces",
+      "summary": "List workspaces (platform operators)",
+      "tool": false,
+      "query": {
+        "limit": {
+          "type": "integer"
+        },
+        "after": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/platform/workspaces/:id",
+      "operationId": "platform_get_workspace",
+      "summary": "One workspace's summary (platform operators)",
+      "tool": false
+    },
+    {
+      "method": "GET",
+      "path": "/platform/users",
+      "operationId": "platform_list_users",
+      "summary": "List users by approval status (platform operators)",
+      "tool": false,
+      "query": {
+        "status": {
+          "type": "string",
+          "description": "pending, approved or rejected"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "after": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/platform/audit/pending",
+      "operationId": "platform_list_pending_audit",
+      "summary": "Operator actions waiting for their outcome (platform operators)",
+      "tool": false,
+      "query": {
+        "limit": {
+          "type": "integer"
+        },
+        "after": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/platform/workspaces/:id/credits",
+      "operationId": "platform_grant_credits",
+      "summary": "Grant credits to a workspace (platform operators)",
+      "exempt": "operator",
+      "body": {
+        "from": "GrantSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "maxLength": 32
+                }
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 177
+            }
+          },
+          "required": [
+            "amount",
+            "reason",
+            "idempotencyKey"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/platform/workspaces/:id/suspend",
+      "operationId": "platform_suspend_workspace",
+      "summary": "Suspend a workspace (platform operators)",
+      "exempt": "operator"
+    },
+    {
+      "method": "POST",
+      "path": "/platform/workspaces/:id/unsuspend",
+      "operationId": "platform_unsuspend_workspace",
+      "summary": "Unsuspend a workspace (platform operators)",
+      "exempt": "operator"
+    },
+    {
+      "method": "PUT",
+      "path": "/platform/workspaces/:id/flags/:flagKey",
+      "operationId": "platform_set_workspace_flag",
+      "summary": "Override a feature flag for a workspace (platform operators)",
+      "exempt": "operator"
+    },
+    {
+      "method": "DELETE",
+      "path": "/platform/workspaces/:id/flags/:flagKey",
+      "operationId": "platform_clear_workspace_flag",
+      "summary": "Clear a workspace's flag override (platform operators)",
+      "exempt": "operator"
+    },
+    {
+      "method": "POST",
+      "path": "/platform/users/:uid/approve",
+      "operationId": "platform_approve_user",
+      "summary": "Approve a user (platform operators)",
+      "exempt": "operator"
+    },
+    {
+      "method": "POST",
+      "path": "/platform/users/:uid/reject",
+      "operationId": "platform_reject_user",
+      "summary": "Reject a user (platform operators)",
+      "exempt": "operator"
     }
   ],
   "worker": {

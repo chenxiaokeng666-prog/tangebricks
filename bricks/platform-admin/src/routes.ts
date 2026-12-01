@@ -135,7 +135,7 @@ export const MAX_GRANT_KEY_LENGTH = 200 - GRANT_AUDIT_ACTION.length - 1;
 
 const reason = z.string().trim().min(1).max(500);
 const ReasonSchema = z.object({ reason });
-const GrantSchema = z.object({
+export const GrantSchema = z.object({
   amount: z.union([z.number(), z.string().max(32)]),
   reason,
   // At most 177 characters, so the audit dedupe key ("platform.credits.grant:" + key) fits its 200-character column.

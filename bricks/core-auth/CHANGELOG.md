@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.0 — routes declared one by one (story 6.11)
+
+### Added
+
+- Declares its routes one by one in the manifest (`httpRoutes`): every method and path the code registers, GET
+  included. Every core-auth route is an auth route or a session read, so none is ever an MCP tool, and the app's
+  OpenAPI document lists the declared operations (the `ALL /auth/*` handler stays out of it) instead of an `/api/auth`
+  placeholder. No behaviour change.
+
 ## 2.5.0 — passkeys (story 6.18)
 
 ### Added

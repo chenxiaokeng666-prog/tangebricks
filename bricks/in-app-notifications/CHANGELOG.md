@@ -1,9 +1,19 @@
 # Changelog
 
-## Unreleased — story 3.8
+## 3.1.0 — routes declared one by one (story 6.11)
+
+### Added
+
+- Declares its routes one by one in the manifest (`httpRoutes`). On an app with an MCP server, `list_notifications`,
+  `get_unread_notification_count` and `send_notification` (with an `idempotencyKey` argument) are tools, each the HTTP
+  request with the same `notifications.send` check; the routes that act on the caller's own notifications (exempt
+  `self`) are not, since a key acts for a workspace, not a person. `CreateNotificationSchema` is now exported from the
+  package. No behaviour change over HTTP.
+
+### Also in this version (story 3.8)
 
 - Manifest only: each `permissionExempt` entry names its `kind` (`"self"`), so the app's MCP tools exclude routes by type
-  rather than by reading the guard's text. No route or behaviour change; the version is unchanged.
+  rather than by reading the guard's text. No route or behaviour change.
 
 ## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
 

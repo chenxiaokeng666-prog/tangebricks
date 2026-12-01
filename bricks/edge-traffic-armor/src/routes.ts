@@ -6,13 +6,13 @@ import { TrafficArmorService, type IpAction } from "./armor.ts";
 import { trafficArmorMiddleware, type ArmorEnv } from "./middleware.ts";
 import { ARMOR_PERMISSIONS } from "./permissions.ts";
 
-const AddRuleSchema = z.object({
+export const AddRuleSchema = z.object({
   ipOrCidr: z.string().min(3).max(45),
   action: z.enum(["allow", "block", "challenge"]),
   reason: z.string().max(255).optional(),
 });
 
-const RemoveRuleSchema = z.object({
+export const RemoveRuleSchema = z.object({
   ipOrCidr: z.string().min(3).max(45),
 });
 

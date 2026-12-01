@@ -139,11 +139,6 @@ const EXCEPTIONS = {
   ],
   "package-no-path-into-brick": [
     {
-      from: "packages/assembler/test/app-mcp.attack.test.ts",
-      to: ["bricks/audit-trail/src/index.ts", "bricks/public-api-keys/src/index.ts"],
-      reason: REASON.packageTestToBrick,
-    },
-    {
       from: "packages/assembler/test/llm-gateway-billing.test.ts",
       to: ["bricks/llm-gateway/src/index.ts"],
       reason: REASON.packageTestToBrick,

@@ -67,11 +67,11 @@ export interface PlanRouteOptions {
   publicOrigin?: string;
 }
 
-const ChangePlanSchema = z.object({
+export const ChangePlanSchema = z.object({
   planId: z.string().min(1).max(64),
 });
 
-const CheckoutSchema = z.object({
+export const CheckoutSchema = z.object({
   planId: z.string().min(1).max(64),
   // Some providers (Cashfree) refuse an order without the customer's phone; passed on, never stored.
   customerPhone: z
@@ -80,11 +80,11 @@ const CheckoutSchema = z.object({
     .optional(),
 });
 
-const CancelPlanSchema = z.object({
+export const CancelPlanSchema = z.object({
   immediately: z.boolean().default(false),
 });
 
-const CreatePlanSchema = z.object({
+export const CreatePlanSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(64),
   priceCents: z.number().int().min(0),

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "in-app-notifications",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "trust": "first-party",
   "provides": [
     "notification-center"
@@ -95,6 +95,112 @@
       "reason": "self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id",
       "guard": "service.deleteForUser(notifId, user.uid",
       "kind": "self"
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/notifications",
+      "operationId": "list_notifications",
+      "summary": "List the caller's notifications",
+      "query": {
+        "unreadOnly": {
+          "type": "boolean",
+          "description": "Only unread ones"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "At most this many (default 20)"
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Skip this many"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/unread-count",
+      "operationId": "get_unread_notification_count",
+      "summary": "How many of the caller's notifications are unread"
+    },
+    {
+      "method": "POST",
+      "path": "/notifications",
+      "operationId": "send_notification",
+      "summary": "Send a notification to a workspace member",
+      "permission": "notifications.send",
+      "idempotencyKey": "optional",
+      "body": {
+        "from": "CreateNotificationSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "info",
+                "success",
+                "warning",
+                "error",
+                "action_required"
+              ]
+            },
+            "actionUrl": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "metadata": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "title",
+            "body"
+          ]
+        }
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/notifications/:id/read",
+      "operationId": "mark_notification_read",
+      "summary": "Mark one of the caller's notifications read",
+      "exempt": "self"
+    },
+    {
+      "method": "POST",
+      "path": "/notifications/mark-all-read",
+      "operationId": "mark_all_notifications_read",
+      "summary": "Mark all the caller's notifications read",
+      "exempt": "self"
+    },
+    {
+      "method": "DELETE",
+      "path": "/notifications/:id",
+      "operationId": "delete_notification",
+      "summary": "Delete one of the caller's notifications",
+      "exempt": "self"
     }
   ],
   "worker": {
