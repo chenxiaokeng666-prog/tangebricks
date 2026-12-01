@@ -14,7 +14,10 @@ function formatValue(value: unknown): string {
 function settingLine(s: UpgradeReviewBrickPayload["settings"][number]): string {
   switch (s.change) {
     case "added":
-      return `added, default ${formatValue(s.to)}`;
+      // Story 6.17: an upgradeDefault keeps this app's old behaviour; new apps get another default.
+      return s.newAppsDefault !== undefined
+        ? `added, set to ${formatValue(s.to)} for this app to keep its behaviour (new apps default to ${formatValue(s.newAppsDefault)})`
+        : `added, default ${formatValue(s.to)}`;
     case "removed":
       return `removed (was ${formatValue(s.from)})`;
     case "changed":

@@ -383,6 +383,14 @@ export function createFakeCloudflare(options: FakeOptions) {
       return json(envelope({ previous_bookmark: previousBookmark }));
     }
 
+    // ---- Story 6.17: a live tail of an existing Worker (its events stream over a WebSocket the test fakes), and its removal
+    if ((m = path.match(/^\/workers\/scripts\/([^/]+)\/tails$/)) && method === "POST") {
+      if (!scripts.has(decodeURIComponent(m[1]!))) return failure(404, 10007, "This Worker does not exist on your account.");
+      const id = randomUUID();
+      return json(envelope({ id, url: `wss://tail.developers.workers.dev/${id}`, expires_at: "2036-01-01T00:00:00Z" }));
+    }
+    if ((m = path.match(/^\/workers\/scripts\/([^/]+)\/tails\/([^/]+)$/)) && method === "DELETE") return json(envelope(null));
+
     // ---- Workers static assets: the upload session
     if ((m = path.match(/^\/workers\/scripts\/([^/]+)\/assets-upload-session$/)) && method === "POST") {
       const body = (await request.json().catch(() => null)) as { manifest?: Record<string, { hash?: unknown; size?: unknown }> } | null;

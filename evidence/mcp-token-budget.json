@@ -22,13 +22,13 @@
     "deploy_plan": 178,
     "deploy_apply": 179
   },
-  "perPageMaxTokens": 369,
+  "perPageMaxTokens": 368,
   "perPageCeiling": 400,
   "perPageByTool": {
     "search_bricks": {
       "tool": "search_bricks",
       "pagesChecked": 4,
-      "maxPageTokens": 344,
+      "maxPageTokens": 349,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -44,7 +44,7 @@
     "list_runs": {
       "tool": "list_runs",
       "pagesChecked": 1,
-      "maxPageTokens": 369,
+      "maxPageTokens": 368,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -52,7 +52,7 @@
     "query_logs": {
       "tool": "query_logs",
       "pagesChecked": 1,
-      "maxPageTokens": 299,
+      "maxPageTokens": 298,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -60,7 +60,7 @@
     "get_blueprint_summary": {
       "tool": "get_blueprint_summary",
       "pagesChecked": 1,
-      "maxPageTokens": 240,
+      "maxPageTokens": 302,
       "maxItemsOnPage": 1,
       "ceiling": 400,
       "passed": true
@@ -69,7 +69,7 @@
   "sessionA": {
     "calls": 4,
     "maxCalls": 5,
-    "tokens": 2975,
+    "tokens": 2980,
     "emittedTokens": 63845,
     "ratioPct": 4.7,
     "maxRatioPct": 15,
@@ -78,8 +78,8 @@
   "sessionB": {
     "calls": 7,
     "toolDefTokens": 1526,
-    "ioTokens": 5940,
-    "totalTokens": 7466,
+    "ioTokens": 6220,
+    "totalTokens": 7746,
     "maxTotalTokens": 8000,
     "passed": true,
     "byCall": [
@@ -98,14 +98,14 @@
       {
         "tool": "apply_ops",
         "requestTokens": 1340,
-        "responseTokens": 540,
-        "totalTokens": 1880
+        "responseTokens": 576,
+        "totalTokens": 1916
       },
       {
         "tool": "get_blueprint_summary",
         "requestTokens": 20,
-        "responseTokens": 240,
-        "totalTokens": 260
+        "responseTokens": 302,
+        "totalTokens": 322
       },
       {
         "tool": "get_blueprint_slice",
@@ -116,21 +116,21 @@
       {
         "tool": "validate_blueprint",
         "requestTokens": 19,
-        "responseTokens": 216,
-        "totalTokens": 235
+        "responseTokens": 377,
+        "totalTokens": 396
       },
       {
         "tool": "test_workflow",
         "requestTokens": 37,
-        "responseTokens": 1936,
-        "totalTokens": 1973
+        "responseTokens": 1957,
+        "totalTokens": 1994
       }
     ]
   },
   "violations": [],
   "provenance": {
-    "generatedAt": "2026-12-01T11:52:46.933Z",
-    "gitSha": "5ba3df8c9b854ec44259e137e19b8762ed10f65a",
+    "generatedAt": "2026-12-01T14:01:37.351Z",
+    "gitSha": "1e376ecd1040ed2b210c6c35112644052f9c8f94",
     "gitDirty": false,
     "generator": "scripts/mcp-budget.ts",
     "inputKind": "measured"

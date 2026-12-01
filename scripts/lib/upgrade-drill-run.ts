@@ -16,6 +16,8 @@ import { instantiateStarterTemplateForProject } from "../../apps/studio-api/src/
 import type { StudioApiEnv } from "../../apps/studio-api/src/index.ts";
 import type { CallLine, StudioCall } from "./live-studio.ts";
 import type { UpgradeReleases } from "./upgrade-drill.ts";
+import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
+import { signInByEmailCode } from "./auth-profile-drill.ts";
 
 /** How two versions exist in the drill, as recorded in its evidence. */
 export const UPGRADE_DRILL_MECHANISM =
@@ -100,6 +102,11 @@ export function failedAnswer(res: { status: number; text: string; headers?: Head
 }
 
 export interface UpgradeDrillParams {
+  /**
+   * Story 6.17: the access key of a deployed environment. The reference app runs core-auth's "free" auth profile, so the
+   * drill's user signs up by emailed code, read from that environment's outbox with its key (the user's client never sends it).
+   */
+  accessKeyFor: (envName: "preview" | "production") => string;
   /** Studio on release A (the catalog it was booted on). */
   call: StudioCall;
   /** The same Studio state served by a Studio on another catalog. */
@@ -205,10 +212,22 @@ export async function runUpgradeDrill(p: UpgradeDrillParams): Promise<void> {
   p.setPhase("checks-a");
   const health = await waitHealthy(origin);
   const email = `upgrade-${p.randomHex(4)}@tangebricks.test`;
-  const password = `Pw-${p.randomHex(12)}!`;
-  p.secrets.drillUserPassword = password;
   const owner = p.createCookieClient(p.workerFetch, origin);
-  const signUp = await owner.request("POST", "/api/auth/sign-up/email", { email, password, name: "Upgrade Drill User" });
+  // Story 6.17: sign-up by emailed code (the reference app's "free" auth profile has no passwords).
+  const codeSignUp = await signInByEmailCode({
+    workerFetch: p.workerFetch,
+    origin,
+    accessKey: p.accessKeyFor("production"),
+    keyHeader: KEY_HEADER,
+    sleep: p.sleep,
+    pollTimeoutMs: p.pollTimeoutMs,
+    pollIntervalMs: p.pollIntervalMs,
+    client: owner,
+    email,
+    name: "Upgrade Drill User",
+  });
+  if (codeSignUp.code) p.secrets.drillSignUpCode = codeSignUp.code;
+  const signUp = codeSignUp.signIn;
   if (typeof signUp.json.token === "string" && signUp.json.token) p.secrets.drillSignUpToken = signUp.json.token;
   const workspaceName = `Upgrade drill ${p.randomHex(2)}`;
   const created = await owner.request("POST", "/api/workspaces", { name: workspaceName });
@@ -216,7 +235,11 @@ export async function runUpgradeDrill(p: UpgradeDrillParams): Promise<void> {
   must("production /healthz at A", health === 200, { health });
   must("signing up on production at A", signUp.status === 200, failedAnswer(signUp));
   must("creating a workspace on production at A", created.status === 201, failedAnswer(created));
-  /** The app works and the data made at A is still there: a fresh client signs in as that user and lists the workspace. */
+  /**
+   * The app works and the data made at A is still there: a fresh client holding that user's session (story 6.17: the
+   * session from the code sign-up; a new code per check would run into the per-address send limit) reads /auth/me and
+   * lists the workspace.
+   */
   const checks = async (label: string) => {
     const healthz = await waitHealthy(origin);
     const client = p.createCookieClient(p.workerFetch, origin);
@@ -225,8 +248,8 @@ export async function runUpgradeDrill(p: UpgradeDrillParams): Promise<void> {
       landing = await client.request("GET", "/");
       if (landing.status === 200 && landing.text.includes("<title>")) break;
     }
-    const signIn = await client.request("POST", "/api/auth/sign-in/email", { email, password });
-    if (typeof signIn.json.token === "string" && signIn.json.token) p.secrets[`drillSignIn_${label}`] = signIn.json.token;
+    for (const [name, value] of owner.jar) client.jar.set(name, value);
+    const signIn = await client.request("GET", "/api/auth/me");
     for (const [name, value] of client.jar) p.secrets[`drill_cookie_${label}_${name}`] = value;
     const listed = await client.request("GET", "/api/workspaces");
     const names = ((listed.json.workspaces as Array<{ name?: string }> | undefined) ?? []).map((w) => w.name);

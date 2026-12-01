@@ -166,11 +166,20 @@ describe("the reference app in public mode (workerd, real core-auth)", () => {
     // liveness without a key
     expect((await send("/healthz")).status).toBe(200);
 
-    // a cookie client, no key: sign up, sign in, create a workspace
+    // a cookie client, no key: sign up by emailed code (story 6.17: the reference app runs core-auth's "free" profile, so a
+    // password sign-up is refused), sign in, create a workspace. The code is read from the app's outbox table.
     const email = `public-${crypto.randomUUID().slice(0, 8)}@example.test`;
-    const signUp = await send("/api/auth/sign-up/email", json({ email, password: "public-mode-pass-1234", name: "Public" }));
-    expect(signUp.status).toBe(200);
-    const signIn = await send("/api/auth/sign-in/email", json({ email, password: "public-mode-pass-1234" }));
+    const passwordSignUp = await send("/api/auth/sign-up/email", json({ email, password: "public-mode-pass-1234", name: "Public" }));
+    expect(passwordSignUp.status).toBe(403);
+    const codeSent = await send("/api/auth/email-otp/send-verification-otp", json({ email, type: "sign-in" }));
+    expect(codeSent.status).toBe(200);
+    const mail = await db
+      .prepare("SELECT body_text FROM msg_transactional_outbox WHERE recipient = ? AND kind = 'email-otp'")
+      .bind(email)
+      .first<{ body_text: string }>();
+    const otp = /\b(\d{6})\b/.exec(mail?.body_text ?? "")?.[1] ?? "";
+    expect(otp).toMatch(/^\d{6}$/);
+    const signIn = await send("/api/auth/sign-in/email-otp", json({ email, otp, name: "Public" }));
     expect(signIn.status).toBe(200);
     const cookie = (signIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     expect(cookie).toContain("better-auth.session_token=");

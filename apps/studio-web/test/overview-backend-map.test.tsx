@@ -183,7 +183,7 @@ describe("Story 2.3: Project Overview and generated Backend Map", () => {
     const outlineRegion = screen.getByRole("region", { name: "Backend Map Outline" });
     expect(outlineRegion).toBeDefined();
     expect(outlineRegion.textContent).toContain("Identity Provider:");
-    expect(outlineRegion.textContent).toContain("Enabled Bricks (8)");
+    expect(outlineRegion.textContent).toContain("Enabled Bricks (9)");
     expect(outlineRegion.textContent).toContain("Capability Wiring");
   });
 

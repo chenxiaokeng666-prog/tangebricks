@@ -116,7 +116,7 @@ async function world(options: { identity?: "stub" | "core-auth"; extraBricks?: s
     body: {
       ops: [
         { opId: "s-ws", type: "enable_brick", brickId: "multi-workspace", config: {} },
-        { opId: "s-auth", type: "enable_brick", brickId: "core-auth", config: {} },
+        { opId: "s-auth", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
         ...(options.extraBricks ?? []).map((brickId) => ({ opId: `s-${brickId}`, type: "enable_brick", brickId, config: {} })),
         { opId: "s-id", type: "set_identity", identity: options.identity ?? "stub" },
       ],
@@ -181,7 +181,13 @@ describe("story 1.19: generated secrets on an approved preview deploy", () => {
     expect(plan.isError, plan.text).toBe(false);
     expect(plan.json.blockers).toEqual([]);
     expect(plan.json.willGenerateSecrets).toEqual(["BETTER_AUTH_SECRET"]);
-    expect(plan.json.optionalSecretsNotConfigured).toEqual(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]);
+    expect(plan.json.optionalSecretsNotConfigured).toEqual([
+      "GITHUB_CLIENT_ID",
+      "GITHUB_CLIENT_SECRET",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "TURNSTILE_SECRET_KEY",
+    ]);
     const httpPlan = await call(`/api/projects/${w.project}/environments/preview/plan`, { token: w.owner.token, body: {} });
     expect(httpPlan.body.secrets).toEqual(
       expect.arrayContaining([
@@ -327,7 +333,7 @@ describe("story 1.19: generated secrets on an approved preview deploy", () => {
       project: w.project,
       identity: "core-auth",
       bricks: [
-        { id: "core-auth", config: {} },
+        { id: "core-auth", config: { authProfile: "paid" } },
         { id: "credit-wallet", config: {} },
         { id: "dynamic-entities", config: {} },
         { id: "multi-workspace", config: {} },

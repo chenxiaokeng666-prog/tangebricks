@@ -64,10 +64,18 @@ describe("the reference app's bundle", () => {
     const call = (path: string, init: RequestInit = {}) => mf.dispatchFetch(`${origin}${path}`, init as never) as unknown as Promise<Response>;
     expect((await call("/healthz")).status).toBe(200);
     expect((await call("/api/workspaces")).status).toBe(401);
-    const signUp = await call("/api/auth/sign-up/email", {
+    // Story 6.17: the reference app runs core-auth's "free" profile: a password sign-up is refused (403
+    // PASSWORDS_DISABLED) and sign-up is by emailed code, whose send answers without the key.
+    const passwordSignUp = await call("/api/auth/sign-up/email", {
       method: "POST",
       headers: { "content-type": "application/json", origin },
       body: JSON.stringify({ email: "bundle@example.test", password: "bundle-pass-123456", name: "Bundle" }),
+    });
+    expect(passwordSignUp.status).toBe(403);
+    const signUp = await call("/api/auth/email-otp/send-verification-otp", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({ email: "bundle@example.test", type: "sign-in" }),
     });
     expect(signUp.status).toBe(200);
     for (const path of [WORKFLOW_RUNS_PATH, "/__px/events", "/poc/wallet", "/readyz", "/demo"]) {

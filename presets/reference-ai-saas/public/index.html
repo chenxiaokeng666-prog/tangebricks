@@ -10,30 +10,50 @@
   <body>
     <header>
       <h1>Your AI SaaS</h1>
-      <p>Sign up, sign in and create your first workspace. Credits, plans and usage metering are wired in behind the API.</p>
+      <p>Sign up with an emailed code, sign in and create your first workspace. Credits, plans and usage metering are wired in behind the API.</p>
     </header>
     <main>
       <section id="signed-out">
-        <form id="sign-up" autocomplete="on">
-          <h2>Create an account</h2>
-          <label>Name <input name="name" required maxlength="100" autocomplete="name" /></label>
+        <form id="email-code" autocomplete="on">
+          <h2>Sign up or sign in</h2>
+          <p>We email you a 6-digit code. New here? The code creates your account.</p>
           <label>Email <input name="email" type="email" required autocomplete="email" /></label>
-          <label>Password <input name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
-          <button type="submit">Sign up</button>
+          <button type="submit">Email me a code</button>
         </form>
-        <form id="sign-in" autocomplete="on">
-          <h2>Sign in</h2>
-          <label>Email <input name="email" type="email" required autocomplete="email" /></label>
-          <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
+        <form id="email-code-verify" autocomplete="off" hidden>
+          <h2>Enter your code</h2>
+          <p>Sent to <strong id="code-email"></strong>. It works once, for 5 minutes.</p>
+          <label>Code <input name="otp" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" /></label>
+          <label>Your name (new accounts) <input name="name" maxlength="100" autocomplete="name" /></label>
           <button type="submit">Sign in</button>
+          <button id="code-back" type="button">Use another email</button>
         </form>
-        <form id="forgot-password" autocomplete="on">
-          <h2>Forgot your password?</h2>
-          <label>Email <input name="email" type="email" required autocomplete="email" /></label>
-          <button type="submit">Email me a reset link</button>
-        </form>
+        <div id="social" hidden>
+          <h2>Or continue with</h2>
+          <p id="social-buttons"></p>
+        </div>
+        <div id="password-forms" hidden>
+          <form id="sign-up" autocomplete="on">
+            <h2>Create an account</h2>
+            <label>Name <input name="name" required maxlength="100" autocomplete="name" /></label>
+            <label>Email <input name="email" type="email" required autocomplete="email" /></label>
+            <label>Password <input name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
+            <button type="submit">Sign up</button>
+          </form>
+          <form id="sign-in" autocomplete="on">
+            <h2>Sign in</h2>
+            <label>Email <input name="email" type="email" required autocomplete="email" /></label>
+            <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
+            <button type="submit">Sign in</button>
+          </form>
+          <form id="forgot-password" autocomplete="on">
+            <h2>Forgot your password?</h2>
+            <label>Email <input name="email" type="email" required autocomplete="email" /></label>
+            <button type="submit">Email me a reset link</button>
+          </form>
+        </div>
         <form id="magic-link" autocomplete="on">
-          <h2>Sign in without a password</h2>
+          <h2>Or sign in with a link</h2>
           <label>Email <input name="email" type="email" required autocomplete="email" /></label>
           <button type="submit">Email me a sign-in link</button>
         </form>

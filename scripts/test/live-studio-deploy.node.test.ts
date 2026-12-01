@@ -57,6 +57,7 @@ import {
   ROLLBACK_DRILL_RESULT_FILE,
 } from "../live-studio-deploy.ts";
 import type { CallLine } from "../live-studio-deploy.ts";
+import type { TailSocket } from "../lib/auth-profile-drill.ts";
 import {
   UPGRADE_DRILL_BRICK,
   bumpVersion,
@@ -665,13 +666,22 @@ describe("the write guard", () => {
 });
 
 describe("scripts/live-studio-deploy.ts --blueprint core-auth (story 1.19), offline against the fake Cloudflare", () => {
-  /** Stands in for the deployed core-auth Worker: /healthz and Better Auth's email sign-up and sign-in, which answer only
-   * when the upload carried nodejs_compat and the Worker holds BETTER_AUTH_SECRET (as better-auth needs both). */
+  /** Stands in for the deployed core-auth Worker: /healthz and (story 6.17, the free auth profile) Better Auth's
+   * email-code sign-up and sign-in with the code in the outbox, which answer only when the upload carried nodejs_compat and
+   * the Worker holds BETTER_AUTH_SECRET (as better-auth needs both). */
   function coreAuthWorker(fake: FakeCloudflare, options: { leakySignIn?: boolean } = {}) {
-    const users = new Map<string, string>();
+    const codes = new Map<string, string>();
+    const users = new Set<string>();
+    const outbox: Array<{ kind: string; recipient: string; body: string }> = [];
     const base = workerSimulator(fake);
     return async (request: Request): Promise<Response> => {
       const url = new URL(request.url);
+      if (url.pathname === "/api/message-outbox") {
+        const script = url.hostname.split(".")[0]!;
+        if (request.headers.get(KEY_HEADER) !== fake.secretOf(script, "POC_ACCESS_KEY")) return new Response("{}", { status: 404 });
+        const messages = outbox.filter((m) => m.recipient === url.searchParams.get("recipient")).reverse();
+        return new Response(JSON.stringify({ messages }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (!url.pathname.startsWith("/api/auth/")) return base(request);
       const script = url.hostname.split(".")[0]!;
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -680,17 +690,22 @@ describe("scripts/live-studio-deploy.ts --blueprint core-auth (story 1.19), offl
         return json(500, { error: "No such module node:crypto" });
       if (!fake.secretOf(script, "BETTER_AUTH_SECRET")) return json(500, { error: "Missing required secret BETTER_AUTH_SECRET" });
       if (request.headers.get("origin") !== url.origin) return json(403, { code: "MISSING_OR_NULL_ORIGIN" });
-      const body = (await request.json()) as { email: string; password: string };
-      if (url.pathname === "/api/auth/sign-up/email") {
-        users.set(body.email, body.password);
-        return json(200, { token: `session-${randomBytes(8).toString("hex")}`, user: { email: body.email } });
+      const body = (await request.json()) as { email: string; otp?: string; type?: string };
+      if (url.pathname === "/api/auth/sign-up/email" || url.pathname === "/api/auth/sign-in/email") return json(403, { error: { code: "PASSWORDS_DISABLED" } });
+      if (url.pathname === "/api/auth/email-otp/send-verification-otp") {
+        const code = String(100000 + (randomBytes(3).readUIntBE(0, 3) % 900000));
+        codes.set(body.email, code);
+        outbox.push({ kind: "email-otp", recipient: body.email, body: `Your sign-in code is ${code}` });
+        return json(200, { success: true });
       }
-      if (url.pathname === "/api/auth/sign-in/email") {
-        // a Worker that fails sign-in and echoes its signing secret in the error: the proof must still hide it everywhere
-        if (options.leakySignIn) return json(500, { message: `sign-in broke; secret was ${fake.secretOf(script, "BETTER_AUTH_SECRET")}` });
-        return users.get(body.email) === body.password
-          ? json(200, { token: `session-${randomBytes(8).toString("hex")}`, user: { email: body.email } })
-          : json(401, {});
+      if (url.pathname === "/api/auth/sign-in/email-otp") {
+        // a Worker that fails the second sign-in and echoes its signing secret in the error: the proof must still hide it
+        if (options.leakySignIn && users.has(body.email))
+          return json(500, { message: `sign-in broke; secret was ${fake.secretOf(script, "BETTER_AUTH_SECRET")}` });
+        if (!body.otp || codes.get(body.email) !== body.otp) return json(400, { code: "INVALID_OTP" });
+        codes.delete(body.email);
+        users.add(body.email);
+        return json(200, { token: `session-${randomBytes(8).toString("hex")}`, user: { email: body.email } });
       }
       return json(404, {});
     };
@@ -750,7 +765,7 @@ describe("scripts/live-studio-deploy.ts --blueprint core-auth (story 1.19), offl
       readGeneratedSecret: async (studio, project, name) => (generated = await readGeneratedSecretFromVault(studio, project, name)),
     });
     expect(result.completed).toBe(false);
-    expect(result.stoppedBecause).toMatch(/email sign-in on the deployed preview failed/);
+    expect(result.stoppedBecause).toMatch(/email-code sign-in on the deployed preview failed/);
     expect(generated).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(result.stoppedBecause).not.toContain(generated!);
     expect(lines.join(" ")).not.toContain(generated!);
@@ -765,7 +780,7 @@ describe("scripts/live-studio-deploy.ts --blueprint core-auth (story 1.19), offl
     const { fake, deps } = world();
     const result = await runLiveStudioDeploy({ ...deps, blueprint: "core-auth", workerFetch: coreAuthWorker(fake) }); // testBundle imports nothing from node:
     expect(result.completed).toBe(false);
-    expect(result.stoppedBecause).toMatch(/email sign-up on the deployed preview failed/);
+    expect(result.stoppedBecause).toMatch(/email-code sign-up on the deployed preview failed/);
     expect(result.teardown!.leftBehind).toEqual([]);
   });
 });
@@ -786,7 +801,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     const sessions = new Map<string, string>();
     const workspaces = new Map<string, string[]>();
     const outbox: Array<{ kind: string; recipient: string; body: string }> = [];
-    const resetTokens = new Map<string, string>();
+    const otpCodes = new Map<string, string>();
     const linkTokens = new Map<string, string>();
     // Story 3.8: API keys (minted by a signed-in owner), the usage_ledgers entity behind them, the audit log, and /mcp as
     // the real sdk handler with the reference template's own derived tools.
@@ -982,11 +997,24 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         sessions.set(token, email);
         return json(200, { token, user: { email } }, { "set-cookie": `better-auth.session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Lax` });
       };
-      if (url.pathname === "/api/auth/sign-up/email") {
-        users.set(body.email!, body.password!);
+      // Story 6.17: core-auth's "free" auth profile: passwords refused, sign-up and sign-in by emailed code.
+      if (url.pathname === "/api/auth/methods")
+        return json(200, { profile: "free", passwords: false, emailOtp: true, magicLink: true, passkeys: false, social: [] });
+      if (["/api/auth/sign-up/email", "/api/auth/sign-in/email", "/api/auth/request-password-reset", "/api/auth/reset-password"].includes(url.pathname))
+        return json(403, { error: { code: "PASSWORDS_DISABLED", message: "Passwords are off for this app", methods: "/api/auth/methods" } });
+      if (url.pathname === "/api/auth/email-otp/send-verification-otp") {
+        const code = String(100000 + (randomBytes(3).readUIntBE(0, 3) % 900000));
+        otpCodes.set(body.email!, code);
+        outbox.push({ kind: "email-otp", recipient: body.email!, body: `Your sign-in code is ${code}` });
+        return json(200, { success: true });
+      }
+      if (url.pathname === "/api/auth/sign-in/email-otp") {
+        const otp = (body as { otp?: string }).otp;
+        if (!otp || otpCodes.get(body.email!) !== otp) return json(400, { code: "INVALID_OTP" });
+        otpCodes.delete(body.email!);
+        users.set(body.email!, "");
         return signIn(body.email!);
       }
-      if (url.pathname === "/api/auth/sign-in/email") return users.get(body.email!) === body.password ? signIn(body.email!) : json(401, {});
       if (url.pathname === "/api/auth/sign-out") {
         if (cookie) sessions.delete(cookie);
         return json(200, { success: true }, { "set-cookie": "better-auth.session_token=; Max-Age=0; Path=/" });
@@ -994,27 +1022,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       if (url.pathname === "/api/message-outbox") {
         if (request.headers.get(KEY_HEADER) !== fake.secretOf(script, "POC_ACCESS_KEY")) return json(404, {});
         const recipient = url.searchParams.get("recipient");
-        return json(200, { messages: outbox.filter((m) => m.recipient === recipient) });
-      }
-      if (url.pathname === "/api/auth/request-password-reset") {
-        if (users.has(body.email!)) {
-          const token = randomBytes(12).toString("hex");
-          resetTokens.set(token, body.email!);
-          outbox.push({
-            kind: "password-reset",
-            recipient: body.email!,
-            body: `Open ${url.origin}/#reset-token=${token} to reset.`,
-          });
-        }
-        return json(200, { status: true, message: "If this email exists in our system, check your email for the reset link" });
-      }
-      if (url.pathname === "/api/auth/reset-password") {
-        const token = (body as { token?: string }).token ?? "";
-        const owner = resetTokens.get(token);
-        if (!owner) return json(400, { code: "INVALID_TOKEN" });
-        resetTokens.delete(token);
-        users.set(owner, (body as { newPassword?: string }).newPassword!);
-        return json(200, { status: true });
+        return json(200, { messages: outbox.filter((m) => m.recipient === recipient).reverse() });
       }
       if (url.pathname === "/api/auth/sign-in/magic-link") {
         if (users.has(body.email!)) {
@@ -1195,7 +1203,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
   });
 
   test(
-    "a no-key cookie client loads the landing page, signs up, signs in, creates a workspace, resets its password through the outbox and signs in by a sign-in link once; unchanged redeploy writes nothing; a changed page is served; teardown leaves nothing",
+    "a no-key cookie client loads the landing page, is refused a password, signs up and in by emailed code, creates a workspace, is refused a password reset and signs in by a sign-in link once; unchanged redeploy writes nothing; a changed page is served; teardown leaves nothing",
     { timeout: 180_000 },
     async () => {
       const { fake, root, lines, deps } = world();
@@ -1215,6 +1223,9 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         accessKeySent: false,
         landing: { status: 200, isTemplatePage: true, securityHeaders: { xContentTypeOptions: "nosniff" } },
         noSessionWorkspaces: 401,
+        authMethods: { status: 200, profile: "free", passwords: false, emailOtp: true },
+        passwordSignUp: { status: 403, code: "PASSWORDS_DISABLED" },
+        codeMails: { signUp: true, signIn: true },
         signUp: 200,
         signIn: 200,
         sessionCookie: true,
@@ -1226,22 +1237,8 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       });
       expect(steps.email).toMatchObject({
         accessKeySentByClient: false,
-        reset: {
-          requestKnown: 200,
-          sameAnswerForUnknownEmail: true,
-          outboxReadWithoutKey: 404,
-          outboxWithoutKeyLikeMissingPath: true,
-          outboxReadWithKey: 200,
-          mailFound: true,
-          linkToAppPage: true,
-          tokenOnlyInFragment: true,
-          complete: 200,
-          secondUseOfToken: 400,
-          oldPasswordSignIn: 401,
-          newPasswordSignIn: 200,
-          meAfterReset: { status: 200, sameUser: true },
-          tokenInAnyAnswer: false,
-        },
+        passwordReset: { requestKnown: 403, requestUnknown: 403, code: "PASSWORDS_DISABLED", sameAnswerForUnknownEmail: true, resetMailsInOutbox: 0 },
+        outbox: { readWithoutKey: 404, withoutKeyLikeMissingPath: true, readWithKey: 200 },
         magicLink: {
           request: 200,
           mailFound: true,
@@ -1251,7 +1248,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           firstUse: { status: 200, sessionCookie: true },
           meByLink: { status: 200, sameUser: true },
           secondUse: { status: 400, refused: true },
-          passwordStillSignsInAfterLink: 200,
+          codeSignInAfterLink: 200,
           tokenInAnyAnswer: false,
         },
       });
@@ -1322,6 +1319,93 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       ...patch,
     };
   };
+  /** Story 6.17: a stand-in for the tail's WebSocket; `emit` delivers one trace event while it is open. */
+  function fakeTailSocket() {
+    const listeners: Record<string, Array<(event: { data: unknown }) => void>> = {};
+    let open = false;
+    const urls: string[] = [];
+    const socket = {
+      addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+        (listeners[type] ??= []).push(listener);
+        if (type === "open")
+          queueMicrotask(() => {
+            open = true;
+            listener({ data: null });
+          });
+      },
+      close() {
+        open = false;
+      },
+    };
+    return {
+      connect: (url: string) => {
+        urls.push(url);
+        return socket as unknown as TailSocket;
+      },
+      emit(event: Record<string, unknown>) {
+        if (open) for (const listener of listeners.message ?? []) listener({ data: JSON.stringify(event) });
+      },
+      urls,
+      isOpen: () => open,
+    };
+  }
+
+  for (const overCpu of [false, true]) {
+    test(
+      `story 6.17 --auth-profile-check: the tail opens before the auth traffic and the redeploy; ${overCpu ? "an exceededCpu on a code sign-in stops the proof" : "no auth route over its CPU limit passes"}; the tail is deleted and everything torn down`,
+      { timeout: 180_000 },
+      async () => {
+        const { fake, lines, deps } = world();
+        const tail = fakeTailSocket();
+        const app = referenceWorker(fake);
+        const result = await runLiveStudioDeploy({
+          ...deps,
+          blueprint: "reference-ai-saas",
+          authProfileCheck: true,
+          connectTail: tail.connect,
+          bundle: assetBundle,
+          workerFetch: async (request) => {
+            const answer = await app(request);
+            const path = new URL(request.url).pathname;
+            tail.emit({
+              outcome: overCpu && path === "/api/auth/sign-in/email-otp" ? "exceededCpu" : "ok",
+              event: { request: { url: request.url, method: request.method } },
+            });
+            return answer;
+          },
+        });
+        const steps = result.steps as Record<string, Record<string, unknown>>;
+        expect(tail.urls).toHaveLength(1);
+        expect(steps.cpuTail).toMatchObject({ opened: true });
+        // the tail was asked for this run's own preview Worker, and deleted again
+        const tailCalls = fake.requests.filter((r) => /\/tails(\/|$)/.test(r.path));
+        expect(tailCalls.map((r) => r.method)).toEqual(["POST", "DELETE"]);
+        expect(tailCalls[0]!.path).toMatch(/\/workers\/scripts\/px-tangebricks-test-[0-9a-f]{8}-preview\/tails$/);
+        expect(tail.isOpen()).toBe(false);
+        if (overCpu) {
+          expect(result.completed).toBe(false);
+          expect(result.stoppedBecause, lines.join("\n")).toMatch(/no exceededCpu \/ 1102 on any auth route in the tail/);
+        } else {
+          expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+          expect(result.completed).toBe(true);
+          expect(steps.cpuTail).toMatchObject({ exceededCpu: [], codeSignInAfterRedeploy: 200, passwordSignInAfterRedeploy: 403, tailDeleted: true });
+          expect(Number(steps.cpuTail!.authEvents)).toBeGreaterThanOrEqual(4);
+        }
+        expect(result.teardown!.leftBehind).toEqual([]);
+      },
+    );
+  }
+
+  test("story 6.17 --auth-profile-check is refused outside the reference proof and beside the other drills, before anything is sent", async () => {
+    const { deps } = world();
+    await expect(runLiveStudioDeploy({ ...deps, blueprint: "core-auth", authProfileCheck: true })).rejects.toThrow(
+      /--auth-profile-check runs only with --blueprint reference-ai-saas/,
+    );
+    await expect(runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", authProfileCheck: true, ejectCheck: true })).rejects.toThrow(
+      /cannot run with --upgrade-check, --rollback-check or --eject-check/,
+    );
+  });
+
   /** The version of the drill brick in the lock a bundle is asked to build. */
   const lockedVersion = (files: Record<string, string>) =>
     (JSON.parse(files["project.json"] ?? "{}") as { bricks?: Array<{ id: string; version: string }> }).bricks?.find((b) => b.id === UPGRADE_DRILL_BRICK)
@@ -1421,12 +1505,12 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         bundleSources: releaseBundleSources([releases.a, releases.b]),
         bundle: async (input) => {
           bundles += 1;
-          // from B's production build on, sign-in fails
+          // from B's production build on, the session check (GET /api/auth/me) fails
           if (input.envName === "production" && lockedVersion(input.files) === releases.b.brickVersion) brokenFrom = bundles;
           return assetBundle(input);
         },
         workerFetch: async (request) =>
-          bundles >= brokenFrom && new URL(request.url).pathname === "/api/auth/sign-in/email"
+          bundles >= brokenFrom && new URL(request.url).pathname === "/api/auth/me"
             ? new Response(JSON.stringify({ error: { code: "INTERNAL", message: "Missing required secret BETTER_AUTH_SECRET" } }), {
                 status: 500,
                 headers: { "content-type": "application/json", "cf-ray": "8f00drill0000-SIN" },

@@ -62,7 +62,7 @@ describe("Story 8.2 — Immutable Audit Log & All 8 Privileged Action Categories
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         ops: [
-          { opId: "op-0", type: "enable_brick", brickId: "core-auth" },
+          { opId: "op-0", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
           { opId: "op-00", type: "set_identity", identity: "core-auth" },
           { opId: "op-1", type: "enable_brick", brickId: "multi-workspace" },
           { opId: "op-2", type: "enable_brick", brickId: "dynamic-entities" },

@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-12-01T11:22:33.024Z",
-  "finishedAt": "2026-12-01T11:25:16.028Z",
+  "commandStartedAt": "2026-12-01T13:38:01.819Z",
+  "finishedAt": "2026-12-01T13:41:15.297Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-adf5b0d0",
-  "prefix": "px-tangebricks-test-adf5b0d0-",
+  "project": "tangebricks-test-d4343781",
+  "prefix": "px-tangebricks-test-d4343781-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -31,7 +31,7 @@
     },
     "deploy_preview": {
       "action": "create",
-      "workerUrl": "https://px-tangebricks-test-adf5b0d0-preview.<account-subdomain>.workers.dev",
+      "workerUrl": "https://px-tangebricks-test-d4343781-preview.<account-subdomain>.workers.dev",
       "healthzWithoutKey": 200
     },
     "deployedLlmCaps": {
@@ -53,13 +53,23 @@
       "planCatalog": "free:0:month,pro:100:month",
       "planCredits": "free:100,pro:1000"
     },
+    "cpuTail": {
+      "opened": true,
+      "script": "px-tangebricks-test-d4343781-preview",
+      "eventsSeen": 52,
+      "authEvents": 17,
+      "exceededCpu": [],
+      "codeSignInAfterRedeploy": 200,
+      "passwordSignInAfterRedeploy": 403,
+      "tailDeleted": true
+    },
     "publicClient": {
       "accessKeySent": false,
       "landing": {
         "status": 200,
         "contentType": "text/html",
         "isTemplatePage": true,
-        "bytes": 3152,
+        "bytes": 4305,
         "securityHeaders": {
           "contentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
           "xContentTypeOptions": "nosniff",
@@ -71,6 +81,20 @@
         "contentType": "text/javascript"
       },
       "noSessionWorkspaces": 401,
+      "authMethods": {
+        "status": 200,
+        "profile": "free",
+        "passwords": false,
+        "emailOtp": true
+      },
+      "passwordSignUp": {
+        "status": 403,
+        "code": "PASSWORDS_DISABLED"
+      },
+      "codeMails": {
+        "signUp": true,
+        "signIn": true
+      },
       "signUp": 200,
       "signOut": 200,
       "signIn": 200,
@@ -81,7 +105,7 @@
       },
       "workspaceCreated": {
         "status": 201,
-        "name": "Reference workspace 1fea"
+        "name": "Reference workspace 74d6"
       },
       "workspaceListed": true,
       "workflowTriggerWithoutKey": 401,
@@ -182,25 +206,17 @@
     "email": {
       "accessKeySentByClient": false,
       "provider": "outbox (stored in the app's D1, delivered to nobody)",
-      "reset": {
-        "requestKnown": 200,
-        "requestUnknown": 200,
+      "passwordReset": {
+        "requestKnown": 403,
+        "requestUnknown": 403,
+        "code": "PASSWORDS_DISABLED",
         "sameAnswerForUnknownEmail": true,
-        "outboxReadWithoutKey": 404,
-        "outboxWithoutKeyLikeMissingPath": true,
-        "outboxReadWithKey": 200,
-        "mailFound": true,
-        "linkToAppPage": true,
-        "tokenOnlyInFragment": true,
-        "complete": 200,
-        "secondUseOfToken": 400,
-        "oldPasswordSignIn": 401,
-        "newPasswordSignIn": 200,
-        "meAfterReset": {
-          "status": 200,
-          "sameUser": true
-        },
-        "tokenInAnyAnswer": false
+        "resetMailsInOutbox": 0
+      },
+      "outbox": {
+        "readWithoutKey": 404,
+        "withoutKeyLikeMissingPath": true,
+        "readWithKey": 200
       },
       "magicLink": {
         "request": 200,
@@ -220,7 +236,7 @@
           "status": 400,
           "refused": true
         },
-        "passwordStillSignsInAfterLink": 200,
+        "codeSignInAfterLink": 200,
         "tokenInAnyAnswer": false
       }
     },
@@ -239,15 +255,15 @@
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-adf5b0d0-preview-graphs"
+        "name": "px-tangebricks-test-d4343781-preview-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-adf5b0d0-preview"
+        "name": "px-tangebricks-test-d4343781-preview"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-adf5b0d0-preview-db"
+        "name": "px-tangebricks-test-d4343781-preview-db"
       }
     ],
     "alreadyGone": [],
@@ -256,5 +272,5 @@
   "writesDuringRedeploy": -1,
   "blueprint": "reference-ai-saas",
   "callsFile": "studio-reference-app-calls.json",
-  "callsSha256": "e14c13101136f8c9bdd8acdc282f611a0fcd91a40a1506365a4aa084b8776f79"
+  "callsSha256": "f98e0cb445965ded2a17863d4d11f3f88f5969db7658b992bb66cb22877d92d4"
 }

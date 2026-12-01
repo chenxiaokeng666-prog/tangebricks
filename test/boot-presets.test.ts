@@ -33,7 +33,8 @@ interface BootTarget {
 const maxSet = computeMaxCompatible(catalog);
 const maxCompatibleBlueprint: BootTarget["blueprint"] = {
   project: maxSet.project,
-  bricks: maxSet.bricks,
+  // Story 6.17: the widest surface, so core-auth runs its "paid" profile (passwords as well as the passwordless methods).
+  bricks: maxSet.bricks.map((id) => (id === "core-auth" ? { id, config: { authProfile: "paid" } } : id)),
   entities: [
     {
       name: "records",
@@ -159,6 +160,28 @@ function getUnauthenticatedProbe(brickId: string, entityName?: string): { method
   }
 }
 
+/**
+ * Story 6.17: signs a user up (or in) the way the app's core-auth profile allows: by password on "paid", by an emailed
+ * code on "free" (the default; the code is read from the omnichannel-outbound outbox table, as the live drill reads it).
+ */
+async function authenticate(app: WorkerApp, passwords: boolean, kind: "sign-up" | "sign-in", email: string, name: string): Promise<Response> {
+  const password = `${email.split("@")[0]}-password-1234`;
+  if (passwords) {
+    return kind === "sign-up"
+      ? sendRequest(app, "/api/auth/sign-up/email", { method: "POST", body: { email, password, name } })
+      : sendRequest(app, "/api/auth/sign-in/email", { method: "POST", body: { email, password } });
+  }
+  const sent = await sendRequest(app, "/api/auth/email-otp/send-verification-otp", { method: "POST", body: { email, type: "sign-in" } });
+  expect(sent.status).toBe(200);
+  const mail = await db
+    .prepare("SELECT body_text FROM msg_transactional_outbox WHERE recipient = ? AND kind = 'email-otp' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .bind(email)
+    .first<{ body_text: string }>();
+  const otp = /\b(\d{6})\b/.exec(mail?.body_text ?? "")?.[1];
+  expect(otp).toMatch(/^\d{6}$/);
+  return sendRequest(app, "/api/auth/sign-in/email-otp", { method: "POST", body: { email, otp, name } });
+}
+
 async function sendRequest(
   app: WorkerApp,
   path: string,
@@ -228,25 +251,28 @@ describe.each(BOOT_TARGETS)("preset boot in workerd: $name", ({ name, blueprint 
     const tokenByUser: Record<string, string> = {};
 
     if (usesRealAuth) {
+      // Story 6.17: core-auth's profile decides how people sign up: passwords on "paid", an emailed code on "free".
+      const authEntry = blueprint.bricks.find((b) => (typeof b === "string" ? b : b.id) === "core-auth");
+      const passwords = typeof authEntry === "object" && authEntry.config?.authProfile === "paid";
+      if (!passwords) {
+        const refused = await sendRequest(app, "/api/auth/sign-up/email", {
+          method: "POST",
+          body: { email: "alice@example.com", password: "alice-password-1234", name: "Alice" },
+        });
+        expect(refused.status).toBe(403);
+        expect(((await refused.json()) as { error: { code: string } }).error.code).toBe("PASSWORDS_DISABLED");
+      }
+
       // Sign up Alice via Better Auth, then sign in to get a fresh session token
-      const signUpAlice = await sendRequest(app, "/api/auth/sign-up/email", {
-        method: "POST",
-        body: { email: "alice@example.com", password: "alice-password-1234", name: "Alice" },
-      });
+      const signUpAlice = await authenticate(app, passwords, "sign-up", "alice@example.com", "Alice");
       expect(signUpAlice.status).toBe(200);
 
-      const signInAlice = await sendRequest(app, "/api/auth/sign-in/email", {
-        method: "POST",
-        body: { email: "alice@example.com", password: "alice-password-1234" },
-      });
+      const signInAlice = await authenticate(app, passwords, "sign-in", "alice@example.com", "Alice");
       expect(signInAlice.status).toBe(200);
       tokenByUser.alice = ((await signInAlice.json()) as { token: string }).token;
 
       // Sign up Bob via Better Auth
-      const signUpBob = await sendRequest(app, "/api/auth/sign-up/email", {
-        method: "POST",
-        body: { email: "bob@example.com", password: "bob-password-1234", name: "Bob" },
-      });
+      const signUpBob = await authenticate(app, passwords, "sign-up", "bob@example.com", "Bob");
       expect(signUpBob.status).toBe(200);
       tokenByUser.bob = ((await signUpBob.json()) as { token: string }).token;
 
@@ -258,10 +284,7 @@ describe.each(BOOT_TARGETS)("preset boot in workerd: $name", ({ name, blueprint 
       expect(forgedRes.status).toBe(401);
 
       // Expired session in D1 returns 401
-      const signUpCarol = await sendRequest(app, "/api/auth/sign-up/email", {
-        method: "POST",
-        body: { email: "carol@example.com", password: "carol-password-1234", name: "Carol" },
-      });
+      const signUpCarol = await authenticate(app, passwords, "sign-up", "carol@example.com", "Carol");
       expect(signUpCarol.status).toBe(200);
       const carolToken = ((await signUpCarol.json()) as { token: string }).token;
       // Story 0.14: the session row holds sha256(token), not the token.
@@ -278,10 +301,7 @@ describe.each(BOOT_TARGETS)("preset boot in workerd: $name", ({ name, blueprint 
 
       // Story 0.14: the generated entry mounts the CSRF guard on /api. A cookie-authenticated write from another
       // origin is refused and creates nothing; the same write from the app's own origin goes through.
-      const signInCookie = await sendRequest(app, "/api/auth/sign-in/email", {
-        method: "POST",
-        body: { email: "alice@example.com", password: "alice-password-1234" },
-      });
+      const signInCookie = await authenticate(app, passwords, "sign-in", "alice@example.com", "Alice");
       expect(signInCookie.status).toBe(200);
       const aliceCookie = (signInCookie.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
       expect(aliceCookie).toContain("better-auth.session_token=");

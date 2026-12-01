@@ -918,7 +918,7 @@ export async function runSelfCorrectionEvalSuite(params: {
     await invoke("apply_ops", {
       project,
       ops: [
-        { opId: "fix-s10-enable", type: "enable_brick", brickId: "core-auth" },
+        { opId: "fix-s10-enable", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
         {
           opId: "fix-s10-identity",
           type: issue.remediationOp!.kind,

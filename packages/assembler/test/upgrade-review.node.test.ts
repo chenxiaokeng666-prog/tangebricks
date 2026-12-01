@@ -15,7 +15,7 @@ const OTHER = "multi-workspace";
 const blueprint = {
   project: "review-test",
   identity: "core-auth",
-  bricks: ["multi-workspace", "core-auth", BRICK],
+  bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }, BRICK],
   entities: [],
 };
 

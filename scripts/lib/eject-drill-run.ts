@@ -31,6 +31,8 @@ import type { CallLine, StudioCall } from "./live-studio.ts";
 import type { CookieClient, EnvironmentBuild } from "./upgrade-drill-run.ts";
 import { failedAnswer } from "./upgrade-drill-run.ts";
 import { startWranglerProxy } from "./wrangler-proxy.ts";
+import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
+import { signInByEmailCode } from "./auth-profile-drill.ts";
 
 /** How the drill reaches Cloudflare and what it ejects with, as recorded in its evidence. */
 export const EJECT_DRILL_MECHANISM =
@@ -82,6 +84,12 @@ export interface EjectDrillParams {
   pollIntervalMs: number;
   readGeneratedSecret: () => Promise<string | null>;
   readEnvBuild: (envName: string) => Promise<EnvironmentBuild | null>;
+  /**
+   * Story 6.17: the preview's access key. The reference app runs core-auth's "free" auth profile, so users sign up and in
+   * by emailed code; every code (asked for on either Worker) lands in the one shared database's outbox, read through the
+   * preview Worker with this key. The users' clients never send it.
+   */
+  previewAccessKey: string;
   /** The preview's D1 database (this run's own), found by name through the guard. */
   previewDatabase: () => Promise<{ uuid: string; name: string }>;
   /** Read-only SELECTs on the preview database, through the guard. */
@@ -218,10 +226,26 @@ export async function runEjectDrill(p: EjectDrillParams): Promise<void> {
 
   p.setPhase("data-before");
   const email = `eject-${p.randomHex(4)}@tangebricks.test`;
-  const password = `Pw-${p.randomHex(12)}!`;
-  p.secrets.ejectDrillPassword = password;
+  /** Story 6.17: a sign-up or sign-in by emailed code on either Worker; the code is read from the shared outbox via preview. */
+  let codes = 0;
+  const byCode = async (client: CookieClient, address: string, name?: string) => {
+    const done = await signInByEmailCode({
+      workerFetch: p.workerFetch,
+      origin: previewOrigin,
+      accessKey: p.previewAccessKey,
+      keyHeader: KEY_HEADER,
+      sleep: p.sleep,
+      pollTimeoutMs: p.pollTimeoutMs,
+      pollIntervalMs: p.pollIntervalMs,
+      client,
+      email: address,
+      ...(name ? { name } : {}),
+    });
+    if (done.code) p.secrets[`ejectCode_${codes++}`] = done.code;
+    return done.signIn;
+  };
   const owner = p.createCookieClient(p.workerFetch, previewOrigin);
-  const signUp = await owner.request("POST", "/api/auth/sign-up/email", { email, password, name: "Eject Drill User" });
+  const signUp = await byCode(owner, email, "Eject Drill User");
   if (typeof signUp.json.token === "string" && signUp.json.token) p.secrets.ejectSignUpToken = signUp.json.token;
   must("signing up on the Tangebricks deploy", signUp.status === 200, failedAnswer(signUp));
   const before = `Before eject ${p.randomHex(2)}`;
@@ -366,7 +390,7 @@ export async function runEjectDrill(p: EjectDrillParams): Promise<void> {
     const landing = await visitor.request("GET", "/");
     must("the ejected Worker serves the landing page", landing.status === 200 && /<html/i.test(landing.text), failedAnswer(landing));
     const earlier = p.createCookieClient(p.workerFetch, ejectedOrigin);
-    const signIn = await earlier.request("POST", "/api/auth/sign-in/email", { email, password });
+    const signIn = await byCode(earlier, email);
     if (typeof signIn.json.token === "string" && signIn.json.token) p.secrets.ejectSignInToken = signIn.json.token;
     must("the earlier user signs in on the ejected Worker", signIn.status === 200, failedAnswer(signIn));
     const listed = await earlier.request("GET", "/api/workspaces");
@@ -374,10 +398,8 @@ export async function runEjectDrill(p: EjectDrillParams): Promise<void> {
     const names = ((listed.json.workspaces as Array<{ name?: string }> | undefined) ?? []).map((w) => String(w.name));
     must("their workspace is listed on the ejected Worker", listed.status === 200 && names.includes(before), { status: listed.status, listed: names.length });
     const newEmail = `eject-new-${p.randomHex(4)}@tangebricks.test`;
-    const newPassword = `Pw-${p.randomHex(12)}!`;
-    p.secrets.ejectNewPassword = newPassword;
     const newcomer = p.createCookieClient(p.workerFetch, ejectedOrigin);
-    const newSignUp = await newcomer.request("POST", "/api/auth/sign-up/email", { email: newEmail, password: newPassword, name: "Ejected App User" });
+    const newSignUp = await byCode(newcomer, newEmail, "Ejected App User");
     if (typeof newSignUp.json.token === "string" && newSignUp.json.token) p.secrets.ejectNewSignUpToken = newSignUp.json.token;
     must("a new user signs up on the ejected Worker", newSignUp.status === 200, failedAnswer(newSignUp));
     const after = `After eject ${p.randomHex(2)}`;
@@ -386,7 +408,7 @@ export async function runEjectDrill(p: EjectDrillParams): Promise<void> {
     must("the new user creates a workspace on the ejected Worker", createdAfter.status === 201, failedAnswer(createdAfter));
     // One database: the Tangebricks deploy sees what the ejected Worker wrote.
     const across = p.createCookieClient(p.workerFetch, previewOrigin);
-    const acrossSignIn = await across.request("POST", "/api/auth/sign-in/email", { email: newEmail, password: newPassword });
+    const acrossSignIn = await byCode(across, newEmail);
     if (typeof acrossSignIn.json.token === "string" && acrossSignIn.json.token) p.secrets.ejectAcrossToken = acrossSignIn.json.token;
     const acrossListed = await across.request("GET", "/api/workspaces");
     keepCookies(across, "across");

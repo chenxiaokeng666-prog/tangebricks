@@ -4,6 +4,7 @@
     "bricks": [
       "multi-workspace",
       "core-auth",
+      "omnichannel-outbound",
       "credit-wallet",
       "subscription-plans",
       "metered-usage",
@@ -141,6 +142,7 @@
     "bricks": [
       "multi-workspace",
       "core-auth",
+      "omnichannel-outbound",
       "rbac-policy",
       "audit-trail",
       "dynamic-entities",
@@ -254,6 +256,7 @@
     "bricks": [
       "multi-workspace",
       "core-auth",
+      "omnichannel-outbound",
       "credit-wallet",
       "subscription-plans",
       "binary-assets",
@@ -363,6 +366,7 @@
     "bricks": [
       "multi-workspace",
       "core-auth",
+      "omnichannel-outbound",
       "webhook-gateway",
       "integration-connections",
       "dynamic-entities",
@@ -545,6 +549,7 @@
     "bricks": [
       "multi-workspace",
       "core-auth",
+      "omnichannel-outbound",
       "credit-wallet",
       "subscription-plans",
       "metered-usage",

@@ -134,6 +134,9 @@ export function createGuardedFetch(params: {
     { method: "PATCH", sub: /^\/settings$/ },
     // Story 3.1: the static-assets upload session of this run's own Worker.
     { method: "POST", sub: /^\/assets-upload-session$/ },
+    // Story 6.17 (--auth-profile-check): a live tail of this run's own Worker (it only reads its events) and its removal.
+    { method: "POST", sub: /^\/tails$/ },
+    { method: "DELETE", sub: /^\/tails\/[A-Za-z0-9-]+$/ },
   ];
   /** A write's JSON body; one that does not parse (or is not an object) is a guard refusal, never a SyntaxError. */
   const jsonBody = <T extends object>(body: string, shown: string): T => {

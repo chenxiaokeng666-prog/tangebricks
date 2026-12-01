@@ -39,7 +39,7 @@ const TEST_ENV: AuthEnv = {
 function buildApp() {
   const app = new Hono<{ Bindings: AuthEnv }>();
   app.use("/api/*", sessionMiddleware);
-  app.route("/api", createAuthRoutes({ sessionDuration: 86400 }));
+  app.route("/api", createAuthRoutes({ sessionDuration: 86400, authProfile: "paid" }));
   app.route("/api", createWorkspaceRoutes());
   app.use("/api/documents", workspaceMiddleware);
   app.use("/api/documents/*", workspaceMiddleware);

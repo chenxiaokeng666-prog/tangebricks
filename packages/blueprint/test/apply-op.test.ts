@@ -1031,7 +1031,7 @@ describe("computeReadiness whole-project projection (AC 5)", () => {
       partial.state,
       [
         { opId: "r-3", type: "enable_brick", brickId: "multi-workspace" },
-        { opId: "r-4", type: "enable_brick", brickId: "core-auth" },
+        { opId: "r-4", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
       ],
       catalog,
     );

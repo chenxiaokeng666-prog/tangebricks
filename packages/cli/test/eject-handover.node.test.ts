@@ -458,7 +458,7 @@ describe("what the ejected app has instead of the Tangebricks deploy wrapper", (
     const blueprint = {
       project: "assets-only",
       identity: "core-auth",
-      bricks: ["core-auth"],
+      bricks: [{ id: "core-auth", config: { authProfile: "paid" } }],
       assets: { "index.html": "<!doctype html><html><body>hi</body></html>" },
     };
     const assembled = assemble(blueprint, catalog);
@@ -489,7 +489,7 @@ describe("what the ejected app has instead of the Tangebricks deploy wrapper", (
     const leaf = "vector-memory";
     const isolatedCatalog = structuredClone(catalog) as Catalog;
     (isolatedCatalog.bricks[leaf]!.manifest as { isolation?: string }).isolation = "dispatch";
-    const bricks = ["core-auth", "multi-workspace", leaf];
+    const bricks = [{ id: "core-auth", config: { authProfile: "paid" } }, "multi-workspace", leaf];
     const result = planEject({ blueprint: { project: "iso-app", identity: "core-auth", bricks }, catalog: isolatedCatalog, repoRoot, date: DATE });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors.join("\n")).toContain(`brick "${leaf}" cannot be ejected yet: it runs isolated`);

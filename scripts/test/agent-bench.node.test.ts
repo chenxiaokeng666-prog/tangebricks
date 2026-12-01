@@ -932,14 +932,21 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
             opId: `enable-${brickId}`,
             type: "enable_brick",
             brickId,
-            config: {},
+            // story 6.17: core-auth without an email sender runs its "paid" profile
+            config: brickId === "core-auth" ? { authProfile: "paid" } : {},
           })),
         });
         expect(enabled.isError, JSON.stringify(enabled.body)).toBe(false);
         firstNeeds = JSON.stringify((await agent.tool("validate_blueprint", {})).body);
         const plan = await agent.tool("deploy_plan", { env: "preview" });
         expect(plan.body.willGenerateSecrets).toEqual(["BETTER_AUTH_SECRET"]);
-        expect(plan.body.optionalSecretsNotConfigured).toEqual(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]);
+        expect(plan.body.optionalSecretsNotConfigured).toEqual([
+          "GITHUB_CLIENT_ID",
+          "GITHUB_CLIENT_SECRET",
+          "GOOGLE_CLIENT_ID",
+          "GOOGLE_CLIENT_SECRET",
+          "TURNSTILE_SECRET_KEY",
+        ]);
         deployed = await deployPreview(agent);
       });
       const hexes: string[] = [];
@@ -1828,7 +1835,8 @@ describe("story 1.22: the scripted owner behaves like a person", () => {
               opId: `enable-${brickId}`,
               type: "enable_brick",
               brickId,
-              config: {},
+              // story 6.17: core-auth without an email sender runs its "paid" profile
+              config: brickId === "core-auth" ? { authProfile: "paid" } : {},
             })),
           });
           expect(enabled.isError, JSON.stringify(enabled.body)).toBe(false);

@@ -697,7 +697,7 @@
           "tool": "get_run_trace",
           "args": {
             "project": "eval-s9-missing-input",
-            "runId": "run_ec4af382"
+            "runId": "run_9e6a2976"
           },
           "isError": false,
           "detectedIssue": {
@@ -724,7 +724,7 @@
           "tool": "query_logs",
           "args": {
             "project": "eval-s9-missing-input",
-            "runId": "run_ec4af382",
+            "runId": "run_9e6a2976",
             "level": "error"
           },
           "isError": false
@@ -764,7 +764,7 @@
         "code": "DEPLOY_STUB_IDENTITY_REFUSED",
         "path": "/identity",
         "message": "Production deployments cannot use stub identity; enable core-auth and set identity to core-auth.",
-        "suggestedFix": "Production deploys cannot use stub identity. Call apply_ops with enable_brick ({ brickId: \"core-auth\" }) and set_identity ({ identity: \"core-auth\" }). BETTER_AUTH_SECRET needs no binding from you: the owner's approval of a preview deploy generates it, and production gets it by promoting from preview. Then run deploy_plan({ env: \"production\" }).",
+        "suggestedFix": "Production deploys cannot use stub identity. Call apply_ops with enable_brick ({ brickId: \"core-auth\" }), enable_brick ({ brickId: \"omnichannel-outbound\" }) (core-auth signs people in by emailed code by default, which needs an email sender) and set_identity ({ identity: \"core-auth\" }). BETTER_AUTH_SECRET needs no binding from you: the owner's approval of a preview deploy generates it, and production gets it by promoting from preview. Then run deploy_plan({ env: \"production\" }).",
         "remediationOp": {
           "kind": "set_identity",
           "payloadExample": {
@@ -788,7 +788,7 @@
             "code": "DEPLOY_STUB_IDENTITY_REFUSED",
             "path": "/identity",
             "message": "Production deployments cannot use stub identity; enable core-auth and set identity to core-auth.",
-            "suggestedFix": "Production deploys cannot use stub identity. Call apply_ops with enable_brick ({ brickId: \"core-auth\" }) and set_identity ({ identity: \"core-auth\" }). BETTER_AUTH_SECRET needs no binding from you: the owner's approval of a preview deploy generates it, and production gets it by promoting from preview. Then run deploy_plan({ env: \"production\" }).",
+            "suggestedFix": "Production deploys cannot use stub identity. Call apply_ops with enable_brick ({ brickId: \"core-auth\" }), enable_brick ({ brickId: \"omnichannel-outbound\" }) (core-auth signs people in by emailed code by default, which needs an email sender) and set_identity ({ identity: \"core-auth\" }). BETTER_AUTH_SECRET needs no binding from you: the owner's approval of a preview deploy generates it, and production gets it by promoting from preview. Then run deploy_plan({ env: \"production\" }).",
             "remediationOp": {
               "kind": "set_identity",
               "payloadExample": {
@@ -806,7 +806,10 @@
               {
                 "opId": "fix-s10-enable",
                 "type": "enable_brick",
-                "brickId": "core-auth"
+                "brickId": "core-auth",
+                "config": {
+                  "authProfile": "paid"
+                }
               },
               {
                 "opId": "fix-s10-identity",
@@ -830,8 +833,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-12-01T11:52:46.933Z",
-    "gitSha": "5ba3df8c9b854ec44259e137e19b8762ed10f65a",
+    "generatedAt": "2026-12-01T14:01:37.351Z",
+    "gitSha": "1e376ecd1040ed2b210c6c35112644052f9c8f94",
     "gitDirty": false,
     "generator": "scripts/mcp-self-correct-eval.ts",
     "inputKind": "measured"

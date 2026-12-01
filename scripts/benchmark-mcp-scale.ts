@@ -212,12 +212,23 @@ async function runMcpBenchmark(tier: ScaleTier) {
   // 3. Enable bricks in chunks of <= 20
   const projectName = `proj-${tier.bricks.length}`;
   const chunkSize = 20;
+  // Story 6.17: core-auth's default "free" profile needs an email sender. A tier without one runs core-auth on "paid"
+  // (passwords, as before 6.17), so the tier keeps its bricks and its numbers move only by that one setting.
+  const coreAuthConfig = tier.bricks.includes("omnichannel-outbound") ? undefined : { authProfile: "paid" };
   for (let i = 0; i < tier.bricks.length; i += chunkSize) {
     const chunk = tier.bricks.slice(i, i + chunkSize);
     // AD-V8: the tiers include money bricks, so the agent proposes them and the reviewer (outside MCP) accepts.
     const proposeResult = await client.callTool({
       name: "apply_ops",
-      arguments: { project: projectName, ops: chunk.map((brickId) => ({ opId: `enable-${brickId}`, type: "enable_brick", brickId })) },
+      arguments: {
+        project: projectName,
+        ops: chunk.map((brickId) => ({
+          opId: `enable-${brickId}`,
+          type: "enable_brick",
+          brickId,
+          ...(brickId === "core-auth" && coreAuthConfig ? { config: coreAuthConfig } : {}),
+        })),
+      },
     });
     if (proposeResult.isError) throw new Error(`apply_ops failed: ${JSON.stringify(proposeResult)}`);
     const proposed = JSON.parse((proposeResult.content as Array<{ text: string }>)[0]!.text) as { proposalId: string; status: string };

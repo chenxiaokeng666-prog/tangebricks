@@ -72,6 +72,12 @@ export const settingCondition = z.union([
 ]);
 export type SettingCondition = z.infer<typeof settingCondition>;
 
+/**
+ * Story 6.17 (settingRules only): whether any enabled brick of the app provides a capability (for example
+ * `{ "capabilityProvided": "some-capability", "equals": false }`: "no enabled brick provides it").
+ */
+const capabilityCondition = z.strictObject({ capabilityProvided: z.string().regex(CAPABILITY), equals: z.boolean() });
+
 /** A value placed in a route factory's options: a literal, a setting, a call of an imported function with no arguments, or the blueprint's declared entities. */
 export const valueExpr = z.union([
   z.number().finite(),
@@ -196,6 +202,12 @@ export const settingDefinition = z.discriminatedUnion("type", [
     min: z.number().int(),
     max: z.number().int(),
     default: z.number().int(),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.number().int().optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
@@ -206,12 +218,24 @@ export const settingDefinition = z.discriminatedUnion("type", [
       .min(1)
       .max(20),
     default: z.string(),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.string().optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
   z.strictObject({
     type: z.literal("boolean"),
     default: z.boolean(),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.boolean().optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
@@ -226,6 +250,12 @@ export const settingDefinition = z.discriminatedUnion("type", [
     example: z.string().max(200).optional(),
     maxLength: z.number().int().positive().max(512).default(512),
     default: z.string().max(512),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.string().max(512).optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
@@ -1366,6 +1396,24 @@ export const ManifestSchema = z
       .array(z.strictObject({ name: identifier, reason: z.string().min(10).max(200).regex(SAFE_TEXT) }))
       .max(20)
       .optional(),
+    /**
+     * Story 6.17: combinations the assembler refuses (fail closed): of this brick's own settings, and of whether the app has
+     * a provider of a capability. A blueprint in which every condition of a rule's `when` holds is refused with the rule's
+     * `message`. A rule on settings alone is also checked when a setting is changed; one that names a capability needs the
+     * whole app, so it is checked at assembly.
+     */
+    settingRules: z
+      .array(
+        z.strictObject({
+          when: z
+            .array(z.union([settingCondition, capabilityCondition]))
+            .min(1)
+            .max(5),
+          message: z.string().min(10).max(200).regex(SAFE_TEXT),
+        }),
+      )
+      .max(20)
+      .optional(),
     worker: z.strictObject({
       package: z.string().regex(PACKAGE_NAME),
       /**
@@ -1469,6 +1517,27 @@ export const ManifestSchema = z
       }
       if (compiled && !compiled.test(sDef.default)) problem(`setting "${name}" default does not match its pattern`, ["settings", name, "default"]);
     }
+    // Story 6.17: an upgradeDefault must be a value the setting accepts.
+    for (const [name, sDef] of Object.entries(m.settings)) {
+      if (sDef.upgradeDefault === undefined) continue;
+      const v = sDef.upgradeDefault;
+      const ok =
+        sDef.type === "enum"
+          ? sDef.values.includes(v as string)
+          : sDef.type === "integer"
+            ? (v as number) >= sDef.min && (v as number) <= sDef.max
+            : sDef.type === "string"
+              ? (v as string).length <= sDef.maxLength && (sDef.pattern === undefined || new RegExp(sDef.pattern).test(v as string))
+              : true;
+      if (!ok) problem(`setting "${name}" upgradeDefault is not a value the setting accepts`, ["settings", name, "upgradeDefault"]);
+    }
+    // Story 6.17: a setting rule names only this brick's own settings.
+    (m.settingRules ?? []).forEach((rule, i) => {
+      for (const condition of rule.when) {
+        if ("setting" in condition && !(condition.setting in m.settings))
+          problem(`settingRules[${i}] names "${condition.setting}", which is not a setting of this brick`, ["settingRules", i]);
+      }
+    });
     if (m.worker.approvalGuard) {
       const gate = m.worker.approvalGuard;
       if (m.settings[gate.setting]?.type !== "boolean")

@@ -38,7 +38,7 @@ const V2_SHAPE = /^v2\$scrypt\$ln=\d+,r=\d+,p=\d+\$[0-9a-f]{32}\$[0-9a-f]{64}$/;
 function buildApp() {
   const app = new Hono<{ Bindings: AuthEnv }>();
   app.use("/api/*", sessionMiddleware);
-  app.route("/api", createAuthRoutes({ sessionDuration: 86400 }));
+  app.route("/api", createAuthRoutes({ sessionDuration: 86400, authProfile: "paid" }));
   return app;
 }
 

@@ -3,6 +3,7 @@
   "bricks": [
     "multi-workspace",
     "core-auth",
+    "omnichannel-outbound",
     "credit-wallet",
     "subscription-plans",
     "binary-assets",

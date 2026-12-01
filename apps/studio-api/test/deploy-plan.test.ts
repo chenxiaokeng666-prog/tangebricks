@@ -119,7 +119,7 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
         summary: "Seed blueprint for Story 5.3",
         ops: [
           { opId: "op_brick_ws", type: "enable_brick", brickId: "multi-workspace", config: {} },
-          { opId: "op_brick_auth", type: "enable_brick", brickId: "core-auth", config: {} },
+          { opId: "op_brick_auth", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
           { opId: "op_brick_ent", type: "enable_brick", brickId: "dynamic-entities", config: {} },
           { opId: "op_id_mode", type: "set_identity", identity },
           {

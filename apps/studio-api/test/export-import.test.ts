@@ -54,7 +54,7 @@ describe("Story 1.6 — Deterministic saas.blueprint.json export and import roun
 
     const setupOps = [
       { opId: "s-1", type: "enable_brick", brickId: "multi-workspace" },
-      { opId: "s-2", type: "enable_brick", brickId: "core-auth" },
+      { opId: "s-2", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
       { opId: "s-3", type: "set_identity", identity: "core-auth" },
       {
         opId: "s-4",

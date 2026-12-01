@@ -740,7 +740,7 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
     const coreAuthOut = files({
       project: "authed-app",
       identity: "core-auth",
-      bricks: ["multi-workspace", "core-auth"],
+      bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }],
     });
     expect(coreAuthOut.files["src/identity.stub.ts"]).toBeUndefined();
     expect(coreAuthOut.files["src/index.ts"]).not.toContain("stubIdentity");

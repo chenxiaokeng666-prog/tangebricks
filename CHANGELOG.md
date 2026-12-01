@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.17: auth profiles for Workers Free and Paid (passwordless on Free)
+
+Changed:
+
+- **core-auth 2.4.0: `authProfile`, `"free"` (the default for new apps) or `"paid"`.** On `free`, password sign-up,
+  sign-in, reset and change answer 403 `PASSWORDS_DISABLED` (no OWASP password hash fits the Workers Free plan's 10 ms of
+  CPU); people sign up and in with an emailed 6-digit code (Better Auth's `emailOTP`: stored encrypted, 5 minutes, 3
+  guesses, rate-limited per IP and per email), a sign-in link, or GitHub/Google when their secrets are set. `free` needs
+  an email sender (refused at assembly without one). `paid` adds story 6.10's passwords and needs Workers Paid.
+  `passwords: true` with `free` is refused. Optional Turnstile on sending (`TURNSTILE_SECRET_KEY`), Google sign-in,
+  `GET /auth/methods`. See core-auth's README and CHANGELOG.
+- **Upgrades keep passwords.** An app that already ran an older core-auth gets `authProfile: "paid"` on upgrade (the
+  setting's `upgradeDefault`), shown in the upgrade review; only new apps start passwordless.
+- **Templates.** The reference template runs `free`; its landing page offers the emailed code (password forms only on
+  `paid`). The ai-credits-saas, b2b-workspace-app, marketplace and stripe-discord-ops templates gain
+  omnichannel-outbound, so every template has a sign-in method.
+
+Added:
+
+- **Manifest `settingRules`** (assembler, generic): a brick refuses a combination of its own settings (checked at assembly
+  and by `checkBrickConfig`, so Studio and MCP refuse it too), or of a setting and whether the app provides a capability
+  (`{ "capabilityProvided": "<capability>", "equals": false }`, checked at assembly).
+- **Setting `upgradeDefault`** (assembler, generic): the value an app whose previous lock lists the brick but not the
+  setting gets instead of `default`; it stays recorded in the lock. The upgrade review names the default new apps get.
+- **`pnpm auth:cpu-bench`** (`scripts/measure-auth-cpu.ts`): the CPU of each sign-in path in workerd, outbound calls
+  mocked. Passwordless paths estimate at 3 to 5 ms; a password sign-in about 170 ms.
+- **The live reference drill signs in by emailed code** (read from the outbox with the access key) and checks that a
+  password sign-up and a password reset are refused; the upgrade, rollback, eject and core-auth preview drills sign up by
+  code too. `--auth-profile-check` adds a live tail of the preview Worker (Cloudflare's tail API on the run's own Worker;
+  the token needs Workers Tail Read), opened before the auth traffic and the page-change redeploy, whose events must
+  show no `exceededCpu` / 1102 on `/api/auth/*`.
+
+Not in this story: passkeys (`@better-auth/passkey`), and reading the account's plan on deploy.
+
 ### Story 6.7: release notes and evidence per release
 
 Added:

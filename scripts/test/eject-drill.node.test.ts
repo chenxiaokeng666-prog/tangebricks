@@ -15,6 +15,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import type { FakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import { STUDIO_TEST_NAME_POLICY, memoryStore, openLedger } from "../../packages/deploy/src/provisioner/index.ts";
+import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
 import { ADOPT_LIBRARY } from "../../packages/cli/src/index.ts";
 import {
   EJECT_DRILL_CALLS_FILE,
@@ -90,13 +91,26 @@ function appSimulator(fake: FakeCloudflare, seen: { ai: number }) {
       sessions.set(sid, email);
       return json(200, { token: `tok_${sid}` }, { "set-cookie": `sid=${sid}; Path=/; HttpOnly` });
     };
-    if (url.pathname === "/api/auth/sign-up/email") {
-      fake.exec(db, "INSERT INTO sim_users (email, password) VALUES (?, ?)", [body.email, body.password]);
-      return signedIn(body.email!);
+    // Story 6.17: core-auth's "free" auth profile: no passwords; sign-up and sign-in by emailed code, kept in the one shared
+    // database's outbox, which only the preview's access key reads.
+    fake.exec(db, "CREATE TABLE IF NOT EXISTS sim_outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, recipient TEXT NOT NULL, code TEXT NOT NULL)");
+    if (url.pathname === "/api/auth/sign-up/email" || url.pathname === "/api/auth/sign-in/email") return json(403, { error: { code: "PASSWORDS_DISABLED" } });
+    if (url.pathname === "/api/auth/email-otp/send-verification-otp") {
+      fake.exec(db, "INSERT INTO sim_outbox (recipient, code) VALUES (?, ?)", [body.email, String(100000 + (randomBytes(3).readUIntBE(0, 3) % 900000))]);
+      return json(200, { success: true });
     }
-    if (url.pathname === "/api/auth/sign-in/email") {
-      const row = fake.rows(db, `SELECT password FROM sim_users WHERE email = '${body.email!.replace(/'/g, "''")}'`)[0];
-      return row && row.password === body.password ? signedIn(body.email!) : json(401, { error: { code: "INVALID_CREDENTIALS" } });
+    if (url.pathname === "/api/message-outbox") {
+      if (script.endsWith("-ejected") || request.headers.get(KEY_HEADER) !== fake.secretOf(script, "POC_ACCESS_KEY")) return json(404, {});
+      const recipient = (url.searchParams.get("recipient") ?? "").replace(/'/g, "''");
+      const rows = fake.rows(db, `SELECT code FROM sim_outbox WHERE recipient = '${recipient}' ORDER BY seq DESC`);
+      return json(200, { messages: rows.map((r) => ({ kind: "email-otp", body: `Your sign-in code is ${String(r.code)}` })) });
+    }
+    if (url.pathname === "/api/auth/sign-in/email-otp") {
+      const email = body.email!.replace(/'/g, "''");
+      const latest = fake.rows(db, `SELECT code FROM sim_outbox WHERE recipient = '${email}' ORDER BY seq DESC LIMIT 1`)[0];
+      if (!latest || String(latest.code) !== body.otp) return json(400, { code: "INVALID_OTP" });
+      fake.exec(db, "INSERT OR IGNORE INTO sim_users (email, password) VALUES (?, '')", [body.email]);
+      return signedIn(body.email!);
     }
     if (url.pathname === "/api/workspaces") {
       if (!user) return json(401, { error: { code: "UNAUTHENTICATED" } });
