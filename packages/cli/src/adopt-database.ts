@@ -1,0 +1,290 @@
+// The hand-over of a database a Tangebricks deploy migrated. Such a database records each migration it ran in
+// `_projectx_migrations` (name and sha256); wrangler's own table (`d1_migrations`, or the table wrangler.jsonc names in
+// `migrations_table`) is empty or missing. Run `wrangler d1 migrations apply` on it as it is and wrangler would run every
+// migration again. This hands the migrations that already ran over to wrangler's table, so wrangler sees them as applied:
+//
+//   node scripts/adopt-database.mjs --remote     (the deployed database; --local for the one `wrangler dev` uses)
+//   node scripts/adopt-database.mjs --remote --dry-run     prints what it would write, writes nothing
+//   node scripts/adopt-database.mjs --remote --check       fails when a hand-over is still due (the deploy workflow runs it
+//                                                          before applying migrations); a database no Tangebricks deploy
+//                                                          migrated passes
+//   node scripts/adopt-database.mjs --remote --database <name or binding>     another database than wrangler.jsonc's first
+//
+// It reads both tables first and refuses, writing nothing, when an applied migration is not in migrations/ or its sha256
+// differs from the file there (the SQL that ran is not the SQL this folder has). Otherwise it writes one row per applied
+// migration into wrangler's table, under this folder's file name, and only rows that are not there yet: running it again
+// writes nothing. Migrations that never ran stay pending for `wrangler d1 migrations apply`. It never changes or deletes
+// anything else, and it never touches the app's own tables.
+//
+// It runs wrangler from this folder's node_modules (`npm ci` first). Wrangler reads the Cloudflare credentials as it
+// always does (`wrangler login`, or CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID). Nothing here imports anything but
+// Node itself.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The table a Tangebricks deploy records each applied migration in, with its sha256. */
+export const PIPELINE_MIGRATIONS_TABLE = "_projectx_migrations";
+/** Wrangler's default migrations table (wrangler.jsonc's `migrations_table` when set). */
+export const DEFAULT_WRANGLER_TABLE = "d1_migrations";
+
+const TABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MIGRATION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.sql$/;
+
+/** One statement's rows, as `wrangler d1 execute --json` prints them (one entry per statement). */
+export interface StatementResult {
+  results?: Array<Record<string, unknown>>;
+}
+/** Runs SQL (one or more statements) on the database and returns each statement's rows. */
+export type Execute = (sql: string) => Promise<StatementResult[]>;
+
+export interface MigrationFile {
+  /** The file name in migrations/ (what wrangler records). */
+  name: string;
+  sha256: string;
+}
+export interface AppliedMigration {
+  name: string;
+  sha256: string;
+  appliedAt: string;
+}
+
+export interface AdoptionPlan {
+  /** Why nothing may be written. Empty when the hand-over may go ahead. */
+  problems: string[];
+  /** Migrations that ran under Tangebricks and are not yet in wrangler's table: written, in file order. */
+  adopt: Array<{ name: string; appliedAt: string }>;
+  /** Migrations already in wrangler's table. */
+  already: string[];
+  /** Files that never ran: `wrangler d1 migrations apply` runs them. */
+  pending: string[];
+  /** Rows in wrangler's table that name no file here (left as they are). */
+  strays: string[];
+}
+
+/** A migration's name without its leading counter: a migration a later brick renumbered has still run. */
+export function migrationKey(name: string): string {
+  return name.replace(/^\d+_/, "");
+}
+
+const sha256 = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+const quote = (text: string) => `'${text.replace(/'/g, "''")}'`;
+
+/** The SQL migration files of a folder, sorted by name, each with the sha256 of its bytes as they are on disk. */
+export function migrationFiles(dir: string): MigrationFile[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort()
+    .map((name) => ({ name, sha256: sha256(readFileSync(join(dir, name))) }));
+}
+
+/** Decides the hand-over from the files and what both tables hold. Pure: it reads and writes nothing. */
+export function planAdoption(files: MigrationFile[], applied: AppliedMigration[], adopted: string[]): AdoptionPlan {
+  const problems: string[] = [];
+  const byKey = new Map<string, MigrationFile>();
+  for (const file of files) {
+    if (!MIGRATION_NAME.test(file.name)) problems.push(`migrations/${file.name}: not a plain migration file name`);
+    const key = migrationKey(file.name);
+    if (byKey.has(key)) problems.push(`migrations/${file.name} and migrations/${byKey.get(key)!.name} are the same migration with two counters`);
+    else byKey.set(key, file);
+  }
+  const appliedFiles = new Map<string, AppliedMigration>();
+  for (const row of applied) {
+    const file = byKey.get(migrationKey(row.name));
+    if (!file) {
+      problems.push(
+        `${row.name} ran on this database but is not in migrations/: this folder is older than the database (eject again from the release the app was deployed with, or a newer one)`,
+      );
+    } else if (file.sha256 !== row.sha256) {
+      problems.push(
+        `${row.name} ran with sha256 ${row.sha256}, but migrations/${file.name} has ${file.sha256}: the SQL that ran is not the SQL in this folder (restore the file as it was; a migration that has run must not change)`,
+      );
+    } else appliedFiles.set(file.name, row);
+  }
+  const inWrangler = new Set(adopted);
+  const plan: AdoptionPlan = { problems, adopt: [], already: [], pending: [], strays: [] };
+  for (const file of files) {
+    const row = appliedFiles.get(file.name);
+    if (inWrangler.has(file.name)) plan.already.push(file.name);
+    else if (row) plan.adopt.push({ name: file.name, appliedAt: row.appliedAt });
+    else plan.pending.push(file.name);
+  }
+  const names = new Set(files.map((f) => f.name));
+  plan.strays = adopted.filter((name) => !names.has(name)).sort();
+  return plan;
+}
+
+/** The statement wrangler itself runs to create its migrations table (the same columns, so wrangler reads it as its own). */
+export function wranglerTableSql(table: string): string {
+  if (!TABLE_NAME.test(table)) throw new Error(`"${table}" is not a plain table name`);
+  return `CREATE TABLE IF NOT EXISTS "${table}"(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`;
+}
+
+/** The writes of a plan: the table if missing, then one row per adopted migration, never one that is already there. */
+export function adoptionSql(table: string, adopt: AdoptionPlan["adopt"]): string {
+  const rows = adopt.map((m) => {
+    if (!MIGRATION_NAME.test(m.name)) throw new Error(`"${m.name}" is not a plain migration file name`);
+    return `(${quote(m.name)}, ${quote(m.appliedAt)})`;
+  });
+  return [wranglerTableSql(table), ...(rows.length > 0 ? [`INSERT OR IGNORE INTO "${table}" (name, applied_at) VALUES ${rows.join(", ")}`] : [])].join(";\n");
+}
+
+const rowsOf = (results: StatementResult[], index: number) => results[index]?.results ?? [];
+
+export interface AdoptOptions {
+  execute: Execute;
+  files: MigrationFile[];
+  /** Wrangler's migrations table (wrangler.jsonc `migrations_table`, default d1_migrations). */
+  table?: string;
+  dryRun?: boolean;
+  /**
+   * Writes nothing; fails when the hand-over is still due or refused. A database with no Tangebricks table passes (wrangler
+   * alone migrated it, or nothing has yet).
+   */
+  check?: boolean;
+  log?: (line: string) => void;
+}
+
+export interface AdoptResult {
+  ok: boolean;
+  plan: AdoptionPlan;
+  /** Rows written into wrangler's table (0 on a dry run, a refusal, or when everything was handed over already). */
+  written: number;
+}
+
+/** Reads both tables, plans, and (unless refused or a dry run) writes the hand-over, then reads it back. */
+export async function adoptDatabase(options: AdoptOptions): Promise<AdoptResult> {
+  const table = options.table ?? DEFAULT_WRANGLER_TABLE;
+  const log = options.log ?? ((line: string) => console.log(line));
+  if (!TABLE_NAME.test(table)) throw new Error(`"${table}" is not a plain table name`);
+  const tables = new Set(
+    rowsOf(
+      await options.execute(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${quote(PIPELINE_MIGRATIONS_TABLE)}, ${quote(table)})`),
+      0,
+    ).map((r) => String(r.name)),
+  );
+  const empty: AdoptionPlan = { problems: [], adopt: [], already: [], pending: options.files.map((f) => f.name), strays: [] };
+  if (!tables.has(PIPELINE_MIGRATIONS_TABLE)) {
+    if (options.check) {
+      log(`no ${PIPELINE_MIGRATIONS_TABLE} table: no Tangebricks deploy migrated this database, so no hand-over is due`);
+      return { ok: true, plan: empty, written: 0 };
+    }
+    const problem = `this database has no ${PIPELINE_MIGRATIONS_TABLE} table: no Tangebricks deploy migrated it, so there is nothing to hand over (run npx wrangler d1 migrations apply)`;
+    log(`refused: ${problem}`);
+    return { ok: false, plan: { ...empty, problems: [problem] }, written: 0 };
+  }
+  const applied = rowsOf(await options.execute(`SELECT name, sha256, applied_at FROM ${PIPELINE_MIGRATIONS_TABLE} ORDER BY name`), 0).map((r) => ({
+    name: String(r.name),
+    sha256: String(r.sha256),
+    appliedAt: String(r.applied_at ?? ""),
+  }));
+  const before = tables.has(table) ? rowsOf(await options.execute(`SELECT name FROM "${table}" ORDER BY id`), 0).map((r) => String(r.name)) : [];
+  const plan = planAdoption(options.files, applied, before);
+  if (plan.problems.length > 0) {
+    log(`refused, nothing written:\n  ${plan.problems.join("\n  ")}`);
+    return { ok: false, plan, written: 0 };
+  }
+  log(
+    `${applied.length} migration(s) ran under Tangebricks; ${plan.already.length} already in ${table}, ${plan.adopt.length} to hand over, ${plan.pending.length} never ran (wrangler d1 migrations apply runs them)`,
+  );
+  for (const name of plan.strays) log(`note: ${table} lists ${name}, which is not in migrations/ (left as it is)`);
+  if (plan.adopt.length === 0) {
+    log("nothing to write: every migration that ran is already in wrangler's table");
+    return { ok: true, plan, written: 0 };
+  }
+  if (options.check) {
+    log(
+      `the hand-over is due: ${plan.adopt.length} migration(s) ran under Tangebricks and are not in ${table}. Run node scripts/adopt-database.mjs once (with the same --remote or --local) before wrangler d1 migrations apply, or wrangler would run them again`,
+    );
+    return { ok: false, plan, written: 0 };
+  }
+  if (options.dryRun) {
+    for (const m of plan.adopt) log(`would record ${m.name} (ran ${m.appliedAt})`);
+    return { ok: true, plan, written: 0 };
+  }
+  await options.execute(adoptionSql(table, plan.adopt));
+  const after = new Set(rowsOf(await options.execute(`SELECT name FROM "${table}"`), 0).map((r) => String(r.name)));
+  const missing = plan.adopt.filter((m) => !after.has(m.name)).map((m) => m.name);
+  if (missing.length > 0) {
+    log(`the write did not land: ${table} still lacks ${missing.join(", ")}`);
+    return { ok: false, plan, written: 0 };
+  }
+  log(`handed over ${plan.adopt.length} migration(s) to ${table}; wrangler now sees them as applied`);
+  return { ok: true, plan, written: plan.adopt.length };
+}
+
+export interface WranglerDatabase {
+  /** The database's name (wrangler.jsonc `database_name`), which wrangler d1 commands take. */
+  database: string;
+  migrationsDir: string;
+  table: string;
+}
+
+/** The first D1 database a wrangler.jsonc declares (or the one named by `database`: its name or binding). */
+export function readWranglerDatabase(folder: string, database?: string): WranglerDatabase {
+  // Only whole-line comments: the generated wrangler.jsonc has no others (a URL's "//" stays as it is).
+  const text = readFileSync(join(folder, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const config = JSON.parse(text) as {
+    d1_databases?: Array<{ binding?: string; database_name?: string; migrations_dir?: string; migrations_table?: string }>;
+  };
+  const all = config.d1_databases ?? [];
+  const entry = database ? all.find((d) => d.database_name === database || d.binding === database) : all[0];
+  if (!entry?.database_name) throw new Error(database ? `wrangler.jsonc declares no D1 database "${database}"` : "wrangler.jsonc declares no D1 database");
+  return { database: entry.database_name, migrationsDir: entry.migrations_dir ?? "migrations", table: entry.migrations_table ?? DEFAULT_WRANGLER_TABLE };
+}
+
+/** Runs SQL through this folder's wrangler (`d1 execute --json --command`). */
+export function wranglerExecute(folder: string, database: string, where: "--local" | "--remote"): Execute {
+  const bin = join(folder, "node_modules", "wrangler", "bin", "wrangler.js");
+  return async (sql) => {
+    if (!existsSync(bin)) throw new Error("wrangler is not installed in this folder: run npm ci first");
+    const run = spawnSync(process.execPath, [bin, "d1", "execute", database, where, "--json", "--command", sql], {
+      cwd: folder,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (run.error) throw run.error;
+    if (run.status !== 0) throw new Error(`wrangler d1 execute exited ${run.status}: ${(run.stderr || run.stdout || "").trim().slice(-2000)}`);
+    const out = run.stdout.trim();
+    const start = out.indexOf("[");
+    if (start < 0) throw new Error(`wrangler d1 execute printed no JSON: ${out.slice(0, 500)}`);
+    return JSON.parse(out.slice(start)) as StatementResult[];
+  };
+}
+
+const USAGE = "usage: node scripts/adopt-database.mjs (--remote | --local) [--database <name or binding>] [--dry-run | --check]";
+
+/** The command line. `execute` replaces wrangler (tests); `cwd` is the app's folder (default: the one above this script). */
+export async function main(argv: string[], options: { cwd?: string; execute?: Execute; log?: (line: string) => void } = {}): Promise<number> {
+  const log = options.log ?? ((line: string) => console.log(line));
+  const where = argv.includes("--remote") ? "--remote" : argv.includes("--local") ? "--local" : undefined;
+  const databaseArg = argv.includes("--database") ? argv[argv.indexOf("--database") + 1] : undefined;
+  const known = new Set(["--remote", "--local", "--dry-run", "--check", "--database", ...(databaseArg ? [databaseArg] : [])]);
+  const unknown = argv.filter((a) => !known.has(a));
+  if (!where || (argv.includes("--remote") && argv.includes("--local")) || unknown.length > 0 || (argv.includes("--database") && !databaseArg)) {
+    log(unknown.length > 0 ? `unknown argument ${unknown[0]}\n${USAGE}` : USAGE);
+    return 2;
+  }
+  const folder = resolve(options.cwd ?? fileURLToPath(new URL("..", import.meta.url)));
+  try {
+    const db = readWranglerDatabase(folder, databaseArg);
+    log(`database ${db.database} (${where.slice(2)}), wrangler table ${db.table}`);
+    const result = await adoptDatabase({
+      execute: options.execute ?? wranglerExecute(folder, db.database, where),
+      files: migrationFiles(join(folder, db.migrationsDir)),
+      table: db.table,
+      dryRun: argv.includes("--dry-run"),
+      check: argv.includes("--check"),
+      log,
+    });
+    return result.ok ? 0 : 1;
+  } catch (error) {
+    log(`adopt-database failed: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

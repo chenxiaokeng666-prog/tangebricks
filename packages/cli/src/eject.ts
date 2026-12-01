@@ -10,6 +10,7 @@ import { SOURCE_FILE, escapes, exportTarget, importSpecifiers, isRelative, isRun
 import { isExactVersion, parseLockImporters } from "./lockfile.ts";
 import type { LockVersions } from "./lockfile.ts";
 import { FIRST_PARTY_SCOPE, VENDOR_DIR, checkEjectedFiles, pathSpellings } from "./self-check.ts";
+import { ADOPT_SCRIPT, ASSETS_MODULE, DEPLOY_WORKFLOW, GITATTRIBUTES, adoptScript, assetsModule, deployWorkflow, wireAssets } from "./ejected-files.ts";
 
 /** The wrangler the ejected app builds and deploys with. Not in this repository's lockfile (the repo deploys through its own client), so pinned here. */
 export const WRANGLER_VERSION = "4.162.0";
@@ -28,6 +29,11 @@ const ASSET_DIR = "public/";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** The placeholder the assembler leaves for the D1 database id; the owner fills it in. */
 const DATABASE_ID_PLACEHOLDER = "REPLACE_AT_DEPLOY";
+/**
+ * The access key a Tangebricks deploy binds and checks in front of the Worker. An ejected app has no such gate; the code
+ * may still read the key (a route that opens to it, such as an outbox read), so it is listed as an optional secret.
+ */
+const ACCESS_KEY_SETTING = "POC_ACCESS_KEY";
 
 interface PackageJson {
   name: string;
@@ -135,6 +141,19 @@ export function planEject(options: EjectOptions): EjectPlan {
       errors: [
         'identity "stub" trusts a request header, so anyone can claim to be anyone; an ejected app has no access-key gate in front of it. Choose a brick that provides user identity, or pass --allow-stub-identity for a local experiment',
       ],
+    };
+  }
+
+  // A brick that runs isolated is a Worker of its own (a service binding to `<project>-b-<brick>`), built and deployed by
+  // Tangebricks next to the app: the ejected folder would bind to a Worker it does not have.
+  const isolated = assembled.order.filter((id) => catalog.bricks[id]?.manifest.isolation === "dispatch");
+  if (isolated.length > 0) {
+    return {
+      ok: false,
+      errors: isolated.map(
+        (id) =>
+          `brick "${id}" cannot be ejected yet: it runs isolated (isolation "dispatch"), as a Worker of its own that Tangebricks builds and deploys beside the app, and eject writes only the app's Worker`,
+      ),
     };
   }
 
@@ -307,6 +326,17 @@ export function planEject(options: EjectOptions): EjectPlan {
         `${path}: reads ${PIPELINE_MIGRATIONS_TABLE} in a way eject does not recognise, so its readiness check would never see wrangler's migrations`,
       );
   }
+  // Story 6.6: the static assets. A Tangebricks deploy served public/ from its wrapper in front of the app; the ejected
+  // entry serves them itself, as the app's not-found handler (wrangler.jsonc sends every request to the Worker first).
+  const assetsBinding = assetBindingOf(files["wrangler.jsonc"]);
+  if (assetsBinding && Object.keys(appFiles).some((p) => p.startsWith(ASSET_DIR))) {
+    const wired = wireAssets(files["src/index.ts"] ?? "", assetsBinding);
+    if (!wired) errors.push(`src/index.ts: has no default export eject recognises, so the files in ${ASSET_DIR} would never be served`);
+    else {
+      files["src/index.ts"] = wired;
+      files[ASSETS_MODULE] = assetsModule(header);
+    }
+  }
   if (errors.length > 0) return { ok: false, errors };
   for (const path of markdown) files[path] = unlinkBrokenRelativeLinks(path, files[path]!, files);
   files["project.json"] = json({
@@ -321,7 +351,13 @@ export function planEject(options: EjectOptions): EjectPlan {
     version: "0.0.0",
     private: true,
     type: "module",
-    scripts: { dev: "wrangler dev", build: "wrangler deploy --dry-run --outdir dist", deploy: "wrangler deploy", typecheck: "tsc --noEmit" },
+    scripts: {
+      dev: "wrangler dev",
+      build: "wrangler deploy --dry-run --outdir dist",
+      deploy: "wrangler deploy",
+      typecheck: "tsc --noEmit",
+      "adopt-database": `node ${ADOPT_SCRIPT}`,
+    },
     dependencies: sortKeys(appDependencies),
     devDependencies: { "@cloudflare/workers-types": WORKERS_TYPES_VERSION, typescript: typescriptVersion[0]!, wrangler: WRANGLER_VERSION },
   });
@@ -347,8 +383,13 @@ export function planEject(options: EjectOptions): EjectPlan {
   files["LICENSE"] = rootLicense;
   if (rootNotice) files["NOTICE"] = rootNotice;
   files[".gitignore"] = ["node_modules/", "dist/", ".wrangler/", ".dev.vars", ""].join("\n");
+  files[".gitattributes"] = GITATTRIBUTES;
   files[".dev.vars.example"] = devVarsExample(assembled.order, catalog, lock.secretRefs ?? [], settings);
-  files["README.md"] = readme(assembled.project, vendored, Boolean(appFiles["src/workflows.json"]), settings);
+  const database = databaseOf(files["wrangler.jsonc"]);
+  if (!database) return { ok: false, errors: ["wrangler.jsonc: declares no D1 database, so there is nothing to migrate or hand over"] };
+  files[ADOPT_SCRIPT] = adoptScript(header);
+  files[DEPLOY_WORKFLOW] = deployWorkflow(database.binding);
+  files["README.md"] = readme(assembled.project, vendored, Boolean(appFiles["src/workflows.json"]), settings, database, Boolean(files[ASSETS_MODULE]));
   // The marker's list of written files and their hashes is added when the folder is written (writeEject).
   files[EJECT_MARKER] = json({ ejectedFrom: "Tangebricks", project: assembled.project, catalogVersion: catalog.catalogVersion ?? null, date: options.date });
 
@@ -386,12 +427,22 @@ function devVarsExample(order: string[], catalog: Catalog, secretRefs: Array<{ s
     seen.add(ref.secretName);
     lines.push("", "# from the blueprint's secret references", `${ref.secretName}=`);
   }
-  if (settings.length > 0) {
+  if (settings.includes(ACCESS_KEY_SETTING)) {
+    lines.push(
+      "",
+      "# The access key of a Tangebricks deploy. No access-key gate stands in front of an ejected app; the code reads this key",
+      "# only where a route opens to it (sent in the x-poc-key header). Optional: unset, those routes stay closed to everyone",
+      "# but platform operators. If you set it, use a long random value (openssl rand -hex 32) and `wrangler secret put` it.",
+      `${ACCESS_KEY_SETTING}=`,
+    );
+  }
+  const plainSettings = settings.filter((name) => name !== ACCESS_KEY_SETTING);
+  if (plainSettings.length > 0) {
     lines.push(
       "",
       "# Settings the code reads that no brick declares as a secret. All optional: uncomment the ones you use (in production,",
       "# put them under `vars` in wrangler.jsonc, or use `wrangler secret put` when the value is sensitive).",
-      ...settings.map((name) => `# ${name}=`),
+      ...plainSettings.map((name) => `# ${name}=`),
     );
   }
   return `${lines.join("\n")}\n`;
@@ -456,6 +507,33 @@ function ejectMigrationsTable(path: string, text: string): string {
   return text;
 }
 
+/** A generated wrangler.jsonc as JSON (its comments are whole lines), or undefined when there is none or it does not parse. */
+function wranglerConfig(text: string | undefined): Record<string, unknown> | undefined {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The assets binding wrangler.jsonc declares, if any. */
+function assetBindingOf(text: string | undefined): string | undefined {
+  const binding = (wranglerConfig(text)?.assets as { binding?: unknown } | undefined)?.binding;
+  return typeof binding === "string" ? binding : undefined;
+}
+
+interface EjectedDatabase {
+  binding: string;
+  name: string;
+}
+
+/** The first D1 database wrangler.jsonc declares: the one the app's migrations run on. */
+function databaseOf(text: string | undefined): EjectedDatabase | undefined {
+  const first = (wranglerConfig(text)?.d1_databases as Array<{ binding?: unknown; database_name?: unknown }> | undefined)?.[0];
+  return typeof first?.binding === "string" && typeof first.database_name === "string" ? { binding: first.binding, name: first.database_name } : undefined;
+}
+
 /** Markdown links to relative targets that the ejected folder does not have become plain text. */
 function unlinkBrokenRelativeLinks(path: string, text: string, files: Record<string, string>): string {
   const paths = Object.keys(files);
@@ -467,7 +545,15 @@ function unlinkBrokenRelativeLinks(path: string, text: string, files: Record<str
   });
 }
 
-function readme(project: string, vendored: string[], hasWorkflows: boolean, settings: string[]): string {
+/** Settings a Tangebricks deploy binds by itself, with what the owner of an ejected app sets instead. */
+const PLATFORM_SETTINGS: Readonly<Record<string, string>> = {
+  PX_APP_BASE_URL: "the app's public origin (https://...), for links in emails; Tangebricks set it to the workers.dev address",
+  PX_ENVIRONMENT: '"production" for the live app: placeholder delivery adapters then refuse to send; Tangebricks set preview or production',
+  [ACCESS_KEY_SETTING]: "optional secret; only routes that open to the access key read it (see .dev.vars.example)",
+};
+
+function readme(project: string, vendored: string[], hasWorkflows: boolean, settings: string[], database: EjectedDatabase, servesAssets: boolean): string {
+  const platform = settings.filter((s) => Object.hasOwn(PLATFORM_SETTINGS, s));
   return [
     `# ${project}`,
     "",
@@ -477,12 +563,15 @@ function readme(project: string, vendored: string[], hasWorkflows: boolean, sett
     "## What is here",
     "",
     "- `src/`: the app's Worker (a Hono app). `src/index.ts` mounts every route and the scheduled handler.",
+    ...(servesAssets ? ["- `public/`: the static files (the landing page), served by `src/ejected-assets.ts`."] : []),
     "- `migrations/`: the D1 migrations, in the order they run.",
     `- \`${VENDOR_DIR}/\`: the Tangebricks packages the app uses (${vendored.join(", ")}), copied as TypeScript source.`,
     "  Only the files the app reaches are copied. Each keeps its licence.",
     "- `project.json`: a record of what was assembled (bricks, versions, settings), marked `ejected`. Nothing reads it.",
     "- `wrangler.jsonc`: the Worker's configuration. `tsconfig.json`: type-checking (`npm run typecheck`).",
     "- `.dev.vars.example`: the secrets and settings the app reads, with no values.",
+    `- \`${ADOPT_SCRIPT}\`: hands a database a Tangebricks deploy migrated over to wrangler (below).`,
+    `- \`${DEPLOY_WORKFLOW}\`: a GitHub Actions workflow that deploys on every push to main (below).`,
     "",
     `**The \`${FIRST_PARTY_SCOPE}*\` packages are installed from \`${VENDOR_DIR}/\` (\`file:./${VENDOR_DIR}/...\`), not from npm.** They are the`,
     "copies this app was ejected with; edit them there. Changing these dependencies to registry versions would install other code.",
@@ -497,20 +586,47 @@ function readme(project: string, vendored: string[], hasWorkflows: boolean, sett
     "",
     "```sh",
     "cp .dev.vars.example .dev.vars   # then fill in the values",
-    `npx wrangler d1 migrations apply ${project} --local`,
+    `npx wrangler d1 migrations apply ${database.name} --local`,
     "npx wrangler dev",
     "```",
     "",
-    "## Deploy",
+    "## Deploy on a new database",
     "",
     "```sh",
-    `npx wrangler d1 create ${project}         # put the database id it prints in wrangler.jsonc (database_id)`,
-    `npx wrangler d1 migrations apply ${project} --remote`,
+    `npx wrangler d1 create ${database.name}         # put the database id it prints in wrangler.jsonc (database_id)`,
+    `npx wrangler d1 migrations apply ${database.name} --remote`,
     "npx wrangler secret put <NAME>             # once per secret in .dev.vars.example",
     "npx wrangler deploy",
     "```",
     "",
     "`npm run build` bundles the Worker into `dist/` without deploying (`wrangler deploy --dry-run`).",
+    "",
+    "## Take over the database of an app deployed with Tangebricks",
+    "",
+    "A database a Tangebricks deploy migrated records its migrations in `_projectx_migrations`; wrangler's own table",
+    `(\`${WRANGLER_MIGRATIONS_TABLE}\`) is empty. Run \`wrangler d1 migrations apply\` on it as it is and wrangler would run every`,
+    "migration again. Hand the database over first, once:",
+    "",
+    "```sh",
+    "# wrangler.jsonc: database_id = the id of the database the app runs on now (and database_name its name)",
+    "npm run adopt-database -- --remote --dry-run   # what it would record; writes nothing",
+    "npm run adopt-database -- --remote             # records the migrations that ran in wrangler's table",
+    `npx wrangler d1 migrations list ${database.name} --remote   # nothing pending (or only migrations newer than the app)`,
+    "```",
+    "",
+    "It refuses, and writes nothing, when a migration that ran is not in `migrations/` or its sha256 differs from the file",
+    "here: eject again from the release the app was deployed with, or a newer one, and keep the migration files byte for",
+    "byte (`.gitattributes` stops git from changing their line endings). Running it again writes nothing. Then set the",
+    "Worker's secrets (`npx wrangler secret put <NAME>`) and deploy. The app's data stays where it is. A session secret",
+    "with a new value only signs everyone out once; their accounts and passwords are unchanged.",
+    "",
+    "## Deploy from GitHub Actions",
+    "",
+    `\`${DEPLOY_WORKFLOW}\` runs on every push to main and from the Actions tab. It installs with \`npm ci\`, type-checks,`,
+    "builds, stops if `wrangler.jsonc` still has no database id, stops if a hand-over is still due",
+    `(\`npm run adopt-database -- --remote --check\`), applies the migrations (\`wrangler d1 migrations apply ${database.binding} --remote\`)`,
+    "and deploys (`wrangler deploy`). Add two repository secrets first: `CLOUDFLARE_API_TOKEN` (a scoped API token that can",
+    "edit Workers scripts and D1) and `CLOUDFLARE_ACCOUNT_ID`. Only the wrangler steps see them.",
     "",
     "## Migrations and `/readyz`",
     "",
@@ -532,10 +648,21 @@ function readme(project: string, vendored: string[], hasWorkflows: boolean, sett
     "## Differences from a Tangebricks deploy",
     "",
     "- There is no access-key gate in front of the app: every route is public, behind the app's own identity guard.",
-    ...(hasWorkflows
-      ? ["- `src/workflows.json` is kept as a record. The Tangebricks graph runner that ran these workflows is not part of", "  the ejected app."]
+    "  `/readyz` and `/openapi.json` answer without a key too.",
+    ...(platform.length > 0
+      ? [
+          "- Tangebricks set some settings for you; set them yourself (`vars` in wrangler.jsonc, or a secret):",
+          ...platform.map((s) => `  - \`${s}\`: ${PLATFORM_SETTINGS[s]}.`),
+        ]
       : []),
-    "- Upgrades are yours: the vendored packages no longer follow Tangebricks releases.",
+    ...(hasWorkflows
+      ? [
+          "- `src/workflows.json` is kept as a record only: the workflows in it do not run. The Tangebricks graph runner that",
+          "  ran them (a Cloudflare Workflow and its signed trigger route) is not part of the ejected app.",
+        ]
+      : []),
+    "- Upgrades are yours: the vendored packages no longer follow Tangebricks releases. To take a newer release, eject it",
+    "  again to another folder and compare the two yourself.",
     "",
     "## Licence",
     "",

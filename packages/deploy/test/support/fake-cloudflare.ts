@@ -445,7 +445,8 @@ export function createFakeCloudflare(options: FakeOptions) {
         if (typeof b.name !== "string" || typeof b.type !== "string") return failure(400, 10021, "a binding needs a name and a type");
         if (names.has(b.name)) return failure(400, 10021, `binding ${b.name} is declared twice`);
         names.add(b.name);
-        if (b.type === "d1" && !databases.has(String(b.database_id))) return failure(400, 10021, `binding ${b.name}: no D1 database with that id`);
+        // The upload API takes the database as `database_id` or `id` (wrangler sends `id`).
+        if (b.type === "d1" && !databases.has(String(b.database_id ?? b.id))) return failure(400, 10021, `binding ${b.name}: no D1 database with that id`);
         if (b.type === "secret_text" && (typeof b.text !== "string" || b.text === "")) return failure(400, 10021, `binding ${b.name}: a secret needs text`);
         if (b.type === "workflow") {
           if (opts.refuseWorkflowBindings) return failure(400, 10021, "simulated: binding type workflow is not accepted in this upload");

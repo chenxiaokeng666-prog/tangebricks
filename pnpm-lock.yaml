@@ -1073,9 +1073,16 @@ importers:
       '@tangebricks/assembler':
         specifier: workspace:*
         version: link:../assembler
+      '@tangebricks/blueprint':
+        specifier: workspace:*
+        version: link:../blueprint
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+    devDependencies:
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/core-nodes:
     dependencies:

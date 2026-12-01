@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.6: an ejected app goes live and keeps its data
+
+Added:
+
+- **The database hand-over.** Every ejected folder ships `scripts/adopt-database.mjs` (`npm run adopt-database --
+  --remote`). It records the migrations a Tangebricks deploy ran (`_projectx_migrations`) in wrangler's own table
+  (`d1_migrations`), so `wrangler d1 migrations apply` sees them as applied and runs nothing twice. It matches each
+  migration without its counter, refuses with nothing written when a migration that ran is missing from `migrations/`
+  or its sha256 differs from the file, writes only rows that are not there yet (a second run writes nothing), and has
+  `--dry-run` and `--check`. Its source is `packages/cli/src/adopt-database.ts`, shipped with the types removed.
+- **A deploy workflow** in every ejected folder, `.github/workflows/deploy.yml`: `npm ci`, type-check, build, stop on an
+  unset `database_id` or a due hand-over, `wrangler d1 migrations apply`, `wrangler deploy`, with `CLOUDFLARE_API_TOKEN`
+  and `CLOUDFLARE_ACCOUNT_ID` repository secrets that only the wrangler steps see. Checked offline (YAML and steps).
+- **Eject from a Studio export**: `projectx eject <export.json>` ejects the blueprint Studio assembles and deploys.
+- **The live eject drill**, `scripts/live-studio-deploy.ts --blueprint reference-ai-saas --eject-check`: deploy through
+  Studio, write data, export and eject, hand over the same D1, deploy the ejected Worker with wrangler, check it, tear
+  down. Wrangler reaches Cloudflare only through a local proxy into the run's guard (`scripts/lib/wrangler-proxy.ts`),
+  with a one-run proxy token instead of the API token. Not run yet; its evidence will be
+  `evidence/deployed/studio-eject-drill-result.json`.
+- `pnpm eject:check` also checks the landing page and runs the hand-over with the folder's own wrangler on a local D1
+  migrated the Tangebricks way.
+
+Changed:
+
+- Ejected apps serve their `public/` files themselves (`src/ejected-assets.ts`, wired in as the not-found handler) with
+  the security headers the deploy wrapper added. Before, an ejected app with a landing page answered 404 on `/`.
+- `.dev.vars.example` lists `POC_ACCESS_KEY` as an optional secret with what reads it (no gate stands in front of an
+  ejected app); the README says which settings a Tangebricks deploy set by itself, that workflows do not run, and how
+  to take a newer release (eject again and compare).
+- Eject refuses a brick that runs isolated (`isolation: "dispatch"`), by name: it is a Worker of its own that eject does
+  not write.
+- The live runs' write guard accepts wrangler's spelling of a D1 binding (`id` as well as `database_id`); every id
+  present must be one of the run's own databases. The fake Cloudflare accepts both too.
+- `docs/eject.md` is the full Eject page.
+
 ### Story 6.15: the packages are renamed to `@tangebricks/*`
 
 Changed:
