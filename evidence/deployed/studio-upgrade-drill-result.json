@@ -1,10 +1,10 @@
 {
-  "commandStartedAt": "2026-11-30T14:20:16.722Z",
-  "finishedAt": "2026-11-30T14:24:34.291Z",
+  "commandStartedAt": "2026-12-01T08:15:58.719Z",
+  "finishedAt": "2026-12-01T08:20:34.413Z",
   "completed": true,
   "stoppedBecause": null,
-  "project": "tangebricks-test-e83491ef",
-  "prefix": "px-tangebricks-test-e83491ef-",
+  "project": "tangebricks-test-0bbb3905",
+  "prefix": "px-tangebricks-test-0bbb3905-",
   "steps": {
     "foreignResourcesLeftAlone": 2,
     "connect": {
@@ -36,12 +36,12 @@
       "releases": {
         "a": {
           "tag": "v0.4.0",
-          "catalogVersion": "7b71217254caea61448e4ac4d85adbafc99a6b3ecafdd5a8bac504b743fd7fe0",
+          "catalogVersion": "12da57d6233f784ce5e2ff8e9ccdeb0c8de547d5a00eb11ef5548f04f62e4ea6",
           "brickVersion": "1.3.0"
         },
         "b": {
           "tag": "v0.4.1",
-          "catalogVersion": "1664736d2b4c25e68c949db8a4aee27b8ad723512cdb7ea7548390cd1e181b53",
+          "catalogVersion": "5c8cb2837947ad712d49ffa3e9c50438e55fc43f444cfde9ba6905951adf2b6c",
           "brickVersion": "1.3.1"
         },
         "major": {
@@ -164,34 +164,34 @@
           "workspaceFromAStillThere": true
         }
       },
-      "completedAt": "2026-11-30T14:24:23.697Z"
+      "completedAt": "2026-12-01T08:20:24.661Z"
     }
   },
   "teardown": {
     "removed": [
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-e83491ef-preview-graphs"
+        "name": "px-tangebricks-test-0bbb3905-preview-graphs"
       },
       {
         "kind": "workflow",
-        "name": "px-tangebricks-test-e83491ef-production-graphs"
+        "name": "px-tangebricks-test-0bbb3905-production-graphs"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-e83491ef-preview"
+        "name": "px-tangebricks-test-0bbb3905-preview"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-e83491ef-production"
+        "name": "px-tangebricks-test-0bbb3905-production"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-e83491ef-preview-db"
+        "name": "px-tangebricks-test-0bbb3905-preview-db"
       },
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-e83491ef-production-db"
+        "name": "px-tangebricks-test-0bbb3905-production-db"
       }
     ],
     "alreadyGone": [],
@@ -201,5 +201,5 @@
   "blueprint": "reference-ai-saas",
   "upgradeCheck": true,
   "callsFile": "studio-upgrade-drill-calls.json",
-  "callsSha256": "078de14db753026dbf2c8935c8e64855c4c123e70b4449eeca6cfe77ef70df13"
+  "callsSha256": "1273c229bc70494c74b0e31d7ce2da3a7d3b43d989f81789041a4d63fa5ed267"
 }

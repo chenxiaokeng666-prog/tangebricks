@@ -133,6 +133,11 @@
       "runTimestamp": "2026-11-30T11:59:45.614Z",
       "status": "recorded"
     },
+    "evidence/deployed/attempts/2026-11-30T14-20-16-722Z-studio-upgrade-drill-result.json": {
+      "sha256": "a5f223ed579d60274771133494ba1f59b65dd0b8a96182693cae52506d55f3df",
+      "runTimestamp": "2026-11-30T14:20:16.722Z",
+      "status": "recorded"
+    },
     "evidence/deployed/attempts/2026-12-01T05-24-23-997Z-h10-result.json": {
       "sha256": "f68a215c1a4aa8460a98e057a3bd3a86d12558e72ff1acbdf94f17e5705a89c6",
       "runTimestamp": "2026-10-21T03:23:00.872Z",
@@ -200,8 +205,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-upgrade-drill-result.json": {
-      "sha256": "a5f223ed579d60274771133494ba1f59b65dd0b8a96182693cae52506d55f3df",
-      "runTimestamp": "2026-11-30T14:20:16.722Z",
+      "sha256": "331ac47c0f213ee5dfed05742744e59068e64e5a46fc6a35305e996ca11a90b9",
+      "runTimestamp": "2026-12-01T08:15:58.719Z",
       "status": "recorded"
     }
   }
