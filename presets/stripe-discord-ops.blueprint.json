@@ -3,6 +3,7 @@
   "bricks": [
     "multi-workspace",
     "core-auth",
+    "omnichannel-outbound",
     "webhook-gateway",
     "integration-connections",
     "dynamic-entities",

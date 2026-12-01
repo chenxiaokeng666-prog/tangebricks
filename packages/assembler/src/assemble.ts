@@ -166,9 +166,15 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
       errors.push(`unknown brick "${id}" (available: ${available.join(", ") || "none"})`);
       continue;
     }
-    const settings = resolveSettings(id, entry.manifest.settings, config, errors, entry.manifest.settingRules);
+    // Story 6.17: what the deployed app's lock recorded for this brick, so an upgrade can keep a setting's old behaviour.
+    const previous = opts?.previousLock?.bricks?.find((b) => b.id === id)?.settings as Record<string, SettingValue> | undefined;
+    const settings = resolveSettings(id, entry.manifest.settings, config, errors, entry.manifest.settingRules, previous);
     chosen.push({ id, manifest: entry.manifest, files: entry.files, settings });
   }
+  if (errors.length > 0) return { ok: false, errors };
+
+  // 1. (story 6.17) Setting rules that name a capability: refused when every condition holds for this app.
+  errors.push(...settingRulesWithCapabilities(chosen));
   if (errors.length > 0) return { ok: false, errors };
 
   // 1a. Reserved route prefixes: healthz and readyz are reserved for platform health and readiness probes
@@ -730,8 +736,6 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
   // Decided by the bindings the bricks declare in their manifests, never by a brick id.
   const hasScriptingSandbox = brickBindings.has("SCRIPT_DISPATCH");
   const hasBinaryPayloads = hasBinaryPayloadOperation(blueprint.workflows, catalog);
-  // Story 6.17: the CPU time per request the enabled bricks need (the highest of their cpuLimits that applies), or none.
-  const cpuMs = requiredCpuMs(ordered);
   files["wrangler.jsonc"] = renderWrangler(
     blueprint.project,
     schedules,
@@ -743,7 +747,6 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     hasBinaryPayloads,
     assets.length > 0,
     [...aiBindings][0],
-    cpuMs,
   );
   for (const [path, text] of assets) files[`public/${path}`] = text;
   if (blueprint.observability?.alerts) {
@@ -781,8 +784,6 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     ...(secretRefs ? { secretRefs } : {}),
     // Story 3.5: what the deploy attaches from the platform itself (a Workers AI binding), with nothing to create.
     ...(aiBindings.size > 0 ? { platformBindings: [...aiBindings].map((name) => ({ type: "ai", name })) } : {}),
-    // Story 6.17: the CPU time per request a deploy sets on the upload (Workers Paid only).
-    ...(cpuMs !== undefined ? { limits: { cpuMs } } : {}),
   });
 
   const warnings = [...(settingsUpgradeResult?.warnings ?? []), ...mcpWarnings];
@@ -930,7 +931,10 @@ export function checkBrickConfig(id: string, config: Record<string, SettingValue
 export interface SettingUpgradeAdded {
   brick: string;
   setting: string;
+  /** The value the upgraded app gets: the setting's upgradeDefault when it has one, else its default. */
   default: SettingValue;
+  /** Story 6.17: set when that differs from what new apps get (the setting's default). */
+  newAppsDefault?: SettingValue;
   since?: string;
 }
 
@@ -1015,11 +1019,13 @@ export function checkSettingsUpgrade(
           }
         }
       } else {
-        // Setting in new manifest was absent in saved settings
+        // Setting in new manifest was absent in saved settings. Story 6.17: an app that ran the brick before gets the
+        // setting's upgradeDefault when it has one (the old behaviour); new apps get the default.
         added.push({
           brick: prevBrick.id,
           setting: sKey,
-          default: sDef.default,
+          default: sDef.upgradeDefault ?? sDef.default,
+          ...(sDef.upgradeDefault !== undefined ? { newAppsDefault: sDef.default } : {}),
           ...(sDef.since ? { since: sDef.since } : {}),
         });
       }
@@ -1029,12 +1035,23 @@ export function checkSettingsUpgrade(
   return { errors, warnings, added };
 }
 
+/**
+ * Story 6.17: the value of a setting the blueprint leaves unset. With an `upgradeDefault` and an app that already ran the
+ * brick (`previous`, its lock's settings): the value that lock recorded, or, when it predates the setting, the
+ * upgradeDefault. Otherwise (a new app, or no upgradeDefault) the default.
+ */
+function upgradeAwareDefault(definition: SettingDefinition, previous: Record<string, SettingValue> | undefined, name: string): SettingValue {
+  if (definition.upgradeDefault === undefined || previous === undefined) return definition.default;
+  return name in previous ? previous[name]! : definition.upgradeDefault;
+}
+
 function resolveSettings(
   id: string,
   definitions: Record<string, SettingDefinition>,
   config: Record<string, SettingValue>,
   errors: string[],
   rules: BrickManifestFile["settingRules"] = [],
+  previous?: Record<string, SettingValue>,
 ): Record<string, SettingValue> {
   const resolved: Record<string, SettingValue> = {};
   const errorsBefore = errors.length;
@@ -1042,7 +1059,7 @@ function resolveSettings(
     if (!(name in definitions)) errors.push(`${id}: unknown setting "${name}" (known: ${Object.keys(definitions).sort().join(", ") || "none"})`);
   }
   for (const [name, definition] of Object.entries(definitions)) {
-    const value = name in config ? config[name]! : definition.default;
+    const value = name in config ? config[name]! : upgradeAwareDefault(definition, previous, name);
     if (definition.type === "integer") {
       if (typeof value !== "number" || !Number.isSafeInteger(value) || value < definition.min || value > definition.max) {
         errors.push(`${id}: setting "${name}" must be a whole number from ${definition.min} to ${definition.max}`);
@@ -1102,10 +1119,11 @@ function resolveSettings(
     }
     resolved[name] = value;
   }
-  // Story 6.17: a combination of settings the brick refuses (fail closed), checked once every value is valid.
+  // Story 6.17: a combination of settings the brick refuses (fail closed), checked once every value is valid. Rules that
+  // also name a capability need the whole app: assemble() checks them (settingRulesWithCapabilities).
   if (errors.length === errorsBefore) {
     for (const rule of rules ?? []) {
-      if (rule.when.every((condition) => settingConditionHolds(condition, resolved))) errors.push(`${id}: ${rule.message}`);
+      if (rule.when.every((condition) => "setting" in condition && settingConditionHolds(condition, resolved))) errors.push(`${id}: ${rule.message}`);
     }
   }
   return resolved;
@@ -1687,7 +1705,6 @@ function renderWrangler(
   needsIntegrationBlobs = false,
   hasAssets = false,
   aiBinding?: string,
-  cpuMs?: number,
 ): string {
   return (
     "// Assembled by @tangebricks/assembler. database_id is filled in when the project is deployed.\n" +
@@ -1701,8 +1718,6 @@ function renderWrangler(
       d1_databases: [{ binding: DB_BINDING, database_name: project, database_id: "REPLACE_AT_DEPLOY", migrations_dir: "migrations" }],
       // Story 3.5: the Workers AI binding a brick declares; a deploy attaches it as {type: "ai"} (project.json platformBindings).
       ...(aiBinding ? { ai: { binding: aiBinding } } : {}),
-      // Story 6.17: a brick's cpuLimits (for example a password hash that needs more than the Workers Free plan's 10 ms).
-      ...(cpuMs !== undefined ? { limits: { cpu_ms: cpuMs } } : {}),
       ...(needsIntegrationBlobs
         ? {
             r2_buckets: [
@@ -1748,18 +1763,22 @@ function renderWrangler(
 }
 
 /**
- * Story 6.17: the CPU time per request (ms) the enabled bricks need: the highest of their `cpuLimits` whose condition on the
- * brick's settings holds, or undefined when none applies (the platform's default limit stays).
+ * Story 6.17: the refusals of the enabled bricks' setting rules that name a capability (`capabilityProvided`): a rule
+ * whose every condition holds, on the brick's resolved settings and the capabilities the app's enabled bricks provide.
  */
-function requiredCpuMs(bricks: Chosen[]): number | undefined {
-  let highest: number | undefined;
+function settingRulesWithCapabilities(bricks: Chosen[]): string[] {
+  const provided = new Set(bricks.flatMap((b) => b.manifest.provides.map((p) => (p.includes("@") ? p.slice(0, p.indexOf("@")) : p))));
+  const refusals: string[] = [];
   for (const brick of bricks) {
-    for (const limit of brick.manifest.cpuLimits ?? []) {
-      if (limit.when && !conditionHolds(limit.when, brick.settings)) continue;
-      highest = highest === undefined ? limit.cpuMs : Math.max(highest, limit.cpuMs);
+    for (const rule of brick.manifest.settingRules ?? []) {
+      if (!rule.when.some((c) => "capabilityProvided" in c)) continue;
+      const holds = rule.when.every((c) =>
+        "capabilityProvided" in c ? provided.has(c.capabilityProvided) === c.equals : settingConditionHolds(c, brick.settings),
+      );
+      if (holds) refusals.push(`${brick.id}: ${rule.message}`);
     }
   }
-  return highest;
+  return refusals;
 }
 
 function renderIsolatedBrickWrangler(project: string, brick: Chosen): string {

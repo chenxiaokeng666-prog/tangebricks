@@ -94,6 +94,11 @@ export interface UpgradeReviewSetting {
   needsValue?: true;
   /** Why the new version refuses the value (invalid, needs-value). */
   problem?: string;
+  /**
+   * Story 6.17: an added setting the upgraded app gets with a value other than what new apps get (the setting's
+   * upgradeDefault keeps the old behaviour): this is the new apps' default.
+   */
+  newAppsDefault?: unknown;
 }
 
 export interface UpgradeReviewBrick {
@@ -256,8 +261,12 @@ export function buildUpgradeReview(input: UpgradeReviewInput): UpgradeReview {
       // the build being deployed: its resolved settings against the baseline's
       if (saved) {
         for (const [name, value] of Object.entries(nextSettings)) {
-          if (!(name in saved)) settings.push({ setting: name, change: "added", to: value });
-          else if (!sameValue(saved[name], value)) settings.push({ setting: name, change: "changed", from: saved[name], to: value });
+          if (!(name in saved)) {
+            // Story 6.17: a value from the setting's upgradeDefault (the old behaviour) names what new apps get instead.
+            const def = described?.manifest.settings?.[name];
+            const kept = def?.upgradeDefault !== undefined && sameValue(value, def.upgradeDefault) && !sameValue(value, def.default);
+            settings.push({ setting: name, change: "added", to: value, ...(kept ? { newAppsDefault: def.default } : {}) });
+          } else if (!sameValue(saved[name], value)) settings.push({ setting: name, change: "changed", from: saved[name], to: value });
         }
         for (const [name, value] of Object.entries(saved)) if (!(name in nextSettings)) settings.push({ setting: name, change: "removed", from: value });
       }
@@ -269,7 +278,13 @@ export function buildUpgradeReview(input: UpgradeReviewInput): UpgradeReview {
         problems.has(name) ? (name in config ? { problem: problems.get(name)! } : { needsValue: true, problem: problems.get(name)! }) : {};
       if (saved) {
         for (const added of settingsCheck.added.filter((a) => a.brick === move.id)) {
-          settings.push({ setting: added.setting, change: "added", to: added.default, ...flag(added.setting) });
+          settings.push({
+            setting: added.setting,
+            change: "added",
+            to: added.default,
+            ...(added.newAppsDefault !== undefined ? { newAppsDefault: added.newAppsDefault } : {}),
+            ...flag(added.setting),
+          });
         }
         for (const [name, value] of Object.entries(saved)) if (!(name in definitions)) settings.push({ setting: name, change: "removed", from: value });
         for (const [name, def] of Object.entries(definitions)) {

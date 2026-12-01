@@ -23,15 +23,17 @@ export const INVOICE_FLOW_BLUEPRINT = {
  * Quarantined bricks (story 0.11) are left out of max-compatible, so a quarantined brick whose own test drives the
  * assembled shell gets a small project of its own here.
  */
+// Story 6.17: test fixtures that enable core-auth without an email sender run its "paid" profile (passwords), as an app
+// upgraded from an older core-auth does; "free" needs a transactional-email provider.
 export const WORKFLOW_SHELL_BLUEPRINT = {
   project: "wf-shell",
-  bricks: ["multi-workspace", "core-auth", "user-profile", "workflow-dag"],
+  bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }, "user-profile", "workflow-dag"],
 } as const;
 
 /** realtime-presence is quarantined (story 0.11) and so not in max-compatible; GDPR erasure of its tables is tested here. */
 export const PRIVACY_PRESENCE_BLUEPRINT = {
   project: "privacy-presence",
-  bricks: ["multi-workspace", "core-auth", "data-privacy-gdpr", "realtime-presence"],
+  bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }, "data-privacy-gdpr", "realtime-presence"],
 } as const;
 
 /**
@@ -62,7 +64,7 @@ export const ROUTE_PERMISSIONS_BLUEPRINT = {
   project: "route-permissions",
   bricks: [
     "multi-workspace",
-    "core-auth",
+    { id: "core-auth", config: { authProfile: "paid" } },
     "rbac-policy",
     "subscription-plans",
     "public-api-keys",

@@ -131,12 +131,11 @@ exceeding it is stopped with error 1102). So core-auth has two profiles, chosen 
 
 | | `free` (default) | `paid` |
 | --- | --- | --- |
-| Emailed code (sign-up and sign-in) | on, with an email sender | on, with an email sender |
+| Emailed code (sign-up and sign-in) | on: an email sender is **required** | on, with an email sender |
 | Sign-in link (existing accounts) | on, with an email sender | on, with an email sender |
 | GitHub / Google | when their secrets are set | when their secrets are set |
 | Email and password (sign-up, sign-in, reset, change) | **off**: 403 `PASSWORDS_DISABLED` | on (story 6.10's hashes) |
-| CPU limit the deploy sets | none (the plan's) | `limits.cpu_ms` = 1000 |
-| Workers plan | Free or Paid | **Paid** (Free refuses an upload that raises the CPU limit) |
+| Workers plan | Free or Paid | **Paid** (its default 30 s of CPU per request covers a ~155 ms hash; Free's 10 ms does not) |
 
 - **Passwords off, failing closed.** On `free`, `/auth/signup`, `/auth/login` and Better Auth's `sign-up/email`,
   `sign-in/email`, `request-password-reset`, `forget-password`, `reset-password` (and `reset-password/:token`),
@@ -146,10 +145,13 @@ exceeding it is stopped with error 1102). So core-auth has two profiles, chosen 
 - **`passwords: true`** states that the app needs passwords. With `authProfile: "free"` the blueprint is refused (the
   manifest's `settingRules`: at assembly, and when the setting is changed in Studio or over MCP), and the routes refuse it
   too if built by hand.
-- **The CPU limit.** On `paid` the assembler records `limits.cpuMs` (manifest `cpuLimits`) in the project's lock and
-  `limits.cpu_ms` in its `wrangler.jsonc`; Studio's deploy sets it on the upload, and an ejected app's wrangler does
-  the same. Workers Paid includes 30M CPU-ms a month; at ~155 ms per password hash that is about 190k password
-  sign-ins.
+- **`free` needs an email sender.** `authProfile: "free"` in an app with no `transactional-email` provider is refused at
+  assembly (the manifest's `settingRules` on a capability): enable omnichannel-outbound (its outbox works with no
+  configuration), or set `authProfile: "paid"`. GitHub/Google secrets are only known at deploy time, so a social-only
+  `free` app still needs the email sender enabled.
+- **No CPU limit is set.** Workers Paid already allows 30 s of CPU per request by default, so the `paid` profile sets no
+  `limits.cpu_ms` (setting one would only lower it). Workers Paid includes 30M CPU-ms a month; at ~155 ms per password
+  hash that is about 190k password sign-ins.
 - **Plan detection is not built.** The deploy does not read the account's plan; the recorded setting is what counts.
   Choose `paid` yourself when the account is on Workers Paid.
 
@@ -182,18 +184,21 @@ platform.
 
 ### Setting up each method
 
-- **Emailed codes and sign-in links** need the `transactional-email` capability (omnichannel-outbound). Without it,
-  `free` has no email method at all, and only GitHub/Google can sign anyone in. Codes are 6 digits, stored hashed,
-  work once for 5 minutes and allow 3 wrong guesses; only `sign-in` and `email-verification` codes can be asked for (400
-  `OTP_TYPE_REFUSED` otherwise), and the code-based password reset and email change are not offered (404).
+- **Emailed codes and sign-in links** need the `transactional-email` capability (omnichannel-outbound); `free` is
+  refused without it. Codes are 6 digits, stored encrypted with the app's auth secret (Better Auth's `storeOTP:
+  "encrypted"`), work once for 5 minutes and allow 3 wrong guesses; only `sign-in` codes can be asked for (400
+  `OTP_TYPE_REFUSED` otherwise), and the code-based password reset, email change and email verification
+  (`/email-otp/verify-email`) are not offered (404).
 - **The email sender.** With no provider configured the mail goes to the outbox (stored in the app's D1, delivered to
   nobody; read it with the access key). Cloudflare Email Sending on Workers Free reaches only verified destination
   addresses, so real users need Workers Paid with it, or a third-party sender (for example the ZeptoMail adapter of
   omnichannel-outbound). A free app's sign-up depends on that sender working.
 - **Turnstile (optional).** Set the Worker secret `TURNSTILE_SECRET_KEY` and the setting `turnstileSiteKey`: then
-  sending a code (`/auth/email-otp/send-verification-otp`) or a sign-in link (`/auth/sign-in/magic-link`) needs a valid
-  Turnstile token in the `x-captcha-response` header. It fails closed when configured (no token: 400; a rejected
-  token: 403; Turnstile unreachable: refused). With no secret there is no check at all: it **fails open only because it
+  sending a code (`/auth/email-otp/send-verification-otp`) or a sign-in link (`/auth/sign-in/magic-link`), and on
+  `paid` asking for a password reset (`/auth/request-password-reset`), needs a valid Turnstile token in the
+  `x-captcha-response` header. The token must be for the action `auth-email` (the widget's `data-action`) and for the
+  app's host (`PX_APP_BASE_URL`'s, else the request's). It fails closed when configured (no token: 400; a rejected
+  token, another host or another action: 403; Turnstile unreachable: refused). With no secret there is no check at all: it **fails open only because it
   is not configured**, and the per-IP and per-email rate limits are then the only brake. The reference page loads no
   third-party script (its CSP allows its own origin only), so it renders no widget; an app that turns Turnstile on adds
   the widget (and `https://challenges.cloudflare.com` to its CSP) and sends the token.
@@ -213,7 +218,14 @@ platform.
   The account is then only as safe as its mailbox (or its GitHub/Google account).
 - **Emailed codes** can be phished (a person can be talked into reading one out). A 6-digit code with 3 guesses gives an
   attacker at most 3 in a million per code; the per-email limit (5 codes an hour) and the per-IP limits bound how many
-  codes one address can be sent. Codes are stored as SHA-256 digests.
+  codes one address can be sent, and at most 30 code sign-in attempts per address a day are accepted. Codes are stored
+  encrypted with the auth secret, so a leaked database row alone does not give a code away (a plain digest of a 6-digit
+  code could be reversed by trying all million values).
+- **A paid app's password and the first code sign-in.** A password sign-up does not prove the mailbox, so the account's
+  email stays unverified, and its first code (or link) sign-in removes the password (the pre-registered-account defence
+  below). Email verification by code is not offered (it would add a second kind of code to guess), so on `paid` a user
+  who signs up with a password and later signs in by code sets a new password with a reset. A password reset marks the
+  email verified and keeps the password through later code sign-ins.
 - **Account linking.** A GitHub or Google sign-in joins an existing account with the same email only when the provider
   says that email is verified **and** the account's own email is verified (no provider is trusted blindly). Otherwise
   the sign-in is refused (`error=` on the callback), so nobody can take over an account by registering its address at a
@@ -226,17 +238,23 @@ platform.
 
 ### Existing password users on a `free` app (migration)
 
-An app that upgrades to this release with `authProfile` unset moves to `free`: a behaviour change. Its users keep their
-accounts and data and are not locked out: they sign in with an emailed code to the same account (matched by the email
-the code proves, in any letter case; the user id and every row keyed by it stay). A password sign-in answers 403
-`PASSWORDS_DISABLED` pointing at the code. An account whose email was never verified loses its stored password on that
-first code sign-in (above); a verified one keeps it, and it works again if the app moves to `paid`. To keep passwords
-instead, set `authProfile: "paid"` (Workers Paid). Offering a passkey after the code sign-in waits for passkeys.
+**An upgrade keeps passwords.** `authProfile` has `upgradeDefault: "paid"`: an app whose deployed lock lists core-auth
+from before 2.4.0 (without the setting) gets `paid` on its next deploy, so nothing changes for its users; new apps get
+`free`. Studio's upgrade review shows it as an added setting, set to "paid" for this app (new apps default to "free").
+Once recorded in the lock the value stays until the blueprint sets one; set `authProfile: "free"` to move an upgraded
+app to passwordless (it then needs an email sender).
+
+An app moved to `free`: its password users keep their accounts and data and are not locked out. They sign in with an
+emailed code to the same account (matched by the email the code proves, in any letter case; the user id and every row
+keyed by it stay). A password sign-in answers 403 `PASSWORDS_DISABLED` pointing at the code. An account whose email was
+never verified loses its stored password on that first code sign-in (above); a verified one keeps it, and it works again
+if the app moves back to `paid`. Offering a passkey after the code sign-in waits for passkeys.
 
 ### Rate limits added
 
-Code emails: 10/hour per IP and 5/hour per email. Code sign-ins: 20 per 10 minutes per IP and 10 per 10 minutes per
-email. Code checks and email verification: 20 per 10 minutes per IP. All fail closed and can be changed per app with
+Code emails: 10/hour per IP and 5/hour per email. Code sign-ins: 20 per 10 minutes per IP, 10 per 10 minutes per email
+and 30 a day per email (the daily bucket counts every attempt, successful ones too, so it also caps how many codes one
+address can be tried against). Code checks: 20 per 10 minutes per IP. All fail closed and can be changed per app with
 `PX_RATE_LIMITS`. Better Auth's own limiter adds 3 per 60 s per IP on sending a code, and 3 per 10 s on `/sign-in/*`.
 
 ## Password hashes (story 6.10)

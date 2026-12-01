@@ -932,7 +932,8 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
             opId: `enable-${brickId}`,
             type: "enable_brick",
             brickId,
-            config: {},
+            // story 6.17: core-auth without an email sender runs its "paid" profile
+            config: brickId === "core-auth" ? { authProfile: "paid" } : {},
           })),
         });
         expect(enabled.isError, JSON.stringify(enabled.body)).toBe(false);
@@ -1834,7 +1835,8 @@ describe("story 1.22: the scripted owner behaves like a person", () => {
               opId: `enable-${brickId}`,
               type: "enable_brick",
               brickId,
-              config: {},
+              // story 6.17: core-auth without an email sender runs its "paid" profile
+              config: brickId === "core-auth" ? { authProfile: "paid" } : {},
             })),
           });
           expect(enabled.isError, JSON.stringify(enabled.body)).toBe(false);

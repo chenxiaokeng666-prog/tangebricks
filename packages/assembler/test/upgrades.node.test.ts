@@ -28,7 +28,7 @@ function withVersion(base: Catalog, id: string, version: string): Catalog {
 const blueprint = {
   project: "upgrade-test",
   identity: "core-auth",
-  bricks: ["multi-workspace", "core-auth", "credit-wallet"],
+  bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }, "credit-wallet"],
   entities: [],
 };
 

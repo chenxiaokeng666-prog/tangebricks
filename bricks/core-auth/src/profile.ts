@@ -2,7 +2,7 @@
  * Story 6.17: auth profiles. No password hash that meets OWASP's minimum fits the Workers Free plan's 10 ms of CPU per
  * request (story 6.10's scrypt takes about 155 ms), so the default profile, "free", has no passwords: people sign up and
  * sign in with an emailed code (or a sign-in link, or GitHub/Google when configured). "paid" adds story 6.10's passwords,
- * and the assembler then asks the deploy for a higher CPU limit (the manifest's cpuLimits).
+ * which needs Workers Paid (the plan's default of 30 s of CPU per request covers the hash).
  */
 export type AuthProfile = "free" | "paid";
 
@@ -30,7 +30,8 @@ export const PASSWORD_PATHS: ReadonlySet<string> = new Set([
 
 /**
  * Endpoints of Better Auth's email-code plugin that no profile offers: a password reset by code (one reset path is
- * enough, and on the paid profile the emailed link is it) and an email change by code. Answered 404.
+ * enough, and on the paid profile the emailed link is it), an email change by code, and email verification by code.
+ * Answered 404.
  */
 const NOT_OFFERED_PATHS: ReadonlySet<string> = new Set([
   "/email-otp/request-password-reset",
@@ -38,6 +39,8 @@ const NOT_OFFERED_PATHS: ReadonlySet<string> = new Set([
   "/email-otp/reset-password",
   "/email-otp/request-email-change",
   "/email-otp/change-email",
+  // Story 6.17 review: email verification by code is not offered (no code of that kind is ever mailed).
+  "/email-otp/verify-email",
 ]);
 
 /**

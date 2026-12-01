@@ -420,8 +420,6 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
         metadata: {
           compatibility_date: input.compatibilityDate ?? STUDIO_COMPATIBILITY_DATE,
           ...(input.compatibilityFlags && input.compatibilityFlags.length > 0 ? { compatibility_flags: input.compatibilityFlags } : {}),
-          // Story 6.17: a raised CPU limit (Workers Paid only; the platform refuses it on Workers Free).
-          ...(input.cpuMs !== undefined ? { limits: { cpu_ms: input.cpuMs } } : {}),
           ...(assetsUpload ? assetsMetadata(assetsUpload.completionJwt) : {}),
           bindings,
           // Secrets were set separately (PUT .../secrets) and are kept by type across uploads; the upload never carries them.

@@ -39,30 +39,3 @@ export function platformBindingsFromProjectFiles(files: Record<string, string>, 
     return { type: "ai", name };
   });
 }
-
-/** The platform's range for a Worker's CPU limit per request (ms): up to 5 minutes, on Workers Paid. */
-const CPU_MS_MIN = 10;
-const CPU_MS_MAX = 300_000;
-
-/**
- * Story 6.17: the CPU limit (ms per request) the assembled project's lock asks for (`"limits": { "cpuMs": 1000 }`, from a
- * brick's `cpuLimits`), checked: a whole number from 10 to 300,000. Undefined when the lock records none (the platform's
- * default limit stays). Anything else is refused rather than uploaded. Generic (R11): whichever brick asked for it.
- */
-export function cpuLimitFromProjectFiles(files: Record<string, string>): number | undefined {
-  const text = files["project.json"];
-  if (typeof text !== "string") return undefined;
-  let recorded: unknown;
-  try {
-    recorded = (JSON.parse(text) as { limits?: unknown }).limits;
-  } catch {
-    return undefined;
-  }
-  if (recorded === undefined) return undefined;
-  const limits = (typeof recorded === "object" && recorded !== null ? recorded : {}) as { cpuMs?: unknown };
-  if (Object.keys(limits).some((k) => k !== "cpuMs")) throw new Error("the project's lock lists limits other than cpuMs");
-  const cpuMs = limits.cpuMs;
-  if (typeof cpuMs !== "number" || !Number.isSafeInteger(cpuMs) || cpuMs < CPU_MS_MIN || cpuMs > CPU_MS_MAX)
-    throw new Error(`the project's lock asks for a CPU limit that is not a whole number of ms from ${CPU_MS_MIN} to ${CPU_MS_MAX}`);
-  return cpuMs;
-}

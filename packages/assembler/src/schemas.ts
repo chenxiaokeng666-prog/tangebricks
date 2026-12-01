@@ -72,6 +72,12 @@ export const settingCondition = z.union([
 ]);
 export type SettingCondition = z.infer<typeof settingCondition>;
 
+/**
+ * Story 6.17 (settingRules only): whether any enabled brick of the app provides a capability (for example
+ * `{ "capabilityProvided": "some-capability", "equals": false }`: "no enabled brick provides it").
+ */
+const capabilityCondition = z.strictObject({ capabilityProvided: z.string().regex(CAPABILITY), equals: z.boolean() });
+
 /** A value placed in a route factory's options: a literal, a setting, a call of an imported function with no arguments, or the blueprint's declared entities. */
 export const valueExpr = z.union([
   z.number().finite(),
@@ -196,6 +202,12 @@ export const settingDefinition = z.discriminatedUnion("type", [
     min: z.number().int(),
     max: z.number().int(),
     default: z.number().int(),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.number().int().optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
@@ -206,12 +218,24 @@ export const settingDefinition = z.discriminatedUnion("type", [
       .min(1)
       .max(20),
     default: z.string(),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.string().optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
   z.strictObject({
     type: z.literal("boolean"),
     default: z.boolean(),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.boolean().optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
@@ -226,6 +250,12 @@ export const settingDefinition = z.discriminatedUnion("type", [
     example: z.string().max(200).optional(),
     maxLength: z.number().int().positive().max(512).default(512),
     default: z.string().max(512),
+    /**
+     * Story 6.17: the value an app that already ran an older version of the brick (its previous lock lists the brick but not
+     * this setting) gets, instead of `default`, so an upgrade keeps the old behaviour; new apps get `default`. Once
+     * recorded in the lock, the value stays until the blueprint sets one.
+     */
+    upgradeDefault: z.string().max(512).optional(),
     since: z.string().regex(EXACT_VERSION).optional(),
     deprecated: settingDeprecated.optional(),
   }),
@@ -1367,22 +1397,22 @@ export const ManifestSchema = z
       .max(20)
       .optional(),
     /**
-     * Story 6.17: combinations of this brick's own settings the assembler refuses (fail closed). A blueprint in which every
-     * condition of a rule's `when` holds is refused with the rule's `message`, at assembly and when a setting is changed.
+     * Story 6.17: combinations the assembler refuses (fail closed): of this brick's own settings, and of whether the app has
+     * a provider of a capability. A blueprint in which every condition of a rule's `when` holds is refused with the rule's
+     * `message`. A rule on settings alone is also checked when a setting is changed; one that names a capability needs the
+     * whole app, so it is checked at assembly.
      */
     settingRules: z
-      .array(z.strictObject({ when: z.array(settingCondition).min(1).max(5), message: z.string().min(10).max(200).regex(SAFE_TEXT) }))
+      .array(
+        z.strictObject({
+          when: z
+            .array(z.union([settingCondition, capabilityCondition]))
+            .min(1)
+            .max(5),
+          message: z.string().min(10).max(200).regex(SAFE_TEXT),
+        }),
+      )
       .max(20)
-      .optional(),
-    /**
-     * Story 6.17: the CPU time (ms per request) the deployed Worker needs while a condition on this brick's settings holds
-     * (always, without `when`). The assembler records the highest one that applies in the project's lock (`limits.cpuMs`)
-     * and in its wrangler.jsonc (`limits.cpu_ms`), and a deploy sets it on the upload. Raising the limit is a Workers Paid
-     * feature: on Workers Free the platform refuses the upload.
-     */
-    cpuLimits: z
-      .array(z.strictObject({ cpuMs: z.number().int().min(10).max(300_000), when: settingCondition.optional() }))
-      .max(5)
       .optional(),
     worker: z.strictObject({
       package: z.string().regex(PACKAGE_NAME),
@@ -1487,16 +1517,26 @@ export const ManifestSchema = z
       }
       if (compiled && !compiled.test(sDef.default)) problem(`setting "${name}" default does not match its pattern`, ["settings", name, "default"]);
     }
-    // Story 6.17: a setting rule or CPU limit names only this brick's own settings.
+    // Story 6.17: an upgradeDefault must be a value the setting accepts.
+    for (const [name, sDef] of Object.entries(m.settings)) {
+      if (sDef.upgradeDefault === undefined) continue;
+      const v = sDef.upgradeDefault;
+      const ok =
+        sDef.type === "enum"
+          ? sDef.values.includes(v as string)
+          : sDef.type === "integer"
+            ? (v as number) >= sDef.min && (v as number) <= sDef.max
+            : sDef.type === "string"
+              ? (v as string).length <= sDef.maxLength && (sDef.pattern === undefined || new RegExp(sDef.pattern).test(v as string))
+              : true;
+      if (!ok) problem(`setting "${name}" upgradeDefault is not a value the setting accepts`, ["settings", name, "upgradeDefault"]);
+    }
+    // Story 6.17: a setting rule names only this brick's own settings.
     (m.settingRules ?? []).forEach((rule, i) => {
       for (const condition of rule.when) {
-        if (!(condition.setting in m.settings))
+        if ("setting" in condition && !(condition.setting in m.settings))
           problem(`settingRules[${i}] names "${condition.setting}", which is not a setting of this brick`, ["settingRules", i]);
       }
-    });
-    (m.cpuLimits ?? []).forEach((limit, i) => {
-      if (limit.when && !(limit.when.setting in m.settings))
-        problem(`cpuLimits[${i}] names "${limit.when.setting}", which is not a setting of this brick`, ["cpuLimits", i]);
     });
     if (m.worker.approvalGuard) {
       const gate = m.worker.approvalGuard;
@@ -1619,8 +1659,6 @@ export interface ProjectLock {
   secretRefs?: unknown;
   /** Story 3.5: bindings the platform itself provides (a Workers AI binding), attached on deploy with nothing to create. */
   platformBindings?: Array<{ type: "ai"; name: string }>;
-  /** Story 6.17: the CPU time per request the Worker needs (a brick's `cpuLimits`); a deploy sets it on the upload. */
-  limits?: { cpuMs: number };
 }
 
 /** The bricks the assembler may choose from: each manifest and the text of the files it lists. */

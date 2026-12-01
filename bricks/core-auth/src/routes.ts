@@ -86,7 +86,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
 
   // Story 6.17: the auth profile. On "free" every password route answers 403 PASSWORDS_DISABLED (pointing at the
   // passwordless methods) before Better Auth is reached; on any profile the email-code password reset and email change
-  // are not offered, and an email code can be asked for only to sign in or to verify the email.
+  // are not offered, and an email code can be asked for only to sign in.
   router.use("/auth/*", async (c, next) => {
     const blocked = blockedAuthPath(c.req.path, passwords);
     if (blocked === "passwords") return c.json(passwordsDisabledBody(), 403);
@@ -96,8 +96,8 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
         .clone()
         .json()
         .catch(() => null)) as { type?: unknown } | null;
-      if (!body || (body.type !== "sign-in" && body.type !== "email-verification")) {
-        return c.json({ error: { code: "OTP_TYPE_REFUSED", message: 'type must be "sign-in" or "email-verification"' } }, 400);
+      if (!body || body.type !== "sign-in") {
+        return c.json({ error: { code: "OTP_TYPE_REFUSED", message: 'type must be "sign-in"' } }, 400);
       }
     }
     await next();

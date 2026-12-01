@@ -116,7 +116,7 @@ async function world(identity: "stub" | "core-auth" = "stub"): Promise<World> {
     body: {
       ops: [
         { opId: "s-ws", type: "enable_brick", brickId: "multi-workspace", config: {} },
-        { opId: "s-auth", type: "enable_brick", brickId: "core-auth", config: {} },
+        { opId: "s-auth", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
         { opId: "s-ent", type: "enable_brick", brickId: "dynamic-entities", config: {} },
         { opId: "s-id", type: "set_identity", identity },
         {

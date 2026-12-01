@@ -402,7 +402,7 @@ describe("Story 10.2 — Canary Secret Scan Across Blueprints, Generated Code, D
         opId: "op-1",
         type: "enable_brick",
         brickId: "core-auth",
-        config: {},
+        config: { authProfile: "paid" },
       },
       {
         opId: "op-2",

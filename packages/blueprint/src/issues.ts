@@ -1076,7 +1076,7 @@ export function buildDeployBlockerActionableIssue(blockerMessage: string, contex
       code: "DEPLOY_STUB_IDENTITY_REFUSED",
       path: "/identity",
       message: blockerMessage,
-      suggestedFix: `Production deploys cannot use stub identity. Call apply_ops with enable_brick ({ brickId: "core-auth" }) and set_identity ({ identity: "core-auth" }). BETTER_AUTH_SECRET needs no binding from you: the owner's approval of a preview deploy generates it, and production gets it by promoting from preview. Then run deploy_plan({ env: "production" }).`,
+      suggestedFix: `Production deploys cannot use stub identity. Call apply_ops with enable_brick ({ brickId: "core-auth" }), enable_brick ({ brickId: "omnichannel-outbound" }) (core-auth signs people in by emailed code by default, which needs an email sender) and set_identity ({ identity: "core-auth" }). BETTER_AUTH_SECRET needs no binding from you: the owner's approval of a preview deploy generates it, and production gets it by promoting from preview. Then run deploy_plan({ env: "production" }).`,
       remediationOp: {
         kind: "set_identity",
         payloadExample: {

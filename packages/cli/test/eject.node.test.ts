@@ -324,7 +324,11 @@ describe("every preset", () => {
   });
 
   test("a brick that imports @tangebricks/assembler at run time is refused by name, with the chain", () => {
-    const blueprint = { project: "hooks", identity: "core-auth", bricks: ["multi-workspace", "core-auth", "webhook-gateway"] };
+    const blueprint = {
+      project: "hooks",
+      identity: "core-auth",
+      bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }, "webhook-gateway"],
+    };
     const result = planEject({ blueprint, catalog, repoRoot, date: DATE });
     expect(result.ok).toBe(false);
     if (!result.ok)

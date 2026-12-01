@@ -255,7 +255,7 @@ describe("Story 5.6 — K12 Cloudflare Token Custody Security Review & End-to-En
             opId: "op_k12_auth",
             type: "enable_brick",
             brickId: "core-auth",
-            config: {},
+            config: { authProfile: "paid" },
           },
           {
             opId: "op_k12_ent",

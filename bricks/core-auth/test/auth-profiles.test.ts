@@ -12,7 +12,9 @@ import {
   EMAIL_OTP_ATTEMPTS,
   EMAIL_OTP_TTL_SECONDS,
   PASSWORD_PATHS,
+  TURNSTILE_ACTION,
   TURNSTILE_ENDPOINTS,
+  turnstileEndpoints,
   blockedAuthPath,
   createAuthRoutes,
   resolveAuthProfile,
@@ -155,14 +157,20 @@ describe("the profile setting (story 6.17)", () => {
     for (const value of [undefined, "free", "PAID", "paid ", "", 1, null]) expect(resolveAuthProfile(value)).toBe("free");
   });
 
-  test("the manifest: authProfile defaults to free, passwords to false, the free+passwords rule and the paid CPU limit are declared", () => {
-    expect(manifest.settings.authProfile).toEqual({ type: "enum", values: ["free", "paid"], default: "free", since: "2.4.0" });
+  test("the manifest: authProfile defaults to free (paid for an app upgraded from an older core-auth), passwords to false, and the refusals are declared", () => {
+    expect(manifest.settings.authProfile).toEqual({ type: "enum", values: ["free", "paid"], default: "free", upgradeDefault: "paid", since: "2.4.0" });
     expect(manifest.settings.passwords.default).toBe(false);
     expect(manifest.settingRules[0]!.when).toEqual([
       { setting: "authProfile", equals: "free" },
       { setting: "passwords", equals: true },
     ]);
-    expect(manifest.cpuLimits).toEqual([{ cpuMs: 1000, when: { setting: "authProfile", equals: "paid" } }]);
+    expect(manifest.settingRules[1]!.when).toEqual([
+      { setting: "authProfile", equals: "free" },
+      { capabilityProvided: "transactional-email", equals: false },
+    ]);
+    // No CPU limit is declared: Workers Paid's default (30 s per request) already covers a password hash.
+    expect("cpuLimits" in manifest).toBe(false);
+    expect(manifest.rateLimits.find((r) => r.bucket === "auth-otp-sign-in-account-day")).toMatchObject({ limit: 30, windowSeconds: 86400, key: "field:email" });
     expect(manifest.worker.routes[0]!.options.authProfile).toEqual({ $setting: "authProfile" });
   });
 
@@ -266,7 +274,7 @@ describe("email codes (story 6.17)", () => {
     const code = await latestCode(app, "new@example.com");
     expect(sent.text).not.toContain(code);
 
-    // Stored hashed, never in plain text; expires within 5 minutes.
+    // Stored encrypted with the auth secret, never in plain text; expires within 5 minutes.
     const stored = await db.prepare('SELECT "value", "expiresAt" FROM "verification"').all<{ value: string; expiresAt: string }>();
     expect(stored.results).toHaveLength(1);
     expect(stored.results[0]!.value).not.toContain(code);
@@ -324,9 +332,9 @@ describe("email codes (story 6.17)", () => {
     expect(unknown.text).toBe(known.text);
   });
 
-  test("a code can be asked for only to sign in or verify the email; the code reset and email change are not offered", async () => {
+  test("a code can be asked for only to sign in; the code reset, email change and email verification are not offered", async () => {
     const app = buildApp({ authProfile: "paid" });
-    for (const type of ["forget-password", "change-email", "anything", undefined]) {
+    for (const type of ["email-verification", "forget-password", "change-email", "anything", undefined]) {
       const res = await call(app, "POST", "/api/auth/email-otp/send-verification-otp", { body: { email: "ada@example.com", ...(type ? { type } : {}) } });
       expect(res.status).toBe(400);
       expect((res.json.error as { code: string }).code).toBe("OTP_TYPE_REFUSED");
@@ -341,6 +349,7 @@ describe("email codes (story 6.17)", () => {
       "/api/auth/forget-password/email-otp",
       "/api/auth/email-otp/reset-password",
       "/api/auth/email-otp/change-email",
+      "/api/auth/email-otp/verify-email",
     ]) {
       const res = await call(app, "POST", path, { body: { email: "ada@example.com", otp: "123456", password: "long-enough-password" } });
       expect(res.status).toBe(404);
@@ -364,7 +373,7 @@ describe("email codes (story 6.17)", () => {
     expect((await sendCode(app, "eleventh@example.com", { env: limitedEnv })).status).toBe(429);
     const rules = manifest.rateLimits.filter((r) => r.path === "/auth/email-otp/send-verification-otp" || r.path === "/auth/sign-in/email-otp");
     expect(rules.every((r) => r.failClosed)).toBe(true);
-    expect(rules.map((r) => r.key).sort()).toEqual(["field:email", "field:email", "ip", "ip"]);
+    expect(rules.map((r) => r.key).sort()).toEqual(["field:email", "field:email", "field:email", "ip", "ip"]);
   });
 });
 
@@ -381,13 +390,15 @@ describe("Turnstile on sending (story 6.17)", () => {
   test("set: no token is refused, a rejected token is refused, a good token sends; nothing is mailed on a refusal", async () => {
     const app = buildApp();
     let verdict = true;
+    let siteHost = "app.example.test";
+    let siteAction = TURNSTILE_ACTION;
     const seen: Array<{ secret: string; response: string }> = [];
     const original = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url === siteverify) {
         seen.push(JSON.parse(String(init?.body)) as { secret: string; response: string });
-        return new Response(JSON.stringify({ success: verdict, hostname: "app.example.test" }), {
+        return new Response(JSON.stringify({ success: verdict, hostname: siteHost, action: siteAction }), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
@@ -404,11 +415,24 @@ describe("Turnstile on sending (story 6.17)", () => {
     const accepted = await sendCode(app, "ada@example.com", { env: withSecret, headers: { "x-captcha-response": "good-token" } });
     expect(accepted.status).toBe(200);
     expect(await outboxFor(app, "ada@example.com")).toHaveLength(1);
-    expect(seen.map((s) => s.response)).toEqual(["bad-token", "good-token"]);
+    // A token for another host, or for another action, is refused.
+    siteHost = "evil.example";
+    expect((await sendCode(app, "ada@example.com", { env: withSecret, headers: { "x-captcha-response": "other-host" } })).status).toBe(403);
+    siteHost = "app.example.test";
+    siteAction = "something-else";
+    expect((await sendCode(app, "ada@example.com", { env: withSecret, headers: { "x-captcha-response": "other-action" } })).status).toBe(403);
+    siteAction = TURNSTILE_ACTION;
+    expect(await outboxFor(app, "ada@example.com")).toHaveLength(1);
+    expect(seen.map((s) => s.response)).toEqual(["bad-token", "good-token", "other-host", "other-action"]);
     expect(seen.every((s) => s.secret === "test-turnstile-secret")).toBe(true);
     // The sign-in link request is guarded the same way.
     expect(TURNSTILE_ENDPOINTS).toContain("/sign-in/magic-link");
     expect((await call(app, "POST", "/api/auth/sign-in/magic-link", { body: { email: "ada@example.com" }, env: withSecret })).status).toBe(400);
+    // On paid, the password-reset request is guarded as well (free refuses it outright).
+    expect(turnstileEndpoints(true)).toContain("/request-password-reset");
+    expect(turnstileEndpoints(false)).not.toContain("/request-password-reset");
+    const paid = buildApp({ authProfile: "paid" });
+    expect((await call(paid, "POST", "/api/auth/request-password-reset", { body: { email: "ada@example.com" }, env: withSecret })).status).toBe(400);
   });
 
   test("set but Turnstile unreachable: refused (fails closed)", async () => {

@@ -139,7 +139,7 @@ describe("Story 5.4 — Content-Addressed Build Cache, Preview-to-Production Pro
             opId: "op_brick_auth",
             type: "enable_brick",
             brickId: "core-auth",
-            config: {},
+            config: { authProfile: "paid" },
           },
           {
             opId: "op_brick_ent",

@@ -88,8 +88,6 @@ export interface DeployInput {
   migrations: Migration[];
   compatibilityDate: string;
   compatibilityFlags?: string[];
-  /** Story 6.17: the CPU limit (ms per request) from the project's lock (`cpuLimitFromProjectFiles`); Workers Paid only. */
-  cpuMs?: number;
   workflow?: WorkflowSpec;
   /** The binding the secret goes in. Defaults to the project's access key binding; the MCP endpoint's own Worker names its bearer token. */
   secretBinding?: string;
@@ -288,7 +286,6 @@ export function uploadMetadata(input: DeployInput, databaseId: string, withWorkf
   return {
     compatibility_date: input.compatibilityDate,
     ...(input.compatibilityFlags && input.compatibilityFlags.length > 0 ? { compatibility_flags: input.compatibilityFlags } : {}),
-    ...(input.cpuMs !== undefined ? { limits: { cpu_ms: input.cpuMs } } : {}),
     ...(input.observability?.logs ? { observability: { enabled: true } } : {}),
     ...(input.observability?.logpush ? { logpush: true } : {}),
     ...(input.observability?.alerts ? { tail_consumers: [{ service: `${input.names.script}-tail` }] } : {}),

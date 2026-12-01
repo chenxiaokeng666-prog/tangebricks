@@ -5,7 +5,7 @@ import { catalog } from "../catalog.generated.ts";
 // Story 3.1: a blueprint's static assets (a template's public/ folder). Written to public/, declared in wrangler.jsonc,
 // deterministic, checked with the deploy tool's rules, and refused with the stub identity (they are served without the key).
 
-const base = { project: "assets-app", identity: "core-auth", bricks: ["multi-workspace", "core-auth"] };
+const base = { project: "assets-app", identity: "core-auth", bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }] };
 const PAGE = { "index.html": "<!doctype html><h1>hi</h1>", "css/site.css": "body{}" };
 
 describe("blueprint assets", () => {

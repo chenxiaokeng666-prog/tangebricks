@@ -43,8 +43,18 @@ export const MAGIC_LINK_TTL_SECONDS = 5 * 60;
 export const EMAIL_OTP_TTL_SECONDS = 5 * 60;
 /** Story 6.17: wrong guesses allowed per emailed code before it stops working. */
 export const EMAIL_OTP_ATTEMPTS = 3;
-/** Story 6.17: the Better Auth endpoints that send a sign-in email; Turnstile guards them when its secret is set. */
+/**
+ * Story 6.17: the Better Auth endpoints that send an email; Turnstile guards them when its secret is set. On the paid
+ * profile the password-reset request is guarded too (`turnstileEndpoints`).
+ */
 export const TURNSTILE_ENDPOINTS = ["/email-otp/send-verification-otp", "/sign-in/magic-link"];
+/** Story 6.17: the Turnstile action the app's widget must set (`data-action`); a token made for another action is refused. */
+export const TURNSTILE_ACTION = "auth-email";
+
+/** Story 6.17: the endpoints Turnstile guards: the email-sending ones, plus the password-reset request where passwords are on. */
+export function turnstileEndpoints(passwords: boolean): string[] {
+  return passwords ? [...TURNSTILE_ENDPOINTS, "/request-password-reset"] : [...TURNSTILE_ENDPOINTS];
+}
 
 /**
  * Story 3.3: what core-auth needs to send email. `mailer` is the `transactional-email` capability (any brick that provides
@@ -181,6 +191,12 @@ export function configuredSocialProviders(env: AuthEnv): Partial<Record<SocialPr
   return providers;
 }
 
+/** Story 6.17: the host a Turnstile token must be for: PX_APP_BASE_URL's when it is a valid origin, else the request's. */
+function turnstileHostname(env: AuthEnv, requestOrigin: string): string {
+  const decided = emailLinkOrigin(env, requestOrigin);
+  return new URL("origin" in decided ? decided.origin : requestOrigin).hostname;
+}
+
 export interface AuthSession {
   id: string;
   userId: string;
@@ -307,19 +323,32 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
     plugins: [
       bearer(),
       // Story 6.17: Turnstile in front of every endpoint that sends a sign-in email, only when its secret is configured.
-      ...(turnstileSecret ? [captcha({ provider: "cloudflare-turnstile", secretKey: turnstileSecret, endpoints: TURNSTILE_ENDPOINTS })] : []),
+      // The token must be for this app's host (PX_APP_BASE_URL's, or the request's) and for the action TURNSTILE_ACTION.
+      ...(turnstileSecret
+        ? [
+            captcha({
+              provider: "cloudflare-turnstile",
+              secretKey: turnstileSecret,
+              endpoints: turnstileEndpoints(passwords),
+              expectedAction: TURNSTILE_ACTION,
+              allowedHostnames: [turnstileHostname(env, requestOrigin)],
+            }),
+          ]
+        : []),
       // Story 6.17: sign-in (and sign-up) by an emailed one-time code, on every profile. The code is stored hashed, works
       // for 5 minutes and allows 3 wrong guesses; a sign-in with it for an unknown email creates the account (that is
       // sign-up on the free profile). A known and an unknown email get the same answer.
       ...(mailer
         ? [
             emailOTP({
-              storeOTP: "hashed",
+              // Encrypted with the auth secret (Better Auth's symmetric encryption), not a plain digest a leaked row could
+              // be brute-forced from (a 6-digit code has a million values).
+              storeOTP: "encrypted",
               expiresIn: EMAIL_OTP_TTL_SECONDS,
               allowedAttempts: EMAIL_OTP_ATTEMPTS,
               sendVerificationOTP: async ({ email: to, otp, type }) => {
-                // Only sign-in and email-verification codes are mailed; the routes refuse the other kinds before this.
-                if (type !== "sign-in" && type !== "email-verification") return;
+                // Only sign-in codes are mailed; the routes refuse the other kinds before this.
+                if (type !== "sign-in") return;
                 await deliver(otpEmail(to, await userIdByEmail(env.DB, to), otp));
               },
             }),

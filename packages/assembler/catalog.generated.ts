@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "b2f224d791c4cc857243bcc0c2fd69afe31034f6b66cb92f554e9b0271aed9a9",
+  "catalogVersion": "ef6d121c1b6aa782e70a19240de1997ebdf176460e3edcbc786bfacdb14db3d8",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -612,6 +612,7 @@ export const catalog: Catalog = {
               "paid"
             ],
             "default": "free",
+            "upgradeDefault": "paid",
             "since": "2.4.0"
           },
           "passwords": {
@@ -895,16 +896,16 @@ export const catalog: Catalog = {
           },
           {
             "method": "POST",
-            "path": "/auth/email-otp/check-verification-otp",
-            "bucket": "auth-otp-check-ip",
-            "limit": 20,
-            "windowSeconds": 600,
-            "key": "ip",
+            "path": "/auth/sign-in/email-otp",
+            "bucket": "auth-otp-sign-in-account-day",
+            "limit": 30,
+            "windowSeconds": 86400,
+            "key": "field:email",
             "failClosed": true
           },
           {
             "method": "POST",
-            "path": "/auth/email-otp/verify-email",
+            "path": "/auth/email-otp/check-verification-otp",
             "bucket": "auth-otp-check-ip",
             "limit": 20,
             "windowSeconds": 600,
@@ -965,15 +966,19 @@ export const catalog: Catalog = {
               }
             ],
             "message": "passwords: true needs authProfile paid: no password hash that meets OWASP fits the Workers Free CPU limit (10 ms)"
-          }
-        ],
-        "cpuLimits": [
+          },
           {
-            "cpuMs": 1000,
-            "when": {
-              "setting": "authProfile",
-              "equals": "paid"
-            }
+            "when": [
+              {
+                "setting": "authProfile",
+                "equals": "free"
+              },
+              {
+                "capabilityProvided": "transactional-email",
+                "equals": false
+              }
+            ],
+            "message": "authProfile free signs people in by emailed code, so it needs an email sender: enable omnichannel-outbound (transactional-email), or set authProfile paid"
           }
         ],
         "worker": {

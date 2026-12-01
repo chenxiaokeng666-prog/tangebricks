@@ -129,7 +129,7 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
             opId: "op_brick_auth_55",
             type: "enable_brick",
             brickId: "core-auth",
-            config: {},
+            config: { authProfile: "paid" },
           },
           {
             opId: "op_brick_ent_55",

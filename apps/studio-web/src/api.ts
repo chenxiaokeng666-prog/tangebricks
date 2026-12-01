@@ -1097,6 +1097,8 @@ export interface UpgradeReviewBrickPayload {
     to?: unknown;
     needsValue?: true;
     problem?: string;
+    /** Story 6.17: the default new apps get, when this upgraded app gets another value (the old behaviour). */
+    newAppsDefault?: unknown;
   }>;
   /** The settings cannot be told: Studio's catalog does not serve `to`. */
   settingsUnknown?: true;

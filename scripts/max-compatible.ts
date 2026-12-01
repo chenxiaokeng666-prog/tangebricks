@@ -24,7 +24,15 @@ function resolveDependencyClosure(targetId: string, selected: Set<string>, catal
     const entry = catalog.bricks[current];
     if (!entry) continue;
 
-    for (const req of entry.manifest.requires) {
+    // Story 6.17: a capability the brick refuses to run without (a setting rule `{ capabilityProvided, equals: false }`)
+    // is pulled in like a requirement, so the widest app keeps the brick on its defaults.
+    const needed = [
+      ...entry.manifest.requires,
+      ...(entry.manifest.settingRules ?? []).flatMap((rule) =>
+        rule.when.flatMap((c) => ("capabilityProvided" in c && c.equals === false ? [c.capabilityProvided] : [])),
+      ),
+    ];
+    for (const req of needed) {
       const reqName = req.includes("@") ? req.slice(0, req.indexOf("@")) : req;
       const alreadyProvided = [...closure].some((id) =>
         catalog.bricks[id]?.manifest.provides.some((p) => (p.includes("@") ? p.slice(0, p.indexOf("@")) : p) === reqName),

@@ -326,8 +326,6 @@ export interface CloudflareApiClient {
       cronTriggers?: string[];
       compatibilityDate?: string;
       compatibilityFlags?: string[];
-      /** Story 6.17: the CPU limit (ms per request) set on the upload (`limits.cpu_ms`); absent keeps the platform's default. */
-      cpuMs?: number;
       /** The environment's D1 database, bound as DB by a real upload. */
       databaseId?: string;
       /** Further bindings a real upload carries (PX_ENVIRONMENT, the GraphRunner Workflow). Never a secret: secrets go through putScriptSecret. */
@@ -609,8 +607,6 @@ export interface ProvisionerPlanInput {
   workerBindings?: Array<Record<string, unknown>>;
   /** Compatibility flags the uploaded Worker needs (["nodejs_compat"] when its bundle imports `node:*`); absent leaves the metadata as before. */
   compatibilityFlags?: string[];
-  /** Story 6.17: the CPU limit (ms per request) the project's lock asks for; absent leaves the metadata as before. */
-  cpuMs?: number;
   /** Version ids Studio made itself (see GetScriptOptions): newer versions with these ids are not out-of-band changes. */
   trustedVersionIds?: readonly string[];
 }
@@ -758,7 +754,6 @@ export interface ProvisionerPromoteInput {
   secrets?: Record<string, string>;
   workerBindings?: Array<Record<string, unknown>>;
   compatibilityFlags?: string[];
-  cpuMs?: number;
 }
 
 export interface ProvisionerPromoteResult extends ProvisionerApplyResult {
@@ -2153,7 +2148,6 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
           databaseId: dbState.uuid,
           ...(input.workerBindings ? { deployBindings: input.workerBindings } : {}),
           ...(input.compatibilityFlags && input.compatibilityFlags.length > 0 ? { compatibilityFlags: input.compatibilityFlags } : {}),
-          ...(input.cpuMs !== undefined ? { cpuMs: input.cpuMs } : {}),
           ...(input.bundle.assets && input.bundle.assets.length > 0 ? { assets: input.bundle.assets } : {}),
           ...(input.bundle.identity ? { identity: input.bundle.identity } : {}),
         });
@@ -2392,7 +2386,6 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
         graphs: input.graphs,
         ...(input.workerBindings ? { workerBindings: input.workerBindings } : {}),
         ...(input.compatibilityFlags ? { compatibilityFlags: input.compatibilityFlags } : {}),
-        ...(input.cpuMs !== undefined ? { cpuMs: input.cpuMs } : {}),
         _actionOverride: "promote",
       } as ProvisionerApplyInput);
       return {
