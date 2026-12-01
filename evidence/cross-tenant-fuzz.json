@@ -1,6 +1,6 @@
 {
   "routeCount": 42,
-  "honoRouteCount": 213,
+  "honoRouteCount": 217,
   "specOnlyRoutes": [
     "GET /api/ai",
     "POST /api/ai",
@@ -54,11 +54,11 @@
     "GET /api/webhooks",
     "POST /api/webhooks"
   ],
-  "cases": 1987,
+  "cases": 2009,
   "casesByAttack": {
-    "HEADER_B": 1056,
-    "QUERY_B": 264,
-    "BODY_B": 137,
+    "HEADER_B": 1072,
+    "QUERY_B": 268,
+    "BODY_B": 139,
     "ID_GUESS": 206,
     "ROLE_ESCALATION": 26,
     "UNAUTH": 232,
@@ -194,6 +194,22 @@
     },
     {
       "route": "POST /api/auth/email-otp/check-verification-otp",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "GET /api/auth/passkey/generate-authenticate-options",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "POST /api/auth/passkey/verify-authentication",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "GET /api/auth/passkey/generate-register-options",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "route": "POST /api/auth/passkey/verify-registration",
       "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
     },
     {
@@ -483,6 +499,30 @@
     {
       "method": "POST",
       "route": "/api/auth/email-otp/check-verification-otp",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "GET",
+      "route": "/api/auth/passkey/generate-authenticate-options",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/passkey/verify-authentication",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "GET",
+      "route": "/api/auth/passkey/generate-register-options",
+      "attack": "UNAUTH",
+      "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
+    },
+    {
+      "method": "POST",
+      "route": "/api/auth/passkey/verify-registration",
       "attack": "UNAUTH",
       "reason": "core-auth sign-up/sign-in/session endpoints (Better Auth) are public by design"
     },
@@ -1011,6 +1051,12 @@
     {
       "method": "ALL",
       "route": "/api/auth/magic-link/verify",
+      "attack": "*",
+      "reason": "middleware (anonymous), not an endpoint"
+    },
+    {
+      "method": "ALL",
+      "route": "/api/auth/passkey/*",
       "attack": "*",
       "reason": "middleware (anonymous), not an endpoint"
     },
@@ -2063,6 +2109,30 @@
     },
     {
       "route": "/api/auth/email-otp/check-verification-otp",
+      "method": "POST",
+      "cases": 6,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/passkey/generate-authenticate-options",
+      "method": "GET",
+      "cases": 5,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/passkey/verify-authentication",
+      "method": "POST",
+      "cases": 6,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/passkey/generate-register-options",
+      "method": "GET",
+      "cases": 5,
+      "failures": []
+    },
+    {
+      "route": "/api/auth/passkey/verify-registration",
       "method": "POST",
       "cases": 6,
       "failures": []
@@ -3551,8 +3621,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-12-01T14:01:37.351Z",
-    "gitSha": "1e376ecd1040ed2b210c6c35112644052f9c8f94",
+    "generatedAt": "2026-12-01T15:59:27.907Z",
+    "gitSha": "31266514bec6549a1e5811834958576b59448473",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"
