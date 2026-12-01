@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "ddf7d3b6988460be443850d20e3b28422d2a0f5caafae81aa144d510a94a5fcc",
+  "catalogVersion": "d4417e42a728d600f0da9a807ff89b878c469c0681fcaf478b78b5915be2ecc0",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -579,7 +579,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.2.0",
+        "version": "2.3.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -686,6 +686,15 @@ export const catalog: Catalog = {
           },
           {
             "method": "POST",
+            "path": "/auth/signup",
+            "bucket": "auth-signup-account",
+            "limit": 5,
+            "windowSeconds": 3600,
+            "key": "field:email",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
             "path": "/auth/sign-in/email",
             "bucket": "auth-login-ip",
             "limit": 20,
@@ -709,6 +718,15 @@ export const catalog: Catalog = {
             "limit": 5,
             "windowSeconds": 3600,
             "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/sign-up/email",
+            "bucket": "auth-signup-account",
+            "limit": 5,
+            "windowSeconds": 3600,
+            "key": "field:email",
             "failClosed": true
           },
           {

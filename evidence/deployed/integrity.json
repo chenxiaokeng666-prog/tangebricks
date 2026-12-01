@@ -138,6 +138,11 @@
       "runTimestamp": "2026-11-30T14:20:16.722Z",
       "status": "recorded"
     },
+    "evidence/deployed/attempts/2026-11-30T19-07-28-665Z-studio-reference-app-result.json": {
+      "sha256": "edf0d97aec5413ebb7c4da542401a8584babfeafee27a7e64532d95540f69854",
+      "runTimestamp": "2026-11-30T19:07:28.665Z",
+      "status": "recorded"
+    },
     "evidence/deployed/attempts/2026-12-01T05-24-23-997Z-h10-result.json": {
       "sha256": "f68a215c1a4aa8460a98e057a3bd3a86d12558e72ff1acbdf94f17e5705a89c6",
       "runTimestamp": "2026-10-21T03:23:00.872Z",
@@ -195,8 +200,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-reference-app-result.json": {
-      "sha256": "edf0d97aec5413ebb7c4da542401a8584babfeafee27a7e64532d95540f69854",
-      "runTimestamp": "2026-11-30T19:07:28.665Z",
+      "sha256": "69bf258deb1ff98111eeee90c34aff5b21fe53ab9f6b4e2a3565dab8be4632d0",
+      "runTimestamp": "2026-12-01T11:22:33.024Z",
       "status": "recorded"
     },
     "evidence/deployed/studio-rollback-drill-result.json": {

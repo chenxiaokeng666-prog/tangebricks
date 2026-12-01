@@ -27,6 +27,8 @@ import {
 export const WRANGLER_VERSION = "4.162.0";
 /** The Workers types the ejected app type-checks against (the runtime that wrangler ships), pinned. */
 export const WORKERS_TYPES_VERSION = "5.20261113.1";
+/** Story 6.10: Node's types, added (at the repository's locked version) when the ejected code imports `node:*`. */
+const NODE_TYPES = "@types/node";
 /** The table `wrangler d1 migrations apply` records applied migrations in; written into the ejected wrangler.jsonc. */
 export const WRANGLER_MIGRATIONS_TABLE = "d1_migrations";
 /** The file that marks a folder as written by eject; `--force` overwrites only such a folder. */
@@ -361,6 +363,22 @@ export function planEject(options: EjectOptions): EjectPlan {
   });
   const typescriptVersion = [...anywhereInLock("typescript")];
   if (typescriptVersion.length !== 1) return { ok: false, errors: ['package.json: no single locked version of "typescript" in pnpm-lock.yaml'] };
+  // Story 6.10: code that imports `node:*` (under nodejs_compat) needs Node's types to type-check, next to the Workers
+  // types. Decided by the files' imports, never by which package they came from; the version is the repository's own.
+  const usesNodeModules = Object.entries(files).some(
+    ([path, text]) => SOURCE_FILE.test(path) && importSpecifiers(text).some((spec) => spec.startsWith("node:")),
+  );
+  let nodeTypesVersion: string | undefined;
+  if (usesNodeModules) {
+    const atRoot = lockVersions.get(".")?.get(NODE_TYPES);
+    const anywhere = [...anywhereInLock(NODE_TYPES)];
+    nodeTypesVersion = atRoot ?? (anywhere.length === 1 ? anywhere[0] : undefined);
+    if (!nodeTypesVersion)
+      return {
+        ok: false,
+        errors: [`package.json: the code imports node:* modules, and there is no single locked version of "${NODE_TYPES}" in pnpm-lock.yaml`],
+      };
+  }
   // No licence is stamped on the app itself: that is the owner's choice (the vendored packages keep theirs).
   files["package.json"] = json({
     name: assembled.project,
@@ -375,7 +393,12 @@ export function planEject(options: EjectOptions): EjectPlan {
       "adopt-database": `node ${ADOPT_SCRIPT}`,
     },
     dependencies: sortKeys(appDependencies),
-    devDependencies: { "@cloudflare/workers-types": WORKERS_TYPES_VERSION, typescript: typescriptVersion[0]!, wrangler: WRANGLER_VERSION },
+    devDependencies: {
+      "@cloudflare/workers-types": WORKERS_TYPES_VERSION,
+      ...(nodeTypesVersion ? { [NODE_TYPES]: nodeTypesVersion } : {}),
+      typescript: typescriptVersion[0]!,
+      wrangler: WRANGLER_VERSION,
+    },
   });
   files["tsconfig.json"] = json({
     compilerOptions: {
@@ -383,7 +406,7 @@ export function planEject(options: EjectOptions): EjectPlan {
       lib: ["ES2023"],
       module: "ESNext",
       moduleResolution: "Bundler",
-      types: ["@cloudflare/workers-types"],
+      types: ["@cloudflare/workers-types", ...(nodeTypesVersion ? ["node"] : [])],
       strict: true,
       noEmit: true,
       skipLibCheck: true,

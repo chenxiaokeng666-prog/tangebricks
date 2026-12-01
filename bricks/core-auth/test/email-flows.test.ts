@@ -12,6 +12,8 @@ import authMigrationSql from "../migrations/0001_core_auth.sql?raw";
 import { MAGIC_LINK_TTL_SECONDS, RESET_PASSWORD_TOKEN_TTL_SECONDS, createAuthRoutes, sessionMiddleware } from "../src/index.ts";
 import type { AuthEnv } from "../src/index.ts";
 import manifest from "../brick.manifest.json";
+import { CURRENT_SCRYPT } from "../src/password.ts";
+import { hashPassword as betterAuthDefaultHash } from "better-auth/crypto";
 
 // Story 3.3: password reset and email sign-in links through the transactional-email capability (the omnichannel-outbound
 // outbox by default), with no enumeration, single-use expiring tokens, a safe link origin and rate limits.
@@ -241,6 +243,46 @@ describe("password reset by email (story 3.3)", () => {
     const res = await call(app, "POST", "/api/auth/request-password-reset", { body: { email: "ada@example.com", redirectTo: "https://evil.example/steal" } });
     expect(res.status).toBe(403);
     expect(await outboxFor(app, "ada@example.com")).toHaveLength(0);
+  });
+});
+
+describe("password hashes on the email paths (story 6.10)", () => {
+  const credentialHash = async (email: string) =>
+    (
+      await db
+        .prepare('SELECT a."password" AS password FROM "account" a JOIN "user" u ON u.id = a."userId" WHERE u.email = ? AND a."providerId" = \'credential\'')
+        .bind(email)
+        .first<{ password: string | null }>()
+    )?.password ?? null;
+  const CURRENT_PREFIX = `v2$scrypt$ln=${CURRENT_SCRYPT.ln},r=${CURRENT_SCRYPT.r},p=${CURRENT_SCRYPT.p}$`;
+
+  test("a reset over a legacy hash stores the current format, and the new password signs in", async () => {
+    const app = buildApp();
+    await signUp(app, "ada@example.com", "first-password-1");
+    await db
+      .prepare('UPDATE "account" SET "password" = ? WHERE "providerId" = \'credential\'')
+      .bind(await betterAuthDefaultHash("first-password-1"))
+      .run();
+    await call(app, "POST", "/api/auth/request-password-reset", { body: { email: "ada@example.com" } });
+    const token = fragmentToken(linkIn((await outboxFor(app, "ada@example.com"))[0]!.body), "reset-token");
+    expect((await call(app, "POST", "/api/auth/reset-password", { body: { token, newPassword: "second-password-2" } })).status).toBe(200);
+    const stored = await credentialHash("ada@example.com");
+    expect(stored?.startsWith(CURRENT_PREFIX)).toBe(true);
+    expect((await call(app, "POST", "/api/auth/sign-in/email", { body: { email: "ada@example.com", password: "second-password-2" } })).status).toBe(200);
+    expect(await credentialHash("ada@example.com")).toBe(stored);
+  });
+
+  test("a sign-in link stores no password and leaves the stored hash as it was; that password still signs in", async () => {
+    const app = buildApp();
+    await signUp(app, "ada@example.com", "first-password-1");
+    await db.prepare('UPDATE "user" SET "emailVerified" = 1').run();
+    const before = await credentialHash("ada@example.com");
+    expect(before?.startsWith(CURRENT_PREFIX)).toBe(true);
+    await call(app, "POST", "/api/auth/sign-in/magic-link", { body: { email: "ada@example.com" } });
+    const magic = (await outboxFor(app, "ada@example.com")).find((m) => m.kind === "magic-link")!;
+    expect((await confirmLink(app, fragmentToken(linkIn(magic.body), "magic-token"))).status).toBe(200);
+    expect(await credentialHash("ada@example.com")).toBe(before);
+    expect((await call(app, "POST", "/api/auth/sign-in/email", { body: { email: "ada@example.com", password: "first-password-1" } })).status).toBe(200);
   });
 });
 
@@ -489,9 +531,61 @@ describe("rate limits on reset and sign-in link requests (story 3.3)", () => {
         "GET /auth/reset-password/:token ip 20/600",
         "GET /auth/magic-link/verify ip 20/600",
         "POST /auth/magic-link/confirm ip 20/600",
+        // Story 6.10: password sign-up and sign-in, per IP and per email, on the brick's routes and Better Auth's.
+        "POST /auth/signup ip 5/3600",
+        "POST /auth/signup field:email 5/3600",
+        "POST /auth/sign-up/email ip 5/3600",
+        "POST /auth/sign-up/email field:email 5/3600",
+        "POST /auth/login ip 20/600",
+        "POST /auth/login field:email 10/600",
+        "POST /auth/sign-in/email ip 20/600",
+        "POST /auth/sign-in/email field:email 10/600",
       ]),
     );
     expect(manifest.worker.routes[0]!.options).toMatchObject({ mailer: { $capability: "transactional-email.transactionalEmail", requiredWhen: "provided" } });
     expect(manifest.requires).toEqual([]);
+  });
+});
+
+describe("rate limits on password sign-up and sign-in (story 6.10)", () => {
+  const post = (app: App, path: string, body: unknown, ip: string) => call(app, "POST", path, { body, headers: { "x-forwarded-for": ip } });
+
+  test("sign-up per email: the 6th attempt for one email in an hour is 429, even from different addresses", async () => {
+    const app = buildApp({ rateLimits: true });
+    for (const path of ["/api/auth/signup", "/api/auth/sign-up/email"]) {
+      const email = `taken-${path.length}@example.com`;
+      const statuses: number[] = [];
+      for (let i = 0; i < 6; i += 1) statuses.push((await post(app, path, { email, password: "first-password-1", name: "U" }, `198.51.100.${i + 10}`)).status);
+      expect(statuses.slice(0, 5).every((s) => s !== 429)).toBe(true);
+      expect(statuses[5]).toBe(429);
+    }
+  });
+
+  test("sign-up per IP: the 6th from one address in an hour is 429, across different emails", async () => {
+    const app = buildApp({ rateLimits: true });
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i += 1)
+      statuses.push((await post(app, "/api/auth/signup", { email: `u${i}@example.com`, password: "first-password-1" }, "203.0.113.20")).status);
+    expect(statuses.slice(0, 5).every((s) => s === 201)).toBe(true);
+    expect(statuses[5]).toBe(429);
+  });
+
+  test("sign-in per email: the 11th attempt for one email in ten minutes is 429, even from different addresses", async () => {
+    const app = buildApp({ rateLimits: true });
+    await signUp(app, "ada@example.com", "first-password-1");
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1)
+      statuses.push((await post(app, "/api/auth/login", { email: "ada@example.com", password: "wrong-password-1" }, `198.51.100.${i + 30}`)).status);
+    expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  test("sign-in per IP: the 21st from one address in ten minutes is 429, across different emails", async () => {
+    const app = buildApp({ rateLimits: true });
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i += 1)
+      statuses.push((await post(app, "/api/auth/sign-in/email", { email: `n${i}@example.com`, password: "wrong-password-1" }, "203.0.113.21")).status);
+    expect(statuses.slice(0, 20).every((s) => s === 401)).toBe(true);
+    expect(statuses[20]).toBe(429);
   });
 });
