@@ -1,6 +1,6 @@
 {
   "inputsHash": "66859b34eb37cdc8f4b566feefc94819472baa11ce09dad32e6fb1349bb123af",
-  "generatedBy": "node scripts/verify.ts H0 H1 H2 H3 H5 H6 H7 H8 H9 H10 H11 H12",
+  "generatedBy": "node scripts/verify.ts",
   "verdicts": {
     "H0": {
       "verdict": "pass",
@@ -16,9 +16,9 @@
     },
     "H2": {
       "verdict": "pass",
-      "measured": "0.489 ratio",
+      "measured": "0.5 ratio",
       "reasons": [],
-      "recordedAt": "2026-12-01T05:31:20.982Z"
+      "recordedAt": "2026-12-01T05:47:13.959Z"
     },
     "H3": {
       "verdict": "pass",
@@ -43,9 +43,9 @@
     },
     "H7": {
       "verdict": "pass",
-      "measured": "0.46 seconds",
+      "measured": "0.449 seconds",
       "reasons": [],
-      "recordedAt": "2026-12-01T05:31:20.982Z"
+      "recordedAt": "2026-12-01T05:47:13.959Z"
     },
     "H8": {
       "verdict": "pass",
@@ -107,9 +107,9 @@
     }
   },
   "provenance": {
-    "generatedAt": "2026-12-01T05:31:20.983Z",
-    "gitSha": "248bab15cea6616e2080324318c9545d2fcad31d",
-    "gitDirty": true,
+    "generatedAt": "2026-12-01T05:44:07.590Z",
+    "gitSha": "36b868da23f9672b8ff41d54bcfb53488404a2a0",
+    "gitDirty": false,
     "generator": "scripts/verify.ts",
     "inputKind": "measured"
   }
