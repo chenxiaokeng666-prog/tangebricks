@@ -97,7 +97,18 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+/**
+ * The scrypt work (N * r * p) this isolate has spent, summed. Tests read it to check that every failed verification costs
+ * the same work, whichever path it took (the work factor, not the wall clock, is what makes the time).
+ */
+export const scryptWorkMeter = { total: 0 };
+
+/** The work one current hash costs. Every failed verification spends exactly this much (see `padToCurrentWork`). */
+const CURRENT_WORK = 2 ** CURRENT_SCRYPT.ln * CURRENT_SCRYPT.r * CURRENT_SCRYPT.p;
+const LEGACY_WORK = LEGACY_SCRYPT.N * LEGACY_SCRYPT.r * LEGACY_SCRYPT.p;
+
 function scryptKey(password: string, salt: string | Uint8Array, n: number, r: number, p: number, keyBytes: number): Promise<Uint8Array> {
+  scryptWorkMeter.total += n * r * p;
   return new Promise((resolve, reject) => {
     scrypt(password.normalize("NFKC"), salt, keyBytes, { N: n, r, p, maxmem: 2 * 128 * n * r }, (error, key) => {
       if (error) reject(new Error("scrypt failed"));
@@ -122,25 +133,59 @@ export interface PasswordVerification {
 }
 
 const FAILED: PasswordVerification = Object.freeze({ ok: false, needsRehash: false });
+/** The throwaway scrypt's salt: its output is discarded, so a fixed one is fine. */
+const PAD_SALT = new Uint8Array(SALT_BYTES);
 
-/** Verifies a password against a stored hash of either format. Never throws: anything malformed is `{ ok: false }`. */
+/**
+ * After a failed verification that spent `spent` work, spends the rest of one current hash's work on a throwaway scrypt
+ * (current N, the r and p that make up the difference), so a failure on a legacy or older hash takes as long as one on
+ * a current hash, or on an unknown email (where Better Auth hashes once). Never throws.
+ */
+async function padToCurrentWork(password: string, spent: number): Promise<void> {
+  const missing = CURRENT_WORK - spent;
+  if (missing <= 0) return;
+  const n = 2 ** CURRENT_SCRYPT.ln;
+  // The current r when it divides the gap exactly (a legacy hash: p=6), else r=1 for a finer step (within 2^ln of exact).
+  const r = missing % (n * CURRENT_SCRYPT.r) === 0 ? CURRENT_SCRYPT.r : 1;
+  const p = Math.ceil(missing / (n * r));
+  try {
+    await scryptKey(password, PAD_SALT, n, r, p, KEY_BYTES);
+  } catch {
+    // Only timing is at stake; the verification has already failed.
+  }
+}
+
+/**
+ * Verifies a password against a stored hash of either format. Never throws: anything malformed is `{ ok: false }`.
+ * Every failure spends one current hash's work (a malformed hash hashes the password once, a cheaper legacy or older hash
+ * is padded), so a failure's timing does not say which format the account's hash is in or whether it is malformed.
+ */
 export async function verifyPasswordHash(stored: unknown, password: string): Promise<PasswordVerification> {
   if (typeof password !== "string") return FAILED;
   const parsed = parsePasswordHash(stored);
-  if (!parsed) return FAILED;
+  if (!parsed) {
+    await padToCurrentWork(password, 0);
+    return FAILED;
+  }
+  let spent = 0;
   try {
     if (parsed.version === "legacy") {
       // Better Auth's format uses the salt's hex text itself as the salt.
+      spent = LEGACY_WORK;
       const key = await scryptKey(password, parsed.salt, LEGACY_SCRYPT.N, LEGACY_SCRYPT.r, LEGACY_SCRYPT.p, LEGACY_SCRYPT.keyBytes);
       const ok = constantTimeEqual(key, parsed.key);
+      if (!ok) await padToCurrentWork(password, spent);
       return { ok, needsRehash: ok };
     }
     const { ln, r, p } = parsed.params;
+    spent = 2 ** ln * r * p;
     const key = await scryptKey(password, parsed.salt, 2 ** ln, r, p, parsed.key.length);
     const ok = constantTimeEqual(key, parsed.key);
+    if (!ok) await padToCurrentWork(password, spent);
     const current = ln === CURRENT_SCRYPT.ln && r === CURRENT_SCRYPT.r && p === CURRENT_SCRYPT.p;
     return { ok, needsRehash: ok && !current };
   } catch {
+    await padToCurrentWork(password, spent);
     return FAILED;
   }
 }

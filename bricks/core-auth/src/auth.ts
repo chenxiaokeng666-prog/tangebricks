@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { getAdapter } from "better-auth/db/adapter";
 import { bearer } from "better-auth/plugins/bearer";
 import { magicLink } from "better-auth/plugins/magic-link";
@@ -32,7 +33,8 @@ export const MAGIC_LINK_TTL_SECONDS = 5 * 60;
  * Story 3.3: what core-auth needs to send email. `mailer` is the `transactional-email` capability (any brick that provides
  * it; the assembler passes it in, core-auth never imports the provider). Without one, password reset answers Better
  * Auth's `RESET_PASSWORD_DISABLED` and there is no magic-link endpoint. `background` (the Worker's `waitUntil`) sends
- * after the answer, so the mail provider's own latency is not in the answer's timing.
+ * after the answer, so the mail provider's own latency is not in the answer's timing; story 6.10 runs the rehash of a
+ * legacy password hash there too.
  */
 export interface AuthEmailOptions {
   mailer?: TransactionalEmailSender;
@@ -116,18 +118,24 @@ function magicLinkEmail(to: string, userId: string, url: string): TransactionalE
 }
 
 /**
- * Story 6.10: replaces a credential's stored hash that just verified (legacy or older parameters) with one in the current
- * format. Compare-and-set on the old hash, so a password changed meanwhile is never overwritten. Best-effort: a failure
- * is logged by code only (never the password or a hash) and never fails the sign-in.
+ * Story 6.10: replaces the user's credential hash that just verified (legacy or older parameters) with one in the
+ * current format. Scoped to the user and compare-and-set on the old hash, so a password changed meanwhile is never
+ * overwritten. Best-effort: a failure is logged by code only (never the password or a hash) and never fails the sign-in.
  */
-async function rehashCredential(db: D1Like, storedHash: string, password: string): Promise<void> {
+async function rehashCredential(db: D1Like, userId: string, storedHash: string, password: string): Promise<void> {
   try {
     const next = await hashPassword(password);
-    await db.prepare('UPDATE "account" SET "password" = ? WHERE "providerId" = ? AND "password" = ?').bind(next, "credential", storedHash).run();
+    await db
+      .prepare('UPDATE "account" SET "password" = ?, "updatedAt" = ? WHERE "userId" = ? AND "providerId" = ? AND "password" = ?')
+      .bind(next, new Date().toISOString(), userId, "credential", storedHash)
+      .run();
   } catch {
     console.error("core-auth: password rehash skipped: REHASH_FAILED");
   }
 }
+
+/** Story 6.10: the sign-in endpoints after which a verified legacy or older hash is rehashed (never delete-user etc.). */
+const REHASH_ON_PATHS = new Set(["/sign-in/email"]);
 
 export interface AuthSession {
   id: string;
@@ -165,6 +173,9 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
 
   const mailer = email.mailer;
   const background = email.background;
+  // Story 6.10: a hash that verified but is not in the current format, remembered by the verify callback for this
+  // request's sign-in (one Better Auth instance per request) and rehashed in the after hook, where the user is known.
+  let pendingRehash: { hash: string; password: string } | null = null;
   // Story 3.3: a send after the answer when the Worker can (waitUntil), else before it.
   const deliver = async (message: TransactionalEmail): Promise<void> => {
     const task = sendAuthEmail(mailer!, env, message);
@@ -193,12 +204,12 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
       enabled: true,
       minPasswordLength: 8,
       // Story 6.10: versioned hashes (src/password.ts). Every write of a password (sign-up, reset, change) stores the
-      // current format; a hash in an older format still verifies and is replaced in the same request.
+      // current format; a hash in an older format still verifies, and a sign-in replaces it (the after hook below).
       password: {
         hash: hashPassword,
         verify: async ({ hash, password }: { hash: string; password: string }) => {
           const result = await verifyPasswordHash(hash, password);
-          if (result.ok && result.needsRehash) await rehashCredential(env.DB, hash, password);
+          pendingRehash = result.ok && result.needsRehash ? { hash, password } : null;
           return result.ok;
         },
       },
@@ -222,6 +233,20 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
             },
           }
         : {}),
+    },
+    // Story 6.10: after a password sign-in that verified a legacy or older hash, rehash it for that user. After the
+    // answer (waitUntil) where the Worker has one, so its CPU does not delay the sign-in; else before it.
+    hooks: {
+      after: createAuthMiddleware(async (ctx) => {
+        const pending = pendingRehash;
+        pendingRehash = null;
+        if (!pending || !REHASH_ON_PATHS.has(ctx.path)) return;
+        const userId = ctx.context.newSession?.user.id;
+        if (!userId) return;
+        const task = rehashCredential(env.DB, userId, pending.hash, pending.password);
+        if (background) background(task);
+        else await task;
+      }),
     },
     // GitHub sign-in is configured only when both credentials are provided.
     socialProviders: githubClientId && githubClientSecret ? { github: { clientId: githubClientId, clientSecret: githubClientSecret } } : {},

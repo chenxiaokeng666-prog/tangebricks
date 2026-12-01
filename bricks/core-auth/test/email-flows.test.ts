@@ -531,9 +531,61 @@ describe("rate limits on reset and sign-in link requests (story 3.3)", () => {
         "GET /auth/reset-password/:token ip 20/600",
         "GET /auth/magic-link/verify ip 20/600",
         "POST /auth/magic-link/confirm ip 20/600",
+        // Story 6.10: password sign-up and sign-in, per IP and per email, on the brick's routes and Better Auth's.
+        "POST /auth/signup ip 5/3600",
+        "POST /auth/signup field:email 5/3600",
+        "POST /auth/sign-up/email ip 5/3600",
+        "POST /auth/sign-up/email field:email 5/3600",
+        "POST /auth/login ip 20/600",
+        "POST /auth/login field:email 10/600",
+        "POST /auth/sign-in/email ip 20/600",
+        "POST /auth/sign-in/email field:email 10/600",
       ]),
     );
     expect(manifest.worker.routes[0]!.options).toMatchObject({ mailer: { $capability: "transactional-email.transactionalEmail", requiredWhen: "provided" } });
     expect(manifest.requires).toEqual([]);
+  });
+});
+
+describe("rate limits on password sign-up and sign-in (story 6.10)", () => {
+  const post = (app: App, path: string, body: unknown, ip: string) => call(app, "POST", path, { body, headers: { "x-forwarded-for": ip } });
+
+  test("sign-up per email: the 6th attempt for one email in an hour is 429, even from different addresses", async () => {
+    const app = buildApp({ rateLimits: true });
+    for (const path of ["/api/auth/signup", "/api/auth/sign-up/email"]) {
+      const email = `taken-${path.length}@example.com`;
+      const statuses: number[] = [];
+      for (let i = 0; i < 6; i += 1) statuses.push((await post(app, path, { email, password: "first-password-1", name: "U" }, `198.51.100.${i + 10}`)).status);
+      expect(statuses.slice(0, 5).every((s) => s !== 429)).toBe(true);
+      expect(statuses[5]).toBe(429);
+    }
+  });
+
+  test("sign-up per IP: the 6th from one address in an hour is 429, across different emails", async () => {
+    const app = buildApp({ rateLimits: true });
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i += 1)
+      statuses.push((await post(app, "/api/auth/signup", { email: `u${i}@example.com`, password: "first-password-1" }, "203.0.113.20")).status);
+    expect(statuses.slice(0, 5).every((s) => s === 201)).toBe(true);
+    expect(statuses[5]).toBe(429);
+  });
+
+  test("sign-in per email: the 11th attempt for one email in ten minutes is 429, even from different addresses", async () => {
+    const app = buildApp({ rateLimits: true });
+    await signUp(app, "ada@example.com", "first-password-1");
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1)
+      statuses.push((await post(app, "/api/auth/login", { email: "ada@example.com", password: "wrong-password-1" }, `198.51.100.${i + 30}`)).status);
+    expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  test("sign-in per IP: the 21st from one address in ten minutes is 429, across different emails", async () => {
+    const app = buildApp({ rateLimits: true });
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i += 1)
+      statuses.push((await post(app, "/api/auth/sign-in/email", { email: `n${i}@example.com`, password: "wrong-password-1" }, "203.0.113.21")).status);
+    expect(statuses.slice(0, 20).every((s) => s === 401)).toBe(true);
+    expect(statuses[20]).toBe(429);
   });
 });

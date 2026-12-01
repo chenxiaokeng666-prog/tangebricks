@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { hashPassword as betterAuthDefaultHash } from "better-auth/crypto";
 import { Hono } from "hono";
+import type { ExecutionContext } from "hono";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { applyMigration } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
@@ -14,15 +15,24 @@ import {
   hashPassword,
   parsePasswordHash,
   scryptParamsWithinLimits,
+  scryptWorkMeter,
   verifyPasswordHash,
 } from "../src/password.ts";
 
-// Story 6.10: versioned password hashes, legacy hashes still verify, and a sign-in rehashes them in the same request.
+// Story 6.10: versioned password hashes, legacy hashes still verify, and a sign-in rehashes them (after the answer where
+// the Worker has waitUntil). Every failed verification costs the same scrypt work.
 
 const db = env.DB as unknown as D1Like;
 const TEST_ENV: AuthEnv = { DB: db, BETTER_AUTH_SECRET: "test-better-auth-secret-key-0123456789abcdef" };
 const PASSWORD = "correct-horse-battery-staple";
 const CURRENT_PREFIX = `v2$scrypt$ln=${CURRENT_SCRYPT.ln},r=${CURRENT_SCRYPT.r},p=${CURRENT_SCRYPT.p}$`;
+const CURRENT_WORK = 2 ** CURRENT_SCRYPT.ln * CURRENT_SCRYPT.r * CURRENT_SCRYPT.p;
+/** The scrypt work (N * r * p) `run` spends. */
+async function workOf(run: () => Promise<unknown>): Promise<number> {
+  const before = scryptWorkMeter.total;
+  await run();
+  return scryptWorkMeter.total - before;
+}
 const V2_SHAPE = /^v2\$scrypt\$ln=\d+,r=\d+,p=\d+\$[0-9a-f]{32}\$[0-9a-f]{64}$/;
 
 function buildApp() {
@@ -32,10 +42,14 @@ function buildApp() {
   return app;
 }
 
-async function call(path: string, body: unknown, options: { env?: AuthEnv; token?: string } = {}): Promise<Response> {
+async function call(path: string, body: unknown, options: { env?: AuthEnv; token?: string; ctx?: ExecutionContext } = {}): Promise<Response> {
   const headers = new Headers({ "content-type": "application/json", origin: "https://example.test" });
   if (options.token) headers.set("authorization", `Bearer ${options.token}`);
-  return buildApp().fetch(new Request(`https://example.test${path}`, { method: "POST", headers, body: JSON.stringify(body) }), options.env ?? TEST_ENV);
+  return buildApp().fetch(
+    new Request(`https://example.test${path}`, { method: "POST", headers, body: JSON.stringify(body) }),
+    options.env ?? TEST_ENV,
+    options.ctx,
+  );
 }
 
 async function signUp(email: string, password = PASSWORD): Promise<string> {
@@ -237,7 +251,7 @@ describe("through core-auth's endpoints (workerd + D1)", () => {
     expect((await login("ada@example.com", "wrong-password-123")).status).toBe(401);
   });
 
-  test("a legacy hash signs in, is rehashed to the current format in the same request, and keeps signing in", async () => {
+  test("a legacy hash signs in, is rehashed to the current format (no waitUntil: before the answer), and keeps signing in", async () => {
     await signUp("ada@example.com");
     const legacy = await betterAuthDefaultHash(PASSWORD);
     await setStoredHash("ada@example.com", legacy);
@@ -311,5 +325,79 @@ describe("through core-auth's endpoints (workerd + D1)", () => {
     expect((await storedHash("ada@example.com")).startsWith(CURRENT_PREFIX)).toBe(true);
     expect((await login("ada@example.com", "another-long-password")).status).toBe(200);
     expect((await login("ada@example.com", PASSWORD)).status).toBe(401);
+  });
+
+  test("with an execution context, the rehash is handed to waitUntil and lands after it settles", async () => {
+    await signUp("ada@example.com");
+    const legacy = await betterAuthDefaultHash(PASSWORD);
+    await setStoredHash("ada@example.com", legacy);
+    for (const path of ["/api/auth/login", "/api/auth/sign-in/email"]) {
+      await setStoredHash("ada@example.com", legacy);
+      const tasks: Promise<unknown>[] = [];
+      const ctx = { waitUntil: (task: Promise<unknown>) => void tasks.push(task), passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+      expect((await call(path, { email: "ada@example.com", password: PASSWORD }, { ctx })).status).toBe(200);
+      expect(tasks).toHaveLength(1);
+      await Promise.all(tasks);
+      expect((await storedHash("ada@example.com")).startsWith(CURRENT_PREFIX)).toBe(true);
+    }
+  });
+
+  test("the rehash is scoped to the user who signed in, and sets updatedAt", async () => {
+    await signUp("ada@example.com");
+    await signUp("bob@example.com");
+    // The same legacy string on two accounts (never happens with random salts; it shows the update is scoped by user).
+    const legacy = await betterAuthDefaultHash(PASSWORD);
+    await setStoredHash("ada@example.com", legacy);
+    await setStoredHash("bob@example.com", legacy);
+    await db.prepare('UPDATE "account" SET "updatedAt" = ?').bind("2020-01-01T00:00:00.000Z").run();
+    expect((await login("ada@example.com", PASSWORD)).status).toBe(200);
+    expect((await storedHash("ada@example.com")).startsWith(CURRENT_PREFIX)).toBe(true);
+    expect(await storedHash("bob@example.com")).toBe(legacy);
+    const rows = await db
+      .prepare('SELECT u.email AS email, a."updatedAt" AS updatedAt FROM "account" a JOIN "user" u ON u.id = a."userId" ORDER BY u.email')
+      .all<{ email: string; updatedAt: string }>();
+    expect(rows.results[0]!.updatedAt).not.toBe("2020-01-01T00:00:00.000Z");
+    expect(Date.parse(rows.results[0]!.updatedAt)).toBeGreaterThan(Date.parse("2026-01-01"));
+    expect(rows.results[1]!.updatedAt).toBe("2020-01-01T00:00:00.000Z");
+  });
+
+  test("verifying the password outside a sign-in (Better Auth's /verify-password) does not rehash", async () => {
+    const token = await signUp("ada@example.com");
+    const legacy = await betterAuthDefaultHash(PASSWORD);
+    await setStoredHash("ada@example.com", legacy);
+    const res = await call("/api/auth/verify-password", { password: PASSWORD }, { token });
+    expect(res.status).toBe(200);
+    expect(await storedHash("ada@example.com")).toBe(legacy);
+  });
+});
+
+describe("every failed verification costs the same scrypt work (timing equalisation)", () => {
+  test("unit: a malformed, legacy, current or older-v2 hash all fail at exactly one current hash's work", async () => {
+    const legacy = await betterAuthDefaultHash(PASSWORD);
+    const current = await hashPassword(PASSWORD);
+    const older = await hashWith({ ln: 12, r: 8, p: 1 });
+    const wrong = "wrong-password-123";
+    expect(await workOf(() => hashPassword(wrong))).toBe(CURRENT_WORK);
+    for (const stored of ["garbage", "", current.replace(/ln=\d+/, "ln=30"), legacy, current, older]) {
+      expect(await workOf(() => verifyPasswordHash(stored, wrong)), stored.slice(0, 24)).toBe(CURRENT_WORK);
+    }
+  });
+
+  test("through sign-in: an unknown email, a wrong password on a legacy, current or malformed hash cost the same work", async () => {
+    await signUp("legacy@example.com");
+    await signUp("current@example.com");
+    await signUp("broken@example.com");
+    await setStoredHash("legacy@example.com", await betterAuthDefaultHash(PASSWORD));
+    await setStoredHash("broken@example.com", "garbage");
+    const works: Record<string, number> = {};
+    for (const email of ["nobody@example.com", "legacy@example.com", "current@example.com", "broken@example.com"]) {
+      works[email] = await workOf(async () => expect((await login(email, "wrong-password-123")).status).toBe(401));
+    }
+    expect(works).toEqual({
+      "nobody@example.com": CURRENT_WORK,
+      "legacy@example.com": CURRENT_WORK,
+      "current@example.com": CURRENT_WORK,
+      "broken@example.com": CURRENT_WORK,
+    });
   });
 });

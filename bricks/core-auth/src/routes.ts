@@ -127,7 +127,9 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
       return c.json({ error: { code: "VALIDATION_ERROR", message: "invalid login body" }, issues: parsed.error.issues }, 400);
     }
 
-    const auth = createBetterAuth(c.env, c.req.url, sessionDuration);
+    // Story 6.10: a rehash of a legacy password hash runs after the answer (waitUntil) where the Worker has one.
+    const background = waitUntilOf(c);
+    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, undefined, background ? { background } : {});
     const res = await auth.api.signInEmail({
       body: {
         email: parsed.data.email,
@@ -229,7 +231,8 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
   // Better Auth's own endpoints (sign-in/up, OAuth, password reset, session management). Their answers, errors included,
   // keep Better Auth's shape (`{ code, message }`), which its client library reads; the routes above are this brick's.
   router.all("/auth/*", async (c) => {
-    const background = options.mailer ? waitUntilOf(c) : undefined;
+    // Story 3.3: mail goes after the answer; story 6.10: so does the rehash of a legacy password hash on sign-in.
+    const background = waitUntilOf(c);
     const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers, {
       ...(options.mailer ? { mailer: options.mailer } : {}),
       ...(background ? { background } : {}),

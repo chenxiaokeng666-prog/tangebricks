@@ -45,6 +45,15 @@
     },
     {
       "method": "POST",
+      "path": "/auth/signup",
+      "bucket": "auth-signup-account",
+      "limit": 5,
+      "windowSeconds": 3600,
+      "key": "field:email",
+      "failClosed": true
+    },
+    {
+      "method": "POST",
       "path": "/auth/sign-in/email",
       "bucket": "auth-login-ip",
       "limit": 20,
@@ -68,6 +77,15 @@
       "limit": 5,
       "windowSeconds": 3600,
       "key": "ip",
+      "failClosed": true
+    },
+    {
+      "method": "POST",
+      "path": "/auth/sign-up/email",
+      "bucket": "auth-signup-account",
+      "limit": 5,
+      "windowSeconds": 3600,
+      "key": "field:email",
       "failClosed": true
     },
     {

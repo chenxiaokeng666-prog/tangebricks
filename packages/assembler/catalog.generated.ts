@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "68e87964a8f34ea8dc3733fe7d0f3dc70b97e3ef49b0de79904dec22117248aa",
+  "catalogVersion": "d4417e42a728d600f0da9a807ff89b878c469c0681fcaf478b78b5915be2ecc0",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -686,6 +686,15 @@ export const catalog: Catalog = {
           },
           {
             "method": "POST",
+            "path": "/auth/signup",
+            "bucket": "auth-signup-account",
+            "limit": 5,
+            "windowSeconds": 3600,
+            "key": "field:email",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
             "path": "/auth/sign-in/email",
             "bucket": "auth-login-ip",
             "limit": 20,
@@ -709,6 +718,15 @@ export const catalog: Catalog = {
             "limit": 5,
             "windowSeconds": 3600,
             "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/sign-up/email",
+            "bucket": "auth-signup-account",
+            "limit": 5,
+            "windowSeconds": 3600,
+            "key": "field:email",
             "failClosed": true
           },
           {
