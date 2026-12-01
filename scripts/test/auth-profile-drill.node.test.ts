@@ -1,5 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { codeInMail, cpuLimitFindings, openWorkerTail, passkeyDrillPassed, passkeyRoundTrip, signInByEmailCode } from "../lib/auth-profile-drill.ts";
+import {
+  codeInMail,
+  cpuLimitFindings,
+  openWorkerTail,
+  passkeyDrillPassed,
+  passkeyRoundTrip,
+  scrubTailText,
+  signInByEmailCode,
+  tailFailures,
+} from "../lib/auth-profile-drill.ts";
 import { SoftwareAuthenticator, fromBase64url } from "../../bricks/core-auth/test/support/software-authenticator.ts";
 import type { AppClient, TailSocket } from "../lib/auth-profile-drill.ts";
 
@@ -229,5 +238,47 @@ describe("the passkey round trip (story 6.18)", () => {
     expect(passkeyDrillPassed({ ...good, replay: 200 })).toBe(false);
     expect(passkeyDrillPassed({ ...good, sameUser: false })).toBe(false);
     expect(passkeyDrillPassed({ ...good, signedOutMe: 200 })).toBe(false);
+  });
+});
+
+// Story 6.18: a failed auth request in the tail explains itself, with nothing secret kept.
+describe("tail failures (story 6.18)", () => {
+  test("keeps failed /api/auth/* requests with their exceptions and error logs, scrubbed of codes, tokens, emails and secrets", () => {
+    const failures = tailFailures(
+      [
+        { outcome: "ok", event: { request: { url: "https://a.example/api/auth/methods", method: "GET" }, response: { status: 200 } } },
+        { outcome: "ok", event: { request: { url: "https://a.example/api/workspaces", method: "GET" }, response: { status: 500 } } },
+        {
+          outcome: "exception",
+          exceptions: [
+            {
+              name: "Error",
+              message: "D1_ERROR: no such table: passkey (user ada@example.test, otp 123456)",
+              stack: "Error: x\n    at a (w.js:1)\n    at b (w.js:2)\n    at c (w.js:3)",
+            },
+          ],
+          logs: [
+            { level: "log", message: ["fine"] },
+            { level: "error", message: ["token", "abcdefghijklmnopqrstuvwxyz0123456789", "the-run-secret"] },
+          ],
+          event: { request: { url: "https://a.example/api/auth/sign-in/email-otp?x=1", method: "POST" }, response: { status: 500 } },
+        },
+      ],
+      "/api/auth/",
+      (t) => t.split("the-run-secret").join("[secret]"),
+    );
+    expect(failures).toEqual([
+      {
+        method: "POST",
+        path: "/api/auth/sign-in/email-otp",
+        outcome: "exception",
+        status: 500,
+        exceptions: [
+          { name: "Error", message: "D1_ERROR: no such table: passkey (user [email], otp [code])", stack: ["Error: x", "at a (w.js:1)", "at b (w.js:2)"] },
+        ],
+        errorLogs: ["token [token] [secret]"],
+      },
+    ]);
+    expect(scrubTailText("x".repeat(400)).length).toBeLessThanOrEqual(300);
   });
 });

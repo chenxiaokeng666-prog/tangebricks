@@ -1428,6 +1428,41 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     };
   }
 
+  // Story 6.18: a code sign-in that fails with a 500 is explained from the tail: the refusal and the evidence carry the
+  // exception (scrubbed: no code, token or email), and the run still tears down.
+  test("story 6.18 --auth-profile-check: a 500 on the code sign-in carries the tail's exception, scrubbed", { timeout: 180_000 }, async () => {
+    const { fake, deps } = world();
+    const tail = fakeTailSocket();
+    const app = referenceWorker(fake);
+    let codeSignIns = 0;
+    const result = await runLiveStudioDeploy({
+      ...deps,
+      blueprint: "reference-ai-saas",
+      authProfileCheck: true,
+      connectTail: tail.connect,
+      bundle: assetBundle,
+      workerFetch: async (request) => {
+        const path = new URL(request.url).pathname;
+        const failing = path === "/api/auth/sign-in/email-otp" && (codeSignIns += 1) === 2;
+        const body = failing ? ((await request.clone().json()) as { email: string; otp: string }) : null;
+        const answer = failing ? new Response("Internal Server Error", { status: 500 }) : await app(request);
+        tail.emit({
+          outcome: failing ? "exception" : "ok",
+          ...(failing
+            ? { exceptions: [{ name: "Error", message: `D1_ERROR: boom for ${body!.email} with ${body!.otp}`, stack: "Error: boom\n    at x (worker.js:1)" }] }
+            : {}),
+          event: { request: { url: request.url, method: request.method }, response: { status: answer.status } },
+        });
+        return answer;
+      },
+    });
+    expect(result.completed).toBe(false);
+    expect(result.stoppedBecause).toMatch(/sign-in by emailed code without the key, with a session cookie failed/);
+    expect(result.stoppedBecause).toMatch(/D1_ERROR: boom for \[email\] with \[(code|secret)\]/);
+    expect(result.stoppedBecause).not.toMatch(/@tangebricks\.test|\b\d{6}\b/);
+    expect(result.teardown!.leftBehind).toEqual([]);
+  });
+
   for (const overCpu of [false, true]) {
     test(
       `story 6.17 --auth-profile-check: the tail opens before the auth traffic and the redeploy; ${overCpu ? "an exceededCpu on a code sign-in stops the proof" : "no auth route over its CPU limit passes"}; the tail is deleted and everything torn down`,

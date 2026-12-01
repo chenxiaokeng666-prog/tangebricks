@@ -125,17 +125,29 @@ describe("passkeys in the bundled reference app (workerd)", () => {
   test("sign up by code, register a passkey, sign out, sign in with the passkey", async () => {
     const email = "bundle-passkey@example.test";
     expect((await call("GET", "/api/auth/methods")).json).toMatchObject({ profile: "free", passkeys: true });
-    expect((await call("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" })).status).toBe(200);
-    // The app mails after it answers; the outbox is read with the key (never by the browser).
-    let code = "";
-    for (let i = 0; i < 50 && !code; i++) {
-      const outbox = await call("GET", `/api/message-outbox?recipient=${encodeURIComponent(email)}`, undefined, true);
-      const mail = (outbox.json.messages as Array<{ kind: string; body: string }> | undefined)?.find((m) => m.kind === "email-otp");
-      code = /\b(\d{6})\b/.exec(mail?.body ?? "")?.[1] ?? "";
-      if (!code) await new Promise((r) => setTimeout(r, 100));
+    // The app mails after it answers; the outbox is read with the key (never by the browser). A new code each time.
+    const seen = new Set<string>();
+    async function emailedCode(): Promise<string> {
+      expect((await call("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" })).status).toBe(200);
+      for (let i = 0; i < 50; i++) {
+        const outbox = await call("GET", `/api/message-outbox?recipient=${encodeURIComponent(email)}`, undefined, true);
+        const mail = (outbox.json.messages as Array<{ kind: string; body: string }> | undefined)?.find((m) => m.kind === "email-otp");
+        const code = /\b(\d{6})\b/.exec(mail?.body ?? "")?.[1] ?? "";
+        if (code && !seen.has(mail!.body)) {
+          seen.add(mail!.body);
+          return code;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error("no new code mail");
     }
-    const signUp = await call("POST", "/api/auth/sign-in/email-otp", { email, otp: code, name: "Bundle Passkey" });
+    // Story 6.18: exactly the live drill's order: sign up by code, sign out, sign in by code (an existing, verified user).
+    const signUp = await call("POST", "/api/auth/sign-in/email-otp", { email, otp: await emailedCode(), name: "Bundle Passkey" });
     expect(signUp.status).toBe(200);
+    expect((await call("POST", "/api/auth/sign-out", {})).status).toBe(200);
+    const codeSignIn = await call("POST", "/api/auth/sign-in/email-otp", { email, otp: await emailedCode() });
+    expect(codeSignIn.status, JSON.stringify(codeSignIn.json)).toBe(200);
+    expect((codeSignIn.json.user as { id: string }).id).toBe((signUp.json.user as { id: string }).id);
     const userId = (signUp.json.user as { id: string }).id;
 
     const authenticator = new SoftwareAuthenticator();

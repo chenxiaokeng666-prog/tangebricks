@@ -171,8 +171,77 @@ export function passkeyDrillPassed(r: PasskeyDrillResult): boolean {
 /** One event of a Worker's live tail (Cloudflare's trace-v1 format), reduced to what the CPU check reads. */
 export interface TailEvent {
   outcome?: string;
-  exceptions?: Array<{ name?: string; message?: string }>;
-  event?: { request?: { url?: string; method?: string } };
+  exceptions?: Array<{ name?: string; message?: string; stack?: string }>;
+  /** Story 6.18: the Worker's console lines of that request (trace-v1: a level and the logged values). */
+  logs?: Array<{ level?: string; message?: unknown }>;
+  event?: { request?: { url?: string; method?: string }; response?: { status?: number } };
+}
+
+/** Story 6.18: one failed request of the tail, reduced to what explains it, every text scrubbed (see scrubTailText). */
+export interface TailFailure {
+  method: string;
+  path: string;
+  outcome: string;
+  status: number | null;
+  exceptions: Array<{ name: string; message: string; stack: string[] }>;
+  errorLogs: string[];
+}
+
+/**
+ * Story 6.18: a tail text made safe to keep: `redact` first (the run's own secrets), then anything shaped like a sign-in
+ * code (6 digits), an email address, or a token or key (24+ characters of [A-Za-z0-9_.-]), and it is cut to 300 characters.
+ */
+export function scrubTailText(text: string, redact: (t: string) => string = (t) => t): string {
+  return redact(text)
+    .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[A-Za-z]{2,}/g, "[email]")
+    .replace(/[A-Za-z0-9_.-]{24,}/g, "[token]")
+    .replace(/\b\d{6}\b/g, "[code]")
+    .slice(0, 300);
+}
+
+/**
+ * Story 6.18: the tail's failed requests under `pathPrefix`: an outcome other than "ok", a 5xx answer, or an exception.
+ * Each keeps its exceptions (name, message, the first 3 stack lines) and its error log lines, scrubbed; the URL keeps only
+ * its path (no query). At most `limit` failures.
+ */
+export function tailFailures(events: TailEvent[], pathPrefix: string, redact?: (t: string) => string, limit = 5): TailFailure[] {
+  const out: TailFailure[] = [];
+  for (const e of events) {
+    const url = e.event?.request?.url;
+    if (typeof url !== "string") continue;
+    let path = "";
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      continue;
+    }
+    if (!path.startsWith(pathPrefix)) continue;
+    const status = typeof e.event?.response?.status === "number" ? e.event.response.status : null;
+    const outcome = String(e.outcome ?? "");
+    const exceptions = e.exceptions ?? [];
+    if (outcome === "ok" && (status === null || status < 500) && exceptions.length === 0) continue;
+    const text = (v: unknown) => scrubTailText(typeof v === "string" ? v : JSON.stringify(v ?? ""), redact);
+    out.push({
+      method: String(e.event?.request?.method ?? ""),
+      path: scrubTailText(path, redact),
+      outcome,
+      status,
+      exceptions: exceptions.map((x) => ({
+        name: text(x.name ?? ""),
+        message: text(x.message ?? ""),
+        stack: String(x.stack ?? "")
+          .split("\n")
+          .slice(0, 3)
+          .map((line) => text(line.trim())),
+      })),
+      errorLogs: (e.logs ?? [])
+        .filter((l) => l.level === "error" || l.level === "warn")
+        .slice(0, 5)
+        .map((l) => text(Array.isArray(l.message) ? l.message.map((m) => (typeof m === "string" ? m : JSON.stringify(m))).join(" ") : l.message)),
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 /** The outcomes Cloudflare records when a Worker is stopped for its resource limits. */

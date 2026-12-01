@@ -171,6 +171,7 @@ import {
   passkeyRoundTrip,
   readOutbox,
   signInByEmailCode,
+  tailFailures,
 } from "./lib/auth-profile-drill.ts";
 import { SoftwareAuthenticator } from "../bricks/core-auth/test/support/software-authenticator.ts";
 import type { OutboxAccess, TailSocket, WorkerTail } from "./lib/auth-profile-drill.ts";
@@ -1863,9 +1864,20 @@ async function runReferenceAppProof(p: {
     steps.publicClient,
   );
   must("each sign-in code is mailed to the outbox (read with the access key)", codeSignUp.mailFound && codeSignIn.mailFound, steps.publicClient);
+  // Story 6.18: with the tail open, a failed sign-up or sign-in explains itself: the tail's failed /api/auth/* requests
+  // (exceptions, their first stack lines, error logs; scrubbed of codes, tokens and emails) go into the refusal and the
+  // evidence. Tail events arrive a few seconds after the request.
+  const failuresFromTail = async () => {
+    if (!tail || (signUp.status === 200 && signIn.status === 200)) return undefined;
+    await p.sleep(Math.min(10_000, p.pollTimeoutMs));
+    return tailFailures(tail.events, "/api/auth/", (t) => Object.values(p.secrets).reduce((acc, v) => (v ? acc.split(v).join("[secret]") : acc), t));
+  };
+  const authFailures = await failuresFromTail();
+  if (authFailures) (steps.publicClient as Record<string, unknown>).authFailures = authFailures;
   must("sign-up by emailed code without the key", signUp.status === 200, {
     status: signUp.status,
     error: signUp.json.message ?? signUp.json.error ?? (signUp.status >= 500 ? signUp.text.slice(0, 200) : undefined),
+    ...(authFailures ? { tail: authFailures } : {}),
   });
   must(
     "sign-in by emailed code without the key, with a session cookie",
@@ -1873,6 +1885,7 @@ async function runReferenceAppProof(p: {
     {
       status: signIn.status,
       error: signIn.json.message ?? signIn.json.error,
+      ...(authFailures ? { tail: authFailures } : {}),
     },
   );
   must("the cookie session is the signed-up user", me.status === 200 && (me.json.user as { email?: string } | undefined)?.email === email, {
@@ -1978,6 +1991,9 @@ async function runReferenceAppProof(p: {
     await p.sleep(Math.min(15_000, p.pollTimeoutMs));
     const closed = await tail.close();
     const findings = cpuLimitFindings(tail.events, "/api/auth/");
+    const failedAuth = tailFailures(tail.events, "/api/auth/", (t) =>
+      Object.values(p.secrets).reduce((acc, v) => (v ? acc.split(v).join("[secret]") : acc), t),
+    );
     steps.cpuTail = {
       ...(steps.cpuTail as Record<string, unknown>),
       eventsSeen: tail.events.length,
@@ -1986,6 +2002,7 @@ async function runReferenceAppProof(p: {
       codeSignInAfterRedeploy: after.signIn.status,
       passwordSignInAfterRedeploy: passwordAfter.status,
       passkey,
+      authFailures: failedAuth,
       tailDeleted: closed.deleted,
     };
     must("a code sign-in works on the redeployed Worker", after.signIn.status === 200, steps.cpuTail);
