@@ -219,13 +219,25 @@ describe("the live script's real bundle", () => {
           headers: { [KEY_HEADER]: accessKey, "content-type": "application/json", "cf-connecting-ip": "203.0.113.7", origin: "http://deployed.invalid" },
           body: JSON.stringify(body),
         } as never)) as unknown as Response;
-      const signUp = await post("/api/auth/sign-up/email", { email: "user@s119.test", password: "correct-horse-battery-staple", name: "User" });
+      // Story 6.17: core-auth's default "free" auth profile: passwords are refused; sign-up and sign-in are by emailed code
+      // (omnichannel-outbound's outbox, read here from the database).
+      const password = await post("/api/auth/sign-up/email", { email: "user@s119.test", password: "correct-horse-battery-staple", name: "User" });
+      expect(password.status).toBe(403);
+      const code = async () => {
+        expect((await post("/api/auth/email-otp/send-verification-otp", { email: "user@s119.test", type: "sign-in" })).status).toBe(200);
+        const row = await db
+          .prepare("SELECT body_text FROM msg_transactional_outbox WHERE recipient = ? AND kind = 'email-otp' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+          .bind("user@s119.test")
+          .first<{ body_text: string }>();
+        return /\b(\d{6})\b/.exec(row?.body_text ?? "")?.[1] ?? "";
+      };
+      const signUp = await post("/api/auth/sign-in/email-otp", { email: "user@s119.test", otp: await code(), name: "User" });
       expect(signUp.status, await signUp.clone().text()).toBe(200);
-      const signIn = await post("/api/auth/sign-in/email", { email: "user@s119.test", password: "correct-horse-battery-staple" });
+      const signIn = await post("/api/auth/sign-in/email-otp", { email: "user@s119.test", otp: await code() });
       expect(signIn.status, await signIn.clone().text()).toBe(200);
       expect(((await signIn.json()) as { user: { email: string } }).user.email).toBe("user@s119.test");
-      const wrong = await post("/api/auth/sign-in/email", { email: "user@s119.test", password: "not-the-password" });
-      expect(wrong.status).toBe(401);
+      const wrong = await post("/api/auth/sign-in/email-otp", { email: "user@s119.test", otp: "000000" });
+      expect(wrong.status).toBe(400);
     },
   );
 });

@@ -166,7 +166,7 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
       errors.push(`unknown brick "${id}" (available: ${available.join(", ") || "none"})`);
       continue;
     }
-    const settings = resolveSettings(id, entry.manifest.settings, config, errors);
+    const settings = resolveSettings(id, entry.manifest.settings, config, errors, entry.manifest.settingRules);
     chosen.push({ id, manifest: entry.manifest, files: entry.files, settings });
   }
   if (errors.length > 0) return { ok: false, errors };
@@ -730,6 +730,8 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
   // Decided by the bindings the bricks declare in their manifests, never by a brick id.
   const hasScriptingSandbox = brickBindings.has("SCRIPT_DISPATCH");
   const hasBinaryPayloads = hasBinaryPayloadOperation(blueprint.workflows, catalog);
+  // Story 6.17: the CPU time per request the enabled bricks need (the highest of their cpuLimits that applies), or none.
+  const cpuMs = requiredCpuMs(ordered);
   files["wrangler.jsonc"] = renderWrangler(
     blueprint.project,
     schedules,
@@ -741,6 +743,7 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     hasBinaryPayloads,
     assets.length > 0,
     [...aiBindings][0],
+    cpuMs,
   );
   for (const [path, text] of assets) files[`public/${path}`] = text;
   if (blueprint.observability?.alerts) {
@@ -778,6 +781,8 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     ...(secretRefs ? { secretRefs } : {}),
     // Story 3.5: what the deploy attaches from the platform itself (a Workers AI binding), with nothing to create.
     ...(aiBindings.size > 0 ? { platformBindings: [...aiBindings].map((name) => ({ type: "ai", name })) } : {}),
+    // Story 6.17: the CPU time per request a deploy sets on the upload (Workers Paid only).
+    ...(cpuMs !== undefined ? { limits: { cpuMs } } : {}),
   });
 
   const warnings = [...(settingsUpgradeResult?.warnings ?? []), ...mcpWarnings];
@@ -918,7 +923,7 @@ export function checkBrickConfig(id: string, config: Record<string, SettingValue
   const entry = catalog.bricks[id];
   if (!entry) return [`unknown brick "${id}" (available: ${Object.keys(catalog.bricks).sort().join(", ") || "none"})`];
   const errors: string[] = [];
-  resolveSettings(id, entry.manifest.settings, config, errors);
+  resolveSettings(id, entry.manifest.settings, config, errors, entry.manifest.settingRules);
   return errors;
 }
 
@@ -1029,8 +1034,10 @@ function resolveSettings(
   definitions: Record<string, SettingDefinition>,
   config: Record<string, SettingValue>,
   errors: string[],
+  rules: BrickManifestFile["settingRules"] = [],
 ): Record<string, SettingValue> {
   const resolved: Record<string, SettingValue> = {};
+  const errorsBefore = errors.length;
   for (const name of Object.keys(config)) {
     if (!(name in definitions)) errors.push(`${id}: unknown setting "${name}" (known: ${Object.keys(definitions).sort().join(", ") || "none"})`);
   }
@@ -1094,6 +1101,12 @@ function resolveSettings(
       }
     }
     resolved[name] = value;
+  }
+  // Story 6.17: a combination of settings the brick refuses (fail closed), checked once every value is valid.
+  if (errors.length === errorsBefore) {
+    for (const rule of rules ?? []) {
+      if (rule.when.every((condition) => settingConditionHolds(condition, resolved))) errors.push(`${id}: ${rule.message}`);
+    }
   }
   return resolved;
 }
@@ -1674,6 +1687,7 @@ function renderWrangler(
   needsIntegrationBlobs = false,
   hasAssets = false,
   aiBinding?: string,
+  cpuMs?: number,
 ): string {
   return (
     "// Assembled by @tangebricks/assembler. database_id is filled in when the project is deployed.\n" +
@@ -1687,6 +1701,8 @@ function renderWrangler(
       d1_databases: [{ binding: DB_BINDING, database_name: project, database_id: "REPLACE_AT_DEPLOY", migrations_dir: "migrations" }],
       // Story 3.5: the Workers AI binding a brick declares; a deploy attaches it as {type: "ai"} (project.json platformBindings).
       ...(aiBinding ? { ai: { binding: aiBinding } } : {}),
+      // Story 6.17: a brick's cpuLimits (for example a password hash that needs more than the Workers Free plan's 10 ms).
+      ...(cpuMs !== undefined ? { limits: { cpu_ms: cpuMs } } : {}),
       ...(needsIntegrationBlobs
         ? {
             r2_buckets: [
@@ -1729,6 +1745,21 @@ function renderWrangler(
         : {}),
     })
   );
+}
+
+/**
+ * Story 6.17: the CPU time per request (ms) the enabled bricks need: the highest of their `cpuLimits` whose condition on the
+ * brick's settings holds, or undefined when none applies (the platform's default limit stays).
+ */
+function requiredCpuMs(bricks: Chosen[]): number | undefined {
+  let highest: number | undefined;
+  for (const brick of bricks) {
+    for (const limit of brick.manifest.cpuLimits ?? []) {
+      if (limit.when && !conditionHolds(limit.when, brick.settings)) continue;
+      highest = highest === undefined ? limit.cpuMs : Math.max(highest, limit.cpuMs);
+    }
+  }
+  return highest;
 }
 
 function renderIsolatedBrickWrangler(project: string, brick: Chosen): string {

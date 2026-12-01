@@ -3,7 +3,8 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { allowedOriginsFromEnv, createHttpGuard, isOriginAllowed } from "@tangebricks/sdk";
 import type { TransactionalEmailSender } from "@tangebricks/sdk";
-import { createBetterAuth, normalizeAuthHeaders } from "./auth.ts";
+import { configuredSocialProviders, createBetterAuth, normalizeAuthHeaders } from "./auth.ts";
+import { authSubpath, blockedAuthPath, passwordsDisabledBody, resolveAuthProfile } from "./profile.ts";
 import { requireAuth, type AuthAppEnv } from "./middleware.ts";
 
 export interface AuthRoutesOptions {
@@ -14,6 +15,18 @@ export interface AuthRoutesOptions {
    * email sign-in links (`/auth/sign-in/magic-link`, `/auth/magic-link/confirm`) work; without it they are off.
    */
   mailer?: TransactionalEmailSender;
+  /**
+   * Story 6.17: the auth profile (setting `authProfile`). `"free"` (the default, and what any other value means: fail
+   * closed): passwordless only, password routes answer 403 PASSWORDS_DISABLED. `"paid"`: passwords too.
+   */
+  authProfile?: string;
+  /** Story 6.17: Turnstile's site key (public), for the app's page; listed by GET /auth/methods. */
+  turnstileSiteKey?: string;
+  /**
+   * Story 6.17: the setting `passwords`: true states that the app needs passwords. With the free profile that is a
+   * contradiction, refused when the routes are built (the assembler refuses it earlier, from the manifest's settingRules).
+   */
+  passwords?: boolean;
 }
 
 /** The Worker's waitUntil, when the request has an execution context (a deployed Worker); undefined in a bare fetch. */
@@ -60,11 +73,48 @@ function copyAuthHeaders(from: Headers, to: (name: string, value: string) => voi
 
 export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppEnv> {
   const sessionDuration = options.sessionDuration ?? 86400;
+  const profile = resolveAuthProfile(options.authProfile);
+  if (options.passwords === true && profile !== "paid") {
+    throw new Error('core-auth: passwords: true needs authProfile "paid" (no OWASP password hash fits the Workers Free CPU limit)');
+  }
+  const passwords = profile === "paid";
   const router = new Hono<AuthAppEnv>();
 
   // CSRF (Origin check on cookie-authenticated writes) and the CORS allow-list (PX_ALLOWED_ORIGINS) for the auth
   // routes. The assembled entry mounts the same guard on all of /api.
   router.use("/auth/*", createHttpGuard());
+
+  // Story 6.17: the auth profile. On "free" every password route answers 403 PASSWORDS_DISABLED (pointing at the
+  // passwordless methods) before Better Auth is reached; on any profile the email-code password reset and email change
+  // are not offered, and an email code can be asked for only to sign in or to verify the email.
+  router.use("/auth/*", async (c, next) => {
+    const blocked = blockedAuthPath(c.req.path, passwords);
+    if (blocked === "passwords") return c.json(passwordsDisabledBody(), 403);
+    if (blocked === "not-offered") return c.json({ error: { code: "NOT_FOUND", message: "this auth endpoint is not offered" } }, 404);
+    if (c.req.method === "POST" && authSubpath(c.req.path) === "/email-otp/send-verification-otp") {
+      const body = (await c.req.raw
+        .clone()
+        .json()
+        .catch(() => null)) as { type?: unknown } | null;
+      if (!body || (body.type !== "sign-in" && body.type !== "email-verification")) {
+        return c.json({ error: { code: "OTP_TYPE_REFUSED", message: 'type must be "sign-in" or "email-verification"' } }, 400);
+      }
+    }
+    await next();
+  });
+
+  // Story 6.17: what this app offers for signing in, for its page (no secret in it: the Turnstile site key is public).
+  router.get("/auth/methods", (c) =>
+    c.json({
+      profile,
+      passwords,
+      emailOtp: Boolean(options.mailer),
+      magicLink: Boolean(options.mailer),
+      passkeys: false,
+      social: Object.keys(configuredSocialProviders(c.env)).sort(),
+      turnstileSiteKey: options.turnstileSiteKey && options.turnstileSiteKey.length > 0 ? options.turnstileSiteKey : null,
+    }),
+  );
 
   router.post("/auth/signup", async (c) => {
     const parsed = SignupBody.safeParse(await c.req.json().catch(() => null));
@@ -72,7 +122,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
       return c.json({ error: { code: "VALIDATION_ERROR", message: "invalid signup body" }, issues: parsed.error.issues }, 400);
     }
 
-    const auth = createBetterAuth(c.env, c.req.url, sessionDuration);
+    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, undefined, { passwords });
     const displayName = parsed.data.displayName ?? parsed.data.name ?? parsed.data.email.split("@")[0] ?? "User";
     const res = await auth.api.signUpEmail({
       body: {
@@ -129,7 +179,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
 
     // Story 6.10: a rehash of a legacy password hash runs after the answer (waitUntil) where the Worker has one.
     const background = waitUntilOf(c);
-    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, undefined, background ? { background } : {});
+    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, undefined, { passwords, ...(background ? { background } : {}) });
     const res = await auth.api.signInEmail({
       body: {
         email: parsed.data.email,
@@ -213,7 +263,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
     }
     const parsed = ConfirmBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: { code: "VALIDATION_ERROR", message: "token is required" } }, 400);
-    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers, { mailer: options.mailer });
+    const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers, { mailer: options.mailer, passwords });
     const verify = new URL("/api/auth/magic-link/verify", c.req.url);
     verify.searchParams.set("token", parsed.data.token);
     const { headers } = normalizeAuthHeaders(c.req.raw.headers);
@@ -234,6 +284,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
     // Story 3.3: mail goes after the answer; story 6.10: so does the rehash of a legacy password hash on sign-in.
     const background = waitUntilOf(c);
     const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers, {
+      passwords,
       ...(options.mailer ? { mailer: options.mailer } : {}),
       ...(background ? { background } : {}),
     });

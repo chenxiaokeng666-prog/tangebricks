@@ -1,6 +1,7 @@
 # @tangebricks/core-auth
 
-Email and password sign-up and sign-in (and optional GitHub sign-in) on Better Auth, with sessions in D1. A session is
+Sign-up and sign-in on Better Auth, with sessions in D1. The default auth profile, `free`, is passwordless (an emailed
+code, a sign-in link, GitHub or Google); the `paid` profile adds email and password (see [Auth profiles](#auth-profiles-story-617)). A session is
 an `HttpOnly` cookie for browsers or a bearer token for other clients; session tokens are stored only as SHA-256
 digests. `sessionMiddleware` (the manifest's `worker.guard`) sets `user` on every `/api` request that carries a valid
 session, and answers 401 to a forged or expired one.
@@ -8,15 +9,28 @@ session, and answers 401 to a forged or expired one.
 Exports: `createAuthRoutes`, `sessionMiddleware`, `requireAuth`, `createBetterAuth`, `resolveAuthSession`, `emailLinkOrigin`
 and the types.
 Tables: `user`, `session`, `account`, `verification`, all global (identity exists before and across workspaces).
-Secrets: `BETTER_AUTH_SECRET` (Studio generates it), and `GITHUB_CLIENT_ID` with `GITHUB_CLIENT_SECRET` for GitHub
-sign-in. The brick's own routes answer errors as `{ error: { code, message } }`; Better Auth's endpoints keep Better
+Secrets: `BETTER_AUTH_SECRET` (Studio generates it); optional: `GITHUB_CLIENT_ID` with `GITHUB_CLIENT_SECRET`,
+`GOOGLE_CLIENT_ID` with `GOOGLE_CLIENT_SECRET`, and `TURNSTILE_SECRET_KEY`. Settings: `authProfile` (`free` | `paid`,
+default `free`), `passwords` (default false), `turnstileSiteKey` (default empty), `sessionDuration`. The brick's own routes answer errors as `{ error: { code, message } }`; Better Auth's endpoints keep Better
 Auth's `{ code, message }` for its client.
 
 ## Using it
 
-The Reference AI SaaS template (`presets/reference-ai-saas`) uses core-auth as its identity, mounted at `/api`. Its
-landing page (`public/app.js`) signs up and in through Better Auth's endpoints; the brick's JSON routes do the same for
-any other client:
+The Reference AI SaaS template (`presets/reference-ai-saas`) uses core-auth as its identity, mounted at `/api`, on the
+`free` profile. Its landing page (`public/app.js`) asks `GET /api/auth/methods` what is on, and offers the emailed code
+(plus GitHub/Google when configured, and the password forms only on `paid`):
+
+```sh
+# Sign up or sign in by emailed code (every profile, when an email sender is wired). Same answer for any email.
+curl -X POST "$APP/api/auth/email-otp/send-verification-otp" -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com","type":"sign-in"}'
+# The mail holds a 6-digit code. An unknown email gets an account (name is used only then):
+curl -X POST "$APP/api/auth/sign-in/email-otp" -c cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com","otp":"123456","name":"Ada"}'
+curl "$APP/api/auth/methods"   # { profile, passwords, emailOtp, magicLink, passkeys, social, turnstileSiteKey }
+```
+
+On the `paid` profile, the brick's JSON password routes work too (on `free` they answer 403 `PASSWORDS_DISABLED`):
 
 ```sh
 # Sign up: 201 { token, user, session } and the session cookie. The same email again: 409 USER_ALREADY_EXISTS.
@@ -109,6 +123,122 @@ curl -X POST "$APP/api/auth/magic-link/confirm" -H "Origin: $APP" -H "Content-Ty
   sign-up (`/auth/signup`, `/auth/sign-up/email`) 5/hour per IP and 5/hour per email. Each bucket's numbers can be
   changed per app with `PX_RATE_LIMITS`. Better Auth's own limiter adds 3 per 10 s on `/sign-in/*`.
 
+## Auth profiles (story 6.17)
+
+No password hash that meets OWASP's minimum fits the Workers Free plan's 10 ms of CPU per request: story 6.10's scrypt
+takes about 155 ms (it passes on Free only because the platform enforces the limit loosely, and a Worker that keeps
+exceeding it is stopped with error 1102). So core-auth has two profiles, chosen by the setting `authProfile`:
+
+| | `free` (default) | `paid` |
+| --- | --- | --- |
+| Emailed code (sign-up and sign-in) | on, with an email sender | on, with an email sender |
+| Sign-in link (existing accounts) | on, with an email sender | on, with an email sender |
+| GitHub / Google | when their secrets are set | when their secrets are set |
+| Email and password (sign-up, sign-in, reset, change) | **off**: 403 `PASSWORDS_DISABLED` | on (story 6.10's hashes) |
+| CPU limit the deploy sets | none (the plan's) | `limits.cpu_ms` = 1000 |
+| Workers plan | Free or Paid | **Paid** (Free refuses an upload that raises the CPU limit) |
+
+- **Passwords off, failing closed.** On `free`, `/auth/signup`, `/auth/login` and Better Auth's `sign-up/email`,
+  `sign-in/email`, `request-password-reset`, `forget-password`, `reset-password` (and `reset-password/:token`),
+  `change-password`, `set-password` and `verify-password` answer 403
+  `{ error: { code: "PASSWORDS_DISABLED", message, methods: "/api/auth/methods" } }` before Better Auth runs, and Better
+  Auth's own email-and-password support is disabled as well. Any route option other than exactly `"paid"` means `free`.
+- **`passwords: true`** states that the app needs passwords. With `authProfile: "free"` the blueprint is refused (the
+  manifest's `settingRules`: at assembly, and when the setting is changed in Studio or over MCP), and the routes refuse it
+  too if built by hand.
+- **The CPU limit.** On `paid` the assembler records `limits.cpuMs` (manifest `cpuLimits`) in the project's lock and
+  `limits.cpu_ms` in its `wrangler.jsonc`; Studio's deploy sets it on the upload, and an ejected app's wrangler does
+  the same. Workers Paid includes 30M CPU-ms a month; at ~155 ms per password hash that is about 190k password
+  sign-ins.
+- **Plan detection is not built.** The deploy does not read the account's plan; the recorded setting is what counts.
+  Choose `paid` yourself when the account is on Workers Paid.
+
+### Measured CPU (`pnpm auth:cpu-bench`)
+
+workerd (Miniflare), one request per run, median of 15 after a warm-up, every outbound call mocked (no network). Wall
+time includes local D1 I/O, which is not CPU on the platform; "est. CPU" takes off the no-op floor and the request's D1
+calls and fetches, each at its locally calibrated cost (it leans high: a write costs more than the calibration's
+`SELECT 1`). One developer machine; the platform's CPU is in the same range but not identical.
+
+| Path | Median (ms) | D1 calls | Fetches | Est. CPU (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| No-op request (floor) | 2.5 | 0 | 0 | 0 |
+| Email code: send | 9.1 | 4 | 0 | 2.7 |
+| Email code: verify + sign-up (new user) | 15.4 | 10 | 0 | 3.4 |
+| Email code: verify + sign-in (existing user) | 14.3 | 9 | 0 | 3.2 |
+| GitHub OAuth callback (mocked GitHub) | 20.4 | 11 | 3 | 4.9 |
+| Google OAuth callback (mocked, ID token decoded) | 18.2 | 11 | 1 | 4.4 |
+| Google ID-token sign-in (RS256 signature verified) | 12.5 | 6 | 1 | 3.3 |
+| Passkey assertion signature check only (ES256)\* | 1.7 | 0 | 0 | 0.0 |
+| Password sign-in, `paid` (story 6.10 scrypt) | 178.6 | 4 | 0 | 172.1 |
+
+\* `@better-auth/passkey` is not installed (passkeys are not in this release); the row is only the ECDSA check a WebAuthn
+assertion does, not the library's parsing or its reads.
+
+Plainly: every passwordless path estimates at 3 to 5 ms of CPU, under the Free plan's 10 ms but not far under it; the
+OAuth callbacks are the heaviest (a second run measured the GitHub callback at up to 7.3 ms). Raw wall time is 9 to 20
+ms, most of it D1. These are local estimates; the live drill's tail (`--auth-profile-check`) is the check on the
+platform.
+
+### Setting up each method
+
+- **Emailed codes and sign-in links** need the `transactional-email` capability (omnichannel-outbound). Without it,
+  `free` has no email method at all, and only GitHub/Google can sign anyone in. Codes are 6 digits, stored hashed,
+  work once for 5 minutes and allow 3 wrong guesses; only `sign-in` and `email-verification` codes can be asked for (400
+  `OTP_TYPE_REFUSED` otherwise), and the code-based password reset and email change are not offered (404).
+- **The email sender.** With no provider configured the mail goes to the outbox (stored in the app's D1, delivered to
+  nobody; read it with the access key). Cloudflare Email Sending on Workers Free reaches only verified destination
+  addresses, so real users need Workers Paid with it, or a third-party sender (for example the ZeptoMail adapter of
+  omnichannel-outbound). A free app's sign-up depends on that sender working.
+- **Turnstile (optional).** Set the Worker secret `TURNSTILE_SECRET_KEY` and the setting `turnstileSiteKey`: then
+  sending a code (`/auth/email-otp/send-verification-otp`) or a sign-in link (`/auth/sign-in/magic-link`) needs a valid
+  Turnstile token in the `x-captcha-response` header. It fails closed when configured (no token: 400; a rejected
+  token: 403; Turnstile unreachable: refused). With no secret there is no check at all: it **fails open only because it
+  is not configured**, and the per-IP and per-email rate limits are then the only brake. The reference page loads no
+  third-party script (its CSP allows its own origin only), so it renders no widget; an app that turns Turnstile on adds
+  the widget (and `https://challenges.cloudflare.com` to its CSP) and sends the token.
+- **GitHub.** Create an OAuth app (GitHub, Settings, Developer settings, OAuth Apps, New OAuth App). Homepage URL: the
+  app's address. Authorization callback URL: `<app address>/api/auth/callback/github`. Store `GITHUB_CLIENT_ID` and
+  `GITHUB_CLIENT_SECRET` as Worker secrets (Studio's secrets panel).
+- **Google.** In Google Cloud console, APIs and Services, Credentials, create an OAuth client ID of type Web
+  application. Authorized redirect URI: `<app address>/api/auth/callback/google`. Store `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET` as Worker secrets. Each provider is on only when both of its secrets are set.
+- **The callback address** is the request's own origin (Better Auth's base URL), `/api/auth/callback/<provider>`:
+  register the address people actually use. `PX_APP_BASE_URL` shapes email links only.
+- **Passkeys** are not in this release (`passkeys: false` in `/auth/methods`); see the trade-offs below.
+
+### Security trade-offs
+
+- **No passwords on Free** removes password guessing and credential stuffing, and the 1102 errors a 155 ms hash causes.
+  The account is then only as safe as its mailbox (or its GitHub/Google account).
+- **Emailed codes** can be phished (a person can be talked into reading one out). A 6-digit code with 3 guesses gives an
+  attacker at most 3 in a million per code; the per-email limit (5 codes an hour) and the per-IP limits bound how many
+  codes one address can be sent. Codes are stored as SHA-256 digests.
+- **Account linking.** A GitHub or Google sign-in joins an existing account with the same email only when the provider
+  says that email is verified **and** the account's own email is verified (no provider is trusted blindly). Otherwise
+  the sign-in is refused (`error=` on the callback), so nobody can take over an account by registering its address at a
+  provider that does not check it, or by pre-registering a password account with someone else's address.
+- **Pre-registered accounts.** The first code (or link) sign-in to an account whose email was never verified removes its
+  password and other sign-in methods and ends its sessions, then marks the email verified (Better Auth's defence).
+- **Passkeys** (phishing-resistant) are deferred: `@better-auth/passkey` adds dependencies (SimpleWebAuthn and its
+  ASN.1/CBOR stack) whose licences and workerd support need their own review, and passkey-only users need a recovery
+  path, which the emailed code would be.
+
+### Existing password users on a `free` app (migration)
+
+An app that upgrades to this release with `authProfile` unset moves to `free`: a behaviour change. Its users keep their
+accounts and data and are not locked out: they sign in with an emailed code to the same account (matched by the email
+the code proves, in any letter case; the user id and every row keyed by it stay). A password sign-in answers 403
+`PASSWORDS_DISABLED` pointing at the code. An account whose email was never verified loses its stored password on that
+first code sign-in (above); a verified one keeps it, and it works again if the app moves to `paid`. To keep passwords
+instead, set `authProfile: "paid"` (Workers Paid). Offering a passkey after the code sign-in waits for passkeys.
+
+### Rate limits added
+
+Code emails: 10/hour per IP and 5/hour per email. Code sign-ins: 20 per 10 minutes per IP and 10 per 10 minutes per
+email. Code checks and email verification: 20 per 10 minutes per IP. All fail closed and can be changed per app with
+`PX_RATE_LIMITS`. Better Auth's own limiter adds 3 per 60 s per IP on sending a code, and 3 per 10 s on `/sign-in/*`.
+
 ## Password hashes (story 6.10)
 
 Each stored password hash says how it was made, so the parameters can change without locking anyone out:
@@ -160,7 +290,7 @@ minimum: about twice the legacy CPU per hash (one sign-up or sign-in, about 155 
 (8 MiB instead of 32 MiB). Verifying a legacy hash still allocates its 32 MiB, so until those accounts have signed in
 once (or reset), their sign-ins keep that peak. PBKDF2 at OWASP's
 counts is either slower or beyond what the platform accepts. No password hash at an OWASP minimum fits the Workers
-Free plan's 10 ms CPU limit; an app that signs people up should run on a plan with a higher CPU limit. Changing
+Free plan's 10 ms CPU limit; passwords are therefore on only in the `paid` auth profile (story 6.17). Changing
 `CURRENT_SCRYPT` in `src/password.ts` is safe at any time: existing hashes keep verifying and move to the new
 parameters on their next sign-in.
 

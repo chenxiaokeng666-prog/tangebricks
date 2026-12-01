@@ -41,7 +41,8 @@ export function getBootBlueprints() {
     readPreset("reference-ai-saas"),
     {
       project: maxSet.project,
-      bricks: maxSet.bricks,
+      // Story 6.17: the widest surface, so core-auth runs its "paid" profile (passwords as well as the passwordless methods).
+      bricks: maxSet.bricks.map((id) => (id === "core-auth" ? { id, config: { authProfile: "paid" } } : id)),
       entities: [
         {
           name: "records",

@@ -22,12 +22,19 @@ import { instantiateStarterTemplateForProject } from "../../apps/studio-api/src/
 import type { CallLine, StudioCall } from "./live-studio.ts";
 import type { CookieClient, DrillReleases, EnvironmentBuild } from "./upgrade-drill-run.ts";
 import { failedAnswer } from "./upgrade-drill-run.ts";
+import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
+import { signInByEmailCode } from "./auth-profile-drill.ts";
 
 /** How the drill's two versions exist, as recorded in its evidence. */
 export const ROLLBACK_DRILL_MECHANISM =
   "Two real releases cut by pnpm release's own code in a temporary clone of the committed HEAD (local tags only, removed after): A = HEAD, B = A plus a minor release of one reference-app brick that adds one additive migration (a nullable column; a test-only fixture patch cut in the clone, never released). Studio runs on A's catalog, then on B's, over the same Studio state; every build is bundled with the brick sources of the release its lock names. Production's promotion of B takes the D1 Time Travel bookmark before B's migration runs.";
 
 export interface RollbackDrillParams {
+  /**
+   * Story 6.17: the access key of a deployed environment. The reference app runs core-auth's "free" auth profile, so the
+   * drill's user signs up by emailed code, read from that environment's outbox with its key (the user's client never sends it).
+   */
+  accessKeyFor: (envName: "preview" | "production") => string;
   /** Studio on release A (the catalog it was booted on). */
   call: StudioCall;
   /** The same Studio state served by a Studio on another catalog. */
@@ -152,10 +159,23 @@ export async function runRollbackDrill(p: RollbackDrillParams): Promise<void> {
   const health = await waitHealthy(origin);
   must("production /healthz at A", health === 200, { health });
   const email = `rollback-${p.randomHex(4)}@tangebricks.test`;
-  const password = `Pw-${p.randomHex(12)}!`;
-  p.secrets.drillUserPassword = password;
   const owner = p.createCookieClient(p.workerFetch, origin);
-  const signUp = await owner.request("POST", "/api/auth/sign-up/email", { email, password, name: "Rollback Drill User" });
+  // Story 6.17: sign-up by emailed code (the reference app's "free" auth profile has no passwords). The session it makes is
+  // written before the bookmark, so it survives the data restore; the checks below reuse it.
+  const codeSignUp = await signInByEmailCode({
+    workerFetch: p.workerFetch,
+    origin,
+    accessKey: p.accessKeyFor("production"),
+    keyHeader: KEY_HEADER,
+    sleep: p.sleep,
+    pollTimeoutMs: p.pollTimeoutMs,
+    pollIntervalMs: p.pollIntervalMs,
+    client: owner,
+    email,
+    name: "Rollback Drill User",
+  });
+  if (codeSignUp.code) p.secrets.drillSignUpCode = codeSignUp.code;
+  const signUp = codeSignUp.signIn;
   if (typeof signUp.json.token === "string" && signUp.json.token) p.secrets.drillSignUpToken = signUp.json.token;
   must("signing up on production at A", signUp.status === 200, failedAnswer(signUp));
   const before = `Before bookmark ${p.randomHex(2)}`;
@@ -170,8 +190,8 @@ export async function runRollbackDrill(p: RollbackDrillParams): Promise<void> {
     return new RegExp(`\\b${migration!.column}\\b`).test(ddl);
   };
   /**
-   * The app works and holds exactly the expected rows: a fresh client signs in as the drill's user and lists the
-   * workspaces. Polled: right after a restore, D1 may still be finishing it.
+   * The app works and holds exactly the expected rows: a fresh client holding the drill's user session (story 6.17: from
+   * the code sign-up) reads /auth/me and lists the workspaces. Polled: right after a restore, D1 may still be finishing it.
    */
   let checkCount = 0;
   const checks = async (label: string, expect: { present: string[]; absent: string[] }) => {
@@ -181,8 +201,8 @@ export async function runRollbackDrill(p: RollbackDrillParams): Promise<void> {
       const healthz = await waitHealthy(origin);
       const client = p.createCookieClient(p.workerFetch, origin);
       const landing = await client.request("GET", "/");
-      const signIn = await client.request("POST", "/api/auth/sign-in/email", { email, password });
-      if (typeof signIn.json.token === "string" && signIn.json.token) p.secrets[`drillSignIn_${label}_${checkCount}`] = signIn.json.token;
+      for (const [name, value] of owner.jar) client.jar.set(name, value);
+      const signIn = await client.request("GET", "/api/auth/me");
       for (const [name, value] of client.jar) p.secrets[`drill_cookie_${label}_${checkCount}_${name}`] = value;
       checkCount += 1;
       const listed = await client.request("GET", "/api/workspaces");
@@ -237,8 +257,8 @@ export async function runRollbackDrill(p: RollbackDrillParams): Promise<void> {
   // ---- 5. at B: the row written after the bookmark
   p.setPhase("row-after");
   const writer = p.createCookieClient(p.workerFetch, origin);
-  const signInB = await writer.request("POST", "/api/auth/sign-in/email", { email, password });
-  if (typeof signInB.json.token === "string" && signInB.json.token) p.secrets.drillSignInB = signInB.json.token;
+  for (const [name, value] of owner.jar) writer.jar.set(name, value);
+  const signInB = await writer.request("GET", "/api/auth/me");
   const after = `After bookmark ${p.randomHex(2)}`;
   const createdAfter = await writer.request("POST", "/api/workspaces", { name: after });
   for (const [name, value] of writer.jar) p.secrets[`drill_cookie_b_${name}`] = value;

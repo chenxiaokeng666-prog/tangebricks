@@ -1,5 +1,7 @@
 // The reference app's landing page: talks only to its own origin. Sign-up and sign-in go to core-auth
-// (/api/auth/*), which sets an HttpOnly session cookie; every later call sends that cookie (same origin) and
+// (/api/auth/*), which sets an HttpOnly session cookie. Story 6.17: the page asks core-auth which methods are on
+// (GET /api/auth/methods): an emailed code always (sign-up and sign-in), GitHub/Google when configured, and the password
+// forms only on the "paid" auth profile; every later call sends that cookie (same origin) and
 // core-auth's guard reads it. core-auth also returns the session token in the JSON body (for bearer clients): this
 // page drops it as soon as the answer is parsed and never keeps or stores it; the cookie is all it relies on.
 const $ = (id) => document.getElementById(id);
@@ -47,6 +49,34 @@ async function showWorkspaces() {
   }
 }
 
+// Story 6.17: what core-auth offers on this app. Until it answers, only the email code form shows.
+// This page loads no third-party script (its CSP allows its own origin only), so it renders no Turnstile widget: an app
+// that turns Turnstile on (TURNSTILE_SECRET_KEY) adds the widget and sends its token as the x-captcha-response header.
+let methods = { passwords: false, emailOtp: true, magicLink: true, social: [] };
+let codeEmail = null;
+
+async function loadMethods() {
+  const res = await api("GET", "/api/auth/methods");
+  if (res.ok && res.data) methods = res.data;
+  $("password-forms").hidden = !methods.passwords;
+  $("email-code").hidden = !methods.emailOtp;
+  $("magic-link").hidden = !methods.magicLink;
+  const buttons = $("social-buttons");
+  buttons.replaceChildren();
+  for (const provider of methods.social || []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = provider === "github" ? "GitHub" : provider === "google" ? "Google" : provider;
+    button.addEventListener("click", async () => {
+      const started = await api("POST", "/api/auth/sign-in/social", { provider, callbackURL: "/" });
+      if (started.ok && started.data && started.data.url) window.location.assign(started.data.url);
+      else status(`Could not start the sign-in: ${reason(started)}`);
+    });
+    buttons.append(button);
+  }
+  $("social").hidden = (methods.social || []).length === 0;
+}
+
 async function refresh() {
   $("reset-password").hidden = !resetToken;
   $("magic-confirm").hidden = Boolean(resetToken) || !magicToken;
@@ -64,6 +94,43 @@ async function refresh() {
     await showWorkspaces();
   }
 }
+
+// Story 6.17: sign-up and sign-in by emailed code. The answer is the same for a new and a known email.
+$("email-code").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const { email } = fields(event.target);
+  const res = await api("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+  if (!res.ok) {
+    status(`Could not send a code: ${reason(res)}`);
+    return;
+  }
+  codeEmail = email;
+  $("code-email").textContent = email;
+  $("email-code").hidden = true;
+  $("email-code-verify").hidden = false;
+  status("Check your email for the code.");
+});
+
+$("email-code-verify").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const { otp, name } = fields(event.target);
+  const res = await api("POST", "/api/auth/sign-in/email-otp", { email: codeEmail, otp, ...(name ? { name } : {}) });
+  status(res.ok ? "Signed in." : `That code did not work: ${reason(res)}`);
+  if (res.ok) {
+    event.target.reset();
+    codeEmail = null;
+    $("email-code-verify").hidden = true;
+    $("email-code").hidden = false;
+    await refresh();
+  }
+});
+
+$("code-back").addEventListener("click", () => {
+  codeEmail = null;
+  $("email-code-verify").hidden = true;
+  $("email-code").hidden = false;
+  status("");
+});
 
 $("sign-up").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -131,4 +198,7 @@ $("sign-out").addEventListener("click", async () => {
   await refresh();
 });
 
-refresh().catch(() => status("Could not reach the API."));
+loadMethods()
+  .catch(() => undefined)
+  .then(refresh)
+  .catch(() => status("Could not reach the API."));

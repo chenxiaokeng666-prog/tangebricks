@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "d4417e42a728d600f0da9a807ff89b878c469c0681fcaf478b78b5915be2ecc0",
+  "catalogVersion": "b2f224d791c4cc857243bcc0c2fd69afe31034f6b66cb92f554e9b0271aed9a9",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -579,7 +579,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.3.0",
+        "version": "2.4.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -604,13 +604,35 @@ export const catalog: Catalog = {
             "min": 300,
             "max": 2592000,
             "default": 86400
+          },
+          "authProfile": {
+            "type": "enum",
+            "values": [
+              "free",
+              "paid"
+            ],
+            "default": "free",
+            "since": "2.4.0"
+          },
+          "passwords": {
+            "type": "boolean",
+            "default": false,
+            "since": "2.4.0"
+          },
+          "turnstileSiteKey": {
+            "type": "string",
+            "pattern": "^([0-9A-Za-z_-]{1,100})?$",
+            "example": "0x4AAAAAAA",
+            "maxLength": 100,
+            "default": "",
+            "since": "2.4.0"
           }
         },
         "nodes": [],
         "ui": {
           "displayName": "Core Authentication",
           "category": "identity",
-          "summary": "Email/password, password reset and sign-in links on Better Auth. The default outbox stores emails; set a real provider to reach inboxes.",
+          "summary": "Passwordless sign-in (email codes, links, GitHub, Google) on Better Auth; passwords on the paid profile. Default outbox stores emails.",
           "maturity": "production",
           "behaviourTest": "test/better-auth.test.ts",
           "keywords": [
@@ -621,7 +643,11 @@ export const catalog: Catalog = {
             "oauth",
             "github",
             "password-reset",
-            "magic-link"
+            "magic-link",
+            "email-otp",
+            "passwordless",
+            "google",
+            "turnstile"
           ]
         },
         "secrets": [
@@ -635,6 +661,18 @@ export const catalog: Catalog = {
           },
           {
             "name": "GITHUB_CLIENT_SECRET",
+            "optional": true
+          },
+          {
+            "name": "GOOGLE_CLIENT_ID",
+            "optional": true
+          },
+          {
+            "name": "GOOGLE_CLIENT_SECRET",
+            "optional": true
+          },
+          {
+            "name": "TURNSTILE_SECRET_KEY",
             "optional": true
           }
         ],
@@ -818,6 +856,60 @@ export const catalog: Catalog = {
             "windowSeconds": 600,
             "key": "ip",
             "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/email-otp/send-verification-otp",
+            "bucket": "auth-otp-send-ip",
+            "limit": 10,
+            "windowSeconds": 3600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/email-otp/send-verification-otp",
+            "bucket": "auth-otp-send-account",
+            "limit": 5,
+            "windowSeconds": 3600,
+            "key": "field:email",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/sign-in/email-otp",
+            "bucket": "auth-otp-sign-in-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/sign-in/email-otp",
+            "bucket": "auth-otp-sign-in-account",
+            "limit": 10,
+            "windowSeconds": 600,
+            "key": "field:email",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/email-otp/check-verification-otp",
+            "bucket": "auth-otp-check-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/email-otp/verify-email",
+            "bucket": "auth-otp-check-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
           }
         ],
         "privacy": {
@@ -860,6 +952,30 @@ export const catalog: Catalog = {
             "kind": "auth"
           }
         ],
+        "settingRules": [
+          {
+            "when": [
+              {
+                "setting": "authProfile",
+                "equals": "free"
+              },
+              {
+                "setting": "passwords",
+                "equals": true
+              }
+            ],
+            "message": "passwords: true needs authProfile paid: no password hash that meets OWASP fits the Workers Free CPU limit (10 ms)"
+          }
+        ],
+        "cpuLimits": [
+          {
+            "cpuMs": 1000,
+            "when": {
+              "setting": "authProfile",
+              "equals": "paid"
+            }
+          }
+        ],
         "worker": {
           "package": "@tangebricks/core-auth",
           "guard": {
@@ -873,6 +989,23 @@ export const catalog: Catalog = {
               "options": {
                 "sessionDuration": {
                   "$setting": "sessionDuration"
+                },
+                "authProfile": {
+                  "$setting": "authProfile"
+                },
+                "passwords": {
+                  "$setting": "passwords",
+                  "requiredWhen": {
+                    "setting": "passwords",
+                    "equals": true
+                  }
+                },
+                "turnstileSiteKey": {
+                  "$setting": "turnstileSiteKey",
+                  "requiredWhen": {
+                    "setting": "turnstileSiteKey",
+                    "notEquals": ""
+                  }
                 },
                 "mailer": {
                   "$capability": "transactional-email.transactionalEmail",

@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { getAdapter } from "better-auth/db/adapter";
 import { bearer } from "better-auth/plugins/bearer";
+import { captcha } from "better-auth/plugins/captcha";
+import { emailOTP } from "better-auth/plugins/email-otp";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { allowedOriginsFromEnv, hardenedBetterAuthOptions, hashedSessionDatabase, sessionCookieSecure } from "@tangebricks/sdk";
 import type { AuthUser, D1Like, TransactionalEmail, TransactionalEmailSender } from "@tangebricks/sdk";
@@ -14,6 +16,15 @@ export interface AuthEnv {
   BETTER_AUTH_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  /** Story 6.17: Google sign-in, configured only when both are set (Worker secrets). */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /**
+   * Story 6.17: Cloudflare Turnstile's secret key. Set, every request that sends a sign-in email (an email code or a
+   * sign-in link) needs a valid Turnstile token in the `x-captcha-response` header (fails closed: no token, a bad one, or
+   * Turnstile unreachable is refused). Unset, there is no Turnstile check at all (fails open, by configuration).
+   */
+  TURNSTILE_SECRET_KEY?: string;
   /** Comma-separated origins allowed to call with credentials (CORS and CSRF); unset = same origin only. */
   PX_ALLOWED_ORIGINS?: string;
   /**
@@ -28,6 +39,12 @@ export interface AuthEnv {
 export const RESET_PASSWORD_TOKEN_TTL_SECONDS = 30 * 60;
 /** Story 3.3: how long a sign-in link works (Better Auth's default, 5 minutes). */
 export const MAGIC_LINK_TTL_SECONDS = 5 * 60;
+/** Story 6.17: how long an emailed sign-in code works (at most 5 minutes). */
+export const EMAIL_OTP_TTL_SECONDS = 5 * 60;
+/** Story 6.17: wrong guesses allowed per emailed code before it stops working. */
+export const EMAIL_OTP_ATTEMPTS = 3;
+/** Story 6.17: the Better Auth endpoints that send a sign-in email; Turnstile guards them when its secret is set. */
+export const TURNSTILE_ENDPOINTS = ["/email-otp/send-verification-otp", "/sign-in/magic-link"];
 
 /**
  * Story 3.3: what core-auth needs to send email. `mailer` is the `transactional-email` capability (any brick that provides
@@ -39,6 +56,11 @@ export const MAGIC_LINK_TTL_SECONDS = 5 * 60;
 export interface AuthEmailOptions {
   mailer?: TransactionalEmailSender;
   background?: (task: Promise<unknown>) => void;
+  /**
+   * Story 6.17: whether password sign-up, sign-in and reset are on (the "paid" auth profile). Off by default (fail
+   * closed): with it off Better Auth's email-and-password endpoints are disabled and no password email is sent.
+   */
+  passwords?: boolean;
 }
 
 /**
@@ -107,6 +129,16 @@ function resetEmail(to: string, userId: string, url: string): TransactionalEmail
   };
 }
 
+function otpEmail(to: string, userId: string | null, otp: string): TransactionalEmail {
+  return {
+    to,
+    ...(userId ? { userId } : {}),
+    kind: "email-otp",
+    subject: "Your sign-in code",
+    text: `Your sign-in code is ${otp}\n\nIt works once, for ${EMAIL_OTP_TTL_SECONDS / 60} minutes. If you did not ask for it, ignore this email.\n`,
+  };
+}
+
 function magicLinkEmail(to: string, userId: string, url: string): TransactionalEmail {
   return {
     to,
@@ -137,6 +169,18 @@ async function rehashCredential(db: D1Like, userId: string, storedHash: string, 
 /** Story 6.10: the sign-in endpoints after which a verified legacy or older hash is rehashed (never delete-user etc.). */
 const REHASH_ON_PATHS = new Set(["/sign-in/email"]);
 
+/** Story 6.17: the social sign-in providers whose client id and secret are both set (Worker secrets), by name. */
+export type SocialProviderName = "github" | "google";
+
+export function configuredSocialProviders(env: AuthEnv): Partial<Record<SocialProviderName, { clientId: string; clientSecret: string }>> {
+  const providers: Partial<Record<SocialProviderName, { clientId: string; clientSecret: string }>> = {};
+  const github = { clientId: env.GITHUB_CLIENT_ID?.trim(), clientSecret: env.GITHUB_CLIENT_SECRET?.trim() };
+  if (github.clientId && github.clientSecret) providers.github = { clientId: github.clientId, clientSecret: github.clientSecret };
+  const google = { clientId: env.GOOGLE_CLIENT_ID?.trim(), clientSecret: env.GOOGLE_CLIENT_SECRET?.trim() };
+  if (google.clientId && google.clientSecret) providers.google = { clientId: google.clientId, clientSecret: google.clientSecret };
+  return providers;
+}
+
 export interface AuthSession {
   id: string;
   userId: string;
@@ -162,8 +206,9 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
   const requestOrigin = requestUrl ? new URL(requestUrl).origin : "https://example.test";
   // No fallback: a missing signing secret must fail loudly, never sign sessions with a value written in source.
   const secret = requireSecret("BETTER_AUTH_SECRET", env.BETTER_AUTH_SECRET);
-  const githubClientId = env.GITHUB_CLIENT_ID?.trim();
-  const githubClientSecret = env.GITHUB_CLIENT_SECRET?.trim();
+  const passwords = email.passwords === true;
+  const socialProviders = configuredSocialProviders(env);
+  const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim();
   const hardening = hardenedBetterAuthOptions({
     requestUrl: requestOrigin,
     env,
@@ -200,8 +245,10 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
     advanced: hardening.advanced,
     session: hardening.session,
     rateLimit: hardening.rateLimit,
+    // Story 6.17: off on the "free" auth profile (no OWASP password hash fits the Workers Free CPU limit); the routes
+    // answer 403 PASSWORDS_DISABLED before Better Auth is reached, and this keeps Better Auth's own endpoints shut too.
     emailAndPassword: {
-      enabled: true,
+      enabled: passwords,
       minPasswordLength: 8,
       // Story 6.10: versioned hashes (src/password.ts). Every write of a password (sign-up, reset, change) stores the
       // current format; a hash in an older format still verifies, and a sign-in replaces it (the after hook below).
@@ -215,7 +262,7 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
       },
       // Story 3.3: password reset by email, when a transactional-email provider is wired. Better Auth answers a known
       // and an unknown email alike; the token is single-use, expires, and travels only inside the email.
-      ...(mailer
+      ...(mailer && passwords
         ? {
             resetPasswordTokenExpiresIn: RESET_PASSWORD_TOKEN_TTL_SECONDS,
             revokeSessionsOnPasswordReset: true,
@@ -248,10 +295,36 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
         else await task;
       }),
     },
-    // GitHub sign-in is configured only when both credentials are provided.
-    socialProviders: githubClientId && githubClientSecret ? { github: { clientId: githubClientId, clientSecret: githubClientSecret } } : {},
+    // GitHub and Google sign-in, each configured only when both its credentials are set (Worker secrets). The callback is
+    // the request's origin + /api/auth/callback/<provider>.
+    socialProviders,
+    // Story 6.17: a provider sign-in joins an existing account with the same email only when the provider says that email
+    // is verified AND the account's own email is verified (no provider is trusted blindly), so nobody can take over an
+    // account by registering its address with a provider that does not check it. Otherwise the sign-in is refused.
+    account: {
+      accountLinking: { enabled: true, trustedProviders: [], requireLocalEmailVerified: true, allowDifferentEmails: false },
+    },
     plugins: [
       bearer(),
+      // Story 6.17: Turnstile in front of every endpoint that sends a sign-in email, only when its secret is configured.
+      ...(turnstileSecret ? [captcha({ provider: "cloudflare-turnstile", secretKey: turnstileSecret, endpoints: TURNSTILE_ENDPOINTS })] : []),
+      // Story 6.17: sign-in (and sign-up) by an emailed one-time code, on every profile. The code is stored hashed, works
+      // for 5 minutes and allows 3 wrong guesses; a sign-in with it for an unknown email creates the account (that is
+      // sign-up on the free profile). A known and an unknown email get the same answer.
+      ...(mailer
+        ? [
+            emailOTP({
+              storeOTP: "hashed",
+              expiresIn: EMAIL_OTP_TTL_SECONDS,
+              allowedAttempts: EMAIL_OTP_ATTEMPTS,
+              sendVerificationOTP: async ({ email: to, otp, type }) => {
+                // Only sign-in and email-verification codes are mailed; the routes refuse the other kinds before this.
+                if (type !== "sign-in" && type !== "email-verification") return;
+                await deliver(otpEmail(to, await userIdByEmail(env.DB, to), otp));
+              },
+            }),
+          ]
+        : []),
       // Story 3.3: email sign-in links for existing accounts only (no sign-up by link: sign-up keeps its own limits).
       // The token is stored hashed and is consumed on first use. An unknown email gets the same answer and no mail.
       ...(mailer

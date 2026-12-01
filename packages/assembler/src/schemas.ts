@@ -1366,6 +1366,24 @@ export const ManifestSchema = z
       .array(z.strictObject({ name: identifier, reason: z.string().min(10).max(200).regex(SAFE_TEXT) }))
       .max(20)
       .optional(),
+    /**
+     * Story 6.17: combinations of this brick's own settings the assembler refuses (fail closed). A blueprint in which every
+     * condition of a rule's `when` holds is refused with the rule's `message`, at assembly and when a setting is changed.
+     */
+    settingRules: z
+      .array(z.strictObject({ when: z.array(settingCondition).min(1).max(5), message: z.string().min(10).max(200).regex(SAFE_TEXT) }))
+      .max(20)
+      .optional(),
+    /**
+     * Story 6.17: the CPU time (ms per request) the deployed Worker needs while a condition on this brick's settings holds
+     * (always, without `when`). The assembler records the highest one that applies in the project's lock (`limits.cpuMs`)
+     * and in its wrangler.jsonc (`limits.cpu_ms`), and a deploy sets it on the upload. Raising the limit is a Workers Paid
+     * feature: on Workers Free the platform refuses the upload.
+     */
+    cpuLimits: z
+      .array(z.strictObject({ cpuMs: z.number().int().min(10).max(300_000), when: settingCondition.optional() }))
+      .max(5)
+      .optional(),
     worker: z.strictObject({
       package: z.string().regex(PACKAGE_NAME),
       /**
@@ -1469,6 +1487,17 @@ export const ManifestSchema = z
       }
       if (compiled && !compiled.test(sDef.default)) problem(`setting "${name}" default does not match its pattern`, ["settings", name, "default"]);
     }
+    // Story 6.17: a setting rule or CPU limit names only this brick's own settings.
+    (m.settingRules ?? []).forEach((rule, i) => {
+      for (const condition of rule.when) {
+        if (!(condition.setting in m.settings))
+          problem(`settingRules[${i}] names "${condition.setting}", which is not a setting of this brick`, ["settingRules", i]);
+      }
+    });
+    (m.cpuLimits ?? []).forEach((limit, i) => {
+      if (limit.when && !(limit.when.setting in m.settings))
+        problem(`cpuLimits[${i}] names "${limit.when.setting}", which is not a setting of this brick`, ["cpuLimits", i]);
+    });
     if (m.worker.approvalGuard) {
       const gate = m.worker.approvalGuard;
       if (m.settings[gate.setting]?.type !== "boolean")
@@ -1590,6 +1619,8 @@ export interface ProjectLock {
   secretRefs?: unknown;
   /** Story 3.5: bindings the platform itself provides (a Workers AI binding), attached on deploy with nothing to create. */
   platformBindings?: Array<{ type: "ai"; name: string }>;
+  /** Story 6.17: the CPU time per request the Worker needs (a brick's `cpuLimits`); a deploy sets it on the upload. */
+  limits?: { cpuMs: number };
 }
 
 /** The bricks the assembler may choose from: each manifest and the text of the files it lists. */

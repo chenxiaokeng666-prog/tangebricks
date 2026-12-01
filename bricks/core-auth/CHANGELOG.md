@@ -1,5 +1,46 @@
 # Changelog
 
+## 2.4.0 — auth profiles: passwordless on Workers Free (story 6.17)
+
+### Changed (behaviour change for apps that leave the new setting at its default)
+
+- New setting `authProfile`, `"free"` (the default) or `"paid"`. **free**: password sign-up, sign-in, reset and change
+  are off. `/auth/signup`, `/auth/login`, Better Auth's `sign-up/email`, `sign-in/email`, `request-password-reset`,
+  `forget-password`, `reset-password` (and `reset-password/:token`), `change-password`, `set-password` and
+  `verify-password` answer 403 `{ error: { code: "PASSWORDS_DISABLED", message, methods: "/api/auth/methods" } }` before
+  Better Auth runs, and Better Auth's own email-and-password support is disabled too. **paid**: everything in free plus
+  story 6.10's passwords; the assembler then records a CPU limit of 1000 ms per request (manifest `cpuLimits`), which
+  the deploy sets on the upload (`limits.cpu_ms`) and the ejected `wrangler.jsonc` carries. Workers Free refuses an
+  upload that raises the CPU limit, so `paid` needs Workers Paid. A route option value other than exactly `"paid"`
+  means free (fail closed).
+- New setting `passwords` (boolean, default false): `true` states that the app needs passwords. With `authProfile`
+  `"free"` the blueprint is refused (manifest `settingRules`, checked at assembly and when the setting is changed).
+- An existing app that leaves `authProfile` unset moves to `free` on this upgrade: its users sign in by emailed code
+  (same account, matched by the email the code proves). Set `authProfile: "paid"` to keep passwords.
+
+### Added
+
+- Sign-up and sign-in by emailed one-time code (Better Auth's `emailOTP` plugin), on every profile, when a
+  `transactional-email` provider is wired: `POST /auth/email-otp/send-verification-otp` `{ email, type: "sign-in" }`,
+  then `POST /auth/sign-in/email-otp` `{ email, otp }` (an unknown email gets an account). Codes are 6 digits, stored
+  hashed, work once for 5 minutes and allow 3 wrong guesses. Only `sign-in` and `email-verification` codes can be asked
+  for (400 `OTP_TYPE_REFUSED` otherwise); the code-based password reset and email change are not offered (404).
+- Turnstile (optional): with the Worker secret `TURNSTILE_SECRET_KEY` set, sending an email code or a sign-in link needs
+  a valid token in `x-captcha-response` (fails closed). Unset, there is no check (fails open, by configuration). The
+  setting `turnstileSiteKey` (public) is listed by `GET /auth/methods` for the app's page.
+- Google sign-in beside GitHub, each only when its client id and secret are both set as Worker secrets
+  (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`). Account linking is explicit: a provider sign-in joins an existing
+  account only when the provider says the email is verified and the account's own email is verified.
+- `GET /auth/methods`: `{ profile, passwords, emailOtp, magicLink, passkeys, social, turnstileSiteKey }`.
+- Rate limits (manifest, per IP and per email, failing closed): code emails 10/hour per IP and 5/hour per email; code
+  sign-ins 20 per 10 minutes per IP and 10 per 10 minutes per email; code checks and email verification 20 per 10
+  minutes per IP.
+- Exports: `resolveAuthProfile`, `blockedAuthPath`, `passwordsDisabledBody`, `PASSWORD_PATHS`, `configuredSocialProviders`,
+  `EMAIL_OTP_TTL_SECONDS`, `EMAIL_OTP_ATTEMPTS`, `TURNSTILE_ENDPOINTS`. `createBetterAuth`'s fifth argument takes
+  `passwords` (default false).
+- Passkeys are not in this release (`passkeys: false` in `/auth/methods`).
+
+
 ## 2.3.0 — versioned password hashes, rehashed on sign-in (story 6.10)
 
 ### Changed

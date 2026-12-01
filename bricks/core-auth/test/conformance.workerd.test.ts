@@ -9,7 +9,7 @@ import { createAuthRoutes, sessionMiddleware, type AuthEnv } from "../src/index.
 // core-auth mounted as in an assembled app: the session identity on /api/*, the routes at /api (Better Auth's basePath).
 const inner = new Hono<{ Bindings: AuthEnv }>();
 inner.use("/api/*", sessionMiddleware);
-inner.route("/api", createAuthRoutes({ sessionDuration: 86400 }));
+inner.route("/api", createAuthRoutes({ sessionDuration: 86400, authProfile: "paid" }));
 
 // The kit calls the app with `{ DB }` only. A deployed app always has BETTER_AUTH_SECRET set (Studio generates it), so
 // the test host supplies the suite's test-only value when the kit's env has none. `in` reads no binding, so the

@@ -181,7 +181,13 @@ describe("story 1.19: generated secrets on an approved preview deploy", () => {
     expect(plan.isError, plan.text).toBe(false);
     expect(plan.json.blockers).toEqual([]);
     expect(plan.json.willGenerateSecrets).toEqual(["BETTER_AUTH_SECRET"]);
-    expect(plan.json.optionalSecretsNotConfigured).toEqual(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]);
+    expect(plan.json.optionalSecretsNotConfigured).toEqual([
+      "GITHUB_CLIENT_ID",
+      "GITHUB_CLIENT_SECRET",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "TURNSTILE_SECRET_KEY",
+    ]);
     const httpPlan = await call(`/api/projects/${w.project}/environments/preview/plan`, { token: w.owner.token, body: {} });
     expect(httpPlan.body.secrets).toEqual(
       expect.arrayContaining([

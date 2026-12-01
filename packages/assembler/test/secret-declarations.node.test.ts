@@ -45,11 +45,14 @@ describe("manifest secret declarations (story 1.19)", () => {
     expect(ManifestSchema.safeParse({ ...baseBrick, secrets: [declaration] }).success).toBe(false);
   });
 
-  test("core-auth: BETTER_AUTH_SECRET is generated, the GitHub credentials are optional", () => {
+  test("core-auth: BETTER_AUTH_SECRET is generated, the GitHub, Google and Turnstile credentials are optional", () => {
     expect(secretDeclarations(catalog.bricks["core-auth"]!.manifest)).toEqual([
       { name: "BETTER_AUTH_SECRET", optional: false, generate: "random-32-bytes" },
       { name: "GITHUB_CLIENT_ID", optional: true },
       { name: "GITHUB_CLIENT_SECRET", optional: true },
+      { name: "GOOGLE_CLIENT_ID", optional: true },
+      { name: "GOOGLE_CLIENT_SECRET", optional: true },
+      { name: "TURNSTILE_SECRET_KEY", optional: true },
     ]);
   });
 

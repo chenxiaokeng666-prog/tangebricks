@@ -86,4 +86,4 @@ export {
   uploadAssets,
 } from "./assets.ts";
 export type { AssetFile } from "./assets.ts";
-export { platformBindingsFromProjectFiles } from "./platform-bindings.ts";
+export { cpuLimitFromProjectFiles, platformBindingsFromProjectFiles } from "./platform-bindings.ts";

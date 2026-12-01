@@ -939,7 +939,13 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
         firstNeeds = JSON.stringify((await agent.tool("validate_blueprint", {})).body);
         const plan = await agent.tool("deploy_plan", { env: "preview" });
         expect(plan.body.willGenerateSecrets).toEqual(["BETTER_AUTH_SECRET"]);
-        expect(plan.body.optionalSecretsNotConfigured).toEqual(["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]);
+        expect(plan.body.optionalSecretsNotConfigured).toEqual([
+          "GITHUB_CLIENT_ID",
+          "GITHUB_CLIENT_SECRET",
+          "GOOGLE_CLIENT_ID",
+          "GOOGLE_CLIENT_SECRET",
+          "TURNSTILE_SECRET_KEY",
+        ]);
         deployed = await deployPreview(agent);
       });
       const hexes: string[] = [];

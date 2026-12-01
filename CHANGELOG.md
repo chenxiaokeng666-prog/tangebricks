@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.17: auth profiles for Workers Free and Paid (passwordless on Free)
+
+Changed (a behaviour change for apps that leave the new setting at its default):
+
+- **core-auth 2.4.0: `authProfile`, `"free"` (the default) or `"paid"`.** On `free`, password sign-up, sign-in, reset and
+  change answer 403 `PASSWORDS_DISABLED` (no OWASP password hash fits the Workers Free plan's 10 ms of CPU); people sign
+  up and in with an emailed 6-digit code (Better Auth's `emailOTP`: stored hashed, 5 minutes, 3 guesses, rate-limited
+  per IP and per email), a sign-in link, or GitHub/Google when their secrets are set. `paid` adds story 6.10's
+  passwords. Existing password users of a `free` app sign in by code to the same account. `passwords: true` with
+  `free` is refused. Optional Turnstile on sending (`TURNSTILE_SECRET_KEY`), Google sign-in, `GET /auth/methods`.
+  See core-auth's README and CHANGELOG.
+- **The reference template runs `free`.** Its landing page offers the emailed code (password forms only on `paid`). The
+  b2b-workspace-app template gains omnichannel-outbound, so its `free` sign-up has an email sender (the outbox).
+
+Added:
+
+- **Manifest `settingRules` and `cpuLimits`** (assembler, generic): a brick can refuse a combination of its own settings
+  (checked at assembly and by `checkBrickConfig`, so Studio and MCP refuse it too), and ask for a CPU limit while a
+  condition on its settings holds. The highest one recorded goes into the lock (`limits.cpuMs`) and `wrangler.jsonc`
+  (`limits.cpu_ms`); Studio's upload, its promotion and the provisioner set `limits.cpu_ms` from the lock (a malformed
+  one refuses the deploy with `LIMITS_REFUSED`). Raising the limit needs Workers Paid.
+- **`pnpm auth:cpu-bench`** (`scripts/measure-auth-cpu.ts`): the CPU of each sign-in path in workerd, outbound calls
+  mocked. Passwordless paths estimate at 3 to 5 ms; a password sign-in about 170 ms.
+- **The live reference drill signs in by emailed code** (read from the outbox with the access key) and checks that a
+  password sign-up and a password reset are refused; the upgrade, rollback, eject and core-auth preview drills sign up by
+  code too. `--auth-profile-check` adds a live tail of the preview Worker (Cloudflare's tail API on the run's own Worker;
+  the token needs Workers Tail Read), opened before the auth traffic and the page-change redeploy, whose events must
+  show no `exceededCpu` / 1102 on `/api/auth/*`. Not run yet.
+
+Not in this story: passkeys (`@better-auth/passkey`), and reading the account's plan on deploy.
+
 ### Story 6.7: release notes and evidence per release
 
 Added:

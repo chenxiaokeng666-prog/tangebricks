@@ -227,7 +227,7 @@ import type { CloudflareApiClient } from "../../../packages/deploy/src/target.ts
 import { WORKFLOW_BINDING, WORKFLOW_CLASS } from "../../../packages/deploy/src/worker/graph-run.ts";
 import { KEY_HEADER } from "../../../packages/deploy/src/worker/gate.ts";
 import { AssetsRefusedError, assetsFromProjectFiles, assetsHashOf } from "../../../packages/deploy/src/provisioner/assets.ts";
-import { platformBindingsFromProjectFiles } from "../../../packages/deploy/src/provisioner/platform-bindings.ts";
+import { cpuLimitFromProjectFiles, platformBindingsFromProjectFiles } from "../../../packages/deploy/src/provisioner/platform-bindings.ts";
 import { AppliedMigrationSet } from "../../../packages/deploy/src/migration-key.ts";
 import { describeDataRestoreWindow } from "../../../packages/deploy/src/rollback-review.ts";
 import type { RollbackSchemaReview } from "../../../packages/deploy/src/rollback-review.ts";
@@ -10644,6 +10644,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     workerBindings: Array<Record<string, unknown>>;
     /** ["nodejs_compat"] when the bundle imports `node:*` (the assembled wrangler.jsonc is not consulted); otherwise empty (story 1.19). */
     compatibilityFlags: string[];
+    /** Story 6.17: the CPU limit (ms per request) the project's lock asks for (a brick's cpuLimits); undefined keeps the platform's. */
+    cpuMs?: number;
     secrets: Record<string, string>;
     /** Story 3.1: the project's static assets (its assembled public/ files), uploaded with the Worker; their hash is in bundleSha. */
     assets: AssetFile[];
@@ -10708,6 +10710,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     } catch (error) {
       throw new StudioDeployRefusal("BINDINGS_REFUSED", error instanceof Error ? error.message : String(error), 422);
     }
+    // Story 6.17: the CPU limit a brick asked for (the paid auth profile's password hash), recorded in the lock. A malformed
+    // one refuses the deploy before anything is written. Workers Free refuses an upload that raises the limit.
+    let cpuMs: number | undefined;
+    try {
+      cpuMs = cpuLimitFromProjectFiles(files);
+    } catch (error) {
+      throw new StudioDeployRefusal("LIMITS_REFUSED", error instanceof Error ? error.message : String(error), 422);
+    }
     // Fail closed: assets are served without the access key, so they ship only with a known, real identity (project.json).
     let identity: string | undefined;
     try {
@@ -10764,6 +10774,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       accessKey: secrets.POC_ACCESS_KEY!,
       workflows: [{ name: workflowName, className: WORKFLOW_CLASS }],
       compatibilityFlags: realUploadCompatibilityFlags(built),
+      ...(cpuMs !== undefined ? { cpuMs } : {}),
       workerBindings: [
         { type: "plain_text", name: "PX_ENVIRONMENT", text: envName },
         { type: "plain_text", name: "PX_PROJECT_ID", text: project },
@@ -11150,6 +11161,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           ? { workerBindings: realUpload.workerBindings, trustedVersionIds: (ctx.deployedState as PersistedDeployedState).studioVersionIds ?? [] }
           : {}),
         ...(realUpload && realUpload.compatibilityFlags.length > 0 ? { compatibilityFlags: realUpload.compatibilityFlags } : {}),
+        ...(realUpload?.cpuMs !== undefined ? { cpuMs: realUpload.cpuMs } : {}),
         envState,
         _actionOverride: params.actionOverride ?? "apply",
         // The bookmark is kept before any migration runs, so a deploy that fails after migrating still leaves a restore point.
@@ -14157,6 +14169,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         secrets: {},
         ...(upload ? { workerBindings: upload.workerBindings, trustedVersionIds: b.previous.studioVersionIds ?? [] } : {}),
         ...(upload && upload.compatibilityFlags.length > 0 ? { compatibilityFlags: upload.compatibilityFlags } : {}),
+        ...(upload?.cpuMs !== undefined ? { cpuMs: upload.cpuMs } : {}),
         // Real path: what is deployed is read from the account, as for a deploy.
         envState: upload
           ? { deployedRev: envRecord.deployedRev }

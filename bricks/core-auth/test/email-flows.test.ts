@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 /** The assembled shape: identity on /api/*, the manifest's rate limits (when asked), core-auth's routes, the outbox route. */
-function buildApp(options: { mailer?: TransactionalEmailSender | null; rateLimits?: boolean } = {}) {
+function buildApp(options: { mailer?: TransactionalEmailSender | null; rateLimits?: boolean; authProfile?: string } = {}) {
   const app = new Hono<{ Bindings: TestEnv }>();
   app.use("/api/*", sessionMiddleware);
   if (options.rateLimits) {
@@ -77,7 +77,7 @@ function buildApp(options: { mailer?: TransactionalEmailSender | null; rateLimit
     }
   }
   const mailer = options.mailer === null ? undefined : (options.mailer ?? transactionalEmail);
-  app.route("/api", createAuthRoutes({ sessionDuration: 86400, ...(mailer ? { mailer } : {}) }));
+  app.route("/api", createAuthRoutes({ sessionDuration: 86400, authProfile: options.authProfile ?? "paid", ...(mailer ? { mailer } : {}) }));
   app.route("/api", createMessageRoutes());
   app.notFound((c) => c.json({ error: "Not Found" }, 404));
   return app;

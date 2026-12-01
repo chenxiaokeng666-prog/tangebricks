@@ -4,6 +4,7 @@
   "bricks": [
     "multi-workspace",
     "core-auth",
+    "omnichannel-outbound",
     "rbac-policy",
     "audit-trail",
     "dynamic-entities",
