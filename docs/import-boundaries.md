@@ -126,7 +126,7 @@ to assemble and run a project. Why: the harness is repo tooling, not a package t
 integration tests that drive the Studio API end to end. They live in `packages/*/test`, which feeds the proof
 inputsHash, so moving them under `apps/` is a separate change. No package `src` imports an app.
 
-### `package-no-path-into-brick` (16 files)
+### `package-no-path-into-brick` (17 files)
 
 - Package tests that import brick source by path: `packages/assembler/test/llm-gateway-billing.test.ts`,
   `oidc-denial.test.ts`, `app-mcp.attack.test.ts` (audit-trail's `auditRecorder` and public-api-keys'
@@ -136,6 +136,9 @@ inputsHash, so moving them under `apps/` is a separate change. No package `src` 
   them to `@tangebricks/<brick>` is a separate change with an evidence refresh.
 - `packages/mcp-server/test/discovery.node.test.ts`, `interop.node.test.ts` and `support/session.ts` import
   credit-wallet's SQLite D1 test adapter (see above).
+- `packages/deploy/test/public-bundle.node.test.ts` imports core-auth's software WebAuthn authenticator
+  (`bricks/core-auth/test/support/software-authenticator.ts`, story 6.18) to run a passkey round trip in the bundled
+  reference app in workerd. Test code, not in the brick's exports; the live drill script uses the same file.
 - `packages/deploy`: see the next section.
 
 ## `packages/deploy` and credit-wallet

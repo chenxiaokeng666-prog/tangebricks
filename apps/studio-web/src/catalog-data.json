@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "ef6d121c1b6aa782e70a19240de1997ebdf176460e3edcbc786bfacdb14db3d8",
+  "catalogVersion": "e1a469d9ba2fb83ee4c78992ca1023ad646b8009a31ea5d9bb1bc604df8361e0",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -593,7 +593,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "core-auth",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -602,12 +602,14 @@
       ],
       "requires": [],
       "migrations": [
-        "migrations/0001_core_auth.sql"
+        "migrations/0001_core_auth.sql",
+        "migrations/0002_passkeys.sql"
       ],
       "routePrefixes": [
         "auth"
       ],
       "npmDependencies": {
+        "@better-auth/passkey": "1.7.27",
         "better-auth": "1.7.27",
         "hono": "4.13.20",
         "zod": "4.6.7"
@@ -647,7 +649,7 @@
       "ui": {
         "displayName": "Core Authentication",
         "category": "identity",
-        "summary": "Passwordless sign-in (email codes, links, GitHub, Google) on Better Auth; passwords on the paid profile. Default outbox stores emails.",
+        "summary": "Passwordless sign-in (email codes, links, passkeys, GitHub, Google) on Better Auth; passwords on the paid profile. Outbox stores emails.",
         "maturity": "production",
         "behaviourTest": "test/better-auth.test.ts",
         "keywords": [
@@ -662,7 +664,7 @@
           "email-otp",
           "passwordless",
           "google",
-          "turnstile"
+          "passkeys"
         ],
         "derivedTier": "production",
         "blockers": [],
@@ -714,6 +716,10 @@
         {
           "table": "verification",
           "reason": "Global Better Auth OAuth state and verification tokens created before workspace context exists."
+        },
+        {
+          "table": "passkey",
+          "reason": "Global Better Auth passkeys (WebAuthn public keys) of global user records, used to sign in before any workspace is chosen."
         }
       ],
       "rateLimits": [
@@ -932,6 +938,42 @@
           "windowSeconds": 600,
           "key": "ip",
           "failClosed": true
+        },
+        {
+          "method": "GET",
+          "path": "/auth/passkey/generate-authenticate-options",
+          "bucket": "auth-passkey-options-ip",
+          "limit": 30,
+          "windowSeconds": 600,
+          "key": "ip",
+          "failClosed": true
+        },
+        {
+          "method": "POST",
+          "path": "/auth/passkey/verify-authentication",
+          "bucket": "auth-passkey-sign-in-ip",
+          "limit": 20,
+          "windowSeconds": 600,
+          "key": "ip",
+          "failClosed": true
+        },
+        {
+          "method": "GET",
+          "path": "/auth/passkey/generate-register-options",
+          "bucket": "auth-passkey-register-options-ip",
+          "limit": 10,
+          "windowSeconds": 3600,
+          "key": "ip",
+          "failClosed": true
+        },
+        {
+          "method": "POST",
+          "path": "/auth/passkey/verify-registration",
+          "bucket": "auth-passkey-register-ip",
+          "limit": 10,
+          "windowSeconds": 3600,
+          "key": "ip",
+          "failClosed": true
         }
       ],
       "privacy": {
@@ -1000,6 +1042,14 @@
             }
           ],
           "message": "authProfile free signs people in by emailed code, so it needs an email sender: enable omnichannel-outbound (transactional-email), or set authProfile paid"
+        }
+      ],
+      "planHints": [
+        {
+          "setting": "authProfile",
+          "plan": "workers-paid",
+          "suggest": "paid",
+          "message": "This account is on Workers Paid; you can set authProfile: paid to allow passwords"
         }
       ],
       "worker": {

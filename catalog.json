@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "ef6d121c1b6aa782e70a19240de1997ebdf176460e3edcbc786bfacdb14db3d8",
+  "catalogVersion": "e1a469d9ba2fb83ee4c78992ca1023ad646b8009a31ea5d9bb1bc604df8361e0",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -596,7 +596,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.4.0",
+        "version": "2.5.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -605,12 +605,14 @@
         ],
         "requires": [],
         "migrations": [
-          "migrations/0001_core_auth.sql"
+          "migrations/0001_core_auth.sql",
+          "migrations/0002_passkeys.sql"
         ],
         "routePrefixes": [
           "auth"
         ],
         "npmDependencies": {
+          "@better-auth/passkey": "1.7.27",
           "better-auth": "1.7.27",
           "hono": "4.13.20",
           "zod": "4.6.7"
@@ -650,7 +652,7 @@
         "ui": {
           "displayName": "Core Authentication",
           "category": "identity",
-          "summary": "Passwordless sign-in (email codes, links, GitHub, Google) on Better Auth; passwords on the paid profile. Default outbox stores emails.",
+          "summary": "Passwordless sign-in (email codes, links, passkeys, GitHub, Google) on Better Auth; passwords on the paid profile. Outbox stores emails.",
           "maturity": "production",
           "behaviourTest": "test/better-auth.test.ts",
           "keywords": [
@@ -665,7 +667,7 @@
             "email-otp",
             "passwordless",
             "google",
-            "turnstile"
+            "passkeys"
           ]
         },
         "secrets": [
@@ -710,6 +712,10 @@
           {
             "table": "verification",
             "reason": "Global Better Auth OAuth state and verification tokens created before workspace context exists."
+          },
+          {
+            "table": "passkey",
+            "reason": "Global Better Auth passkeys (WebAuthn public keys) of global user records, used to sign in before any workspace is chosen."
           }
         ],
         "rateLimits": [
@@ -928,6 +934,42 @@
             "windowSeconds": 600,
             "key": "ip",
             "failClosed": true
+          },
+          {
+            "method": "GET",
+            "path": "/auth/passkey/generate-authenticate-options",
+            "bucket": "auth-passkey-options-ip",
+            "limit": 30,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/passkey/verify-authentication",
+            "bucket": "auth-passkey-sign-in-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "GET",
+            "path": "/auth/passkey/generate-register-options",
+            "bucket": "auth-passkey-register-options-ip",
+            "limit": 10,
+            "windowSeconds": 3600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/passkey/verify-registration",
+            "bucket": "auth-passkey-register-ip",
+            "limit": 10,
+            "windowSeconds": 3600,
+            "key": "ip",
+            "failClosed": true
           }
         ],
         "privacy": {
@@ -998,6 +1040,14 @@
             "message": "authProfile free signs people in by emailed code, so it needs an email sender: enable omnichannel-outbound (transactional-email), or set authProfile paid"
           }
         ],
+        "planHints": [
+          {
+            "setting": "authProfile",
+            "plan": "workers-paid",
+            "suggest": "paid",
+            "message": "This account is on Workers Paid; you can set authProfile: paid to allow passwords"
+          }
+        ],
         "worker": {
           "package": "@tangebricks/core-auth",
           "guard": {
@@ -1040,9 +1090,11 @@
         }
       },
       "files": {
-        "migrations/0001_core_auth.sql": "-- Better Auth core schema for Cloudflare D1 (SQLite)\n-- Generated and verified via `better-auth/db/migration` (`getMigrations().compileMigrations()`)\n\nCREATE TABLE IF NOT EXISTS \"user\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"name\" text NOT NULL,\n  \"email\" text NOT NULL UNIQUE,\n  \"emailVerified\" integer NOT NULL DEFAULT 0,\n  \"image\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"session\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"expiresAt\" date NOT NULL,\n  \"token\" text NOT NULL UNIQUE,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL,\n  \"ipAddress\" text,\n  \"userAgent\" text,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE\n);\n\nCREATE TABLE IF NOT EXISTS \"account\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"accountId\" text NOT NULL,\n  \"providerId\" text NOT NULL,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE,\n  \"accessToken\" text,\n  \"refreshToken\" text,\n  \"idToken\" text,\n  \"accessTokenExpiresAt\" date,\n  \"refreshTokenExpiresAt\" date,\n  \"scope\" text,\n  \"password\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"verification\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"identifier\" text NOT NULL,\n  \"value\" text NOT NULL,\n  \"expiresAt\" date NOT NULL,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE INDEX IF NOT EXISTS \"session_userId_idx\" ON \"session\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"account_userId_idx\" ON \"account\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"verification_identifier_idx\" ON \"verification\" (\"identifier\");\n"
+        "migrations/0001_core_auth.sql": "-- Better Auth core schema for Cloudflare D1 (SQLite)\n-- Generated and verified via `better-auth/db/migration` (`getMigrations().compileMigrations()`)\n\nCREATE TABLE IF NOT EXISTS \"user\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"name\" text NOT NULL,\n  \"email\" text NOT NULL UNIQUE,\n  \"emailVerified\" integer NOT NULL DEFAULT 0,\n  \"image\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"session\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"expiresAt\" date NOT NULL,\n  \"token\" text NOT NULL UNIQUE,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL,\n  \"ipAddress\" text,\n  \"userAgent\" text,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE\n);\n\nCREATE TABLE IF NOT EXISTS \"account\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"accountId\" text NOT NULL,\n  \"providerId\" text NOT NULL,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE,\n  \"accessToken\" text,\n  \"refreshToken\" text,\n  \"idToken\" text,\n  \"accessTokenExpiresAt\" date,\n  \"refreshTokenExpiresAt\" date,\n  \"scope\" text,\n  \"password\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"verification\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"identifier\" text NOT NULL,\n  \"value\" text NOT NULL,\n  \"expiresAt\" date NOT NULL,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE INDEX IF NOT EXISTS \"session_userId_idx\" ON \"session\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"account_userId_idx\" ON \"account\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"verification_identifier_idx\" ON \"verification\" (\"identifier\");\n",
+        "migrations/0002_passkeys.sql": "-- core-auth 0002 (story 6.18): passkeys, the table of @better-auth/passkey (Better Auth's passkey plugin), for D1.\n--\n-- One row per registered passkey (a WebAuthn credential): its public key (no secret is stored), the signature counter\n-- and backup state as Better Auth records them. Global like the other identity tables. A passkey belongs to exactly one\n-- user (credentialID is UNIQUE, which Better Auth's own schema leaves to an index), and goes with its user.\n\nCREATE TABLE IF NOT EXISTS \"passkey\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"name\" text,\n  \"publicKey\" text NOT NULL,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE,\n  \"credentialID\" text NOT NULL UNIQUE,\n  \"counter\" integer NOT NULL,\n  \"deviceType\" text NOT NULL,\n  \"backedUp\" integer NOT NULL,\n  \"transports\" text,\n  \"createdAt\" date,\n  \"aaguid\" text\n);\n\nCREATE INDEX IF NOT EXISTS \"passkey_userId_idx\" ON \"passkey\" (\"userId\");\n"
       },
       "changelog": {
+        "2.5.0": "passkeys (story 6.18)\n\n### Added\n\n- Passkeys (Better Auth's `@better-auth/passkey` 1.7.27, on SimpleWebAuthn), on both auth profiles. A signed-in user adds\n  one from a fresh session (`GET /auth/passkey/generate-register-options`, then `POST /auth/passkey/verify-registration`);\n  anyone signs in with one (`GET /auth/passkey/generate-authenticate-options`, then\n  `POST /auth/passkey/verify-authentication`; discoverable, no email typed). There is no passkey-first sign-up: an\n  account starts with an emailed code or OAuth, so it always has a verified email, and recovery is by emailed code.\n- The relying party is the app's origin: `PX_APP_BASE_URL` when set (Studio binds it on deploy), else the request's own\n  origin when it is trusted (`PX_ALLOWED_ORIGINS`, or a loopback dev server). With neither, passkeys are off.\n  `GET /auth/methods` reports `passkeys: true` when they are on.\n- User verification is required (`PASSKEY_USER_VERIFICATION`), and credentials are discoverable (`residentKey:\n  \"required\"`). Each ceremony's challenge lives 5 minutes in the verification table and is consumed on first use.\n- A user lists, renames and deletes only their own passkeys (`/auth/passkey/list-user-passkeys`, `update-passkey`,\n  `delete-passkey`).\n- Migration `0002_passkeys.sql`: the global `passkey` table (public keys only), with `credentialID` UNIQUE so a\n  credential belongs to one user.\n- Rate limits (per IP, failing closed): sign-in options 30 and passkey sign-ins 20 per 10 minutes; registration options\n  and registrations 10 an hour each.\n- Exports: `passkeyRelyingParty`, `PASSKEY_USER_VERIFICATION`, type `PasskeyRelyingParty`.\n- Manifest `planHints`: on an account that is on Workers Paid, the deploy plan suggests `authProfile: \"paid\"` when the\n  blueprint leaves it unset (never switched automatically).",
         "2.4.0": "auth profiles: passwordless on Workers Free (story 6.17)\n\n### Changed\n\n- New setting `authProfile`, `\"free\"` (the default) or `\"paid\"`. **free**: password sign-up, sign-in, reset and change\n  are off. `/auth/signup`, `/auth/login`, Better Auth's `sign-up/email`, `sign-in/email`, `request-password-reset`,\n  `forget-password`, `reset-password` (and `reset-password/:token`), `change-password`, `set-password` and\n  `verify-password` answer 403 `{ error: { code: \"PASSWORDS_DISABLED\", message, methods: \"/api/auth/methods\" } }` before\n  Better Auth runs, and Better Auth's own email-and-password support is disabled too. **paid**: everything in free plus\n  story 6.10's passwords, which need Workers Paid (its default 30 s of CPU per request covers the ~155 ms hash; no CPU\n  limit is set). A route option value other than exactly `\"paid\"` means free (fail closed).\n- `free` needs an email sender: with no `transactional-email` provider in the app it is refused at assembly (manifest\n  `settingRules` with `capabilityProvided`). Enable omnichannel-outbound or choose `paid`.\n- New setting `passwords` (boolean, default false): `true` states that the app needs passwords. With `authProfile`\n  `\"free\"` the blueprint is refused (manifest `settingRules`, checked at assembly and when the setting is changed).\n- **Upgrades keep passwords:** `authProfile` has `upgradeDefault: \"paid\"`, so an app whose deployed lock lists an older\n  core-auth gets `paid` (the upgrade review shows it, with new apps' default `free`). New apps get `free`. An app moved\n  to `free` keeps its users: they sign in by emailed code to the same account (matched by the email the code proves).\n\n### Added\n\n- Sign-up and sign-in by emailed one-time code (Better Auth's `emailOTP` plugin), on every profile, when a\n  `transactional-email` provider is wired: `POST /auth/email-otp/send-verification-otp` `{ email, type: \"sign-in\" }`,\n  then `POST /auth/sign-in/email-otp` `{ email, otp }` (an unknown email gets an account). Codes […]",
         "2.3.0": "versioned password hashes, rehashed on sign-in (story 6.10)\n\n### Changed\n\n- New password hashes (sign-up, password reset, change password) carry their algorithm and parameters:\n  `v2$scrypt$ln=13,r=8,p=10$<salt>$<key>`, scrypt at N=2^13, r=8, p=10 (one of OWASP's equivalent scrypt minimums;\n  8 MiB of memory instead of 32 MiB). Hashing goes through Better Auth's `emailAndPassword.password.hash`/`verify`\n  options; nothing is forked.\n- A hash with no version prefix (Better Auth's default: scrypt N=2^14, r=16, p=1) still verifies with those parameters.\n  When it, or a v2 hash with older parameters, verifies on a password sign-in (`/auth/login`, `/auth/sign-in/email`),\n  the password is rehashed with the current parameters for that user (scoped by `userId`, compare-and-set on the old\n  hash, `updatedAt` set), after the answer (`waitUntil`) where the Worker has one. A failed rehash is logged as\n  `REHASH_FAILED` and never fails the sign-in. `/verify-password` and delete-user never rehash.\n- Only canonical legacy rows verify: lowercase hex, a 32-character salt and a 128-character key, exactly as Better\n  Auth writes them. A non-canonical legacy row (uppercase hex, another salt or key length, surrounding whitespace) no\n  longer verifies, and that user must reset the password.\n- Every failed verification spends one current hash's scrypt work (a malformed hash hashes the password once; a legacy\n  or older hash is topped up with a throwaway scrypt), the same as an unknown email, so timing does not reveal a hash's\n  format.\n- The parser is strict: a stored hash that is not exactly one of the two formats, or whose scrypt parameters exceed the\n  limits (at most 32 MiB of memory and 2^20 work), does not verify. A malformed stored hash is now a 401 on sign-in,\n  where Better Auth's default threw (a 500). Keys are compared in constant time.\n- CPU: a current hash takes about twice the time of the legacy one (measured with `pnpm auth:hash-bench`; see the\n  README). A legacy acco […]",
         "2.2.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n- Manifest `permissionExempt`: the auth endpoints (`POST /auth/signup`, `/auth/login`, `/auth/logout`,\n  `/auth/magic-link/confirm` and Better Auth's `/auth/*`) check no workspace permission, each with its reason and the\n  guard that protects it, so the route-permission gate (`scripts/lint-route-permissions.ts`) accepts them. No behaviour change.",

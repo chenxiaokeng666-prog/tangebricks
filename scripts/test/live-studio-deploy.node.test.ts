@@ -803,6 +803,10 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     const outbox: Array<{ kind: string; recipient: string; body: string }> = [];
     const otpCodes = new Map<string, string>();
     const linkTokens = new Map<string, string>();
+    // Story 6.18: passkeys as core-auth answers them (challenge cookie, single-use challenge, origin and owner checks); the
+    // signature itself is verified by the real library in the workerd tests, not by this fake.
+    const passkeyChallenges = new Map<string, { challenge: string; user?: string }>();
+    const passkeys = new Map<string, string>();
     // Story 3.8: API keys (minted by a signed-in owner), the usage_ledgers entity behind them, the audit log, and /mcp as
     // the real sdk handler with the reference template's own derived tools.
     const apiKeys = new Map<string, { id: string; scopes: string[] }>();
@@ -995,7 +999,11 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       const signIn = (email: string) => {
         const token = randomBytes(12).toString("hex");
         sessions.set(token, email);
-        return json(200, { token, user: { email } }, { "set-cookie": `better-auth.session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Lax` });
+        return json(
+          200,
+          { token, user: { id: `u_${email}`, email } },
+          { "set-cookie": `better-auth.session_token=${token}; Path=/; HttpOnly; Secure; SameSite=Lax` },
+        );
       };
       // Story 6.17: core-auth's "free" auth profile: passwords refused, sign-up and sign-in by emailed code.
       if (url.pathname === "/api/auth/methods")
@@ -1046,7 +1054,44 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           { "set-cookie": `better-auth.session_token=${session}; Path=/; HttpOnly; Secure; SameSite=Lax` },
         );
       }
-      // Story 3.7: subscription-plans as the reference app runs it (free plan 100 credits on the first read, a priced
+      // Story 6.18: passkeys.
+      if (url.pathname.startsWith("/api/auth/passkey/")) {
+        const challengeCookie = /better-auth\.better-auth-passkey=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+        const issue = (options: Record<string, unknown>, owner?: string) => {
+          const id = randomBytes(8).toString("hex");
+          const challenge = randomBytes(16).toString("base64url");
+          passkeyChallenges.set(id, { challenge, ...(owner ? { user: owner } : {}) });
+          return json(200, { ...options, challenge }, { "set-cookie": `better-auth.better-auth-passkey=${id}; Path=/; HttpOnly; Secure; Max-Age=300` });
+        };
+        const consume = (type: string) => {
+          const entry = challengeCookie ? passkeyChallenges.get(challengeCookie) : undefined;
+          if (challengeCookie) passkeyChallenges.delete(challengeCookie);
+          const response = (body as { response?: { id?: string; response?: { clientDataJSON?: string } } }).response;
+          const client = JSON.parse(Buffer.from(response?.response?.clientDataJSON ?? "", "base64url").toString() || "{}") as Record<string, unknown>;
+          const ok = entry && client.type === type && client.challenge === entry.challenge && client.origin === url.origin;
+          return ok ? { entry, id: response!.id! } : null;
+        };
+        if (url.pathname === "/api/auth/passkey/generate-register-options") {
+          if (!user) return json(401, { code: "UNAUTHORIZED" });
+          return issue({ rp: { id: url.hostname, name: url.hostname }, user: { id: randomBytes(8).toString("base64url"), name: user } }, user);
+        }
+        if (url.pathname === "/api/auth/passkey/verify-registration") {
+          if (!user) return json(401, { code: "UNAUTHORIZED" });
+          const done = consume("webauthn.create");
+          if (!done || done.entry.user !== user) return json(400, { code: "CHALLENGE_NOT_FOUND" });
+          passkeys.set(done.id, user);
+          return json(200, { id: `pk_${done.id}`, userId: `u_${user}`, credentialID: done.id });
+        }
+        if (url.pathname === "/api/auth/passkey/generate-authenticate-options") return issue({ rpId: url.hostname, userVerification: "required" });
+        if (url.pathname === "/api/auth/passkey/verify-authentication") {
+          const done = consume("webauthn.get");
+          if (!done) return json(400, { code: "CHALLENGE_NOT_FOUND" });
+          const owner = passkeys.get(done.id);
+          if (!owner) return json(401, { code: "PASSKEY_NOT_FOUND" });
+          return signIn(owner);
+        }
+        return json(404, {});
+      } // Story 3.7: subscription-plans as the reference app runs it (free plan 100 credits on the first read, a priced
       // plan only through checkout and the verified webhook), on the fake's own preview D1.
       if (["/api/subscriptions/current", "/api/subscriptions/change", "/api/subscriptions/checkout"].includes(url.pathname)) {
         if (!user) return json(401, { error: { code: "UNAUTHORIZED" } });
@@ -1142,7 +1187,7 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
         return json(201, { rawKey, key: { id } });
       }
       if (url.pathname === "/api/audit/events") return json(200, { events: auditEvents.filter((e) => e.action === url.searchParams.get("action")) });
-      if (url.pathname === "/api/auth/me") return json(200, { user: { email: user } });
+      if (url.pathname === "/api/auth/me") return json(200, { user: { id: `u_${user}`, email: user } });
       if (url.pathname === "/api/workspaces" && request.method === "POST") {
         workspaces.set(user, [...(workspaces.get(user) ?? []), body.name!]);
         return json(201, { workspace: { id: crypto.randomUUID(), name: body.name } });
@@ -1389,6 +1434,21 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
           expect(result.stoppedBecause, lines.join("\n")).toBeNull();
           expect(result.completed).toBe(true);
           expect(steps.cpuTail).toMatchObject({ exceededCpu: [], codeSignInAfterRedeploy: 200, passwordSignInAfterRedeploy: 403, tailDeleted: true });
+          // Story 6.18: a passkey registered on the code session signs the same user in after sign-out; its replay is refused.
+          expect(steps.cpuTail!.passkey).toEqual({
+            registerOptions: 200,
+            registered: 200,
+            registeredToUser: true,
+            signOut: 200,
+            signedOutMe: 401,
+            authOptions: 200,
+            signIn: 200,
+            sameUser: true,
+            me: 200,
+            replay: 400,
+          });
+          const passkeyPaths = lines.join("\n");
+          expect(passkeyPaths).toMatch(/7\. passkey: registered 200, passkey sign-in 200 \(same user: true\), replay 400/);
           expect(Number(steps.cpuTail!.authEvents)).toBeGreaterThanOrEqual(4);
         }
         expect(result.teardown!.leftBehind).toEqual([]);

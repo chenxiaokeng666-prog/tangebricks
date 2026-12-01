@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.5.0 — passkeys (story 6.18)
+
+### Added
+
+- Passkeys (Better Auth's `@better-auth/passkey` 1.7.27, on SimpleWebAuthn), on both auth profiles. A signed-in user adds
+  one from a fresh session (`GET /auth/passkey/generate-register-options`, then `POST /auth/passkey/verify-registration`);
+  anyone signs in with one (`GET /auth/passkey/generate-authenticate-options`, then
+  `POST /auth/passkey/verify-authentication`; discoverable, no email typed). There is no passkey-first sign-up: an
+  account starts with an emailed code or OAuth, so it always has a verified email, and recovery is by emailed code.
+- The relying party is the app's origin: `PX_APP_BASE_URL` when set (Studio binds it on deploy), else the request's own
+  origin when it is trusted (`PX_ALLOWED_ORIGINS`, or a loopback dev server). With neither, passkeys are off.
+  `GET /auth/methods` reports `passkeys: true` when they are on.
+- User verification is required (`PASSKEY_USER_VERIFICATION`), and credentials are discoverable (`residentKey:
+  "required"`). Each ceremony's challenge lives 5 minutes in the verification table and is consumed on first use.
+- A user lists, renames and deletes only their own passkeys (`/auth/passkey/list-user-passkeys`, `update-passkey`,
+  `delete-passkey`).
+- Migration `0002_passkeys.sql`: the global `passkey` table (public keys only), with `credentialID` UNIQUE so a
+  credential belongs to one user.
+- Rate limits (per IP, failing closed): sign-in options 30 and passkey sign-ins 20 per 10 minutes; registration options
+  and registrations 10 an hour each.
+- Exports: `passkeyRelyingParty`, `PASSKEY_USER_VERIFICATION`, type `PasskeyRelyingParty`.
+- Manifest `planHints`: on an account that is on Workers Paid, the deploy plan suggests `authProfile: "paid"` when the
+  blueprint leaves it unset (never switched automatically).
+
+
 ## 2.4.0 — auth profiles: passwordless on Workers Free (story 6.17)
 
 ### Changed

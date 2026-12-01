@@ -1,3 +1,4 @@
+import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { getAdapter } from "better-auth/db/adapter";
@@ -105,6 +106,37 @@ export function emailLinkOrigin(env: Pick<AuthEnv, "PX_APP_BASE_URL" | "PX_ALLOW
   if (!sessionCookieSecure(requestOrigin)) return { origin: requestOrigin };
   if (allowedOriginsFromEnv(env).includes(requestOrigin)) return { origin: requestOrigin };
   return { error: "the request's origin is not a trusted origin (set PX_APP_BASE_URL, or list it in PX_ALLOWED_ORIGINS)" };
+}
+
+/**
+ * Story 6.18: passkeys require user verification (a fingerprint, face or device PIN at the authenticator), so a passkey
+ * alone is two factors (the device and the person). An authenticator that cannot verify its user is refused.
+ */
+export const PASSKEY_USER_VERIFICATION = "required";
+
+/** Story 6.18: the WebAuthn relying party passkeys are bound to, or why passkeys are off for this request. */
+export interface PasskeyRelyingParty {
+  /** The app's host name (WebAuthn's rpID): a passkey works only on this host. */
+  rpID: string;
+  rpName: string;
+  /** The one origin a ceremony may come from (checked against the browser-signed client data). */
+  origin: string;
+}
+
+/**
+ * Story 6.18: the relying party for passkeys, from the same app origin the email links use (`emailLinkOrigin`):
+ * `PX_APP_BASE_URL` when set (Studio binds the Worker's workers.dev address), else the request's own origin when it is a
+ * trusted one (PX_ALLOWED_ORIGINS, or a loopback dev server). Never a `Host` or `X-Forwarded-Host` header. A malformed
+ * PX_APP_BASE_URL, or an untrusted request origin with none set, turns passkeys off (`/auth/methods` says so).
+ */
+export function passkeyRelyingParty(
+  env: Pick<AuthEnv, "PX_APP_BASE_URL" | "PX_ALLOWED_ORIGINS">,
+  requestOrigin: string,
+): PasskeyRelyingParty | { error: string } {
+  const decided = emailLinkOrigin(env, requestOrigin);
+  if ("error" in decided) return decided;
+  const host = new URL(decided.origin).hostname;
+  return { rpID: host, rpName: host, origin: decided.origin };
 }
 
 /** The page a link lands on: the app's root, with the token in the fragment (never sent to the server, never logged). */
@@ -225,6 +257,7 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
   const passwords = email.passwords === true;
   const socialProviders = configuredSocialProviders(env);
   const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim();
+  const relyingParty = passkeyRelyingParty(env, requestOrigin);
   const hardening = hardenedBetterAuthOptions({
     requestUrl: requestOrigin,
     env,
@@ -374,6 +407,23 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
             }),
           ]
         : []),
+      // Story 6.18: passkeys (WebAuthn, through SimpleWebAuthn), on every profile, whenever the app's origin is known. A
+      // passkey is added only by a signed-in user from a fresh session (no passkey-first sign-up: an account starts with an
+      // emailed code or OAuth, so it always has a verified email to recover by). Each ceremony's challenge is stored in the
+      // verification table for 5 minutes and consumed on first use; the response must come from this origin and rpID, with
+      // user verification. A user lists and deletes only their own passkeys.
+      ...("error" in relyingParty
+        ? []
+        : [
+            passkey({
+              rpID: relyingParty.rpID,
+              rpName: relyingParty.rpName,
+              origin: relyingParty.origin,
+              // Discoverable credentials, so "Sign in with a passkey" needs no email typed first.
+              authenticatorSelection: { residentKey: "required", userVerification: PASSKEY_USER_VERIFICATION },
+              registration: { requireSession: true },
+            }),
+          ]),
     ],
   });
 }

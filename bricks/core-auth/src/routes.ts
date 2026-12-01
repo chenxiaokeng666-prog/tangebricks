@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { allowedOriginsFromEnv, createHttpGuard, isOriginAllowed } from "@tangebricks/sdk";
 import type { TransactionalEmailSender } from "@tangebricks/sdk";
-import { configuredSocialProviders, createBetterAuth, normalizeAuthHeaders } from "./auth.ts";
+import { configuredSocialProviders, createBetterAuth, normalizeAuthHeaders, passkeyRelyingParty } from "./auth.ts";
 import { authSubpath, blockedAuthPath, passwordsDisabledBody, resolveAuthProfile } from "./profile.ts";
 import { requireAuth, type AuthAppEnv } from "./middleware.ts";
 
@@ -110,7 +110,8 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
       passwords,
       emailOtp: Boolean(options.mailer),
       magicLink: Boolean(options.mailer),
-      passkeys: false,
+      // Story 6.18: on whenever the app's origin is known (PX_APP_BASE_URL, or a trusted request origin).
+      passkeys: !("error" in passkeyRelyingParty(c.env, new URL(c.req.url).origin)),
       social: Object.keys(configuredSocialProviders(c.env)).sort(),
       turnstileSiteKey: options.turnstileSiteKey && options.turnstileSiteKey.length > 0 ? options.turnstileSiteKey : null,
     }),

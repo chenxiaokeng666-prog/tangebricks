@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { codeInMail, cpuLimitFindings, openWorkerTail, signInByEmailCode } from "../lib/auth-profile-drill.ts";
+import { codeInMail, cpuLimitFindings, openWorkerTail, passkeyDrillPassed, passkeyRoundTrip, signInByEmailCode } from "../lib/auth-profile-drill.ts";
+import { SoftwareAuthenticator, fromBase64url } from "../../bricks/core-auth/test/support/software-authenticator.ts";
 import type { AppClient, TailSocket } from "../lib/auth-profile-drill.ts";
 
 // Story 6.17: the pieces of the live reference drill for the "free" auth profile, offline.
@@ -106,5 +107,127 @@ describe("opening a tail", () => {
     await Promise.all([tail.close(), tail.close()]);
     expect(await tail.close()).toEqual({ deleted: true });
     expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual(["DELETE /client/v4/accounts/a/workers/scripts/px-app-preview/tails/tail-1"]);
+  });
+});
+
+// Story 6.18: the drill's passkey round trip, offline. The software authenticator is the one the live drill uses; this fake
+// app checks what core-auth checks of the ceremony's envelope (the challenge, its single use, the origin, the rpID hash)
+// and verifies the ES256 signature with WebCrypto, as SimpleWebAuthn does on the live Worker.
+describe("the passkey round trip (story 6.18)", () => {
+  const ORIGIN = "https://app.example.test";
+  function fakeApp() {
+    let session: string | null = "u_1";
+    let challenge: string | null = null;
+    const keys = new Map<string, Uint8Array>();
+    const sha = async (data: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(data)));
+    const client: AppClient = {
+      jar: new Map(),
+      async request(method, path, body) {
+        const reply = (status: number, json: Record<string, unknown> = {}) => ({ status, text: JSON.stringify(json), json });
+        const response = (body as { response?: { id: string; response: Record<string, string> } } | undefined)?.response;
+        const client = response ? (JSON.parse(Buffer.from(response.response.clientDataJSON!, "base64url").toString()) as Record<string, string>) : {};
+        const fresh = () => {
+          challenge = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+          return challenge;
+        };
+        const take = () => {
+          const ok = challenge !== null && client.challenge === challenge && client.origin === ORIGIN;
+          challenge = null;
+          return ok;
+        };
+        if (path === "/api/auth/passkey/generate-register-options")
+          return session ? reply(200, { challenge: fresh(), rp: { id: "app.example.test" }, user: { id: "dXNlcg", name: "ada" } }) : reply(401);
+        if (path === "/api/auth/passkey/verify-registration") {
+          if (!session || !take()) return reply(400);
+          // The public key from the COSE map: the last 77 bytes of authData hold -2 (x) and -3 (y), 32 bytes each.
+          const authData = new Uint8Array(Buffer.from(response!.response.attestationObject!, "base64url"));
+          const x = authData.slice(authData.length - 67, authData.length - 35);
+          const y = authData.slice(authData.length - 32);
+          keys.set(response!.id, new Uint8Array([4, ...x, ...y]));
+          return reply(200, { userId: session });
+        }
+        if (path === "/api/auth/sign-out") {
+          session = null;
+          return reply(200);
+        }
+        if (path === "/api/auth/me") return session ? reply(200, { user: { id: session } }) : reply(401);
+        if (path === "/api/auth/passkey/generate-authenticate-options") return reply(200, { challenge: fresh(), rpId: "app.example.test" });
+        if (path === "/api/auth/passkey/verify-authentication") {
+          if (!take()) return reply(400);
+          const raw = keys.get(response!.id);
+          if (!raw) return reply(401);
+          const authenticatorData = fromBase64url(response!.response.authenticatorData!);
+          const rpHash = await sha(new TextEncoder().encode("app.example.test"));
+          if (Buffer.compare(Buffer.from(authenticatorData.slice(0, 32)), Buffer.from(rpHash)) !== 0) return reply(400);
+          const key = await crypto.subtle.importKey("raw", new Uint8Array(raw), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+          const der = fromBase64url(response!.response.signature!);
+          // DER (SEQUENCE of two INTEGERs) back to r || s for WebCrypto.
+          const ints: Uint8Array[] = [];
+          for (let at = 2; at < der.length;) {
+            const len = der[at + 1]!;
+            ints.push(der.slice(at + 2, at + 2 + len));
+            at += 2 + len;
+          }
+          const pad = (b: Uint8Array) => {
+            const t = b[0] === 0 ? b.slice(1) : b;
+            return new Uint8Array([...new Uint8Array(32 - t.length), ...t]);
+          };
+          const signed = new Uint8Array([...authenticatorData, ...(await sha(fromBase64url(response!.response.clientDataJSON!)))]);
+          const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, new Uint8Array([...pad(ints[0]!), ...pad(ints[1]!)]), signed);
+          if (!ok) return reply(401);
+          session = "u_1";
+          return reply(200, { user: { id: "u_1" } });
+        }
+        return reply(404);
+      },
+    };
+    return client;
+  }
+
+  test("register on the session, sign out, sign in with the passkey alone; the replayed assertion is refused", async () => {
+    const result = await passkeyRoundTrip({ client: fakeApp(), origin: ORIGIN, authenticator: new SoftwareAuthenticator(), userId: "u_1" });
+    expect(result).toEqual({
+      registerOptions: 200,
+      registered: 200,
+      registeredToUser: true,
+      signOut: 200,
+      signedOutMe: 401,
+      authOptions: 200,
+      signIn: 200,
+      sameUser: true,
+      me: 200,
+      replay: 400,
+    });
+    expect(passkeyDrillPassed(result)).toBe(true);
+  });
+
+  test("an authenticator on another origin fails the drill (the app refuses the ceremony)", async () => {
+    const result = await passkeyRoundTrip({
+      client: fakeApp(),
+      origin: "https://evil.example.test",
+      authenticator: new SoftwareAuthenticator(),
+      userId: "u_1",
+    });
+    expect(result.registered).toBe(400);
+    expect(passkeyDrillPassed(result)).toBe(false);
+  });
+
+  test("passkeyDrillPassed needs every step: a replay that is accepted fails it", () => {
+    const good = {
+      registerOptions: 200,
+      registered: 200,
+      registeredToUser: true,
+      signOut: 200,
+      signedOutMe: 401,
+      authOptions: 200,
+      signIn: 200,
+      sameUser: true,
+      me: 200,
+      replay: 400,
+    };
+    expect(passkeyDrillPassed(good)).toBe(true);
+    expect(passkeyDrillPassed({ ...good, replay: 200 })).toBe(false);
+    expect(passkeyDrillPassed({ ...good, sameUser: false })).toBe(false);
+    expect(passkeyDrillPassed({ ...good, signedOutMe: 200 })).toBe(false);
   });
 });

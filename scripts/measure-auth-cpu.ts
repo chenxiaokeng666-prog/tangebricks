@@ -20,6 +20,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { SoftwareAuthenticator } from "../bricks/core-auth/test/support/software-authenticator.ts";
+import type { CreationOptionsJSON, RequestOptionsJSON } from "../bricks/core-auth/test/support/software-authenticator.ts";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const runsArg = process.argv.indexOf("--runs");
@@ -75,6 +77,8 @@ function outbound(request: Request): Response {
 }
 
 const MIGRATION = readFileSync(new URL("../bricks/core-auth/migrations/0001_core_auth.sql", import.meta.url), "utf8");
+// Story 6.18: the passkey table.
+const PASSKEY_MIGRATION = readFileSync(new URL("../bricks/core-auth/migrations/0002_passkeys.sql", import.meta.url), "utf8");
 
 const ENTRY = `
 import { Hono } from "hono";
@@ -104,6 +108,7 @@ const app = new Hono();
 app.get("/__noop", (c) => c.text("ok"));
 app.post("/__setup", async (c) => {
   await applyMigration(c.env.DB, c.env.MIGRATION_SQL);
+  await applyMigration(c.env.DB, c.env.PASSKEY_MIGRATION_SQL);
   await passkeyFixture();
   return c.text("ok");
 });
@@ -193,6 +198,7 @@ const mf = new Miniflare(
     d1Databases: ["DB"],
     bindings: {
       MIGRATION_SQL: MIGRATION,
+      PASSKEY_MIGRATION_SQL: PASSKEY_MIGRATION,
       BETTER_AUTH_SECRET: "test-only-bench-secret-0123456789abcdef0123",
       PX_ALLOWED_ORIGINS: ORIGIN,
       GITHUB_CLIENT_ID: "bench-github-client-id",
@@ -233,6 +239,33 @@ function expectStatus(label: string, reply: Reply, ...allowed: number[]): void {
   if (!allowed.includes(reply.status)) throw new Error(`${label}: expected ${allowed.join(" or ")}, got ${reply.status}: ${reply.text.slice(0, 300)}`);
 }
 const freshEmail = () => `bench-${randomUUID().slice(0, 12)}@example.test`;
+/** The cookies a reply set, as one Cookie header (the session and the passkey challenge). */
+const cookiesOf = (reply: Reply, previous = "") => {
+  const jar = new Map(previous ? previous.split("; ").map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)] as [string, string]) : []);
+  for (const line of reply.headers.getSetCookie?.() ?? []) {
+    const pair = line.split(";")[0]!;
+    const at = pair.indexOf("=");
+    if (pair.slice(at + 1)) jar.set(pair.slice(0, at), pair.slice(at + 1));
+    else jar.delete(pair.slice(0, at));
+  }
+  return [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+};
+/** Story 6.18: a new user signed in by code, with a fresh session cookie, and a software authenticator. */
+async function passkeyUser(): Promise<{ cookie: string; authenticator: SoftwareAuthenticator }> {
+  const email = freshEmail();
+  const signedIn = await send("POST", "/api/auth/sign-in/email-otp", { email, otp: await codeFor(email) });
+  expectStatus("sign up by code (setup)", signedIn, 200);
+  return { cookie: cookiesOf(signedIn), authenticator: new SoftwareAuthenticator() };
+}
+/** Story 6.18: a user with a registered passkey, signed out (no session cookie). */
+async function userWithPasskey(): Promise<SoftwareAuthenticator> {
+  const { cookie, authenticator } = await passkeyUser();
+  const options = await send("GET", "/api/auth/passkey/generate-register-options", undefined, { cookie });
+  expectStatus("register options (setup)", options, 200);
+  const response = await authenticator.create(JSON.parse(options.text) as CreationOptionsJSON, ORIGIN);
+  expectStatus("register (setup)", await send("POST", "/api/auth/passkey/verify-registration", { response }, { cookie: cookiesOf(options, cookie) }), 200);
+  return authenticator;
+}
 async function codeFor(email: string): Promise<string> {
   expectStatus("send code (setup)", await send("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" }), 200);
   const code = (await send("GET", `/__otp?email=${encodeURIComponent(email)}`)).text;
@@ -315,8 +348,28 @@ const CANDIDATES: Candidate[] = [
       timedRequest("google id token", "POST", "/api/auth/sign-in/social", { provider: "google", idToken: { token: googleIdToken(freshEmail()) } }, [200]),
   },
   {
-    label: "passkey assertion signature check only (ES256)*",
+    label: "passkey assertion signature check only (ES256)",
     prepare: async () => timedRequest("passkey verify", "GET", "/__passkey", undefined, [200]),
+  },
+  {
+    label: "passkey: register (verify attestation, store)",
+    prepare: async () => {
+      const { cookie, authenticator } = await passkeyUser();
+      const options = await send("GET", "/api/auth/passkey/generate-register-options", undefined, { cookie });
+      expectStatus("register options (setup)", options, 200);
+      const response = await authenticator.create(JSON.parse(options.text) as CreationOptionsJSON, ORIGIN);
+      return timedRequest("passkey register", "POST", "/api/auth/passkey/verify-registration", { response }, [200], { cookie: cookiesOf(options, cookie) });
+    },
+  },
+  {
+    label: "passkey: sign-in (verify assertion, new session)",
+    prepare: async () => {
+      const authenticator = await userWithPasskey();
+      const options = await send("GET", "/api/auth/passkey/generate-authenticate-options");
+      expectStatus("sign-in options (setup)", options, 200);
+      const response = await authenticator.get(JSON.parse(options.text) as RequestOptionsJSON, ORIGIN);
+      return timedRequest("passkey sign-in", "POST", "/api/auth/passkey/verify-authentication", { response }, [200], { cookie: cookiesOf(options) });
+    },
   },
   {
     label: "password sign-in, paid profile (story 6.10 scrypt)",
@@ -376,8 +429,8 @@ try {
   console.log("request made. est. CPU = median - no-op floor - D1 calls x one D1 call - fetches x one fetch: the I/O waits and the");
   console.log("dispatch are not CPU on the platform. A real query that writes costs more locally than the calibration's SELECT 1, so");
   console.log("the estimate leans high. The no-op row's estimate is 0 by construction. Numbers depend on the machine.");
-  console.log("* @better-auth/passkey is not installed; this row is only the signature check a WebAuthn assertion verify does,");
-  console.log("  not the library's CBOR/ASN.1 parsing or its database reads.");
+  console.log("The passkey rows (story 6.18) run @better-auth/passkey with a software authenticator (an ES256 key in this process);");
+  console.log("the signature-only row is the ECDSA check alone, for comparison.");
 } finally {
   await mf.dispose();
 }

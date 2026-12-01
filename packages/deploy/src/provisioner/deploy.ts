@@ -393,7 +393,8 @@ export async function deploy(input: DeployInput): Promise<DeployResult> {
     );
 
   if (input.lock) {
-    const plan = await planDeploy({ ...input, lock: input.lock });
+    // Story 6.18: the account-plan suggestion belongs to the plan shown beforehand, not to the deploy itself.
+    const plan = await planDeploy({ ...input, lock: input.lock, accountPlanCheck: false });
     if (plan.blocking.length > 0) throw new DeployError(`DEPLOY_PLAN_BLOCKED: ${plan.blocking.join("; ")}`, plan);
   }
 

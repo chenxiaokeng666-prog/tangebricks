@@ -235,6 +235,11 @@ export interface Client {
   /** The permission group names in the token's own policies. Needs a permission the token may lack: expect a refusal. */
   getTokenPermissions(tokenId: string): Promise<string[]>;
   getAccountSubdomain(): Promise<string | null>;
+  /**
+   * Story 6.18: the account's subscriptions (GET /accounts/{id}/subscriptions, one page), for the deploy plan's account-plan
+   * suggestion only. Needs Billing Read, which deploy tokens often lack: a refusal is expected and is never fatal to a plan.
+   */
+  getAccountSubscriptions(): Promise<{ result: unknown; totalCount?: number }>;
 
   listDatabases(name?: string): Promise<Array<{ uuid: string; name: string }>>;
   /** One database by its uuid (the live name, read before acting on a database named only by id). */
@@ -564,6 +569,17 @@ export function createClient(options: ClientOptions): Client {
     async getAccountSubdomain() {
       const r = await send<{ subdomain?: string }>({ method: "GET", path: "/workers/subdomain", notFoundIs: "null" });
       return r?.subdomain ?? null;
+    },
+    async getAccountSubscriptions() {
+      let totalCount: number | undefined;
+      const result = await send<unknown>({
+        method: "GET",
+        path: "/subscriptions",
+        onInfo: (info) => {
+          if (typeof info?.total_count === "number") totalCount = info.total_count;
+        },
+      });
+      return { result, ...(totalCount !== undefined ? { totalCount } : {}) };
     },
 
     async listDatabases(name) {

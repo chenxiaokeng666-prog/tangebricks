@@ -80,6 +80,94 @@ export async function signInByEmailCode(p: OutboxAccess & { client: AppClient; e
   return { sent: send.status, mailFound, code, signIn };
 }
 
+/**
+ * Story 6.18: the authenticator the passkey drill uses. A real WebAuthn ceremony needs a browser and a person; the drill
+ * uses a software authenticator instead (bricks/core-auth/test/support/software-authenticator.ts: an ES256 key made in
+ * this process), so the live Worker's verification of the attestation and the signed assertion is the real one.
+ */
+export interface DrillAuthenticator {
+  create(options: never, origin: string): Promise<{ id: string }>;
+  get(options: never, origin: string): Promise<{ id: string }>;
+}
+
+export interface PasskeyDrillResult {
+  registerOptions: number;
+  registered: number;
+  /** The new passkey belongs to the signed-in user. */
+  registeredToUser: boolean;
+  signOut: number;
+  /** After sign-out the session is gone (GET /api/auth/me answers 401). */
+  signedOutMe: number;
+  authOptions: number;
+  signIn: number;
+  /** The passkey sign-in is the same user, and /api/auth/me answers with it. */
+  sameUser: boolean;
+  me: number;
+  /** The same assertion again: its challenge was consumed (400). */
+  replay: number;
+}
+
+/**
+ * Story 6.18: register a passkey from `client`'s signed-in session, sign out, then sign in with the passkey alone, as the
+ * reference page does (GET options, the authenticator's answer, POST verify). `userId` is the signed-in user's id.
+ * The options and answers are never returned or logged (they hold the app's host); only statuses and booleans are.
+ */
+export async function passkeyRoundTrip(p: {
+  client: AppClient;
+  origin: string;
+  authenticator: DrillAuthenticator;
+  userId: string;
+}): Promise<PasskeyDrillResult> {
+  const { client, origin, authenticator } = p;
+  const regOptions = await client.request("GET", "/api/auth/passkey/generate-register-options");
+  let registered = { status: 0, json: {} as Record<string, unknown> };
+  if (regOptions.status === 200) {
+    const response = await authenticator.create(regOptions.json as never, origin);
+    registered = await client.request("POST", "/api/auth/passkey/verify-registration", { response, name: "Drill passkey" });
+  }
+  const signOut = await client.request("POST", "/api/auth/sign-out", {});
+  const signedOutMe = await client.request("GET", "/api/auth/me");
+  const authOptions = await client.request("GET", "/api/auth/passkey/generate-authenticate-options");
+  let signIn = { status: 0, json: {} as Record<string, unknown> };
+  let replay = { status: 0 };
+  if (authOptions.status === 200) {
+    const assertion = await authenticator.get(authOptions.json as never, origin);
+    signIn = await client.request("POST", "/api/auth/passkey/verify-authentication", { response: assertion });
+    replay = await client.request("POST", "/api/auth/passkey/verify-authentication", { response: assertion });
+  }
+  const me = await client.request("GET", "/api/auth/me");
+  const signedInId = (signIn.json.user as { id?: unknown } | undefined)?.id;
+  const meId = (me.json.user as { id?: unknown } | undefined)?.id;
+  return {
+    registerOptions: regOptions.status,
+    registered: registered.status,
+    registeredToUser: registered.json.userId === p.userId,
+    signOut: signOut.status,
+    signedOutMe: signedOutMe.status,
+    authOptions: authOptions.status,
+    signIn: signIn.status,
+    sameUser: signedInId === p.userId && meId === p.userId,
+    me: me.status,
+    replay: replay.status,
+  };
+}
+
+/** Story 6.18: whether a passkey drill result is a pass (each step's expected status). */
+export function passkeyDrillPassed(r: PasskeyDrillResult): boolean {
+  return (
+    r.registerOptions === 200 &&
+    r.registered === 200 &&
+    r.registeredToUser &&
+    r.signOut === 200 &&
+    r.signedOutMe === 401 &&
+    r.authOptions === 200 &&
+    r.signIn === 200 &&
+    r.sameUser &&
+    r.me === 200 &&
+    r.replay === 400
+  );
+}
+
 /** One event of a Worker's live tail (Cloudflare's trace-v1 format), reduced to what the CPU check reads. */
 export interface TailEvent {
   outcome?: string;

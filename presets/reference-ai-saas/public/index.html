@@ -28,6 +28,10 @@
           <button type="submit">Sign in</button>
           <button id="code-back" type="button">Use another email</button>
         </form>
+        <div id="passkey-sign-in" hidden>
+          <h2>Or use a passkey</h2>
+          <button id="passkey-sign-in-button" type="button">Sign in with a passkey</button>
+        </div>
         <div id="social" hidden>
           <h2>Or continue with</h2>
           <p id="social-buttons"></p>
@@ -80,6 +84,12 @@
         </form>
         <h2>Your workspaces</h2>
         <ul id="workspaces"></ul>
+        <div id="passkeys" hidden>
+          <h2>Passkeys</h2>
+          <p>Sign in next time with your fingerprint, face or device PIN instead of a code. Lost the device? Sign in with an emailed code.</p>
+          <button id="add-passkey" type="button">Add a passkey</button>
+          <ul id="passkey-list"></ul>
+        </div>
       </section>
       <p id="status" role="status" aria-live="polite"></p>
     </main>

@@ -1,12 +1,13 @@
 {
   "name": "@tangebricks/core-auth",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.27",
     "@tangebricks/sdk": "workspace:*",
     "better-auth": "1.7.27",
     "hono": "4.13.20",

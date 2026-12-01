@@ -40,6 +40,9 @@ const REASON = {
   h12Glue:
     "H12 demo client and rehearsal: the file's sha256 is pinned by the recorded live H12 run (packages/deploy/src/h12.ts " +
     "GLUE_SCAN_FILES), so it must stay byte for byte. Demo client and test only; see the deploy -> credit-wallet decision.",
+  softwareAuthenticator:
+    "Story 6.18: core-auth's software WebAuthn authenticator (test code, not in the brick's exports or tarball) drives the " +
+    "passkey round trip in the bundled reference app in workerd; the live drill script uses the same file. Test only.",
   h12Rehearsal: "H12 offline rehearsal world (deploy client test support): reuses the wallet's and workspace's test helpers. Test only.",
   h5Hosted:
     "H5 hosted-D1 proof harness: runs the wallet's own code and the local sweep's workload against hosted D1. Not part of " +
@@ -171,6 +174,11 @@ const EXCEPTIONS = {
       from: "packages/integrations/test/pack-v1-contract.workerd.test.ts",
       to: ["bricks/webhook-gateway/src/index.ts"],
       reason: REASON.packageTestToBrick,
+    },
+    {
+      from: "packages/deploy/test/public-bundle.node.test.ts",
+      to: ["bricks/core-auth/test/support/software-authenticator.ts"],
+      reason: REASON.softwareAuthenticator,
     },
     { from: "packages/mcp-server/test/discovery.node.test.ts", to: [SQLITE_D1], reason: REASON.sqliteD1 },
     { from: "packages/mcp-server/test/interop.node.test.ts", to: [SQLITE_D1], reason: REASON.sqliteD1 },
