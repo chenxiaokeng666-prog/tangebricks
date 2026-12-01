@@ -16,10 +16,12 @@ import {
   renderReleaseSnapshot,
   runGit,
 } from "../release.ts";
-import type { GitRunner } from "../release.ts";
+import type { CutReleaseOptions, GitRunner } from "../release.ts";
+import { prepareRelease } from "../release-prepare.ts";
 
 // Story 6.1: `pnpm release`. Every test that tags runs in its own throwaway repository under the OS temp folder, never in
-// this one, and nothing is ever pushed (the repositories have no remote).
+// this one, and nothing is ever pushed (the repositories have no remote). Story 6.7: a release is prepared first
+// (`pnpm release:prepare`); scripts/test/release-prepare.node.test.ts covers the notes and the evidence snapshot.
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 const BRICKS = ["audit-trail", "feature-flags"];
@@ -40,6 +42,7 @@ function fixtureRepo(): string {
   }
   mkdirSync(join(root, "packages", "assembler"), { recursive: true });
   writeFileSync(join(root, "packages", "assembler", "catalog.generated.ts"), renderCatalogSource(buildCatalog(root)));
+  writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\n\n## [Unreleased]\n\n- the fixture.\n");
   runGit(["init", "-q", "-b", "main"], root);
   runGit(["config", "user.name", "Release Test"], root);
   runGit(["config", "user.email", "release-test@tangebricks.test"], root);
@@ -47,6 +50,13 @@ function fixtureRepo(): string {
   runGit(["add", "-A"], root);
   runGit(["commit", "-q", "-m", "fixture"], root);
   return root;
+}
+
+/** `pnpm release:prepare` then `pnpm release`, with the same version options. */
+function prepareAndCut(options: CutReleaseOptions & { root: string }) {
+  const { root, version, bump, allowBranch, git } = options;
+  prepareRelease({ root, ...(version ? { version } : {}), ...(bump ? { bump } : {}), ...(allowBranch ? { allowBranch } : {}), ...(git ? { git } : {}) });
+  return cutRelease(options);
 }
 
 function bumpPatch(root: string, id: string): string {
@@ -107,7 +117,7 @@ describe("the catalog snapshot", () => {
 describe("cutRelease (in a throwaway repository)", () => {
   test("writes the snapshot, commits it signed off, and tags locally; there is no remote and nothing is pushed", () => {
     const root = fixtureRepo();
-    const res = cutRelease({ root });
+    const res = prepareAndCut({ root });
     expect(res).toMatchObject({ release: "v0.1.0", committed: true, tagged: true });
     expect(readReleaseSnapshot(join(root, "releases", "v0.1.0.json"))).toEqual(res.snapshot);
     expect(releaseTags(root)).toEqual(["v0.1.0"]);
@@ -115,20 +125,25 @@ describe("cutRelease (in a throwaway repository)", () => {
     const message = runGit(["log", "-1", "--format=%B"], root);
     expect(message).toMatch(/^Release v0\.1\.0/);
     expect(message).toMatch(/Signed-off-by: Release Test <release-test@tangebricks\.test>/);
-    // the tagged commit holds the snapshot, and the tree is clean after it
+    // the tagged commit holds the snapshot and the prepared files, and the tree is clean after it
+    expect(runGit(["show", "--name-only", "--format=", "v0.1.0^{commit}"], root).split(/\r?\n/).filter(Boolean).sort()).toEqual([
+      "CHANGELOG.md",
+      "releases/v0.1.0.evidence.json",
+      "releases/v0.1.0.json",
+    ]);
     expect(runGit(["show", "v0.1.0:releases/v0.1.0.json"], root).replace(/\r\n/g, "\n")).toBe(renderReleaseSnapshot(res.snapshot));
     expect(runGit(["status", "--porcelain"], root).trim()).toBe("");
     expect(runGit(["remote"], root).trim()).toBe("");
 
     bumpPatch(root, BRICKS[1]!);
-    const patch = cutRelease({ root, bump: "patch" });
+    const patch = prepareAndCut({ root, bump: "patch" });
     expect(patch.release).toBe("v0.1.1");
     expect(diffReleaseSnapshots(res.snapshot, patch.snapshot).map((d) => d.id)).toEqual([BRICKS[1]]);
   });
 
   test("refuses a dirty tree, an existing or older tag, an out-of-date catalog, and a non-release version", () => {
     const root = fixtureRepo();
-    cutRelease({ root, version: "0.2.0" });
+    prepareAndCut({ root, version: "0.2.0" });
     expect(() => cutRelease({ root, version: "0.2.0" })).toThrow(/already exists/);
     expect(() => cutRelease({ root, version: "0.1.9" })).toThrow(/not newer/);
     expect(() => cutRelease({ root, version: "1.0.0" })).toThrow(/v0\.x\.y/);
@@ -140,6 +155,7 @@ describe("cutRelease (in a throwaway repository)", () => {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { version: string };
     writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: "9.9.9" }, null, 2) + "\n");
     runGit(["commit", "-q", "-am", "unbuilt"], root);
+    expect(() => prepareRelease({ root })).toThrow(/catalog:build/);
     expect(() => cutRelease({ root })).toThrow(/catalog:build/);
     expect(releaseTags(root)).toEqual(["v0.2.0"]);
   });
@@ -149,7 +165,8 @@ describe("cutRelease (in a throwaway repository)", () => {
     runGit(["checkout", "-q", "-b", "story/x"], root);
     expect(() => cutRelease({ root })).toThrow(/cut from main.*--allow-branch/);
     expect(releaseTags(root)).toEqual([]);
-    expect(cutRelease({ root, allowBranch: true })).toMatchObject({ release: "v0.1.0", tagged: true });
+    expect(() => prepareRelease({ root })).toThrow(/cut from main.*--allow-branch/);
+    expect(prepareAndCut({ root, allowBranch: true })).toMatchObject({ release: "v0.1.0", tagged: true });
   });
 
   test("a failed commit leaves no half-cut release: the snapshot is removed and the index is clean", () => {
@@ -158,9 +175,15 @@ describe("cutRelease (in a throwaway repository)", () => {
       if (args[0] === "commit") throw new Error("commit refused by a hook");
       return runGit(args, cwd);
     };
+    prepareRelease({ root });
     expect(() => cutRelease({ root, git: failingCommit })).toThrow(/release commit failed.*snapshot was removed/);
     expect(existsSync(join(root, "releases", "v0.1.0.json"))).toBe(false);
-    expect(runGit(["status", "--porcelain"], root).trim()).toBe("");
+    // nothing staged; the prepared files stay, uncommitted, for another try
+    expect(runGit(["diff", "--cached", "--name-only"], root).trim()).toBe("");
+    expect(runGit(["status", "--porcelain", "--untracked-files=all"], root).split(/\r?\n/).filter(Boolean).sort()).toEqual([
+      " M CHANGELOG.md",
+      "?? releases/v0.1.0.evidence.json",
+    ]);
     expect(releaseTags(root)).toEqual([]);
   });
 
@@ -171,6 +194,7 @@ describe("cutRelease (in a throwaway repository)", () => {
       return runGit(args, cwd);
     };
     let message = "";
+    prepareRelease({ root });
     try {
       cutRelease({ root, git: failingTag });
     } catch (error) {
@@ -179,20 +203,25 @@ describe("cutRelease (in a throwaway repository)", () => {
     const commit = runGit(["rev-parse", "HEAD"], root).trim();
     expect(message).toContain(`the release commit ${commit} was made, but tagging it failed`);
     expect(message).toContain(`git tag -a v0.1.0 -m "Release v0.1.0" ${commit}`);
-    expect(message).toContain("git reset --soft HEAD~1");
+    expect(message).toContain("git reset --soft HEAD~1 && git restore --staged releases/v0.1.0.json CHANGELOG.md releases/v0.1.0.evidence.json");
     expect(releaseTags(root)).toEqual([]);
   });
 
   test("a dry run writes, commits and tags nothing", () => {
     const root = fixtureRepo();
+    prepareRelease({ root });
+    const head = runGit(["rev-parse", "HEAD"], root);
     const res = cutRelease({ root, dryRun: true });
     expect(res).toMatchObject({ release: "v0.1.0", committed: false, tagged: false });
-    expect(existsSync(join(root, "releases"))).toBe(false);
+    expect(existsSync(join(root, "releases", "v0.1.0.json"))).toBe(false);
+    expect(runGit(["rev-parse", "HEAD"], root)).toBe(head);
     expect(releaseTags(root)).toEqual([]);
   });
 
-  test("the release script has no way to push or publish", () => {
-    const source = readFileSync(join(repoRoot, "scripts", "release.ts"), "utf8");
-    expect(source).not.toMatch(/["'`]push["'`]|npm publish|pnpm publish|["'`]publish["'`]/);
+  test("the release scripts have no way to push or publish", () => {
+    for (const file of ["scripts/release.ts", "scripts/release-prepare.ts", "scripts/lib/release-notes.ts"]) {
+      const source = readFileSync(join(repoRoot, file), "utf8");
+      expect(source).not.toMatch(/["'`]push["'`]|npm publish|pnpm publish|["'`]publish["'`]/);
+    }
   });
 });

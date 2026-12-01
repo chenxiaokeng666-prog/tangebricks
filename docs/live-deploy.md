@@ -165,8 +165,8 @@ The tracer of brick upgrades: two releases, one upgrade, one rollback. It makes 
 `--plan-check`.
 
 How two versions exist: before connecting, the command clones the repository's committed HEAD into a temporary folder
-outside it and cuts two releases there with `pnpm release`'s own code (local tags in the clone only; nothing is pushed,
-and the repository itself gets no tag and no file). Release A is HEAD; release B is A plus a version-only patch release of
+outside it and prepares and cuts two releases there with `pnpm release:prepare`'s and `pnpm release`'s own code (local
+tags in the clone only; nothing is pushed, and the repository itself gets no tag and no file). Release A is HEAD; release B is A plus a version-only patch release of
 one reference-app brick (`audit-trail`). Each release is checked out as its own source tree. Studio runs on A's catalog,
 then on B's, over the same Studio state, and every build is bundled with the brick sources of the release its own lock
 names (a build no release holds is refused, never bundled). The major the drill must see refused is simulated: B's catalog

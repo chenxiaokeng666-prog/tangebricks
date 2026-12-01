@@ -153,6 +153,39 @@ by hand, run `pnpm exec lefthook install`.
 Do not bypass the hooks with `--no-verify` (or `LEFTHOOK=0`). CI runs the same checks on every pull
 request and is the real gate, so a skipped hook only moves the failure to CI.
 
+## Cutting a release
+
+Releases are `v0.x.y` tags, cut by the owner from a clean, up-to-date `main` in two steps. Neither step pushes or
+publishes anything.
+
+1. **Prepare.** `pnpm release:prepare -- 0.4.0` (or `--bump patch`, or `--bump minor`, the default). Add `--dry-run` to
+   print the result and write nothing. It writes three files and commits none of them:
+   - `CHANGELOG.md`: the `## [Unreleased]` content moves into a new `## [0.4.0] - YYYY-MM-DD` section, and a fresh, empty
+     Unreleased is left above it. The new section gets a **Bricks** subsection: each brick whose version changed since the
+     previous release (from that release's `releases/v0.x.y.json`, or from the brick manifests at the tag when the tag has
+     no snapshot), `from → to`, quoting the brick's own `CHANGELOG.md` for every version it gained.
+   - `README.md`: the generated "What works today" section, regenerated. Its staleness reference is the newest release
+     in `CHANGELOG.md`, which is now this one.
+   - `releases/v0.4.0.evidence.json`: the verdicts and `inputsHash` of `evidence/verdicts.json`; the live evidence index
+     of `evidence/deployed/integrity.json` (each live result file, its sha256, its `commandStartedAt` and its label); and
+     the `release:check` result at preparation time, with HEAD's commit date as the cut-off. Stale runs are listed with
+     the README's label for each, and a failing check is recorded as failing. The file is deterministic apart from its
+     date.
+2. **Review** the three files. Wording in the notes can be edited. The evidence snapshot cannot: it is checked byte for
+   byte.
+3. **Cut.** `pnpm release -- 0.4.0` writes `releases/v0.4.0.json` (the catalog snapshot), commits it with the three
+   prepared files in one signed-off commit, and tags `v0.4.0` locally. It refuses in these cases:
+   - `release:prepare` was not run for that version: there is no evidence snapshot, or `CHANGELOG.md` has no section for
+     the version;
+   - the prepared files are stale: HEAD moved, the evidence changed, the README section no longer matches, or the
+     evidence snapshot was edited;
+   - the tree has any other uncommitted change.
+
+   To prepare again, discard the prepared files first: `git checkout -- CHANGELOG.md README.md` and delete
+   `releases/v0.4.0.evidence.json`.
+4. **Publish** (the owner, by hand): `git push origin v0.4.0`. Running the benchmark and publishing packages are separate
+   steps.
+
 ## Licence of contributions
 
 By contributing, you agree that your contributions are licensed under the

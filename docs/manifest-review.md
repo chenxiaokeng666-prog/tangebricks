@@ -162,10 +162,12 @@ To prevent breaking changes from slipping unnoticed into redeploys and enforce c
 
 - **Releases.** `pnpm release -- <0.x.y>` (or `--bump patch|minor`, or `--dry-run`) writes `releases/v0.x.y.json` (every
   brick's id, version and a sha256 of its tracked source files, line endings normalised, plus the release's
-  `catalogVersion`), commits that one file signed off, and tags `v0.x.y` locally. It refuses a branch other than `main`
-  (unless `--allow-branch`), a dirty tree, a `catalog.generated.ts` that does not match the bricks, and an existing or
-  older tag. A failed commit removes the snapshot again; a failed tag prints how to finish or undo the release. It never
-  pushes and never publishes; pushing the tag is the owner's own step.
+  `catalogVersion`), commits it signed off with the files `pnpm release:prepare` wrote for that version (story 6.7: the
+  CHANGELOG notes, the README section and `releases/v0.x.y.evidence.json`; see "Cutting a release" in CONTRIBUTING.md),
+  and tags `v0.x.y` locally. It refuses a branch other than `main` (unless `--allow-branch`), any other uncommitted
+  change, a version that was not prepared or whose prepared files are stale, a `catalog.generated.ts` that does not match
+  the bricks, and an existing or older tag. A failed commit removes the snapshot again; a failed tag prints how to
+  finish or undo the release. It never pushes and never publishes; pushing the tag is the owner's own step.
 - **Upgrade available.** Studio compares an environment's deployed lock (the `project.json` of its live build, or of the
   deployment a rollback returned to) with the catalog it serves: `GET /api/projects/:project/environments/:env/upgrades`
   lists each brick's `from`, `to` and `patch` / `minor` / `major` (a lock newer than the catalog is listed under

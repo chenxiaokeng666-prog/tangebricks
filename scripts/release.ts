@@ -1,21 +1,27 @@
 // pnpm release (story 6.1): cut a local release. It writes the catalog snapshot releases/v0.x.y.json (every brick's id,
-// version and a content hash of its source, plus the catalogVersion Studio serves), commits that one file (signed off)
-// and makes an annotated tag v0.x.y on the commit. It never pushes a tag and never publishes anything: pushing is the
-// owner's own, separate step.
+// version and a content hash of its source, plus the catalogVersion Studio serves), commits it (signed off) together with
+// the files `pnpm release:prepare` wrote for that version (story 6.7: the CHANGELOG.md notes, the regenerated README
+// section and releases/v0.x.y.evidence.json), and makes an annotated tag v0.x.y on the commit. It never pushes a tag and
+// never publishes anything: pushing is the owner's own, separate step.
+//
+// Run `pnpm release:prepare` for the same version first (scripts/release-prepare.ts) and review what it wrote.
 //
 //   pnpm release -- 0.4.0             the version to release (must be newer than every v0.x.y tag)
 //   pnpm release -- --bump patch      or: the next patch (or minor, the default) after the newest v0.x.y tag
 //   pnpm release -- --dry-run         print the snapshot it would write; nothing is written, committed or tagged
 //   pnpm release -- --allow-branch    release from a branch other than main (refused by default)
 //
-// It refuses a working tree with uncommitted changes, a catalog.generated.ts that does not match the bricks (run
-// `pnpm catalog:build` first), an existing tag or snapshot, and any version that is not v0.x.y.
+// It refuses a working tree with uncommitted changes other than the prepared files, a version release:prepare was not run
+// for or whose prepared files are stale (scripts/lib/release-notes.ts checkPreparedRelease), a catalog.generated.ts that
+// does not match the bricks (run `pnpm catalog:build` first), an existing tag or snapshot, and any version that is not
+// v0.x.y.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCatalog, renderCatalogSource } from "./build-catalog.ts";
+import { CHANGELOG_FILE, README_FILE, checkPreparedRelease, evidenceSnapshotFile } from "./lib/release-notes.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
@@ -163,41 +169,83 @@ export interface CutReleaseResult {
   tagged: boolean;
 }
 
-/** Cuts one release in `root`: snapshot, a signed-off commit of it, and a local annotated tag. Nothing is pushed. */
-export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
-  const root = resolve(options.root ?? repoRoot);
-  const git = options.git ?? runGit;
+/**
+ * The release to cut or prepare in `root`: `version`, or the next `bump` after the newest tag. Refuses an existing tag, a
+ * version not newer than the newest tag and an existing catalog snapshot.
+ */
+export function resolveRelease(root: string, options: { version?: string; bump?: "minor" | "patch" }, git: GitRunner = runGit): string {
   const tags = releaseTags(root, git);
   const release = options.version ? parseReleaseVersion(options.version) : nextReleaseVersion(tags, options.bump ?? "minor");
   if (tags.includes(release)) throw new ReleaseRefusal(`tag ${release} already exists`);
   const newest = tags.at(-1);
   if (newest && compareTags(release, newest) <= 0) throw new ReleaseRefusal(`${release} is not newer than the newest release ${newest}`);
-  const snapshotPath = join(root, RELEASES_DIR, `${release}.json`);
-  if (existsSync(snapshotPath)) throw new ReleaseRefusal(`${RELEASES_DIR}/${release}.json already exists`);
-  if (!options.dryRun) {
-    const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], root).trim();
-    if (branch !== "main" && options.allowBranch !== true)
-      throw new ReleaseRefusal(`releases are cut from main, and this is "${branch}"; switch to main, or pass --allow-branch to release from it anyway`);
-    const dirty = git(["status", "--porcelain"], root).trim();
-    if (dirty) throw new ReleaseRefusal(`the working tree has uncommitted changes; commit or stash them before a release:\n${dirty}`);
-  }
-  // The release ships the catalog Studio serves: the generated catalog must be the bricks' own.
+  if (existsSync(join(root, RELEASES_DIR, `${release}.json`))) throw new ReleaseRefusal(`${RELEASES_DIR}/${release}.json already exists`);
+  return release;
+}
+
+/** Releases are cut from main unless `allowBranch` (`--allow-branch`). */
+export function assertReleaseBranch(root: string, allowBranch: boolean | undefined, git: GitRunner = runGit): void {
+  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], root).trim();
+  if (branch !== "main" && allowBranch !== true)
+    throw new ReleaseRefusal(`releases are cut from main, and this is "${branch}"; switch to main, or pass --allow-branch to release from it anyway`);
+}
+
+/** The paths `git status` reports as changed or untracked (each untracked file listed, not its folder). */
+export function changedPaths(root: string, git: GitRunner = runGit): string[] {
+  return git(["status", "--porcelain", "--untracked-files=all"], root)
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0)
+    .map((l) => l.slice(3).replace(/^"(.*)"$/, "$1"));
+}
+
+/** The release ships the catalog Studio serves: the generated catalog must be the bricks' own. */
+export function assertCatalogBuilt(root: string): void {
   const catalogPath = join(root, CATALOG_SOURCE);
   const built = renderCatalogSource(buildCatalog(root));
   if (!existsSync(catalogPath) || readFileSync(catalogPath, "utf8").replace(/\r\n/g, "\n") !== built)
     throw new ReleaseRefusal(`${CATALOG_SOURCE.replace(/\\/g, "/")} does not match the bricks: run pnpm catalog:build and commit it first`);
+}
+
+/** The files `pnpm release:prepare` writes for `release` (README.md only when the repository has one). */
+export function preparedFiles(root: string, release: string): string[] {
+  return [CHANGELOG_FILE, ...(existsSync(join(root, README_FILE)) ? [README_FILE] : []), evidenceSnapshotFile(release)];
+}
+
+/**
+ * Cuts one release in `root`: the catalog snapshot, a signed-off commit of it with the files `pnpm release:prepare` wrote
+ * for the release, and a local annotated tag. Nothing is pushed.
+ */
+export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
+  const root = resolve(options.root ?? repoRoot);
+  const git = options.git ?? runGit;
+  const release = resolveRelease(root, options, git);
+  const snapshotPath = join(root, RELEASES_DIR, `${release}.json`);
+  const prepared = preparedFiles(root, release);
+  if (!options.dryRun) {
+    assertReleaseBranch(root, options.allowBranch, git);
+    const others = changedPaths(root, git).filter((p) => !prepared.includes(p));
+    if (others.length > 0)
+      throw new ReleaseRefusal(
+        `the working tree has uncommitted changes besides the files release:prepare wrote; commit or stash them before a release:\n${others.join("\n")}`,
+      );
+  }
+  assertCatalogBuilt(root);
+  const problems = checkPreparedRelease(root, release, git);
+  if (problems.length > 0) throw new ReleaseRefusal(`${release} is not prepared:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   const snapshot = buildReleaseSnapshot(root, release, git);
   if (options.dryRun) return { release, snapshotPath, snapshot, committed: false, tagged: false };
   const file = `${RELEASES_DIR}/${release}.json`;
+  const files = [file, ...prepared];
   mkdirSync(join(root, RELEASES_DIR), { recursive: true });
   writeFileSync(snapshotPath, renderReleaseSnapshot(snapshot));
   try {
-    git(["add", "--", file], root);
-    git(["commit", "-s", "-q", "-m", `Release ${release}`, "--", file], root);
+    git(["add", "--", ...files], root);
+    git(["commit", "-s", "-q", "-m", `Release ${release}`, "--", ...files], root);
   } catch (error) {
-    // No half-cut release: the snapshot is taken back out of the index and the tree.
+    // No half-cut release: everything is taken back out of the index, and the snapshot out of the tree. The prepared
+    // files stay as release:prepare wrote them (uncommitted), for another try.
     try {
-      git(["reset", "-q", "--", file], root);
+      git(["reset", "-q", "--", ...files], root);
     } catch {
       // nothing was staged
     }
@@ -212,7 +260,7 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
       [
         `the release commit ${commit} was made, but tagging it failed: ${messageOf(error)}`,
         `To finish the release:  git tag -a ${release} -m "Release ${release}" ${commit}`,
-        `To undo it instead:     git reset --soft HEAD~1 && git restore --staged ${file} && rm ${file}`,
+        `To undo it instead:     git reset --soft HEAD~1 && git restore --staged ${files.join(" ")} && rm ${file}`,
       ].join("\n"),
     );
   }
@@ -241,7 +289,7 @@ function main(argv: string[]): number {
       console.log(`dry run: ${res.release} would be tagged; nothing was written, committed or tagged`);
     } else {
       console.log(
-        `${res.release}: wrote ${RELEASES_DIR}/${res.release}.json (${res.snapshot.bricks.length} bricks), committed it and tagged ${res.release} locally.`,
+        `${res.release}: wrote ${RELEASES_DIR}/${res.release}.json (${res.snapshot.bricks.length} bricks), committed it with the prepared notes and evidence snapshot, and tagged ${res.release} locally.`,
       );
       console.log(`Nothing was pushed. To publish the tag: git push origin ${res.release}`);
     }
