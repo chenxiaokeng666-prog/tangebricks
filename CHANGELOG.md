@@ -42,6 +42,26 @@ Changed:
   present must be one of the run's own databases. The fake Cloudflare accepts both too.
 - `docs/eject.md` is the full Eject page.
 
+Review fixes:
+
+- An app with a landing page and no cron or queue (its entry ends `export default app;`) ejects again: the asset
+  handler is wired in right after `const app = new Hono();`, which works for both entry shapes.
+- The hand-over ships as a command (`scripts/adopt-database.mjs`) that calls `main` unconditionally, plus its code
+  (`scripts/adopt-database.lib.mjs`). Before, a "was I run directly" check could make it exit 0 having done nothing
+  when run through a symlink, junction or substituted drive.
+- With `--remote` the hand-over prints the database id and checks with `wrangler d1 list` that `database_id` is the
+  database `database_name` names; it refuses otherwise (`--force-database` overrides). It also refuses, in the
+  hand-over and in `--check`, a migration file renumbered after wrangler recorded it under its old name, and says how
+  to fix it.
+- The deploy workflow: actions pinned to release commits (version in a comment); the job runs only on `main` (a run
+  started by hand elsewhere deploys nothing); `npm ci --ignore-scripts` (`pnpm eject:check` and the drill install the
+  same way, so wrangler, workerd and esbuild are proven to work without install scripts); the hand-over check names the
+  database it migrates (`--database <binding>`); comments and README say migrations apply before the deploy and must
+  only add. With `--no-lockfile` it installs with `npm install` and no npm cache; with `--allow-stub-identity` it only
+  fails, saying why.
+- The eject drill's child processes (npm, wrangler, the hand-over) get only an allowlisted environment (PATH, HOME,
+  USERPROFILE, SystemRoot, TEMP, TMP, APPDATA, LOCALAPPDATA, plus the proxy's settings).
+
 ### Story 6.15: the packages are renamed to `@tangebricks/*`
 
 Changed:

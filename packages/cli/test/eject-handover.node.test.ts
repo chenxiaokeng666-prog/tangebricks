@@ -1,8 +1,9 @@
 // Story 6.6: an ejected app takes over the database of an app deployed with Tangebricks, ships its own deploy workflow,
 // serves its landing page, and says what it lacks. The hand-over runs here on a real SQLite database (node:sqlite) with
 // the reference app's own migrations; `pnpm eject:check` runs it again with the folder's real wrangler on a local D1.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,11 +11,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import YAML from "yaml";
 import { catalog } from "@tangebricks/assembler/catalog";
+import { assemble } from "@tangebricks/assembler";
 import type { Catalog } from "@tangebricks/assembler";
 import { exportBlueprintBundle, toAssemblerBlueprint } from "@tangebricks/blueprint";
 import type { BlueprintState } from "@tangebricks/blueprint";
 import { ASSET_SECURITY_HEADERS as GATE_ASSET_HEADERS } from "../../deploy/src/worker/gate.ts";
-import { ADOPT_SCRIPT, ASSETS_MODULE, DEPLOY_WORKFLOW, planEject, writeEject } from "../src/index.ts";
+import { ADOPT_LIBRARY, ADOPT_SCRIPT, ASSETS_MODULE, DEPLOY_WORKFLOW, planEject, writeEject } from "../src/index.ts";
 import { blueprintFromInput } from "../src/bin.ts";
 import {
   DEFAULT_WRANGLER_TABLE,
@@ -25,9 +27,10 @@ import {
   migrationFiles,
   planAdoption,
   readWranglerDatabase,
+  wrongDatabase,
 } from "../src/adopt-database.ts";
 import type { Execute, MigrationFile } from "../src/adopt-database.ts";
-import { ASSET_SECURITY_HEADERS, WORKFLOW_ACTIONS, WORKFLOW_SECRETS, adoptScript, wireAssets } from "../src/ejected-files.ts";
+import { ASSET_SECURITY_HEADERS, WORKFLOW_ACTIONS, WORKFLOW_SECRETS, adoptLibrary, wireAssets } from "../src/ejected-files.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const reference = JSON.parse(readFileSync(join(repoRoot, "presets", "reference-ai-saas.blueprint.json"), "utf8")) as Record<string, unknown>;
@@ -221,18 +224,20 @@ describe("the hand-over on a database a Tangebricks deploy migrated (the referen
 });
 
 describe("the hand-over script the ejected folder ships", () => {
-  test("is the checked TypeScript source with its types removed, it imports only node: modules, and its README step works", async () => {
-    const script = files[ADOPT_SCRIPT]!;
-    expect(script).toBe(adoptScript(script.split("\n")[0]!));
-    expect(script.split("\n")[0]).toMatch(/^\/\/ Ejected from Tangebricks .* This code is yours to edit\.$/);
-    expect([...script.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]).every((spec) => spec!.startsWith("node:"))).toBe(true);
-    expect(script).not.toMatch(/:\s*(?:string|number|boolean|Execute)\b[,)=;]/);
+  test("its code is the checked TypeScript source with its types removed and no command footer; it imports only node: modules, and its README step works", async () => {
+    const library = files[ADOPT_LIBRARY]!;
+    expect(library).toBe(adoptLibrary(library.split("\n")[0]!));
+    expect(library.split("\n")[0]).toMatch(/^\/\/ Ejected from Tangebricks .* This code is yours to edit\.$/);
+    expect([...library.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]).every((spec) => spec!.startsWith("node:"))).toBe(true);
+    expect(library).not.toMatch(/:\s*(?:string|number|boolean|Execute)\b[,)=;]/);
+    expect(library).not.toContain("process.argv[1]");
+    expect(library).not.toContain("process.exitCode");
     expect(JSON.parse(files["package.json"]!).scripts["adopt-database"]).toBe(`node ${ADOPT_SCRIPT}`);
 
-    // The ejected .mjs itself (not the source) hands over a database migrated the Tangebricks way.
+    // The ejected code itself (not the source) hands over a database migrated the Tangebricks way.
     const out = join(scratch(), "app");
     expect(writeEject(out, files, { repoRoot })).toEqual([]);
-    const shipped = (await import(pathToFileURL(join(out, ADOPT_SCRIPT)).href)) as { main: typeof adoptMain };
+    const shipped = (await import(pathToFileURL(join(out, ADOPT_LIBRARY)).href)) as { main: typeof adoptMain };
     const db = tangebricksMigrated();
     const lines: string[] = [];
     expect(await shipped.main(["--local"], { cwd: out, execute: sqliteExecute(db), log: (l) => lines.push(l) })).toBe(0);
@@ -244,7 +249,12 @@ describe("the hand-over script the ejected folder ships", () => {
   test("reads the database, its migrations folder and wrangler's table from wrangler.jsonc; arguments are checked", async () => {
     const out = join(scratch(), "app");
     expect(writeEject(out, files, { repoRoot })).toEqual([]);
-    expect(readWranglerDatabase(out)).toEqual({ database: "reference-ai-saas", migrationsDir: "migrations", table: "d1_migrations" });
+    expect(readWranglerDatabase(out)).toEqual({
+      database: "reference-ai-saas",
+      databaseId: "REPLACE_AT_DEPLOY",
+      migrationsDir: "migrations",
+      table: "d1_migrations",
+    });
     expect(readWranglerDatabase(out, "DB").database).toBe("reference-ai-saas");
     expect(() => readWranglerDatabase(out, "OTHER")).toThrow(/no D1 database "OTHER"/);
     expect(migrationFiles(join(out, "migrations"))).toEqual(fileList());
@@ -257,7 +267,74 @@ describe("the hand-over script the ejected folder ships", () => {
     expect(lines.join("\n")).toContain("usage: node scripts/adopt-database.mjs");
     // A local migration file changed after eject: its bytes no longer match what ran, so the hand-over refuses.
     writeFileSync(join(out, "migrations", migrations[2]!.name), `${migrations[2]!.sql}\n-- changed\n`);
-    expect(await adoptMain(["--remote"], { cwd: out, execute: sqliteExecute(tangebricksMigrated()), log: quiet })).toBe(1);
+    const refusal: string[] = [];
+    expect(await adoptMain(["--local"], { cwd: out, execute: sqliteExecute(tangebricksMigrated()), log: (l) => refusal.push(l) })).toBe(1);
+    expect(refusal.join("\n")).toContain("the SQL that ran is not the SQL in this folder");
+  });
+
+  test("the command runs main unconditionally, so it never exits 0 having done nothing (through a junction or symlink too)", () => {
+    expect(files[ADOPT_SCRIPT]).toContain(`import { main } from "./adopt-database.lib.mjs";\n\nprocess.exitCode = await main(process.argv.slice(2));\n`);
+    expect(files[ADOPT_SCRIPT]).not.toContain("process.argv[1]");
+    const root = scratch();
+    const out = join(root, "app");
+    expect(writeEject(out, files, { repoRoot })).toEqual([]);
+    const link = join(root, "linked-app");
+    symlinkSync(out, link, process.platform === "win32" ? "junction" : "dir");
+    for (const folder of [out, link]) {
+      // No arguments: main runs and prints its usage (exit 2); the old footer would have exited 0 through the link.
+      const run = spawnSync(process.execPath, [join(folder, ADOPT_SCRIPT)], { cwd: folder, encoding: "utf8" });
+      expect(run.status, `${folder}: ${run.stderr}`).toBe(2);
+      expect(run.stdout).toContain("usage: node scripts/adopt-database.mjs");
+    }
+  });
+
+  test("--remote first checks that wrangler.jsonc's id is the database it names; refuses otherwise unless --force-database", async () => {
+    const out = join(scratch(), "app");
+    expect(writeEject(out, files, { repoRoot })).toEqual([]);
+    const config = readFileSync(join(out, "wrangler.jsonc"), "utf8");
+    writeFileSync(join(out, "wrangler.jsonc"), config.replace("REPLACE_AT_DEPLOY", "uuid-mine"));
+    const configured = readWranglerDatabase(out);
+    expect(wrongDatabase(configured, [{ uuid: "uuid-mine", name: "reference-ai-saas" }])).toBeUndefined();
+    expect(wrongDatabase(configured, [{ uuid: "uuid-mine", name: "someone-elses-db" }])).toContain('is the database "someone-elses-db"');
+    expect(wrongDatabase(configured, [])).toContain("no D1 database with id uuid-mine");
+    expect(wrongDatabase({ ...configured, databaseId: "REPLACE_AT_DEPLOY" }, [])).toContain("no database_id yet");
+
+    const lines: string[] = [];
+    const seen: string[] = [];
+    const db = tangebricksMigrated();
+    const other = async () => [{ uuid: "uuid-mine", name: "someone-elses-db" }];
+    expect(await adoptMain(["--remote"], { cwd: out, execute: sqliteExecute(db, seen), listDatabases: other, log: (l) => lines.push(l) })).toBe(1);
+    expect(seen).toEqual([]);
+    expect(lines.join("\n")).toContain("id uuid-mine");
+    expect(lines.join("\n")).toContain("refused, nothing written: database_id uuid-mine is the database");
+    expect(await adoptMain(["--remote", "--force-database"], { cwd: out, execute: sqliteExecute(db), listDatabases: other, log: quiet })).toBe(0);
+    const mine = async () => [{ uuid: "uuid-mine", name: "reference-ai-saas" }];
+    expect(await adoptMain(["--remote", "--check", "--database", "DB"], { cwd: out, execute: sqliteExecute(db), listDatabases: mine, log: quiet })).toBe(0);
+  });
+
+  test("a migration renumbered after wrangler recorded it is refused, in the hand-over and in --check, with how to fix it", async () => {
+    const files = [
+      { name: "0001_a.sql", sha256: "a".repeat(64) },
+      { name: "0003_b.sql", sha256: "b".repeat(64) },
+    ];
+    const plan = planAdoption(files, [], ["0001_a.sql", "0002_b.sql"]);
+    expect(plan.problems).toHaveLength(1);
+    expect(plan.problems[0]).toContain("migrations/0003_b.sql is recorded in wrangler's table as 0002_b.sql");
+    expect(plan.problems[0]).toContain("Rename the file back to 0002_b.sql");
+    expect(plan.strays).toEqual([]);
+
+    // A database wrangler alone migrated: --check refuses the renumbered file too.
+    const db = new DatabaseSync(":memory:");
+    db.exec('CREATE TABLE "d1_migrations"(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)');
+    db.exec("INSERT INTO d1_migrations (name) VALUES ('0001_a.sql'), ('0002_b.sql')");
+    const lines: string[] = [];
+    expect(await adoptDatabase({ execute: sqliteExecute(db), files, check: true, log: (l) => lines.push(l) })).toMatchObject({ ok: false });
+    expect(lines.join("\n")).toContain("renumbered after it ran");
+    expect(
+      await adoptDatabase({ execute: sqliteExecute(db), files: [files[0]!, { name: "0002_b.sql", sha256: "b".repeat(64) }], check: true, log: quiet }),
+    ).toMatchObject({
+      ok: true,
+    });
   });
 
   test("keeps the migrations byte for byte in git (.gitattributes)", () => {
@@ -279,22 +356,33 @@ describe("the deploy workflow (.github/workflows/deploy.yml), validated offline"
   const steps = workflow.jobs.deploy!.steps;
   const byName = (name: string) => steps.find((s) => s.name === name)!;
 
-  test("is valid YAML: runs on pushes to main and by hand, reads the repository only", () => {
+  test("is valid YAML: runs on pushes to main and by hand, deploys only from main, reads the repository only", () => {
     expect(workflow.name).toBe("Deploy");
     expect(workflow.on).toEqual({ push: { branches: ["main"] }, workflow_dispatch: null });
     expect(workflow.permissions).toEqual({ contents: "read" });
     expect(workflow.jobs.deploy!["runs-on"]).toBe("ubuntu-latest");
+    expect((workflow.jobs.deploy as { if?: string }).if).toBe("github.ref == 'refs/heads/main'");
+    expect(text).toContain("must only add");
+    expect(text).toContain("applied BEFORE the new code is deployed");
   });
 
-  test("installs with npm ci, type-checks, builds, checks the database id and the hand-over, migrates with wrangler, deploys with wrangler", () => {
+  test("pins each action to a release commit, with the version beside it", () => {
+    for (const action of Object.values(WORKFLOW_ACTIONS)) {
+      expect(action.uses).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/);
+      expect(text).toContain(`uses: ${action.uses} # ${action.version}`);
+    }
+    expect(steps.filter((s) => s.uses).every((s) => /@[0-9a-f]{40}$/.test(s.uses!))).toBe(true);
+  });
+
+  test("installs with npm ci and no install scripts, type-checks, builds, checks the database id and the hand-over on the migrated database, migrates with wrangler, deploys with wrangler", () => {
     expect(steps.map((s) => s.uses ?? s.run!.trim())).toEqual([
-      WORKFLOW_ACTIONS.checkout,
-      WORKFLOW_ACTIONS.setupNode,
-      "npm ci",
+      WORKFLOW_ACTIONS.checkout.uses,
+      WORKFLOW_ACTIONS.setupNode.uses,
+      "npm ci --ignore-scripts",
       "npm run typecheck",
       "npm run build",
       expect.stringContaining("grep -q REPLACE_AT_DEPLOY wrangler.jsonc"),
-      "npm run adopt-database -- --remote --check",
+      "npm run adopt-database -- --remote --check --database DB",
       "npx wrangler d1 migrations apply DB --remote",
       "npx wrangler deploy",
     ]);
@@ -305,9 +393,36 @@ describe("the deploy workflow (.github/workflows/deploy.yml), validated offline"
 
   test("only the wrangler steps get the Cloudflare secrets, from repository secrets; no value is in the file", () => {
     const withSecrets = steps.filter((s) => s.env).map((s) => s.name);
-    expect(withSecrets).toEqual(["Check that no migration hand-over is due", "Apply migrations", "Deploy"]);
+    expect(withSecrets).toEqual(["Check that no migration hand-over is due", "Apply migrations (before the deploy; they must only add)", "Deploy"]);
     for (const name of withSecrets) expect(byName(name).env).toEqual(Object.fromEntries(WORKFLOW_SECRETS.map((s) => [s, `\${{ secrets.${s} }}`])));
-    expect(text).not.toMatch(/[0-9a-f]{32}/);
+    // no account id or token: the only long hex strings are the pinned action commits
+    expect(text.replace(/@[0-9a-f]{40} #/g, "@<commit> #")).not.toMatch(/[0-9a-f]{32}/);
+  });
+
+  test("without a lockfile (--no-lockfile) it installs with npm install and no npm cache, and says how to switch back", () => {
+    const result = planEject({ blueprint: reference, catalog, repoRoot, date: DATE, lockfile: false });
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    const unlocked = result.files[DEPLOY_WORKFLOW]!;
+    const parsed = YAML.parse(unlocked) as { jobs: { deploy: { steps: Array<{ name: string; run?: string; with?: Record<string, string> }> } } };
+    expect(parsed.jobs.deploy.steps.find((s) => s.name === "Install")!.run).toBe("npm install --ignore-scripts --no-package-lock");
+    expect(parsed.jobs.deploy.steps.find((s) => s.name === "Set up Node.js")!.with).toEqual({ "node-version": "24" });
+    expect(unlocked).not.toMatch(/^\s+run: npm ci/m);
+    expect(unlocked).toContain("switch the Install step to `npm ci --ignore-scripts`");
+    expect(result.files["README.md"]).toContain("ejected with `--no-lockfile`), so the workflow installs with");
+  });
+
+  test("an app ejected with --allow-stub-identity gets a workflow that only fails, with why", () => {
+    const stub = { project: "stub-app", bricks: ["multi-workspace", "credit-wallet"] };
+    const result = planEject({ blueprint: stub, catalog, repoRoot, date: DATE, allowStubIdentity: true });
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    const refusing = YAML.parse(result.files[DEPLOY_WORKFLOW]!) as { jobs: { deploy: { steps: Array<{ uses?: string; run?: string; env?: unknown }> } } };
+    const only = refusing.jobs.deploy.steps;
+    expect(only).toHaveLength(1);
+    expect(only[0]!.run).toContain("--allow-stub-identity");
+    expect(only[0]!.run).toContain("exit 1");
+    expect(only[0]!.env).toBeUndefined();
+    expect(result.files[DEPLOY_WORKFLOW]).not.toContain("wrangler deploy");
+    expect(result.files["README.md"]).toContain("only\nfails, so it is never deployed as it is");
   });
 });
 
@@ -317,9 +432,10 @@ describe("what the ejected app has instead of the Tangebricks deploy wrapper", (
     expect(files[ASSETS_MODULE]).toBeDefined();
     expect(files["src/index.ts"]).toContain('import { serveAsset } from "./ejected-assets.ts";');
     expect(files["src/index.ts"]).toMatch(
-      /app\.notFound\(async \(c\) => \(await serveAsset\(c\.req\.raw, .*\.ASSETS\)\) \?\? c\.text\("404 Not Found", 404\)\);\n\nexport default \{/,
+      /\nconst app = new Hono\(\);\n\/\/ Ejected: .*\napp\.notFound\(async \(c\) => \(await serveAsset\(c\.req\.raw, .*\.ASSETS\)\) \?\? c\.text\("404 Not Found", 404\)\);\n/,
     );
     expect(wireAssets("const app = 1;\nexport default {};\n", "ASSETS")).toBeUndefined();
+    expect(wireAssets('import { Hono } from "hono";\nconst app = new Hono();\nconst app = new Hono();\n', "ASSETS")).toBeUndefined();
 
     const dir = scratch();
     writeFileSync(join(dir, "assets.ts"), files[ASSETS_MODULE]!);
@@ -336,6 +452,24 @@ describe("what the ejected app has instead of the Tangebricks deploy wrapper", (
     expect(await mod.serveAsset(new Request("https://app.example/missing"), assets)).toBeUndefined();
     expect(await mod.serveAsset(new Request("https://app.example/", { method: "POST" }), assets)).toBeUndefined();
     expect(await mod.serveAsset(new Request("https://app.example/"), undefined)).toBeUndefined();
+  });
+
+  test("an app with a landing page and no cron or queue (its entry ends `export default app;`) ejects, with its assets served", () => {
+    const blueprint = {
+      project: "assets-only",
+      identity: "core-auth",
+      bricks: ["core-auth"],
+      assets: { "index.html": "<!doctype html><html><body>hi</body></html>" },
+    };
+    const assembled = assemble(blueprint, catalog);
+    if (!assembled.ok) throw new Error(assembled.errors.join("\n"));
+    expect(assembled.files["src/index.ts"]).toMatch(/\nexport default app;\n?$/);
+    const result = planEject({ blueprint, catalog, repoRoot, date: DATE });
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    expect(result.files[ASSETS_MODULE]).toBeDefined();
+    expect(result.files["src/index.ts"]).toContain("app.notFound(async (c) => (await serveAsset(");
+    expect(result.files["src/index.ts"]).toMatch(/\nexport default app;\n?$/);
+    expect(result.files["public/index.html"]).toContain("hi");
   });
 
   test("the access key is an optional secret the app reads, not a gate; the settings a deploy set are named in the README", () => {

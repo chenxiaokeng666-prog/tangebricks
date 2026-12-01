@@ -1,7 +1,7 @@
 // Story 6.6, --eject-check, offline. Cloudflare's API is the fake (real SQLite D1); the deployed Workers (Studio's preview
 // and the ejected one) are stood in for by a small simulator that keeps its users and workspaces in the D1 database each
 // Worker is bound to, so data written on one is seen on the other only when both use the same database. The ejected
-// folder is the real one (projectx eject's own code from the Studio export) and its hand-over script is the shipped
+// folder is the real one (projectx eject's own code from the Studio export) and its hand-over code is the shipped
 // .mjs; only npm and wrangler are stood in for. The stand-in wrangler talks HTTP to the run's real proxy with the proxy
 // token, so every request it sends goes through the proxy and the run's guard as the real one would. What this proves:
 // the drill's logic, the proxy, the guard and the ledger. What it does not: that the real wrangler and the deployed app
@@ -15,7 +15,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import type { FakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import { STUDIO_TEST_NAME_POLICY, memoryStore, openLedger } from "../../packages/deploy/src/provisioner/index.ts";
-import { ADOPT_SCRIPT } from "../../packages/cli/src/index.ts";
+import { ADOPT_LIBRARY } from "../../packages/cli/src/index.ts";
 import {
   EJECT_DRILL_CALLS_FILE,
   EJECT_DRILL_RESULT_FILE,
@@ -25,7 +25,7 @@ import {
   runLiveStudioDeploy,
 } from "../live-studio-deploy.ts";
 import type { CallLine } from "../live-studio-deploy.ts";
-import { EJECT_DRILL_MECHANISM, pointWranglerConfig, requiredSecrets } from "../lib/eject-drill-run.ts";
+import { CHILD_ENV_ALLOWLIST, EJECT_DRILL_MECHANISM, childEnv, pointWranglerConfig, requiredSecrets } from "../lib/eject-drill-run.ts";
 import type { EjectDrillTools, ToolRun } from "../lib/eject-drill-run.ts";
 import { startWranglerProxy } from "../lib/wrangler-proxy.ts";
 
@@ -122,7 +122,7 @@ const readConfig = (folder: string) =>
 
 /**
  * Stands in for the ejected folder's npm and wrangler. Its wrangler speaks HTTP to the proxy (CLOUDFLARE_API_BASE_URL,
- * with the proxy token) exactly where the real one would send each request; the hand-over is the shipped .mjs, run with
+ * with the proxy token) exactly where the real one would send each request; the hand-over is the shipped code (scripts/adopt-database.lib.mjs), run with
  * that wrangler as its way to the database.
  */
 function standInTools(options: { failAdopt?: boolean; foreignWrite?: boolean } = {}) {
@@ -156,11 +156,19 @@ function standInTools(options: { failAdopt?: boolean; foreignWrite?: boolean } =
       };
       if (tool === "adopt") {
         if (options.failAdopt && args.length === 1) return { status: 1, out: "refused, nothing written: simulated" };
-        const shipped = (await import(pathToFileURL(join(folder, ADOPT_SCRIPT)).href)) as {
-          main: (argv: string[], o: { cwd: string; execute: typeof execute; log: (l: string) => void }) => Promise<number>;
+        // The shipped code (the command imports it and calls its main); `d1 list` goes through the proxy too.
+        const shipped = (await import(pathToFileURL(join(folder, ADOPT_LIBRARY)).href)) as {
+          main: (
+            argv: string[],
+            o: { cwd: string; execute: typeof execute; listDatabases: () => Promise<Array<{ uuid: string; name: string }>>; log: (l: string) => void },
+          ) => Promise<number>;
+        };
+        const listDatabases = async () => {
+          const res = await api("GET", "/d1/database?per_page=100");
+          return (res.body.result as Array<{ uuid: string; name: string }>).map((d) => ({ uuid: d.uuid, name: d.name }));
         };
         const lines: string[] = [];
-        const status = await shipped.main(args, { cwd: folder, execute, log: (l) => lines.push(l) });
+        const status = await shipped.main(args, { cwd: folder, execute, listDatabases, log: (l) => lines.push(l) });
         return { status, out: lines.join("\n") };
       }
       const files = readdirSync(join(folder, db.migrations_dir))
@@ -446,6 +454,36 @@ describe("the write guard and wrangler's spelling of a D1 binding", () => {
 });
 
 describe("the drill's helpers", () => {
+  test("its child processes get only the allowlisted environment: nothing from the env file", () => {
+    const parent = {
+      Path: "C:\\bin",
+      HOME: "/h",
+      USERPROFILE: "C:\\Users\\u",
+      SystemRoot: "C:\\Windows",
+      TEMP: "/t",
+      TMP: "/t2",
+      APPDATA: "/a",
+      LOCALAPPDATA: "/la",
+      CLOUDFLARE_API_TOKEN: TOKEN,
+      CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+      PX_TELEMETRY_SECRET: ROOT_SECRET,
+      CASHFREE_SANDBOX_SECRET_KEY: "x",
+      npm_config_registry: "https://elsewhere",
+      NODE_OPTIONS: "--require evil.js",
+    };
+    expect(childEnv(parent)).toEqual({
+      Path: "C:\\bin",
+      HOME: "/h",
+      USERPROFILE: "C:\\Users\\u",
+      SystemRoot: "C:\\Windows",
+      TEMP: "/t",
+      TMP: "/t2",
+      APPDATA: "/a",
+      LOCALAPPDATA: "/la",
+    });
+    expect(CHILD_ENV_ALLOWLIST).toHaveLength(8);
+  });
+
   test("requiredSecrets reads the secrets a folder marks as required and generated", () => {
     const text = [
       "# x",

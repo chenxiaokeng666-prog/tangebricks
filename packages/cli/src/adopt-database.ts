@@ -10,6 +10,11 @@
 //                                                          migrated passes
 //   node scripts/adopt-database.mjs --remote --database <name or binding>     another database than wrangler.jsonc's first
 //
+// With --remote it first prints the database's id and checks, with `wrangler d1 list` (a read), that the id in
+// wrangler.jsonc is a database of the account under the name wrangler.jsonc gives it; otherwise it refuses
+// (--force-database goes ahead anyway). It also refuses when a migration file was renumbered after wrangler recorded it
+// under its old name: wrangler compares file names and would run it again.
+//
 // It reads both tables first and refuses, writing nothing, when an applied migration is not in migrations/ or its sha256
 // differs from the file there (the SQL that ran is not the SQL this folder has). Otherwise it writes one row per applied
 // migration into wrangler's table, under this folder's file name, and only rows that are not there yet: running it again
@@ -105,15 +110,25 @@ export function planAdoption(files: MigrationFile[], applied: AppliedMigration[]
     } else appliedFiles.set(file.name, row);
   }
   const inWrangler = new Set(adopted);
+  // Wrangler compares file names. A file renumbered after wrangler recorded it under its old name would run again.
+  const wranglerByKey = new Map<string, string>();
+  for (const name of adopted) if (!wranglerByKey.has(migrationKey(name))) wranglerByKey.set(migrationKey(name), name);
+  const renamed = new Set<string>();
   const plan: AdoptionPlan = { problems, adopt: [], already: [], pending: [], strays: [] };
   for (const file of files) {
     const row = appliedFiles.get(file.name);
+    const recordedAs = wranglerByKey.get(migrationKey(file.name));
     if (inWrangler.has(file.name)) plan.already.push(file.name);
-    else if (row) plan.adopt.push({ name: file.name, appliedAt: row.appliedAt });
+    else if (recordedAs !== undefined) {
+      renamed.add(recordedAs);
+      problems.push(
+        `migrations/${file.name} is recorded in wrangler's table as ${recordedAs}: it was renumbered after it ran, and wrangler (which compares file names) would run it again. Rename the file back to ${recordedAs}, or, if the new name must stay, rename the row: UPDATE d1_migrations SET name = '${file.name}' WHERE name = '${recordedAs}' (npx wrangler d1 execute <database> --remote --command "...")`,
+      );
+    } else if (row) plan.adopt.push({ name: file.name, appliedAt: row.appliedAt });
     else plan.pending.push(file.name);
   }
   const names = new Set(files.map((f) => f.name));
-  plan.strays = adopted.filter((name) => !names.has(name)).sort();
+  plan.strays = adopted.filter((name) => !names.has(name) && !renamed.has(name)).sort();
   return plan;
 }
 
@@ -166,9 +181,16 @@ export async function adoptDatabase(options: AdoptOptions): Promise<AdoptResult>
       0,
     ).map((r) => String(r.name)),
   );
+  const before = tables.has(table) ? rowsOf(await options.execute(`SELECT name FROM "${table}" ORDER BY id`), 0).map((r) => String(r.name)) : [];
   const empty: AdoptionPlan = { problems: [], adopt: [], already: [], pending: options.files.map((f) => f.name), strays: [] };
   if (!tables.has(PIPELINE_MIGRATIONS_TABLE)) {
     if (options.check) {
+      // Wrangler alone migrated it (or nothing has yet): only a renumbered file can still make wrangler run one again.
+      const wranglerOnly = planAdoption(options.files, [], before);
+      if (wranglerOnly.problems.length > 0) {
+        log(`refused:\n  ${wranglerOnly.problems.join("\n  ")}`);
+        return { ok: false, plan: wranglerOnly, written: 0 };
+      }
       log(`no ${PIPELINE_MIGRATIONS_TABLE} table: no Tangebricks deploy migrated this database, so no hand-over is due`);
       return { ok: true, plan: empty, written: 0 };
     }
@@ -181,7 +203,6 @@ export async function adoptDatabase(options: AdoptOptions): Promise<AdoptResult>
     sha256: String(r.sha256),
     appliedAt: String(r.applied_at ?? ""),
   }));
-  const before = tables.has(table) ? rowsOf(await options.execute(`SELECT name FROM "${table}" ORDER BY id`), 0).map((r) => String(r.name)) : [];
   const plan = planAdoption(options.files, applied, before);
   if (plan.problems.length > 0) {
     log(`refused, nothing written:\n  ${plan.problems.join("\n  ")}`);
@@ -219,6 +240,8 @@ export async function adoptDatabase(options: AdoptOptions): Promise<AdoptResult>
 export interface WranglerDatabase {
   /** The database's name (wrangler.jsonc `database_name`), which wrangler d1 commands take. */
   database: string;
+  /** Its id (wrangler.jsonc `database_id`). */
+  databaseId: string;
   migrationsDir: string;
   table: string;
 }
@@ -228,41 +251,76 @@ export function readWranglerDatabase(folder: string, database?: string): Wrangle
   // Only whole-line comments: the generated wrangler.jsonc has no others (a URL's "//" stays as it is).
   const text = readFileSync(join(folder, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, "");
   const config = JSON.parse(text) as {
-    d1_databases?: Array<{ binding?: string; database_name?: string; migrations_dir?: string; migrations_table?: string }>;
+    d1_databases?: Array<{ binding?: string; database_name?: string; database_id?: string; migrations_dir?: string; migrations_table?: string }>;
   };
   const all = config.d1_databases ?? [];
   const entry = database ? all.find((d) => d.database_name === database || d.binding === database) : all[0];
   if (!entry?.database_name) throw new Error(database ? `wrangler.jsonc declares no D1 database "${database}"` : "wrangler.jsonc declares no D1 database");
-  return { database: entry.database_name, migrationsDir: entry.migrations_dir ?? "migrations", table: entry.migrations_table ?? DEFAULT_WRANGLER_TABLE };
-}
-
-/** Runs SQL through this folder's wrangler (`d1 execute --json --command`). */
-export function wranglerExecute(folder: string, database: string, where: "--local" | "--remote"): Execute {
-  const bin = join(folder, "node_modules", "wrangler", "bin", "wrangler.js");
-  return async (sql) => {
-    if (!existsSync(bin)) throw new Error("wrangler is not installed in this folder: run npm ci first");
-    const run = spawnSync(process.execPath, [bin, "d1", "execute", database, where, "--json", "--command", sql], {
-      cwd: folder,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    if (run.error) throw run.error;
-    if (run.status !== 0) throw new Error(`wrangler d1 execute exited ${run.status}: ${(run.stderr || run.stdout || "").trim().slice(-2000)}`);
-    const out = run.stdout.trim();
-    const start = out.indexOf("[");
-    if (start < 0) throw new Error(`wrangler d1 execute printed no JSON: ${out.slice(0, 500)}`);
-    return JSON.parse(out.slice(start)) as StatementResult[];
+  return {
+    database: entry.database_name,
+    databaseId: entry.database_id ?? "",
+    migrationsDir: entry.migrations_dir ?? "migrations",
+    table: entry.migrations_table ?? DEFAULT_WRANGLER_TABLE,
   };
 }
 
-const USAGE = "usage: node scripts/adopt-database.mjs (--remote | --local) [--database <name or binding>] [--dry-run | --check]";
+/** A D1 database of the account wrangler reaches, as `wrangler d1 list --json` lists it. */
+export interface RemoteDatabase {
+  uuid: string;
+  name: string;
+}
+export type ListDatabases = () => Promise<RemoteDatabase[]>;
 
-/** The command line. `execute` replaces wrangler (tests); `cwd` is the app's folder (default: the one above this script). */
-export async function main(argv: string[], options: { cwd?: string; execute?: Execute; log?: (line: string) => void } = {}): Promise<number> {
+/**
+ * Why the database wrangler would write to is not the one wrangler.jsonc names, or undefined when it is: the configured
+ * id must exist on the account, under the configured name. A copied id of another database is caught here.
+ */
+export function wrongDatabase(configured: WranglerDatabase, remote: RemoteDatabase[]): string | undefined {
+  if (!configured.databaseId || configured.databaseId === "REPLACE_AT_DEPLOY") return "wrangler.jsonc has no database_id yet";
+  const found = remote.find((d) => d.uuid === configured.databaseId);
+  if (!found) return `the account has no D1 database with id ${configured.databaseId}`;
+  if (found.name !== configured.database)
+    return `database_id ${configured.databaseId} is the database "${found.name}", but wrangler.jsonc names "${configured.database}" (database_name)`;
+  return undefined;
+}
+
+const runWrangler = (folder: string, args: string[]) => {
+  const bin = join(folder, "node_modules", "wrangler", "bin", "wrangler.js");
+  if (!existsSync(bin)) throw new Error("wrangler is not installed in this folder: run npm ci first");
+  const run = spawnSync(process.execPath, [bin, ...args], { cwd: folder, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (run.error) throw run.error;
+  if (run.status !== 0) throw new Error(`wrangler ${args.slice(0, 2).join(" ")} exited ${run.status}: ${(run.stderr || run.stdout || "").trim().slice(-2000)}`);
+  const out = run.stdout.trim();
+  const start = out.indexOf("[");
+  if (start < 0) throw new Error(`wrangler ${args.slice(0, 2).join(" ")} printed no JSON: ${out.slice(0, 500)}`);
+  return JSON.parse(out.slice(start)) as unknown;
+};
+
+/** Runs SQL through this folder's wrangler (`d1 execute --json --command`). */
+export function wranglerExecute(folder: string, database: string, where: "--local" | "--remote"): Execute {
+  return async (sql) => runWrangler(folder, ["d1", "execute", database, where, "--json", "--command", sql]) as StatementResult[];
+}
+
+/** The account's D1 databases, through this folder's wrangler (`d1 list --json`: reads only). */
+export function wranglerListDatabases(folder: string): ListDatabases {
+  return async () =>
+    (runWrangler(folder, ["d1", "list", "--json"]) as Array<{ uuid?: unknown; name?: unknown }>).map((d) => ({ uuid: String(d.uuid), name: String(d.name) }));
+}
+
+const USAGE = "usage: node scripts/adopt-database.mjs (--remote | --local) [--database <name or binding>] [--dry-run | --check] [--force-database]";
+
+/**
+ * The command line. `execute` and `listDatabases` replace wrangler (tests); `cwd` is the app's folder (default: the one
+ * above this script).
+ */
+export async function main(
+  argv: string[],
+  options: { cwd?: string; execute?: Execute; listDatabases?: ListDatabases; log?: (line: string) => void } = {},
+): Promise<number> {
   const log = options.log ?? ((line: string) => console.log(line));
   const where = argv.includes("--remote") ? "--remote" : argv.includes("--local") ? "--local" : undefined;
   const databaseArg = argv.includes("--database") ? argv[argv.indexOf("--database") + 1] : undefined;
-  const known = new Set(["--remote", "--local", "--dry-run", "--check", "--database", ...(databaseArg ? [databaseArg] : [])]);
+  const known = new Set(["--remote", "--local", "--dry-run", "--check", "--force-database", "--database", ...(databaseArg ? [databaseArg] : [])]);
   const unknown = argv.filter((a) => !known.has(a));
   if (!where || (argv.includes("--remote") && argv.includes("--local")) || unknown.length > 0 || (argv.includes("--database") && !databaseArg)) {
     log(unknown.length > 0 ? `unknown argument ${unknown[0]}\n${USAGE}` : USAGE);
@@ -271,7 +329,16 @@ export async function main(argv: string[], options: { cwd?: string; execute?: Ex
   const folder = resolve(options.cwd ?? fileURLToPath(new URL("..", import.meta.url)));
   try {
     const db = readWranglerDatabase(folder, databaseArg);
-    log(`database ${db.database} (${where.slice(2)}), wrangler table ${db.table}`);
+    log(`database ${db.database} (${where.slice(2)}${where === "--remote" ? `, id ${db.databaseId || "not set"}` : ""}), wrangler table ${db.table}`);
+    if (where === "--remote") {
+      // Before anything is read or written: the id in wrangler.jsonc must be the database it names.
+      const wrong = wrongDatabase(db, await (options.listDatabases ?? wranglerListDatabases(folder))());
+      if (wrong && !argv.includes("--force-database")) {
+        log(`refused, nothing written: ${wrong}. Fix database_id or database_name in wrangler.jsonc, or pass --force-database if you are sure.`);
+        return 1;
+      }
+      if (wrong) log(`warning: ${wrong}; going ahead because of --force-database`);
+    }
     const result = await adoptDatabase({
       execute: options.execute ?? wranglerExecute(folder, db.database, where),
       files: migrationFiles(join(folder, db.migrationsDir)),

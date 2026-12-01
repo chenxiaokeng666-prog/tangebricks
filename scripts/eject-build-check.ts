@@ -3,7 +3,7 @@
  * scripts/eject-build-check.ts (`pnpm eject:check`, story 6.5)
  *
  * Proves an ejected app stands on its own. It ejects the reference preset (presets/reference-ai-saas) to a new folder
- * outside this repository, writes its package-lock.json, installs it with `npm ci` (public packages only), type-checks it
+ * outside this repository, writes its package-lock.json, installs it with `npm ci --ignore-scripts` (public packages only, as its deploy workflow does), type-checks it
  * (`npm run typecheck`, which must pass), builds it with `npx wrangler deploy --dry-run --outdir dist`, applies its migrations to a local D1
  * with `npx wrangler d1 migrations apply --local`, and runs the built Worker on that database (the folder's own Miniflare)
  * to check that GET /readyz answers ready. Nothing is deployed. Fails unless:
@@ -287,7 +287,9 @@ export async function main(argv: string[]): Promise<number> {
 
     const lockProblem = writeLockfile(folder, "inherit");
     if (lockProblem) throw new Error(lockProblem);
-    run("npm", ["ci", "--no-audit", "--no-fund"], folder);
+    // Story 6.6: installed as the ejected deploy workflow installs, with no install scripts (wrangler, workerd and esbuild
+    // must work without them; everything below runs on this install).
+    run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], folder);
     fail(installProblems(folder, repoRoot), "the install");
     run("npm", ["run", "typecheck"], folder);
     run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], folder);
@@ -327,7 +329,7 @@ export async function main(argv: string[]): Promise<number> {
 
     const code = readFileSync(bundle);
     console.log(
-      `eject check passed: ${plan.project} installed (npm ci) and built outside the repository with public packages only, type-checked, and ready on a local D1 migrated by wrangler, serves its landing page, and takes over a database migrated the Tangebricks way with its hand-over script; dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`,
+      `eject check passed: ${plan.project} installed (npm ci --ignore-scripts) and built outside the repository with public packages only, type-checked, and ready on a local D1 migrated by wrangler, serves its landing page, and takes over a database migrated the Tangebricks way with its hand-over script; dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`,
     );
     return 0;
   } catch (error) {

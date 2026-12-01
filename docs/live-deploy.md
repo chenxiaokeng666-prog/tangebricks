@@ -245,7 +245,7 @@ it. It needs `npm` on the machine and the npm registry (the ejected folder is in
 
 1. The reference app is deployed to preview through Studio. A user signs up and creates a workspace.
 2. The project is exported from Studio and ejected to a temporary folder outside the repository. Its migrations must be
-   byte for byte the ones the preview deploy ran. `npm ci` installs it.
+   byte for byte the ones the preview deploy ran. `npm ci --ignore-scripts` installs it.
 3. Its `wrangler.jsonc` is pointed at the preview's D1 database, with the Worker name `px-tangebricks-test-<suffix>-ejected`.
    Wrangler must first list the migrations as pending, and the folder's hand-over check must fail. The hand-over
    (`adopt-database --remote`) must record every migration; a second run must write nothing; the check must then pass and
@@ -261,7 +261,8 @@ it. It needs `npm` on the machine and the npm registry (the ejected folder is in
 
 Wrangler is a separate process, so it reaches Cloudflare through a local proxy (`scripts/lib/wrangler-proxy.ts`, on
 127.0.0.1) that sends every request through the run's write guard. Wrangler is given a one-run proxy token, never the API
-token, and nothing of this process's environment that names Cloudflare. The guard reads a D1 binding under either name
+token. npm, wrangler and the hand-over get only an allowlisted environment (PATH, HOME, USERPROFILE, SystemRoot, TEMP,
+TMP, APPDATA, LOCALAPPDATA, plus the proxy's settings); nothing else from the env file reaches them. The guard reads a D1 binding under either name
 (`database_id` from Studio, `id` from wrangler) and requires every id present to be one of the run's own databases.
 
 ### Another run's resources on the same account (`--foreign-ledger`)

@@ -106,6 +106,7 @@ function runEject(argv: string[]): number {
     repoRoot,
     date: args.date ?? new Date().toISOString().slice(0, 10),
     allowStubIdentity: args.allowStubIdentity,
+    lockfile: args.lockfile,
   });
   if (!plan.ok) {
     console.error(`projectx eject: refused\n  ${plan.errors.join("\n  ")}`);

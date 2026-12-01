@@ -10,7 +10,18 @@ import { SOURCE_FILE, escapes, exportTarget, importSpecifiers, isRelative, isRun
 import { isExactVersion, parseLockImporters } from "./lockfile.ts";
 import type { LockVersions } from "./lockfile.ts";
 import { FIRST_PARTY_SCOPE, VENDOR_DIR, checkEjectedFiles, pathSpellings } from "./self-check.ts";
-import { ADOPT_SCRIPT, ASSETS_MODULE, DEPLOY_WORKFLOW, GITATTRIBUTES, adoptScript, assetsModule, deployWorkflow, wireAssets } from "./ejected-files.ts";
+import {
+  ADOPT_LIBRARY,
+  ADOPT_SCRIPT,
+  ASSETS_MODULE,
+  DEPLOY_WORKFLOW,
+  GITATTRIBUTES,
+  adoptCommand,
+  adoptLibrary,
+  assetsModule,
+  deployWorkflow,
+  wireAssets,
+} from "./ejected-files.ts";
 
 /** The wrangler the ejected app builds and deploys with. Not in this repository's lockfile (the repo deploys through its own client), so pinned here. */
 export const WRANGLER_VERSION = "4.162.0";
@@ -63,6 +74,11 @@ export interface EjectOptions {
   date: string;
   /** Eject a project whose identity is the header-trusting test stub (refused by default). */
   allowStubIdentity?: boolean;
+  /**
+   * Whether the folder will get a package-lock.json (default true). Without one (`--no-lockfile`) the deploy workflow
+   * installs with `npm install` and uses no npm cache, and says how to switch back to `npm ci`.
+   */
+  lockfile?: boolean;
 }
 
 export type EjectPlan =
@@ -387,9 +403,15 @@ export function planEject(options: EjectOptions): EjectPlan {
   files[".dev.vars.example"] = devVarsExample(assembled.order, catalog, lock.secretRefs ?? [], settings);
   const database = databaseOf(files["wrangler.jsonc"]);
   if (!database) return { ok: false, errors: ["wrangler.jsonc: declares no D1 database, so there is nothing to migrate or hand over"] };
-  files[ADOPT_SCRIPT] = adoptScript(header);
-  files[DEPLOY_WORKFLOW] = deployWorkflow(database.binding);
-  files["README.md"] = readme(assembled.project, vendored, Boolean(appFiles["src/workflows.json"]), settings, database, Boolean(files[ASSETS_MODULE]));
+  files[ADOPT_LIBRARY] = adoptLibrary(header);
+  files[ADOPT_SCRIPT] = adoptCommand(header);
+  const stubIdentity = (lock.identity ?? "stub") === "stub";
+  files[DEPLOY_WORKFLOW] = deployWorkflow({ binding: database.binding, lockfile: options.lockfile !== false, stubIdentity });
+  files["README.md"] = readme(assembled.project, vendored, Boolean(appFiles["src/workflows.json"]), settings, database, {
+    servesAssets: Boolean(files[ASSETS_MODULE]),
+    lockfile: options.lockfile !== false,
+    stubIdentity,
+  });
   // The marker's list of written files and their hashes is added when the folder is written (writeEject).
   files[EJECT_MARKER] = json({ ejectedFrom: "Tangebricks", project: assembled.project, catalogVersion: catalog.catalogVersion ?? null, date: options.date });
 
@@ -552,7 +574,15 @@ const PLATFORM_SETTINGS: Readonly<Record<string, string>> = {
   [ACCESS_KEY_SETTING]: "optional secret; only routes that open to the access key read it (see .dev.vars.example)",
 };
 
-function readme(project: string, vendored: string[], hasWorkflows: boolean, settings: string[], database: EjectedDatabase, servesAssets: boolean): string {
+function readme(
+  project: string,
+  vendored: string[],
+  hasWorkflows: boolean,
+  settings: string[],
+  database: EjectedDatabase,
+  shape: { servesAssets: boolean; lockfile: boolean; stubIdentity: boolean },
+): string {
+  const { servesAssets } = shape;
   const platform = settings.filter((s) => Object.hasOwn(PLATFORM_SETTINGS, s));
   return [
     `# ${project}`,
@@ -570,7 +600,7 @@ function readme(project: string, vendored: string[], hasWorkflows: boolean, sett
     "- `project.json`: a record of what was assembled (bricks, versions, settings), marked `ejected`. Nothing reads it.",
     "- `wrangler.jsonc`: the Worker's configuration. `tsconfig.json`: type-checking (`npm run typecheck`).",
     "- `.dev.vars.example`: the secrets and settings the app reads, with no values.",
-    `- \`${ADOPT_SCRIPT}\`: hands a database a Tangebricks deploy migrated over to wrangler (below).`,
+    `- \`${ADOPT_SCRIPT}\` (its code in \`${ADOPT_LIBRARY}\`): hands a database a Tangebricks deploy migrated over to wrangler (below).`,
     `- \`${DEPLOY_WORKFLOW}\`: a GitHub Actions workflow that deploys on every push to main (below).`,
     "",
     `**The \`${FIRST_PARTY_SCOPE}*\` packages are installed from \`${VENDOR_DIR}/\` (\`file:./${VENDOR_DIR}/...\`), not from npm.** They are the`,
@@ -616,17 +646,39 @@ function readme(project: string, vendored: string[], hasWorkflows: boolean, sett
     "",
     "It refuses, and writes nothing, when a migration that ran is not in `migrations/` or its sha256 differs from the file",
     "here: eject again from the release the app was deployed with, or a newer one, and keep the migration files byte for",
-    "byte (`.gitattributes` stops git from changing their line endings). Running it again writes nothing. Then set the",
+    "byte (`.gitattributes` stops git from changing their line endings). It also refuses when a migration file was",
+    "renumbered after wrangler recorded it under its old name (wrangler compares file names and would run it again), and,",
+    "with `--remote`, when the database wrangler reaches is not the one `wrangler.jsonc` names (its id and name are",
+    "printed first; `--force-database` overrides that check). Running it again writes nothing. Then set the",
     "Worker's secrets (`npx wrangler secret put <NAME>`) and deploy. The app's data stays where it is. A session secret",
     "with a new value only signs everyone out once; their accounts and passwords are unchanged.",
     "",
     "## Deploy from GitHub Actions",
     "",
-    `\`${DEPLOY_WORKFLOW}\` runs on every push to main and from the Actions tab. It installs with \`npm ci\`, type-checks,`,
-    "builds, stops if `wrangler.jsonc` still has no database id, stops if a hand-over is still due",
-    `(\`npm run adopt-database -- --remote --check\`), applies the migrations (\`wrangler d1 migrations apply ${database.binding} --remote\`)`,
-    "and deploys (`wrangler deploy`). Add two repository secrets first: `CLOUDFLARE_API_TOKEN` (a scoped API token that can",
-    "edit Workers scripts and D1) and `CLOUDFLARE_ACCOUNT_ID`. Only the wrangler steps see them.",
+    ...(shape.stubIdentity
+      ? [
+          `This app was ejected with \`--allow-stub-identity\`: its identity trusts a request header. \`${DEPLOY_WORKFLOW}\` only`,
+          "fails, so it is never deployed as it is. Choose a brick that provides user identity and eject again.",
+        ]
+      : [
+          `\`${DEPLOY_WORKFLOW}\` runs on every push to main and from the Actions tab (on main only). It installs with`,
+          `\`${shape.lockfile ? "npm ci --ignore-scripts" : "npm install --ignore-scripts"}\`, type-checks, builds, stops if \`wrangler.jsonc\` still has no database id, stops if a`,
+          `hand-over is still due (\`npm run adopt-database -- --remote --check --database ${database.binding}\`), applies the migrations`,
+          `(\`wrangler d1 migrations apply ${database.binding} --remote\`) and then deploys (\`wrangler deploy\`). Add two repository`,
+          "secrets first: `CLOUDFLARE_API_TOKEN` (a scoped API token that can edit Workers scripts and D1) and",
+          "`CLOUDFLARE_ACCOUNT_ID`. Only the wrangler steps see them. The actions are pinned to release commits.",
+          ...(shape.lockfile
+            ? []
+            : [
+                "",
+                "This folder has no `package-lock.json` (it was ejected with `--no-lockfile`), so the workflow installs with",
+                "`npm install` and no npm cache. Run `npm install`, commit the lockfile, and switch the workflow to `npm ci`.",
+              ]),
+          "",
+          "The migrations are applied before the new code is deployed, so for a moment the old code runs on the new schema.",
+          "Write migrations that only add (new tables, new nullable columns), and remove or rename in a later release, once no",
+          "deployed code uses the old shape.",
+        ]),
     "",
     "## Migrations and `/readyz`",
     "",

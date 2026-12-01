@@ -23,7 +23,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Catalog } from "../../packages/assembler/src/index.ts";
-import { ADOPT_SCRIPT, cleanEnv, planEject, runNpm, writeEject, writeLockfile } from "../../packages/cli/src/index.ts";
+import { ADOPT_SCRIPT, planEject, runNpm, writeEject, writeLockfile } from "../../packages/cli/src/index.ts";
 import { blueprintFromInput } from "../../packages/cli/src/bin.ts";
 import { buildImportOps } from "../../packages/blueprint/src/index.ts";
 import { instantiateStarterTemplateForProject } from "../../apps/studio-api/src/templates.ts";
@@ -95,24 +95,42 @@ export interface EjectDrillParams {
 }
 
 /**
- * The live tools: npm writes the lockfile and installs (as `pnpm eject:check` does); wrangler and the hand-over script run
- * as child processes of node, without a shell, with nothing of this process's environment that names Cloudflare (the API
- * token never reaches them) and with the proxy's settings added. They run asynchronously: the proxy they talk to lives in
- * this process.
+ * The only variables of this process's environment the drill's child processes (npm, wrangler, the hand-over) get:
+ * enough to find programs, a home and temporary folders. Nothing else from the env file reaches them; the drill adds the
+ * proxy's settings itself. Matched without case (Windows spells PATH as Path).
  */
-export function nodeEjectTools(workDir: string): EjectDrillTools {
+export const CHILD_ENV_ALLOWLIST = ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA"] as const;
+
+/** The allowlisted variables of an environment, under the names it spells them with. */
+export function childEnv(parentEnv: NodeJS.ProcessEnv): Record<string, string> {
+  const allowed = new Set(CHILD_ENV_ALLOWLIST.map((name) => name.toLowerCase()));
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(parentEnv)) if (value !== undefined && allowed.has(name.toLowerCase())) out[name] = value;
+  return out;
+}
+
+/**
+ * The live tools: npm writes the lockfile and installs (as `pnpm eject:check` does); wrangler and the hand-over script run
+ * as child processes of node, without a shell. Every child gets only the allowlisted variables (CHILD_ENV_ALLOWLIST: the
+ * API token and the rest of the env file never reach them), and wrangler and the hand-over get the proxy's settings
+ * added. They run asynchronously: the proxy they talk to lives in this process.
+ */
+export function nodeEjectTools(workDir: string, parentEnv: NodeJS.ProcessEnv = process.env): EjectDrillTools {
+  const base = childEnv(parentEnv);
   return {
     workDir,
     async install(folder) {
-      const lockProblem = writeLockfile(folder, "inherit");
+      const env = { ...base, CI: "1" };
+      const lockProblem = writeLockfile(folder, "inherit", env);
       if (lockProblem) return lockProblem;
-      const ci = runNpm("npm", ["ci", "--no-audit", "--no-fund"], folder);
+      // As the ejected deploy workflow installs: no install scripts.
+      const ci = runNpm("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], folder, "inherit", env);
       return ci.error || ci.status !== 0 ? `npm ci ${ci.error ? `could not run (${ci.error.message})` : `exited ${ci.status}`}` : undefined;
     },
     run(folder, tool, args, env) {
       const entry = tool === "wrangler" ? join(folder, "node_modules", "wrangler", "bin", "wrangler.js") : join(folder, ADOPT_SCRIPT);
       return new Promise((resolveRun) => {
-        const child = spawn(process.execPath, [entry, ...args], { cwd: folder, env: { ...cleanEnv(process.env), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(process.execPath, [entry, ...args], { cwd: folder, env: { ...base, ...env }, stdio: ["ignore", "pipe", "pipe"] });
         let out = "";
         child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));
         child.stderr.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));

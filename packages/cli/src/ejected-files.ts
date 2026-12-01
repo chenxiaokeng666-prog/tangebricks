@@ -4,29 +4,58 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
-/** Where the hand-over script lands in the ejected folder (run with `npm run adopt-database -- --remote`). */
+/** Where the hand-over command lands in the ejected folder (run with `npm run adopt-database -- --remote`). */
 export const ADOPT_SCRIPT = "scripts/adopt-database.mjs";
+/** The hand-over's code, which the command imports (and tests can import without running the command). */
+export const ADOPT_LIBRARY = "scripts/adopt-database.lib.mjs";
 /** The deploy workflow the builder's repository runs. */
 export const DEPLOY_WORKFLOW = ".github/workflows/deploy.yml";
 /** The ejected app's static-asset fallback (only when the app has public/ files and an assets binding). */
 export const ASSETS_MODULE = "src/ejected-assets.ts";
 /** The repository secrets the deploy workflow reads; wrangler takes them from the environment. */
 export const WORKFLOW_SECRETS = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] as const;
-/** The GitHub Actions the workflow uses, at the major versions this repository's own CI runs. */
-export const WORKFLOW_ACTIONS = { checkout: "actions/checkout@v7", setupNode: "actions/setup-node@v7" } as const;
+/**
+ * The GitHub Actions the workflow uses, pinned to the commit of a release (the version in a comment beside each), at the
+ * major versions this repository's own CI runs. A tag can be moved; a commit cannot.
+ */
+export const WORKFLOW_ACTIONS = {
+  checkout: { uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", version: "v7.0.1" },
+  setupNode: { uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", version: "v7.1.0" },
+} as const;
 /** The Node.js major the workflow builds with (this repository's own CI uses the same). */
 const WORKFLOW_NODE = "24";
+/** The last line of the TypeScript source: it runs `main` only when the module is the command (not when imported). */
+const SOURCE_FOOTER = /\nif \(process\.argv\[1\] && resolve\(process\.argv\[1\]\) === fileURLToPath\(import\.meta\.url\)\)[^\n]*\n?$/;
 
 /**
- * The hand-over script as plain JavaScript: the TypeScript source in this package (checked and tested here), with its
- * types removed. It imports only `node:` modules, so it runs with `node` and nothing installed but wrangler.
+ * The hand-over's code as plain JavaScript: the TypeScript source in this package (checked and tested here), with its
+ * types removed and without the source's own "am I the command" footer. It imports only `node:` modules, so it runs
+ * with `node` and nothing installed but wrangler.
  */
-export function adoptScript(header: string): string {
-  const source = readFileSync(new URL("./adopt-database.ts", import.meta.url), "utf8");
-  const out = ts.transpileModule(source, {
+export function adoptLibrary(header: string): string {
+  const source = readFileSync(new URL("./adopt-database.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  if (!SOURCE_FOOTER.test(source)) throw new Error("adopt-database.ts does not end with its command footer");
+  const out = ts.transpileModule(source.replace(SOURCE_FOOTER, "\n"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true, removeComments: false },
   });
   return `${header}\n${out.outputText.replace(/\r\n/g, "\n")}`;
+}
+
+/**
+ * The hand-over command. It runs `main` unconditionally: comparing the script's path with process.argv[1] fails through
+ * symlinks, junctions and substituted drives, and the command would then exit 0 having done nothing.
+ */
+export function adoptCommand(header: string): string {
+  const library = ADOPT_LIBRARY.slice("scripts/".length);
+  return [
+    header,
+    "// The database hand-over: node scripts/adopt-database.mjs (--remote | --local) [--database <name or binding>]",
+    "// [--dry-run | --check] [--force-database]. The code is in adopt-database.lib.mjs; see its first lines.",
+    `import { main } from "./${library}";`,
+    "",
+    "process.exitCode = await main(process.argv.slice(2));",
+    "",
+  ].join("\n");
 }
 
 /** Keeps the migrations' bytes as eject wrote them: their sha256 is compared with what ran on the database. */
@@ -37,12 +66,58 @@ export const GITATTRIBUTES = [
   "",
 ].join("\n");
 
+export interface WorkflowOptions {
+  /** The D1 binding the migrations run on (wrangler.jsonc's first database). */
+  binding: string;
+  /** Whether the folder has a package-lock.json (`--no-lockfile` leaves it out): `npm ci` and npm's cache need one. */
+  lockfile: boolean;
+  /** The app trusts a request header for identity (`--allow-stub-identity`): the workflow refuses to deploy it. */
+  stubIdentity: boolean;
+}
+
+const WORKFLOW_ON = [
+  "on:",
+  "  push:",
+  "    branches: [main]",
+  "  workflow_dispatch:",
+  "",
+  "permissions:",
+  "  contents: read",
+  "",
+  "concurrency:",
+  "  group: deploy",
+  "  cancel-in-progress: false",
+  "",
+];
+
 /** The workflow: install, type-check, build, refuse an unset database id, check the hand-over, migrate, deploy. */
-export function deployWorkflow(binding: string): string {
+export function deployWorkflow(options: WorkflowOptions): string {
+  const { binding } = options;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(binding)) throw new Error(`"${binding}" is not a binding name`);
+  if (options.stubIdentity) {
+    return [
+      "# This app was ejected with --allow-stub-identity: its identity trusts a request header, so anyone could act as",
+      "# anyone. It must never be deployed as it is, and this workflow only fails. Choose a brick that provides user",
+      "# identity, eject again, and the real deploy workflow is written here.",
+      "name: Deploy",
+      "",
+      ...WORKFLOW_ON,
+      "jobs:",
+      "  deploy:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - name: Refuse to deploy a header-trusting identity",
+      "        run: |",
+      `          echo "::error::this app was ejected with --allow-stub-identity (its identity trusts a request header); it is not deployed"`,
+      "          exit 1",
+      "",
+    ].join("\n");
+  }
   const secrets = WORKFLOW_SECRETS.map((name) => `          ${name}: \${{ secrets.${name} }}`);
+  // No install scripts run: wrangler, workerd and esbuild work without them (pnpm eject:check installs the same way).
+  const install = options.lockfile ? "npm ci --ignore-scripts" : "npm install --ignore-scripts --no-package-lock";
   return [
-    "# Deploys this app to Cloudflare on every push to main, and by hand from the Actions tab (Run workflow).",
+    "# Deploys this app to Cloudflare on every push to main, and by hand from the Actions tab (Run workflow, on main only).",
     "#",
     "# Before the first run:",
     "# - set database_id in wrangler.jsonc to your D1 database's id;",
@@ -50,35 +125,36 @@ export function deployWorkflow(binding: string): string {
     "#   that can edit Workers scripts and D1 on your account, and CLOUDFLARE_ACCOUNT_ID;",
     "# - set the Worker's own secrets once with `npx wrangler secret put <NAME>` (see .dev.vars.example);",
     "# - if a Tangebricks deploy migrated the database, run `npm run adopt-database -- --remote` once (README).",
+    ...(options.lockfile
+      ? []
+      : [
+          "# - this folder has no package-lock.json (ejected with --no-lockfile): run `npm install`, commit the lockfile, then",
+          "#   switch the Install step to `npm ci --ignore-scripts` and add `cache: npm` to Set up Node.js.",
+        ]),
+    "#",
+    "# The migrations are applied BEFORE the new code is deployed, so for a moment the old code runs on the new schema.",
+    "# Write migrations that only add (new tables, new nullable columns); remove or rename in a later release, once no",
+    "# deployed code uses the old shape.",
     "#",
     "# Only the wrangler steps see the Cloudflare secrets; installing and building run without them.",
     "name: Deploy",
     "",
-    "on:",
-    "  push:",
-    "    branches: [main]",
-    "  workflow_dispatch:",
-    "",
-    "permissions:",
-    "  contents: read",
-    "",
-    "concurrency:",
-    "  group: deploy",
-    "  cancel-in-progress: false",
-    "",
+    ...WORKFLOW_ON,
     "jobs:",
     "  deploy:",
+    "    # Deploys only from main, whether pushed or run by hand.",
+    "    if: github.ref == 'refs/heads/main'",
     "    runs-on: ubuntu-latest",
     "    steps:",
     "      - name: Check out",
-    `        uses: ${WORKFLOW_ACTIONS.checkout}`,
+    `        uses: ${WORKFLOW_ACTIONS.checkout.uses} # ${WORKFLOW_ACTIONS.checkout.version}`,
     "      - name: Set up Node.js",
-    `        uses: ${WORKFLOW_ACTIONS.setupNode}`,
+    `        uses: ${WORKFLOW_ACTIONS.setupNode.uses} # ${WORKFLOW_ACTIONS.setupNode.version}`,
     "        with:",
     `          node-version: "${WORKFLOW_NODE}"`,
-    "          cache: npm",
+    ...(options.lockfile ? ["          cache: npm"] : []),
     "      - name: Install",
-    "        run: npm ci",
+    `        run: ${install}`,
     "      - name: Type-check",
     "        run: npm run typecheck",
     "      - name: Build",
@@ -90,10 +166,10 @@ export function deployWorkflow(binding: string): string {
     "            exit 1",
     "          fi",
     "      - name: Check that no migration hand-over is due",
-    "        run: npm run adopt-database -- --remote --check",
+    `        run: npm run adopt-database -- --remote --check --database ${binding}`,
     "        env:",
     ...secrets,
-    "      - name: Apply migrations",
+    "      - name: Apply migrations (before the deploy; they must only add)",
     `        run: npx wrangler d1 migrations apply ${binding} --remote`,
     "        env:",
     ...secrets,
@@ -153,21 +229,25 @@ export function assetsModule(header: string): string {
   ].join("\n");
 }
 
-/** Where the fallback is wired in: just before the entry's default export. */
-const ENTRY_EXPORT = "\nexport default {\n  fetch: app.fetch,";
+/**
+ * Where the fallback is wired in: right after the app is created. Hono uses its not-found handler whenever no route
+ * answers, wherever it is registered, so this works for every entry shape the assembler writes (`export default app;`
+ * and `export default { fetch: app.fetch, ... }`).
+ */
+const APP_CREATED = "\nconst app = new Hono();\n";
 
 /** The entry with the asset fallback wired in as the app's not-found handler, or undefined when the entry has another shape. */
 export function wireAssets(entry: string, binding: string): string | undefined {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(binding) || !entry.includes(ENTRY_EXPORT) || entry.includes("app.notFound(")) return undefined;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(binding) || entry.split(APP_CREATED).length !== 2 || entry.includes("app.notFound(")) return undefined;
   const importLine = `import { serveAsset } from "./ejected-assets.ts";\nimport type { AssetFetcher } from "./ejected-assets.ts";\n`;
   const lastImport = entry.lastIndexOf("\nimport ");
-  if (lastImport < 0) return undefined;
+  if (lastImport < 0 || lastImport > entry.indexOf(APP_CREATED)) return undefined;
   const afterImports = entry.indexOf("\n", lastImport + 1) + 1;
   const handler = [
-    "",
     "// Ejected: a GET or HEAD no route answered is served from public/ (src/ejected-assets.ts), as Tangebricks served it.",
     `app.notFound(async (c) => (await serveAsset(c.req.raw, (c.env as { ${binding}?: AssetFetcher } | undefined)?.${binding})) ?? c.text("404 Not Found", 404));`,
+    "",
   ].join("\n");
   const withImport = `${entry.slice(0, afterImports)}${importLine}${entry.slice(afterImports)}`;
-  return withImport.replace(ENTRY_EXPORT, `${handler}\n${ENTRY_EXPORT}`);
+  return withImport.replace(APP_CREATED, `${APP_CREATED}${handler}`);
 }

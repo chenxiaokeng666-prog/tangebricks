@@ -36,11 +36,17 @@ not from the repository root. `--out` must be outside the repository.
    README notes that the `@tangebricks/*` packages are installed from `vendor/` (`file:`), not from npm, so the `file:`
    dependencies must not become registry versions.
 4. `package-lock.json`, from `npm install --package-lock-only --ignore-scripts` (it resolves and locks; it installs and
-   runs nothing). Install with `npm ci`. `--no-lockfile` skips it; so does a machine without npm, with a warning.
-5. `scripts/adopt-database.mjs`: the database hand-over (below). Plain JavaScript that imports only Node's own modules; it
-   is this repository's `packages/cli/src/adopt-database.ts` with the types removed.
-6. `.github/workflows/deploy.yml`: the app's own deploy workflow (below).
-7. `src/ejected-assets.ts`, when the app has `public/` files: the ejected Worker serves them itself (below).
+   runs nothing). Install with `npm ci` (the workflow adds `--ignore-scripts`). `--no-lockfile` skips it; so does a
+   machine without npm, with a warning.
+5. `scripts/adopt-database.mjs` and `scripts/adopt-database.lib.mjs`: the database hand-over (below). The command calls
+   the library's `main` unconditionally (a "was I run directly" check fails through symlinks, junctions and substituted
+   drives). The library is this repository's `packages/cli/src/adopt-database.ts` with the types removed; it imports only
+   Node's own modules.
+6. `.github/workflows/deploy.yml`: the app's own deploy workflow (below). An app ejected with `--allow-stub-identity`
+   gets a workflow that only fails, saying why.
+7. `src/ejected-assets.ts`, when the app has `public/` files: the ejected Worker serves them itself (below). It is wired
+   in right after `const app = new Hono();`, so it works for both entry shapes the assembler writes (`export default
+   app;` when the app has no cron or queue, `export default { fetch: app.fetch, ... }` when it has).
 8. `tsconfig.json` for `npm run typecheck`; `project.json`, kept as a record and marked `ejected`; `LICENSE` and
    `NOTICE` (Apache-2.0, for the vendored code); a `README.md` covering install, `wrangler dev`, deploy, the hand-over,
    the workflow and `/readyz`; a `.gitignore`; a `.gitattributes` that keeps `migrations/*.sql` byte for byte; and
@@ -60,7 +66,7 @@ closes that gap, once:
 
 ```sh
 pnpm projectx eject studio-export.json --out ../my-app      # the export of the project that runs now
-cd ../my-app && npm ci
+cd ../my-app && npm ci --ignore-scripts
 # wrangler.jsonc: database_id = the id of the D1 database the app runs on, database_name = its name
 npm run adopt-database -- --remote --dry-run   # what it would record; writes nothing
 npm run adopt-database -- --remote             # records the migrations that ran in wrangler's table
@@ -71,39 +77,55 @@ npx wrangler deploy
 
 What the hand-over does:
 
+- With `--remote`, it first prints the database's id and checks, with `wrangler d1 list` (a read), that the
+  `database_id` in `wrangler.jsonc` is a database of the account under the `database_name` written there. Otherwise it
+  refuses with nothing read or written (a copied id of another database is caught here); `--force-database` goes ahead
+  anyway.
 - It reads `_projectx_migrations` and wrangler's table, and hashes each file in `migrations/`. A migration that ran is
   matched to its file without the leading counter (the same rule the Tangebricks pipeline and `/readyz` use, so a
   migration a later brick renumbered still counts as run).
 - It refuses, and writes nothing, when a migration that ran is not in `migrations/` (the folder is older than the
   database: eject again from the release the app was deployed with, or a newer one) or when its sha256 differs from the
   file (the SQL that ran is not the SQL in the folder).
+- It also refuses when a migration file was renumbered after wrangler recorded it under its old name: wrangler compares
+  file names and would run it again. The message says how to fix it (rename the file back, or rename the row).
 - Otherwise it creates wrangler's table if missing, with wrangler's own columns, and writes one row per migration that
   ran, under the folder's file name, with the time it ran. It writes only rows that are not there yet, so a second run
   writes nothing. Migrations that never ran stay pending for `wrangler d1 migrations apply`. It changes nothing else.
-- `--check` writes nothing and fails while a hand-over is due; a database no Tangebricks deploy migrated passes. The
-  deploy workflow runs it before applying migrations, so a forgotten hand-over stops the deploy instead of running the
-  migrations again.
-- `--local` does the same on the database `wrangler dev` uses. `--database <name or binding>` picks another database
-  than the first one in `wrangler.jsonc`.
+- `--check` writes nothing and fails while a hand-over is due or a file was renumbered; a database no Tangebricks
+  deploy migrated passes otherwise. The deploy workflow runs it on the same database it migrates before applying
+  migrations, so a forgotten hand-over stops the deploy instead of running the migrations again.
+- `--local` does the same on the database `wrangler dev` uses (no id check). `--database <name or binding>` picks
+  another database than the first one in `wrangler.jsonc`.
 
 The app's data stays where it is. Accounts and passwords keep working. A session secret set to a new value (the
 Tangebricks deploy generated its own and never shows it) signs everyone out once; they sign in again.
 
 ## The deploy workflow
 
-`.github/workflows/deploy.yml` runs on every push to `main` and from the Actions tab. It:
+`.github/workflows/deploy.yml` runs on every push to `main` and from the Actions tab; the job runs only on `main`, so a
+run started by hand on another branch deploys nothing. It:
 
 1. checks out the repository and sets up Node.js 24 (with npm's cache);
-2. installs with `npm ci`, type-checks (`npm run typecheck`) and builds (`npm run build`);
+2. installs with `npm ci --ignore-scripts` (no install scripts run; wrangler, workerd and esbuild work without them, and
+   `pnpm eject:check` installs the same way), type-checks (`npm run typecheck`) and builds (`npm run build`);
 3. stops if `wrangler.jsonc` still has no `database_id`;
-4. stops if a hand-over is due (`npm run adopt-database -- --remote --check`);
-5. applies the migrations (`npx wrangler d1 migrations apply DB --remote`, by binding) and deploys (`npx wrangler deploy`).
+4. stops if a hand-over is due (`npm run adopt-database -- --remote --check --database DB`, the database it migrates);
+5. applies the migrations (`npx wrangler d1 migrations apply DB --remote`, by binding) and then deploys
+   (`npx wrangler deploy`).
 
-It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a scoped API token that can edit Workers scripts and D1) and
-`CLOUDFLARE_ACCOUNT_ID`. Only the three wrangler steps see them; installing and building run without them. The
-workflow reads the repository only (`permissions: contents: read`). The Worker's own secrets are set once with
-`npx wrangler secret put`; the workflow never handles them. It is checked offline in this repository (its YAML and its
-steps); it has never run on GitHub from here.
+The migrations are applied before the new code is deployed, so for a moment the old code runs on the new schema. Write
+migrations that only add (new tables, new nullable columns) and remove or rename in a later release, once no deployed
+code uses the old shape.
+
+The actions are pinned to the commits of their releases (`actions/checkout` v7.0.1, `actions/setup-node` v7.1.0), with
+the version in a comment. It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a scoped API token that can edit
+Workers scripts and D1) and `CLOUDFLARE_ACCOUNT_ID`. Only the three wrangler steps see them; installing and building run
+without them. The workflow reads the repository only (`permissions: contents: read`). The Worker's own secrets are set
+once with `npx wrangler secret put`; the workflow never handles them. With `--no-lockfile` there is no
+`package-lock.json`, so the workflow installs with `npm install --ignore-scripts` and no npm cache, and its comments and
+the README say how to switch back to `npm ci`. It is checked offline in this repository (its YAML and its steps); it has
+never run on GitHub from here.
 
 ## Migrations and readiness
 
@@ -182,7 +204,7 @@ Worker, so the ejected folder would bind to a Worker it does not have. No brick 
 `pnpm eject:check` (the `eject` job in `.github/workflows/ci.yml`) ejects the reference preset to a new folder outside the
 repository. It then:
 
-1. writes its `package-lock.json` and installs with `npm ci`;
+1. writes its `package-lock.json` and installs with `npm ci --ignore-scripts`, as the deploy workflow does;
 2. runs `npm run typecheck`, which must pass;
 3. runs `npx wrangler deploy --dry-run --outdir dist`;
 4. runs `npx wrangler d1 migrations apply --local`;
@@ -218,7 +240,7 @@ node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-d
 1. The reference app is deployed to preview through Studio (llm-gateway with `dailyCallCap` 0, checked in the deployed
    build). A user signs up and creates a workspace.
 2. The project is exported from Studio and ejected to a temporary folder outside the repository; its migrations must be
-   byte for byte the ones the preview deploy ran. `npm ci` installs it.
+   byte for byte the ones the preview deploy ran. `npm ci --ignore-scripts` installs it.
 3. Its `wrangler.jsonc` is pointed at the preview's D1. Wrangler first lists every migration as pending and the hand-over
    check fails; the hand-over records the migrations; a second run writes nothing; the check passes; wrangler lists
    nothing pending.
@@ -230,6 +252,8 @@ node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-d
 6. Everything is torn down from the ledger.
 
 Wrangler reaches Cloudflare only through a local proxy into the run's guard (`scripts/lib/wrangler-proxy.ts`): it holds
-a one-run proxy token, never the API token, and can write only this run's own resources. No model call, no payment, no
+a one-run proxy token, never the API token, and can write only this run's own resources. npm and wrangler get only an
+allowlisted environment (PATH, HOME, USERPROFILE, SystemRoot, TEMP, TMP, APPDATA, LOCALAPPDATA, plus the proxy's
+settings): nothing else from the env file reaches them. No model call, no payment, no
 R2; one D1 database. The evidence is `evidence/deployed/studio-eject-drill-result.json` and its calls file, with the
 account id and the workers.dev subdomain redacted.
