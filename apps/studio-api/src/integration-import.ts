@@ -22,6 +22,7 @@ import {
   collectSpecCredentials,
   computeSpecHashWeb,
   extractSpecSecurity,
+  ambiguousOperationIds,
   importIntegrationCore,
   listSpecOperations,
   parseSpecDocument,
@@ -68,6 +69,7 @@ export type ImportErrorCode =
   | "IMPORT_NO_OPERATIONS"
   | "IMPORT_TOO_MANY_OPERATIONS"
   | "IMPORT_UNKNOWN_OPERATION"
+  | "IMPORT_AMBIGUOUS_OPERATION"
   | "IMPORT_BLOCKING_OPERATION"
   | "IMPORT_SPEC_CHANGED"
   | "IMPORT_FAILED";
@@ -342,6 +344,18 @@ async function prepare(request: ImportRequest, ctx: ImportContext): Promise<Prep
         422,
       );
     const unknown = requested.filter((id) => !known.has(id));
+    // Story 6.14: a collision group's shared base id names several operations; say which, as the importer does.
+    if (unknown.length > 0) {
+      const ambiguous = ambiguousOperationIds(spec);
+      const hit = unknown.find((id) => ambiguous.has(id));
+      if (hit !== undefined) {
+        const candidates = ambiguous.get(hit)!;
+        throw new IntegrationImportError("IMPORT_AMBIGUOUS_OPERATION", `operation "${hit}" is ambiguous; choose one of ${candidates.join(", ")}`, 422, {
+          operation: hit,
+          candidates,
+        });
+      }
+    }
     if (unknown.length > 0)
       throw new IntegrationImportError("IMPORT_UNKNOWN_OPERATION", `the spec has no operation ${unknown.slice(0, 5).join(", ")}`, 422, {
         operations: unknown.slice(0, 20),

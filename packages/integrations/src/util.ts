@@ -36,6 +36,26 @@ export function sanitizeOperationId(raw: string): string {
   return cleaned || "operation";
 }
 
+/** The manifest's operationId shape (`IntegrationOperationSchema`). */
+export const OPERATION_ID_REGEX = /^[A-Za-z0-9_]{1,64}$/;
+
+/**
+ * Story 6.14: the id one member of an operationId collision group gets. Every member of a group (several spec operations
+ * whose ids sanitize to the same `base`) is suffixed with its HTTP method, then a counter, so each one is includable by
+ * its own id and the bare `base` stays ambiguous. The id is deterministic, at most 64 characters including the suffix
+ * (the base is truncated before suffixing), never contains `__` (so `sanitizeOperationId` leaves it unchanged) and is
+ * not one `isTaken` reports.
+ */
+export function collisionOperationId(base: string, method: string, isTaken: (id: string) => boolean): string {
+  const m = method.toLowerCase().replace(/[^a-z]/g, "") || "op";
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? `_${m}` : `_${m}_${n}`;
+    const head = base.slice(0, 64 - suffix.length).replace(/_+$/, "") || "operation";
+    const candidate = `${head}${suffix}`;
+    if (!isTaken(candidate)) return candidate;
+  }
+}
+
 export interface SchemaTypeMappingResult {
   readonly dataType: NodePortDataType;
   readonly loss?: "SCHEMA_COMPOSITION_ERASED" | "BODY_NESTED_FLATTENED";

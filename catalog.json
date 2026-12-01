@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "9add34321cd7c150943a7eeed9f8130faafcc32985bf2fd0f210bd40cfbcfd8a",
+  "catalogVersion": "78b31e5a91380da43990e77bb8d9dc4ad8d570e171c1da3d6db9fccf6ab6d395",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -8044,6 +8044,10 @@
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -8067,12 +8071,10 @@
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -9503,6 +9505,14 @@
               "dataType": "number"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
+              "id": "pageUrl",
+              "dataType": "string"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -9526,12 +9536,10 @@
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -11126,6 +11134,10 @@
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -11157,12 +11169,10 @@
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -11741,6 +11751,10 @@
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -11772,12 +11786,10 @@
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -12771,6 +12783,10 @@
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -12806,12 +12822,10 @@
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -14431,6 +14445,10 @@
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -14466,12 +14484,10 @@
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -15012,6 +15028,10 @@
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -15047,12 +15067,10 @@
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],

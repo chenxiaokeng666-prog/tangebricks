@@ -804,6 +804,9 @@ export const IntegrationPaginationSchema = z.strictObject({
   tokenHeader: z.string().min(1).max(100).optional(),
   itemIdPath: z.string().min(1).max(120).optional(),
   hasMorePath: z.string().min(1).max(120).optional(),
+  // Story 6.14: the default of the node's `followPages` input. Absent means follow (curated packs); auto-detected
+  // pagination sets false, so a run fetches one page and exposes `nextCursor` unless it opts in.
+  followPages: z.boolean().optional(),
 });
 export type IntegrationPagination = z.infer<typeof IntegrationPaginationSchema>;
 
@@ -1162,6 +1165,11 @@ export const IntegrationManifestSchema = z
   });
 export type IntegrationManifestFile = z.infer<typeof IntegrationManifestSchema>;
 
+/** Story 6.14: the optional boolean input a paginated integration node gets to follow pages past the first. */
+export const FOLLOW_PAGES_INPUT = "followPages";
+/** Story 6.14: the optional input a `link` / `bodyNextUrl` paginated node continues from (an earlier `nextCursor`). */
+export const PAGE_URL_INPUT = "pageUrl";
+
 export function projectIntegrationToNodes(manifest: IntegrationManifestFile): ManifestNodeDefinition[] {
   return manifest.operations.map((op) => {
     const inputs: NodePortDefinition[] = [];
@@ -1203,6 +1211,16 @@ export function projectIntegrationToNodes(manifest: IntegrationManifestFile): Ma
         });
         seenInputIds.add("body");
       }
+    }
+
+    if (op.pagination && !seenInputIds.has(FOLLOW_PAGES_INPUT)) {
+      seenInputIds.add(FOLLOW_PAGES_INPUT);
+      // Kept minimal (no label/default) for the get_node token budget; the default lives in `pagination.followPages`.
+      inputs.push({ id: FOLLOW_PAGES_INPUT, dataType: "boolean" });
+    }
+    if ((op.pagination?.style === "link" || op.pagination?.style === "bodyNextUrl") && !seenInputIds.has(PAGE_URL_INPUT)) {
+      seenInputIds.add(PAGE_URL_INPUT);
+      inputs.push({ id: PAGE_URL_INPUT, dataType: "string" });
     }
 
     if (!seenInputIds.has("in")) {
@@ -1247,19 +1265,13 @@ export function projectIntegrationToNodes(manifest: IntegrationManifestFile): Ma
       });
     }
     if (op.pagination) {
+      // Story 6.14: the pagination ports (and the followPages input) carry no label, so a paginated op stays inside the
+      // get_node token budget with its extra input.
       if (!seenOutputIds.has("truncated")) {
-        outputs.push({
-          id: "truncated",
-          label: "Truncated",
-          dataType: "boolean",
-        });
+        outputs.push({ id: "truncated", dataType: "boolean" });
       }
       if (!seenOutputIds.has("nextCursor")) {
-        outputs.push({
-          id: "nextCursor",
-          label: "Next Cursor",
-          dataType: "string",
-        });
+        outputs.push({ id: "nextCursor", dataType: "string" });
       }
     }
 

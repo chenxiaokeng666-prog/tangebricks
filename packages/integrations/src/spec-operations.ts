@@ -1,6 +1,6 @@
 import { ReportCollector } from "./report.ts";
 import { detectSpecVersion, expandServerVariables } from "./servers.ts";
-import { isPlainObject } from "./util.ts";
+import { isPlainObject, sanitizeOperationId } from "./util.ts";
 import { extractOpenApi3Operations } from "./openapi3.ts";
 import { extractGoogleDiscoveryOperations } from "./discovery.ts";
 import { swagger2ToOpenApi3 } from "./swagger2.ts";
@@ -26,14 +26,37 @@ export function specFormatOf(spec: Record<string, unknown> | unknown[]): ImportS
 
 /** Every operation the importer extracts from the spec, in its stable extraction order, with no curation and no cap. */
 export function listSpecOperations(spec: Record<string, unknown> | unknown[]): SpecOperationSummary[] {
+  const { extracted } = extractForListing(spec);
+  return [...extracted.values()].map((op) => ({ operationId: op.operationId, method: op.method, path: op.path, label: op.label }));
+}
+
+/**
+ * Story 6.14: for each name that is ambiguous (a collision group's shared base id, or a raw spec id that sanitizes to it),
+ * the operation ids of the group. The same rule `includeOperations` applies (merge.ts): such a name selects nothing.
+ */
+export function ambiguousOperationIds(spec: Record<string, unknown> | unknown[]): Map<string, string[]> {
+  const { extracted, report } = extractForListing(spec);
+  const out = new Map<string, string[]>();
+  for (const e of report.entries) {
+    if (e.code !== "OPERATION_ID_COLLISION" || typeof e.to !== "string" || !extracted.has(e.to) || typeof e.from !== "string") continue;
+    const list = out.get(sanitizeOperationId(e.from)) ?? [];
+    if (!list.includes(e.to)) list.push(e.to);
+    out.set(sanitizeOperationId(e.from), list);
+    out.set(e.from, list);
+  }
+  for (const id of extracted.keys()) out.delete(id);
+  return out;
+}
+
+function extractForListing(spec: Record<string, unknown> | unknown[]) {
   const format = specFormatOf(spec);
-  const scratch = new ReportCollector();
+  const report = new ReportCollector();
   const effective = format === "swagger2" ? swagger2ToOpenApi3(spec as Record<string, any>).spec : spec;
   const extracted =
     format === "google-discovery"
-      ? extractGoogleDiscoveryOperations(effective as any, scratch, { type: "none" })
-      : extractOpenApi3Operations(effective as Record<string, unknown>, scratch, { type: "none" });
-  return [...extracted.values()].map((op) => ({ operationId: op.operationId, method: op.method, path: op.path, label: op.label }));
+      ? extractGoogleDiscoveryOperations(effective as any, report, { type: "none" })
+      : extractOpenApi3Operations(effective as Record<string, unknown>, report, { type: "none" });
+  return { extracted, report };
 }
 
 /**

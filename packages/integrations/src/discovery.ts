@@ -5,7 +5,7 @@ import type { DiscoveryMethodContext } from "./discovery-params.ts";
 import { extractDiscoveryBody } from "./discovery-body.ts";
 import { reportDiscoveryAuth } from "./discovery-auth.ts";
 import type { ReportCollector } from "./report.ts";
-import { isPlainObject, sanitizeOperationId, truncateText } from "./util.ts";
+import { collisionOperationId, isPlainObject, sanitizeOperationId, truncateText } from "./util.ts";
 import { extractDiscoveryResponse } from "./response.ts";
 import type { CurationConfig } from "./curation.ts";
 import type { IntegrationAuthDefinition, IntegrationOperation, IntegrationPagination } from "@tangebricks/assembler";
@@ -16,6 +16,26 @@ export function extractGoogleDiscoveryOperations(
   curation?: CurationConfig,
 ): Map<string, IntegrationOperation> {
   const operations = new Map<string, IntegrationOperation>();
+  const docs: Record<string, unknown>[] = Array.isArray(discoveryDoc.apis) ? discoveryDoc.apis.filter(isPlainObject) : [discoveryDoc];
+
+  // Story 6.14: first pass, count how many methods share each sanitized id.
+  const baseIdCounts = new Map<string, number>();
+  const countResources = (resourcesObj: unknown): void => {
+    if (!isPlainObject(resourcesObj)) return;
+    for (const resourceVal of Object.values(resourcesObj)) {
+      if (!isPlainObject(resourceVal)) continue;
+      if (isPlainObject(resourceVal.methods)) {
+        for (const [methodKey, methodVal] of Object.entries(resourceVal.methods)) {
+          if (!isPlainObject(methodVal)) continue;
+          const base = sanitizeOperationId(typeof methodVal.id === "string" && methodVal.id.trim().length > 0 ? methodVal.id : methodKey);
+          baseIdCounts.set(base, (baseIdCounts.get(base) ?? 0) + 1);
+        }
+      }
+      countResources(resourceVal.resources);
+    }
+  };
+  for (const doc of docs) countResources(doc.resources);
+  const allocatedIds = new Set<string>();
 
   const collectFromDoc = (doc: Record<string, unknown>) => {
     const servicePath = typeof doc.servicePath === "string" ? doc.servicePath.replace(/^\/+|\/+$/g, "") : "";
@@ -39,15 +59,10 @@ export function extractGoogleDiscoveryOperations(
             const method: IntegrationOperation["method"] =
               httpMethodRaw === "POST" || httpMethodRaw === "PUT" || httpMethodRaw === "PATCH" || httpMethodRaw === "DELETE" ? httpMethodRaw : "GET";
 
-            if (operations.has(operationId)) {
-              let candidate = `${baseCleanOpId}__${method.toLowerCase()}`;
-              if (operations.has(candidate)) {
-                let counter = 2;
-                while (operations.has(`${baseCleanOpId}__${method.toLowerCase()}__${counter}`)) {
-                  counter++;
-                }
-                candidate = `${baseCleanOpId}__${method.toLowerCase()}__${counter}`;
-              }
+            // Story 6.14: every member of a collision group gets a method-suffixed id (see collisionOperationId).
+            if ((baseIdCounts.get(baseCleanOpId) ?? 0) > 1) {
+              const candidate = collisionOperationId(baseCleanOpId, method, (id) => operations.has(id) || allocatedIds.has(id) || baseIdCounts.has(id));
+              allocatedIds.add(candidate);
               report?.normalized({
                 op: candidate,
                 element: "operation",
@@ -115,6 +130,7 @@ export function extractGoogleDiscoveryOperations(
                 nextCursorPath: "nextPageToken",
                 responsePath: responseArrayProp || "items",
                 maxPages: 5,
+                followPages: false,
               };
               report?.mapped({
                 op: operationId,

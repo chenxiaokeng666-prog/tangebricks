@@ -372,7 +372,8 @@
         "paramName": "pageToken",
         "nextCursorPath": "nextPageToken",
         "responsePath": "messages",
-        "maxPages": 5
+        "maxPages": 5,
+        "followPages": false
       },
       "blocking": false,
       "status": "mapped"
@@ -429,7 +430,8 @@
         "paramName": "pageToken",
         "nextCursorPath": "nextPageToken",
         "responsePath": "messages",
-        "maxPages": 5
+        "maxPages": 5,
+        "followPages": false
       },
       "to": {
         "style": "cursor",

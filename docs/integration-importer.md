@@ -127,7 +127,7 @@ The importer emits typed report codes classified by status and blocking severity
 | `IDENTIFIER_NORMALIZED` | normalized | no | Parameter or body field raw name altered during identifier sanitization (exact raw wire name preserved via `wireName`) |
 | `IDENTIFIER_COLLISION_DISAMBIGUATED` | normalized | no | Two distinct parameters or body fields mapped to identical clean name, disambiguated with `_${in}` or `_body` suffix |
 | `IDENTIFIER_COLLISION` | unsupported | yes | Identifier collision could not be disambiguated |
-| `OPERATION_ID_COLLISION` | normalized | no | Operation ID collision disambiguated by appending `__${method}` (and numeric suffix if needed) |
+| `OPERATION_ID_COLLISION` | normalized | no | Operation ID collision: every member of the group gets `${base}_${method}` (then `_${method}_2`, ...), one entry per member (story 6.14) |
 | `SPEC_VERSION_UNSUPPORTED` | unsupported | no | Upstream spec dialect (e.g. Swagger 2.0) unsupported; ops with body blocked |
 | `BASEURL` | mapped | no | Spec server matches curation baseUrl |
 | `BASEURL_CURATED` | curated | no | Curated baseUrl overrides or differs from spec declared server URL |
@@ -147,7 +147,7 @@ The importer emits typed report codes classified by status and blocking severity
 ### Wire Names (`wireName`)
 Parameters (`IntegrationOperationParam`) and body fields (`IntegrationOperationBodyField`) have a sanitized `name` (valid JavaScript identifier used as graph port IDs) and an optional `wireName` (exact original wire parameter name from the upstream spec):
 - **Preservation**: When `sanitizeIdentifier(raw) !== raw`, `wireName` is set to `raw` and an `IDENTIFIER_NORMALIZED` entry is emitted.
-- **Runtime transmission**: The runtime integration executor sends `param.wireName ?? param.name` over HTTP for query parameters, request headers, JSON body keys, and form-urlencoded body keys. Input resolution continues to use `name` so workflow graph nodes and wiring remain unaffected.
+- **Runtime transmission**: The runtime integration executor sends `param.wireName ?? param.name` over HTTP for path placeholders, query parameters, request headers, cookies, JSON body keys, and form-urlencoded body keys. A path template keeps the spec's placeholder (`/things/{thing-id}`); the runtime finds the path param whose `wireName` (or `name`) is that placeholder and reads its value from the param's `name` (story 6.14). Input resolution continues to use `name` so workflow graph nodes and wiring remain unaffected.
 - **Manifest validation**: `IntegrationManifestSchema` strictly rejects manifests where `wireName === name` (redundant `wireName` is disallowed).
 
 ### Collision Detection & Disambiguation Rules
@@ -159,10 +159,18 @@ Parameters (`IntegrationOperationParam`) and body fields (`IntegrationOperationB
    - Its original wire name is preserved in `wireName`.
    - If the disambiguated name also collides, `IDENTIFIER_COLLISION` (`blocking: true`) is emitted.
 3. **Operation ID Collision Disambiguation**:
-   - Colliding sanitized operation IDs across an integration specification are detected before storing operations.
-   - The first operation in spec order retains the base sanitized ID.
-   - Subsequent operations receive `${id}__${method.toLowerCase()}` (or `__2`, `__3` for further collisions) and emit a normalized `OPERATION_ID_COLLISION` report entry recording the original `from` ID and pointer.
-   - If a curation `includeOperations` lists an ambiguous operation ID (matching a collided raw ID or base ID), import fails immediately with `OPENAPI_IMPORT_AMBIGUOUS_OPERATION` listing the candidate candidate disambiguated IDs.
+   - A first pass counts how many supported operations (GET, POST, PUT, PATCH, DELETE) sanitize to each ID. An ID shared by
+     two or more is a collision group; an ID that collides with nothing is never changed.
+   - Story 6.14: **every** member of a group, the first one too, gets `${base}_${method}` (then `${base}_${method}_2`,
+     `_3`, ...) and emits a normalized `OPERATION_ID_COLLISION` entry recording the original `from` ID and pointer. The
+     base is truncated before the suffix, so the ID is at most 64 characters; it never contains `__`, so
+     `sanitizeOperationId` leaves it unchanged; and it never takes an ID another operation of the spec uses. IDs are
+     deterministic (spec order).
+   - Each member is includable by its exact ID (`includeOperations: ["create_order_post"]`). Naming the shared base ID or
+     a raw spec ID that sanitizes to it (`create_order`, `create-order`) fails with
+     `OPENAPI_IMPORT_AMBIGUOUS_OPERATION`, listing the candidate IDs. Before story 6.14 the first member kept the base ID
+     (which was then ambiguous) and the others got `__${method}`, which `sanitizeOperationId` collapsed, so neither could
+     be imported on its own.
 
 ---
 
@@ -389,7 +397,60 @@ Swagger 2.0 specifications are faithfully imported by in-importer up-conversion 
 | `#/definitions/` refs | `#/components/schemas/` | Rewritten recursively in all schemas and parameter items |
 | response `schema` | response `content` | Converted to `responses[code].content[produceType].schema` |
 
-## 14. Import Your Own API from Studio and MCP (story 6.13)
+## 14. Auto-Pagination, `followPages` and Importer-Aware Fidelity Checks (story 6.14)
+
+**OpenAPI auto-pagination** (`openapi3-pagination.ts`). An operation without curated pagination gets `pagination` when
+its 2xx response carries one of the signals the fidelity measure flags and the request has the parameter that carries the
+cursor. The first match wins:
+
+| Signal | Needs | Pagination |
+| --- | --- | --- |
+| `Link` response header | top-level array, or an array property | `link` (`responsePath` `.` for a top-level array) |
+| `has_more` | array property + `starting_after` query param | `lastItemCursor` (`itemIdPath: "id"`, `hasMorePath: "has_more"`) |
+| `has_more` | array property + `offset` | `offset` (`hasMorePath: "has_more"`) |
+| `has_more` | array property + numeric `page` | `page` (`nextCursorPath: "has_more"`) |
+| `next_cursor` | array property + `cursor` | `cursor` |
+| `nextPageToken` | array property + `pageToken` | `cursor` |
+| `next` (string) | array property + `cursor`, or `format: uri` | `cursor`, or `bodyNextUrl` |
+
+The array property is `data`, else `items`, else the first array property. Detection reports `PAGINATION_MAPPED`; a
+signal without what it needs stays `PAGINATION_UNMODELLED`. Google Discovery keeps its `pageToken` + `nextPageToken`
+detection. Curated pagination (a curation overlay) always replaces detection.
+
+**`followPages`.** Detected pagination (OpenAPI and Discovery) has `maxPages: 5` and `followPages: false`: a run
+fetches one page and gets `truncated` (more pages exist) and `nextCursor`. Curated pagination has no `followPages`
+field, which means follow (up to `maxPages`, at most 100), so shipped packs behave as before. Every paginated node gets
+an optional boolean input `followPages` (`projectIntegrationToNodes`) that overrides the default for one run;
+`callOperation` takes the same `followPages` option. `nextCursor` is absolute, so it can be fed back: an `offset` run
+started at 100 that read `n` items returns `100 + n`, a `page` run started at page 3 returns `"4"`. A `link` or
+`bodyNextUrl` node also gets an optional `pageUrl` input (`callOperation` option `pageUrl`) that continues from an
+earlier next URL; it must be https, carry no userinfo and have a host in `allowedHosts`, the same checks a followed next
+link passes. Following a `link` or `bodyNextUrl` next URL still checks it
+against `allowedHosts`. The pagination ports (`truncated`, `nextCursor`) and the `followPages` input carry no label, which
+keeps a paginated node inside the 250-token `get_node` budget.
+
+**Importer-aware fidelity checks** (`pnpm fidelity:measure`). These classes are cleared for an operation only when the
+importer's own output models it; otherwise they are flagged as before:
+
+- `response_schema_ignored`: the imported op has at least one output port named after a property of the 2xx schema,
+  never a reserved port (`out`, `status`, `body`, `data`), and typed exactly as that property maps; `any` matches only a
+  property the schema leaves mixed (`x-port-type: any`). A status/body-only response stays flagged.
+- `pagination_unmodelled`: the imported op's `pagination` reads one of the detected signals (`has_more` through
+  `hasMorePath` or a `page` `nextCursorPath`, `next_cursor` / `nextPageToken` / `next` through `nextCursorPath` or
+  `nextUrlPath`, `Link` through the `link` style).
+- `header_name_altered`, `path_query_name_altered`, `body_field_name_altered`: the imported param (same location) or
+  body field keeps the original name as `wireName` (a root body keeps it as a schema property). The runtime test
+  `packages/runtime/test/integration-importer-fidelity.test.ts` proves those names reach the wire.
+- `op_id_collision_overwrites`: every member of the group has a distinct, sanitize-stable ID that imports on its own.
+
+`measureSpecFidelity` takes a test-only `transformExtracted` option; `packages/integrations/test/importer-fidelity.node.test.ts`
+uses it (on an OpenAPI and a Discovery fixture) to strip outputs, pagination and `wireName`s and to merge colliding IDs,
+and asserts each class is still flagged. Counts and importability always use the importer's real output.
+
+**Studio import (6.13).** Selecting a collision group's shared base id (or a raw spec id that sanitizes to it) is refused
+with 422 `IMPORT_AMBIGUOUS_OPERATION`, listing the candidate ids (`ambiguousOperationIds`, the same rule as `merge.ts`).
+
+## 15. Import Your Own API from Studio and MCP (story 6.13)
 
 A builder imports their own service into **one project**: in Studio (Bricks, "Import API": paste a spec URL or upload a
 file) or through the MCP `import_api` tool (a URL). OpenAPI 3.x, Swagger 2.0 and Google Discovery are accepted. Nothing

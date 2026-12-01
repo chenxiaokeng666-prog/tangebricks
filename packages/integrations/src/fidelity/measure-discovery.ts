@@ -1,14 +1,27 @@
 import { extractGoogleDiscoveryOperations } from "../importer.ts";
-import { isObject, sanitizeIdentifier } from "./measure-util.ts";
-import type { MeasureContext, ExtractedOps } from "./measure-types.ts";
+import { sanitizeOperationId } from "../util.ts";
+import { hasTypedOutputFromSchema, isObject, paginationModelsSignal, paramKeepsWireName, sanitizeIdentifier, schemaPortTypes } from "./measure-util.ts";
+import type { MeasureContext, ExtractedOps, CollisionGroup } from "./measure-types.ts";
+import { ReportCollector, escapeJsonPointer } from "../report.ts";
 
 /** Replays the Google Discovery methods of a spec against the known defect classes. */
 export function measureDiscoveryOps(ctx: MeasureContext): ExtractedOps {
   const { flag, rawDocs } = ctx;
   let specOps = 0;
   // Google Discovery
-  const extracted = extractGoogleDiscoveryOperations({ apis: rawDocs });
-  const seenIds = new Set<string>();
+  const collector = new ReportCollector();
+  const rawExtracted = extractGoogleDiscoveryOperations({ apis: rawDocs }, collector);
+  const extracted: Map<string, any> = ctx.options?.transformExtracted ? ctx.options.transformExtracted(rawExtracted) : rawExtracted;
+  const idGroups = new Map<string, string[]>();
+  const memberOf = new Map<string, string | undefined>();
+  // Story 6.14: a colliding method's importer id, from the importer's OPERATION_ID_COLLISION entries (in visit order).
+  const suffixedIds = new Map<string, string[]>();
+  for (const e of collector.entries) {
+    if (e.code !== "OPERATION_ID_COLLISION" || typeof e.to !== "string") continue;
+    const list = suffixedIds.get(e.pointer) ?? [];
+    list.push(e.to);
+    suffixedIds.set(e.pointer, list);
+  }
 
   for (const doc of rawDocs) {
     const visit = (res: any) => {
@@ -16,12 +29,13 @@ export function measureDiscoveryOps(ctx: MeasureContext): ExtractedOps {
         for (const mv of Object.values<any>(r.methods ?? {})) {
           specOps++;
           const key = mv.id;
-          const id = sanitizeIdentifier(mv.id).replace(/_+/g, "_").replace(/^_|_$/g, "");
-
-          if (seenIds.has(id)) {
-            flag("op_id_collision_overwrites", key, { sanitizedId: id });
-          }
-          seenIds.add(id);
+          const id = sanitizeOperationId(String(mv.id ?? ""));
+          const importerId = suffixedIds.get(`#/methods/${escapeJsonPointer(String(mv.id))}`)?.shift() ?? id;
+          const importedOp: any = extracted.get(importerId);
+          const group = idGroups.get(id) ?? [];
+          group.push(key);
+          idGroups.set(id, group);
+          memberOf.set(key, importedOp?.operationId);
 
           const hm = (mv.httpMethod ?? "GET").toUpperCase();
           if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(hm)) {
@@ -49,7 +63,8 @@ export function measureDiscoveryOps(ctx: MeasureContext): ExtractedOps {
           }
 
           for (const [k, v] of declared) {
-            if (sanitizeIdentifier(k) !== k) {
+            const loc = v?.location === "path" ? "path" : "query";
+            if (sanitizeIdentifier(k) !== k && !paramKeepsWireName(importedOp, k, loc)) {
               flag("path_query_name_altered", key, { src: k, gen: sanitizeIdentifier(k) });
             }
             if (Array.isArray(v.enum) && v.enum.length > 256) {
@@ -62,10 +77,9 @@ export function measureDiscoveryOps(ctx: MeasureContext): ExtractedOps {
           }
 
           if (mv.request && hm !== "GET") {
-            const importedOp = extracted.get(id) ?? extracted.get(key);
             const importedFields = importedOp?.body?.fields;
             const actualImportedCount = Array.isArray(importedFields) ? importedFields.length : undefined;
-            const fieldMap = new Map((importedFields ?? []).map((f: any) => [f.name, f]));
+            const fieldMap = new Map<string, any>((importedFields ?? []).map((f: any) => [f.name, f]));
 
             const rs = mv.request.$ref ? doc.schemas?.[mv.request.$ref] : mv.request;
             const props = Object.entries<any>(rs?.properties ?? {});
@@ -121,11 +135,16 @@ export function measureDiscoveryOps(ctx: MeasureContext): ExtractedOps {
             flag("media_upload_ignored", key);
           }
           if (mv.response) {
-            flag("response_schema_ignored", key);
+            // Story 6.14: cleared only when the importer produced a typed output port from the response schema.
+            if (!hasTypedOutputFromSchema(importedOp, schemaPortTypes(doc, mv.response))) {
+              flag("response_schema_ignored", key);
+            }
             if (typeof mv.response.$ref === "string") {
               const schemaObj = (doc.schemas as any)?.[mv.response.$ref];
               if (schemaObj && isObject(schemaObj.properties) && schemaObj.properties.nextPageToken) {
-                flag("pagination_unmodelled", key);
+                if (!paginationModelsSignal(importedOp?.pagination, "nextPageToken")) {
+                  flag("pagination_unmodelled", key);
+                }
               }
             }
           }
@@ -138,5 +157,10 @@ export function measureDiscoveryOps(ctx: MeasureContext): ExtractedOps {
     };
     visit(doc.resources);
   }
-  return { extracted, specOps };
+  const collisionGroups: CollisionGroup[] = [];
+  for (const [sanitizedId, keys] of idGroups) {
+    if (keys.length < 2) continue;
+    collisionGroups.push({ sanitizedId, flagKeys: keys.slice(1), memberIds: keys.map((k) => memberOf.get(k)) });
+  }
+  return { extracted, rawExtracted, specOps, collisionGroups };
 }

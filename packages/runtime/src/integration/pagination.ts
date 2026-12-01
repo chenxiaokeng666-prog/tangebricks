@@ -26,11 +26,21 @@ export interface PaginationState {
   lastHeaders: Headers;
   truncated: boolean;
   nextCursor: string | null;
+  /** Story 6.14: the offset / page the run started at, so a next cursor is absolute and can be fed back. */
+  startOffset: number;
+  startPage: number;
 }
 
-export function initPaginationState(operation: IntegrationOperation, targetUrl: URL): PaginationState {
+function startNumber(url: URL, param: string, fallback: number): number {
+  const raw = url.searchParams.get(param);
+  const n = raw === null ? Number.NaN : Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+export function initPaginationState(operation: IntegrationOperation, targetUrl: URL, followPages = true): PaginationState {
   const pagination = operation.pagination;
-  const maxPages = pagination ? Math.min(Math.max(1, pagination.maxPages), 100) : 1;
+  // Story 6.14: not following fetches one page; the next page's cursor is still exposed (truncated + nextCursor).
+  const maxPages = pagination && followPages ? Math.min(Math.max(1, pagination.maxPages), 100) : 1;
   const currentPageUrl = new URL(targetUrl.toString());
 
   if (pagination && pagination.style === "offset") {
@@ -44,6 +54,8 @@ export function initPaginationState(operation: IntegrationOperation, targetUrl: 
   }
 
   return {
+    startOffset: pagination?.style === "offset" ? startNumber(currentPageUrl, pagination.paramName || "offset", 0) : 0,
+    startPage: pagination?.style === "page" ? Math.max(1, startNumber(currentPageUrl, pagination.paramName || "page", 1)) : 1,
     currentPageUrl,
     targetUrl: new URL(targetUrl.toString()),
     pagesFetched: 0,
@@ -55,6 +67,38 @@ export function initPaginationState(operation: IntegrationOperation, targetUrl: 
     truncated: false,
     nextCursor: null,
   };
+}
+
+/**
+ * A next-page URL (a Link header, a body URL, or one a run feeds back to continue): resolved against the operation's
+ * origin, https only, no userinfo, and its host must be in allowedHosts. Anything else is INTEGRATION_HOST_FORBIDDEN.
+ */
+function checkedPageUrl(manifest: IntegrationManifestFile, state: PaginationState, raw: string, what: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw, state.targetUrl.origin);
+  } catch {
+    throw new IntegrationCallError(`INTEGRATION_HOST_FORBIDDEN: Invalid pagination ${what} "${raw}"`, { code: "INTEGRATION_HOST_FORBIDDEN" });
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || !manifest.allowedHosts.includes(url.hostname)) {
+    throw new IntegrationCallError(
+      `INTEGRATION_HOST_FORBIDDEN: Pagination ${what} "${url.origin}${url.pathname}" violates allowedHosts [${manifest.allowedHosts.join(", ")}]`,
+      { code: "INTEGRATION_HOST_FORBIDDEN" },
+    );
+  }
+  return url;
+}
+
+/**
+ * Story 6.14: continue a `link` or `bodyNextUrl` operation from the next URL an earlier run returned as `nextCursor`.
+ * The URL passes the same checks as a followed next link before anything is fetched.
+ */
+export function continueFromPageUrl(manifest: IntegrationManifestFile, operation: IntegrationOperation, state: PaginationState, pageUrl: string): void {
+  const style = operation.pagination?.style;
+  if (style !== "link" && style !== "bodyNextUrl") {
+    throw new IntegrationCallError(`INTEGRATION_INVALID_PARAM: pageUrl applies only to link or bodyNextUrl pagination`, { code: "INTEGRATION_INVALID_PARAM" });
+  }
+  state.currentPageUrl = checkedPageUrl(manifest, state, pageUrl, "page URL");
 }
 
 export function updatePaginationOnPage(
@@ -107,11 +151,11 @@ export function updatePaginationOnPage(
     }
     if (pageIdx >= state.maxPages && hasMore) {
       state.truncated = true;
-      state.nextCursor = String(pageIdx + 1);
+      state.nextCursor = String(state.startPage + pageIdx);
       return false;
     }
     state.currentPageUrl = new URL(state.targetUrl.toString());
-    state.currentPageUrl.searchParams.set(pagination.paramName || "page", String(pageIdx + 1));
+    state.currentPageUrl.searchParams.set(pagination.paramName || "page", String(state.startPage + pageIdx));
     return true;
   }
 
@@ -123,19 +167,7 @@ export function updatePaginationOnPage(
       state.nextCursor = nextLink;
       return false;
     }
-    let nextUrl: URL;
-    try {
-      nextUrl = new URL(nextLink, state.targetUrl.origin);
-    } catch {
-      throw new IntegrationCallError(`INTEGRATION_HOST_FORBIDDEN: Invalid pagination Link URL "${nextLink}"`, { code: "INTEGRATION_HOST_FORBIDDEN" });
-    }
-    if (!manifest.allowedHosts.includes(nextUrl.hostname)) {
-      throw new IntegrationCallError(
-        `INTEGRATION_HOST_FORBIDDEN: Pagination Link URL "${nextUrl.toString()}" violates allowedHosts [${manifest.allowedHosts.join(", ")}]`,
-        { code: "INTEGRATION_HOST_FORBIDDEN" },
-      );
-    }
-    state.currentPageUrl = nextUrl;
+    state.currentPageUrl = checkedPageUrl(manifest, state, nextLink, "Link URL");
     return true;
   }
 
@@ -153,7 +185,7 @@ export function updatePaginationOnPage(
     if (!hasMore) {
       return false;
     }
-    const nextOffset = state.aggregatedItems.length;
+    const nextOffset = state.startOffset + state.aggregatedItems.length;
     if (pageIdx >= state.maxPages) {
       state.truncated = true;
       state.nextCursor = String(nextOffset);
@@ -179,19 +211,7 @@ export function updatePaginationOnPage(
       state.nextCursor = nextUrlStr;
       return false;
     }
-    let nextUrl: URL;
-    try {
-      nextUrl = new URL(nextUrlStr, state.targetUrl.origin);
-    } catch {
-      throw new IntegrationCallError(`INTEGRATION_HOST_FORBIDDEN: Invalid pagination body URL "${nextUrlStr}"`, { code: "INTEGRATION_HOST_FORBIDDEN" });
-    }
-    if (!manifest.allowedHosts.includes(nextUrl.hostname)) {
-      throw new IntegrationCallError(
-        `INTEGRATION_HOST_FORBIDDEN: Pagination URL "${nextUrl.toString()}" violates allowedHosts [${manifest.allowedHosts.join(", ")}]`,
-        { code: "INTEGRATION_HOST_FORBIDDEN" },
-      );
-    }
-    state.currentPageUrl = nextUrl;
+    state.currentPageUrl = checkedPageUrl(manifest, state, nextUrlStr, "body URL");
     return true;
   }
 

@@ -38,6 +38,8 @@ export {
   brickCategory,
   brickMaturity,
   extractAuthConnectionFields,
+  FOLLOW_PAGES_INPUT,
+  PAGE_URL_INPUT,
   formatIssues,
   isForbiddenIntegrationHost,
   nodeDefinition,
