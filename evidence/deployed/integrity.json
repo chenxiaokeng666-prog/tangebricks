@@ -154,6 +154,11 @@
       "status": "hand-edited, unverified",
       "note": "result file edited by hand on 2026-10-28 (commit 8f83415) without a re-run"
     },
+    "evidence/deployed/attempts/2026-12-01T11-22-33-024Z-studio-reference-app-result.json": {
+      "sha256": "69bf258deb1ff98111eeee90c34aff5b21fe53ab9f6b4e2a3565dab8be4632d0",
+      "runTimestamp": "2026-12-01T11:22:33.024Z",
+      "status": "recorded"
+    },
     "evidence/deployed/h10-result.json": {
       "sha256": "4a09733543b0bf1e52a119fad305426d9ecf82f02c215cb155cc112648d807b3",
       "runTimestamp": "2026-12-01T05:22:46.440Z",
@@ -200,8 +205,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-reference-app-result.json": {
-      "sha256": "69bf258deb1ff98111eeee90c34aff5b21fe53ab9f6b4e2a3565dab8be4632d0",
-      "runTimestamp": "2026-12-01T11:22:33.024Z",
+      "sha256": "eb8c79666954def8e30d9d8d9601c803c5eb7e57ea13516cc250128f78aa594b",
+      "runTimestamp": "2026-12-01T13:38:01.819Z",
       "status": "recorded"
     },
     "evidence/deployed/studio-rollback-drill-result.json": {
