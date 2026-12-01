@@ -6,7 +6,7 @@ export { analyzeSpecCore, importIntegrationCore } from "./import-core.ts";
 export type { ImportIntegrationCoreResult } from "./import-core.ts";
 export { computeSpecHashWeb } from "./spec-hash-web.ts";
 export { collectSpecCredentials, redactCredentials, scrubImportedManifest } from "./credential-scrub.ts";
-export { listSpecOperations, specFormatOf, specServerUrls } from "./spec-operations.ts";
+export { ambiguousOperationIds, listSpecOperations, specFormatOf, specServerUrls } from "./spec-operations.ts";
 export type { SpecOperationSummary } from "./spec-operations.ts";
 export { parseSpecDocument } from "./util.ts";
 export { extractSpecSecurity } from "./security.ts";

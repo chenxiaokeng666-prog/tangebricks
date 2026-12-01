@@ -40,25 +40,27 @@ export function mergeOperations(options: MergeOperationsOptions): MergedOperatio
     }
   }
 
-  const collisionEntries = reportCollector.entries.filter((e) => e.code === "OPERATION_ID_COLLISION");
+  // Story 6.14: every member of a collision group carries its own suffixed id (see collisionOperationId), so including
+  // that exact id works. Naming the shared base id (or a raw spec id that sanitizes to it) is refused as ambiguous.
+  const collisionEntries = reportCollector.entries.filter((e) => e.code === "OPERATION_ID_COLLISION" && extractedMap.has(e.to as string));
   const ambiguousMap = new Map<string, string[]>();
   for (const entry of collisionEntries) {
     const candidateId = entry.to as string;
     const rawId = entry.from as string;
-    const baseId = candidateId.replace(/__(?:get|post|put|patch|delete|head|options|trace)(?:__\d+)?$/i, "");
-    const list = ambiguousMap.get(baseId) ?? [baseId];
+    const baseId = sanitizeOperationId(rawId);
+    const list = ambiguousMap.get(baseId) ?? [];
     if (!list.includes(candidateId)) {
       list.push(candidateId);
     }
     ambiguousMap.set(baseId, list);
     ambiguousMap.set(rawId, list);
-    ambiguousMap.set(sanitizeOperationId(rawId), list);
   }
 
   if (Array.isArray(curation.includeOperations)) {
     for (const rawInc of curation.includeOperations) {
+      if (extractedMap.has(rawInc) || extractedMap.has(sanitizeOperationId(rawInc))) continue;
       const candidates = ambiguousMap.get(rawInc) ?? ambiguousMap.get(sanitizeOperationId(rawInc));
-      if (candidates && candidates.length > 1) {
+      if (candidates && candidates.length > 0) {
         throw new Error(
           `OPENAPI_IMPORT_AMBIGUOUS_OPERATION: Curation includeOperations names ambiguous operationId "${rawInc}". Candidate operation IDs: ${candidates.join(", ")}`,
         );

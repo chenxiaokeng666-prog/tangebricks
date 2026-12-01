@@ -9,7 +9,7 @@ import { redactTelemetryString } from "@tangebricks/telemetry";
 import { serializeParam } from "./integration/param-serialization.ts";
 import { resolveOperationAuth } from "./integration/auth.ts";
 import { encodeRequestBody } from "./integration/body-encoding.ts";
-import { initPaginationState, updatePaginationOnPage, finalizePaginationResult } from "./integration/pagination.ts";
+import { continueFromPageUrl, initPaginationState, updatePaginationOnPage, finalizePaginationResult } from "./integration/pagination.ts";
 import { decodeResponseBody, findErrorMappingForStatus } from "./integration/response-decoding.ts";
 
 export { IntegrationCallError };
@@ -25,6 +25,16 @@ export interface CallOperationOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
   readonly resolveHost?: (host: string) => Promise<string[]>;
+  /**
+   * Story 6.14: follow pagination past the first page (up to the operation's `maxPages`). Defaults to the operation's
+   * `pagination.followPages`, which is absent (follow) for curated packs and false for auto-detected pagination.
+   */
+  readonly followPages?: boolean;
+  /**
+   * Story 6.14: for `link` / `bodyNextUrl` pagination, start from this next-page URL (an earlier result's `nextCursor`).
+   * It must pass the same allowedHosts checks as a followed next link.
+   */
+  readonly pageUrl?: string;
 }
 
 export interface CallOperationResult {
@@ -95,12 +105,15 @@ export async function callOperation(
         lookupName = paramName.slice(1);
         allowReserved = true;
       }
-      const paramDef = (operation.params ?? []).find((p) => p.name === lookupName && p.in === "path");
+      // Story 6.14: the template carries the spec's wire name; the argument is keyed by the (sanitized) param name.
+      const paramDef =
+        (operation.params ?? []).find((p) => p.in === "path" && (p.wireName ?? p.name) === lookupName) ??
+        (operation.params ?? []).find((p) => p.in === "path" && p.name === lookupName);
       if (paramDef?.allowReserved) {
         allowReserved = true;
       }
 
-      const val = args[lookupName];
+      const val = args[paramDef?.name ?? lookupName];
       if (val === undefined || val === null || String(val).trim().length === 0) {
         throw new IntegrationCallError(`INTEGRATION_MISSING_PARAM: Missing required path parameter "${lookupName}" for path "${rawPath}"`, {
           code: "INTEGRATION_MISSING_PARAM",
@@ -261,7 +274,11 @@ export async function callOperation(
     };
 
     // 10. Execute pagination fetch loop
-    const paginationState = initPaginationState(operation, targetUrl);
+    const followPages = options.followPages ?? operation.pagination?.followPages ?? true;
+    const paginationState = initPaginationState(operation, targetUrl, followPages);
+    if (options.pageUrl !== undefined && options.pageUrl !== "") {
+      continueFromPageUrl(manifest, operation, paginationState, options.pageUrl);
+    }
 
     while (paginationState.pagesFetched < paginationState.maxPages) {
       const decoded = await executeSinglePageFetch(paginationState.currentPageUrl);

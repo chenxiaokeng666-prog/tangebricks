@@ -1,13 +1,36 @@
 import { extractOpenApi3Operations } from "../importer.ts";
-import { dereference, isObject, sanitizeIdentifier } from "./measure-util.ts";
-import type { MeasureContext, ExtractedOps } from "./measure-types.ts";
+import { sanitizeOperationId } from "../util.ts";
+import {
+  bodyKeepsWireName,
+  dereference,
+  hasTypedOutputFromSchema,
+  isObject,
+  paginationModelsSignal,
+  paramKeepsWireName,
+  sanitizeIdentifier,
+  schemaPortTypes,
+  type PaginationSignal,
+} from "./measure-util.ts";
+import type { MeasureContext, ExtractedOps, CollisionGroup } from "./measure-types.ts";
+
+/** Story 6.14: the importer output for one spec operation, found by method + path (ids may be collision-suffixed). */
+function indexByMethodPath(extracted: Map<string, any>): Map<string, any> {
+  const index = new Map<string, any>();
+  for (const op of extracted.values()) {
+    if (isObject(op) && typeof op.method === "string" && typeof op.path === "string") index.set(`${op.method} ${op.path}`, op);
+  }
+  return index;
+}
 
 /** Replays the OpenAPI 3 / Swagger 2 operations of a spec against the known defect classes. */
 export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
   const { flag, notes, spec0 } = ctx;
   let specOps = 0;
-  const extracted = extractOpenApi3Operations(spec0);
-  const seenIds = new Set<string>();
+  const rawExtracted = extractOpenApi3Operations(spec0);
+  const extracted: Map<string, any> = ctx.options?.transformExtracted ? ctx.options.transformExtracted(rawExtracted) : rawExtracted;
+  const byMethodPath = indexByMethodPath(extracted);
+  const idGroups = new Map<string, string[]>();
+  const memberOf = new Map<string, string | undefined>();
   const schemes = spec0.components?.securitySchemes ?? spec0.securityDefinitions ?? {};
   const globalSec = spec0.security;
 
@@ -24,23 +47,20 @@ export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
 
       specOps++;
       const rawId = typeof op.operationId === "string" && op.operationId.trim() ? op.operationId : `${m}_${p.replace(/[^A-Za-z0-9]+/g, "_")}`;
-      const id =
-        rawId
-          .replace(/[^A-Za-z0-9_]/g, "_")
-          .replace(/_+/g, "_")
-          .replace(/^_|_$/g, "")
-          .slice(0, 64) || "operation";
+      const id = sanitizeOperationId(rawId);
       const key = `${m} ${p}`;
+      const importedOp: any = byMethodPath.get(`${m.toUpperCase()} ${p.startsWith("/") ? p : `/${p}`}`);
 
       if (!["get", "post", "put", "patch", "delete"].includes(m)) {
         flag("op_method_unsupported", key, { method: m });
         continue;
       }
 
-      if (seenIds.has(id)) {
-        flag("op_id_collision_overwrites", key, { sanitizedId: id });
-      }
-      seenIds.add(id);
+      // Story 6.14: collisions are decided after the importability pass (see measureSpecFidelity).
+      const group = idGroups.get(id) ?? [];
+      group.push(key);
+      idGroups.set(id, group);
+      memberOf.set(key, importedOp?.operationId);
 
       const all = [...(item.parameters ?? []), ...(op.parameters ?? [])].map((x: any) => dereference(spec0, x));
       const seen = new Set<string>();
@@ -58,7 +78,8 @@ export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
         }
 
         const sanitized = sanitizeIdentifier(nm);
-        if (sanitized !== nm) {
+        // Story 6.14: an altered name is modelled only when the imported param keeps the original as its wireName.
+        if (sanitized !== nm && !paramKeepsWireName(importedOp, nm, loc)) {
           flag(loc === "header" ? "header_name_altered" : "path_query_name_altered", key, { src: nm, gen: sanitized, in: loc });
         }
 
@@ -112,18 +133,6 @@ export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
         const props = isObject(bs.properties) ? bs.properties : {};
         const pn = Object.keys(props);
 
-        let importedOp = extracted.get(id);
-        const normP = p.startsWith("/") ? p : `/${p}`;
-        const normM = m.toUpperCase();
-        if (!importedOp || importedOp.path !== normP || importedOp.method !== normM) {
-          importedOp = undefined;
-          for (const opVal of extracted.values()) {
-            if (opVal.path === normP && opVal.method === normM) {
-              importedOp = opVal;
-              break;
-            }
-          }
-        }
         const importedFields =
           importedOp?.body?.fields ??
           (importedOp?.body?.root?.schema?.properties
@@ -182,12 +191,12 @@ export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
           }
         }
 
-        const fieldMap = new Map((importedFields ?? []).map((f: any) => [f.name, f]));
+        const fieldMap = new Map<string, any>((importedFields ?? []).map((f: any) => [f.name, f]));
         const fieldsToInspect = ctx.options?.allFields ? pn : pn.slice(0, 6);
 
         for (const n of fieldsToInspect) {
           const s = dereference(spec0, props[n]);
-          if (sanitizeIdentifier(n) !== n) {
+          if (sanitizeIdentifier(n) !== n && !bodyKeepsWireName(importedOp, n)) {
             flag("body_field_name_altered", key, {
               src: n,
               gen: sanitizeIdentifier(n),
@@ -250,8 +259,12 @@ export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
         }
         const schema = Object.values<any>(cc).find((v) => v?.schema)?.schema ?? r.schema;
         if (Object.values<any>(cc).some((v) => v?.schema) || r.schema) {
-          flag("response_schema_ignored", key, { status: okk });
+          // Story 6.14: cleared only when the importer produced a typed output port from this schema.
+          if (!hasTypedOutputFromSchema(importedOp, schemaPortTypes(spec0, schema))) {
+            flag("response_schema_ignored", key, { status: okk });
+          }
         }
+        const signals: PaginationSignal[] = [];
         if (schema) {
           const derefSchema = dereference(spec0, schema);
           if (derefSchema && isObject(derefSchema.properties)) {
@@ -259,13 +272,17 @@ export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
             if (okProp && (okProp.type === "boolean" || (Array.isArray(okProp.type) && okProp.type.includes("boolean")))) {
               flag("success_envelope_unchecked", key);
             }
-            if (derefSchema.properties.has_more || derefSchema.properties.next_cursor || derefSchema.properties.nextPageToken || derefSchema.properties.next) {
-              flag("pagination_unmodelled", key);
+            for (const sig of ["has_more", "next_cursor", "nextPageToken", "next"] as const) {
+              if (derefSchema.properties[sig]) signals.push(sig);
             }
           }
         }
         if (isObject(r.headers) && Object.keys(r.headers).some((h) => h.toLowerCase() === "link")) {
-          flag("pagination_unmodelled", key);
+          signals.push("link");
+        }
+        // Story 6.14: cleared only when the imported op's pagination models one of the detected signals.
+        if (signals.length > 0 && !signals.some((sig) => paginationModelsSignal(importedOp?.pagination, sig))) {
+          flag("pagination_unmodelled", key, { signals });
         }
       }
 
@@ -286,5 +303,10 @@ export function measureOpenApiOps(ctx: MeasureContext): ExtractedOps {
       }
     }
   }
-  return { extracted, specOps };
+  const collisionGroups: CollisionGroup[] = [];
+  for (const [sanitizedId, keys] of idGroups) {
+    if (keys.length < 2) continue;
+    collisionGroups.push({ sanitizedId, flagKeys: keys.slice(1), memberIds: keys.map((k) => memberOf.get(k)) });
+  }
+  return { extracted, rawExtracted, specOps, collisionGroups };
 }

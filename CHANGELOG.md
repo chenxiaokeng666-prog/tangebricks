@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.14: importer typed responses, pagination and name fidelity
+
+Changed:
+
+- **Collision-safe operation ids.** When several spec operations sanitize to the same id, every one of them (the first
+  too) now gets `<base>_<method>` (then `_<method>_2`, ...): at most 64 characters with the suffix, never `__`, never an
+  id another operation uses. Each is includable by its own id; naming the shared base id is still refused as
+  `OPENAPI_IMPORT_AMBIGUOUS_OPERATION` with the candidates listed. Ids that collide with nothing are unchanged (the five
+  packs' ids did not move). The cashfree-pg-min fixture now imports 2/2, Stripe 612/612 and GitHub 1254/1254.
+- **OpenAPI auto-pagination.** `has_more`, `next_cursor`, `nextPageToken`, `next` and `Link` responses with the matching
+  request parameter get `pagination` (`PAGINATION_MAPPED`). Detected pagination (OpenAPI and Discovery) carries
+  `followPages: false` and `maxPages: 5`: one page per run, with `truncated` and `nextCursor`.
+- **Path params by wire name.** `callOperation` substitutes a path placeholder from the param whose `wireName` is that
+  placeholder, so an altered path param name reaches the wire as the spec wrote it.
+- **Importer-aware fidelity checks.** `response_schema_ignored`, `pagination_unmodelled`, the three name classes and
+  `op_id_collision_overwrites` are cleared only when the importer's output models them, with a degraded-import test per
+  class. The committed baseline is ratcheted down: `response_schema_ignored` 2089 to 362 and `pagination_unmodelled`
+  377 to 25 across the corpus; no count rose.
+
+Added:
+
+- **`followPages` node input** (optional boolean) on every paginated integration node, and a `followPages` option on
+  `callOperation`; `nextCursor` is absolute (offset/page), and `link` / `bodyNextUrl` nodes get a `pageUrl` input to continue
+  from it under the same `allowedHosts` checks. Studio import refuses a colliding base id with `IMPORT_AMBIGUOUS_OPERATION`.
+  Curated pack pagination keeps following by default. The `truncated` and `nextCursor` ports lose their
+  labels to keep paginated nodes inside the 250-token `get_node` budget.
+
 ### Story 6.13: import your own API from Studio and MCP
 
 Added:

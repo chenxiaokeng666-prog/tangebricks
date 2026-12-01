@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "9add34321cd7c150943a7eeed9f8130faafcc32985bf2fd0f210bd40cfbcfd8a",
+  "catalogVersion": "78b31e5a91380da43990e77bb8d9dc4ad8d570e171c1da3d6db9fccf6ab6d395",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -7865,6 +7865,10 @@ export const catalog: Catalog = {
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -7888,12 +7892,10 @@ export const catalog: Catalog = {
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -9324,6 +9326,14 @@ export const catalog: Catalog = {
               "dataType": "number"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
+              "id": "pageUrl",
+              "dataType": "string"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -9347,12 +9357,10 @@ export const catalog: Catalog = {
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -10947,6 +10955,10 @@ export const catalog: Catalog = {
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -10978,12 +10990,10 @@ export const catalog: Catalog = {
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -11562,6 +11572,10 @@ export const catalog: Catalog = {
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -11593,12 +11607,10 @@ export const catalog: Catalog = {
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -12592,6 +12604,10 @@ export const catalog: Catalog = {
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -12627,12 +12643,10 @@ export const catalog: Catalog = {
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -14252,6 +14266,10 @@ export const catalog: Catalog = {
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -14287,12 +14305,10 @@ export const catalog: Catalog = {
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],
@@ -14833,6 +14849,10 @@ export const catalog: Catalog = {
               "dataType": "string"
             },
             {
+              "id": "followPages",
+              "dataType": "boolean"
+            },
+            {
               "id": "in",
               "label": "Input",
               "dataType": "any"
@@ -14868,12 +14888,10 @@ export const catalog: Catalog = {
             },
             {
               "id": "truncated",
-              "label": "Truncated",
               "dataType": "boolean"
             },
             {
               "id": "nextCursor",
-              "label": "Next Cursor",
               "dataType": "string"
             }
           ],

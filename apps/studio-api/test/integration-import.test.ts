@@ -421,4 +421,33 @@ describe("import your own API (story 6.13)", () => {
     const record = (await call(`/api/projects/${project}`, human)).json.state.integrations["pets-d"];
     expect(record.acknowledgedBy).toBe(b.userId);
   });
+  test("story 6.14: a spec whose operation ids collide previews every member under its own id, and each imports alone", async () => {
+    const spec = {
+      openapi: "3.0.3",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: [{ url: "https://api.orders.example/pg" }],
+      paths: {
+        "/orders": { post: { operationId: "create_order", responses: { "200": { description: "ok" } } } },
+        "/orders/batch": { post: { operationId: "create-order", responses: { "200": { description: "ok" } } } },
+      },
+    };
+    const all = await upload(projectB, human, "preview", { app: "orders" }, JSON.stringify(spec));
+    expect(all.status, all.text).toBe(200);
+    expect(all.json.preview.operations.map((o: { operationId: string }) => o.operationId)).toEqual(["create_order_post", "create_order_post_2"]);
+    expect(all.json.preview.selection).toEqual(["create_order_post", "create_order_post_2"]);
+    for (const id of ["create_order_post", "create_order_post_2"]) {
+      const one = await upload(projectB, human, "preview", { app: "orders", operations: id }, JSON.stringify(spec));
+      expect(one.status, one.text).toBe(200);
+      expect(one.json.preview.selection).toEqual([id]);
+    }
+    // The shared base id (or the raw spec id) names several operations: refused as ambiguous, listing the candidates.
+    for (const name of ["create_order", "create-order"]) {
+      const base = await upload(projectB, human, "preview", { app: "orders", operations: name }, JSON.stringify(spec));
+      expect(base.status, base.text).toBe(422);
+      expect(base.text).toContain("IMPORT_AMBIGUOUS_OPERATION");
+      expect(base.text).toContain("create_order_post, create_order_post_2");
+    }
+    const missing = await upload(projectB, human, "preview", { app: "orders", operations: "nope" }, JSON.stringify(spec));
+    expect(missing.text).toContain("IMPORT_UNKNOWN_OPERATION");
+  });
 });

@@ -1,15 +1,22 @@
 import { FIDELITY_CODES } from "@tangebricks/assembler";
 import { escapeJsonPointer } from "./report.ts";
 import type { ReportCollector } from "./report.ts";
-import { derefObject, isPlainObject, resolveJsonPointerRef, sanitizeOperationId, truncateText } from "./util.ts";
+import { collisionOperationId, derefObject, isPlainObject, resolveJsonPointerRef, sanitizeOperationId, truncateText } from "./util.ts";
 import { extractSpecSecurity } from "./security.ts";
 import { extractOpenApiResponse } from "./response.ts";
 import { backfillPathParams, extractOpenApiParams, reportSwagger2Body } from "./openapi3-params.ts";
 import type { OpenApiOpContext } from "./openapi3-params.ts";
 import { extractOpenApiBody } from "./openapi3-body.ts";
+import { detectOpenApiPagination } from "./openapi3-pagination.ts";
 import { reportOpenApiAuth } from "./openapi3-auth.ts";
 import type { CurationConfig } from "./curation.ts";
 import type { IntegrationAuthDefinition, IntegrationOperation } from "@tangebricks/assembler";
+function rawOperationIdOf(opRaw: Record<string, unknown>, methodLower: string, rawPath: string): string {
+  return typeof opRaw.operationId === "string" && opRaw.operationId.trim().length > 0
+    ? opRaw.operationId
+    : `${methodLower}_${rawPath.replace(/[^A-Za-z0-9]+/g, "_")}`;
+}
+
 /**
  * Extracts normalized operations from an OpenAPI 3.0 / 3.1 document.
  */
@@ -23,6 +30,20 @@ export function extractOpenApi3Operations(
   const paths = isPlainObject(spec.paths) ? spec.paths : {};
   const { schemes, requirements: rootRequirements } = extractSpecSecurity(spec);
   const ALL_HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options", "trace"] as const;
+  const SUPPORTED_METHODS = ["get", "post", "put", "patch", "delete"] as const;
+
+  // Story 6.14: first pass, count how many supported operations share each sanitized id.
+  const baseIdCounts = new Map<string, number>();
+  for (const [rawPath, pathItemRaw] of Object.entries(paths)) {
+    if (!isPlainObject(pathItemRaw)) continue;
+    for (const methodLower of SUPPORTED_METHODS) {
+      const opRaw = pathItemRaw[methodLower];
+      if (!isPlainObject(opRaw)) continue;
+      const base = sanitizeOperationId(rawOperationIdOf(opRaw, methodLower, rawPath));
+      baseIdCounts.set(base, (baseIdCounts.get(base) ?? 0) + 1);
+    }
+  }
+  const allocatedIds = new Set<string>();
 
   for (const [rawPath, pathItemRaw] of Object.entries(paths)) {
     if (!isPlainObject(pathItemRaw)) continue;
@@ -47,23 +68,18 @@ export function extractOpenApi3Operations(
       const opRaw = pathItemRaw[methodLower];
       if (!isPlainObject(opRaw)) continue;
 
-      const rawOpId =
-        typeof opRaw.operationId === "string" && opRaw.operationId.trim().length > 0
-          ? opRaw.operationId
-          : `${methodLower}_${rawPath.replace(/[^A-Za-z0-9]+/g, "_")}`;
+      const rawOpId = rawOperationIdOf(opRaw, methodLower, rawPath);
       const baseCleanOpId = sanitizeOperationId(rawOpId);
       const opPointer = `#/paths/${escapeJsonPointer(rawPath)}/${methodLower}`;
       let operationId = baseCleanOpId;
 
-      if (operations.has(operationId)) {
-        let candidate = `${baseCleanOpId}__${methodLower}`;
-        if (operations.has(candidate)) {
-          let counter = 2;
-          while (operations.has(`${baseCleanOpId}__${methodLower}__${counter}`)) {
-            counter++;
-          }
-          candidate = `${baseCleanOpId}__${methodLower}__${counter}`;
-        }
+      // Story 6.14: every member of a collision group gets a method-suffixed id (the first one too), so each is
+      // includable on its own and the bare base id stays ambiguous. Ops whose id collides with nothing keep their id.
+      const supported = (SUPPORTED_METHODS as readonly string[]).includes(methodLower);
+      const groupSize = baseIdCounts.get(baseCleanOpId) ?? 0;
+      if ((supported && groupSize > 1) || (!supported && groupSize > 0)) {
+        const candidate = collisionOperationId(baseCleanOpId, methodLower, (id) => operations.has(id) || allocatedIds.has(id) || baseIdCounts.has(id));
+        allocatedIds.add(candidate);
         report?.normalized({
           op: candidate,
           element: "operation",
@@ -141,7 +157,17 @@ export function extractOpenApi3Operations(
 
       const opCuration = (curation?.operations as any)?.[operationId] ?? (curation?.operations as any)?.[rawOpId];
       const hasPredicate = Boolean(curation?.errorWhen || curation?.successWhen || opCuration?.errorWhen || opCuration?.successWhen);
-      const hasPagination = Boolean(opCuration?.pagination);
+      const autoPagination = opCuration?.pagination
+        ? undefined
+        : detectOpenApiPagination({
+            spec,
+            responsesRaw: opRaw.responses,
+            params,
+            operationId,
+            pointer: `#/paths/${escapeJsonPointer(rawPath)}/${methodLower}/responses`,
+            report,
+          });
+      const hasPagination = Boolean(opCuration?.pagination || autoPagination);
 
       const response = extractOpenApiResponse(
         spec,
@@ -172,6 +198,7 @@ export function extractOpenApi3Operations(
         ...(params.length > 0 ? { params } : {}),
         ...(body ? { body } : {}),
         response,
+        ...(autoPagination ? { pagination: autoPagination } : {}),
         sideEffects: method === "GET" ? "read" : "write",
       });
     }

@@ -26,7 +26,8 @@ describe("UC0.6 fidelity harness and measurement", () => {
     expect(report.classes["enum_or_default_lost"]).toBeUndefined();
     expect(report.classes["type_erased_to_string(composition)"]).toBeUndefined();
     expect(report.classes["param_dropped_location(cookie/formData/body)"]).toBe(1);
-    expect(report.classes["response_schema_ignored"]).toBe(1);
+    // Story 6.14: the 200 schema {id} becomes a typed `id` output port, so the response is modelled.
+    expect(report.classes["response_schema_ignored"]).toBeUndefined();
 
     // Verify examples map has an entry for each flagged class
     for (const defectClass of Object.keys(report.classes)) {

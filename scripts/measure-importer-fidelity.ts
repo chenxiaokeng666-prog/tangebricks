@@ -13,6 +13,9 @@ import {
   YAML,
 } from "../packages/integrations/src/importer.ts";
 import { FIDELITY_CODES } from "../packages/assembler/src/integration-fidelity-codes.ts";
+// Story 6.14: the importer's own sanitizers, so the script matches report entries against the ids the importer makes.
+import { sanitizeOperationId } from "../packages/integrations/src/util.ts";
+import { sanitizeIdentifier } from "../packages/integrations/src/fidelity/measure-util.ts";
 import { callOperation } from "../packages/runtime/src/call-operation.ts";
 import type { IntegrationManifestFile } from "../packages/assembler/src/schemas.ts";
 import { getEvidenceDir, stampEvidence, writeEvidence } from "./lib/evidence-stamp.ts";
@@ -259,21 +262,6 @@ function compareAgainstBaseline(measured: Record<string, FidelityReport>, baseli
   }
 
   return regressions;
-}
-
-function sanitizeIdentifier(r: string | undefined): string {
-  if (typeof r !== "string") return "param";
-  const c = r
-    .trim()
-    .replace(/[^A-Za-z0-9_]/g, "_")
-    .replace(/^([0-9])/, "_$1")
-    .slice(0, 64);
-  return /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(c) ? c : "param";
-}
-
-function sanitizeOperationId(raw: string): string {
-  const cleaned = raw.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
-  return cleaned.length > 0 ? cleaned.slice(0, 64) : "unnamed_operation";
 }
 
 function matchesOp(entryOp: string | null, key: string): boolean {

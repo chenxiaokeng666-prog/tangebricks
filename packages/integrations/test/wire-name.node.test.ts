@@ -3,7 +3,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { IntegrationManifestSchema } from "@tangebricks/assembler";
-import { analyzeSpec, extractOpenApi3Operations, importIntegrationSpec } from "../src/importer.ts";
+import { analyzeSpec, extractOpenApi3Operations, importIntegrationSpec, sanitizeOperationId } from "../src/importer.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -20,12 +20,13 @@ describe("UC2.3 wireName and identifier/operationId collision detection", () => 
 
     const ops = extractOpenApi3Operations(cashfreeSpec);
 
-    // Both colliding ops must be present
-    expect(ops.has("create_order")).toBe(true);
-    expect(ops.has("create_order__post")).toBe(true);
+    // Both colliding ops must be present, each under its own method-suffixed id (Story 6.14: the first one too)
+    expect(ops.has("create_order")).toBe(false);
+    expect(ops.has("create_order_post")).toBe(true);
+    expect(ops.has("create_order_post_2")).toBe(true);
     expect(ops.size).toBe(2);
 
-    const postOp = ops.get("create_order")!;
+    const postOp = ops.get("create_order_post")!;
     expect(postOp.params).toBeDefined();
 
     const clientIdParam = postOp.params?.find((p) => p.name === "x_client_id");
@@ -72,9 +73,10 @@ describe("UC2.3 wireName and identifier/operationId collision detection", () => 
 
     // Report entry: OPERATION_ID_COLLISION
     const collisionEntries = report.entries.filter((e) => e.code === "OPERATION_ID_COLLISION");
-    expect(collisionEntries.length).toBe(1);
-    expect(collisionEntries[0]!.from).toBe("create-order");
-    expect(collisionEntries[0]!.to).toBe("create_order__post");
+    expect(collisionEntries.map((e) => [e.from, e.to])).toEqual([
+      ["create_order", "create_order_post"],
+      ["create-order", "create_order_post_2"],
+    ]);
   });
 
   it("AC3: curation naming an ambiguous operationId throws OPENAPI_IMPORT_AMBIGUOUS_OPERATION", () => {
@@ -255,7 +257,7 @@ describe("UC2.3 wireName and identifier/operationId collision detection", () => 
     expect(disambiguatedEntry?.to).toBe("item_id_query");
   });
 
-  it("AC2: analyzeSpec covers 612/612 Stripe ops and 1254/1254 GitHub ops with 3 OPERATION_ID_COLLISION entries", () => {
+  it("AC2: analyzeSpec covers 612/612 Stripe ops and 1254/1254 GitHub ops, every collision member suffixed and reported", () => {
     const cacheDir = resolve(__dirname, "../../../corpus/real-specs/.cache");
     if (!existsSync(cacheDir)) {
       console.warn("Corpus cache not found, skipping AC2 corpus test");
@@ -285,8 +287,14 @@ describe("UC2.3 wireName and identifier/operationId collision detection", () => 
     const stripeCollisions = stripeReport.entries.filter((e) => e.code === "OPERATION_ID_COLLISION");
     const githubCollisions = githubReport.entries.filter((e) => e.code === "OPERATION_ID_COLLISION");
 
-    expect(stripeCollisions.length).toBe(2);
-    expect(githubCollisions.length).toBe(1);
-    expect(stripeCollisions.length + githubCollisions.length).toBe(3);
+    // Story 6.14: every member of a collision group is suffixed and reported (Stripe: one group of 3, GitHub: one of 2).
+    expect(stripeCollisions.length).toBe(3);
+    expect(githubCollisions.length).toBe(2);
+    for (const e of [...stripeCollisions, ...githubCollisions]) {
+      const id = e.to as string;
+      expect(id).toMatch(/^[A-Za-z0-9_]{1,64}$/);
+      expect(sanitizeOperationId(id)).toBe(id);
+      expect(stripeOps.has(id) || githubOps.has(id)).toBe(true);
+    }
   });
 });

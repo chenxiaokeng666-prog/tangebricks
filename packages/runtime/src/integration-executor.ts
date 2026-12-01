@@ -1,4 +1,4 @@
-import { projectIntegrationToNodes } from "@tangebricks/assembler";
+import { FOLLOW_PAGES_INPUT, PAGE_URL_INPUT, projectIntegrationToNodes } from "@tangebricks/assembler";
 import type { Catalog, IntegrationManifestFile, IntegrationOperation } from "@tangebricks/assembler";
 import type { BlobStore, ExecutionContext, Executor } from "@tangebricks/sdk";
 import { redactTelemetryPayload, redactTelemetryString } from "@tangebricks/telemetry";
@@ -132,6 +132,32 @@ function mapOutputPorts(operation: IntegrationOperation, res: CallOperationResul
   return raw;
 }
 
+/**
+ * Story 6.14: the node's optional `followPages` input on a paginated operation (projected by projectIntegrationToNodes).
+ * Undefined leaves the operation's default. An operation that declares its own `followPages` param or field keeps it.
+ */
+function readFollowPagesInput(ctx: ExecutionContext, operation: IntegrationOperation): boolean | undefined {
+  if (!operation.pagination) return undefined;
+  if ((operation.params ?? []).some((p) => p.name === FOLLOW_PAGES_INPUT) || (operation.body?.fields ?? []).some((f) => f.name === FOLLOW_PAGES_INPUT)) {
+    return undefined;
+  }
+  const v = resolveParamValue(ctx, FOLLOW_PAGES_INPUT);
+  if (v === true || v === "true") return true;
+  if (v === false || v === "false") return false;
+  return undefined;
+}
+
+/** Story 6.14: the `pageUrl` input of a `link` / `bodyNextUrl` paginated node (checked by callOperation). */
+function readPageUrlInput(ctx: ExecutionContext, operation: IntegrationOperation): string | undefined {
+  const style = operation.pagination?.style;
+  if (style !== "link" && style !== "bodyNextUrl") return undefined;
+  if ((operation.params ?? []).some((p) => p.name === PAGE_URL_INPUT) || (operation.body?.fields ?? []).some((f) => f.name === PAGE_URL_INPUT)) {
+    return undefined;
+  }
+  const v = resolveParamValue(ctx, PAGE_URL_INPUT);
+  return typeof v === "string" && v.trim().length > 0 ? v.trim() : undefined;
+}
+
 export function createIntegrationOperationExecutor(
   manifest: IntegrationManifestFile,
   operation: IntegrationOperation,
@@ -167,6 +193,8 @@ export function createIntegrationOperationExecutor(
     for (const f of operation.body?.fields ?? []) bindArg(f.name, f.sensitive);
 
     const conn = await resolveConnectionForOperation(ctx, manifest, trackedSecrets);
+    const followPages = readFollowPagesInput(ctx, operation);
+    const pageUrl = readPageUrlInput(ctx, operation);
 
     let idempotencyKey: string | undefined = ctx.idempotencyKey;
     if (!idempotencyKey) {
@@ -191,6 +219,8 @@ export function createIntegrationOperationExecutor(
         sleep: options.sleep,
         now: options.now,
         resolveHost: options.resolveHost,
+        ...(followPages !== undefined ? { followPages } : {}),
+        ...(pageUrl !== undefined ? { pageUrl } : {}),
       });
 
       const rawOutput = mapOutputPorts(operation, callResult);

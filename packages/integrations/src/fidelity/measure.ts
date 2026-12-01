@@ -1,6 +1,7 @@
 import type { CurationConfig } from "../importer.ts";
 import { importIntegrationSpec, swagger2ToOpenApi3 } from "../importer.ts";
 import { NON_STRUCTURAL_CLASSES, type DefectClass } from "./classes.ts";
+import { OPERATION_ID_REGEX, sanitizeOperationId } from "../util.ts";
 import { isObject } from "./measure-util.ts";
 import type { MeasureContext } from "./measure-types.ts";
 import { measureOpenApiOps } from "./measure-openapi.ts";
@@ -25,6 +26,11 @@ export interface MeasureOptions {
   readonly curation?: CurationConfig;
   readonly appName?: string;
   readonly allFields?: boolean;
+  /**
+   * Story 6.14 (tests only): rewrite the importer's extracted operations before the importer-aware checks read them, to
+   * prove each check still flags a degraded import. Importability is always measured against the real importer.
+   */
+  readonly transformExtracted?: (extracted: Map<string, any>) => Map<string, any>;
 }
 
 /**
@@ -52,7 +58,8 @@ export function measureSpecFidelity(spec: unknown, format: FidelitySpecFormat, o
 
   const ctx: MeasureContext = { flag, notes, spec0, rawDocs, options };
   const measured = format === "openapi3" || format === "swagger2" ? measureOpenApiOps(ctx) : measureDiscoveryOps(ctx);
-  const extracted = measured.extracted;
+  // Story 6.14: counts and importability use the importer's real output, never a test's degraded copy.
+  const extracted = measured.rawExtracted;
   const specOps = measured.specOps;
 
   // Server & baseUrl mismatch check
@@ -98,15 +105,19 @@ export function measureSpecFidelity(spec: unknown, format: FidelitySpecFormat, o
     }
   }
 
-  // Calculate union of ops with structural defects (excluding non-structural classes)
-  const union = new Set<string>();
-  for (const [c, s] of Object.entries(classes) as [DefectClass, Set<string>][]) {
-    if (!NON_STRUCTURAL_CLASSES.has(c)) {
-      for (const k of s) {
-        union.add(k);
+  // Story 6.14: the collision class is decided after importability (below), so the union is computed after it too.
+  const computeUnion = () => {
+    // Calculate union of ops with structural defects (excluding non-structural classes)
+    const union = new Set<string>();
+    for (const [c, s] of Object.entries(classes) as [DefectClass, Set<string>][]) {
+      if (!NON_STRUCTURAL_CLASSES.has(c)) {
+        for (const k of s) {
+          union.add(k);
+        }
       }
     }
-  }
+    return union;
+  };
 
   const importFormat = format;
   const cur: CurationConfig = options?.curation ?? {
@@ -141,6 +152,7 @@ export function measureSpecFidelity(spec: unknown, format: FidelitySpecFormat, o
   let importableOps = 0;
   let failedOps = 0;
   const fails: Record<string, number> = {};
+  const importedOk = new Set<string>();
 
   for (const opId of extracted.keys()) {
     // Each op is imported alone, so pass only the acknowledgements that can apply to it.
@@ -155,6 +167,7 @@ export function measureSpecFidelity(spec: unknown, format: FidelitySpecFormat, o
       });
       if (res && res.manifest) {
         importableOps++;
+        importedOk.add(opId);
       }
     } catch (e: any) {
       failedOps++;
@@ -163,6 +176,19 @@ export function measureSpecFidelity(spec: unknown, format: FidelitySpecFormat, o
       fails[summary] = (fails[summary] ?? 0) + 1;
     }
   }
+
+  // Story 6.14: a collision group is modelled only when every member has its own distinct, sanitize-stable manifest id
+  // that imports on its own. Otherwise the members after the first are flagged, as before.
+  for (const group of measured.collisionGroups) {
+    const ids = group.memberIds;
+    const modelled =
+      ids.every((id) => typeof id === "string" && OPERATION_ID_REGEX.test(id) && sanitizeOperationId(id) === id && importedOk.has(id)) &&
+      new Set(ids).size === ids.length;
+    if (!modelled) {
+      for (const key of group.flagKeys) flag("op_id_collision_overwrites", key, { sanitizedId: group.sanitizedId });
+    }
+  }
+  const union = computeUnion();
 
   const sortedClasses: Partial<Record<DefectClass, number>> = {};
   const classOps: Partial<Record<DefectClass, string[]>> = {};
