@@ -50,6 +50,20 @@ export interface ExemptDecl {
   path: string;
   reason?: string;
   guard?: string;
+  kind?: string;
+}
+
+/** Story 6.11: one route the manifest declares (`httpRoutes`). */
+export interface RouteDecl {
+  method: string;
+  path: string;
+  operationId?: string;
+  permission?: string;
+  exempt?: string;
+  tool?: boolean;
+  idempotencyKey?: string;
+  query?: Record<string, unknown>;
+  body?: { from: string; required?: boolean; schema?: unknown };
 }
 
 export interface HelperDecl {
@@ -67,6 +81,8 @@ export interface BrickInput {
   exempt: ExemptDecl[];
   /** manifest `permissionHelpers` */
   helpers?: HelperDecl[];
+  /** Story 6.11: manifest `httpRoutes`, or undefined when the brick declares none. */
+  declared?: RouteDecl[];
   /** The table from src/permissions.ts, or undefined when the brick has none. */
   codePermissions?: {
     brick: string;
@@ -250,10 +266,16 @@ export interface Registration {
   unreadable?: string;
 }
 
-/** Every route registration in a file (comments already blanked in `text`). */
-export function findRegistrations(text: string): Registration[] {
+/**
+ * Every route registration in a file (comments already blanked in `text`). The mutating ones by default; with `includeGet`
+ * (story 6.11) the GET ones too: `.get(` with a path literal first (a string or template starting with "/"), or with any
+ * other first argument followed by a handler (so `map.get(key)` and `kv.get(key, "json")` are not routes), and `.on(`
+ * naming GET.
+ */
+export function findRegistrations(text: string, options: { includeGet?: boolean } = {}): Registration[] {
   const out: Registration[] = [];
-  const re = /\.\s*(post|put|patch|delete|all|on)\s*\(/g;
+  const re = options.includeGet ? /\.\s*(get|post|put|patch|delete|all|on)\s*\(/g : /\.\s*(post|put|patch|delete|all|on)\s*\(/g;
+  const counted = options.includeGet ? [...MUTATING, "GET"] : MUTATING;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     // Promise.all(...) is not a route.
@@ -276,7 +298,7 @@ export function findRegistrations(text: string): Registration[] {
           out.push({ line, method: "?", path: pathArg.value, start: m.index, end, unreadable: first.value });
         continue;
       }
-      const mutating = methods.filter((x) => MUTATING.includes(x));
+      const mutating = methods.filter((x) => counted.includes(x));
       if (mutating.length === 0) continue;
       const at = nextArgumentStart(text, first.end);
       const pathArg = at === undefined ? undefined : argumentAt(text, at);
@@ -285,6 +307,11 @@ export function findRegistrations(text: string): Registration[] {
       continue;
     }
     if (first.kind === "string" && !isPathLiteral(first.value)) continue;
+    if (m[1] === "get" && !(first.kind === "string" || (first.kind === "template" && first.value.startsWith("/")))) {
+      const at = nextArgumentStart(text, first.end);
+      const handler = at === undefined ? undefined : argumentAt(text, at);
+      if (!handler || handler.kind !== "other" || handler.value.startsWith("{")) continue;
+    }
     out.push({ line, method: m[1]!.toUpperCase(), path: first.value, start: m.index, end });
   }
   return out;
@@ -351,6 +378,53 @@ const covers = (pattern: string, path: string) => (pattern.endsWith("*") ? path.
 
 const sameRoles = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
 
+/**
+ * Whether a registration's text checks a permission effectively, the declared ids it names, and why not when it does not
+ * (see the header). `callees` are requirePermission and the brick's valid helpers.
+ */
+function permissionCheckOf(span: string, callees: readonly string[], declared: ReadonlySet<string>): { checked: boolean; ids: string[]; why: string } {
+  let checked = false;
+  let why = "no requirePermission check";
+  let ids: string[] = [];
+  const middleware = /\brequirePermissionMiddleware\s*\(/.exec(span);
+  if (middleware) {
+    const call = span.slice(middleware.index, callEnd(span, middleware.index + middleware[0].length - 1));
+    ids = [...call.matchAll(PERMISSION_LITERAL)].map((x) => x[1]!);
+    checked = ids.some((id) => declared.has(id));
+    if (!checked) why = "requirePermissionMiddleware names no declared permission";
+    return { checked, ids, why };
+  }
+  const calls = effectiveCalls(span, callees);
+  const firstRead = span.search(BODY_READ);
+  const firstWrite = span.search(DB_WRITE);
+  for (const call of calls) {
+    const callIds = [...call.call.matchAll(PERMISSION_LITERAL)].map((x) => x[1]!).filter((id) => declared.has(id));
+    if (callIds.length === 0) {
+      why = "the check names no declared permission";
+      continue;
+    }
+    if ((firstRead !== -1 && firstRead < call.index) || (firstWrite !== -1 && firstWrite < call.index)) {
+      why = "the check comes after the body is read or the database is written";
+      continue;
+    }
+    checked = true;
+    ids = callIds;
+    break;
+  }
+  if (!checked && calls.length === 0 && new RegExp(`\\b(?:${callees.join("|")})\\s*\\(`).test(span)) why = "the check's refusal is not returned";
+  return { checked, ids, why };
+}
+
+/** The brick's helpers that pass requirePermission's refusal back (the rest are reported by checkBrick). */
+function validHelpers(brick: BrickInput, files: ReadonlyArray<{ text: string }>): string[] {
+  return (brick.helpers ?? [])
+    .filter((h) => {
+      const body = files.map((f) => helperBody(f.text, h.name)).find((b) => b !== undefined);
+      return body !== undefined && helperChecks(body);
+    })
+    .map((h) => h.name);
+}
+
 /** The gate's findings for one brick. Pure: no I/O. */
 export function checkBrick(brick: BrickInput): { routes: MutatingRoute[]; problems: Problem[] } {
   const problems: Problem[] = [];
@@ -399,35 +473,7 @@ export function checkBrick(brick: BrickInput): { routes: MutatingRoute[]; proble
         problem(`${f.path}:${r.line} .on(${r.unreadable}, ${r.path}) registers a route whose methods cannot be read; name them literally`);
         continue;
       }
-      let checked = false;
-      let why = "no requirePermission check";
-      let ids: string[] = [];
-      const middleware = /\brequirePermissionMiddleware\s*\(/.exec(span);
-      if (middleware) {
-        const call = span.slice(middleware.index, callEnd(span, middleware.index + middleware[0].length - 1));
-        ids = [...call.matchAll(PERMISSION_LITERAL)].map((x) => x[1]!);
-        checked = ids.some((id) => declared.has(id));
-        if (!checked) why = "requirePermissionMiddleware names no declared permission";
-      } else {
-        const calls = effectiveCalls(span, callees);
-        const firstRead = span.search(BODY_READ);
-        const firstWrite = span.search(DB_WRITE);
-        for (const call of calls) {
-          const callIds = [...call.call.matchAll(PERMISSION_LITERAL)].map((x) => x[1]!).filter((id) => declared.has(id));
-          if (callIds.length === 0) {
-            why = "the check names no declared permission";
-            continue;
-          }
-          if ((firstRead !== -1 && firstRead < call.index) || (firstWrite !== -1 && firstWrite < call.index)) {
-            why = "the check comes after the body is read or the database is written";
-            continue;
-          }
-          checked = true;
-          ids = callIds;
-          break;
-        }
-        if (!checked && calls.length === 0 && new RegExp(`\\b(?:${callees.join("|")})\\s*\\(`).test(span)) why = "the check's refusal is not returned";
-      }
+      const { checked, ids, why } = permissionCheckOf(span, callees, declared);
       routes.push({
         file: f.path,
         line: r.line,
@@ -474,4 +520,68 @@ export function checkBrick(brick: BrickInput): { routes: MutatingRoute[]; proble
     if (!used.has(key)) problem(`permissionExempt ${key} matches no unchecked mutating route`);
   }
   return { routes, problems };
+}
+
+const IDEMPOTENCY_HEADER = /\.header\(\s*["'`]idempotency-key["'`]\s*\)/i;
+const QUERY_READ = /\.req\.query\(\s*["']([^"']+)["']\s*\)/g;
+const JSON_BODY_READ = /\bc\.req\.(?:json|valid)\s*\(/;
+
+/**
+ * Story 6.11: a brick that declares its routes (manifest `httpRoutes`) declares exactly the routes its code registers,
+ * GET included. For each registered route the declaration must name the permission the route checks (and only when it
+ * checks one), its `permissionExempt` kind (and only when it is exempt), the query parameters it reads by name, whether
+ * it reads an Idempotency-Key header, and, when it parses a JSON body, the schema it parses it with (`body.from`, which
+ * the route must use). Every declared route must be registered. A brick that declares nothing is not checked here.
+ * Pure: no I/O. (The declared body schemas are compared with the code's zod schemas by scripts/lint-route-permissions.ts.)
+ */
+export function checkDeclarations(brick: BrickInput): Problem[] {
+  if (brick.declared === undefined) return [];
+  const problems: Problem[] = [];
+  const problem = (message: string) => problems.push({ brick: brick.id, production: brick.production, message });
+  const declaredIds = new Set(brick.permissions.map((p) => p.id));
+  const files = brick.files.map((f) => ({ path: f.path, text: withoutComments(f.text) }));
+  const callees = ["requirePermission", ...validHelpers(brick, files)];
+  const matched = new Set<RouteDecl>();
+  for (const f of files) {
+    for (const r of findRegistrations(f.text, { includeGet: true })) {
+      if (r.unreadable !== undefined) continue; // checkBrick reports it
+      const where = `${f.path}:${r.line} ${r.method} ${r.path}`;
+      if (!r.path.startsWith("/") || r.path.includes("${")) {
+        problem(`${where}: the route's path is not a literal, so it cannot be declared; write it literally`);
+        continue;
+      }
+      const decl = brick.declared.find((d) => d.method.toUpperCase() === r.method && d.path === r.path);
+      if (!decl) {
+        problem(`${where} is registered but not declared in httpRoutes`);
+        continue;
+      }
+      matched.add(decl);
+      const span = f.text.slice(r.start, r.end);
+      const check = permissionCheckOf(span, callees, declaredIds);
+      if (decl.permission !== undefined && !(check.checked && check.ids.includes(decl.permission)))
+        problem(`${where} is declared with permission ${decl.permission}, but the code checks ${check.checked ? check.ids.join(", ") : "none"}`);
+      if (decl.permission === undefined && check.checked) problem(`${where} checks permission ${check.ids.join(", ")}; declare it (permission)`);
+      const entry = brick.exempt.find((e) => e.method.toUpperCase() === r.method && e.path === r.path);
+      if ((decl.exempt ?? null) !== (entry?.kind ?? null))
+        problem(`${where} is declared exempt ${decl.exempt ?? "(none)"}, but permissionExempt says ${entry ? (entry.kind ?? "(no kind)") : "(none)"}`);
+      const readsKey = IDEMPOTENCY_HEADER.test(span);
+      if (readsKey !== (decl.idempotencyKey !== undefined))
+        problem(
+          readsKey
+            ? `${where} reads an Idempotency-Key header; declare idempotencyKey`
+            : `${where} is declared with idempotencyKey, but the route reads no Idempotency-Key header`,
+        );
+      const read = [...new Set([...span.matchAll(QUERY_READ)].map((x) => x[1]!))].sort();
+      const said = Object.keys(decl.query ?? {}).sort();
+      if (read.join(",") !== said.join(",")) problem(`${where} reads query parameters [${read.join(", ")}], but declares [${said.join(", ")}]`);
+      if (decl.body !== undefined && !new RegExp(`\\b${decl.body.from}\\s*\\.\\s*(?:safeParse|parse|safeParseAsync|parseAsync)\\s*\\(`).test(span))
+        problem(`${where} is declared with body schema ${decl.body.from}, which the route does not parse`);
+      if (decl.body === undefined && JSON_BODY_READ.test(span) && decl.exempt === undefined && decl.tool !== false)
+        problem(`${where} reads a JSON body but declares no body (body.from: the zod schema it parses it with)`);
+    }
+  }
+  for (const d of brick.declared) {
+    if (!matched.has(d)) problem(`httpRoutes ${d.method} ${d.path} is declared, but no file of the brick registers it`);
+  }
+  return problems;
 }

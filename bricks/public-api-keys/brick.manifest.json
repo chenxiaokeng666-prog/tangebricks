@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "public-api-keys",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "trust": "first-party",
   "provides": [
     "api-key-auth"
@@ -69,6 +69,69 @@
       "reason": "refuses API-key callers, then checks the key-management permission, for every key route"
     }
   ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/api-keys",
+      "operationId": "list_api_keys",
+      "summary": "List the workspace's API keys (masked)",
+      "permission": "api_keys.read"
+    },
+    {
+      "method": "POST",
+      "path": "/api-keys",
+      "operationId": "create_api_key",
+      "summary": "Create an API key",
+      "permission": "api_keys.create",
+      "idempotencyKey": "optional",
+      "body": {
+        "from": "CreateKeySchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "scopes": {
+              "default": [
+                "*"
+              ],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "expiresDays": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 3650
+            },
+            "role": {
+              "default": "member",
+              "type": "string",
+              "enum": [
+                "member",
+                "admin"
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api-keys/:id",
+      "operationId": "revoke_api_key",
+      "summary": "Revoke an API key",
+      "permission": "api_keys.revoke"
+    }
+  ],
   "worker": {
     "package": "@tangebricks/public-api-keys",
     "identityAlternative": {
@@ -76,7 +139,8 @@
     },
     "mcpAuthenticator": {
       "export": "apiKeyMcpAuthenticator",
-      "auditWith": "audit-logging.auditRecorder"
+      "auditWith": "audit-logging.auditRecorder",
+      "keyRoles": ["member", "admin"]
     },
     "routes": [
       {

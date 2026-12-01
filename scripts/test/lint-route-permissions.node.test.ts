@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
-import { callEnd, checkBrick, findRegistrations, withoutComments } from "../lib/route-permissions-core.ts";
+import { callEnd, checkBrick, checkDeclarations, findRegistrations, withoutComments } from "../lib/route-permissions-core.ts";
 import type { BrickInput } from "../lib/route-permissions-core.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -227,5 +227,150 @@ describe("CLI", () => {
     mkdirSync(join(dir, "loose", "src"), { recursive: true });
     writeFileSync(join(dir, "loose", "src", "routes.ts"), `const app = new Hono();\napp.post("/x", h);\n`);
     expect(run(dir).status).toBe(0);
+  });
+});
+
+describe("checkDeclarations: declared routes equal the registered ones (story 6.11)", () => {
+  const DECLARED = (text: string, declared: NonNullable<BrickInput["declared"]>, over: Partial<BrickInput> = {}) => brick(text, { declared, ...over });
+  const OK = [
+    { method: "GET", path: "/things", operationId: "list_things" },
+    { method: "POST", path: "/things", operationId: "create_thing", permission: "things.write" },
+  ];
+  const problemsOf = (b: BrickInput) => checkDeclarations(b).map((p) => p.message);
+  // The checked route without its body read (a parsed body is declared in the last test).
+  const NO_BODY = CHECKED.replace("\n    const body = await c.req.json();", "");
+  const PLAIN = ROUTE(NO_BODY);
+
+  test("GET registrations are found with includeGet; a map lookup or a KV read is not a route", () => {
+    const text = [
+      `app.get("/a", h);`,
+      "app.get(`/b/${x}`, h);",
+      `cache.get(key);`,
+      `kv.get(key, "json");`,
+      `kv.get(key, { type: "json" });`,
+      `c.get("user");`,
+      `app.get(PATH, h);`,
+    ].join("\n");
+    expect(findRegistrations(text, { includeGet: true }).map((r) => `${r.method} ${r.path}`)).toEqual(["GET /a", "GET /b/${x}", "GET PATH"]);
+    // Without includeGet, as before: mutating routes only.
+    expect(findRegistrations(text)).toEqual([]);
+  });
+
+  test("a brick that declares nothing is not checked; one whose declarations match is clean", () => {
+    expect(checkDeclarations(brick(PLAIN))).toEqual([]);
+    expect(problemsOf(DECLARED(PLAIN, OK))).toEqual([]);
+  });
+
+  test("a route registered but not declared fails naming the route, GET included; a declared route nobody registers fails", () => {
+    expect(problemsOf(DECLARED(PLAIN, [OK[1]!]))).toEqual([`${FILE}:5 GET /things is registered but not declared in httpRoutes`]);
+    expect(problemsOf(DECLARED(PLAIN, [...OK, { method: "DELETE", path: "/things/:id", operationId: "x", permission: "things.write" }]))).toEqual([
+      "httpRoutes DELETE /things/:id is declared, but no file of the brick registers it",
+    ]);
+    // A path that is not a literal cannot be declared.
+    const computed = PLAIN.replace(`app.get("/things", (c) => c.json([]));`, "app.get(`/things/${id}`, (c) => c.json([]));");
+    expect(problemsOf(DECLARED(computed, OK))).toEqual([
+      `${FILE}:5 GET /things/\${id}: the route's path is not a literal, so it cannot be declared; write it literally`,
+      "httpRoutes GET /things is declared, but no file of the brick registers it",
+    ]);
+  });
+
+  test("the permission, the exemption, the query names, the Idempotency-Key header and the body schema must match the code", () => {
+    // The declared permission is not the one checked, or the check is not declared.
+    expect(problemsOf(DECLARED(PLAIN, [OK[0]!, { ...OK[1]!, permission: "things.read" }]))).toEqual([
+      `${FILE}:6 POST /things is declared with permission things.read, but the code checks things.write`,
+    ]);
+    expect(problemsOf(DECLARED(PLAIN, [OK[0]!, { method: "POST", path: "/things", operationId: "c" }]))).toEqual([
+      `${FILE}:6 POST /things checks permission things.write; declare it (permission)`,
+    ]);
+    // The exemption differs from permissionExempt.
+    const exempt = [{ method: "POST", path: "/things", reason: "a public route for the test", guard: "verifySignature", kind: "webhook" }];
+    const unchecked = ROUTE(`    verifySignature(c);`);
+    expect(problemsOf(DECLARED(unchecked, [OK[0]!, { method: "POST", path: "/things", operationId: "c", exempt: "public" }], { exempt }))).toEqual([
+      `${FILE}:6 POST /things is declared exempt public, but permissionExempt says webhook`,
+    ]);
+    expect(problemsOf(DECLARED(unchecked, [OK[0]!, { method: "POST", path: "/things", operationId: "c", exempt: "webhook" }], { exempt }))).toEqual([]);
+    // Query parameters read by name.
+    const query = PLAIN.replace(`app.get("/things", (c) => c.json([]));`, `app.get("/things", (c) => c.json([c.req.query("limit"), c.req.query("after")]));`);
+    expect(problemsOf(DECLARED(query, [{ ...OK[0]!, query: { limit: {} } }, OK[1]!]))).toEqual([
+      `${FILE}:5 GET /things reads query parameters [after, limit], but declares [limit]`,
+    ]);
+    // The Idempotency-Key header, both ways.
+    const keyed = ROUTE(`${NO_BODY}\n    const key = c.req.header("Idempotency-Key");`);
+    expect(problemsOf(DECLARED(keyed, OK))).toEqual([`${FILE}:6 POST /things reads an Idempotency-Key header; declare idempotencyKey`]);
+    expect(problemsOf(DECLARED(keyed, [OK[0]!, { ...OK[1]!, idempotencyKey: "optional" }]))).toEqual([]);
+    // The header name is matched in any case, as HTTP header names are.
+    for (const name of ["idempotency-key", "IDEMPOTENCY-KEY", "Idempotency-key"]) {
+      const lower = ROUTE(`${NO_BODY}\n    const key = c.req.header('${name}');`);
+      expect(problemsOf(DECLARED(lower, OK)), name).toEqual([`${FILE}:6 POST /things reads an Idempotency-Key header; declare idempotencyKey`]);
+    }
+    expect(problemsOf(DECLARED(PLAIN, [OK[0]!, { ...OK[1]!, idempotencyKey: "optional" }]))).toEqual([
+      `${FILE}:6 POST /things is declared with idempotencyKey, but the route reads no Idempotency-Key header`,
+    ]);
+    // A declared body schema the route does not parse; a parsed body that is not declared.
+    const parsed = ROUTE(`${CHECKED}\n    const parsed = ThingSchema.safeParse(body);`);
+    expect(problemsOf(DECLARED(parsed, [OK[0]!, { ...OK[1]!, body: { from: "ThingSchema" } }]))).toEqual([]);
+    expect(problemsOf(DECLARED(parsed, [OK[0]!, { ...OK[1]!, body: { from: "OtherSchema" } }]))).toEqual([
+      `${FILE}:6 POST /things is declared with body schema OtherSchema, which the route does not parse`,
+    ]);
+    expect(problemsOf(DECLARED(parsed, OK))).toEqual([
+      `${FILE}:6 POST /things reads a JSON body but declares no body (body.from: the zod schema it parses it with)`,
+    ]);
+  });
+});
+
+describe("CLI: declared routes and their body schemas (story 6.11)", () => {
+  const run = (bricksDir: string, ...extra: string[]) =>
+    spawnSync(process.execPath, [SCRIPT, "--bricks-dir", bricksDir, ...extra], { cwd: ROOT, encoding: "utf8" });
+  /** A copy of edge-traffic-armor under out/ (so its imports resolve from the repo's node_modules). */
+  const copy = () => {
+    mkdirSync(join(ROOT, "out"), { recursive: true });
+    const dir = mkdtempSync(join(ROOT, "out", "route-decl-lint-"));
+    tempDirs.push(dir);
+    const brickDir = join(dir, "edge-traffic-armor");
+    cpSync(join(ROOT, "bricks", "edge-traffic-armor", "src"), join(brickDir, "src"), { recursive: true });
+    cpSync(join(ROOT, "bricks", "edge-traffic-armor", "brick.manifest.json"), join(brickDir, "brick.manifest.json"));
+    return { dir, brickDir };
+  };
+
+  test("a route added in code without a declaration fails naming it", () => {
+    const { dir, brickDir } = copy();
+    expect(run(dir).status).toBe(0);
+    const routes = join(brickDir, "src", "routes.ts");
+    writeFileSync(routes, readFileSync(routes, "utf8").replace(/ {2}return app;\r?\n\}/, `  app.get("/armor/stats", (c) => c.json({}));\n  return app;\n}`));
+    const failed = run(dir);
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toMatch(/FAIL edge-traffic-armor: .*routes\.ts:\d+ GET \/armor\/stats is registered but not declared in httpRoutes/);
+  });
+
+  test("a body schema that drifts from the zod schema fails; --write-schemas writes the code's schema back", () => {
+    const { dir, brickDir } = copy();
+    const manifestFile = join(brickDir, "brick.manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as { httpRoutes: Array<{ operationId: string; body?: { schema: any } }> };
+    const original = structuredClone(manifest.httpRoutes.find((r) => r.operationId === "add_ip_rule")!.body!.schema);
+    manifest.httpRoutes.find((r) => r.operationId === "add_ip_rule")!.body!.schema.properties.ipOrCidr.maxLength = 4096;
+    writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
+    const failed = run(dir);
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("httpRoutes POST /armor/rules: its body schema differs from AddRuleSchema in src/routes.ts");
+    const written = run(dir, "--write-schemas");
+    expect(written.status).toBe(0);
+    expect(written.stdout).toContain("wrote the body schemas of edge-traffic-armor");
+    const after = JSON.parse(readFileSync(manifestFile, "utf8")) as typeof manifest;
+    expect(after.httpRoutes.find((r) => r.operationId === "add_ip_rule")!.body!.schema).toEqual(original);
+    expect(run(dir).status).toBe(0);
+  });
+
+  test("every declared body schema in the repo is exactly z.toJSONSchema of the route's zod schema", async () => {
+    const { checkBodySchemas } = await import("../lint-route-permissions.ts");
+    let checked = 0;
+    for (const name of readdirSync(join(ROOT, "bricks"))) {
+      const manifest = join(ROOT, "bricks", name, "brick.manifest.json");
+      if (!existsSync(manifest) || !readFileSync(manifest, "utf8").includes('"httpRoutes"')) continue;
+      const { problems, written } = await checkBodySchemas(join(ROOT, "bricks", name), false);
+      expect(problems, name).toEqual([]);
+      expect(written).toBe(false);
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThanOrEqual(8);
   });
 });

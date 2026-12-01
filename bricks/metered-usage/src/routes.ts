@@ -6,13 +6,13 @@ import { MAX_METER_EVENT_VALUE, MeteringService, type MeterAggregation } from ".
 import { meteringMiddleware, type MeterEnv } from "./middleware.ts";
 import { METERING_PERMISSIONS } from "./permissions.ts";
 
-const DefineMeterSchema = z.object({
+export const DefineMeterSchema = z.object({
   key: z.string().min(1).max(64),
   name: z.string().min(1).max(128),
   aggregation: z.enum(["sum", "count", "max", "last"]).default("sum"),
 });
 
-const IngestEventSchema = z.object({
+export const IngestEventSchema = z.object({
   meterKey: z.string().min(1).max(64),
   // Story 1.9: usage only goes up; negative or non-finite values are refused.
   value: z.number().finite().nonnegative().max(MAX_METER_EVENT_VALUE).default(1.0),

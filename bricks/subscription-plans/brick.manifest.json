@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "subscription-plans",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "trust": "first-party",
   "provides": [
     "plan-entitlements"
@@ -221,6 +221,158 @@
       "reason": "payment provider webhook: no caller and no workspace; authenticated by the provider's signature over the raw body (verifyWebhook)",
       "guard": "verifyWebhook",
       "kind": "webhook"
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/plans",
+      "operationId": "list_plans",
+      "summary": "List the plans"
+    },
+    {
+      "method": "POST",
+      "path": "/plans",
+      "operationId": "upsert_plan",
+      "summary": "Create or update a plan (platform operators)",
+      "exempt": "operator",
+      "body": {
+        "from": "CreatePlanSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "priceCents": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "billingInterval": {
+              "type": "string",
+              "enum": [
+                "month",
+                "year",
+                "one_time"
+              ]
+            },
+            "features": {
+              "default": {},
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": [
+                  "boolean",
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "priceCents",
+            "billingInterval"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/plans/webhook",
+      "operationId": "receive_plan_payment_webhook",
+      "summary": "The payment provider's signed notification",
+      "exempt": "webhook"
+    },
+    {
+      "method": "GET",
+      "path": "/subscriptions/current",
+      "operationId": "get_current_subscription",
+      "summary": "The workspace's subscription"
+    },
+    {
+      "method": "POST",
+      "path": "/subscriptions/change",
+      "operationId": "change_subscription",
+      "summary": "Switch the workspace to another plan",
+      "permission": "subscriptions.change",
+      "body": {
+        "from": "ChangePlanSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "planId"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/subscriptions/checkout",
+      "operationId": "start_subscription_checkout",
+      "summary": "Start paying for a priced plan",
+      "permission": "subscriptions.change",
+      "body": {
+        "from": "CheckoutSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "customerPhone": {
+              "type": "string",
+              "pattern": "^\\+?[0-9]{8,15}$"
+            }
+          },
+          "required": [
+            "planId"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/subscriptions/cancel",
+      "operationId": "cancel_subscription",
+      "summary": "Cancel the workspace's subscription",
+      "permission": "subscriptions.cancel",
+      "body": {
+        "from": "CancelPlanSchema",
+        "required": false,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "immediately": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        }
+      }
     }
   ],
   "worker": {

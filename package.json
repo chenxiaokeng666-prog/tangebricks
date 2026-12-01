@@ -26,6 +26,7 @@
     "lint:tenant": "node scripts/lint-tenant-queries.ts",
     "lint:workspace-id": "node scripts/lint-workspace-id-source.ts",
     "lint:route-permissions": "node scripts/lint-route-permissions.ts",
+    "routes:schemas": "node scripts/lint-route-permissions.ts --write-schemas",
     "lint:tenant-queries": "node scripts/lint-tenant-queries.ts",
     "poc:boot": "node scripts/poc-boot.ts",
     "licenses:check": "node scripts/check-licenses.ts",

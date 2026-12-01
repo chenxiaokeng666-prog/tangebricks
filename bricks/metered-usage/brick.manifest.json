@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "metered-usage",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "trust": "first-party",
   "provides": [
     "metering-engine"
@@ -71,6 +71,113 @@
       "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
       "guard": "platformOperatorRefusal",
       "kind": "operator"
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "POST",
+      "path": "/meters",
+      "operationId": "define_meter",
+      "summary": "Define a meter (platform operators)",
+      "exempt": "operator",
+      "body": {
+        "from": "DefineMeterSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "aggregation": {
+              "default": "sum",
+              "type": "string",
+              "enum": [
+                "sum",
+                "count",
+                "max",
+                "last"
+              ]
+            }
+          },
+          "required": [
+            "key",
+            "name"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/meters",
+      "operationId": "list_meters",
+      "summary": "List the meters"
+    },
+    {
+      "method": "POST",
+      "path": "/events",
+      "operationId": "record_usage_event",
+      "summary": "Record a usage event",
+      "permission": "usage.record",
+      "idempotencyKey": "optional",
+      "body": {
+        "from": "IngestEventSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "meterKey": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "value": {
+              "default": 1,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000000000
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            "metadata": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "meterKey"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/usage",
+      "operationId": "get_usage_summary",
+      "summary": "The workspace's usage per meter",
+      "query": {
+        "windowPeriod": {
+          "type": "string",
+          "description": "The period to sum, for example 2026-12"
+        }
+      }
     }
   ],
   "worker": {

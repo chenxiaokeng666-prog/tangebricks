@@ -14,8 +14,8 @@ import type { Entity } from "@tangebricks/sdk";
 import type { BrickManifestFile, Catalog, ProjectLock, SettingCondition, SettingDefinition, ValueExpr } from "./schemas.ts";
 import { compare, parse, satisfies } from "./semver.ts";
 import { IDENTITY_STUB_SOURCE } from "./identity-stub.ts";
-import { generateOpenApiSpec } from "./openapi.ts";
-import { deriveMcpTools } from "./mcp-tools.ts";
+import { duplicateOperationIds, generateOpenApiSpec } from "./openapi.ts";
+import { declaredToolRoutes, deriveMcpTools } from "./mcp-tools.ts";
 import { sha256Sync } from "./hash.ts";
 import { renderTailWorker, renderTailWrangler } from "./tail-worker.ts";
 import { enabledSchedules, settingConditionHolds } from "./schedules.ts";
@@ -696,16 +696,20 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
   );
 
   const openapi = generateOpenApiSpec(blueprint, ordered, entities);
+  // Story 6.11: one operationId per operation in the app (entities and declared brick routes can otherwise collide).
+  const clashes = duplicateOperationIds(openapi);
+  if (clashes.length > 0) return { ok: false, errors: clashes };
   files["openapi.json"] = json(openapi);
   if (mcp) {
     // Story 3.8: the tools, computed once here from the same document the app serves, and only for routes known to be
-    // real and reachable with a key (mcpRoutes); operator routes are excluded by their declared kind.
-    const operatorRoutes = ordered.flatMap((b) => {
+    // real and reachable with a key (mcpRoutes). Story 6.11: every route exempt from permission checks is excluded,
+    // whatever its kind (operator, owner, auth, webhook, public, self).
+    const exemptRoutes = ordered.flatMap((b) => {
       const mount = (b.manifest.worker.routes[0]?.mountAt ?? API_PREFIX).replace(/\/+$/, "");
-      return (b.manifest.permissionExempt ?? []).filter((e) => e.kind === "operator").map((e) => ({ method: e.method, path: mount + e.path }));
+      return (b.manifest.permissionExempt ?? []).map((e) => ({ method: e.method, path: mount + e.path }));
     });
     const routes = mcpRoutes(ordered, entities, mcp);
-    files["mcp-tools.json"] = json(deriveMcpTools(openapi, { routes, excludeBricks: [mcp.authBrick], operatorRoutes }));
+    files["mcp-tools.json"] = json(deriveMcpTools(openapi, { routes, excludeBricks: [mcp.authBrick], exemptRoutes }));
   }
   try {
     files["src/index.ts"] = renderEntry(
@@ -798,14 +802,22 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
 }
 
 /**
- * Story 3.8: the real routes an MCP tool may call. Today these are the declared entities' CRUD routes of the brick that
- * serves them (its own route factory mounts exactly these), kept only when its workspace guard covers them, so the
- * API-key identity (mounted on every guarded path) runs there. A brick's other routes are not declared route by route in
- * its manifest, so none of them becomes a tool.
+ * Story 3.8: the real routes an MCP tool may call: the declared entities' CRUD routes of the brick that serves them (its
+ * own route factory mounts exactly these), kept only when its workspace guard covers them, so the API-key identity
+ * (mounted on every guarded path) runs there. Story 6.11: and every eligible route a brick declares in `httpRoutes`
+ * (`declaredToolRoutes`: behind the brick's own workspace guard, not exempt, a write naming a declared permission, not
+ * `tool: false`, not the authenticator brick's). A brick that declares no routes offers none.
  */
 function mcpRoutes(ordered: Chosen[], entities: Entity[], mcp: McpMount): Array<{ method: string; path: string }> {
   const keyBrick = ordered.find((b) => b.id === mcp.authBrick);
   if (!keyBrick?.manifest.worker.identityAlternative) return [];
+  const keyRoles = keyBrick.manifest.worker.mcpAuthenticator?.keyRoles ?? [];
+  const declared = declaredToolRoutes(ordered, { authBrick: mcp.authBrick, keyRoles });
+  return [...entityRoutes(ordered, entities), ...declared];
+}
+
+/** Story 3.8: the declared entities' CRUD routes, when the brick that serves them guards them with a workspace guard. */
+function entityRoutes(ordered: Chosen[], entities: Entity[]): Array<{ method: string; path: string }> {
   const entityBrick = ordered.find((b) => takesEntities(b.manifest));
   if (!entityBrick) return [];
   const route = entityBrick.manifest.worker.routes.find((r) => Object.values(r.options).some((v) => typeof v === "object" && v !== null && "$entities" in v));

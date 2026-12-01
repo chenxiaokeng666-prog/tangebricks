@@ -76,6 +76,23 @@ const TOOLS: AppMcpTool[] = [
     readOnly: true,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
+  {
+    name: "create_things_once",
+    description: "Create a thing once per Idempotency-Key (story 6.11)",
+    method: "POST",
+    path: "/api/things",
+    pathParams: [],
+    queryParams: [],
+    body: "required",
+    readOnly: false,
+    idempotencyKey: "optional",
+    inputSchema: {
+      type: "object",
+      properties: { body: { type: "object" }, idempotencyKey: { type: "string", minLength: 1, maxLength: 200 } },
+      required: ["body"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const KEYS: Record<string, { keyId: string; workspaceId: string; read: boolean }> = {
@@ -202,6 +219,7 @@ describe("the app MCP handler (story 3.8)", () => {
       "get_things",
       "get_thing_part",
       "big_answer",
+      "create_things_once",
     ]);
     const called = await post(
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_things", arguments: { id: "t1" }, _meta: meta } },
@@ -456,6 +474,42 @@ describe("the app MCP handler (story 3.8)", () => {
     expect(limited.json!.error.data.code).toBe("RATE_LIMITED");
     expect(limited.headers.get("retry-after")).toMatch(/^\d+$/);
     expect((await post(ping, { authorization: "Bearer sk_live_read" }, limits)).status).toBe(200);
+  });
+
+  test("idempotencyKey (story 6.11): sent as the Idempotency-Key header only, on a tool that declares it; refused on any other", async () => {
+    const { post, seen, audited } = world();
+    const once = await post(call("create_things_once", { body: { title: "t" }, idempotencyKey: "retry-1" }), { "idempotency-key": "from-the-caller" });
+    expect(once.json!.result.structuredContent).toMatchObject({ status: 201 });
+    const sent = seen.at(-1)!;
+    expect(sent.headers["idempotency-key"]).toBe("retry-1");
+    // The argument is a header, never part of the body; the caller's own Idempotency-Key header is never forwarded.
+    expect(JSON.parse(sent.body)).toEqual({ title: "t" });
+    expect(JSON.stringify(audited)).not.toContain("retry-1");
+    // Without it: no header at all (the caller's is not passed on either).
+    await post(call("create_things_once", { body: { title: "t" } }), { "idempotency-key": "from-the-caller" });
+    expect(seen.at(-1)!.headers["idempotency-key"]).toBeUndefined();
+    await post(call("create_things", { body: { title: "t" } }), { "idempotency-key": "from-the-caller" });
+    expect(seen.at(-1)!.headers["idempotency-key"]).toBeUndefined();
+    // A tool whose route reads no Idempotency-Key refuses the argument as unknown; nothing is sent.
+    const before = seen.length;
+    const refused = await post(call("create_things", { body: { title: "t" }, idempotencyKey: "retry-1" }));
+    expect(refused.json!.result).toMatchObject({ isError: true });
+    expect(refused.json!.result.content[0].text).toContain('unknown argument "idempotencyKey"');
+    expect(seen.length).toBe(before);
+    // Bad values are refused before anything is sent.
+    for (const idempotencyKey of ["", "x".repeat(201), 42, "line\nbreak"]) {
+      expect(buildToolRequest(TOOLS[5]!, { body: {}, idempotencyKey }, "https://a.example").ok, JSON.stringify(idempotencyKey)).toBe(false);
+    }
+    expect(buildToolRequest({ ...TOOLS[5]!, idempotencyKey: "required" }, { body: {} }, "https://a.example")).toEqual({
+      ok: false,
+      message: '"idempotencyKey" is required',
+    });
+    expect(buildToolRequest(TOOLS[5]!, { body: {}, idempotencyKey: "k" }, "https://a.example")).toEqual({
+      ok: true,
+      url: "https://a.example/api/things",
+      body: "{}",
+      idempotencyKey: "k",
+    });
   });
 
   test("decodes the base64 sentinel form of a header value", () => {

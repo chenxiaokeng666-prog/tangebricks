@@ -11,7 +11,7 @@ export interface ApiKeyRouteOptions {
   rateLimit?: number;
 }
 
-const CreateKeySchema = z.object({
+export const CreateKeySchema = z.object({
   name: z.string().min(1).max(100),
   scopes: z.array(z.string()).refine(isAllowedScopeSet, 'Scopes must be ["*"] or ["read"]').default(["*"]),
   expiresDays: z.number().int().positive().max(MAX_KEY_EXPIRES_DAYS).optional(),

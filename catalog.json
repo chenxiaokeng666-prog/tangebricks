@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "d7591960eb3323bb29af8ee87ccbb5588f016c648787d3e6ad5b0cb007ad2257",
+  "catalogVersion": "9add34321cd7c150943a7eeed9f8130faafcc32985bf2fd0f210bd40cfbcfd8a",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -596,7 +596,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.5.0",
+        "version": "2.6.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -1021,6 +1021,57 @@
             "kind": "auth"
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/auth/methods",
+            "operationId": "get_auth_methods",
+            "summary": "What this app offers for signing in",
+            "tool": false
+          },
+          {
+            "method": "POST",
+            "path": "/auth/signup",
+            "operationId": "sign_up",
+            "summary": "Create an account",
+            "exempt": "auth"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/login",
+            "operationId": "log_in",
+            "summary": "Sign in with a password",
+            "exempt": "auth"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/logout",
+            "operationId": "log_out",
+            "summary": "End the caller's session",
+            "exempt": "auth"
+          },
+          {
+            "method": "GET",
+            "path": "/auth/me",
+            "operationId": "get_current_user",
+            "summary": "The signed-in user and session",
+            "tool": false
+          },
+          {
+            "method": "POST",
+            "path": "/auth/magic-link/confirm",
+            "operationId": "confirm_magic_link",
+            "summary": "Complete an emailed sign-in link",
+            "exempt": "auth"
+          },
+          {
+            "method": "ALL",
+            "path": "/auth/*",
+            "operationId": "auth_handler",
+            "summary": "The auth library's own endpoints",
+            "exempt": "auth"
+          }
+        ],
         "settingRules": [
           {
             "when": [
@@ -1103,6 +1154,7 @@
         "migrations/0002_passkeys.sql": "-- core-auth 0002 (story 6.18): passkeys, the table of @better-auth/passkey (Better Auth's passkey plugin), for D1.\n--\n-- One row per registered passkey (a WebAuthn credential): its public key (no secret is stored), the signature counter\n-- and backup state as Better Auth records them. Global like the other identity tables. A passkey belongs to exactly one\n-- user (credentialID is UNIQUE, which Better Auth's own schema leaves to an index), and goes with its user.\n\nCREATE TABLE IF NOT EXISTS \"passkey\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"name\" text,\n  \"publicKey\" text NOT NULL,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE,\n  \"credentialID\" text NOT NULL UNIQUE,\n  \"counter\" integer NOT NULL,\n  \"deviceType\" text NOT NULL,\n  \"backedUp\" integer NOT NULL,\n  \"transports\" text,\n  \"createdAt\" date,\n  \"aaguid\" text\n);\n\nCREATE INDEX IF NOT EXISTS \"passkey_userId_idx\" ON \"passkey\" (\"userId\");\n"
       },
       "changelog": {
+        "2.6.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`): every method and path the code registers, GET\n  included. Every core-auth route is an auth route or a session read, so none is ever an MCP tool, and the app's\n  OpenAPI document lists the declared operations (the `ALL /auth/*` handler stays out of it) instead of an `/api/auth`\n  placeholder. No behaviour change.",
         "2.5.0": "passkeys (story 6.18)\n\n### Added\n\n- Passkeys (Better Auth's `@better-auth/passkey` 1.7.27, on SimpleWebAuthn), on both auth profiles. A signed-in user adds\n  one from a fresh session (`GET /auth/passkey/generate-register-options`, then `POST /auth/passkey/verify-registration`);\n  anyone signs in with one (`GET /auth/passkey/generate-authenticate-options`, then\n  `POST /auth/passkey/verify-authentication`; discoverable, no email typed). There is no passkey-first sign-up: an\n  account starts with an emailed code or OAuth, so it always has a verified email, and recovery is by emailed code.\n- The relying party is the app's origin: `PX_APP_BASE_URL` when set (Studio binds it on deploy), else the request's own\n  origin when it is trusted (`PX_ALLOWED_ORIGINS`, or a loopback dev server). With neither, passkeys are off.\n  `GET /auth/methods` reports `passkeys: true` when they are on.\n- User verification is required (`PASSKEY_USER_VERIFICATION`), and credentials are discoverable (`residentKey:\n  \"required\"`). Each ceremony's challenge lives 5 minutes in the verification table and is consumed on first use.\n- A user lists, renames and deletes only their own passkeys (`/auth/passkey/list-user-passkeys`, `update-passkey`,\n  `delete-passkey`).\n- Migration `0002_passkeys.sql`: the global `passkey` table (public keys only), with `credentialID` UNIQUE so a\n  credential belongs to one user.\n- Rate limits (per IP, failing closed): sign-in options 30 and passkey sign-ins 20 per 10 minutes; registration options\n  and registrations 10 an hour each.\n- Exports: `passkeyRelyingParty`, `PASSKEY_USER_VERIFICATION`, type `PasskeyRelyingParty`.\n- Security review: adding, renaming or removing a passkey needs a verified email (403 `EMAIL_NOT_VERIFIED`) and a\n  session signed in within 10 minutes (`PASSKEY_STEP_UP_SECONDS`, 403 `SIGN_IN_AGAIN`); adding one mails the account's\n  owner (kind `passkey-added`); when Better Auth promotes an account whose email was never verified, its passkeys are […]",
         "2.4.0": "auth profiles: passwordless on Workers Free (story 6.17)\n\n### Changed\n\n- New setting `authProfile`, `\"free\"` (the default) or `\"paid\"`. **free**: password sign-up, sign-in, reset and change\n  are off. `/auth/signup`, `/auth/login`, Better Auth's `sign-up/email`, `sign-in/email`, `request-password-reset`,\n  `forget-password`, `reset-password` (and `reset-password/:token`), `change-password`, `set-password` and\n  `verify-password` answer 403 `{ error: { code: \"PASSWORDS_DISABLED\", message, methods: \"/api/auth/methods\" } }` before\n  Better Auth runs, and Better Auth's own email-and-password support is disabled too. **paid**: everything in free plus\n  story 6.10's passwords, which need Workers Paid (its default 30 s of CPU per request covers the ~155 ms hash; no CPU\n  limit is set). A route option value other than exactly `\"paid\"` means free (fail closed).\n- `free` needs an email sender: with no `transactional-email` provider in the app it is refused at assembly (manifest\n  `settingRules` with `capabilityProvided`). Enable omnichannel-outbound or choose `paid`.\n- New setting `passwords` (boolean, default false): `true` states that the app needs passwords. With `authProfile`\n  `\"free\"` the blueprint is refused (manifest `settingRules`, checked at assembly and when the setting is changed).\n- **Upgrades keep passwords:** `authProfile` has `upgradeDefault: \"paid\"`, so an app whose deployed lock lists an older\n  core-auth gets `paid` (the upgrade review shows it, with new apps' default `free`). New apps get `free`. An app moved\n  to `free` keeps its users: they sign in by emailed code to the same account (matched by the email the code proves).\n\n### Added\n\n- Sign-up and sign-in by emailed one-time code (Better Auth's `emailOTP` plugin), on every profile, when a\n  `transactional-email` provider is wired: `POST /auth/email-otp/send-verification-otp` `{ email, type: \"sign-in\" }`,\n  then `POST /auth/sign-in/email-otp` `{ email, otp }` (an unknown email gets an account). Codes […]",
         "2.3.0": "versioned password hashes, rehashed on sign-in (story 6.10)\n\n### Changed\n\n- New password hashes (sign-up, password reset, change password) carry their algorithm and parameters:\n  `v2$scrypt$ln=13,r=8,p=10$<salt>$<key>`, scrypt at N=2^13, r=8, p=10 (one of OWASP's equivalent scrypt minimums;\n  8 MiB of memory instead of 32 MiB). Hashing goes through Better Auth's `emailAndPassword.password.hash`/`verify`\n  options; nothing is forked.\n- A hash with no version prefix (Better Auth's default: scrypt N=2^14, r=16, p=1) still verifies with those parameters.\n  When it, or a v2 hash with older parameters, verifies on a password sign-in (`/auth/login`, `/auth/sign-in/email`),\n  the password is rehashed with the current parameters for that user (scoped by `userId`, compare-and-set on the old\n  hash, `updatedAt` set), after the answer (`waitUntil`) where the Worker has one. A failed rehash is logged as\n  `REHASH_FAILED` and never fails the sign-in. `/verify-password` and delete-user never rehash.\n- Only canonical legacy rows verify: lowercase hex, a 32-character salt and a 128-character key, exactly as Better\n  Auth writes them. A non-canonical legacy row (uppercase hex, another salt or key length, surrounding whitespace) no\n  longer verifies, and that user must reset the password.\n- Every failed verification spends one current hash's scrypt work (a malformed hash hashes the password once; a legacy\n  or older hash is topped up with a throwaway scrypt), the same as an unknown email, so timing does not reveal a hash's\n  format.\n- The parser is strict: a stored hash that is not exactly one of the two formats, or whose scrypt parameters exceed the\n  limits (at most 32 MiB of memory and 2^20 work), does not verify. A malformed stored hash is now a 401 on sign-in,\n  where Better Auth's default threw (a 500). Keys are compared in constant time.\n- CPU: a current hash takes about twice the time of the legacy one (measured with `pnpm auth:hash-bench`; see the\n  README). A legacy acco […]",
@@ -2104,7 +2156,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "edge-traffic-armor",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2177,6 +2229,81 @@
             ]
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/armor/rules",
+            "operationId": "list_ip_rules",
+            "summary": "List the workspace's IP rules"
+          },
+          {
+            "method": "POST",
+            "path": "/armor/rules",
+            "operationId": "add_ip_rule",
+            "summary": "Add an IP rule",
+            "permission": "ip_rules.write",
+            "body": {
+              "from": "AddRuleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ipOrCidr": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 45
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "block",
+                      "challenge"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "ipOrCidr",
+                  "action"
+                ]
+              }
+            }
+          },
+          {
+            "method": "DELETE",
+            "path": "/armor/rules",
+            "operationId": "remove_ip_rule",
+            "summary": "Remove an IP rule",
+            "permission": "ip_rules.write",
+            "body": {
+              "from": "RemoveRuleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ipOrCidr": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 45
+                  }
+                },
+                "required": [
+                  "ipOrCidr"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/armor/incidents",
+            "operationId": "list_armor_incidents",
+            "summary": "List the workspace's traffic incidents"
+          }
+        ],
         "worker": {
           "package": "@tangebricks/edge-traffic-armor",
           "routes": [
@@ -2198,6 +2325,7 @@
         "migrations/0002_px_rate_limits.sql": "CREATE TABLE IF NOT EXISTS px_rate_limits (\n  key TEXT NOT NULL,\n  window_start INTEGER NOT NULL,\n  count INTEGER NOT NULL,\n  PRIMARY KEY (key, window_start)\n);\n"
       },
       "changelog": {
+        "3.1.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`). On an app with an MCP server, `list_ip_rules`,\n  `add_ip_rule`, `remove_ip_rule` and `list_armor_incidents` are tools, each the HTTP request with the same\n  `ip_rules.write` check. The body schemas are generated from `AddRuleSchema` and `RemoveRuleSchema`, now exported from\n  the package. No behaviour change over HTTP.",
         "3.0.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n### Breaking\n\n- A member refused on `POST` or `DELETE /armor/rules` now gets 403 `FORBIDDEN_PERMISSION` (with\n  `permission: \"edge-traffic-armor/ip_rules.write\"`) instead of `FORBIDDEN`. Clients: match the new code; the status is still 403.\n\n### Added\n\n- `POST` and `DELETE /armor/rules` check `edge-traffic-armor/ip_rules.write` (owner or admin by default, as before)\n  with the sdk's `requirePermission`.\n  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.\n- Manifest `permissions`.",
         "2.0.0": "conformance kit (story 3.2)\n\n### Breaking\n\n- Every error answer of the routes and the IP-rule check has the shared shape `{ error: { code, message } }` (codes\n  `MISSING_WORKSPACE_CONTEXT`, `INVALID_JSON`, `VALIDATION_ERROR`, `FORBIDDEN`, `NOT_FOUND`, and `IP_BLOCKED` for the\n  middleware's 403). Before, `error` was a plain string. Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`. The rate limiter's 429 is the SDK's and is unchanged.\n- `POST /armor/rules` and `DELETE /armor/rules` are owner/admin only (403 `FORBIDDEN` for a plain member). Before, any\n  member could block the owner's own IP. Reading rules and incidents is unchanged.\n\n### Added\n\n- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`).\n\n### Fixed\n\n- Two racing `POST /armor/rules` for one IP in one workspace could fail with a 500 (the second insert hit the unique\n  `(workspace_id, ip_or_cidr)` key). The loser now updates the winner's rule: one rule, both answer 201.",
         "1.1.0": "named buckets, per-user key, packable\n\n- `trafficArmorMiddleware({ rateLimit })` takes `bucket` (default `armor`), so an app can mount the middleware several\n  times with separate counts, and `key: \"user\"` (the signed-in user's `uid` or `id`, falling back to the IP). The\n  defaults are unchanged: bucket `armor`, keyed by IP.\n- The package can be packed and installed outside the monorepo: a `files` list, `license` Apache-2.0 with `LICENSE` and\n  `NOTICE`, and a README with a \"Using outside the monorepo\" section.",
@@ -2395,7 +2523,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "in-app-notifications",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2501,6 +2629,112 @@
             "kind": "self"
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/notifications",
+            "operationId": "list_notifications",
+            "summary": "List the caller's notifications",
+            "query": {
+              "unreadOnly": {
+                "type": "boolean",
+                "description": "Only unread ones"
+              },
+              "limit": {
+                "type": "integer",
+                "description": "At most this many (default 20)"
+              },
+              "offset": {
+                "type": "integer",
+                "description": "Skip this many"
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/notifications/unread-count",
+            "operationId": "get_unread_notification_count",
+            "summary": "How many of the caller's notifications are unread"
+          },
+          {
+            "method": "POST",
+            "path": "/notifications",
+            "operationId": "send_notification",
+            "summary": "Send a notification to a workspace member",
+            "permission": "notifications.send",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "CreateNotificationSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "info",
+                      "success",
+                      "warning",
+                      "error",
+                      "action_required"
+                    ]
+                  },
+                  "actionUrl": {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          },
+          {
+            "method": "PATCH",
+            "path": "/notifications/:id/read",
+            "operationId": "mark_notification_read",
+            "summary": "Mark one of the caller's notifications read",
+            "exempt": "self"
+          },
+          {
+            "method": "POST",
+            "path": "/notifications/mark-all-read",
+            "operationId": "mark_all_notifications_read",
+            "summary": "Mark all the caller's notifications read",
+            "exempt": "self"
+          },
+          {
+            "method": "DELETE",
+            "path": "/notifications/:id",
+            "operationId": "delete_notification",
+            "summary": "Delete one of the caller's notifications",
+            "exempt": "self"
+          }
+        ],
         "worker": {
           "package": "@tangebricks/in-app-notifications",
           "routes": [
@@ -2522,6 +2756,7 @@
         "migrations/0002_notification_idempotency.sql": "-- in-app-notifications 0002 (story 3.2): a notification sent with an Idempotency-Key is stored once.\n-- The key belongs to the sending workspace: the same key from another workspace is a different notification.\n-- Rows made before this migration have no key. Platform-wide rows (workspace_id NULL) are never sent with a key.\nALTER TABLE notif_notifications ADD COLUMN idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200);\nCREATE UNIQUE INDEX IF NOT EXISTS notif_workspace_idempotency_idx ON notif_notifications(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;\n"
       },
       "changelog": {
+        "3.1.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`). On an app with an MCP server, `list_notifications`,\n  `get_unread_notification_count` and `send_notification` (with an `idempotencyKey` argument) are tools, each the HTTP\n  request with the same `notifications.send` check; the routes that act on the caller's own notifications (exempt\n  `self`) are not, since a key acts for a workspace, not a person. `CreateNotificationSchema` is now exported from the\n  package. No behaviour change over HTTP.\n\n### Also in this version (story 3.8)\n\n- Manifest only: each `permissionExempt` entry names its `kind` (`\"self\"`), so the app's MCP tools exclude routes by type\n  rather than by reading the guard's text. No route or behaviour change.",
         "3.0.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n### Breaking\n\n- A caller refused on `POST /notifications` now gets 403 `FORBIDDEN_PERMISSION` (with\n  `permission: \"in-app-notifications/notifications.send\"`) instead of `FORBIDDEN`. A signed-in caller without a verified\n  workspace context gets 403 `FORBIDDEN_PERMISSION` too. Clients: match the new code; the status is unchanged.\n- `NotificationService.delete` is renamed `deleteForUser` (same arguments and result).\n\n### Added\n\n- `POST /notifications` checks `in-app-notifications/notifications.send` (owner or admin by default, as before) with the\n  sdk's `requirePermission`.\n  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.\n- Manifest `permissions`, and `permissionExempt` (with their guards) for marking read, marking all read and deleting:\n  they act on the caller's own notifications only.",
         "2.0.0": "conformance kit (story 3.2)\n\n### Breaking\n\n- Every error answer has the shared shape `{ error: { code, message } }` (codes `UNAUTHORIZED`, `FORBIDDEN`,\n  `MISSING_WORKSPACE_CONTEXT`, `INVALID_JSON`, `VALIDATION_ERROR`, `NOT_A_MEMBER`, `NOT_FOUND`,\n  `IDEMPOTENCY_KEY_REUSED`). Before, `error` was a plain string. Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`.\n- `PATCH /notifications/:id/read` and `DELETE /notifications/:id` need the verified workspace: without it they answer\n  400 `MISSING_WORKSPACE_CONTEXT` (they are behind the workspace guard in an assembled app, so a guarded app sees no\n  change). `NotificationService.markAsRead`, `existsForUser` and `delete` take a required `workspaceId`.\n\n### Added\n\n- `POST /notifications` honours an `Idempotency-Key` header (1 to 200 characters): the notification is stored once per\n  key in the caller's workspace. A retry with the same content (user, title, body, type, action URL and metadata)\n  answers 200 with the stored notification (`replayed: true`); the same key with different content answers 409\n  `IDEMPOTENCY_KEY_REUSED`. Racing retries store one row. Without the header nothing changes. New\n  `NotificationService.createOnce`.\n- Migration 0002: `idempotency_key` and a unique index on `(workspace_id, idempotency_key)`. Additive.\n- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`).\n\n### Fixed\n\n- `PATCH /notifications/:id/read` and `DELETE /notifications/:id` match only a notification of the caller's verified\n  workspace (or a platform-wide one). Before, a user who belongs to two workspaces could mark read or delete their\n  workspace A notification while acting in workspace B.",
         "1.0.0": "initial versioned release"
@@ -3028,7 +3263,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "metered-usage",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3118,6 +3353,113 @@
             "kind": "operator"
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "POST",
+            "path": "/meters",
+            "operationId": "define_meter",
+            "summary": "Define a meter (platform operators)",
+            "exempt": "operator",
+            "body": {
+              "from": "DefineMeterSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "aggregation": {
+                    "default": "sum",
+                    "type": "string",
+                    "enum": [
+                      "sum",
+                      "count",
+                      "max",
+                      "last"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "name"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/meters",
+            "operationId": "list_meters",
+            "summary": "List the meters"
+          },
+          {
+            "method": "POST",
+            "path": "/events",
+            "operationId": "record_usage_event",
+            "summary": "Record a usage event",
+            "permission": "usage.record",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "IngestEventSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "meterKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "value": {
+                    "default": 1,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "meterKey"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/usage",
+            "operationId": "get_usage_summary",
+            "summary": "The workspace's usage per meter",
+            "query": {
+              "windowPeriod": {
+                "type": "string",
+                "description": "The period to sum, for example 2026-12"
+              }
+            }
+          }
+        ],
         "worker": {
           "package": "@tangebricks/metered-usage",
           "routes": [
@@ -3143,6 +3485,7 @@
         "migrations/0002_workspace_scoped_idempotency.sql": "-- metered-usage 0002: usage idempotency keys are unique per workspace, not across the platform (AD-V2, story 0.7).\n--\n-- 0001 declared `meter_events.idempotency_key TEXT UNIQUE`, so a key one workspace used made another workspace's\n-- event with the same key a \"duplicate\" and its usage was never recorded. The key is now unique per\n-- (workspace_id, idempotency_key).\n--\n-- SQLite cannot drop a column-level UNIQUE, so the table is rebuilt: create the new table, copy every row, drop the\n-- old table, rename, and recreate its index. Every column, type, default, CHECK and the foreign key of 0001 is kept;\n-- 0001 defines no triggers on this table. meter_definitions and meter_aggregates are not touched.\n\nCREATE TABLE IF NOT EXISTS meter_events_v2 (\n  id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 128),\n  workspace_id TEXT NOT NULL CHECK (length(workspace_id) BETWEEN 1 AND 128),\n  meter_key TEXT NOT NULL REFERENCES meter_definitions(key) ON DELETE CASCADE,\n  value REAL NOT NULL DEFAULT 1.0,\n  idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) <= 128),\n  timestamp TEXT NOT NULL DEFAULT (datetime('now')),\n  metadata_json TEXT CHECK (metadata_json IS NULL OR length(metadata_json) <= 1024),\n  UNIQUE (workspace_id, idempotency_key)\n);\n\nINSERT INTO meter_events_v2 (id, workspace_id, meter_key, value, idempotency_key, timestamp, metadata_json)\nSELECT id, workspace_id, meter_key, value, idempotency_key, timestamp, metadata_json\nFROM meter_events\nORDER BY rowid;\n\nDROP TABLE meter_events;\n\nALTER TABLE meter_events_v2 RENAME TO meter_events;\n\nCREATE INDEX IF NOT EXISTS meter_events_ws_time_idx ON meter_events(workspace_id, meter_key, timestamp);\n"
       },
       "changelog": {
+        "2.2.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`). On an app with an MCP server, `list_meters`,\n  `record_usage_event` (with an `idempotencyKey` argument, sent as the Idempotency-Key header) and `get_usage_summary`\n  are tools; the operator's `POST /meters` is not. The body schemas are generated from `DefineMeterSchema` and\n  `IngestEventSchema`, now exported from the package. No behaviour change over HTTP.\n\n### Also in this version (story 3.8)\n\n- Manifest only: each `permissionExempt` entry names its `kind` (`\"operator\"`), so the app's MCP tools exclude routes by type\n  rather than by reading the guard's text. No route or behaviour change.",
         "2.1.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n- `POST /events` checks `metered-usage/usage.record` (every member by default, as before) with the sdk's `requirePermission`.\n- Manifest `permissions`, and `permissionExempt` for `POST /meters` (a platform-operator route, guard `platformOperatorRefusal`).\n  No behaviour change.",
         "2.0.0": "conformance kit (story 3.2)\n\n### Breaking\n\n- Every error answer has the shared shape `{ error: { code, message } }` (codes `UNAUTHORIZED`, `FORBIDDEN`,\n  `MISSING_WORKSPACE_CONTEXT`, `INVALID_JSON`, `VALIDATION_ERROR`, `METER_NOT_DEFINED`, `INVALID_VALUE`,\n  `IDEMPOTENCY_KEY_REUSED`, `INGEST_FAILED`). Before, `error` was a plain string. Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`.\n- The same idempotency key with a different meter or value is refused with 409 `IDEMPOTENCY_KEY_REUSED` and counts\n  nothing; before it was answered as a duplicate of the first event.\n- A database failure while recording an event answers 500 `INGEST_FAILED` without the database message; before it was a\n  400 carrying the raw message.\n\n### Added\n\n- `POST /events` honours the `Idempotency-Key` header (1 to 128 characters) as the same key as the body's\n  `idempotencyKey`; sending both with different values is a 400. Before, the header was ignored and a retried request\n  counted twice.\n- `ingestEvent` results carry a `code` when `ok` is false.\n- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`), with racing-write tests.\n\n### Changed\n\n- `meterRoute` reads the verified workspace (`ctx`) first, then the older `workspace` variable.",
         "1.0.0": "initial versioned release"
@@ -3881,7 +4224,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "platform-admin",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4048,6 +4391,148 @@
             "kind": "operator"
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/platform/workspaces",
+            "operationId": "platform_list_workspaces",
+            "summary": "List workspaces (platform operators)",
+            "tool": false,
+            "query": {
+              "limit": {
+                "type": "integer"
+              },
+              "after": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/platform/workspaces/:id",
+            "operationId": "platform_get_workspace",
+            "summary": "One workspace's summary (platform operators)",
+            "tool": false
+          },
+          {
+            "method": "GET",
+            "path": "/platform/users",
+            "operationId": "platform_list_users",
+            "summary": "List users by approval status (platform operators)",
+            "tool": false,
+            "query": {
+              "status": {
+                "type": "string",
+                "description": "pending, approved or rejected"
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "after": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/platform/audit/pending",
+            "operationId": "platform_list_pending_audit",
+            "summary": "Operator actions waiting for their outcome (platform operators)",
+            "tool": false,
+            "query": {
+              "limit": {
+                "type": "integer"
+              },
+              "after": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/credits",
+            "operationId": "platform_grant_credits",
+            "summary": "Grant credits to a workspace (platform operators)",
+            "exempt": "operator",
+            "body": {
+              "from": "GrantSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 32
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 177
+                  }
+                },
+                "required": [
+                  "amount",
+                  "reason",
+                  "idempotencyKey"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/suspend",
+            "operationId": "platform_suspend_workspace",
+            "summary": "Suspend a workspace (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/unsuspend",
+            "operationId": "platform_unsuspend_workspace",
+            "summary": "Unsuspend a workspace (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "PUT",
+            "path": "/platform/workspaces/:id/flags/:flagKey",
+            "operationId": "platform_set_workspace_flag",
+            "summary": "Override a feature flag for a workspace (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "DELETE",
+            "path": "/platform/workspaces/:id/flags/:flagKey",
+            "operationId": "platform_clear_workspace_flag",
+            "summary": "Clear a workspace's flag override (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/users/:uid/approve",
+            "operationId": "platform_approve_user",
+            "summary": "Approve a user (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/users/:uid/reject",
+            "operationId": "platform_reject_user",
+            "summary": "Reject a user (platform operators)",
+            "exempt": "operator"
+          }
+        ],
         "worker": {
           "package": "@tangebricks/platform-admin",
           "approvalGuard": {
@@ -4089,6 +4574,7 @@
         "migrations/0001_platform_admin.sql": "-- platform-admin 0001: the opt-in user approval gate (story 2.6).\n-- One row per signed-in user the gate has seen or an operator has decided on. Platform-wide by design: approval is a\n-- decision about a person, not about any one workspace, so the table has no workspace_id.\n-- Prefixed with pa_ so it can never collide with another brick's table.\n\nCREATE TABLE IF NOT EXISTS pa_user_approvals (\n  user_id TEXT PRIMARY KEY CHECK (length(user_id) BETWEEN 1 AND 200),\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),\n  decided_by TEXT CHECK (decided_by IS NULL OR length(decided_by) <= 200),\n  decided_at TEXT,\n  reason TEXT CHECK (reason IS NULL OR length(reason) <= 500),\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX IF NOT EXISTS pa_user_approvals_status_idx ON pa_user_approvals(status, user_id);\n"
       },
       "changelog": {
+        "2.2.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`): every platform route is operator-only (exempt\n  `operator`, or `tool: false` for the reads) and under the internal `/api/platform` prefix, so none is ever an MCP tool.\n  The credit grant's body schema is generated from `GrantSchema`, now exported from the package. No behaviour change.\n\n### Also in this version (story 3.8)\n\n- Manifest only: each `permissionExempt` entry names its `kind` (`\"operator\"`), so the app's MCP tools exclude routes by type\n  rather than by reading the guard's text. No route or behaviour change.",
         "2.1.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n- Manifest `permissionExempt`: every `/platform/*` write is a platform-operator route behind this brick's operator\n  middleware (guard `resolveOperator`), never a workspace role, so it checks no workspace permission. No behaviour change.",
         "2.0.0": "conformance kit (story 3.2)\n\n### Breaking\n\n- Every error answer has the shared shape `{ error: { code, message } }`; a grant's refusals keep `auditId` beside\n  `error`, and the approval gate's 403 keeps `status`. Before, `error` was a plain string with `code` beside it. The\n  codes are unchanged; a request with no session is now `UNAUTHORIZED`, a gate failure `INTERNAL_ERROR`, and an API key\n  caller still `API_KEY_FORBIDDEN` (now in the same shape). Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`.\n\n### Added\n\n- A user decision that changes something answers `changed: true`.\n- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`), with tests that a non-operator acting as\n  owner of another workspace is refused on every route and changes nothing, and that racing grants, suspensions and\n  approvals have one effect and one audit row. Tenant isolation is skipped with its reason recorded: every route is the\n  cross-workspace operator console, covered by the non-operator test.\n\n### Fixed\n\n- Approving an already approved user (or rejecting a rejected one) rewrote the decision and appended a second audit\n  row. It now answers 200 `{ user, changed: false, auditId: null }` and writes nothing, as a repeated suspension or flag\n  override already did.",
         "1.1.0": "a host's own operator list, and writes through views (story 2.8)\n\n- `isOperator` option: a host's own operator check, in place of `PX_PLATFORM_OPERATORS`. Only `true` admits; a resolver\n  that throws or rejects admits nobody (500 `OPERATOR_CHECK_FAILED`). Without it, nothing changes.\n- `createApprovalGate({ isOperator })`: the approval gate with the same check. `requireApprovedUser` is\n  `createApprovalGate()`, unchanged.\n- Suspension and user decisions work when `mw_workspaces` or `pa_user_approvals` is a view over the host's own table:\n  the audit row is written under the change's own rule (sdk `auditStatementWhen`) instead of after it under\n  `changes() > 0`, and the outcome is read back instead of taken from a change count. A decision and the gate's pending\n  row are inserted with `INSERT ... SELECT ... WHERE NOT EXISTS` (no upsert clause, which SQLite refuses on a view).\n  Same answers and the same rows on plain tables.\n- README: the change-count caveat under \"Through views\" is gone; the `pa_user_approvals` view contract is documented.",
@@ -4183,7 +4669,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "public-api-keys",
-        "version": "3.1.0",
+        "version": "3.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4255,6 +4741,69 @@
             ]
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/api-keys",
+            "operationId": "list_api_keys",
+            "summary": "List the workspace's API keys (masked)",
+            "permission": "api_keys.read"
+          },
+          {
+            "method": "POST",
+            "path": "/api-keys",
+            "operationId": "create_api_key",
+            "summary": "Create an API key",
+            "permission": "api_keys.create",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "CreateKeySchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "scopes": {
+                    "default": [
+                      "*"
+                    ],
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "expiresDays": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 3650
+                  },
+                  "role": {
+                    "default": "member",
+                    "type": "string",
+                    "enum": [
+                      "member",
+                      "admin"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          },
+          {
+            "method": "DELETE",
+            "path": "/api-keys/:id",
+            "operationId": "revoke_api_key",
+            "summary": "Revoke an API key",
+            "permission": "api_keys.revoke"
+          }
+        ],
         "permissionHelpers": [
           {
             "name": "keyManager",
@@ -4268,7 +4817,11 @@
           },
           "mcpAuthenticator": {
             "export": "apiKeyMcpAuthenticator",
-            "auditWith": "audit-logging.auditRecorder"
+            "auditWith": "audit-logging.auditRecorder",
+            "keyRoles": [
+              "member",
+              "admin"
+            ]
           },
           "routes": [
             {
@@ -4290,6 +4843,7 @@
         "migrations/0003_key_idempotency.sql": "-- public-api-keys 0003 (story 3.2): a key created with an Idempotency-Key is created once.\n-- idempotency_key: the key the creating request sent; unique within the workspace (another workspace's same key is a\n-- different request). idempotency_request: a SHA-256 of the request's name, scopes, role and expiry, so a retry with\n-- different content is told apart from a true retry. Keys made before this migration, or without the header, have neither.\nALTER TABLE key_api_keys ADD COLUMN idempotency_key TEXT CHECK (idempotency_key IS NULL OR length(idempotency_key) BETWEEN 1 AND 200);\nALTER TABLE key_api_keys ADD COLUMN idempotency_request TEXT CHECK (idempotency_request IS NULL OR length(idempotency_request) = 64);\nCREATE UNIQUE INDEX IF NOT EXISTS key_api_keys_idempotency_idx ON key_api_keys(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;\n"
       },
       "changelog": {
+        "3.2.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`), with their permissions and the `CreateKeySchema` body\n  (now exported from the package). Key management is never an MCP tool: this brick authenticates MCP callers, and an\n  API key can never manage keys. `worker.mcpAuthenticator.keyRoles: [\"member\", \"admin\"]` names the roles a key can\n  carry, so a route whose permission neither role holds by default is never offered as a tool. No behaviour change.",
         "3.1.0": "the app's MCP endpoint (story 3.8)\n\n### Added\n\n- `apiKeyMcpAuthenticator` (sdk `AppMcpAuthenticator`): authenticates the bearer key of a request to the assembled app's\n  MCP endpoint (`/mcp`) with the same checks as `apiKeyIdentity` (the per-IP key limiter, hash, revocation, expiry, the\n  creator re-check). It answers the key id, its workspace and its scope rule; it sets nothing on the request. Each tool\n  call is sent back into the app with the same `Authorization` header, so `apiKeyIdentity` and the route's own checks\n  decide it.\n- `apiKeyIdentity` does not count a tool call the MCP handler sends back into the app (sdk `isAppMcpSubrequest`, an\n  in-process mark no header can set) against the per-IP key limiter: the MCP request was counted once already, so one\n  tool call costs one.\n- Manifest `worker.mcpAuthenticator` (`export: \"apiKeyMcpAuthenticator\"`, `auditWith: \"audit-logging.auditRecorder\"`).\n  With it and an enabled provider of that export (audit-trail), the assembler mounts `/mcp`; without one it mounts\n  nothing and says why. The brick's own key-management routes are never MCP tools (a key can never manage keys).\n\nNo route, response or stored row changes.",
         "3.0.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n### Breaking\n\n- A caller who may not manage keys now gets 403 `FORBIDDEN_PERMISSION` (with `permission`, for example\n  `\"public-api-keys/api_keys.create\"`) instead of `FORBIDDEN`. Clients: match `FORBIDDEN_PERMISSION`; the status is still 403.\n\n### Added\n\n- Key management checks `public-api-keys/api_keys.read`, `api_keys.create` and `api_keys.revoke` (owner or admin by\n  default, as before) with the sdk's `requirePermission`. Creating a key still needs the creator to be an owner or admin,\n  whatever a resolver allows: a key never acts above its creator.\n  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.\n- Manifest `permissions` and `permissionHelpers` (`keyManager`).",
         "2.0.0": "conformance kit (story 3.2)\n\n### Breaking\n\n- Every error answer of the routes, `apiKeyIdentity`, `apiKeyMiddleware` and `requireScope` (their 401, 403, 429 and\n  503 included) has the shared shape `{ error: { code, message } }` (`requireScope` keeps `requiredScope` alongside).\n  Before, `error` was a string and the code, when there was one, sat at the top level. The codes are unchanged\n  (`INVALID_API_KEY`, `API_KEY_SCOPE`, `API_KEY_FORBIDDEN`, `API_KEY_AUTH_UNAVAILABLE`, `FORBIDDEN`), plus\n  `MISSING_WORKSPACE_CONTEXT`, `INVALID_JSON`, `VALIDATION_ERROR`, `ROLE_ABOVE_CREATOR`, `NOT_FOUND`, `UNAUTHORIZED`\n  and `RATE_LIMITED` where there was none. Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`.\n- `ApiKeyService.createKey` returns the `CreateKeyResult` union: on success `replayed` tells a new key (`rawKey: string`)\n  from a replay (`rawKey: null`); failures carry `errorCode`. Callers must narrow on `ok` and `replayed` before using\n  `rawKey`.\n\n### Added\n\n- `POST /api-keys` honours an `Idempotency-Key` header (1 to 200 characters): one key per header value in the\n  workspace. A retry with the same name, scopes, role, expiry and creator answers 200 with the stored key,\n  `rawKey: null` and `replayed: true`; anything else with that header value answers 409 `IDEMPOTENCY_KEY_REUSED`, and a\n  retry after the key it made was revoked answers 409 `IDEMPOTENCY_KEY_USED_BY_REVOKED_KEY` (send a new\n  Idempotency-Key). Racing retries create one key. Without the header nothing changes. `createKey` takes\n  `idempotencyKey`.\n- Migration 0003: `idempotency_key`, `idempotency_request` and a unique index on `(workspace_id, idempotency_key)`.\n  Additive.\n- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`).",
@@ -4394,7 +4948,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "rbac-policy",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4485,6 +5039,146 @@
             ]
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/roles",
+            "operationId": "list_roles",
+            "summary": "List the workspace's roles",
+            "permission": "roles.read"
+          },
+          {
+            "method": "POST",
+            "path": "/roles",
+            "operationId": "create_role",
+            "summary": "Create a custom role",
+            "permission": "roles.write",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "CreateRoleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "permissions": {
+                    "default": [],
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "resource": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "action": {
+                          "type": "string",
+                          "maxLength": 256
+                        }
+                      },
+                      "required": [
+                        "resource",
+                        "action"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/roles/assign",
+            "operationId": "assign_role",
+            "summary": "Assign a role to a workspace member",
+            "permission": "roles.assign",
+            "body": {
+              "from": "AssignRoleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "roleId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "userId",
+                  "roleId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/roles/revoke",
+            "operationId": "revoke_role",
+            "summary": "Revoke a role from a workspace member",
+            "permission": "roles.assign",
+            "body": {
+              "from": "AssignRoleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "roleId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "userId",
+                  "roleId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/policies/check",
+            "operationId": "check_permission",
+            "summary": "Whether the caller holds a permission",
+            "query": {
+              "permission": {
+                "type": "string",
+                "description": "A brick permission, as brick/resource.action"
+              },
+              "resource": {
+                "type": "string",
+                "description": "A custom permission's resource (with action)"
+              },
+              "action": {
+                "type": "string",
+                "description": "A custom permission's action (with resource)"
+              }
+            }
+          }
+        ],
         "worker": {
           "package": "@tangebricks/rbac-policy",
           "permissionResolver": {
@@ -4520,6 +5214,7 @@
         "migrations/0003_assignment_membership.sql": "-- rbac-policy 0003 (story 3.4): which membership an assignment was made in.\n-- member_since copies the member's mw_members.joined_at when the role is assigned. A brick permission granted through\n-- the role counts only while the user is still a member with that same joined_at, so removing a member and inviting them\n-- again drops every assignment they had. Assignments made before this migration have no value; for them the grant\n-- counts only if assigned_at is at or after the current membership's joined_at.\nALTER TABLE rbac_role_assignments ADD COLUMN member_since TEXT;\n"
       },
       "changelog": {
+        "3.1.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`), with the permission each checks, its query parameters\n  and its body schema (generated from `CreateRoleSchema` and `AssignRoleSchema`, now exported from the package). On an\n  app with an MCP server, `check_permission` is a tool (the HTTP request, with the same checks); the role routes are\n  not, since their permissions are owner-only and no API key can hold them. No behaviour change over HTTP.",
         "3.0.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n### Breaking\n\n- `POST /roles`, `/roles/assign` and `/roles/revoke` are the workspace owner's alone: `rbac-policy/roles.write` and\n  `roles.assign` are owner-only and not delegable. A member holding `roles:write` or `roles:assign` (a delegate) is\n  now refused with 403 `FORBIDDEN_PERMISSION` (before, a delegate could create and assign roles within their own\n  grants). `GET /roles` likewise checks `roles.read` (owner only). Clients: match `FORBIDDEN_PERMISSION`, whose\n  detail field is `permission` (the qualified id), not `required`.\n- Role permissions with a namespaced resource (`<brick>/<resource>`) must have a literal action: `*` there, or a\n  malformed namespaced resource, is 400 `INVALID_PERMISSION`.\n- Migration 0003 must be applied before this version runs (an assembled app applies it with the rest).\n\n### Added\n\n- Provides the `permission-resolver` capability: `permissionResolverMiddleware` (manifest `worker.permissionResolver`,\n  mounted by the assembler on every API route) sets the resolver every brick's `requirePermission` asks. It decides\n  with `decideBrickPermission`: the caller's workspace role is one of the declared default roles, or the permission\n  is delegable (not owner-only, not `delegable: false`), the request was not made with an API key, and a custom role\n  assigned to the caller grants exactly `<brick>/<resource>:<action>`. Wildcard and unqualified grants never cover a\n  brick permission (they still work for a builder's own `requirePermission(resource, action)`). Grants are read once\n  per request; a database error refuses (503 `PERMISSION_CHECK_FAILED`), never allows.\n- An assignment counts for brick permissions only while the user is a member, and only if it was made during the\n  current membership: migration 0003 adds `rbac_role_assignments.member_since` (the member's `joined_at` when the role\n  was assigned; assigning again refreshes it). Removing a member and inviting them ag […]",
         "2.0.0": "conformance kit (story 3.2)\n\n### Breaking\n\n- Every error answer has the shared shape `{ error: { code, message } }`, with detail fields beside `error`.\n  `requirePermission` answers 403 `{ error: { code: \"PERMISSION_DENIED\", message: \"Permission denied\" }, required }`;\n  `GRANT_EXCEEDS_CALLER` keeps `missing`, `INVALID_PERMISSION` / `UNKNOWN_PERMISSION` keep `invalid`. New codes:\n  `UNAUTHORIZED`, `MISSING_WORKSPACE_CONTEXT`, `CUSTOM_ROLES_DISABLED`, `INVALID_JSON`, `VALIDATION_ERROR`,\n  `ROLE_NOT_FOUND`, `MEMBERSHIP_UNAVAILABLE`, `INTERNAL_ERROR`. Before, `error` was a plain string and `code` sat\n  beside it. Clients: read `body.error.code` (and `body.error.message`) instead of a string `body.error` or a top-level `code`.\n- `POST /roles/revoke` for a role that does not exist in the caller's workspace answers 404 `ROLE_NOT_FOUND`, as assign\n  does. Before, it answered 200 `{ success: false }` (nothing of the other workspace changed).\n- `RbacService.createRole` writes `rbac_roles.idempotency_key`, so migration 0002 must be applied before this version\n  runs (an assembled app applies it with the rest).\n\n### Added\n\n- `POST /roles` honours an `Idempotency-Key` header (1 to 200 characters): the role is stored once per key in the\n  caller's workspace. A retry with the same role answers 200 with the stored role (`replayed: true`); the same key for a\n  different role answers 409 `IDEMPOTENCY_KEY_REUSED`. Racing retries store one role. New `RbacService.createRoleOnce`.\n- Migration 0002: `rbac_roles.idempotency_key` and a unique index on `(workspace_id, idempotency_key)`. Additive. The\n  key is never returned by `GET /roles`.\n- Runs the shared brick conformance kit (`test/conformance.workerd.test.ts`).\n\n### Fixed\n\n- Two racing assigns of the same role to the same user failed the second with a 500 (check, then insert).\n  `assignRole` now inserts with `INSERT OR IGNORE` on the primary key: both succeed and one row is stored.\n- `createRole` writes the role and its permission […]",
         "1.0.1": "packable (story 2.8)\n\n- The package can be packed and installed outside the monorepo: a `files` list, `license` Apache-2.0 with `LICENSE` and\n  `NOTICE`, and a README with a \"Using outside the monorepo\" section. No behaviour change.",
@@ -4798,7 +5493,7 @@
         "manifestVersion": 2,
         "kind": "brick",
         "id": "subscription-plans",
-        "version": "4.1.0",
+        "version": "4.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -5039,6 +5734,158 @@
             "kind": "webhook"
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/plans",
+            "operationId": "list_plans",
+            "summary": "List the plans"
+          },
+          {
+            "method": "POST",
+            "path": "/plans",
+            "operationId": "upsert_plan",
+            "summary": "Create or update a plan (platform operators)",
+            "exempt": "operator",
+            "body": {
+              "from": "CreatePlanSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "priceCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "billingInterval": {
+                    "type": "string",
+                    "enum": [
+                      "month",
+                      "year",
+                      "one_time"
+                    ]
+                  },
+                  "features": {
+                    "default": {},
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": [
+                        "boolean",
+                        "number",
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "priceCents",
+                  "billingInterval"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/plans/webhook",
+            "operationId": "receive_plan_payment_webhook",
+            "summary": "The payment provider's signed notification",
+            "exempt": "webhook"
+          },
+          {
+            "method": "GET",
+            "path": "/subscriptions/current",
+            "operationId": "get_current_subscription",
+            "summary": "The workspace's subscription"
+          },
+          {
+            "method": "POST",
+            "path": "/subscriptions/change",
+            "operationId": "change_subscription",
+            "summary": "Switch the workspace to another plan",
+            "permission": "subscriptions.change",
+            "body": {
+              "from": "ChangePlanSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "planId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/subscriptions/checkout",
+            "operationId": "start_subscription_checkout",
+            "summary": "Start paying for a priced plan",
+            "permission": "subscriptions.change",
+            "body": {
+              "from": "CheckoutSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "customerPhone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{8,15}$"
+                  }
+                },
+                "required": [
+                  "planId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/subscriptions/cancel",
+            "operationId": "cancel_subscription",
+            "summary": "Cancel the workspace's subscription",
+            "permission": "subscriptions.cancel",
+            "body": {
+              "from": "CancelPlanSchema",
+              "required": false,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "immediately": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        ],
         "worker": {
           "package": "@tangebricks/subscription-plans",
           "routes": [
@@ -5133,6 +5980,7 @@
         "migrations/0003_plan_orders.sql": "-- subscription-plans 0003 (story 3.7): paid plan changes wait for a verified payment.\n-- One row per checkout a workspace starts for a priced plan. The plan, the amount (the plan's price in the currency's\n-- minor unit when the checkout started, which is what the provider charges) and the currency are stored when the\n-- provider order is created; the verified webhook is checked against this row, never against the request.\n-- status moves once: 'pending' to 'applied' (the UPDATE that claims it writes apply_token, and the subscription change\n-- in the same batch only happens if that token is the row's), or 'pending' to 'mismatch' (the provider's paid order\n-- differs from this row; terminal, audited, nothing changes).\n-- refilled is 1 once the plan's credits for the paid period are granted (or there are none to grant);\n-- refill_retry_after is when the sweep may try a failed grant again.\n-- user_id is nullable: a user's erasure anonymizes it and keeps the money record.\nCREATE TABLE IF NOT EXISTS sub_plan_orders (\n  order_id TEXT PRIMARY KEY CHECK (length(order_id) BETWEEN 1 AND 64),\n  workspace_id TEXT NOT NULL,\n  user_id TEXT,\n  plan_id TEXT NOT NULL,\n  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),\n  currency TEXT NOT NULL CHECK (length(currency) = 3),\n  provider_ref TEXT,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'mismatch')),\n  apply_token TEXT,\n  refilled INTEGER NOT NULL DEFAULT 0 CHECK (refilled IN (0, 1)),\n  refill_retry_after TEXT,\n  created_at TEXT NOT NULL DEFAULT (datetime('now')),\n  applied_at TEXT\n);\n\nCREATE INDEX IF NOT EXISTS sub_plan_orders_workspace_idx ON sub_plan_orders(workspace_id, plan_id, status, created_at);\nCREATE INDEX IF NOT EXISTS sub_plan_orders_refill_idx ON sub_plan_orders(status, refilled, refill_retry_after);\n"
       },
       "changelog": {
+        "4.2.0": "routes declared one by one (story 6.11)\n\n### Added\n\n- Declares its routes one by one in the manifest (`httpRoutes`), with the permission or exemption of each and the body\n  schemas (generated from the route schemas, now exported from the package). On an app with an MCP server,\n  `get_current_subscription`, `change_subscription`, `start_subscription_checkout` and `cancel_subscription` are tools\n  (the same permission checks and the same checkout rate-limit bucket as over HTTP); the operator's `POST /plans`, the\n  payment webhook and the public `GET /plans` are not. No behaviour change over HTTP.",
         "4.1.0": "paid refills are marked paid (story 6.9)\n\n- The credit refill of a verified plan payment (`plan-credits:<plan>:order:<orderId>`) is granted with `{ paid: true }`,\n  so credit-wallet 2.1.0 and later records that the workspace has paid (`walletCharger.hasPaid`). llm-gateway uses that\n  to keep such a workspace out of its shared unpaid share of the daily AI cap. A free plan's period grant is not paid.\n- A verified payment for a plan with no `planCredits` grants nothing and is recorded with the wallet's `markPaid`\n  (`plan-order:<orderId>`, `paidPlanMarkKey`) instead. A mark that fails leaves the order unrefilled, so the sweep or a\n  replayed webhook tries again. A wallet without `markPaid` (older than 2.1.0) records nothing.\n- The structural `PlanCreditCharger.grant` takes the optional trailing `metadata` and `options` arguments. A wallet older\n  than 2.1.0 ignores them, and the grant is unchanged.",
         "4.0.0": "paid plan changes only after a verified payment (story 3.7)\n\n### Breaking\n\n- A priced plan's credits (`planCredits`) are no longer granted on read, on a plan change or by the sweep. They are\n  granted only when a verified payment applies the plan, once per paid order (ledger key\n  `plan-credits:<plan>:order:<orderId>`). A plan priced 0 is granted per credit period as before\n  (`plan-credits:<plan>:<period>`). Before, a workspace that reached a priced plan by any path got its credits each\n  period, paid or not. This includes a switch to a cheaper priced plan through `POST /subscriptions/change`: it still\n  works for a paid workspace and keeps the period end, but grants no credits.\n- The 402 `PAYMENT_REQUIRED` message of `POST /subscriptions/change` now points at `POST /subscriptions/checkout`. The\n  status and code are unchanged.\n- A priced plan whose paid period has ended falls back to the default tier on the next read. That covers a renewal that\n  was not paid and a plan set to cancel at period end. The row is rewritten (active, ten years) and the lapse is audited\n  as `subscription.plan_lapsed`. Before, a priced plan kept its features after its period ended.\n- A default tier priced above 0 is refused: the routes do not build when `planCatalog` prices it, and provisioning\n  refuses such a plan and inserts nothing.\n\n### Added\n\n- `POST /subscriptions/checkout { planId, customerPhone? }` (owner or admin: `subscription-plans/subscriptions.change`)\n  records a pending plan order for the plan's price and creates the provider order. Nothing about the subscription\n  changes. 201 `{ order, order_id, payment_session_id }`; 404 `PLAN_NOT_FOUND`; 400 `PLAN_NOT_PRICED` (a free plan:\n  use `/subscriptions/change`); 409 `CHECKOUT_PENDING` (a checkout for that plan has waited less than 30 minutes); 400\n  `CUSTOMER_DETAILS_REQUIRED` (Cashfree without a phone); 503 `NOT_CONFIGURED` or `NOTIFY_URL_UNAVAILABLE`; 502 for a\n  provider error.\n- `POST /plans/webhook`, the provider's n […]",
         "3.0.0": "permissions (story 3.4: rbac-policy on every mutating route)\n\n### Breaking\n\n- A caller refused on `POST /subscriptions/change` or `/subscriptions/cancel` now gets 403\n  `{ error: { code: \"FORBIDDEN_PERMISSION\", message }, permission: \"subscription-plans/subscriptions.change\" }` (or\n  `.cancel`). Before: `FORBIDDEN`. Clients: match `FORBIDDEN_PERMISSION` (the status is still 403). A signed-in caller\n  without a verified workspace context still gets 403, with the new code.\n\n### Added\n\n- The two routes check `subscription-plans/subscriptions.change` and `subscription-plans/subscriptions.cancel` (owner or\n  admin by default, as before) with the sdk's `requirePermission`.\n  With rbac-policy installed, a custom role passes only through an exact grant of the qualified permission (resource `<brick>/<resource>`, action `<action>`); wildcard and unqualified grants never count, and an owner-only permission is never delegated.\n- Manifest `permissions`, and `permissionExempt` for `POST /plans` (a platform-operator route, guard `platformOperatorRefusal`).",

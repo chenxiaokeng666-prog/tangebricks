@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.0 — routes declared one by one (story 6.11)
+
+### Added
+
+- Declares its routes one by one in the manifest (`httpRoutes`). On an app with an MCP server, `list_ip_rules`,
+  `add_ip_rule`, `remove_ip_rule` and `list_armor_incidents` are tools, each the HTTP request with the same
+  `ip_rules.write` check. The body schemas are generated from `AddRuleSchema` and `RemoveRuleSchema`, now exported from
+  the package. No behaviour change over HTTP.
+
 ## 3.0.0 — permissions (story 3.4: rbac-policy on every mutating route)
 
 ### Breaking

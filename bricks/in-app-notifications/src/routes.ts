@@ -6,7 +6,7 @@ import { NotificationService, type NotificationType } from "./notifications.ts";
 import { notificationMiddleware, type NotificationEnv } from "./middleware.ts";
 import { NOTIFICATION_PERMISSIONS } from "./permissions.ts";
 
-const CreateNotificationSchema = z.object({
+export const CreateNotificationSchema = z.object({
   userId: z.string().min(1).max(128).optional(),
   title: z.string().min(1).max(255),
   body: z.string().min(1).max(1024),

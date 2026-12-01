@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "d7591960eb3323bb29af8ee87ccbb5588f016c648787d3e6ad5b0cb007ad2257",
+  "catalogVersion": "9add34321cd7c150943a7eeed9f8130faafcc32985bf2fd0f210bd40cfbcfd8a",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -579,7 +579,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.5.0",
+        "version": "2.6.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -1002,6 +1002,57 @@ export const catalog: Catalog = {
             "reason": "auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace",
             "guard": "auth.handler",
             "kind": "auth"
+          }
+        ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/auth/methods",
+            "operationId": "get_auth_methods",
+            "summary": "What this app offers for signing in",
+            "tool": false
+          },
+          {
+            "method": "POST",
+            "path": "/auth/signup",
+            "operationId": "sign_up",
+            "summary": "Create an account",
+            "exempt": "auth"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/login",
+            "operationId": "log_in",
+            "summary": "Sign in with a password",
+            "exempt": "auth"
+          },
+          {
+            "method": "POST",
+            "path": "/auth/logout",
+            "operationId": "log_out",
+            "summary": "End the caller's session",
+            "exempt": "auth"
+          },
+          {
+            "method": "GET",
+            "path": "/auth/me",
+            "operationId": "get_current_user",
+            "summary": "The signed-in user and session",
+            "tool": false
+          },
+          {
+            "method": "POST",
+            "path": "/auth/magic-link/confirm",
+            "operationId": "confirm_magic_link",
+            "summary": "Complete an emailed sign-in link",
+            "exempt": "auth"
+          },
+          {
+            "method": "ALL",
+            "path": "/auth/*",
+            "operationId": "auth_handler",
+            "summary": "The auth library's own endpoints",
+            "exempt": "auth"
           }
         ],
         "settingRules": [
@@ -2051,7 +2102,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "edge-traffic-armor",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2122,6 +2173,81 @@ export const catalog: Catalog = {
               "owner",
               "admin"
             ]
+          }
+        ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/armor/rules",
+            "operationId": "list_ip_rules",
+            "summary": "List the workspace's IP rules"
+          },
+          {
+            "method": "POST",
+            "path": "/armor/rules",
+            "operationId": "add_ip_rule",
+            "summary": "Add an IP rule",
+            "permission": "ip_rules.write",
+            "body": {
+              "from": "AddRuleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ipOrCidr": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 45
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "block",
+                      "challenge"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "ipOrCidr",
+                  "action"
+                ]
+              }
+            }
+          },
+          {
+            "method": "DELETE",
+            "path": "/armor/rules",
+            "operationId": "remove_ip_rule",
+            "summary": "Remove an IP rule",
+            "permission": "ip_rules.write",
+            "body": {
+              "from": "RemoveRuleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ipOrCidr": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 45
+                  }
+                },
+                "required": [
+                  "ipOrCidr"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/armor/incidents",
+            "operationId": "list_armor_incidents",
+            "summary": "List the workspace's traffic incidents"
           }
         ],
         "worker": {
@@ -2330,7 +2456,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "in-app-notifications",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -2434,6 +2560,112 @@ export const catalog: Catalog = {
             "reason": "self-scoped: deletes one of the caller's own notifications; ownership-guarded by user id",
             "guard": "service.deleteForUser(notifId, user.uid",
             "kind": "self"
+          }
+        ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/notifications",
+            "operationId": "list_notifications",
+            "summary": "List the caller's notifications",
+            "query": {
+              "unreadOnly": {
+                "type": "boolean",
+                "description": "Only unread ones"
+              },
+              "limit": {
+                "type": "integer",
+                "description": "At most this many (default 20)"
+              },
+              "offset": {
+                "type": "integer",
+                "description": "Skip this many"
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/notifications/unread-count",
+            "operationId": "get_unread_notification_count",
+            "summary": "How many of the caller's notifications are unread"
+          },
+          {
+            "method": "POST",
+            "path": "/notifications",
+            "operationId": "send_notification",
+            "summary": "Send a notification to a workspace member",
+            "permission": "notifications.send",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "CreateNotificationSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "info",
+                      "success",
+                      "warning",
+                      "error",
+                      "action_required"
+                    ]
+                  },
+                  "actionUrl": {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          },
+          {
+            "method": "PATCH",
+            "path": "/notifications/:id/read",
+            "operationId": "mark_notification_read",
+            "summary": "Mark one of the caller's notifications read",
+            "exempt": "self"
+          },
+          {
+            "method": "POST",
+            "path": "/notifications/mark-all-read",
+            "operationId": "mark_all_notifications_read",
+            "summary": "Mark all the caller's notifications read",
+            "exempt": "self"
+          },
+          {
+            "method": "DELETE",
+            "path": "/notifications/:id",
+            "operationId": "delete_notification",
+            "summary": "Delete one of the caller's notifications",
+            "exempt": "self"
           }
         ],
         "worker": {
@@ -2944,7 +3176,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "metered-usage",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3032,6 +3264,113 @@ export const catalog: Catalog = {
             "reason": "platform-operator route: gated by the operator check (platformOperatorRefusal), no workspace role may call it",
             "guard": "platformOperatorRefusal",
             "kind": "operator"
+          }
+        ],
+        "httpRoutes": [
+          {
+            "method": "POST",
+            "path": "/meters",
+            "operationId": "define_meter",
+            "summary": "Define a meter (platform operators)",
+            "exempt": "operator",
+            "body": {
+              "from": "DefineMeterSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "aggregation": {
+                    "default": "sum",
+                    "type": "string",
+                    "enum": [
+                      "sum",
+                      "count",
+                      "max",
+                      "last"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "name"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/meters",
+            "operationId": "list_meters",
+            "summary": "List the meters"
+          },
+          {
+            "method": "POST",
+            "path": "/events",
+            "operationId": "record_usage_event",
+            "summary": "Record a usage event",
+            "permission": "usage.record",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "IngestEventSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "meterKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "value": {
+                    "default": 1,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "meterKey"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/usage",
+            "operationId": "get_usage_summary",
+            "summary": "The workspace's usage per meter",
+            "query": {
+              "windowPeriod": {
+                "type": "string",
+                "description": "The period to sum, for example 2026-12"
+              }
+            }
           }
         ],
         "worker": {
@@ -3772,7 +4111,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "platform-admin",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -3939,6 +4278,148 @@ export const catalog: Catalog = {
             "kind": "operator"
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/platform/workspaces",
+            "operationId": "platform_list_workspaces",
+            "summary": "List workspaces (platform operators)",
+            "tool": false,
+            "query": {
+              "limit": {
+                "type": "integer"
+              },
+              "after": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/platform/workspaces/:id",
+            "operationId": "platform_get_workspace",
+            "summary": "One workspace's summary (platform operators)",
+            "tool": false
+          },
+          {
+            "method": "GET",
+            "path": "/platform/users",
+            "operationId": "platform_list_users",
+            "summary": "List users by approval status (platform operators)",
+            "tool": false,
+            "query": {
+              "status": {
+                "type": "string",
+                "description": "pending, approved or rejected"
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "after": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/platform/audit/pending",
+            "operationId": "platform_list_pending_audit",
+            "summary": "Operator actions waiting for their outcome (platform operators)",
+            "tool": false,
+            "query": {
+              "limit": {
+                "type": "integer"
+              },
+              "after": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/credits",
+            "operationId": "platform_grant_credits",
+            "summary": "Grant credits to a workspace (platform operators)",
+            "exempt": "operator",
+            "body": {
+              "from": "GrantSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 32
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 177
+                  }
+                },
+                "required": [
+                  "amount",
+                  "reason",
+                  "idempotencyKey"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/suspend",
+            "operationId": "platform_suspend_workspace",
+            "summary": "Suspend a workspace (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/workspaces/:id/unsuspend",
+            "operationId": "platform_unsuspend_workspace",
+            "summary": "Unsuspend a workspace (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "PUT",
+            "path": "/platform/workspaces/:id/flags/:flagKey",
+            "operationId": "platform_set_workspace_flag",
+            "summary": "Override a feature flag for a workspace (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "DELETE",
+            "path": "/platform/workspaces/:id/flags/:flagKey",
+            "operationId": "platform_clear_workspace_flag",
+            "summary": "Clear a workspace's flag override (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/users/:uid/approve",
+            "operationId": "platform_approve_user",
+            "summary": "Approve a user (platform operators)",
+            "exempt": "operator"
+          },
+          {
+            "method": "POST",
+            "path": "/platform/users/:uid/reject",
+            "operationId": "platform_reject_user",
+            "summary": "Reject a user (platform operators)",
+            "exempt": "operator"
+          }
+        ],
         "worker": {
           "package": "@tangebricks/platform-admin",
           "approvalGuard": {
@@ -4064,7 +4545,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "public-api-keys",
-        "version": "3.1.0",
+        "version": "3.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4136,6 +4617,69 @@ export const catalog: Catalog = {
             ]
           }
         ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/api-keys",
+            "operationId": "list_api_keys",
+            "summary": "List the workspace's API keys (masked)",
+            "permission": "api_keys.read"
+          },
+          {
+            "method": "POST",
+            "path": "/api-keys",
+            "operationId": "create_api_key",
+            "summary": "Create an API key",
+            "permission": "api_keys.create",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "CreateKeySchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "scopes": {
+                    "default": [
+                      "*"
+                    ],
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "expiresDays": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 3650
+                  },
+                  "role": {
+                    "default": "member",
+                    "type": "string",
+                    "enum": [
+                      "member",
+                      "admin"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          },
+          {
+            "method": "DELETE",
+            "path": "/api-keys/:id",
+            "operationId": "revoke_api_key",
+            "summary": "Revoke an API key",
+            "permission": "api_keys.revoke"
+          }
+        ],
         "permissionHelpers": [
           {
             "name": "keyManager",
@@ -4149,7 +4693,11 @@ export const catalog: Catalog = {
           },
           "mcpAuthenticator": {
             "export": "apiKeyMcpAuthenticator",
-            "auditWith": "audit-logging.auditRecorder"
+            "auditWith": "audit-logging.auditRecorder",
+            "keyRoles": [
+              "member",
+              "admin"
+            ]
           },
           "routes": [
             {
@@ -4266,7 +4814,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "rbac-policy",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4355,6 +4903,146 @@ export const catalog: Catalog = {
             "defaultRoles": [
               "owner"
             ]
+          }
+        ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/roles",
+            "operationId": "list_roles",
+            "summary": "List the workspace's roles",
+            "permission": "roles.read"
+          },
+          {
+            "method": "POST",
+            "path": "/roles",
+            "operationId": "create_role",
+            "summary": "Create a custom role",
+            "permission": "roles.write",
+            "idempotencyKey": "optional",
+            "body": {
+              "from": "CreateRoleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "permissions": {
+                    "default": [],
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "resource": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "action": {
+                          "type": "string",
+                          "maxLength": 256
+                        }
+                      },
+                      "required": [
+                        "resource",
+                        "action"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/roles/assign",
+            "operationId": "assign_role",
+            "summary": "Assign a role to a workspace member",
+            "permission": "roles.assign",
+            "body": {
+              "from": "AssignRoleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "roleId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "userId",
+                  "roleId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/roles/revoke",
+            "operationId": "revoke_role",
+            "summary": "Revoke a role from a workspace member",
+            "permission": "roles.assign",
+            "body": {
+              "from": "AssignRoleSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "roleId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "userId",
+                  "roleId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "GET",
+            "path": "/policies/check",
+            "operationId": "check_permission",
+            "summary": "Whether the caller holds a permission",
+            "query": {
+              "permission": {
+                "type": "string",
+                "description": "A brick permission, as brick/resource.action"
+              },
+              "resource": {
+                "type": "string",
+                "description": "A custom permission's resource (with action)"
+              },
+              "action": {
+                "type": "string",
+                "description": "A custom permission's action (with resource)"
+              }
+            }
           }
         ],
         "worker": {
@@ -4655,7 +5343,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "subscription-plans",
-        "version": "4.1.0",
+        "version": "4.2.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4894,6 +5582,158 @@ export const catalog: Catalog = {
             "reason": "payment provider webhook: no caller and no workspace; authenticated by the provider's signature over the raw body (verifyWebhook)",
             "guard": "verifyWebhook",
             "kind": "webhook"
+          }
+        ],
+        "httpRoutes": [
+          {
+            "method": "GET",
+            "path": "/plans",
+            "operationId": "list_plans",
+            "summary": "List the plans"
+          },
+          {
+            "method": "POST",
+            "path": "/plans",
+            "operationId": "upsert_plan",
+            "summary": "Create or update a plan (platform operators)",
+            "exempt": "operator",
+            "body": {
+              "from": "CreatePlanSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "priceCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "billingInterval": {
+                    "type": "string",
+                    "enum": [
+                      "month",
+                      "year",
+                      "one_time"
+                    ]
+                  },
+                  "features": {
+                    "default": {},
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": [
+                        "boolean",
+                        "number",
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "priceCents",
+                  "billingInterval"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/plans/webhook",
+            "operationId": "receive_plan_payment_webhook",
+            "summary": "The payment provider's signed notification",
+            "exempt": "webhook"
+          },
+          {
+            "method": "GET",
+            "path": "/subscriptions/current",
+            "operationId": "get_current_subscription",
+            "summary": "The workspace's subscription"
+          },
+          {
+            "method": "POST",
+            "path": "/subscriptions/change",
+            "operationId": "change_subscription",
+            "summary": "Switch the workspace to another plan",
+            "permission": "subscriptions.change",
+            "body": {
+              "from": "ChangePlanSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "planId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/subscriptions/checkout",
+            "operationId": "start_subscription_checkout",
+            "summary": "Start paying for a priced plan",
+            "permission": "subscriptions.change",
+            "body": {
+              "from": "CheckoutSchema",
+              "required": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "customerPhone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{8,15}$"
+                  }
+                },
+                "required": [
+                  "planId"
+                ]
+              }
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/subscriptions/cancel",
+            "operationId": "cancel_subscription",
+            "summary": "Cancel the workspace's subscription",
+            "permission": "subscriptions.cancel",
+            "body": {
+              "from": "CancelPlanSchema",
+              "required": false,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "immediately": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
           }
         ],
         "worker": {

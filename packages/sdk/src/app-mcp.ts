@@ -4,7 +4,8 @@
 // request: it is re-entered into the app (`dispatch`, the app's own fetch) with the caller's `Authorization: Bearer`
 // header, so every guard the route has applies unchanged (identity, workspace, scope, permission, rate limits), and the
 // tool result carries the route's own status and body. Nothing else of the caller's request is passed on: no cookie, no
-// workspace header, no other credential.
+// workspace header, no other credential. The one header a tool sets from its arguments is Idempotency-Key (story 6.11),
+// from the `idempotencyKey` argument of a tool whose route reads it.
 //
 // - Authentication: only a scoped API key in `Authorization: Bearer <key>`, checked by the authenticator the app is
 //   assembled with (public-api-keys). A cookie is never read. With no authenticator the assembler does not mount this.
@@ -53,6 +54,11 @@ export interface AppMcpTool {
   /** Whether the tool takes a `body` argument: not at all, optionally, or always. */
   body: "none" | "optional" | "required";
   readOnly: boolean;
+  /**
+   * Story 6.11: whether the route reads an `Idempotency-Key` header. Then the tool takes an `idempotencyKey` argument
+   * (1 to 200 characters), sent as that header and as nothing else; a tool without this refuses the argument.
+   */
+  idempotencyKey?: "optional" | "required";
   /** The brick that serves the route, when the OpenAPI document names one. */
   brick?: string;
   inputSchema: Record<string, unknown>;
@@ -205,12 +211,30 @@ function describeTool(tool: AppMcpTool) {
   };
 }
 
-type Built = { ok: true; url: string; body: string | undefined } | { ok: false; message: string };
+type Built = { ok: true; url: string; body: string | undefined; idempotencyKey?: string } | { ok: false; message: string };
+
+/** The longest `idempotencyKey` argument a tool accepts. */
+const MAX_IDEMPOTENCY_KEY = 200;
 
 /** The HTTP request a tool call stands for, from the tool's declared arguments only. */
 export function buildToolRequest(tool: AppMcpTool, args: Record<string, unknown>, origin: string): Built {
-  const known = new Set([...tool.pathParams, ...tool.queryParams, ...(tool.body === "none" ? [] : ["body"])]);
+  const known = new Set([
+    ...tool.pathParams,
+    ...tool.queryParams,
+    ...(tool.body === "none" ? [] : ["body"]),
+    ...(tool.idempotencyKey ? ["idempotencyKey"] : []),
+  ]);
   for (const key of Object.keys(args)) if (!known.has(key)) return { ok: false, message: `unknown argument "${key.slice(0, 60)}"` };
+  // Story 6.11: the Idempotency-Key header, from its own argument only.
+  let idempotencyKey: string | undefined;
+  if (tool.idempotencyKey) {
+    const value = args.idempotencyKey;
+    if (value === undefined) {
+      if (tool.idempotencyKey === "required") return { ok: false, message: `"idempotencyKey" is required` };
+    } else if (typeof value !== "string" || value.length === 0 || value.length > MAX_IDEMPOTENCY_KEY || !/^[!-~]+$/.test(value)) {
+      return { ok: false, message: `"idempotencyKey" must be 1 to ${MAX_IDEMPOTENCY_KEY} visible ASCII characters` };
+    } else idempotencyKey = value;
+  }
   let path = tool.path;
   for (const name of tool.pathParams) {
     const value = args[name];
@@ -240,7 +264,7 @@ export function buildToolRequest(tool: AppMcpTool, args: Record<string, unknown>
       return { ok: false, message: `"body" must be an object` };
     } else body = JSON.stringify(value);
   }
-  return { ok: true, url: url.toString(), body };
+  return { ok: true, url: url.toString(), body, ...(idempotencyKey !== undefined ? { idempotencyKey } : {}) };
 }
 
 function toolsOf(set: AppMcpOptions["tools"]): readonly AppMcpTool[] {
@@ -464,6 +488,7 @@ export function createAppMcpHandler(options: AppMcpOptions) {
           const ip = request.headers.get("cf-connecting-ip");
           if (ip) headers.set("cf-connecting-ip", ip);
           if (built.body !== undefined) headers.set("content-type", "application/json");
+          if (built.idempotencyKey !== undefined) headers.set("idempotency-key", built.idempotencyKey);
           let executionCtx: unknown;
           try {
             executionCtx = c.executionCtx;

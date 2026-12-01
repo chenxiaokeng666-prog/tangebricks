@@ -3,6 +3,13 @@
 `@tangebricks/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
 changes are listed here.
 
+## Story 6.11 — the idempotencyKey tool argument
+
+- `AppMcpTool.idempotencyKey` (`"optional"` or `"required"`): the route reads an `Idempotency-Key` header. Its tool then
+  takes an `idempotencyKey` argument (1 to 200 visible ASCII characters), which `buildToolRequest` returns and the handler
+  sends as the sub-request's `Idempotency-Key` header, and as nothing else. A tool without it refuses the argument as
+  unknown. No other header of the caller's is forwarded, the caller's own `Idempotency-Key` included.
+
 ## Story 6.18 — IPv6 /64 and global rate-limit keys
 
 - A rule keyed by `"ip"` counts an IPv6 caller by its /64 (`rateLimitIpKey`, exported): one subscriber usually holds a

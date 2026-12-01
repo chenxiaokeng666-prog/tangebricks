@@ -115,6 +115,7 @@ describe("the assembler knows no brick", () => {
     expect(names.has("createWalletRoutes")).toBe(true);
     expect(sources.map((s) => s.file).sort()).toEqual([
       "assemble.ts",
+      "declared-routes.ts",
       "hash.ts",
       "identity-stub.ts",
       "index.ts",

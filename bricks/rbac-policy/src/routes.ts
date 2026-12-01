@@ -35,7 +35,7 @@ const PERMISSION_PART = /^(\*|[a-z][a-z0-9_.-]{0,63})$/;
 const BRICK_RESOURCE = /^(?=.{1,64}$)[a-z][a-z0-9-]{0,39}\/[a-z][a-z0-9_-]{0,31}$/;
 const BRICK_ACTION = /^[a-z][a-z0-9_-]{0,31}$/;
 
-const CreateRoleSchema = z.object({
+export const CreateRoleSchema = z.object({
   name: z.string().min(1).max(64),
   description: z.string().max(255).optional(),
   // The format of each part is checked after normalising (validatePermissions), so a bad one gets INVALID_PERMISSION.
@@ -50,7 +50,7 @@ const CreateRoleSchema = z.object({
     .default([]),
 });
 
-const AssignRoleSchema = z.object({
+export const AssignRoleSchema = z.object({
   userId: z.string().min(1).max(200),
   roleId: z.string().min(1).max(200),
 });

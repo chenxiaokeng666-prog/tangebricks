@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.2.0 — routes declared one by one (story 6.11)
+
+### Added
+
+- Declares its routes one by one in the manifest (`httpRoutes`), with the permission or exemption of each and the body
+  schemas (generated from the route schemas, now exported from the package). On an app with an MCP server,
+  `get_current_subscription`, `change_subscription`, `start_subscription_checkout` and `cancel_subscription` are tools
+  (the same permission checks and the same checkout rate-limit bucket as over HTTP); the operator's `POST /plans`, the
+  payment webhook and the public `GET /plans` are not. No behaviour change over HTTP.
+
 ## 4.1.0 — paid refills are marked paid (story 6.9)
 
 - The credit refill of a verified plan payment (`plan-credits:<plan>:order:<orderId>`) is granted with `{ paid: true }`,

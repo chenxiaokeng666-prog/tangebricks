@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "edge-traffic-armor",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "trust": "first-party",
   "provides": [
     "waf-protection"
@@ -57,6 +57,81 @@
         "owner",
         "admin"
       ]
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/armor/rules",
+      "operationId": "list_ip_rules",
+      "summary": "List the workspace's IP rules"
+    },
+    {
+      "method": "POST",
+      "path": "/armor/rules",
+      "operationId": "add_ip_rule",
+      "summary": "Add an IP rule",
+      "permission": "ip_rules.write",
+      "body": {
+        "from": "AddRuleSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "ipOrCidr": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 45
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "block",
+                "challenge"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "ipOrCidr",
+            "action"
+          ]
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/armor/rules",
+      "operationId": "remove_ip_rule",
+      "summary": "Remove an IP rule",
+      "permission": "ip_rules.write",
+      "body": {
+        "from": "RemoveRuleSchema",
+        "required": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "ipOrCidr": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 45
+            }
+          },
+          "required": [
+            "ipOrCidr"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/armor/incidents",
+      "operationId": "list_armor_incidents",
+      "summary": "List the workspace's traffic incidents"
     }
   ],
   "worker": {

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "core-auth",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "trust": "first-party",
   "provides": [
     "user-identity",
@@ -456,6 +456,57 @@
       "reason": "auth endpoints: Better Auth's own handler (sign-in, password reset, sessions), outside any workspace",
       "guard": "auth.handler",
       "kind": "auth"
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/auth/methods",
+      "operationId": "get_auth_methods",
+      "summary": "What this app offers for signing in",
+      "tool": false
+    },
+    {
+      "method": "POST",
+      "path": "/auth/signup",
+      "operationId": "sign_up",
+      "summary": "Create an account",
+      "exempt": "auth"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "operationId": "log_in",
+      "summary": "Sign in with a password",
+      "exempt": "auth"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/logout",
+      "operationId": "log_out",
+      "summary": "End the caller's session",
+      "exempt": "auth"
+    },
+    {
+      "method": "GET",
+      "path": "/auth/me",
+      "operationId": "get_current_user",
+      "summary": "The signed-in user and session",
+      "tool": false
+    },
+    {
+      "method": "POST",
+      "path": "/auth/magic-link/confirm",
+      "operationId": "confirm_magic_link",
+      "summary": "Complete an emailed sign-in link",
+      "exempt": "auth"
+    },
+    {
+      "method": "ALL",
+      "path": "/auth/*",
+      "operationId": "auth_handler",
+      "summary": "The auth library's own endpoints",
+      "exempt": "auth"
     }
   ],
   "worker": {

@@ -73,10 +73,22 @@ describe("Story 10.5 — Outbound OpenAPI 3.1.0 spec generation and /openapi.jso
         type: "apiKey",
       });
 
-      // Every enabled brick's routePrefixes must appear in paths with tags and x-px-brick
+      // Every enabled brick appears in paths with tags and x-px-brick: a brick that declares its routes (story 6.11) with
+      // exactly its declared operations (a wildcard handler aside), any other with a placeholder per route prefix.
       for (const brickEntry of preset.bricks as Array<string | { id: string }>) {
         const brickId = typeof brickEntry === "string" ? brickEntry : brickEntry.id;
         const manifest = catalog.bricks[brickId]!.manifest;
+        if (manifest.httpRoutes) {
+          for (const route of manifest.httpRoutes) {
+            if (route.method === "ALL" || route.path.includes("*")) continue;
+            const routePath = `/api${route.path.replace(/:([A-Za-z0-9_]+)/g, "{$1}")}`;
+            const operation = spec.paths[routePath]?.[route.method.toLowerCase()] as Record<string, unknown> | undefined;
+            expect(operation, `${brickId} ${route.method} ${routePath}`).toBeDefined();
+            expect(operation!.operationId).toBe(route.operationId);
+            expect(operation!["x-px-brick"]).toBe(brickId);
+          }
+          continue;
+        }
         for (const prefix of manifest.routePrefixes) {
           const routePath = `/api/${prefix}`;
           expect(spec.paths[routePath]).toBeDefined();
@@ -253,10 +265,22 @@ describe("Story 10.5 — Outbound OpenAPI 3.1.0 spec generation and /openapi.jso
       expect(body).toEqual(item.expectedSpec);
       expect(body.openapi).toBe("3.1.0");
 
-      // Verify every route prefix mounted by the blueprint's bricks and entities is in openapi.json.paths
+      // Verify every route mounted by the blueprint's bricks and entities is in openapi.json.paths: a brick that declares
+      // its routes (story 6.11) with each declared operation at its resolved path and method (the wildcard auth handler
+      // aside), any other brick with its /api/<prefix> placeholder.
       for (const b of item.blueprint.bricks) {
         const brickId = typeof b === "string" ? b : b.id;
         const manifest = catalog.bricks[brickId]!.manifest;
+        if (manifest.httpRoutes) {
+          for (const route of manifest.httpRoutes) {
+            if (route.method === "ALL" || route.path.includes("*")) continue;
+            const path = `/api${route.path.replace(/:([A-Za-z0-9_]+)/g, "{$1}")}`;
+            const operation = (body.paths[path] as Record<string, Record<string, unknown>> | undefined)?.[route.method.toLowerCase()];
+            expect(operation, `${item.name} missing ${route.method} ${path}`).toBeDefined();
+            expect(operation!.operationId, `${item.name} ${route.method} ${path}`).toBe(route.operationId);
+          }
+          continue;
+        }
         for (const prefix of manifest.routePrefixes) {
           expect(body.paths[`/api/${prefix}`], `${item.name} missing /api/${prefix}`).toBeDefined();
         }
@@ -277,8 +301,10 @@ describe("Story 10.5 — Outbound OpenAPI 3.1.0 spec generation and /openapi.jso
             mountedApiPrefixes.add(`/api/${seg}`);
           }
         }
+        // A declaring brick's operations sit below its prefix (/api/armor/rules), not at it.
         for (const prefixPath of mountedApiPrefixes) {
-          expect(body.paths[prefixPath], `${item.name} Hono route prefix ${prefixPath}`).toBeDefined();
+          const covered = Object.keys(body.paths).some((p) => p === prefixPath || p.startsWith(`${prefixPath}/`));
+          expect(covered, `${item.name} Hono route prefix ${prefixPath}`).toBe(true);
         }
       }
     }
