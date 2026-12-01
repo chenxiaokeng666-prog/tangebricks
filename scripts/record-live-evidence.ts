@@ -25,9 +25,10 @@ export function runRecordLiveCli(argv: string[] = process.argv.slice(2)): number
     for (const e of res.errors) console.error(`  - ${e}`);
     return 1;
   }
-  if (res.recorded.length === 0) {
+  for (const r of res.relabelled) console.log(`evidence:record-live: ${r} relabelled to the label its content is pinned to (KNOWN_HAND_EDITS)`);
+  if (res.recorded.length === 0 && res.relabelled.length === 0) {
     console.log(`evidence:record-live: no new live runs; ${INTEGRITY_REL} unchanged.`);
-  } else {
+  } else if (res.recorded.length > 0) {
     console.log(`evidence:record-live: recorded ${res.recorded.length} live run(s) in ${INTEGRITY_REL}:`);
     for (const r of res.recorded) console.log(`  - ${r}`);
     console.log("Now run pnpm readme:generate so the README shows the new run dates.");
