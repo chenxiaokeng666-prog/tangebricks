@@ -292,18 +292,26 @@ export function uploadMetadata(input: DeployInput, databaseId: string, withWorkf
     bindings,
     annotations: {
       "workers/message": `projectx-poc ${input.bundle.sha256}`,
-      ...(fingerprint ? { "projectx/fingerprint": fingerprint } : {}),
+      ...(fingerprint ? { "workers/tag": fingerprintTag(fingerprint) } : {}),
     },
   };
 }
+
+/**
+ * The annotation keys Cloudflare accepts on a script or version upload, and their lengths (multipart upload metadata):
+ * anything else in `annotations` gets the whole upload refused. Story 6.16: a custom "projectx/fingerprint" key made
+ * every upload from this provisioner fail, so the fingerprint now rides in `workers/tag`, cut to the tag's 25 characters.
+ */
+const UPLOAD_ANNOTATION_LIMITS: Readonly<Record<string, number>> = { "workers/message": 100, "workers/tag": 25 };
+
+/** The upload fingerprint as it is stored on a version: its first 25 hex characters (100 bits), the `workers/tag` limit. */
+const fingerprintTag = (fingerprint: string): string => fingerprint.slice(0, UPLOAD_ANNOTATION_LIMITS["workers/tag"]);
 
 function versionMatchesTarget(v: { id: string; metadata?: Record<string, unknown> }, fingerprint: string, expectedAnnotation: string): boolean {
   const meta = v.metadata as { annotations?: Record<string, string> } | undefined;
   const annotations = meta?.annotations;
   if (!annotations) return false;
-  if (annotations["projectx/fingerprint"]) {
-    return annotations["projectx/fingerprint"] === fingerprint;
-  }
+  if (annotations["workers/tag"]) return annotations["workers/tag"] === fingerprintTag(fingerprint);
   return annotations["workers/message"] === expectedAnnotation;
 }
 
@@ -773,9 +781,13 @@ const HISTORY_COLUMNS =
 
 /** Records the lock this deploy put live in the history table (adding the column to an older table), so planDeploy can diff against it. */
 async function storeLock(client: Client, databaseId: string, lock: ProjectLock, historyId: string | null, nowIso: () => string): Promise<void> {
-  await client.queryDatabase(databaseId, [{ sql: `CREATE TABLE IF NOT EXISTS ${DEPLOY_HISTORY_TABLE} (${HISTORY_COLUMNS}, lock_json TEXT)` }]);
-  const [columns] = await client.queryDatabase(databaseId, [{ sql: `SELECT name FROM pragma_table_info('${DEPLOY_HISTORY_TABLE}') WHERE name = 'lock_json'` }]);
-  if (columns!.results.length === 0) await client.queryDatabase(databaseId, [{ sql: `ALTER TABLE ${DEPLOY_HISTORY_TABLE} ADD COLUMN lock_json TEXT` }]);
+  // Story 6.16: read first and write only what is missing, so a deploy that changes nothing makes no write call (H10's
+  // secondRunChangesNothing); an unconditional CREATE TABLE IF NOT EXISTS is a write even when the table is there.
+  const [columns] = await client.queryDatabase(databaseId, [{ sql: `SELECT name FROM pragma_table_info('${DEPLOY_HISTORY_TABLE}')` }]);
+  const columnNames = new Set(columns!.results.map((r) => String(r.name)));
+  if (columnNames.size === 0)
+    await client.queryDatabase(databaseId, [{ sql: `CREATE TABLE IF NOT EXISTS ${DEPLOY_HISTORY_TABLE} (${HISTORY_COLUMNS}, lock_json TEXT)` }]);
+  else if (!columnNames.has("lock_json")) await client.queryDatabase(databaseId, [{ sql: `ALTER TABLE ${DEPLOY_HISTORY_TABLE} ADD COLUMN lock_json TEXT` }]);
   const [row] = await client.queryDatabase(databaseId, [{ sql: `SELECT version_id FROM ${DEPLOY_TABLE} WHERE id = 1` }]);
   const versionId = (row?.results[0] as { version_id?: string } | undefined)?.version_id ?? null;
   const text = JSON.stringify(lock);

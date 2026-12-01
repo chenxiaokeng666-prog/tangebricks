@@ -232,3 +232,61 @@ describe("what the files say when re-read", () => {
     expect(verdict(h12, { checks: { widgetShowsLiveBalance: true } }).verdict).toBe("fail");
   });
 });
+
+// Story 6.16: the proof project deploys with no payment provider, so create-order fails closed (503 NOT_CONFIGURED, no order;
+// story 0.9). That refusal is the payment step that must not move the widget, as the fake gateway's unpaid order was.
+describe("the deployed shape: no payment provider configured", () => {
+  let bare: { calls: H12Calls; result: H12Result };
+  let bareWorld: Awaited<ReturnType<typeof rehearsalWorld>>;
+  beforeAll(async () => {
+    bareWorld = await rehearsalWorld({}, { gateway: false });
+    bare = await runH12({
+      clock: () => performance.now(),
+      commandStart: performance.now(),
+      createClient: (now) => bareWorld.cloudflareClient(now),
+      names,
+      databaseId: "db-1",
+      url: URL_BASE,
+      accessKey: KEY,
+      fetchUrl: bareWorld.fetchUrl,
+      hide: createRedactor([TOKEN, ACCOUNT, KEY]),
+      nowIso: () => "2026-12-01T00:00:00.000Z",
+      deployedVersionFromH10: null,
+      widgetClient: (o) => createWalletClient({ baseUrl: o.baseUrl, workspaceId: o.workspaceId, headers: o.headers, fetch: o.send }),
+      mount: mountCreditWidget,
+      page: jsdomPageDriver(bareWorld.fetchUrl),
+      scanned: scanned(),
+    });
+  }, 180_000);
+  afterAll(() => bareWorld?.db.close());
+  const bareTampered = (edit: (c: H12Calls) => void) => {
+    const calls = clone(bare.calls);
+    edit(calls);
+    const text = canonical12(calls);
+    return evaluate(text, { ...bare.result, callsSha256: sha(text) });
+  };
+
+  test("create-order is refused with NOT_CONFIGURED and no order, the widget does not move, and all four checks hold", () => {
+    expect(bare.result.completed).toBe(true);
+    expect(bare.calls.facts.server.createOrder).toEqual({ status: 503, hasOrderId: false, code: "NOT_CONFIGURED" });
+    expect(bare.calls.facts.server.verifyUnpaid).toBeNull();
+    expect(bare.calls.facts.server.topUp?.why).toMatch(/no payment provider configured/);
+    const evaluation = evaluate(bare.calls, bare.result);
+    expect(Object.keys(evaluation.checks).sort()).toEqual([...FOUR].sort());
+    expect(Object.values(evaluation.checks).every(Boolean)).toBe(true);
+    expect(evaluation.notes.join("\n")).toMatch(/503 NOT_CONFIGURED/);
+  });
+
+  test("any other answer to create-order fails 'follows the server': another code, another status, or an order id with the refusal", () => {
+    for (const edit of [
+      (c: H12Calls) => void (c.facts.server.createOrder!.code = "PAYMENT_ERROR"),
+      (c: H12Calls) => void delete c.facts.server.createOrder!.code,
+      (c: H12Calls) => void (c.facts.server.createOrder!.status = 500),
+      (c: H12Calls) => void (c.facts.server.createOrder!.status = 200),
+      (c: H12Calls) => void (c.facts.server.createOrder!.hasOrderId = true),
+      (c: H12Calls) => void (obs(c, "A: after creating an order that is not paid").shown = "5"),
+    ]) {
+      expect(bareTampered(edit).checks.balanceFollowsTheServer ?? false).toBe(false);
+    }
+  });
+});

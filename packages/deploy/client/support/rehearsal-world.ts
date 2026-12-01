@@ -35,7 +35,11 @@ export interface Breaks {
   rest?: (call: { n: number; sql: string; params: string }) => "drop" | "lose" | undefined;
 }
 
-export async function rehearsalWorld(breaks: Breaks = {}) {
+/**
+ * Story 6.16: `gateway: false` mounts the wallet with no payment provider, as the assembled proof project deploys it (payments
+ * fail closed since story 0.9: create-order answers 503 NOT_CONFIGURED). By default a fake gateway is passed by the host.
+ */
+export async function rehearsalWorld(breaks: Breaks = {}, options: { gateway?: boolean } = {}) {
   const db = createSqliteD1();
   await applyMigration(db, mwMigration);
   await applyMigration(db, walletMigration);
@@ -49,7 +53,14 @@ export async function rehearsalWorld(breaks: Breaks = {}) {
   app.use("/api/wallet/*", workspaceMiddleware);
   app.use("/api/payments/create-order", workspaceMiddleware);
   // Story 3.11: the H12 deployment this rehearses re-fetched the order on verify; a host-passed gateway now opts in to that.
-  app.route("/api", createWalletRoutes({ gateway: createFakeGateway(), clientVerifyCredits: true, currency: "INR", creditsPerUnit: 1, minOrderAmount: 1 }));
+  app.route(
+    "/api",
+    createWalletRoutes(
+      options.gateway === false
+        ? { currency: "INR", creditsPerUnit: 1, minOrderAmount: 1 }
+        : { gateway: createFakeGateway(), clientVerifyCredits: true, currency: "INR", creditsPerUnit: 1, minOrderAmount: 1 },
+    ),
+  );
   const gated = createGatedWorker({
     app: app as never,
     demoHtml: existsSync(DEMO_PAGE_FILE) ? readFileSync(DEMO_PAGE_FILE, "utf8") : "<!doctype html><title>stand-in</title>",

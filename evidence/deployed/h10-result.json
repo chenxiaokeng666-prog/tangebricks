@@ -1,17 +1,20 @@
 {
   "schema": 1,
-  "commandStartedAt": "2026-10-21T03:23:00.872Z",
-  "finishedAt": "2026-10-21T03:24:03.094Z",
+  "commandStartedAt": "2026-12-01T05:22:46.440Z",
+  "finishedAt": "2026-12-01T05:24:23.992Z",
   "completed": true,
-  "secondsToCorrectAnswer": 16.695,
-  "callsSha256": "26d40c3d7d807e752315139c96e4d5c993497abf46f6544c136df8fb5e0093a1",
+  "secondsToCorrectAnswer": 27.863,
+  "callsSha256": "9084d8f629f17d5edf53c1122c87d824ab8695f3a964c4d4b573fbcce6f2afa7",
   "leakScan": {
-    "filesScanned": 892,
+    "filesScanned": 4567,
     "found": [],
     "scannedFor": [
       "token",
       "accountId",
-      "accessKey"
+      "accessKey",
+      "rootSecret",
+      "controlPlaneSecret",
+      "webhookSecret"
     ]
   }
 }

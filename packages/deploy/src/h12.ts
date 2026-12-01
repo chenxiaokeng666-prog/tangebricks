@@ -56,7 +56,11 @@ export interface H12Facts {
   observations: H12Observation[];
   server: {
     spend: { amount: number; status: number; balanceAfter: number | null } | null;
-    createOrder: { status: number; hasOrderId: boolean } | null;
+    /**
+     * The create-order step. `code` is the error code of a refusal (story 6.16): a project with no payment provider
+     * configured answers 503 NOT_CONFIGURED and creates no order (payments fail closed since story 0.9).
+     */
+    createOrder: { status: number; hasOrderId: boolean; code?: string } | null;
     verifyUnpaid: { status: number; credited: boolean | null; reported: string | null } | null;
     topUp: { via: "d1-rest"; amount: number; client: string; why: string } | null;
   };
@@ -118,19 +122,9 @@ export const SPEND = 200;
 export const TOP_UP = 500;
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/**
- * Story 6.15 rename shim: H12 was recorded live before the packages were renamed from @poc/* to @tangebricks/*, and a
- * scanned file changed only by that rename is still the file the run scanned. When its hash differs, it is compared once
- * more with every "@tangebricks/" in its text mapped back to "@poc/", and only an exact match is accepted; any other edit
- * still leaves the check unreported. Story 6.16 removes this shim once H12 is re-recorded live.
- */
-export const RENAME_SHIM_6_15 = { from: "@tangebricks/", to: "@poc/" } as const;
-
-/** Whether a scanned file's text now is the text the run hashed (exactly, or but for the 6.15 package rename). */
-export function scannedAsRecorded(recorded: string | undefined, text: string): boolean {
-  if (recorded === undefined) return false;
-  if (recorded === sha256(text)) return true;
-  return text.includes(RENAME_SHIM_6_15.from) && recorded === sha256(text.replaceAll(RENAME_SHIM_6_15.from, RENAME_SHIM_6_15.to));
+/** Whether a scanned file's text now is exactly the text the run hashed. */
+function scannedAsRecorded(recorded: string | undefined, text: string): boolean {
+  return recorded !== undefined && recorded === sha256(text);
 }
 export const canonical12 = (calls: H12Calls): string => `${JSON.stringify(calls, null, 2)}\n`;
 export const formatCredits = (n: number): string => n.toLocaleString("en-US");
@@ -292,10 +286,16 @@ export async function runH12(deps: H12Deps): Promise<{ calls: H12Calls; result: 
       await widgetA.refresh();
       await look("A: after spending through the API", "A", A.user, A.id, widgetA);
 
-      // The deployed project's payment gateway is the fake one, which never reports an order as paid, so a top-up cannot be
-      // completed through the API. An order is created and checked to show that, and the credit itself is added over REST.
+      // A top-up cannot be completed through the deployed API: the proof project has no payment provider configured, so the
+      // payment routes fail closed (503 NOT_CONFIGURED, no order; story 0.9), and a project with the old fake gateway created
+      // an order it never reported as paid. The order is asked for and the answer recorded either way; the credit itself is
+      // added over REST, and the widget must not move on the payment step.
       const order = await api("server-change", "POST", "/api/payments/create-order", A.user, A.id, { amount: 100 });
-      facts.server.createOrder = { status: order.status, hasOrderId: typeof order.json?.order_id === "string" };
+      facts.server.createOrder = {
+        status: order.status,
+        hasOrderId: typeof order.json?.order_id === "string",
+        ...(typeof order.json?.code === "string" ? { code: order.json.code } : {}),
+      };
       if (typeof order.json?.order_id === "string") {
         const verified = await api("server-change", "POST", "/api/payments/verify", A.user, null, { order_id: order.json.order_id });
         facts.server.verifyUnpaid = {
@@ -318,7 +318,10 @@ export async function runH12(deps: H12Deps): Promise<{ calls: H12Calls; result: 
         via: "d1-rest",
         amount: TOP_UP,
         client: "owner-topup",
-        why: "the deployed project's gateway is the fake one, which never reports an order as paid, so the API cannot complete a top-up",
+        why:
+          facts.server.createOrder.code === "NOT_CONFIGURED"
+            ? "the deployed project has no payment provider configured, so its payment routes fail closed and the API cannot complete a top-up"
+            : "the deployed project's gateway is the fake one, which never reports an order as paid, so the API cannot complete a top-up",
       };
       await widgetA.refresh();
       await look("A: after a top-up", "A", A.user, A.id, widgetA);
@@ -465,8 +468,9 @@ export function evaluateH12(input: H12EvaluationInput): H12Evaluation {
       spent.shown === formatCredits(afterSpend) &&
       spent.restBalance === afterSpend &&
       spent.shown !== a1.shown &&
-      server.createOrder.status === 200 &&
-      server.createOrder.hasOrderId &&
+      // an unpaid order was created, or (story 6.16) the project refused to create one because no payment provider is configured
+      ((server.createOrder.status === 200 && server.createOrder.hasOrderId) ||
+        (server.createOrder.status === 503 && !server.createOrder.hasOrderId && server.createOrder.code === "NOT_CONFIGURED")) &&
       ordered.shown === spent.shown &&
       ordered.restBalance === afterSpend &&
       server.topUp.via === "d1-rest" &&
@@ -476,6 +480,10 @@ export function evaluateH12(input: H12EvaluationInput): H12Evaluation {
       topped.shown !== ordered.shown &&
       spent.history[0]?.includes("h12 spend") === true &&
       topped.history[0]?.includes("topped up by the proof") === true;
+    if (server.createOrder.code === "NOT_CONFIGURED")
+      notes.push(
+        "the deployed project has no payment provider configured, so creating an order was refused (503 NOT_CONFIGURED) and no order exists; the credit was added over the D1 REST endpoint",
+      );
     if (server.verifyUnpaid)
       notes.push(
         `the deployed project's payment check on an unpaid order said "${server.verifyUnpaid.reported}" (credited: ${server.verifyUnpaid.credited}), so a top-up through the API cannot complete here; the credit was added over the D1 REST endpoint`,

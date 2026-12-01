@@ -90,6 +90,8 @@ interface Script {
   addressEnabled: boolean;
 }
 
+// Kept here, not imported from the provisioner, so the fake checks the provisioner against the documented rule, not itself.
+const UPLOAD_ANNOTATION_LIMITS: Record<string, number> = { "workers/message": 100, "workers/tag": 25 };
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const envelope = (result: unknown) => ({ success: true, errors: [], messages: [], result });
 const failure = (status: number, code: number, message: string) =>
@@ -136,6 +138,21 @@ export function createFakeCloudflare(options: FakeOptions) {
     const assets = metadata.assets as { jwt?: unknown } | undefined;
     if (assets === undefined) return null;
     if (typeof assets.jwt !== "string" || !assetCompletions.has(assets.jwt)) return failure(400, 10021, "assets.jwt is not a valid completion token");
+    return null;
+  };
+  /**
+   * The `annotations` of an upload's metadata: only the documented keys (workers/message up to 100 characters, workers/tag up to
+   * 25) are accepted; any other key, or a value that is not a string or is too long, refuses the whole upload (story 6.16).
+   */
+  const checkUploadAnnotations = (metadata: Record<string, unknown>): Response | null => {
+    const annotations = metadata.annotations;
+    if (annotations === undefined) return null;
+    if (typeof annotations !== "object" || annotations === null || Array.isArray(annotations)) return failure(400, 10021, "annotations must be an object");
+    for (const [key, value] of Object.entries(annotations)) {
+      const limit = UPLOAD_ANNOTATION_LIMITS[key];
+      if (limit === undefined) return failure(400, 10021, `annotations: unknown key ${key}`);
+      if (typeof value !== "string" || value.length > limit) return failure(400, 10021, `annotations: ${key} must be a string of at most ${limit} characters`);
+    }
     return null;
   };
 
@@ -420,6 +437,8 @@ export function createFakeCloudflare(options: FakeOptions) {
       if (typeof metadata.compatibility_date !== "string") return failure(400, 10021, "metadata.compatibility_date is missing");
       const assetRefusal = checkUploadAssets(metadata as Record<string, unknown>);
       if (assetRefusal) return assetRefusal;
+      const annotationRefusal = checkUploadAnnotations(metadata as Record<string, unknown>);
+      if (annotationRefusal) return annotationRefusal;
       const bindings = metadata.bindings ?? [];
       const names = new Set<string>();
       for (const b of bindings) {
@@ -498,6 +517,8 @@ export function createFakeCloudflare(options: FakeOptions) {
       if (typeof metadata.compatibility_date !== "string") return failure(400, 10021, "metadata.compatibility_date is missing");
       const assetRefusal = checkUploadAssets(metadata as Record<string, unknown>);
       if (assetRefusal) return assetRefusal;
+      const annotationRefusal = checkUploadAnnotations(metadata as Record<string, unknown>);
+      if (annotationRefusal) return annotationRefusal;
       const bindings = metadata.bindings ?? [];
       const script = scripts.get(name);
       if (!script) return failure(404, 10007, "This Worker does not exist on your account");
