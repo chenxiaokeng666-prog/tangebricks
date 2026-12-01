@@ -1,30 +1,30 @@
 {
-  "inputsHash": "b2ee5b7faeef9fba7cf29d3ff5b5696c714c0d8ac2f14694f22dc112c186f440",
+  "inputsHash": "3db317ed038b29b82d9e67417db033f07e7847eab343bee4f0b4547900abc7d7",
   "generatedBy": "node scripts/verify.ts",
   "verdicts": {
     "H0": {
       "verdict": "pass",
       "measured": "1/1 checks",
       "reasons": [],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H1": {
       "verdict": "pass",
       "measured": "111 lines",
       "reasons": [],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H2": {
       "verdict": "pass",
       "measured": "0.499 ratio",
       "reasons": [],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H3": {
       "verdict": "pass",
       "measured": "4/4 checks",
       "reasons": [],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H5": {
       "verdict": "pass",
@@ -33,25 +33,25 @@
         "from the run that started 2026-10-21T06:56:57.397Z",
         "20 runs, 1000 operations, 0 with an unknown outcome (0.0%), 0 violating runs"
       ],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H6": {
       "verdict": "pass",
       "measured": "5/5 checks",
       "reasons": [],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H7": {
       "verdict": "pass",
-      "measured": "0.422 seconds",
+      "measured": "0.368 seconds",
       "reasons": [],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H8": {
       "verdict": "pass",
       "measured": "7/7 checks",
       "reasons": [],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H9": {
       "verdict": "pass",
@@ -69,13 +69,13 @@
         "calls to Cloudflare's API: 15, of which 0 could write (none); none of them touched another Worker or any Workflow",
         "not shown: the CPU time itself (no analytics permission), whether an error 1102 was the CPU or the memory limit, any plan but the free one"
       ],
-      "recordedAt": "2026-11-30T18:39:41.173Z"
+      "recordedAt": "2026-12-01T06:01:29.756Z"
     },
     "H10": {
       "verdict": "pass",
-      "measured": "16.695 seconds",
+      "measured": "27.863 seconds",
       "reasons": [
-        "from the run that started 2026-10-21T03:23:00.872Z",
+        "from the run that started 2026-12-01T05:22:46.440Z",
         "the project bundles to the same bytes on a rebuild",
         "the fourth run uploaded the same bundle as the first"
       ],
@@ -96,8 +96,8 @@
       "verdict": "pass",
       "measured": "4/4 checks",
       "reasons": [
-        "from the run that started 2026-10-21T05:36:08.661Z",
-        "the deployed project's payment check on an unpaid order said \"ACTIVE\" (credited: false), so a top-up through the API cannot complete here; the credit was added over the D1 REST endpoint",
+        "from the run that started 2026-12-01T05:24:29.974Z",
+        "the deployed project has no payment provider configured, so creating an order was refused (503 NOT_CONFIGURED) and no order exists; the credit was added over the D1 REST endpoint",
         "the deployed page, run in jsdom with the key in its address fragment, shows 1,534 (D1 holds 1534)",
         "the owner's look at the page in a browser is recorded with their words and is not a check",
         "the owner looked at the page (2026-10-21T05:52:00Z) and said: \"see (and two screenshots of the page, one for each shortcut)\" (recorded, not a check)",
@@ -107,8 +107,8 @@
     }
   },
   "provenance": {
-    "generatedAt": "2026-11-30T18:36:41.990Z",
-    "gitSha": "c3be584f59387e41170856b2b5e0b795ef0d7aeb",
+    "generatedAt": "2026-12-01T05:58:58.326Z",
+    "gitSha": "c633ae25032885f5c6355c932213a55e5778bcd0",
     "gitDirty": false,
     "generator": "scripts/verify.ts",
     "inputKind": "measured"

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ProjectLock } from "@tangebricks/assembler";
 import { describePlan, planLockChanges, planMigrations } from "./plan-core.ts";
 import type { PlannedBrick, PlannedMigration, PlannedSetting } from "./plan-core.ts";
-import { DEPLOY_HISTORY_TABLE, DEPLOY_TABLE, MIGRATIONS_TABLE, fingerprintOf, readAccountState, uploadMetadata } from "./deploy.ts";
+import { DEPLOY_HISTORY_TABLE, DEPLOY_TABLE, MIGRATIONS_TABLE, fingerprintOf, readAccountState, uploadMetadata, versionAnnotationReader } from "./deploy.ts";
 import type { DeployInput } from "./deploy.ts";
 import { assetsHashOf } from "./assets.ts";
 
@@ -105,7 +105,7 @@ export async function planDeploy(input: DeployPlanInput): Promise<DeployPlan> {
       if (recorded?.version_id !== live) reasons.push("drift");
       const versions = (await client.listVersions(names.script)) ?? [];
       const liveVersion = versions.find((v) => v.id === (recorded?.version_id ?? live));
-      const annotations = (liveVersion?.metadata as { annotations?: Record<string, string> } | undefined)?.annotations;
+      const annotations = liveVersion ? await versionAnnotationReader(client, names.script)(liveVersion) : undefined;
       if (annotations?.["workers/message"] !== `projectx-poc ${input.bundle.sha256}`) reasons.push("bundle");
       const wanted = uploadMetadata(input, databaseId, true).bindings.map(shapeBinding).sort(byName);
       const have = ((await client.getScriptBindings(names.script)) ?? []).map(shapeDeployedBinding).sort(byName);

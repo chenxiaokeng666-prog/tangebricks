@@ -133,9 +133,20 @@
       "runTimestamp": "2026-11-30T11:59:45.614Z",
       "status": "recorded"
     },
-    "evidence/deployed/h10-result.json": {
+    "evidence/deployed/attempts/2026-12-01T05-24-23-997Z-h10-result.json": {
       "sha256": "f68a215c1a4aa8460a98e057a3bd3a86d12558e72ff1acbdf94f17e5705a89c6",
       "runTimestamp": "2026-10-21T03:23:00.872Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-12-01T05-24-38-487Z-h12-result.json": {
+      "sha256": "6f97f7e206fdcd604d2f55dc7370637f8e9064109556ac91c095d08cdf214e8a",
+      "runTimestamp": "2026-10-21T05:36:08.661Z",
+      "status": "hand-edited, unverified",
+      "note": "result file edited by hand on 2026-10-28 (commit 8f83415) without a re-run"
+    },
+    "evidence/deployed/h10-result.json": {
+      "sha256": "4a09733543b0bf1e52a119fad305426d9ecf82f02c215cb155cc112648d807b3",
+      "runTimestamp": "2026-12-01T05:22:46.440Z",
       "status": "recorded"
     },
     "evidence/deployed/h11-result.json": {
@@ -144,10 +155,9 @@
       "status": "recorded"
     },
     "evidence/deployed/h12-result.json": {
-      "sha256": "6f97f7e206fdcd604d2f55dc7370637f8e9064109556ac91c095d08cdf214e8a",
-      "runTimestamp": "2026-10-21T05:36:08.661Z",
-      "status": "hand-edited, unverified",
-      "note": "result file edited by hand on 2026-10-28 (commit 8f83415) without a re-run"
+      "sha256": "f010e58754c7d43067b1e820c5706678c756d957820c39b7fd32c5a149035c03",
+      "runTimestamp": "2026-12-01T05:24:29.974Z",
+      "status": "recorded"
     },
     "evidence/deployed/h5-hosted-result.json": {
       "sha256": "b8d6aee4213845936606a0cdad81fd391dc73e91c07ae93ee6e7bb76c6827ef6",

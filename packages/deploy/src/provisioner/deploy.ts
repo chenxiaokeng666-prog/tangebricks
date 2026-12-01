@@ -292,19 +292,57 @@ export function uploadMetadata(input: DeployInput, databaseId: string, withWorkf
     bindings,
     annotations: {
       "workers/message": `projectx-poc ${input.bundle.sha256}`,
-      ...(fingerprint ? { "projectx/fingerprint": fingerprint } : {}),
+      ...(fingerprint ? { "workers/tag": fingerprintTag(fingerprint) } : {}),
     },
   };
 }
 
-function versionMatchesTarget(v: { id: string; metadata?: Record<string, unknown> }, fingerprint: string, expectedAnnotation: string): boolean {
-  const meta = v.metadata as { annotations?: Record<string, string> } | undefined;
-  const annotations = meta?.annotations;
-  if (!annotations) return false;
-  if (annotations["projectx/fingerprint"]) {
-    return annotations["projectx/fingerprint"] === fingerprint;
-  }
-  return annotations["workers/message"] === expectedAnnotation;
+/**
+ * The annotation keys Cloudflare accepts on a script or version upload, and their lengths (multipart upload metadata):
+ * anything else in `annotations` gets the whole upload refused. Story 6.16: a custom "projectx/fingerprint" key made
+ * every upload from this provisioner fail, so the fingerprint now rides in `workers/tag`, cut to the tag's 25 characters.
+ */
+const UPLOAD_ANNOTATION_LIMITS: Readonly<Record<string, number>> = { "workers/message": 100, "workers/tag": 25 };
+
+/** The upload fingerprint as it is stored on a version: its first 25 hex characters (100 bits), the `workers/tag` limit. */
+const fingerprintTag = (fingerprint: string): string => fingerprint.slice(0, UPLOAD_ANNOTATION_LIMITS["workers/tag"]);
+
+/** How many versions one deploy reads one by one when the version list carries no annotations for them. */
+const MAX_VERSION_DETAIL_READS = 5;
+
+type VersionLike = { id: string; metadata?: Record<string, unknown>; annotations?: Record<string, unknown> };
+
+/** A version's annotations from whichever shape the list gives: its own `annotations`, or `metadata.annotations`. */
+const annotationsIn = (v: VersionLike): Record<string, unknown> | undefined =>
+  v.annotations ?? (v.metadata?.annotations as Record<string, unknown> | undefined);
+
+/**
+ * Reads versions' annotations (story 6.16 review): from the list entry when it has them (top level or under metadata), else from
+ * the version's detail (GET .../versions/{id}), at most MAX_VERSION_DETAIL_READS times for one reader. Studio's
+ * http-control-plane reads them the same way.
+ */
+export function versionAnnotationReader(client: Pick<Client, "getVersion">, scriptName: string) {
+  let detailReads = 0;
+  return async (v: VersionLike): Promise<Record<string, unknown> | undefined> => {
+    const listed = annotationsIn(v);
+    if (listed !== undefined || detailReads >= MAX_VERSION_DETAIL_READS) return listed;
+    detailReads += 1;
+    const detail = await client.getVersion(scriptName, v.id);
+    return detail ? annotationsIn(detail) : undefined;
+  };
+}
+
+/**
+ * Whether a version is the upload this deploy would make: only its `workers/tag` decides. A version without the tag (an older
+ * upload that carried only workers/message, or one this tool did not make) is never adopted or reconciled.
+ */
+async function versionMatchesTarget(
+  read: (v: VersionLike) => Promise<Record<string, unknown> | undefined>,
+  v: VersionLike,
+  fingerprint: string,
+): Promise<boolean> {
+  const tag = (await read(v))?.["workers/tag"];
+  return typeof tag === "string" && tag === fingerprintTag(fingerprint);
 }
 
 /**
@@ -603,16 +641,19 @@ export async function deploy(input: DeployInput): Promise<DeployResult> {
       const activeDeployment = existingDeployments?.[0];
       const deployedVersionIds = new Set(existingDeployments?.flatMap((d) => d.versions.map((v) => v.versionId)) ?? []);
 
-      const expectedAnnotation = `projectx-poc ${input.bundle.sha256}`;
+      const readAnnotations = versionAnnotationReader(client, names.script);
 
       // Check if the current 100% active deployment in Cloudflare already matches our target
       // Only reconcile if the active version was NOT already recorded in DEPLOY_TABLE as the previous deploy (i.e. a crashed deploy of the new target)
-      const activeMatchingVersion = activeDeployment?.versions?.find(
-        (v) =>
-          v.percentage === 100 &&
-          (!last?.version_id || v.versionId !== last.version_id) &&
-          versionsBefore?.some((vb) => vb.id === v.versionId && versionMatchesTarget(vb, fingerprint, expectedAnnotation)),
-      );
+      let activeMatchingVersion: { versionId: string } | undefined;
+      for (const v of activeDeployment?.versions ?? []) {
+        if (v.percentage !== 100 || (last?.version_id && v.versionId === last.version_id)) continue;
+        const listed = versionsBefore?.find((vb) => vb.id === v.versionId);
+        if (listed && (await versionMatchesTarget(readAnnotations, listed, fingerprint))) {
+          activeMatchingVersion = v;
+          break;
+        }
+      }
 
       let isAlreadyActiveAt100 = false;
       let orphanVersion: { id: string } | undefined;
@@ -623,10 +664,13 @@ export async function deploy(input: DeployInput): Promise<DeployResult> {
         isAlreadyActiveAt100 = true;
       } else {
         // Version was uploaded, but never deployed (orphan version)
-        orphanVersion = versionsBefore?.find((v) => {
-          if (deployedVersionIds.has(v.id)) return false;
-          return versionMatchesTarget(v, fingerprint, expectedAnnotation);
-        });
+        for (const v of versionsBefore ?? []) {
+          if (deployedVersionIds.has(v.id)) continue;
+          if (await versionMatchesTarget(readAnnotations, v, fingerprint)) {
+            orphanVersion = v;
+            break;
+          }
+        }
 
         if (orphanVersion) {
           newVersionId = orphanVersion.id;
@@ -773,9 +817,28 @@ const HISTORY_COLUMNS =
 
 /** Records the lock this deploy put live in the history table (adding the column to an older table), so planDeploy can diff against it. */
 async function storeLock(client: Client, databaseId: string, lock: ProjectLock, historyId: string | null, nowIso: () => string): Promise<void> {
-  await client.queryDatabase(databaseId, [{ sql: `CREATE TABLE IF NOT EXISTS ${DEPLOY_HISTORY_TABLE} (${HISTORY_COLUMNS}, lock_json TEXT)` }]);
-  const [columns] = await client.queryDatabase(databaseId, [{ sql: `SELECT name FROM pragma_table_info('${DEPLOY_HISTORY_TABLE}') WHERE name = 'lock_json'` }]);
-  if (columns!.results.length === 0) await client.queryDatabase(databaseId, [{ sql: `ALTER TABLE ${DEPLOY_HISTORY_TABLE} ADD COLUMN lock_json TEXT` }]);
+  // Story 6.16: read first and write only what is missing, so a deploy that changes nothing makes no write call (H10's
+  // secondRunChangesNothing); an unconditional CREATE TABLE IF NOT EXISTS is a write even when the table is there.
+  const columnsOf = async () =>
+    new Set(
+      (await client.queryDatabase(databaseId, [{ sql: `SELECT name FROM pragma_table_info('${DEPLOY_HISTORY_TABLE}')` }]))[0]!.results.map((r) =>
+        String(r.name),
+      ),
+    );
+  let columnNames = await columnsOf();
+  if (columnNames.size === 0) {
+    await client.queryDatabase(databaseId, [{ sql: `CREATE TABLE IF NOT EXISTS ${DEPLOY_HISTORY_TABLE} (${HISTORY_COLUMNS}, lock_json TEXT)` }]);
+    // another deploy may have created the table, without lock_json, between the read and the CREATE: read it again
+    columnNames = await columnsOf();
+  }
+  if (!columnNames.has("lock_json")) {
+    try {
+      await client.queryDatabase(databaseId, [{ sql: `ALTER TABLE ${DEPLOY_HISTORY_TABLE} ADD COLUMN lock_json TEXT` }]);
+    } catch (error) {
+      // a concurrent deploy added it first: the column is there, which is what this wanted
+      if (!/duplicate column name/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
+  }
   const [row] = await client.queryDatabase(databaseId, [{ sql: `SELECT version_id FROM ${DEPLOY_TABLE} WHERE id = 1` }]);
   const versionId = (row?.results[0] as { version_id?: string } | undefined)?.version_id ?? null;
   const text = JSON.stringify(lock);

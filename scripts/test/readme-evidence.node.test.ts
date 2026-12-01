@@ -34,6 +34,14 @@ function tempRoot(): string {
   cpSync(join(repoRoot, "README.md"), join(root, "README.md"));
   return root;
 }
+/** The committed integrity entry of the first pinned hand edit (the October H12 result), wherever it now lives. */
+function handEditedEntry(): { path: string; pin: (typeof KNOWN_HAND_EDITS)[number] } {
+  const pin = KNOWN_HAND_EDITS[0]!;
+  const files = readIntegrity(repoRoot)!.files;
+  const path = Object.keys(files).find((rel) => files[rel]!.sha256 === pin.sha256 && files[rel]!.runTimestamp === pin.runTimestamp);
+  if (!path) throw new Error(`no integrity entry holds the pinned hand edit first made at ${pin.firstPath}`);
+  return { path, pin };
+}
 afterEach(() => {
   while (temps.length > 0) rmSync(temps.pop()!, { recursive: true, force: true });
 });
@@ -79,12 +87,24 @@ describe("README generated section (readme:check)", () => {
     expect(checkReadme(root, repoRoot).length).toBeGreaterThan(0);
   });
 
-  it("H12_NOTE: the H12 row carries the hand-edit note", () => {
-    const row = extractWhatWorks(readme())!
-      .split("\n")
-      .find((l) => l.startsWith("| H12 |") && l.includes("hand-edited"));
-    expect(row).toBeDefined();
-    expect(row).toContain("result file edited by hand on 2026-10-28 (commit 8f83415) without a re-run");
+  it("HAND_EDIT_NOTE: a live row carries the hand-edit note exactly while its current result is a pinned hand-edited file", () => {
+    // the committed H12 result is a fresh run (story 6.16): its row carries no hand-edit note
+    const h12Row = (section: string) => section.split("\n").find((l) => l.startsWith("| H12 | H12, whole hypothesis |"))!;
+    expect(h12Row(extractWhatWorks(readme())!)).not.toContain("hand-edited");
+    // put the October hand-edited result back as the current one: the pinned label follows its content to this path
+    const root = tempRoot();
+    const hand = handEditedEntry();
+    cpSync(join(root, hand.path), join(root, "evidence/deployed/h12-result.json"));
+    const p = join(root, INTEGRITY_REL);
+    const data = JSON.parse(readFileSync(p, "utf8"));
+    data.files["evidence/deployed/h12-result.json"] = { sha256: hand.pin.sha256, runTimestamp: hand.pin.runTimestamp, status: "recorded" };
+    writeFileSync(p, JSON.stringify(data, null, 2), "utf8");
+    expect(checkLiveIntegrity(root).some((e) => e.includes("LIVE_LABEL_CHANGED") && e.includes("evidence/deployed/h12-result.json"))).toBe(true);
+    const rec = recordLiveIntegrity(root);
+    expect(rec.ok).toBe(true);
+    expect(rec.relabelled).toEqual(["evidence/deployed/h12-result.json"]);
+    expect(checkLiveIntegrity(root)).toEqual([]);
+    expect(h12Row(renderWhatWorks(loadReadmeInputs(root)))).toContain(`**hand-edited, unverified**: ${hand.pin.note}`);
   });
 
   it("lists every quarantined brick from brick-tiers.json", () => {
@@ -148,25 +168,38 @@ describe("live evidence staleness (STALE_LABEL)", () => {
 
   it("the README shows 'stale (run YYYY-MM-DD)' for stale runs and 'current' for fresh ones", () => {
     const inputs = loadReadmeInputs(repoRoot);
-    const stale = renderWhatWorks({ ...inputs, release: { version: "0.1.0", date: "2026-11-21" } });
-    expect(stale).toContain("| H10 | H10, whole hypothesis | 2026-10-21T03:23:00.872Z | **stale (run 2026-10-21)** |");
+    // derived from the committed H10 run, so a later re-run does not need this test edited
+    const h10 = loadLiveRuns(repoRoot).find((r) => r.key === "H10")!;
+    const dayAfter = new Date(Date.parse(`${h10.runDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const stale = renderWhatWorks({ ...inputs, release: { version: "9.9.9", date: dayAfter } });
+    expect(stale).toContain(`| H10 | H10, whole hypothesis | ${h10.runTimestamp} | **stale (run ${h10.runDate})** |`);
     const fresh = renderWhatWorks({ ...inputs, release: { version: "0.0.1", date: "2026-10-01" } });
-    expect(fresh).toContain("| H10 | H10, whole hypothesis | 2026-10-21T03:23:00.872Z | current (run 2026-10-21) |");
+    expect(fresh).toContain(`| H10 | H10, whole hypothesis | ${h10.runTimestamp} | current (run ${h10.runDate}) |`);
     expect(fresh).not.toContain("stale (run");
   });
 });
 
 describe("live evidence integrity (evidence/deployed/integrity.json)", () => {
-  it("passes on the committed evidence, with H12 recorded as hand-edited, unverified", () => {
+  it("passes on the committed evidence; every pinned hand-edited file is labelled wherever it now lives, and the fresh H12 run is not", () => {
     expect(checkLiveIntegrity(repoRoot)).toEqual([]);
-    const h12 = readIntegrity(repoRoot)!.files["evidence/deployed/h12-result.json"]!;
-    expect(h12.status).toBe("hand-edited, unverified");
+    const files = readIntegrity(repoRoot)!.files;
+    for (const pin of KNOWN_HAND_EDITS) {
+      const found = Object.values(files).filter((e) => e.sha256 === pin.sha256 && e.runTimestamp === pin.runTimestamp);
+      expect(found.length, pin.firstPath).toBeGreaterThan(0);
+      for (const e of found) expect(e).toMatchObject({ status: "hand-edited, unverified", note: pin.note });
+    }
+    // story 6.16: H12 was re-run live, so the current result is a plain recorded run
+    expect(files["evidence/deployed/h12-result.json"]).toMatchObject({ status: "recorded" });
+    expect(files["evidence/deployed/h12-result.json"]!.note).toBeUndefined();
   });
 
   it("LIVE_TAMPER: a changed byte with the same run timestamp fails, naming the file", () => {
     const root = tempRoot();
     const p = join(root, "evidence/deployed/h10-result.json");
-    writeFileSync(p, readFileSync(p, "utf8").replace('"secondsToCorrectAnswer": 16.695', '"secondsToCorrectAnswer": 16.694'), "utf8");
+    const text = readFileSync(p, "utf8");
+    const tampered = text.replace(/"secondsToCorrectAnswer": ([\d.]+)/, (_m, n: string) => `"secondsToCorrectAnswer": ${(Number(n) + 0.001).toFixed(3)}`);
+    expect(tampered).not.toBe(text);
+    writeFileSync(p, tampered, "utf8");
     const errors = checkLiveIntegrity(root);
     expect(errors.some((e) => e.includes("LIVE_TAMPER") && e.includes("evidence/deployed/h10-result.json"))).toBe(true);
     // record-live refuses to record an edit as a run, and writes nothing
@@ -206,8 +239,9 @@ describe("live evidence integrity (evidence/deployed/integrity.json)", () => {
     expect(() => checkReadme(root, repoRoot)).not.toThrow();
   });
 
-  it("LIVE_LABEL_CHANGED: dropping H12's pinned hand-edit status or note fails", () => {
-    expect(KNOWN_HAND_EDITS["evidence/deployed/h12-result.json"]?.note).toBe("result file edited by hand on 2026-10-28 (commit 8f83415) without a re-run");
+  it("LIVE_LABEL_CHANGED: dropping a pinned hand-edit status or note fails, wherever the file lives", () => {
+    const hand = handEditedEntry();
+    expect(hand.pin.note).toBe("result file edited by hand on 2026-10-28 (commit 8f83415) without a re-run");
     for (const mutate of [
       (e: Record<string, unknown>) => {
         e.status = "recorded";
@@ -219,11 +253,20 @@ describe("live evidence integrity (evidence/deployed/integrity.json)", () => {
       const root = tempRoot();
       const p = join(root, INTEGRITY_REL);
       const data = JSON.parse(readFileSync(p, "utf8"));
-      mutate(data.files["evidence/deployed/h12-result.json"]);
+      mutate(data.files[hand.path]);
       writeFileSync(p, JSON.stringify(data, null, 2), "utf8");
       const errors = checkLiveIntegrity(root);
-      expect(errors.some((e) => e.includes("LIVE_LABEL_CHANGED") && e.includes("evidence/deployed/h12-result.json"))).toBe(true);
+      expect(errors.some((e) => e.includes("LIVE_LABEL_CHANGED") && e.includes(hand.path))).toBe(true);
     }
+  });
+
+  it("LIVE_LABEL_CHANGED: a fresh run carrying an old hand-edit label fails too", () => {
+    const root = tempRoot();
+    const p = join(root, INTEGRITY_REL);
+    const data = JSON.parse(readFileSync(p, "utf8"));
+    Object.assign(data.files["evidence/deployed/h12-result.json"], { status: "hand-edited, unverified", note: handEditedEntry().pin.note });
+    writeFileSync(p, JSON.stringify(data, null, 2), "utf8");
+    expect(checkLiveIntegrity(root).some((e) => e.includes("LIVE_LABEL_CHANGED") && e.includes("evidence/deployed/h12-result.json"))).toBe(true);
   });
 
   it("UNTRACKED_LIVE: a live result file with no integrity entry fails", () => {
@@ -246,21 +289,31 @@ describe("release:check", () => {
 
   it("fails when live evidence predates the release commit and is not labelled stale", () => {
     const unlabelled = readme().replace(/\*\*stale \(run (\d{4}-\d{2}-\d{2})\)\*\*/g, "current (run $1)");
-    const problems = findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), "2026-11-21T00:00:00Z");
-    expect(problems.length).toBe(5);
-    expect(problems.join("\n")).toContain("H12");
+    const cutoff = "2026-11-21T00:00:00Z";
+    const older = loadLiveRuns(repoRoot).filter((r) => r.runTimestamp !== undefined && Date.parse(r.runTimestamp) < Date.parse(cutoff));
+    expect(older.length).toBeGreaterThan(0);
+    const problems = findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), cutoff);
+    expect(problems.length).toBe(older.length);
+    for (const run of older) expect(problems.join("\n")).toContain(run.key);
   });
 
   it("looks only at the Live evidence table: removing the label there fails even though the hypotheses table keeps it", () => {
     const text = readme();
-    const liveRow = text.split("\n").find((l) => l.startsWith("| H12 | H12, whole hypothesis |"))!;
-    expect(liveRow).toContain("stale (run 2026-10-21)");
-    const unlabelled = text.replace(liveRow, liveRow.replace("**stale (run 2026-10-21)**", "current (run 2026-10-21)"));
-    const hypRow = unlabelled.split("\n").find((l) => l.startsWith("| H12 | A brick"))!;
-    expect(hypRow).toContain("stale (run 2026-10-21)");
+    const lines = text.split("\n");
+    // any whole-hypothesis run labelled stale in the Live evidence table (H11 at the time of writing)
+    const run = loadLiveRuns(repoRoot).find(
+      (r) =>
+        r.part === "whole hypothesis" &&
+        lines.some((l) => l.startsWith(`| ${r.key} | ${r.key}, whole hypothesis |`) && l.includes(`**stale (run ${r.runDate})**`)),
+    )!;
+    expect(run).toBeDefined();
+    const liveRow = lines.find((l) => l.startsWith(`| ${run.key} | ${run.key}, whole hypothesis |`))!;
+    const unlabelled = text.replace(liveRow, liveRow.replace(`**stale (run ${run.runDate})**`, `current (run ${run.runDate})`));
+    const hypRow = unlabelled.split("\n").find((l) => l.startsWith(`| ${run.key} |`) && !l.includes("whole hypothesis"))!;
+    expect(hypRow).toContain(`stale (run ${run.runDate})`);
     const problems = findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), "2026-11-21T00:00:00Z");
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain("H12");
+    expect(problems[0]).toContain(run.key);
   });
 
   it("ignores live runs newer than the release commit", () => {
@@ -268,8 +321,14 @@ describe("release:check", () => {
     expect(findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), "2026-10-01T00:00:00Z")).toEqual([]);
   });
 
-  it("the CLI passes at HEAD", () => {
-    const res = spawnSync(process.execPath, [resolve(repoRoot, "scripts/release-check.ts")], { cwd: repoRoot, encoding: "utf8" });
+  it("the CLI passes for the newest released version's tag, the release the README labels staleness against", () => {
+    // release:check runs when a release is tagged (story 0.13). At an untagged HEAD, a live run newer than the last release
+    // but older than HEAD is rightly "current" in the README, so the CLI is checked against the release the README refers to.
+    const release = readLatestRelease(repoRoot, repoRoot)!;
+    const res = spawnSync(process.execPath, [resolve(repoRoot, "scripts/release-check.ts"), "--ref", `v${release.version}`], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
     expect(res.status, `${res.stdout}\n${res.stderr}`).toBe(0);
   });
 });

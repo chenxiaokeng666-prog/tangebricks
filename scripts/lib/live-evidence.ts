@@ -41,20 +41,27 @@ export const STATUS_RECORDED = "recorded";
 const STATUS_HAND_EDITED = "hand-edited, unverified";
 
 /**
- * Live result files known to have been edited by hand without a re-run. While a file's recorded run timestamp is the
- * pinned one, integrity.json must carry status "hand-edited, unverified" and exactly this note; a genuine re-run (new
- * timestamp) clears the pin. Pinned in code so that editing integrity.json cannot quietly drop the label.
+ * Live result files known to have been edited by hand without a re-run, pinned by their content (sha256) and run
+ * timestamp, not by path: a live command moves the previous result into attempts/ when it writes a new one, and the label
+ * must follow the edited file there (story 6.16). Wherever a file with this content and run timestamp is recorded,
+ * integrity.json must carry status "hand-edited, unverified" and exactly this note; a file at the same path with other
+ * content (a genuine re-run) is not labelled. Pinned in code so that editing integrity.json cannot quietly drop the label.
+ * `firstPath` is where the edit was made, for the reader only.
  */
-export const KNOWN_HAND_EDITS: Readonly<Record<string, { runTimestamp: string; note: string }>> = {
-  "evidence/deployed/h12-result.json": {
+export const KNOWN_HAND_EDITS: ReadonlyArray<{ sha256: string; runTimestamp: string; note: string; firstPath: string }> = [
+  {
+    sha256: "6f97f7e206fdcd604d2f55dc7370637f8e9064109556ac91c095d08cdf214e8a",
     runTimestamp: "2026-10-21T05:36:08.661Z",
     note: "result file edited by hand on 2026-10-28 (commit 8f83415) without a re-run",
+    firstPath: "evidence/deployed/h12-result.json",
   },
-  "evidence/deployed/attempts/2026-10-21T05-36-19-462Z-h12-result.json": {
+  {
+    sha256: "5621827b4ea078451b3c54dc13d375e77a71cb996a9b09e1fa546ba2bac7667d",
     runTimestamp: "2026-10-21T05:24:35.628Z",
     note: "one scanned-file path edited by hand on 2026-10-28 (commit 8f83415) without a re-run",
+    firstPath: "evidence/deployed/attempts/2026-10-21T05-36-19-462Z-h12-result.json",
   },
-};
+];
 
 interface IntegrityEntry {
   sha256: string;
@@ -134,11 +141,10 @@ export function readIntegrity(root: string): IntegrityFile | undefined {
   return loadIntegrity(root).integrity;
 }
 
-/** The status and note an entry must carry, given the pinned hand edits. */
-function pinnedLabelFor(rel: string, runTimestamp: string): { status: string; note?: string } {
-  const pin = KNOWN_HAND_EDITS[rel];
-  if (pin && pin.runTimestamp === runTimestamp) return { status: STATUS_HAND_EDITED, note: pin.note };
-  return { status: STATUS_RECORDED };
+/** The status and note an entry for this content and run must carry, given the pinned hand edits (wherever the file is). */
+function pinnedLabelFor(sha256: string, runTimestamp: string): { status: string; note?: string } {
+  const pin = KNOWN_HAND_EDITS.find((p) => p.sha256 === sha256 && p.runTimestamp === runTimestamp);
+  return pin ? { status: STATUS_HAND_EDITED, note: pin.note } : { status: STATUS_RECORDED };
 }
 
 function readRunTimestamp(root: string, rel: string): string | undefined {
@@ -170,10 +176,10 @@ export function checkLiveIntegrity(root: string): string[] {
       errors.push(`LIVE_NO_TIMESTAMP: ${rel} carries no run timestamp (commandStartedAt)`);
       continue;
     }
-    const pinned = pinnedLabelFor(rel, entry.runTimestamp);
+    const pinned = pinnedLabelFor(entry.sha256, entry.runTimestamp);
     if (entry.status !== pinned.status || entry.note !== pinned.note) {
       errors.push(
-        `LIVE_LABEL_CHANGED: ${rel} must be recorded with status "${pinned.status}"${pinned.note ? ` and note "${pinned.note}"` : " and no note"} (KNOWN_HAND_EDITS in scripts/lib/live-evidence.ts), but ${INTEGRITY_REL} has status "${entry.status}"${entry.note ? ` and note "${entry.note}"` : " and no note"}`,
+        `LIVE_LABEL_CHANGED: ${rel} must be recorded with status "${pinned.status}"${pinned.note ? ` and note "${pinned.note}"` : " and no note"} (KNOWN_HAND_EDITS in scripts/lib/live-evidence.ts, pinned by content), but ${INTEGRITY_REL} has status "${entry.status}"${entry.note ? ` and note "${entry.note}"` : " and no note"}`,
       );
     }
     const hash = sha256File(join(root, rel));
@@ -203,21 +209,25 @@ export interface RecordLiveResult {
   errors: string[];
   /** files added or updated */
   recorded: string[];
+  /** unchanged runs whose label was set back to the one their content is pinned to */
+  relabelled: string[];
 }
 
 /**
  * Records new live runs in evidence/deployed/integrity.json. A file with no entry, or whose run timestamp is later than
- * its entry's, gets a fresh entry (status from `pinnedLabelFor`). A changed file with the same timestamp is refused:
+ * its entry's, gets a fresh entry (status from `pinnedLabelFor`); an unchanged entry keeps its run and gets the label its
+ * content is pinned to. A changed file with the same timestamp is refused:
  * that is an edit, not a run. Nothing is written unless every file is acceptable.
  */
 export function recordLiveIntegrity(root: string): RecordLiveResult {
   const files = listLiveResultFiles(root);
   const read = loadIntegrity(root);
-  if (read.error) return { ok: false, errors: [read.error], recorded: [] };
+  if (read.error) return { ok: false, errors: [read.error], recorded: [], relabelled: [] };
   const current = read.integrity ?? { schema: 1 as const, description: DESCRIPTION, files: {} };
   const next: Record<string, IntegrityEntry> = {};
   const errors: string[] = [];
   const recorded: string[] = [];
+  const relabelled: string[] = [];
   for (const rel of files) {
     const ts = readRunTimestamp(root, rel);
     const hash = sha256File(join(root, rel));
@@ -227,12 +237,15 @@ export function recordLiveIntegrity(root: string): RecordLiveResult {
       continue;
     }
     if (!entry) {
-      next[rel] = { sha256: hash, runTimestamp: ts, ...pinnedLabelFor(rel, ts) };
+      next[rel] = { sha256: hash, runTimestamp: ts, ...pinnedLabelFor(hash, ts) };
       recorded.push(rel);
       continue;
     }
     if (entry.sha256 === hash && entry.runTimestamp === ts) {
-      next[rel] = entry;
+      // the same run: kept, with the label its content is pinned to (a moved hand-edited file gets its label back here)
+      const label = pinnedLabelFor(hash, ts);
+      if (label.status !== entry.status || label.note !== entry.note) relabelled.push(rel);
+      next[rel] = { sha256: hash, runTimestamp: ts, ...label };
       continue;
     }
     if (ts === entry.runTimestamp) {
@@ -243,17 +256,17 @@ export function recordLiveIntegrity(root: string): RecordLiveResult {
       errors.push(`LIVE_OLDER_RUN: ${rel} run timestamp ${ts} is not later than the recorded ${entry.runTimestamp}`);
       continue;
     }
-    next[rel] = { sha256: hash, runTimestamp: ts, ...pinnedLabelFor(rel, ts) };
+    next[rel] = { sha256: hash, runTimestamp: ts, ...pinnedLabelFor(hash, ts) };
     recorded.push(rel);
   }
   const present = new Set(files);
   for (const rel of Object.keys(current.files)) {
     if (!present.has(rel)) errors.push(`LIVE_MISSING: ${INTEGRITY_REL} lists ${rel}, which does not exist`);
   }
-  if (errors.length > 0) return { ok: false, errors, recorded: [] };
+  if (errors.length > 0) return { ok: false, errors, recorded: [], relabelled: [] };
   const out: IntegrityFile = { schema: 1, description: current.description || DESCRIPTION, files: next };
   writeFileSync(join(root, INTEGRITY_REL), `${JSON.stringify(out, null, 2)}\n`, "utf8");
-  return { ok: true, errors: [], recorded };
+  return { ok: true, errors: [], recorded, relabelled };
 }
 
 export interface LiveRunInfo extends LiveEvidenceSource {
