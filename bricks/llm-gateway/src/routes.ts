@@ -12,8 +12,8 @@ import {
   parseFallbackProviders,
   parseModelRates,
 } from "./gateway.ts";
-import type { BillingMode, CreditCharger, LlmProviderAdapter, ModelRate } from "./gateway.ts";
-import { DEFAULT_DAILY_CALL_CAP, DEFAULT_WORKSPACE_DAILY_CALL_CAP, checkCap } from "./caps.ts";
+import type { BillingMode, CreditCharger, LlmProviderAdapter, ModelRate, PaidStatusLookup } from "./gateway.ts";
+import { DEFAULT_DAILY_CALL_CAP, DEFAULT_WORKSPACE_DAILY_CALL_CAP, checkCap, checkUnpaidCap } from "./caps.ts";
 import { WORKERS_AI_PROVIDER, WorkersAiAdapter, isAiBinding } from "./workers-ai.ts";
 import type { AiBindingLike } from "./workers-ai.ts";
 
@@ -40,6 +40,19 @@ export interface AiRouteOptions {
   dailyCallCap?: number;
   /** Story 3.5: model calls per UTC day for one workspace (default 50; 0 turns generation off). */
   workspaceDailyCallCap?: number;
+  /**
+   * Story 6.9: model calls per UTC day shared by every workspace that has never paid. Absent or -1 (the setting's
+   * default): 20% of dailyCallCap, rounded down, at least 1, and 0 when dailyCallCap is 0. Otherwise 0 to 5000 (or the
+   * routes are not created); a value above dailyCallCap is clamped to it, with a warning.
+   */
+  unpaidDailyCallCap?: number;
+  /**
+   * Story 6.9: where the gateway asks whether a workspace has paid (`hasPaid`). Without it the charger is asked (in an
+   * assembled app, credit-wallet's walletCharger, wired with billing "wallet"); with neither, or a wallet older than
+   * credit-wallet 2.1.0, the unpaid split is off. A host that mounts the routes with billing "none" can pass
+   * credit-wallet's walletCharger here to keep the split.
+   */
+  paidLookup?: PaidStatusLookup;
   adapters?: LlmProviderAdapter[];
   /** Story 1.13: "wallet" (default) charges every generation through `charger`; "none" never charges. */
   billing?: BillingMode;
@@ -78,6 +91,7 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
   const fallbackProviders = parseFallbackProviders(options.fallbackProviders, options.provider);
   const dailyCallCap = checkCap(options.dailyCallCap ?? DEFAULT_DAILY_CALL_CAP, "dailyCallCap");
   const workspaceDailyCallCap = checkCap(options.workspaceDailyCallCap ?? DEFAULT_WORKSPACE_DAILY_CALL_CAP, "workspaceDailyCallCap");
+  const unpaidDailyCallCap = checkUnpaidCap(options.unpaidDailyCallCap, dailyCallCap);
   // Story 3.5 (R11): any app whose Worker has the AI binding gets the Workers AI adapter; an adapter passed in under the
   // same name wins. Every call it makes still goes through the gateway's allowlist, ceiling, caps and wallet.
   const adaptersFor = (env: AiEnv["Bindings"] | undefined): LlmProviderAdapter[] => {
@@ -91,10 +105,12 @@ export function createAiRoutes(options: AiRouteOptions = {}): Hono<AiEnv> {
       environment: pxEnvironment(env),
       billing,
       ...(options.charger ? { charger: options.charger } : {}),
+      ...(options.paidLookup ? { paidLookup: options.paidLookup } : {}),
       models,
       maxTokensCap,
       dailyCallCap,
       workspaceDailyCallCap,
+      unpaidDailyCallCap,
       fallbackProviders,
     });
 

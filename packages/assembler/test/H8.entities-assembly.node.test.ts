@@ -37,9 +37,10 @@ describe("a blueprint that declares entities", () => {
       // Story 2.3: credit-wallet's order currency column.
       "migrations/0005_credit-wallet__0003_order_currency.sql",
       "migrations/0006_credit-wallet__0004_milli_credits.sql",
-      "migrations/0007_entity__invoices.sql",
+      "migrations/0007_credit-wallet__0005_paid_credits.sql", // story 6.9: credit-wallet's paid marker
+      "migrations/0008_entity__invoices.sql",
       // Story 0.21: credit-wallet's rate limits bring the shared limiter's table, after every brick and entity table.
-      "migrations/0008_shell__px_rate_limits.sql",
+      "migrations/0009_shell__px_rate_limits.sql",
       "openapi.json",
       "package.json",
       "project.json",
@@ -63,7 +64,7 @@ describe("a blueprint that declares entities", () => {
   test("the table's migration is exactly what the shared contract generates, and comes after every brick's", () => {
     const parsed = parseEntities(INVOICE_FLOW_BLUEPRINT.entities);
     if (!parsed.ok) throw new Error("declaration should parse");
-    expect(result.files["migrations/0007_entity__invoices.sql"]).toBe(entityDdl(parsed.entities[0]!));
+    expect(result.files["migrations/0008_entity__invoices.sql"]).toBe(entityDdl(parsed.entities[0]!));
   });
 
   test("the entry reads the declaration as data and mounts the guard in front of the entity's routes", () => {
@@ -99,11 +100,11 @@ describe("a blueprint that declares entities", () => {
     expect(
       Object.keys(both.files)
         .filter((f) => f.startsWith("migrations/"))
-        .slice(6),
-    ).toEqual(["migrations/0007_entity__invoices.sql", "migrations/0008_entity__widgets.sql", "migrations/0009_shell__px_rate_limits.sql"]);
+        .slice(7),
+    ).toEqual(["migrations/0008_entity__invoices.sql", "migrations/0009_entity__widgets.sql", "migrations/0010_shell__px_rate_limits.sql"]);
     const entry = both.files["src/index.ts"]!;
     expect(entry.indexOf('"/api/invoices"')).toBeLessThan(entry.indexOf('"/api/widgets"'));
-    expect(both.files["migrations/0008_entity__widgets.sql"]).toContain('"done" INTEGER CHECK ("done" IN (0, 1))');
+    expect(both.files["migrations/0009_entity__widgets.sql"]).toContain('"done" INTEGER CHECK ("done" IN (0, 1))');
   });
 });
 

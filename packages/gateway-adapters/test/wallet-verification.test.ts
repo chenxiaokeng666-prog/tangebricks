@@ -8,6 +8,7 @@ import walletMigration from "../../../bricks/credit-wallet/migrations/0001_credi
 import walletMigration0002 from "../../../bricks/credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../../../bricks/credit-wallet/migrations/0003_order_currency.sql?raw";
 import walletMigration0004 from "../../../bricks/credit-wallet/migrations/0004_milli_credits.sql?raw";
+import walletMigration0005 from "../../../bricks/credit-wallet/migrations/0005_paid_credits.sql?raw";
 import { cashfreeProvider, fakeProvider, stripeProvider, type TamperField, type TestProvider } from "./support/providers.ts";
 
 // Story 2.3: the wallet's verification checks and its webhook route, run the same way against the fake gateway, the
@@ -30,6 +31,7 @@ async function reset(): Promise<void> {
   await applyMigration(db, walletMigration0002);
   await applyMigration(db, walletMigration0003);
   await applyMigration(db, walletMigration0004);
+  await applyMigration(db, walletMigration0005);
 }
 
 const providers: Array<[string, () => TestProvider]> = [

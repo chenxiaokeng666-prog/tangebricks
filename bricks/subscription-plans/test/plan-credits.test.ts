@@ -12,6 +12,7 @@ import wallet0001 from "../../credit-wallet/migrations/0001_credit_wallet.sql?ra
 import wallet0002 from "../../credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import wallet0003 from "../../credit-wallet/migrations/0003_order_currency.sql?raw";
 import wallet0004 from "../../credit-wallet/migrations/0004_milli_credits.sql?raw";
+import wallet0005 from "../../credit-wallet/migrations/0005_paid_credits.sql?raw";
 import migration0001 from "../migrations/0001_subscription_plans.sql?raw";
 import migration0002 from "../migrations/0002_plan_credits.sql?raw";
 import migration0003 from "../migrations/0003_plan_orders.sql?raw";
@@ -52,7 +53,8 @@ async function reset(): Promise<void> {
   ]) {
     await db.prepare(`DROP TABLE IF EXISTS ${t}`).run();
   }
-  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, migration0001, migration0002, migration0003]) await applyMigration(db, sql);
+  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, wallet0005, migration0001, migration0002, migration0003])
+    await applyMigration(db, sql);
   for (const id of [WS_A, WS_B]) await registerWorkspace(id);
 }
 

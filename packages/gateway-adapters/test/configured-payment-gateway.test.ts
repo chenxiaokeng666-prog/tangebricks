@@ -9,6 +9,7 @@ import walletMigration from "../../../bricks/credit-wallet/migrations/0001_credi
 import walletMigration0002 from "../../../bricks/credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../../../bricks/credit-wallet/migrations/0003_order_currency.sql?raw";
 import walletMigration0004 from "../../../bricks/credit-wallet/migrations/0004_milli_credits.sql?raw";
+import walletMigration0005 from "../../../bricks/credit-wallet/migrations/0005_paid_credits.sql?raw";
 import checkoutMigration from "../../../bricks/checkout-gateway/migrations/0001_checkout_gateway.sql?raw";
 import checkoutMigration0002 from "../../../bricks/checkout-gateway/migrations/0002_verified_payments.sql?raw";
 import { PAYMENT_SECRET_NAMES, resolvePaymentGateway } from "../src/configured-payment-gateway.ts";
@@ -168,7 +169,7 @@ function providerWorld(name: Provider) {
 
 async function reset(): Promise<void> {
   for (const table of ["credit_ledger", "credit_orders", "credit_wallets", "credit_action_costs"]) await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
-  for (const sql of [walletMigration, walletMigration0002, walletMigration0003, walletMigration0004]) await applyMigration(db, sql);
+  for (const sql of [walletMigration, walletMigration0002, walletMigration0003, walletMigration0004, walletMigration0005]) await applyMigration(db, sql);
 }
 
 // STUB IDENTITY AND WORKSPACE, test only: trusts two headers. The webhook route takes neither.

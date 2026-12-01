@@ -14,6 +14,7 @@ import wallet0001 from "../../credit-wallet/migrations/0001_credit_wallet.sql?ra
 import wallet0002 from "../../credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import wallet0003 from "../../credit-wallet/migrations/0003_order_currency.sql?raw";
 import wallet0004 from "../../credit-wallet/migrations/0004_milli_credits.sql?raw";
+import wallet0005 from "../../credit-wallet/migrations/0005_paid_credits.sql?raw";
 import migration0001 from "../migrations/0001_subscription_plans.sql?raw";
 import migration0002 from "../migrations/0002_plan_credits.sql?raw";
 import migration0003 from "../migrations/0003_plan_orders.sql?raw";
@@ -30,6 +31,7 @@ import {
   createPlanRoutes,
   paidPeriodEnd,
   paidPlanCreditKey,
+  paidPlanMarkKey,
   parsePlanCatalog,
   runPlanCreditSweep,
   writePlanCatalog,
@@ -53,13 +55,15 @@ async function reset(): Promise<void> {
     "credit_orders",
     "credit_wallets",
     "credit_action_costs",
+    "credit_paid_marks",
     "mw_invites",
     "mw_members",
     "mw_workspaces",
   ]) {
     await db.prepare(`DROP TABLE IF EXISTS ${t}`).run();
   }
-  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, migration0001, migration0002, migration0003]) await applyMigration(db, sql);
+  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, wallet0005, migration0001, migration0002, migration0003])
+    await applyMigration(db, sql);
   for (const id of [WS, WS_OTHER]) {
     await db.prepare("INSERT INTO mw_workspaces (id, name, owner_id) VALUES (?, ?, ?)").bind(id, `Workspace ${id}`, OWNER).run();
     await db.prepare("INSERT INTO mw_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')").bind(id, OWNER).run();
@@ -231,6 +235,8 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect((await subscription(WS))?.plan_id).toBe("free");
     expect(await balance(WS)).toBe(100_000);
     expect(await ledgerKeys(WS)).toEqual(["plan-credits:free:0"]);
+    // Story 6.9: free-plan credits and an unpaid checkout do not make the workspace one that has paid.
+    expect(await walletCharger.hasPaid(db, WS)).toBe(false);
   });
 
   it("forged and unsigned webhooks are 401 and change nothing, before and after the payment", async () => {
@@ -276,6 +282,14 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect(await balance(WS)).toBe(1_100_000);
     expect(await ledgerKeys(WS)).toEqual(["plan-credits:free:0", paidPlanCreditKey("pro", orderId)]);
     expect(await orderRow(orderId)).toMatchObject({ status: "applied", refilled: 1 });
+    // Story 6.9: the refill a verified payment bought is marked paid; the free period's grant is not.
+    expect(await walletCharger.hasPaid(db, WS)).toBe(true);
+    expect(await walletCharger.hasPaid(db, WS_OTHER)).toBe(false);
+    const flags = await db.prepare("SELECT idempotency_key, paid FROM credit_ledger WHERE workspace_id = ? ORDER BY rowid").bind(WS).all();
+    expect(flags.results).toEqual([
+      { idempotency_key: "plan-credits:free:0", paid: 0 },
+      { idempotency_key: paidPlanCreditKey("pro", orderId), paid: 1 },
+    ]);
 
     const replays = await Promise.all(Array.from({ length: 5 }, () => webhook(app, hook)));
     for (const res of replays) {
@@ -475,6 +489,14 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect(await (await webhook(app, await gateway.signWebhook(orderId))).json()).toEqual({ received: true, status: "applied", planId: "pro", refill: "none" });
     expect(await orderRow(orderId)).toMatchObject({ status: "applied", refilled: 1 });
     expect(await ledgerKeys(WS)).toEqual(["plan-credits:free:0"]);
+    // Story 6.9 (review M1): no credits, but a verified payment: the workspace has paid (a mark, no ledger row).
+    expect(await walletCharger.hasPaid(db, WS)).toBe(true);
+    expect(await walletCharger.hasPaid(db, WS_OTHER)).toBe(false);
+    const marks = await db.prepare("SELECT workspace_id, mark_key FROM credit_paid_marks").all();
+    expect(marks.results).toEqual([{ workspace_id: WS, mark_key: paidPlanMarkKey(orderId) }]);
+    // A replayed webhook adds nothing.
+    expect(await (await webhook(app, await gateway.signWebhook(orderId))).json()).toEqual({ received: true, status: "already_processed" });
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM credit_paid_marks").first<{ n: number }>())!.n).toBe(1);
 
     await reset();
     const noCredits = appWith({ planCatalog: CATALOG, gateway, currency: "INR" });
@@ -483,6 +505,29 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect(await (await webhook(noCredits, await gateway.signWebhook(second))).json()).toMatchObject({ status: "applied", refill: "none" });
     expect((await subscription(WS))?.plan_id).toBe("pro");
     expect(await ledgerKeys(WS)).toEqual([]);
+  });
+
+  it("a paid mark that cannot be written leaves the order unrefilled; the sweep retries it, once it can land", async () => {
+    const gateway = createFakeGateway();
+    let failMark = true;
+    const charger = {
+      ...walletCharger,
+      markPaid: async (d: D1Like, ws: string, key: string) => {
+        if (failMark) throw new Error("D1 unavailable");
+        return walletCharger.markPaid(d, ws, key);
+      },
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = paidApp(gateway, { planCredits: "free:100", charger });
+    const orderId = await startCheckout(app);
+    gateway.setOrder(orderId, { status: "PAID" });
+    expect(await (await webhook(app, await gateway.signWebhook(orderId))).json()).toMatchObject({ status: "applied", refill: "failed" });
+    expect(await orderRow(orderId)).toMatchObject({ status: "applied", refilled: 0 });
+    expect(await walletCharger.hasPaid(db, WS)).toBe(false);
+    failMark = false;
+    await runPlanCreditSweep({ env: { DB: db }, options: { charger, planCredits: "free:100" } });
+    expect(await orderRow(orderId)).toMatchObject({ refilled: 1 });
+    expect(await walletCharger.hasPaid(db, WS)).toBe(true);
   });
 
   it("a month ends on the same day next month, clamped to the month's last day; a year and a one-time plan buy a year and ten years", () => {

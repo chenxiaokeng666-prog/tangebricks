@@ -123,7 +123,10 @@ curl -X POST "$APP/api/subscriptions/checkout" -b cookies.txt -H "Origin: $APP" 
 - **The credit refill.** After the switch, the plan's `planCredits` are granted through credit-wallet under the ledger
   key `plan-credits:<plan>:order:<orderId>`, so each paid order adds its credits once however often the webhook
   arrives. credit-wallet refuses client idempotency keys starting with `plan-credits:` (400
-  `IDEMPOTENCY_KEY_RESERVED`).
+  `IDEMPOTENCY_KEY_RESERVED`). Story 6.9: the grant passes `{ paid: true }`, so credit-wallet (2.1.0 and later) marks
+  the row paid and its `hasPaid` answers true for the workspace from then on. A free plan's period grant is not paid.
+  A paid plan with no `planCredits` grants nothing; its payment is recorded with credit-wallet's `markPaid` (key
+  `plan-order:<orderId>`) instead, before the order is marked refilled, so a mark that fails is retried like a refill.
 
   A grant can fail: the workspace has no wallet and is not live, or the key is held by another operation (logged
   `plan_refill_key_reused`). The order then stays unrefilled. It is retried by a replayed webhook, and by the

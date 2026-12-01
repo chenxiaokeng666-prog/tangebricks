@@ -25,6 +25,9 @@ import {
   DEFAULT_MODELS,
   DEFAULT_WORKSPACE_DAILY_CALL_CAP,
   LlmGatewayService,
+  UNPAID_CAP_AUTO,
+  checkUnpaidCap,
+  defaultUnpaidCallCap,
   ProviderEmptyAnswerError,
   ProviderTimeoutError,
   WorkersAiAdapter,
@@ -61,6 +64,13 @@ class FakeAi implements AiBindingLike {
 /** An in-memory wallet with the charger's shape (debit is the balance check; refunds at most what was debited). */
 class FakeCharger implements CreditCharger {
   balances = new Map<string, number>();
+  /** Story 6.9: workspaces that have never paid; every other workspace has (so the 3.5 tests keep their meaning). */
+  unpaid = new Set<string>();
+  hasPaidCalls = 0;
+  async hasPaid(_db: D1Like, workspaceId: string) {
+    this.hasPaidCalls += 1;
+    return !this.unpaid.has(workspaceId);
+  }
   debits: Array<{ workspaceId: string; credits: number; key: string }> = [];
   refunds: Array<{ workspaceId: string; credits: number; key: string }> = [];
   async balanceMilli(_db: D1Like, workspaceId: string) {
@@ -719,5 +729,246 @@ describe("WorkersAiAdapter (story 3.5)", () => {
 
   it("refuses a binding without run()", () => {
     expect(() => new WorkersAiAdapter({} as AiBindingLike)).toThrow(/AI binding/);
+  });
+});
+
+// Story 6.9: workspaces that have never paid share one pool of the app's daily calls (`unpaidDailyCallCap`, by default
+// 20% of dailyCallCap). Every row of the story's I/O matrix, through the real routes and a real (local) D1.
+describe("the unpaid pool (story 6.9)", () => {
+  const WS_C = "ws_cap_gamma";
+  const WS_PAID = "ws_cap_paid";
+
+  /** A charger for which every workspace in `unpaid` has never paid, with credit everywhere. */
+  function chargerWith(unpaid: string[]): FakeCharger {
+    const charger = new FakeCharger();
+    for (const ws of [WS_A, WS_B, WS_C, WS_PAID, ...unpaid]) charger.balances.set(ws, 1000);
+    for (const ws of unpaid) charger.unpaid.add(ws);
+    return charger;
+  }
+
+  it("defaults to 20% of dailyCallCap, rounded down, at least 1, and 0 when dailyCallCap is 0", () => {
+    expect(defaultUnpaidCallCap(DEFAULT_DAILY_CALL_CAP)).toBe(40);
+    expect(defaultUnpaidCallCap(5_000)).toBe(1_000);
+    expect(defaultUnpaidCallCap(10)).toBe(2);
+    expect(defaultUnpaidCallCap(9)).toBe(1);
+    expect(defaultUnpaidCallCap(4)).toBe(1);
+    expect(defaultUnpaidCallCap(1)).toBe(1);
+    expect(defaultUnpaidCallCap(0)).toBe(0);
+    expect(checkUnpaidCap(undefined, 200)).toBe(40);
+    expect(checkUnpaidCap(UNPAID_CAP_AUTO, 200)).toBe(40);
+    expect(checkUnpaidCap(UNPAID_CAP_AUTO, 0)).toBe(0);
+    expect(checkUnpaidCap(0, 200)).toBe(0);
+    expect(checkUnpaidCap(200, 200)).toBe(200);
+  });
+
+  it("is checked like the other caps; a value above dailyCallCap is clamped to it with one warning, not refused at start", async () => {
+    for (const bad of [-2, 1.5, 5_001, Number.NaN, "10"]) {
+      expect(() => createAiRoutes({ unpaidDailyCallCap: bad as number }), String(bad)).toThrow(/unpaidDailyCallCap/);
+    }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(checkUnpaidCap(11, 10)).toBe(10);
+    expect(checkUnpaidCap(1, 0)).toBe(0);
+    expect(() => createAiRoutes({ dailyCallCap: 10, unpaidDailyCallCap: 11 })).not.toThrow();
+    expect(() => new LlmGatewayService(db, [], undefined, { dailyCallCap: 5, unpaidDailyCallCap: 6 })).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/unpaidDailyCallCap \(11\) is more than dailyCallCap \(10\); using 10/));
+    expect(() => createAiRoutes({ dailyCallCap: 5_000, unpaidDailyCallCap: 5_000 })).not.toThrow();
+    expect(() => createAiRoutes({ dailyCallCap: 0, unpaidDailyCallCap: UNPAID_CAP_AUTO })).not.toThrow();
+    const manifest = (await import("../brick.manifest.json")).default as {
+      settings: Record<string, { min?: number; max?: number; default?: unknown }>;
+      worker: { routes: Array<{ options: Record<string, unknown> }> };
+    };
+    expect(manifest.settings.unpaidDailyCallCap).toMatchObject({ min: -1, max: 5_000, default: UNPAID_CAP_AUTO });
+    expect(manifest.worker.routes[0]!.options.unpaidDailyCallCap).toEqual({ $setting: "unpaidDailyCallCap" });
+    // Paid status comes from the charger an assembled app wires with billing "wallet"; no other option needs a provider.
+    expect(manifest.worker.routes[0]!.options.paidLookup).toBeUndefined();
+  });
+
+  it("unpaid workspaces that use up the pool get 429 DAILY_CAP_REACHED; a paid workspace still gets its calls", async () => {
+    const ai = new FakeAi();
+    const charger = chargerWith([WS_A, WS_B]);
+    const options = { charger, dailyCallCap: 10, unpaidDailyCallCap: 2 };
+    expect((await generate(appWith(options, WS_A), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect((await generate(appWith(options, WS_B), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    for (const ws of [WS_A, WS_B]) {
+      const over = await generate(appWith(options, ws), { prompt: PROMPT }, { AI: ai });
+      expect(over.status, over.text).toBe(429);
+      expect(over.json.code).toBe("DAILY_CAP_REACHED");
+      expect(over.json.error).toMatch(/have not paid/);
+    }
+    expect(ai.runs).toHaveLength(2);
+    expect(charger.debits).toHaveLength(2);
+    // A refused call holds no workspace or app slot: both were given back (or never taken).
+    expect(await counter("unpaid")).toBe(2);
+    expect(await counter(`ws:${WS_A}`)).toBe(1);
+    expect(await counter("global")).toBe(2);
+    // Paid workspaces use the app's pool only: they are unaffected until the global cap.
+    for (let i = 0; i < 8; i += 1) expect((await generate(appWith(options, WS_PAID), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect(await counter("unpaid")).toBe(2);
+    expect(await counter("global")).toBe(10);
+    const full = await generate(appWith(options, WS_PAID), { prompt: PROMPT }, { AI: ai });
+    expect(full.status).toBe(429);
+    expect(full.json.error).toMatch(/The app's daily limit/);
+    expect(ai.runs).toHaveLength(10);
+  });
+
+  it("unpaid calls also take an app slot: the global cap holds them even with room in the pool", async () => {
+    const ai = new FakeAi();
+    const charger = chargerWith([WS_A]);
+    await setCounter("global", 5);
+    const res = await generate(appWith({ charger, dailyCallCap: 5, unpaidDailyCallCap: 5 }), { prompt: PROMPT }, { AI: ai });
+    expect(res.status).toBe(429);
+    expect(res.json.error).toMatch(/The app's daily limit/);
+    const slot = await takeCallSlot(db, WS_A, { global: 5, workspace: 5, unpaid: 2 });
+    expect(slot).toMatchObject({ ok: false, reason: "cap_reached", scope: "global" });
+    // The refused call gave back its workspace and unpaid slots.
+    expect(await counter("unpaid")).toBe(0);
+    expect(await counter(`ws:${WS_A}`)).toBe(0);
+    expect(ai.runs).toHaveLength(0);
+  });
+
+  it("a workspace that pays (a verified payment) uses only the global pool from then on", async () => {
+    const ai = new FakeAi();
+    const charger = chargerWith([WS_A]);
+    const options = { charger, dailyCallCap: 10, unpaidDailyCallCap: 1 };
+    expect((await generate(appWith(options), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect((await generate(appWith(options), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
+    charger.unpaid.delete(WS_A); // the wallet now has a paid row for it
+    expect((await generate(appWith(options), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect((await generate(appWith(options), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect(await counter("unpaid")).toBe(1);
+    expect(await counter("global")).toBe(3);
+  });
+
+  it("N concurrent unpaid calls with an unpaid cap of N-2: exactly N-2 reach the model", async () => {
+    const N = 8;
+    const ai = new FakeAi();
+    let release!: () => void;
+    ai.gate = new Promise<void>((resolve) => (release = resolve));
+    const workspaces = Array.from({ length: N }, (_, i) => `ws_unpaid_${i}`);
+    const charger = chargerWith(workspaces);
+    const settled: number[] = [];
+    const calls = workspaces.map((ws) =>
+      generate(appWith({ charger, dailyCallCap: 100, unpaidDailyCallCap: N - 2 }, ws), { prompt: PROMPT }, { AI: ai }).then((r) => {
+        settled.push(r.status);
+        return r;
+      }),
+    );
+    for (let i = 0; i < 400 && ai.runs.length + settled.length < N; i += 1) await new Promise((r) => setTimeout(r, 5));
+    expect(ai.runs).toHaveLength(N - 2);
+    expect(settled).toEqual([429, 429]);
+    release();
+    const results = await Promise.all(calls);
+    expect(results.map((r) => r.status).sort()).toEqual([...Array(N - 2).fill(200), 429, 429]);
+    expect(await counter("unpaid")).toBe(N - 2);
+    expect(await counter("global")).toBe(N - 2);
+    expect(charger.debits).toHaveLength(N - 2);
+  });
+
+  it("dailyCallCap 0 refuses everything; an unpaid cap of 0 refuses unpaid workspaces only", async () => {
+    const ai = new FakeAi();
+    const charger = chargerWith([WS_A]);
+    for (const ws of [WS_A, WS_PAID]) {
+      const res = await generate(appWith({ charger, dailyCallCap: 0 }, ws), { prompt: PROMPT }, { AI: ai });
+      expect(res.status, res.text).toBe(429);
+    }
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM ai_daily_call_counters").first<{ n: number }>())?.n).toBe(0);
+    const refused = await generate(appWith({ charger, dailyCallCap: 10, unpaidDailyCallCap: 0 }, WS_A), { prompt: PROMPT }, { AI: ai });
+    expect(refused.status).toBe(429);
+    expect(refused.json.error).toMatch(/have not paid/);
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM ai_daily_call_counters").first<{ n: number }>())?.n).toBe(0);
+    expect((await generate(appWith({ charger, dailyCallCap: 10, unpaidDailyCallCap: 0 }, WS_PAID), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect(ai.runs).toHaveLength(1);
+  });
+
+  it("a clamped pool equals the app's cap, so there is no separate unpaid pool", async () => {
+    const ai = new FakeAi();
+    const charger = chargerWith([WS_A]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 3; i += 1)
+      expect((await generate(appWith({ charger, dailyCallCap: 3, unpaidDailyCallCap: 9 }), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect((await generate(appWith({ charger, dailyCallCap: 3, unpaidDailyCallCap: 9 }), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
+    expect(charger.hasPaidCalls).toBe(0);
+    expect(await counter("unpaid")).toBe(0);
+  });
+
+  it("with no paid lookup configured (a wallet older than credit-wallet 2.1.0, or billing none), the split is off: the app's whole cap", async () => {
+    const ai = new FakeAi();
+    const full = chargerWith([]);
+    // The same wallet, minus hasPaid: an older credit-wallet.
+    const older: CreditCharger = {
+      balanceMilli: (d, ws) => full.balanceMilli(d, ws),
+      debit: (d, ws, m, k) => full.debit(d, ws, m, k),
+      refund: (d, ws, m, k, a) => full.refund(d, ws, m, k, a),
+      settled: (d, ws, k) => full.settled(d, ws, k),
+    };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 3; i += 1) {
+      expect((await generate(appWith({ charger: older, dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_PAID), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    }
+    // Billing none with no lookup at all: the same.
+    for (let i = 0; i < 3; i += 1) {
+      expect((await generate(appWith({ billing: "none", dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_C), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    }
+    expect(ai.runs).toHaveLength(6);
+    expect(await counter("unpaid")).toBe(0);
+    expect(await counter("global")).toBe(6);
+  });
+
+  it("a configured lookup that fails or answers anything but a boolean counts as unpaid (fail closed)", async () => {
+    const ai = new FakeAi();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = { hasPaid: async () => Promise.reject(new Error("no such column: paid")) };
+    const options = { billing: "none" as const, paidLookup: failing, dailyCallCap: 10, unpaidDailyCallCap: 1 };
+    expect((await generate(appWith(options), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect((await generate(appWith(options), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/reading whether the workspace has paid failed/), "no such column: paid");
+    const truthy = { hasPaid: async () => "yes" as unknown as boolean };
+    expect((await generate(appWith({ ...options, paidLookup: truthy }, WS_B), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
+    expect(ai.runs).toHaveLength(1);
+  });
+
+  it("with billing none, a host-passed paid lookup (credit-wallet's walletCharger) still lets paid workspaces past the pool", async () => {
+    const ai = new FakeAi();
+    const lookup = chargerWith([WS_A]);
+    const options = { billing: "none" as const, paidLookup: lookup, dailyCallCap: 10, unpaidDailyCallCap: 1 };
+    expect((await generate(appWith(options, WS_A), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect((await generate(appWith(options, WS_A), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
+    expect((await generate(appWith(options, WS_PAID), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect(lookup.debits).toHaveLength(0); // never charged: billing is none
+    // The paid lookup wins over the charger when both are given.
+    const charger = chargerWith([]);
+    const both = await generate(appWith({ charger, paidLookup: lookup, dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_A), { prompt: PROMPT }, { AI: ai });
+    expect(both.status).toBe(429);
+    expect(charger.hasPaidCalls).toBe(0);
+  });
+
+  it("a pool as large as the app's cap can never refuse first, so the lookup is skipped", async () => {
+    const ai = new FakeAi();
+    const charger = chargerWith([WS_A]);
+    expect((await generate(appWith({ charger, dailyCallCap: 3, unpaidDailyCallCap: 3 }), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect(charger.hasPaidCalls).toBe(0);
+    expect(await counter("unpaid")).toBe(0);
+  });
+
+  it("a fallback attempt of an unpaid workspace takes an unpaid slot too, and is not tried when the pool is empty", async () => {
+    const failing: LlmProviderAdapter = { name: "workers-ai", generate: async () => Promise.reject(new Error("upstream 500")) };
+    const backup = {
+      name: "backup",
+      calls: 0,
+      async generate() {
+        this.calls += 1;
+        return { text: "ok", promptTokens: 1, completionTokens: 1, modelUsed: DEFAULT_MODEL_ID };
+      },
+    };
+    const charger = chargerWith([WS_A]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const options = { charger, adapters: [failing, backup], fallbackProviders: "backup", dailyCallCap: 10 };
+    expect((await generate(appWith({ ...options, unpaidDailyCallCap: 2 }), { prompt: PROMPT }, {})).status).toBe(200);
+    expect(backup.calls).toBe(1);
+    expect(await counter("unpaid")).toBe(2);
+    expect((await generate(appWith({ ...options, unpaidDailyCallCap: 3 }), { prompt: PROMPT }, {})).status).toBe(502);
+    expect(backup.calls).toBe(1);
+    expect(await counter("unpaid")).toBe(3);
   });
 });

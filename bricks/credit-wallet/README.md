@@ -3,10 +3,10 @@
 A per-workspace credit wallet: an atomic double-entry ledger in D1, a balance that cannot go below zero, workspace-scoped
 idempotency keys, and payment routes that credit the wallet once a payment provider says an order is paid.
 
-Exports: `createWalletRoutes`, `createWallet` (the service the routes use), `walletCharger`, the action-cost helpers
-(`chargeAction`, `setActionCost`, `listActionCosts`, `parseDefaultActionCosts`), the balance import library
-(`importWalletBalances`, `parseBalanceFile`), `createFakeGateway` (tests only), the `PaymentGateway` interface, and the
-workflow node executors.
+Exports: `createWalletRoutes`, `createWallet` (the service the routes use), `walletCharger` (with `hasPaid` since
+story 6.9), the action-cost helpers (`chargeAction`, `setActionCost`, `listActionCosts`, `parseDefaultActionCosts`),
+the balance import library (`importWalletBalances`, `parseBalanceFile`), `createFakeGateway` (tests only), the
+`PaymentGateway` interface, and the workflow node executors.
 
 ## Using outside the monorepo
 
@@ -165,6 +165,38 @@ secrets do it; nothing is on by default.
     checks it exactly as the webhook does, and may credit it once (the pre-2.0.0 behaviour). The option is a host's
     choice in code, not a manifest setting, and it does nothing without a host-passed `gateway`.
 - Refunds are not part of this (epic 5).
+
+## Paid credits (story 6.9)
+
+Other bricks can ask whether a workspace has ever paid: `walletCharger.hasPaid(db, workspaceId)` (llm-gateway uses it
+to give workspaces that never paid a smaller, shared part of its daily AI cap).
+
+- **The marker.** Every ledger row has `paid` (migration 0005, 0 or 1, default 0), and a verified payment that credits
+  nothing is recorded in `credit_paid_marks` by `walletCharger.markPaid(db, workspaceId, key)` (once per key, no ledger
+  row; subscription-plans uses it for a paid plan with no plan credits). `hasPaid` is true when the workspace has a mark,
+  a row with `paid = 1`, or a top-up that only a verified payment writes (see the backfill below: a row written by a
+  Worker older than 2.1.0 while a deploy rolls out still counts). Every read is index-backed. It stays true after the
+  credits are spent.
+- **Any verified payment counts,** including one made in a provider's sandbox (test mode): it is a verified payment as
+  far as the wallet can tell. An app that takes sandbox payments should expect test workspaces to count as paid.
+- **Paid:** the wallet's verified-order top-up (`order:<id>`, written by `confirmOrder` after the provider's order is
+  re-fetched and matches), and a grant made with `{ paid: true }`:
+  `walletCharger.grant(db, ws, milli, key, reason, userId?, metadata?, { paid: true })`. Pass it only from code that has
+  verified the payment itself; subscription-plans passes it for the refill of a verified plan payment
+  (`plan-credits:<plan>:order:<id>`). A paid retry of a grant already on the ledger is a duplicate and marks that
+  row paid (nothing else changes); an unpaid retry never unmarks one. When the provider retries an order that is already
+  processed, `confirmOrder` marks that order's own top-up paid (a top-up an older Worker wrote during a deploy). A
+  marker that cannot be written is logged and never changes the answer.
+- **Not paid:** free-plan period grants, operator grants (`platform-grant:`), refunds, imported balances (`import:`),
+  transfers in, and every deduction. A host running the brick as a shadow of its own wallet (story 2.9) marks its own
+  paid top-ups by passing `{ paid: true }` to `grant`. checkout-gateway's verified sessions do not reach the wallet
+  (that brick has no wallet capability), so a session paid through it does not mark the workspace paid; a host that
+  wants it to can call `markPaid` with the session's id after its own verified webhook.
+- **Backfill.** Migration 0005 marks the rows written before it from the only keys a verified payment ever wrote: an
+  `order:<id>` top-up whose metadata names the same order, and a `plan-credits:<plan>:order:<id>` top-up. This is the
+  only place "paid" is read from a key prefix.
+- **Without migration 0005** `hasPaid` throws (no such table or column), and llm-gateway then treats the workspace as
+  unpaid.
 
 ## Credits, action costs and transfers (story 2.5)
 

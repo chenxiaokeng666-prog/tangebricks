@@ -8,6 +8,7 @@ import migration0001 from "../migrations/0001_credit_wallet.sql?raw";
 import migration0002 from "../migrations/0002_workspace_scoped_idempotency.sql?raw";
 import migration0003 from "../migrations/0003_order_currency.sql?raw";
 import migration0004 from "../migrations/0004_milli_credits.sql?raw";
+import migration0005 from "../migrations/0005_paid_credits.sql?raw";
 import { createWallet, reconcileWallets, walletCharger } from "../src/index.ts";
 import type { D1Like } from "../src/index.ts";
 
@@ -29,7 +30,7 @@ beforeEach(async () => {
     await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
   }
   await applyMigration(db, mwMigration);
-  for (const sql of [migration0001, migration0002, migration0003, migration0004]) await applyMigration(db, sql);
+  for (const sql of [migration0001, migration0002, migration0003, migration0004, migration0005]) await applyMigration(db, sql);
   for (const id of ["ws-a", "ws-b"]) {
     await db.prepare("INSERT INTO mw_workspaces (id, name, owner_id) VALUES (?, ?, 'o')").bind(id, id).run();
   }

@@ -6,6 +6,7 @@ import migration from "../migrations/0001_credit_wallet.sql?raw";
 import migration0002 from "../migrations/0002_workspace_scoped_idempotency.sql?raw";
 import migration0003 from "../migrations/0003_order_currency.sql?raw";
 import migration0004 from "../migrations/0004_milli_credits.sql?raw";
+import migration0005 from "../migrations/0005_paid_credits.sql?raw";
 import { createWallet, createFakeGateway } from "../src/index.ts";
 
 const db = env.DB as D1Like;
@@ -32,6 +33,7 @@ async function resetDb(): Promise<void> {
   await applyMigration(db, migration0002);
   await applyMigration(db, migration0003);
   await applyMigration(db, migration0004);
+  await applyMigration(db, migration0005);
 }
 
 beforeEach(async () => {

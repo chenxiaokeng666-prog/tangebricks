@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "credit-wallet",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "trust": "first-party",
   "provides": [
     "credit-wallet"
@@ -14,7 +14,8 @@
     "migrations/0001_credit_wallet.sql",
     "migrations/0002_workspace_scoped_idempotency.sql",
     "migrations/0003_order_currency.sql",
-    "migrations/0004_milli_credits.sql"
+    "migrations/0004_milli_credits.sql",
+    "migrations/0005_paid_credits.sql"
   ],
   "routePrefixes": [
     "wallet",
@@ -240,6 +241,9 @@
       },
       {
         "table": "credit_action_costs"
+      },
+      {
+        "table": "credit_paid_marks"
       }
     ],
     "exempt": [
@@ -337,6 +341,11 @@
         "export": true
       },
       "credit_action_costs": {
+        "subject": "workspace",
+        "erase": "delete",
+        "export": true
+      },
+      "credit_paid_marks": {
         "subject": "workspace",
         "erase": "delete",
         "export": true

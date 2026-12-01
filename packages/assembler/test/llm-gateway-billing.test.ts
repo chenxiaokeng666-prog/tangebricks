@@ -18,7 +18,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { D1Like } from "@tangebricks/sdk";
 import { LlmGatewayService } from "../../../bricks/llm-gateway/src/index.ts";
 import type { LlmProviderAdapter } from "../../../bricks/llm-gateway/src/index.ts";
-import { createWallet } from "@tangebricks/credit-wallet";
+import { createWallet, walletCharger } from "@tangebricks/credit-wallet";
 import { call, resetAndMigrate } from "./support/assembled-app.ts";
 import type { App } from "./support/assembled-app.ts";
 
@@ -291,5 +291,37 @@ describe("AI generation is billed to the workspace wallet in the assembled max-c
     expect(runs).toHaveLength(1);
     expect(await balanceOf(wsA)).toBe(49);
     expect(await ledger(wsA)).toHaveLength(1);
+  });
+
+  test("story 6.9: workspaces that never paid share 20% of the app's cap; a verified payment (a paid ledger row) lifts a workspace out of it", async () => {
+    expect(app, "out/max-compatible/src/index.ts was not assembled").toBeDefined();
+    // The setting's default (-1: 20% of dailyCallCap) is passed; paid status is read from the wired charger.
+    const options = entrySource!.match(/createAiRoutes\(([^)]*)\)/)?.[1];
+    expect(options).toContain("unpaidDailyCallCap: -1");
+    expect(options).toContain("charger: walletCharger");
+
+    await resetAndMigrate(db, sql);
+    wsA = await newWorkspace("alice", "Workspace A");
+    wsB = await newWorkspace("bob", "Workspace B");
+    // B has only free credit (an unpaid grant); A has bought credits (a paid grant, as a verified plan payment makes).
+    expect((await walletCharger.grant(db, wsB, 50_000, "plan-credits:free:0", "plan credits: free period 0")).ok).toBe(true);
+    expect(
+      (await walletCharger.grant(db, wsA, 50_000, "plan-credits:pro:order:o1", "plan credits: pro paid period", "system", undefined, { paid: true })).ok,
+    ).toBe(true);
+    const ai = {
+      async run() {
+        return { response: "Hello from Workers AI", usage: { prompt_tokens: 9, completion_tokens: 4 } };
+      },
+    };
+    const withAi = { ...env, AI: ai };
+    // The unpaid pool of the default 200 calls is 40: at 40 unpaid calls today, B is refused and A is not.
+    await db.prepare("INSERT INTO ai_daily_call_counters (scope, day, calls) VALUES ('unpaid', ?, 40)").bind(new Date().toISOString().slice(0, 10)).run();
+    const refused = await call(app!, "POST", "/api/ai/generate", { user: "bob", ws: wsB, body: { prompt: "hello" }, env: withAi });
+    expect(refused.status, refused.text).toBe(429);
+    expect(JSON.parse(refused.text).code).toBe("DAILY_CAP_REACHED");
+    expect(await balanceOf(wsB)).toBe(50);
+    const paid = await call(app!, "POST", "/api/ai/generate", { user: "alice", ws: wsA, body: { prompt: "hello" }, env: withAi });
+    expect(paid.status, paid.text).toBe(200);
+    expect(await balanceOf(wsA)).toBe(49);
   });
 });

@@ -1,7 +1,7 @@
 import type { D1Like } from "@tangebricks/sdk";
 import { MILLI_PER_CREDIT, isProductionEnvironment, scoped } from "@tangebricks/sdk";
-import { DEFAULT_DAILY_CALL_CAP, DEFAULT_WORKSPACE_DAILY_CALL_CAP, checkCap, giveBackCallSlot, takeCallSlot } from "./caps.ts";
-import type { CallSlot, SlotOutcome } from "./caps.ts";
+import { DEFAULT_DAILY_CALL_CAP, DEFAULT_WORKSPACE_DAILY_CALL_CAP, checkCap, checkUnpaidCap, giveBackCallSlot, takeCallSlot } from "./caps.ts";
+import type { CallCaps, CallSlot, SlotOutcome } from "./caps.ts";
 import { ProviderEmptyAnswerError, ProviderTimeoutError } from "./workers-ai.ts";
 
 export interface TemplateRecord {
@@ -60,11 +60,22 @@ export type ChargeOutcome = { ok: true } | { ok: false; code: string };
  * returns at most what the debit under `againstKey` took, and nothing (code NOTHING_TO_REFUND) if that debit is not
  * recorded. `settled` reports the ledger entry under a key, or null.
  */
-export interface CreditCharger {
+export interface CreditCharger extends PaidStatusLookup {
   balanceMilli(db: D1Like, workspaceId: string): Promise<number>;
   debit(db: D1Like, workspaceId: string, milli: number, idempotencyKey: string, reason: string, userId?: string): Promise<ChargeOutcome>;
   refund(db: D1Like, workspaceId: string, milli: number, idempotencyKey: string, againstKey: string, reason: string, userId?: string): Promise<ChargeOutcome>;
   settled(db: D1Like, workspaceId: string, idempotencyKey: string): Promise<{ milli: number } | null>;
+}
+
+/**
+ * Story 6.9: how the gateway learns whether a workspace has ever paid. credit-wallet's `walletCharger` (2.1.0 and later)
+ * has `hasPaid`: true once a verified payment has been applied to the workspace. Optional, because an older wallet does
+ * not have it (R11). Review M2: with no lookup at all (billing "none", a charger without `hasPaid`, an older wallet) the
+ * split is off and every workspace uses the app's whole cap (warned once). A configured lookup that fails or answers
+ * anything but a boolean counts the workspace as never paid (fail closed).
+ */
+export interface PaidStatusLookup {
+  hasPaid?(db: D1Like, workspaceId: string): Promise<boolean>;
 }
 
 export type BillingMode = "wallet" | "none";
@@ -256,6 +267,13 @@ export interface LlmGatewayOptions {
   dailyCallCap?: number;
   /** Story 3.5: model calls per UTC day for one workspace (0 turns generation off). Default 50. */
   workspaceDailyCallCap?: number;
+  /**
+   * Story 6.9: model calls per UTC day shared by every workspace that has never paid. Absent or -1: 20% of
+   * dailyCallCap (at least 1, 0 when dailyCallCap is 0). A value above dailyCallCap is clamped to it.
+   */
+  unpaidDailyCallCap?: number;
+  /** Story 6.9: where `hasPaid` is read; default the charger. See PaidStatusLookup. */
+  paidLookup?: PaidStatusLookup;
   /** Providers tried, in order, after the primary one fails (see parseFallbackProviders). */
   fallbackProviders?: string | readonly string[];
 }
@@ -315,7 +333,8 @@ export class LlmGatewayService {
   private readonly db: D1Like;
   private readonly defaultProvider: string | undefined;
   private readonly fallbackProviders: string[];
-  private readonly caps: { global: number; workspace: number };
+  private readonly caps: { global: number; workspace: number; unpaid: number };
+  private readonly paidLookup: PaidStatusLookup | undefined;
 
   constructor(db: D1Like, customProviders?: LlmProviderAdapter[], defaultProvider?: string, options: LlmGatewayOptions = {}) {
     this.db = db;
@@ -326,10 +345,13 @@ export class LlmGatewayService {
     this.charger = options.charger;
     this.models = parseModelRates(options.models ?? DEFAULT_MODELS);
     this.maxTokensCap = checkMaxTokensCap(options.maxTokensCap ?? DEFAULT_MAX_TOKENS_CAP);
+    const global = checkCap(options.dailyCallCap ?? DEFAULT_DAILY_CALL_CAP, "dailyCallCap");
     this.caps = {
-      global: checkCap(options.dailyCallCap ?? DEFAULT_DAILY_CALL_CAP, "dailyCallCap"),
+      global,
       workspace: checkCap(options.workspaceDailyCallCap ?? DEFAULT_WORKSPACE_DAILY_CALL_CAP, "workspaceDailyCallCap"),
+      unpaid: checkUnpaidCap(options.unpaidDailyCallCap, global),
     };
+    this.paidLookup = options.paidLookup ?? options.charger;
     this.fallbackProviders = parseFallbackProviders(options.fallbackProviders, defaultProvider);
     // Story 0.9 (A5): no adapter is registered unless one is passed in. With none, generation answers
     // 503 NOT_CONFIGURED; it never falls back to mock text. In production the test-only mock is refused.
@@ -593,7 +615,9 @@ export class LlmGatewayService {
         }
       }
       // Story 3.5: the daily caps, taken atomically before the model is called. Fail closed on any storage error.
-      const slotTaken = await takeCallSlot(this.db, workspaceId, this.caps);
+      // Story 6.9: a workspace that has never paid also takes a slot of the shared unpaid pool.
+      const caps = await this.capsFor(workspaceId);
+      const slotTaken = await takeCallSlot(this.db, workspaceId, caps);
       if (!slotTaken.ok) return slotRefusal(slotTaken);
       const outcome = await this.generateAndBill(workspaceId, userId, {
         logId,
@@ -607,12 +631,42 @@ export class LlmGatewayService {
         providerChain,
         charger,
         slot: slotTaken.slot,
+        caps,
       });
       delivered = outcome.ok;
       if (delivered && idempotencyKey !== undefined) await this.completeRequestKey(workspaceId, idempotencyKey, logId);
       return outcome;
     } finally {
       if (idempotencyKey !== undefined && !delivered) await this.releaseRequestKey(workspaceId, idempotencyKey, logId);
+    }
+  }
+
+  /**
+   * Story 6.9: the caps a call from this workspace is held to. A workspace that has paid (the lookup answers true) is held
+   * to the workspace and app caps only; one that has not (false) also needs a slot of the shared unpaid pool. Review M2:
+   * with no lookup configured the split is off (warned once), so an app without a wallet keeps its whole cap; a
+   * configured lookup that fails or answers anything but a boolean means "never paid" (fail closed). When the pool is as
+   * large as the app's cap it can never refuse a call first, so the lookup is skipped.
+   */
+  private async capsFor(workspaceId: string): Promise<CallCaps> {
+    const paidCaps = { global: this.caps.global, workspace: this.caps.workspace };
+    if (this.caps.unpaid >= this.caps.global) return paidCaps;
+    const unpaidCaps = { ...paidCaps, unpaid: this.caps.unpaid };
+    const lookup = this.paidLookup;
+    if (typeof lookup?.hasPaid !== "function") {
+      warnNoPaidLookup();
+      return paidCaps;
+    }
+    try {
+      const answer: unknown = await lookup.hasPaid(this.db, workspaceId);
+      if (typeof answer !== "boolean") {
+        console.error("llm-gateway: the paid lookup answered something other than true or false; the workspace is held to the unpaid pool");
+        return unpaidCaps;
+      }
+      return answer ? paidCaps : unpaidCaps;
+    } catch (error: unknown) {
+      console.error("llm-gateway: reading whether the workspace has paid failed; it is held to the unpaid pool", errorText(error));
+      return unpaidCaps;
     }
   }
 
@@ -639,6 +693,7 @@ export class LlmGatewayService {
       providerChain: string[];
       charger: CreditCharger | undefined;
       slot: CallSlot;
+      caps: CallCaps;
     },
   ): Promise<CompleteOutcome> {
     const { logId, prompt: finalPrompt, model, rate, temperature, maxTokens, promptCap, reserved, providerChain, charger } = call;
@@ -691,7 +746,7 @@ export class LlmGatewayService {
         const adapter = this.adapterFor(provName);
         if (!adapter) continue;
         if (attempts > 0) {
-          const extra = await takeCallSlot(this.db, workspaceId, this.caps);
+          const extra = await takeCallSlot(this.db, workspaceId, call.caps);
           if (!extra.ok) {
             stoppedByCap = true;
             break;
@@ -997,15 +1052,29 @@ interface Money {
   refundKey: string;
 }
 
+let warnedNoPaidLookup = false;
+
+/** Story 6.9: said once per isolate, so the log is not filled with it. */
+function warnNoPaidLookup(): void {
+  if (warnedNoPaidLookup) return;
+  warnedNoPaidLookup = true;
+  console.warn(
+    "llm-gateway: no wallet with hasPaid (credit-wallet 2.1.0 or later) is wired, so the unpaid share of the daily AI cap is off: every workspace uses the app's whole cap",
+  );
+}
+
+const CAP_REACHED_MESSAGES = {
+  global: "The app's daily limit on AI calls is reached; try again after 00:00 UTC",
+  workspace: "This workspace's daily limit on AI calls is reached; try again after 00:00 UTC",
+  unpaid: "The daily limit on AI calls for workspaces that have not paid is reached; try again after 00:00 UTC",
+} as const;
+
 /** Story 3.5: the answer for a call that could not take a daily slot (a cap reached, or the counter unavailable). */
 function slotRefusal(outcome: Exclude<SlotOutcome, { ok: true }>): CompleteOutcome {
   if (outcome.reason === "cap_reached") {
     return {
       ok: false,
-      error:
-        outcome.scope === "global"
-          ? "The app's daily limit on AI calls is reached; try again after 00:00 UTC"
-          : "This workspace's daily limit on AI calls is reached; try again after 00:00 UTC",
+      error: CAP_REACHED_MESSAGES[outcome.scope],
       code: 429,
       errorCode: "DAILY_CAP_REACHED",
     };

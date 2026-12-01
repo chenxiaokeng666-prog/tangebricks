@@ -34,6 +34,7 @@ blueprint (`bricks: [{ "id": "llm-gateway", "config": { ... } }]`, or `configure
 | ----------------------- | ------------------------------------------------------------ | --------- | ------- |
 | `dailyCallCap`          | Model calls per UTC day for the whole app (per environment)  | 0 to 5000 | 200     |
 | `workspaceDailyCallCap` | Model calls per UTC day for one workspace                    | 0 to 5000 | 50      |
+| `unpaidDailyCallCap`    | Model calls per UTC day shared by every workspace that never paid (story 6.9; see below) | -1 to 5000 | -1 (20% of `dailyCallCap`) |
 | `maxTokens`             | Hard ceiling on a call's completion tokens (see below)       | 1 to 4096 | 256     |
 
 **These are cost decisions for the app's owner.** Raising a cap or `maxTokens`, adding a pricier model to `models`, or
@@ -57,6 +58,36 @@ is: with `none`, nothing is charged to wallets, but every Workers AI call is sti
 
 The worst daily cost for the account is about `dailyCallCap` calls at the model's price for a 65536-character prompt
 plus `maxTokens` output tokens. With the defaults (Granite 4.0 H Micro, 200 calls, 256 tokens) that is a few cents.
+
+## The unpaid share of the daily cap (story 6.9)
+
+Free workspaces could otherwise use up the whole `dailyCallCap` and leave paying workspaces without AI for the rest of
+the day. So workspaces that have **never paid** share one smaller pool, `unpaidDailyCallCap`. This is about fairness;
+the account's bill is still bounded by `dailyCallCap`.
+
+- **Default.** `-1` means 20% of `dailyCallCap`, rounded down, at least 1, and 0 when `dailyCallCap` is 0 (200 gives
+  40). Any other value is 0 to 5000 (anything else stops the routes from being created, like any other bad cap). A
+  value above `dailyCallCap` is clamped to it, with a warning logged once, rather than stopping the Worker: the
+  assembler cannot compare two settings. A pool as large as `dailyCallCap` turns the split off.
+- **Who has paid.** The gateway asks `hasPaid(db, workspaceId)` of credit-wallet's `walletCharger` (2.1.0 and later):
+  true once a verified payment has been applied to the workspace (a verified top-up order, or a verified plan payment,
+  with or without plan credits). Free-plan credits and operator grants do not count. **Any verified payment counts,
+  sandbox (test mode) payments included**: one test payment lifts a workspace out of the unpaid pool. Payments taken
+  through checkout-gateway do not reach the wallet, so they do not count. In an assembled app it is the `charger` the assembler
+  wires with `billingMode` `wallet`. A host mounting the routes itself may pass a separate `paidLookup` route option
+  (credit-wallet's `walletCharger`), for example with billing `none`; it wins over the charger.
+- **Slots.** An unpaid call takes, in this order, a slot of its workspace's counter, of the shared `unpaid` counter and
+  of the app's counter, each with the same atomic conditional upsert. A refused step gives back what was taken before
+  it, so an unpaid workspace never holds an app-wide slot when the pool is full. A paid call never touches the `unpaid`
+  counter: it is held back only by its workspace cap and `dailyCallCap`. Every provider attempt (a fallback too) takes
+  its slots by the same rule.
+- **Over the pool** the call answers `429 DAILY_CAP_REACHED` ("The daily limit on AI calls for workspaces that have not
+  paid is reached"): nothing is charged and the model is not called.
+- **No lookup, no split.** With nothing to ask (billing `none` in an assembled app, no credit-wallet, a host charger
+  without `hasPaid`, or a wallet older than credit-wallet 2.1.0), the split is off: every workspace uses the app's whole
+  `dailyCallCap`, as before this story, and a warning is logged once.
+- **Fail closed.** A configured lookup that throws (logged) or answers anything but `true` or `false` counts the
+  workspace as never paid, so it is held to the unpaid pool.
 
 ## Idempotency-Key (story 3.5)
 
@@ -94,7 +125,8 @@ What a call does, in order:
 3. One of the app's providers (`provider`, then its configured `fallbackProviders`) must be connected, or the call gets
    `503 NOT_CONFIGURED`.
 3a. Story 3.5: an `Idempotency-Key` is claimed (`409` on a repeat), then one slot of today's app and workspace call caps
-   is taken (`429 DAILY_CAP_REACHED`; see "Cost caps").
+   is taken (`429 DAILY_CAP_REACHED`; see "Cost caps"). Story 6.9: a workspace that never paid also takes a slot of the
+   unpaid pool.
 4. **Reserve.** The most the call can cost is worked out from an upper estimate of the prompt's tokens (its UTF-8
    length in bytes plus 16 for the provider's framing; a byte-level BPE token covers at least one byte) plus
    `maxTokens`, at the model's rates. That amount is debited from the wallet in one atomic step, with the idempotency
