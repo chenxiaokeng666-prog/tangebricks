@@ -18,6 +18,7 @@ import {
 } from "../../packages/deploy/src/provisioner/index.ts";
 import type { Client, LedgerStore, RequestBudget, TeardownResult } from "../../packages/deploy/src/provisioner/index.ts";
 import type { Catalog } from "../../packages/assembler/src/index.ts";
+import type { SpecFetchDeps } from "../../apps/studio-api/src/integration-import.ts";
 import { createNodeStudioEnv } from "./studio-node-env.ts";
 
 /** A live run refused or stopped by one of its own checks (never a Cloudflare error passed through). */
@@ -469,11 +470,13 @@ export function openGuardedStudio(params: {
      * Story 6.1: `catalog` is the brick catalog Studio serves (default: the shipped one); `on(catalog)` is the same Studio
      * state served by a Studio on another catalog, as after a Studio release (the upgrade drill's releases A, B and C).
      */
-    boot(options: { catalog?: Catalog } = {}) {
+    boot(options: { catalog?: Catalog; integrationImport?: SpecFetchDeps } = {}) {
       const studio = createNodeStudioEnv({ rootSecret: params.rootSecret });
       const appOn = (catalog?: Catalog) =>
         createStudioApiApp({
           ...(catalog ? { catalog } : {}),
+          // Story 6.13: offline tests stand in for the spec's host; a live run uses the real egress guard.
+          ...(options.integrationImport ? { integrationImport: options.integrationImport } : {}),
           deploy: {
             fetch: guardedFetch,
             workerFetch: params.workerFetch,

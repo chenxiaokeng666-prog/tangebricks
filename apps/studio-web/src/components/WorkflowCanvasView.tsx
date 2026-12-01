@@ -951,7 +951,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
       const src = activeConnectSourceRef.current;
       if (!src || side !== "input") return;
       if (src.nodeId === targetNodeId) return;
-      const check = validateWorkflowConnection(workflow, src.nodeId, src.handleId, targetNodeId, targetPortId, catalog, entities);
+      const check = validateWorkflowConnection(workflow, src.nodeId, src.handleId, targetNodeId, targetPortId, catalog, entities, projectState?.integrations);
       if (!check.ok && check.reason) {
         setWireValidationError(check.reason);
       } else {
@@ -1044,7 +1044,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     return effectiveCanvasNodes.map((node) => {
       const pos = localPositionsRef.current[node.id] ?? basePositions[node.id] ?? ghostLayout[node.id] ?? { x: 48, y: 48 };
       const roleMeta = classifyNodeRole(node.type);
-      const effectivePorts = getEffectiveNodePorts(node, catalog, entities);
+      const effectivePorts = getEffectiveNodePorts(node, catalog, entities, projectState?.integrations);
       const issueMsg = issueByNode.get(node.id);
       const highlightKey = `node:${workflow.id}:${node.id}`;
       const fallbackHighlightKey = `node:${node.id}`;
@@ -1234,7 +1234,16 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
 
   const checkIsValidConnection = useCallback(
     (conn: Edge | Connection) => {
-      const res = validateWorkflowConnection(workflow, conn.source ?? "", conn.sourceHandle, conn.target ?? "", conn.targetHandle, catalog, entities);
+      const res = validateWorkflowConnection(
+        workflow,
+        conn.source ?? "",
+        conn.sourceHandle,
+        conn.target ?? "",
+        conn.targetHandle,
+        catalog,
+        entities,
+        projectState?.integrations,
+      );
       if (!res.ok && res.reason) {
         setWireValidationError(res.reason);
       } else {
@@ -1248,7 +1257,16 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
   const handleConnect = useCallback(
     async (conn: Connection) => {
       if (isViewer || isMutating || !conn.source || !conn.target) return;
-      const check = validateWorkflowConnection(workflow, conn.source, conn.sourceHandle, conn.target, conn.targetHandle, catalog, entities);
+      const check = validateWorkflowConnection(
+        workflow,
+        conn.source,
+        conn.sourceHandle,
+        conn.target,
+        conn.targetHandle,
+        catalog,
+        entities,
+        projectState?.integrations,
+      );
       if (!check.ok) {
         setWireValidationError(check.reason ?? "Incompatible port connection");
         return;
@@ -1293,7 +1311,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     const [srcNodeId, srcPortId] = wireSourceValue.split("::");
     const [dstNodeId, dstPortId] = wireTargetValue.split("::");
     if (!srcNodeId || !dstNodeId) return null;
-    return validateWorkflowConnection(workflow, srcNodeId, srcPortId, dstNodeId, dstPortId, catalog, entities);
+    return validateWorkflowConnection(workflow, srcNodeId, srcPortId, dstNodeId, dstPortId, catalog, entities, projectState?.integrations);
   }, [wireSourceValue, wireTargetValue, workflow, catalog, entities]);
 
   useEffect(() => {
@@ -1340,7 +1358,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
 
   const handlePasteClipboard = useCallback(async () => {
     if (isViewer || isMutating || clipboardNodes.length === 0) return;
-    const workflowHasTrigger = workflow.nodes.some((n) => isTriggerNodeType(n.type, catalog));
+    const workflowHasTrigger = workflow.nodes.some((n) => isTriggerNodeType(n.type, catalog, projectState?.integrations));
     const stamp = Date.now();
     const ops: Array<Record<string, unknown>> = [];
     const nextLayout: Record<string, { x: number; y: number }> = {
@@ -1351,7 +1369,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
 
     let pastedIndex = 0;
     for (const item of clipboardNodes) {
-      if (workflowHasTrigger && isTriggerNodeType(item.node.type, catalog)) {
+      if (workflowHasTrigger && isTriggerNodeType(item.node.type, catalog, projectState?.integrations)) {
         continue;
       }
       pastedIndex += 1;
@@ -1510,7 +1528,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     if (!connectMenuSourceNodeId) return null;
     const sourceNode = workflow.nodes.find((n) => n.id === connectMenuSourceNodeId);
     if (!sourceNode) return null;
-    const sourceEff = getEffectiveNodePorts(sourceNode, catalog, entities);
+    const sourceEff = getEffectiveNodePorts(sourceNode, catalog, entities, projectState?.integrations);
     const sourcePort = sourceEff.outputs[0] ?? {
       id: "out",
       dataType: "any" as const,
@@ -1527,11 +1545,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
 
     for (const targetNode of workflow.nodes) {
       if (targetNode.id === sourceNode.id) continue;
-      const targetEff = getEffectiveNodePorts(targetNode, catalog, entities);
-      const targetDef = getCatalogNodeDefinition(targetNode.type, catalog);
+      const targetEff = getEffectiveNodePorts(targetNode, catalog, entities, projectState?.integrations);
+      const targetDef = getCatalogNodeDefinition(targetNode.type, catalog, projectState?.integrations);
       const ports = targetEff.inputs.length > 0 ? targetEff.inputs : [{ id: "in", dataType: "any" as const }];
       for (const port of ports) {
-        const check = validateWorkflowConnection(workflow, sourceNode.id, sourcePort.id, targetNode.id, port.id, catalog, entities);
+        const check = validateWorkflowConnection(workflow, sourceNode.id, sourcePort.id, targetNode.id, port.id, catalog, entities, projectState?.integrations);
         options.push({
           targetNodeId: targetNode.id,
           targetNodeLabel: targetNode.label ?? targetNode.id,
@@ -1705,7 +1723,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
   const sourcePortOptions = useMemo(() => {
     const out: Array<{ value: string; label: string }> = [];
     for (const n of workflow.nodes) {
-      const effective = getEffectiveNodePorts(n, catalog, entities);
+      const effective = getEffectiveNodePorts(n, catalog, entities, projectState?.integrations);
       for (const p of effective.outputs) {
         out.push({
           value: `${n.id}::${p.id}`,
@@ -1719,9 +1737,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
   const targetPortOptions = useMemo(() => {
     const out: Array<{ value: string; label: string }> = [];
     for (const n of workflow.nodes) {
-      const def = getCatalogNodeDefinition(n.type, catalog);
+      const def = getCatalogNodeDefinition(n.type, catalog, projectState?.integrations);
       if (def.role === "trigger") continue;
-      const effective = getEffectiveNodePorts(n, catalog, entities);
+      const effective = getEffectiveNodePorts(n, catalog, entities, projectState?.integrations);
       for (const p of effective.inputs) {
         out.push({
           value: `${n.id}::${p.id}`,
@@ -2673,7 +2691,10 @@ export function WorkflowCanvasView() {
   const [inlineConnectValue, setInlineConnectValue] = useState("");
   const [inlineConnectError, setInlineConnectError] = useState<string | null>(null);
 
-  const paletteItems = useMemo(() => getPaletteCatalogItems(catalog ?? DEFAULT_CATALOG, enabledBrickIds), [catalog, enabledBrickIds]);
+  const paletteItems = useMemo(
+    () => getPaletteCatalogItems(catalog ?? DEFAULT_CATALOG, enabledBrickIds, projectState?.integrations),
+    [catalog, enabledBrickIds, projectState?.integrations],
+  );
 
   const filteredPaletteItems = useMemo(() => {
     const q = paletteSearch.trim().toLowerCase();
@@ -2690,7 +2711,7 @@ export function WorkflowCanvasView() {
 
   const workflowHasTrigger = useMemo(() => {
     if (!activeWorkflow) return false;
-    return activeWorkflow.nodes.some((n) => isTriggerNodeType(n.type, catalog ?? DEFAULT_CATALOG));
+    return activeWorkflow.nodes.some((n) => isTriggerNodeType(n.type, catalog ?? DEFAULT_CATALOG, projectState?.integrations));
   }, [activeWorkflow, catalog]);
 
   const handleCreateWorkflow = async () => {

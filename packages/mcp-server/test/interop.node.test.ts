@@ -73,6 +73,7 @@ describe("the official MCP client against this server", () => {
       "query_logs",
       "deploy_plan",
       "deploy_apply",
+      "import_api",
     ]);
     for (const tool of tools) expect(tool.inputSchema.type).toBe("object");
     await client.close();

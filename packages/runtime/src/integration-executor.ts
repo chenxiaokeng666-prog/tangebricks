@@ -46,6 +46,11 @@ interface RegisteredIntegrationOperation {
   readonly operation: IntegrationOperation;
 }
 
+/**
+ * The shipped catalog's integration operations, shared by everything in this isolate. Story 6.13: a project's imported
+ * integrations (catalog entries with `scope: "project"`) are never put here, so one project's import cannot be reached
+ * from another project's run in the same isolate; buildExecutorsFromCatalog resolves them from the catalog it was given.
+ */
 const registeredOperationsByNodeType = new Map<string, RegisteredIntegrationOperation>();
 
 export {
@@ -83,6 +88,7 @@ export function registerIntegrationManifest(manifest: IntegrationManifestFile): 
 
 export function registerCatalogIntegrations(catalog: Catalog): void {
   for (const entry of Object.values(catalog.integrations ?? {})) {
+    if (entry.scope === "project") continue;
     registerIntegrationManifest(entry.manifest);
   }
 }
@@ -131,8 +137,8 @@ export function createIntegrationOperationExecutor(
   operation: IntegrationOperation,
   options: IntegrationExecutorOptions = {},
 ): Executor {
-  registerIntegrationManifest(manifest);
-
+  // Story 6.13: binding an executor no longer registers the manifest isolate-wide (that let one project's imported
+  // operation be found from another project's run). The executor carries its manifest; nothing global changes.
   return async (ctx: ExecutionContext): Promise<Record<string, unknown>> => {
     const blockingEntries = (manifest.fidelity?.unsupported ?? []).filter(
       (e) => (e.op === operation.operationId || e.op === null || e.op === "*") && e.blocking,

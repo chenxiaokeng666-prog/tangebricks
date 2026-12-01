@@ -1,5 +1,6 @@
 import { getActiveRole, useStudioStore } from "../store.ts";
 import { AssetsDiffSection } from "./AssetsDiffSection.tsx";
+import { IntegrationsDiffSection } from "./IntegrationsDiffSection.tsx";
 import { formatAuthorBadge } from "../types.ts";
 import type { Op } from "@tangebricks/blueprint";
 import { AuthorBadge } from "./Badges.tsx";
@@ -78,6 +79,7 @@ export function ProposalReviewBar() {
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const activeNav = useStudioStore((s) => s.activeNav);
   const assetsDiff = useStudioStore((s) => s.canvasVisualDiff?.diff.assets);
+  const integrationsDiff = useStudioStore((s) => s.canvasVisualDiff?.diff.integrations);
 
   const startProposalReview = useStudioStore((s) => s.startProposalReview);
   const toggleProposalOp = useStudioStore((s) => s.toggleProposalOp);
@@ -247,6 +249,9 @@ export function ProposalReviewBar() {
 
       {/* Story 3.1: public page files the proposal adds, removes or changes, with their code */}
       <AssetsDiffSection assets={assetsDiff} />
+
+      {/* Story 6.13: APIs the proposal imports or removes (human approval only) */}
+      <IntegrationsDiffSection integrations={integrationsDiff} />
 
       {/* Per-Op Checkboxes for Selective Accept + Live Preview */}
       <div data-testid="proposal-ops-list" className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/60">

@@ -70,6 +70,32 @@ export interface AssetsDiff {
   requiresHumanApproval: boolean;
 }
 
+/** Story 6.13: one imported integration as a reviewer sees it: where it calls, how it authenticates, what it adds. */
+export interface IntegrationDiffSummary {
+  app: string;
+  displayName: string;
+  baseUrl: string;
+  allowedHosts: string[];
+  /** The auth scheme type only; no credential is ever stored. */
+  authType: string;
+  operations: Array<{ operationId: string; method: string; path: string; nodeType: string }>;
+  specHash: string;
+  source: { kind: "url"; url: string } | { kind: "upload"; filename?: string };
+  fidelityLevel: string;
+  /** The approximated or unsupported entries the approving human acknowledges. */
+  acknowledged: Array<{ op: string | null; code: string; pointer: string; status: string }>;
+}
+
+/**
+ * Story 6.13: what a change to the project's imported integrations does. Any change needs a human's approval: an import
+ * lets the app call a new host.
+ */
+export interface IntegrationsDiff {
+  added: IntegrationDiffSummary[];
+  removed: IntegrationDiffSummary[];
+  requiresHumanApproval: boolean;
+}
+
 export interface SemanticDiff {
   identity: { from: string; to: string } | null;
   bricks: {
@@ -94,6 +120,8 @@ export interface SemanticDiff {
   };
   /** Story 3.1: present when the static assets changed (absent in an unchanged diff and in diffs stored before it). */
   assets?: AssetsDiff;
+  /** Story 6.13: present when the imported integrations changed (absent otherwise and in diffs stored before it). */
+  integrations?: IntegrationsDiff;
   isEmpty: boolean;
 }
 
@@ -159,6 +187,35 @@ function diffAssets(fromAssets: Readonly<Record<string, string>> = {}, toAssets:
     }
   }
   diff.requiresHumanApproval = diff.added.length + diff.removed.length + diff.changed.length > 0;
+  return diff;
+}
+
+function integrationSummary(app: string, record: NonNullable<BlueprintState["integrations"]>[string]): IntegrationDiffSummary {
+  const m = record.manifest;
+  return {
+    app,
+    displayName: m.ui.displayName,
+    baseUrl: m.baseUrl,
+    allowedHosts: [...m.allowedHosts],
+    authType: m.auth.type,
+    operations: m.operations.map((op) => ({ operationId: op.operationId, method: op.method, path: op.path, nodeType: `int:${app}.${op.operationId}` })),
+    specHash: record.specHash,
+    source: record.source,
+    fidelityLevel: m.fidelity.level,
+    acknowledged: record.acknowledged.map((a) => ({ op: a.op, code: a.code, pointer: a.pointer, status: a.status })),
+  };
+}
+
+function diffIntegrations(from: BlueprintState["integrations"] = {}, to: BlueprintState["integrations"] = {}): IntegrationsDiff {
+  const diff: IntegrationsDiff = { added: [], removed: [], requiresHumanApproval: false };
+  for (const app of [...new Set([...Object.keys(from), ...Object.keys(to)])].sort()) {
+    const before = from[app];
+    const after = to[app];
+    if (before && after && stableJson(before) === stableJson(after)) continue;
+    if (before) diff.removed.push(integrationSummary(app, before));
+    if (after) diff.added.push(integrationSummary(app, after));
+  }
+  diff.requiresHumanApproval = diff.added.length + diff.removed.length > 0;
   return diff;
 }
 
@@ -387,9 +444,11 @@ export function computeSemanticDiff(fromState: BlueprintState, toState: Blueprin
   const workflows = diffWorkflows(fromNorm.workflows, toNorm.workflows);
   const secretRefs = diffSecretRefs(fromNorm.secretRefs, toNorm.secretRefs);
   const assets = diffAssets(fromNorm.assets, toNorm.assets);
+  const integrations = diffIntegrations(fromNorm.integrations, toNorm.integrations);
 
   const isEmpty =
     !assets.requiresHumanApproval &&
+    !integrations.requiresHumanApproval &&
     identity === null &&
     bricks.added.length === 0 &&
     bricks.removed.length === 0 &&
@@ -411,6 +470,7 @@ export function computeSemanticDiff(fromState: BlueprintState, toState: Blueprin
     workflows,
     secretRefs,
     ...(assets.requiresHumanApproval ? { assets } : {}),
+    ...(integrations.requiresHumanApproval ? { integrations } : {}),
     isEmpty,
   };
 }

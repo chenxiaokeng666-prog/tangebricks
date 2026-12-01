@@ -1822,7 +1822,11 @@ export interface Catalog {
    */
   bricks: Record<string, { manifest: BrickManifestFile; files: Record<string, string>; changelog?: Record<string, string> }>;
   nodePacks?: Record<string, { manifest: NodePackManifestFile }>;
-  integrations?: Record<string, { manifest: IntegrationManifestFile; nodes: ManifestNodeDefinition[] }>;
+  /**
+   * Curated integrations, and (story 6.13) one project's imported integrations, marked `scope: "project"`, when the
+   * catalog was built for that project (withProjectIntegrations).
+   */
+  integrations?: Record<string, { manifest: IntegrationManifestFile; nodes: ManifestNodeDefinition[]; scope?: "project" }>;
 }
 
 const brickEntry = z.union([

@@ -102,6 +102,17 @@
 // token). No model call (dailyCallCap 0, checked in both builds), no payment, no R2; one D1 database. Its evidence is
 // studio-eject-drill-result.json and studio-eject-drill-calls.json.
 //
+// --integration-import-check (story 6.13, opt-in, reference-ai-saas only; on its own, with no other drill or check): the
+// drill of "import your own API" (scripts/lib/integration-import-drill.ts). The reference app is applied through Studio; a
+// public spec URL (default https://httpbin.org/spec.json; --import-spec-url, --import-app and --import-operation choose
+// another) is imported through Studio's import routes as the owner: the preview answers the report; a private, a
+// metadata, a loopback and a plain-http URL and a spec over 2 MiB are refused before any request is made to them; the
+// owner accepts the set_integration proposal for one operation and wires it into a workflow; the project is deployed to
+// preview (the build carries project-integrations.json); one signed run on the deployed preview makes the imported
+// operation call the public API once (read-only GET, no auth), and Cloudflare's own record of the Workflow run shows its
+// step succeeded. No model call (dailyCallCap 0, checked in the build), no payment, one D1 database. Its evidence is
+// studio-integration-import-result.json and studio-integration-import-calls.json.
+//
 // Env (from an env file OUTSIDE the repositories, never printed): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (the scoped
 // deploy token), PX_TELEMETRY_SECRET (Studio's root secret; the Workers get only values derived from it).
 //
@@ -160,6 +171,14 @@ import { readDeploymentOfBuild, readEnvironmentBuild, runUpgradeDrill } from "./
 import type { DrillReleases } from "./lib/upgrade-drill-run.ts";
 import { runRollbackDrill } from "./lib/rollback-drill-run.ts";
 import { nodeEjectTools, runEjectDrill } from "./lib/eject-drill-run.ts";
+import {
+  DEFAULT_IMPORT_API,
+  INTEGRATION_IMPORT_CALLS_FILE,
+  INTEGRATION_IMPORT_RESULT_FILE,
+  runIntegrationImportDrill,
+} from "./lib/integration-import-drill.ts";
+import type { ImportApiChoice } from "./lib/integration-import-drill.ts";
+import type { SpecFetchDeps } from "../apps/studio-api/src/integration-import.ts";
 import type { EjectDrillTools } from "./lib/eject-drill-run.ts";
 import { catalog as shippedCatalog } from "../packages/assembler/catalog.generated.ts";
 import {
@@ -547,6 +566,14 @@ export interface LiveStudioDeployDeps {
    */
   ejectCheck?: boolean;
   ejectTools?: EjectDrillTools;
+  /**
+   * Story 6.13 (--integration-import-check, reference-ai-saas only, on its own): import a public API through Studio,
+   * approve one operation, deploy preview and run it once there. `importApi` defaults to DEFAULT_IMPORT_API.
+   */
+  integrationImportCheck?: boolean;
+  importApi?: ImportApiChoice;
+  /** Story 6.13, offline tests only: how Studio's import service fetches the spec (default: the real egress guard). */
+  integrationImport?: SpecFetchDeps;
 }
 
 export interface LiveStudioDeployResult {
@@ -612,6 +639,14 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
         "--eject-check makes no model call and no payment and is its own drill: it cannot run with --rollback-check, --upgrade-check, --llm-check, --payment-check or --plan-check; nothing was sent",
       );
     if (!deps.ejectTools) throw new LiveProofRefusal("--eject-check needs the tools that run the ejected folder; nothing was sent");
+  }
+  if (deps.integrationImportCheck) {
+    if (deps.blueprint !== "reference-ai-saas")
+      throw new LiveProofRefusal("--integration-import-check runs only with --blueprint reference-ai-saas; nothing was sent");
+    if (deps.ejectCheck || deps.rollbackCheck || deps.upgradeCheck || deps.llmCheck || deps.paymentCheck || deps.planCheck || deps.authProfileCheck)
+      throw new LiveProofRefusal(
+        "--integration-import-check makes no model call and no payment and is its own drill: it cannot run with another drill or check; nothing was sent",
+      );
   }
   if (
     (deps.paymentCheck || deps.planCheck) &&
@@ -715,7 +750,10 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   // Story 6.1: the upgrade drill's Studio starts on release A's catalog.
   // Story 6.4: so does the rollback drill's.
   const drillReleases = deps.upgradeCheck ? deps.upgradeReleases : deps.rollbackCheck ? deps.rollbackReleases : undefined;
-  const booted = guarded.boot(drillReleases ? { catalog: drillReleases.a.catalog } : {});
+  const booted = guarded.boot({
+    ...(drillReleases ? { catalog: drillReleases.a.catalog } : {}),
+    ...(deps.integrationImport ? { integrationImport: deps.integrationImport } : {}),
+  });
   const { studio } = booted;
   // Story 1.19: every Studio answer (HTTP and MCP) this run receives, so none can be shown to hold a secret value.
   const studioAnswers: string[] = [];
@@ -728,28 +766,33 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   const upgradeDrill = deps.upgradeCheck === true && deps.upgradeReleases !== undefined;
   const rollbackDrill = deps.rollbackCheck === true && deps.rollbackReleases !== undefined;
   const ejectDrill = deps.ejectCheck === true && deps.ejectTools !== undefined;
-  const resultFile = upgradeDrill
-    ? UPGRADE_DRILL_RESULT_FILE
-    : rollbackDrill
-      ? ROLLBACK_DRILL_RESULT_FILE
-      : ejectDrill
-        ? EJECT_DRILL_RESULT_FILE
-        : variant === "core-auth"
-          ? CORE_AUTH_RESULT_FILE
-          : variant === "reference-ai-saas"
-            ? REFERENCE_APP_RESULT_FILE
-            : RESULT_FILE;
-  const callsFile = upgradeDrill
-    ? UPGRADE_DRILL_CALLS_FILE
-    : rollbackDrill
-      ? ROLLBACK_DRILL_CALLS_FILE
-      : ejectDrill
-        ? EJECT_DRILL_CALLS_FILE
-        : variant === "core-auth"
-          ? CORE_AUTH_CALLS_FILE
-          : variant === "reference-ai-saas"
-            ? REFERENCE_APP_CALLS_FILE
-            : CALLS_FILE;
+  const importDrill = deps.integrationImportCheck === true;
+  const resultFile = importDrill
+    ? INTEGRATION_IMPORT_RESULT_FILE
+    : upgradeDrill
+      ? UPGRADE_DRILL_RESULT_FILE
+      : rollbackDrill
+        ? ROLLBACK_DRILL_RESULT_FILE
+        : ejectDrill
+          ? EJECT_DRILL_RESULT_FILE
+          : variant === "core-auth"
+            ? CORE_AUTH_RESULT_FILE
+            : variant === "reference-ai-saas"
+              ? REFERENCE_APP_RESULT_FILE
+              : RESULT_FILE;
+  const callsFile = importDrill
+    ? INTEGRATION_IMPORT_CALLS_FILE
+    : upgradeDrill
+      ? UPGRADE_DRILL_CALLS_FILE
+      : rollbackDrill
+        ? ROLLBACK_DRILL_CALLS_FILE
+        : ejectDrill
+          ? EJECT_DRILL_CALLS_FILE
+          : variant === "core-auth"
+            ? CORE_AUTH_CALLS_FILE
+            : variant === "reference-ai-saas"
+              ? REFERENCE_APP_CALLS_FILE
+              : CALLS_FILE;
   const must = (what: string, ok: boolean, detail: unknown) => {
     if (!ok) throw new LiveProofRefusal(`${what} failed: ${hide(JSON.stringify(detail)).slice(0, 1200)}`);
   };
@@ -900,6 +943,56 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
           repoRoot,
           catalog: shippedCatalog,
           tools: deps.ejectTools!,
+        });
+        result.completed = true;
+        break proof;
+      }
+
+      if (variant === "reference-ai-saas" && importDrill) {
+        // Story 6.13: the import drill instead of the reference proof's own steps.
+        await runIntegrationImportDrill({
+          call,
+          postRawSpec: async (path, text, session, orgId) => {
+            const res = await booted.app.fetch(
+              new Request(`https://studio.local${path}`, {
+                method: "POST",
+                headers: { "content-type": "application/yaml", authorization: `Bearer ${session}`, "x-org-id": orgId },
+                body: text,
+              }),
+              studio.env,
+            );
+            const answer = await res.text();
+            studioAnswers.push(answer);
+            let body: Record<string, unknown> = {};
+            try {
+              body = JSON.parse(answer) as Record<string, unknown>;
+            } catch {
+              body = { text: answer.slice(0, 300) };
+            }
+            return { status: res.status, body };
+          },
+          session,
+          orgId,
+          project,
+          steps,
+          secrets,
+          say,
+          must,
+          setPhase: (p) => (phase = p),
+          calls,
+          workerFetch: deps.workerFetch,
+          randomHex: deps.randomHex,
+          sleep,
+          pollTimeoutMs,
+          pollIntervalMs,
+          readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
+          readEnvBuild: (envName) => readEnvironmentBuild(studio, project, envName),
+          previewAccessKey: accessKeys.preview,
+          controlPlaneSecret,
+          describeRun: (instanceId) => describeWorkflowRun(rest, `${ownPrefix}preview-graphs`, instanceId, hide),
+          llmCapsOps: referenceLlmCapsOps(false),
+          llmCapsFromEntry,
+          api: deps.importApi ?? DEFAULT_IMPORT_API,
         });
         result.completed = true;
         break proof;
@@ -1245,7 +1338,7 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   // The account's workers.dev subdomain never reaches the evidence: both files are redacted before any hash is taken.
   const callsText = `${JSON.stringify(redactWorkersDevSubdomains({ commandStartedAt, project, calls }), null, 2)}\n`;
   // The calls file is covered by the integrity record through its hash in the result file (only *-result.json are recorded).
-  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), ...(upgradeDrill ? { upgradeCheck: true } : {}), ...(rollbackDrill ? { rollbackCheck: true } : {}), ...(ejectDrill ? { ejectCheck: true } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
+  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), ...(upgradeDrill ? { upgradeCheck: true } : {}), ...(rollbackDrill ? { rollbackCheck: true } : {}), ...(ejectDrill ? { ejectCheck: true } : {}), ...(importDrill ? { integrationImportCheck: true } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
   for (const [name, text] of [
     [resultFile, resultText],
     [callsFile, callsText],
@@ -3231,6 +3324,25 @@ async function main(argv: string[]): Promise<number> {
     );
     return 2;
   }
+  // Story 6.13: the import drill is opt-in, only for the reference app, on its own.
+  const integrationImportCheck = argv.includes("--integration-import-check");
+  if (integrationImportCheck && blueprintArg !== "reference-ai-saas") {
+    console.error("--integration-import-check runs only with --blueprint reference-ai-saas");
+    return 2;
+  }
+  if (
+    integrationImportCheck &&
+    (ejectCheck || rollbackCheck || upgradeCheck || llmCheck || paymentCheck || planCheck || argv.includes("--auth-profile-check"))
+  ) {
+    console.error("--integration-import-check is its own drill, with no model call and no payment: run it without any other drill or check");
+    return 2;
+  }
+  const importApi: ImportApiChoice = {
+    specUrl: arg("--import-spec-url") ?? DEFAULT_IMPORT_API.specUrl,
+    app: arg("--import-app") ?? DEFAULT_IMPORT_API.app,
+    operation: arg("--import-operation") ?? DEFAULT_IMPORT_API.operation,
+    ...(arg("--import-spec-url") === undefined ? { why: DEFAULT_IMPORT_API.why } : {}),
+  };
   const authProfileCheck = argv.includes("--auth-profile-check");
   if (authProfileCheck && (blueprintArg !== "reference-ai-saas" || upgradeCheck || rollbackCheck || ejectCheck)) {
     console.error("--auth-profile-check runs only with --blueprint reference-ai-saas, without --upgrade-check, --rollback-check and --eject-check");
@@ -3303,6 +3415,7 @@ async function main(argv: string[]): Promise<number> {
       ...(releases ? (rollbackCheck ? { rollbackCheck: true, rollbackReleases: releases } : { upgradeCheck: true, upgradeReleases: releases }) : {}),
       ...(foreignResources.length > 0 ? { foreignResources } : {}),
       ...(ejectWorkDir ? { ejectCheck: true, ejectTools: nodeEjectTools(ejectWorkDir) } : {}),
+      ...(integrationImportCheck ? { integrationImportCheck, importApi } : {}),
       blueprint: blueprintArg,
       ...(llmCheck ? { llmCheck } : {}),
       ...(authProfileCheck ? { authProfileCheck } : {}),

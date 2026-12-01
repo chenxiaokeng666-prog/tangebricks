@@ -71,6 +71,7 @@ export {
   RemoveWorkflowOpSchema,
   SetIdentityOpSchema,
   SetMetadataOpSchema,
+  SetIntegrationOpSchema,
   UnbindSecretRefOpSchema,
   UpdateEntityOpSchema,
   UpdateNodeOpSchema,
@@ -97,12 +98,16 @@ export type {
   RemoveWorkflowOp,
   SetIdentityOp,
   SetMetadataOp,
+  SetIntegrationOp,
   UnbindSecretRefOp,
   UpdateEntityOp,
   UpdateNodeOp,
 } from "./ops.ts";
 
 export { applyOp, applyOps, buildCatalogNodeRegistry } from "./apply.ts";
+
+export { IMPORTED_APP_PATTERN, PROJECT_INTEGRATIONS_MAX, catalogForState, projectIntegrationManifestsOf } from "./integrations.ts";
+export type { ProjectIntegration, ProjectIntegrationAcknowledgement } from "./integrations.ts";
 export type { ApplyOpOptions, ApplyOpResult, BlueprintValidationError } from "./apply.ts";
 
 export { computeReadiness } from "./readiness.ts";
@@ -139,6 +144,8 @@ export {
 export { computeSemanticDiff } from "./diff.ts";
 export type {
   AssetsDiff,
+  IntegrationDiffSummary,
+  IntegrationsDiff,
   BrickDiffUpdate,
   EntityDiffUpdate,
   EntityFieldDiffUpdate,

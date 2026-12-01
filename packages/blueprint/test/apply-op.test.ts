@@ -19,6 +19,7 @@ import {
   toSdkEntity,
 } from "../src/index.ts";
 import type { BlueprintState, Op } from "../src/index.ts";
+import { importedIntegration } from "./support/imported-integration.ts";
 
 function applyExpectOk(state: BlueprintState, op: Op) {
   const res = applyOp(state, op, catalog, toyRegistry);
@@ -76,8 +77,8 @@ describe("BlueprintStateSchema v2 & sha256HexSync", () => {
 });
 
 describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", () => {
-  test("covers all 18 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
-    expect(OP_TYPES).toHaveLength(18);
+  test("covers all 19 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
+    expect(OP_TYPES).toHaveLength(19);
 
     let state = createEmptyBlueprint("studio-contract");
 
@@ -345,6 +346,18 @@ describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", (
     const assetsBackward = applyOps(assetsForward.state, assetsForward.inverseOps, catalog, toyRegistry);
     expect(assetsBackward.ok).toBe(true);
     if (assetsBackward.ok) expect(semanticHash(assetsBackward.state)).toBe(semanticHash(beforeAssets));
+
+    // 20. set_integration (story 6.13) and its inverse removing the imported integration again
+    const beforeImport = structuredClone(assetsForward.state);
+    const importForward = applyExpectOk(beforeImport, { opId: "op-20", type: "set_integration", app: "petstore", integration: importedIntegration() });
+    expect(Object.keys(importForward.state.integrations ?? {})).toEqual(["petstore"]);
+    expect(semanticHash(importForward.state)).not.toBe(semanticHash(beforeImport));
+    const importBackward = applyOps(importForward.state, importForward.inverseOps, catalog, toyRegistry);
+    expect(importBackward.ok).toBe(true);
+    if (importBackward.ok) {
+      expect(importBackward.state.integrations).toBeUndefined();
+      expect(semanticHash(importBackward.state)).toBe(semanticHash(beforeImport));
+    }
   });
 
   test("multi-op batch applyOps and batch inverseOps restore initial state semanticHash", () => {

@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { Plugin, PluginBuild } from "esbuild";
 import { findDynamicEvaluation } from "@tangebricks/harness";
+import { IntegrationManifestSchema, PROJECT_INTEGRATIONS_FILE, formatIssues } from "@tangebricks/assembler";
 import { STARTUP_LIMIT_MS, WORKER_SIZE_LIMIT_BYTES } from "@tangebricks/sdk";
 import { WORKFLOW_CLASS } from "./worker/graph-run.ts";
 import { assetsHashOf, checkAssets } from "./provisioner/assets.ts";
@@ -95,6 +96,23 @@ function readAssetsDir(dir: string): AssetFile[] {
   walk(dir);
   checkAssets(out);
   return out;
+}
+
+/**
+ * Story 6.13: the project's imported integration manifests (project-integrations.json, written by the assembler) as a
+ * JSON array literal for the deploy entry, or null when the project has none. Each manifest is checked again here.
+ */
+export function readProjectIntegrations(projectDir: string): string | null {
+  const path = join(projectDir, PROJECT_INTEGRATIONS_FILE);
+  if (!existsSync(path)) return null;
+  const raw = JSON.parse(readFileSync(path, "utf8")) as unknown;
+  if (!Array.isArray(raw)) throw new Error(`${PROJECT_INTEGRATIONS_FILE} must be an array of integration manifests`);
+  const manifests = raw.map((item, i) => {
+    const parsed = IntegrationManifestSchema.safeParse(item);
+    if (!parsed.success) throw new Error(`${PROJECT_INTEGRATIONS_FILE}[${i}] is not a valid integration manifest: ${formatIssues(parsed.error).join("; ")}`);
+    return parsed.data;
+  });
+  return manifests.length > 0 ? JSON.stringify(manifests) : null;
 }
 
 /** A `node:*` import (static, re-export or dynamic) left in bundled code: the Worker then needs nodejs_compat. */
@@ -262,8 +280,11 @@ export async function bundleWorker(options: BundleWorkerOptions): Promise<Worker
   const worker = (file: string) => JSON.stringify(slash(join(repoRoot, "packages", "deploy", "src", "worker", file)));
   // The Workflow and the routes run the real catalog registry and executors (story 1.1); fixtures only when a test asks.
   const fixtures = options.fixtureBricksModule ? JSON.stringify(slash(resolve(options.fixtureBricksModule))) : null;
+  // Story 6.13: the project's imported integrations, written by the assembler, go into this app's Workflow registry.
+  const projectIntegrations = readProjectIntegrations(projectDir);
   const deployOptions = [
     ...(options.environment !== undefined ? [`environment: ${JSON.stringify(options.environment)}`] : []),
+    ...(projectIntegrations ? [`projectIntegrations: ${projectIntegrations}`] : []),
     ...(fixtures ? ["fixtures: { manifests: fixtureManifests, executors: fixtureExecutors }"] : []),
   ].join(", ");
   // The Workflow class has to be a top-level export of the script under the name the upload's binding gives, so it is declared here.

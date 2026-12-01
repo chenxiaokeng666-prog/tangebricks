@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import YAML from "yaml";
 import type { NodePortDataType } from "@tangebricks/assembler";
 export function canonicalJson(val: unknown): string {
@@ -160,23 +159,3 @@ export function canonicalStringify(val: unknown): string {
 }
 
 export const specHashCache = new WeakMap<object, string>();
-
-export function computeSpecHash(spec: Record<string, unknown> | string | unknown[]): string {
-  if (typeof spec === "object" && spec !== null) {
-    const cached = specHashCache.get(spec);
-    if (cached) return cached;
-  }
-  const hash = createHash("sha256");
-  if (typeof spec === "string") {
-    hash.update(Buffer.from(spec, "utf8"));
-  } else if (Buffer.isBuffer(spec)) {
-    hash.update(spec);
-  } else {
-    hash.update(Buffer.from(canonicalStringify(spec), "utf8"));
-  }
-  const result = `sha256:${hash.digest("hex")}`;
-  if (typeof spec === "object" && spec !== null) {
-    specHashCache.set(spec, result);
-  }
-  return result;
-}

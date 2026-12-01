@@ -141,6 +141,9 @@ importers:
       '@tangebricks/blueprint':
         specifier: workspace:*
         version: link:../../packages/blueprint
+      '@tangebricks/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@tangebricks/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server

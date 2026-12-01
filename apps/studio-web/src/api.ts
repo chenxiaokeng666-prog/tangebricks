@@ -2963,3 +2963,103 @@ export async function fetchConnectedProjectOverview(orgId: string, id: string, w
   });
   return readJsonOrThrow<ConnectedProjectOverview>(res, "Failed to load the overview");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 6.13: import your own API (the same import service as the MCP import_api tool)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type IntegrationImportSource = { kind: "url"; url: string } | { kind: "upload"; text: string; filename?: string };
+
+export interface IntegrationImportRequest {
+  app: string;
+  source: IntegrationImportSource;
+  baseUrl?: string;
+  operations?: string[];
+  expectedSpecHash?: string;
+  summary?: string;
+}
+
+export type ImportReportStatus = "mapped" | "normalized" | "curated" | "approximated" | "unsupported";
+
+interface ImportReportEntry {
+  op: string | null;
+  element: string;
+  pointer: string;
+  status: ImportReportStatus;
+  code: string;
+  reason?: string;
+  blocking: boolean;
+}
+
+/** What the preview route answers (apps/studio-api/src/integration-import.ts ImportPreview). */
+export interface IntegrationImportPreview {
+  app: string;
+  format: string;
+  specHash: string;
+  source: { kind: "url"; url: string } | { kind: "upload"; filename?: string };
+  baseUrl: string;
+  allowedHosts: string[];
+  authType: string;
+  operations: Array<{ operationId: string; method: string; path: string; label: string; selected: boolean; blocking: boolean; losses: number }>;
+  selection: string[];
+  cap: { max: number; total: number; capped: boolean; reason: string | null };
+  report: {
+    app: string;
+    format: string;
+    specHash: string;
+    importerVersion: string;
+    summary: Record<ImportReportStatus, number>;
+    excludedByCuration: number;
+    entries: ImportReportEntry[];
+  };
+  blockingOperations: string[];
+  acknowledgements: Array<{ op: string | null; code: string; pointer: string; status: "approximated" | "unsupported" }>;
+}
+
+/** A refused import: the stable code (IMPORT_URL_FORBIDDEN, IMPORT_SPEC_TOO_LARGE, INTEGRATION_APP_EXISTS, ...) and message. */
+export class IntegrationImportApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.name = "IntegrationImportApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function postIntegrationImport<T>(project: string, route: "preview" | "proposal", body: IntegrationImportRequest): Promise<T> {
+  const path = `/api/projects/${encodeURIComponent(project)}/integrations/import/${route}`;
+  // An uploaded spec is sent as the raw body (the rest in the query), so Studio caps the spec's own bytes as they stream.
+  const src = body.source;
+  const res =
+    src.kind === "upload"
+      ? await fetch(
+          `${path}?${new URLSearchParams({
+            app: body.app,
+            ...(src.filename ? { filename: src.filename } : {}),
+            ...(body.baseUrl ? { baseUrl: body.baseUrl } : {}),
+            ...(body.operations ? { operations: body.operations.join(",") } : {}),
+            ...(body.expectedSpecHash ? { expectedSpecHash: body.expectedSpecHash } : {}),
+            ...(body.summary ? { summary: body.summary } : {}),
+          }).toString()}`,
+          { method: "POST", headers: { "content-type": "application/octet-stream" }, credentials: "include", body: src.text },
+        )
+      : await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, credentials: "include", body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => null)) as (Record<string, unknown> & { error?: { code?: string; message?: string } }) | null;
+  if (!res.ok || !data) {
+    throw new IntegrationImportApiError(data?.error?.code ?? "IMPORT_FAILED", data?.error?.message ?? `Import request failed (${res.status})`, res.status);
+  }
+  return data as T;
+}
+
+export function previewIntegrationImport(project: string, body: IntegrationImportRequest): Promise<{ project: string; preview: IntegrationImportPreview }> {
+  return postIntegrationImport(project, "preview", body);
+}
+
+export function proposeIntegrationImport(
+  project: string,
+  body: IntegrationImportRequest,
+): Promise<{ project: string; proposalId: string; status: string; revision?: number; proposal?: ProposalRecord; preview: IntegrationImportPreview }> {
+  return postIntegrationImport(project, "proposal", body);
+}

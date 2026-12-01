@@ -9,7 +9,7 @@ describe("Story 7.1 — MCP Dual-Surface Parity Gate (AC 2, AC 4, AC 6)", () => 
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);
     expect(result.opCount).toBe(OP_TYPES.length);
-    expect(result.mcpToolCount).toBe(16);
+    expect(result.mcpToolCount).toBe(17);
     expect(result.studioRouteCount).toBeGreaterThanOrEqual(30);
     expect(result.orphanOps).toEqual([]);
     expect(result.orphanStudioRoutes).toEqual([]);

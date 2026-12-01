@@ -5,6 +5,8 @@ import { applyOps } from "./apply.ts";
 import type { BlueprintValidationError } from "./apply.ts";
 import { semanticHash } from "./hash.ts";
 import type { Op } from "./ops.ts";
+import { ProjectIntegrationsSchema } from "./integrations.ts";
+import type { ProjectIntegration } from "./integrations.ts";
 import {
   BlueprintAssetsSchema,
   BlueprintMetadataSchema,
@@ -42,6 +44,8 @@ export interface BlueprintBundle {
   metadata: BlueprintMetadata;
   /** Story 3.1: static assets (public/ path -> text); absent when the project has none. */
   assets?: Record<string, string>;
+  /** Story 6.13: imported integrations (manifest, spec hash and source, no spec and no credential); absent when none. */
+  integrations?: Record<string, ProjectIntegration>;
   exportedRevision: ExportedRevisionMeta;
 }
 
@@ -139,6 +143,7 @@ export function exportBlueprintBundle(state: BlueprintState, revisionMeta?: Part
     })),
     metadata: canonicalizeValue(normalized.metadata),
     ...(normalized.assets ? { assets: sortRecordKeys(normalized.assets) } : {}),
+    ...(normalized.integrations ? { integrations: canonicalizeValue(normalized.integrations) } : {}),
     exportedRevision: {
       revision,
       semanticHash: computedHash,
@@ -175,6 +180,7 @@ const RawBlueprintBundleSchema = z.strictObject({
   secretRefs: z.array(RawSecretRefSchema).max(100).default([]),
   metadata: BlueprintMetadataSchema.default({}),
   assets: BlueprintAssetsSchema.optional(),
+  integrations: ProjectIntegrationsSchema.optional(),
   exportedRevision: z
     .strictObject({
       revision: z.number().int().min(0),
@@ -218,6 +224,20 @@ export function buildImportOps(targetState: BlueprintState, currentState?: Bluep
         type: "remove_workflow",
         workflowId: w.id,
       });
+    }
+
+    // Story 6.13: imported integrations, after the workflows that use them are gone and before new ones are added.
+    for (const [app, record] of Object.entries(normCurrent.integrations ?? {})) {
+      const target = normTarget.integrations?.[app];
+      if (!target || JSON.stringify(canonicalizeValue(target)) !== JSON.stringify(canonicalizeValue(record))) {
+        ops.push({ opId: nextId(`remove-integration:${app}`), type: "set_integration", app, integration: null });
+      }
+    }
+    for (const [app, record] of Object.entries(normTarget.integrations ?? {})) {
+      const current = normCurrent.integrations?.[app];
+      if (!current || JSON.stringify(canonicalizeValue(current)) !== JSON.stringify(canonicalizeValue(record))) {
+        ops.push({ opId: nextId(`integration:${app}`), type: "set_integration", app, integration: structuredClone(record) });
+      }
     }
 
     for (const e of normCurrent.entities) {
@@ -345,6 +365,11 @@ export function buildImportOps(targetState: BlueprintState, currentState?: Bluep
       type: "add_entity",
       entity: structuredClone(e),
     });
+  }
+
+  // Story 6.13: imported integrations before the workflows that use their nodes.
+  for (const [app, record] of Object.entries(normTarget.integrations ?? {})) {
+    ops.push({ opId: nextId(`integration:${app}`), type: "set_integration", app, integration: structuredClone(record) });
   }
 
   for (const w of normTarget.workflows) {
@@ -498,6 +523,7 @@ export function parseBlueprintBundle(
     secretRefs: rawData.secretRefs,
     metadata: rawData.metadata,
     ...(rawData.assets && Object.keys(rawData.assets).length > 0 ? { assets: rawData.assets } : {}),
+    ...(rawData.integrations && Object.keys(rawData.integrations).length > 0 ? { integrations: rawData.integrations } : {}),
   };
 
   const secretIssues = validateBundleNoRawSecrets(candidateState);

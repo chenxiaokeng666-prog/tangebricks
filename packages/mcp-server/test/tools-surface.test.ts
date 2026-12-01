@@ -60,7 +60,7 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
     await applyMigration(db, mcpMigrationSql);
   });
 
-  it("registers and executes all 16 evolved AD-S13 MCP tools (AC 1, AC 2)", async () => {
+  it("registers and executes all 17 evolved AD-S13 MCP tools (AC 1, AC 2)", async () => {
     expect(TOOLS.map((t) => t.name)).toEqual([
       "search_bricks",
       "get_brick",
@@ -78,6 +78,7 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
       "query_logs",
       "deploy_plan",
       "deploy_apply",
+      "import_api",
     ]);
 
     // 1. Discovery: search_bricks (paged <= 10, filters) & get_brick

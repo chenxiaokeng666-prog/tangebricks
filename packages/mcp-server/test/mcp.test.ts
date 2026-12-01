@@ -159,6 +159,7 @@ describe("the protocol", () => {
       "query_logs",
       "deploy_plan",
       "deploy_apply",
+      "import_api",
     ]);
     for (const tool of tools) {
       expect(tool.description.length).toBeGreaterThan(20);

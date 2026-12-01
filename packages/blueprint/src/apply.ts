@@ -28,6 +28,8 @@ import {
   toSdkEntity,
 } from "./schema.ts";
 import type { BlueprintMetadata, BlueprintState, SettingValue, Workflow, WorkflowEdge, WorkflowNode } from "./schema.ts";
+import { catalogForState, projectIntegrationsProblem, registryForState } from "./integrations.ts";
+import { applySetIntegration } from "./apply-integration.ts";
 
 export interface BlueprintValidationError {
   code: string;
@@ -393,8 +395,10 @@ export interface ApplyOpOptions {
   deferRelationTargets?: boolean;
 }
 
-export function applyOp(state: BlueprintState, rawOp: unknown, catalog: Catalog, nodeRegistry?: Registry, options: ApplyOpOptions = {}): ApplyOpResult {
-  const effectiveNodeRegistry = nodeRegistry !== undefined ? nodeRegistry : buildCatalogNodeRegistry(catalog, toyRegistry);
+export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Catalog, nodeRegistry?: Registry, options: ApplyOpOptions = {}): ApplyOpResult {
+  // Story 6.13: this project's imported integrations are part of its catalog and its node registry, and no other's.
+  const catalog = catalogForState(baseCatalog, state);
+  const effectiveNodeRegistry = registryForState(nodeRegistry !== undefined ? nodeRegistry : buildCatalogNodeRegistry(catalog, toyRegistry), state);
   const parsedOp = OpSchema.safeParse(rawOp);
   if (!parsedOp.success) {
     return {
@@ -1546,6 +1550,13 @@ export function applyOp(state: BlueprintState, rawOp: unknown, catalog: Catalog,
           ],
         };
       }
+      // Story 6.13: assets and imported integrations share the state's content budget.
+      const budget = projectIntegrationsProblem(state.integrations, op.assets);
+      if (budget)
+        return {
+          ok: false,
+          errors: [{ code: budget.code, path: "assets", message: budget.message, suggestedFix: "Remove some static assets or an imported integration" }],
+        };
       const previousAssets = { ...state.assets };
       const { assets: _previous, ...rest } = state;
       const nextState = normalizeBlueprintState(Object.keys(op.assets).length > 0 ? { ...rest, assets: { ...op.assets } } : rest);
@@ -1555,6 +1566,9 @@ export function applyOp(state: BlueprintState, rawOp: unknown, catalog: Catalog,
         inverseOps: [{ opId: `${op.opId}:inv`, type: "set_assets", assets: previousAssets }],
       };
     }
+
+    case "set_integration":
+      return applySetIntegration(state, op, baseCatalog);
   }
 }
 

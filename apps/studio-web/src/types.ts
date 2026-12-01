@@ -459,6 +459,75 @@ export const DEFAULT_INTEGRATIONS: Record<string, { manifest: CatalogIntegration
     }
   ).integrations ?? {};
 
+/** Story 6.13: one project's imported integrations as BlueprintState holds them (`state.integrations`), by app. */
+type ProjectIntegrationRecords = Readonly<Record<string, { manifest: unknown }>> | null | undefined;
+
+type IntegrationSource = { manifest: CatalogIntegrationManifest; nodes?: CatalogNodeDefinition[]; imported?: boolean };
+
+interface ImportedManifestShape {
+  app: string;
+  operations: Array<{
+    operationId: string;
+    label?: string;
+    summary?: string;
+    method: string;
+    path: string;
+    sideEffects?: "none" | "read" | "write";
+    params?: Array<{ name: string; description?: string; dataType: CatalogNodePort["dataType"]; required?: boolean }>;
+    body?: { fields?: Array<{ name: string; description?: string; dataType: CatalogNodePort["dataType"]; required?: boolean }>; root?: unknown };
+    response?: { outputs?: Array<{ id: string; label?: string; dataType: CatalogNodePort["dataType"]; required?: boolean }> };
+  }>;
+}
+
+/** The workflow nodes of an imported integration (`int:<app>.<operationId>`), with the ports the runtime projects. */
+function projectImportedIntegrationNodes(manifest: unknown): CatalogNodeDefinition[] {
+  const m = manifest as ImportedManifestShape;
+  return (m.operations ?? []).map((op) => {
+    const inputs: CatalogNodePort[] = [];
+    const seen = new Set<string>();
+    for (const f of [...(op.params ?? []), ...(op.body?.fields ?? [])]) {
+      if (seen.has(f.name)) continue;
+      seen.add(f.name);
+      inputs.push({ id: f.name, label: f.description ?? f.name, dataType: f.dataType, ...(f.required !== undefined ? { required: f.required } : {}) });
+    }
+    if (!seen.has("in")) inputs.push({ id: "in", label: "Input", dataType: "any" });
+    const outputs: CatalogNodePort[] = [...(op.response?.outputs ?? [])].map((o) => ({
+      id: o.id,
+      ...(o.label ? { label: o.label } : {}),
+      dataType: o.dataType,
+    }));
+    for (const [id, label, dataType] of [
+      ["out", "Output", "object"],
+      ["status", "Status", "number"],
+      ["body", "Body", "any"],
+    ] as const) {
+      if (!outputs.some((o) => o.id === id)) outputs.push({ id, label, dataType });
+    }
+    return {
+      type: `int:${m.app}.${op.operationId}`,
+      label: op.label ?? op.operationId,
+      summary: op.summary ?? op.label ?? op.operationId,
+      role: "action" as const,
+      inputs,
+      outputs,
+      config: {},
+      executor: "integration.operation",
+      durable: true,
+      sideEffects: op.sideEffects ?? (op.method === "GET" ? "read" : "write"),
+    };
+  });
+}
+
+/** The shipped integrations plus (story 6.13) the current project's imported ones, marked `imported`. */
+function integrationSources(projectIntegrations?: ProjectIntegrationRecords): IntegrationSource[] {
+  const sources: IntegrationSource[] = Object.values(DEFAULT_INTEGRATIONS);
+  for (const [app, record] of Object.entries(projectIntegrations ?? {})) {
+    if (DEFAULT_INTEGRATIONS[app] || !record?.manifest) continue;
+    sources.push({ manifest: record.manifest as CatalogIntegrationManifest, nodes: projectImportedIntegrationNodes(record.manifest), imported: true });
+  }
+  return sources;
+}
+
 const DEFAULT_CATALOG_VERSION: string = (catalogDataJson as unknown as { catalogVersion?: string }).catalogVersion ?? "";
 
 type BlueprintCatalogInput = Parameters<typeof computeReadiness>[1];
@@ -1694,7 +1763,11 @@ function extractDefaultNodeData(config: Record<string, CatalogSettingDefinition>
   return out;
 }
 
-export function getCatalogNodeDefinition(nodeType: string, catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG): CatalogNodeDefinition {
+export function getCatalogNodeDefinition(
+  nodeType: string,
+  catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
+  projectIntegrations?: ProjectIntegrationRecords,
+): CatalogNodeDefinition {
   for (const pack of Object.values(DEFAULT_NODE_PACKS)) {
     const found = pack.manifest.nodes.find((n) => n.type === nodeType);
     if (found) return found;
@@ -1703,7 +1776,7 @@ export function getCatalogNodeDefinition(nodeType: string, catalog: Record<strin
     const found = (manifest.nodes ?? []).find((n) => n.type === nodeType);
     if (found) return found;
   }
-  for (const entry of Object.values(DEFAULT_INTEGRATIONS)) {
+  for (const entry of integrationSources(projectIntegrations)) {
     const projectedFound = (entry.nodes ?? []).find((n) => n.type === nodeType);
     if (projectedFound) return projectedFound;
     const intManifest = entry.manifest;
@@ -1761,13 +1834,18 @@ export function getCatalogNodeDefinition(nodeType: string, catalog: Record<strin
   };
 }
 
-export function isTriggerNodeType(nodeType: string, catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG): boolean {
-  return getCatalogNodeDefinition(nodeType, catalog).role === "trigger";
+export function isTriggerNodeType(
+  nodeType: string,
+  catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
+  projectIntegrations?: ProjectIntegrationRecords,
+): boolean {
+  return getCatalogNodeDefinition(nodeType, catalog, projectIntegrations).role === "trigger";
 }
 
 export function getPaletteCatalogItems(
   catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
   enabledBrickIds: ReadonlyArray<string> = [],
+  projectIntegrations?: ProjectIntegrationRecords,
 ): PaletteNodeItem[] {
   const enabledSet = new Set(enabledBrickIds);
   const items: PaletteNodeItem[] = [];
@@ -1833,7 +1911,7 @@ export function getPaletteCatalogItems(
     }
   }
 
-  for (const entry of Object.values(DEFAULT_INTEGRATIONS)) {
+  for (const entry of integrationSources(projectIntegrations)) {
     const intManifest = entry.manifest;
     const maturity = intManifest.ui?.maturity ?? "production";
     const maturityReason = intManifest.ui?.maturityReason;
@@ -1971,8 +2049,10 @@ export function getEffectiveNodePorts(
   node: WorkflowNode,
   catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
   entities: EntityLookupInput = [],
+  /** Story 6.13: the project's imported integrations, so an imported node gets its manifest's ports. */
+  projectIntegrations?: ProjectIntegrationRecords,
 ): EffectiveNodePortsResult {
-  const baseDef = getCatalogNodeDefinition(node.type, catalog);
+  const baseDef = getCatalogNodeDefinition(node.type, catalog, projectIntegrations);
   const inputs: CatalogNodePort[] = [...baseDef.inputs];
   const outputs: CatalogNodePort[] = [...baseDef.outputs];
 
@@ -2064,6 +2144,7 @@ export function getUpstreamAncestorNodes(
   targetNodeId: string,
   catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
   entities: EntityLookupInput = [],
+  projectIntegrations?: ProjectIntegrationRecords,
 ): UpstreamAncestorNodeInfo[] {
   const reverseAdj = new Map<string, string[]>();
   for (const n of workflow.nodes) {
@@ -2090,7 +2171,7 @@ export function getUpstreamAncestorNodes(
 
   const ancestors = workflow.nodes.filter((n) => visited.has(n.id));
   return ancestors.map((ancNode) => {
-    const baseDef = getCatalogNodeDefinition(ancNode.type, catalog);
+    const baseDef = getCatalogNodeDefinition(ancNode.type, catalog, projectIntegrations);
     const nodeLabel = ancNode.label ?? baseDef.label ?? ancNode.id;
     const boundEntity = resolveNodeBoundEntity(ancNode, entities);
     const fields: DataPillFieldOption[] = [];
@@ -2156,6 +2237,7 @@ export function validateWorkflowConnection(
   targetHandle: string | null | undefined,
   catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
   entities: EntityLookupInput = [],
+  projectIntegrations?: ProjectIntegrationRecords,
 ): WorkflowConnectionCheckResult {
   if (!sourceNodeId || !targetNodeId) {
     return { ok: false, reason: "Select both source and target nodes." };
@@ -2173,9 +2255,9 @@ export function validateWorkflowConnection(
     return { ok: false, reason: `Target node "${targetNodeId}" not found.` };
   }
 
-  const targetDef = getCatalogNodeDefinition(targetNode.type, catalog);
-  const sourceEffective = getEffectiveNodePorts(sourceNode, catalog, entities);
-  const targetEffective = getEffectiveNodePorts(targetNode, catalog, entities);
+  const targetDef = getCatalogNodeDefinition(targetNode.type, catalog, projectIntegrations);
+  const sourceEffective = getEffectiveNodePorts(sourceNode, catalog, entities, projectIntegrations);
+  const targetEffective = getEffectiveNodePorts(targetNode, catalog, entities, projectIntegrations);
 
   if (targetDef.role === "trigger" || targetEffective.inputs.length === 0) {
     return {
@@ -2560,8 +2642,8 @@ export function computeStudioValidationIssues(
         continue;
       }
 
-      const sourceEffective = getEffectiveNodePorts(sourceNode, catalog, state.entities);
-      const targetEffective = getEffectiveNodePorts(targetNode, catalog, state.entities);
+      const sourceEffective = getEffectiveNodePorts(sourceNode, catalog, state.entities, state.integrations);
+      const targetEffective = getEffectiveNodePorts(targetNode, catalog, state.entities, state.integrations);
       const resolvedSourceHandle = edge.sourceHandle ?? sourceEffective.outputs[0]?.id ?? "out";
       const resolvedTargetHandle = edge.targetHandle ?? targetEffective.inputs[0]?.id ?? "in";
 
@@ -2590,7 +2672,7 @@ export function computeStudioValidationIssues(
 
     // Node-level validation
     for (const node of wf.nodes ?? []) {
-      const nodeDef = getCatalogNodeDefinition(node.type, catalog);
+      const nodeDef = getCatalogNodeDefinition(node.type, catalog, state.integrations);
       const rawData = (node.data as Record<string, unknown> | undefined) ?? {};
 
       // Check unreachable non-trigger node
@@ -2660,7 +2742,7 @@ export function computeStudioValidationIssues(
       }
 
       // Check step expression pills ({{steps.<nodeId>.output.<field>}})
-      const ancestors = getUpstreamAncestorNodes(wf, node.id, catalog, state.entities);
+      const ancestors = getUpstreamAncestorNodes(wf, node.id, catalog, state.entities, state.integrations);
       const ancestorById = new Map(ancestors.map((a) => [a.node.id, a]));
       const ancestorNodeOutputs: Record<string, string[]> = {};
       for (const anc of ancestors) {

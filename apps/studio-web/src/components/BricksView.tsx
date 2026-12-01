@@ -10,6 +10,7 @@ import {
 } from "../types.ts";
 import type { BrickCategory, CatalogBrickManifest, CatalogIntegrationManifest } from "../types.ts";
 import { AuthorBadge, MaturityBadge } from "./Badges.tsx";
+import { ImportApiDialog } from "./ImportApiDialog.tsx";
 
 const CATEGORIES: Array<{ value: "all" | BrickCategory; label: string }> = [
   { value: "all", label: "All Categories" },
@@ -53,6 +54,13 @@ export function BricksView() {
   const [enableModalBrickId, setEnableModalBrickId] = useState<string | null>(null);
   const [experimentalConfirmed, setExperimentalConfirmed] = useState(false);
   const [disableModalBrickId, setDisableModalBrickId] = useState<string | null>(null);
+  const [importApiOpen, setImportApiOpen] = useState(false);
+  const activeProjectId = useStudioStore((s) => s.activeProjectId);
+  // Story 6.13: APIs imported into this project (its own state; never in the shipped catalog).
+  const importedIntegrations = useMemo(
+    () => Object.entries(projectState?.integrations ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    [projectState?.integrations],
+  );
 
   const enabledBricks = useMemo(() => {
     if (!canvasVisualDiff) {
@@ -568,6 +576,71 @@ export function BricksView() {
           <div className="grid grid-cols-3 gap-3">{integrationList.map((intManifest) => renderIntegrationCard(intManifest))}</div>
         )}
       </section>
+
+      {/* Section 4: APIs imported into this project (story 6.13) */}
+      <section aria-label="Imported APIs" data-testid="bricks-imported-section" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Imported APIs ({importedIntegrations.length})</h3>
+          <button
+            type="button"
+            disabled={isViewer || !(activeProjectId ?? projectState?.project)}
+            title={isViewer ? "Viewers cannot import APIs" : undefined}
+            onClick={() => setImportApiOpen(true)}
+            data-testid="import-api-open"
+            className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-semibold disabled:opacity-50"
+          >
+            Import API
+          </button>
+        </div>
+        {importedIntegrations.length === 0 ? (
+          <div className="p-4 rounded-lg bg-surface-raised border border-border text-xs text-text-muted">
+            No imported APIs. Import an OpenAPI, Swagger 2.0 or Google Discovery spec to use its operations as workflow nodes in this project.
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-3">
+            {importedIntegrations.map(([app, record]) => {
+              const m = record.manifest;
+              let host = m.baseUrl;
+              try {
+                host = new URL(m.baseUrl).host;
+              } catch {
+                // keep the raw base URL
+              }
+              return (
+                <div
+                  key={`imported:${app}`}
+                  data-testid={`imported-integration-card-${app}`}
+                  className="p-4 rounded-lg bg-surface-raised border border-border space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-xs text-text-primary">{m.ui.displayName}</div>
+                      <div className="font-mono text-[11px] text-text-muted mt-0.5">{app}</div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-bold uppercase">Imported</span>
+                  </div>
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-[11px] text-text-secondary">
+                    <dt className="text-text-muted">Host</dt>
+                    <dd className="font-mono">{host}</dd>
+                    <dt className="text-text-muted">Operations</dt>
+                    <dd>{m.operations.length}</dd>
+                    <dt className="text-text-muted">Auth</dt>
+                    <dd>{m.auth.type}</dd>
+                    <dt className="text-text-muted">Source</dt>
+                    <dd className="font-mono break-all">
+                      {record.source.kind === "url" ? record.source.url : `upload${record.source.filename ? ` ${record.source.filename}` : ""}`}
+                    </dd>
+                  </dl>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {importApiOpen && (activeProjectId ?? projectState?.project) && (
+        <ImportApiDialog project={(activeProjectId ?? projectState?.project) as string} onClose={() => setImportApiOpen(false)} />
+      )}
 
       {/* Dependency & Impact Preview Modal (Enable Brick) */}
       {enablePreview && (

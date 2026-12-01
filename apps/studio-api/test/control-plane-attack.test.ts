@@ -210,6 +210,9 @@ function argsFor(tool: string, project?: string): Record<string, unknown> {
       return { ...p, runId: "run_attack" };
     case "test_workflow":
       return { ...p, workflowId: "wf_attack" };
+    case "import_api":
+      // Story 6.13: a loopback spec URL, refused by the egress guard before any fetch; nothing is proposed.
+      return { ...p, app: "attack-api", url: "https://127.0.0.1/openapi.json" };
     default:
       return p;
   }

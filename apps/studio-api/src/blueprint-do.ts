@@ -934,7 +934,18 @@ function summarizeOp(op: Op): string {
       return "update blueprint metadata";
     case "set_assets":
       return `set ${Object.keys(op.assets).length} static asset(s)`;
+    case "set_integration":
+      return op.integration ? `import API ${op.app}` : `remove imported API ${op.app}`;
   }
+}
+
+/** Story 6.13: sets `acknowledgedBy` on every set_integration op that adds an integration (copies; the input is unchanged). */
+function stampIntegrationApprover<T>(ops: readonly T[], approver: string): T[] {
+  return ops.map((op) => {
+    const candidate = op as { type?: unknown; integration?: unknown };
+    if (candidate.type !== "set_integration" || typeof candidate.integration !== "object" || candidate.integration === null) return op;
+    return { ...op, integration: { ...(candidate.integration as Record<string, unknown>), acknowledgedBy: approver.slice(0, 200) } } as T;
+  });
 }
 
 export function generateBatchSummary(ops: Op[]): string {
@@ -1583,8 +1594,14 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
     }));
   }
 
-  public async applyBatch(input: ApplyOpsInput): Promise<ApplyBatchOutcome> {
+  public async applyBatch(rawInput: ApplyOpsInput): Promise<ApplyBatchOutcome> {
     this.ensureTables();
+    // Story 6.13: an imported API applied directly by a human records that human as the one who acknowledged its losses.
+    // A proposal's accept commits on behalf of the reviewer (onBehalfOf) and has already stamped the reviewer: not here.
+    const input =
+      rawInput.mode !== "propose" && rawInput.author.type === "human" && !rawInput.author.onBehalfOf && Array.isArray(rawInput.ops)
+        ? { ...rawInput, ops: stampIntegrationApprover(rawInput.ops, rawInput.author.id) }
+        : rawInput;
 
     if (!Array.isArray(input.ops) || input.ops.length === 0) {
       return {
@@ -2239,7 +2256,8 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
       baseRevision: current.revision,
       author: commitAuthor,
       summary: commitSummary,
-      ops: evaluated.selectedOps,
+      // Story 6.13: the reviewer who accepts an imported API is the human who acknowledged its losses.
+      ops: input.reviewer.id ? stampIntegrationApprover(evaluated.selectedOps, input.reviewer.id) : evaluated.selectedOps,
       mode: "apply",
     });
 

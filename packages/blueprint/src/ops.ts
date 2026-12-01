@@ -19,6 +19,7 @@ import type {
   WorkflowEdge,
   WorkflowNode,
 } from "./schema.ts";
+import type { ProjectIntegration } from "./integrations.ts";
 
 export const OP_TYPES = [
   "enable_brick",
@@ -39,6 +40,7 @@ export const OP_TYPES = [
   "unbind_secret_ref",
   "set_metadata",
   "set_assets",
+  "set_integration",
 ] as const;
 
 export type OpType = (typeof OP_TYPES)[number];
@@ -206,6 +208,18 @@ const SetAssetsOpSchema = z.strictObject({
   assets: AssetMapSchema,
 });
 
+/**
+ * Story 6.13: adds an integration imported from an API spec to this project (`integration`), or removes it (`null`).
+ * Human-approved only: an agent can propose it, never apply it.
+ */
+export const SetIntegrationOpSchema = z.strictObject({
+  opId: OpIdSchema,
+  type: z.literal("set_integration"),
+  app: z.string().min(1).max(64),
+  // Checked in full when the op is applied, so a bad manifest is refused with its own code.
+  integration: z.record(z.string(), z.unknown()).nullable(),
+});
+
 export const OpSchema = z.discriminatedUnion("type", [
   EnableBrickOpSchema,
   ConfigureBrickOpSchema,
@@ -225,6 +239,7 @@ export const OpSchema = z.discriminatedUnion("type", [
   UnbindSecretRefOpSchema,
   SetMetadataOpSchema,
   SetAssetsOpSchema,
+  SetIntegrationOpSchema,
 ]);
 
 export interface EnableBrickOp {
@@ -372,6 +387,13 @@ interface SetAssetsOp {
   assets: Record<string, string>;
 }
 
+export interface SetIntegrationOp {
+  opId: string;
+  type: "set_integration";
+  app: string;
+  integration: ProjectIntegration | null;
+}
+
 export type Op =
   | EnableBrickOp
   | ConfigureBrickOp
@@ -390,7 +412,8 @@ export type Op =
   | BindSecretRefOp
   | UnbindSecretRefOp
   | SetMetadataOp
-  | SetAssetsOp;
+  | SetAssetsOp
+  | SetIntegrationOp;
 
 /**
  * Extracts deterministic target keys touched by an op for concurrency/rebase conflict detection.
@@ -464,6 +487,9 @@ export function targetKey(op: Op, state?: BlueprintState): string[] {
     case "set_assets":
       keys.add("assets");
       break;
+    case "set_integration":
+      keys.add(`integration:${op.app}`);
+      break;
     case "set_metadata": {
       const metaEntries = Object.entries(op.metadata).filter(([, v]) => v !== undefined);
       if (metaEntries.length === 0) {
@@ -525,6 +551,8 @@ export function primaryTargetForOp(op: Op): string | null {
       return null;
     case "set_assets":
       return "assets";
+    case "set_integration":
+      return `integration:${op.app}`;
   }
 }
 

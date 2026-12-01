@@ -1008,7 +1008,10 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
   const node = wf?.nodes.find((n) => n.id === nodeId);
   const replayStepTelemetry = activeReplayRun?.nodeMap[nodeId] ?? null;
 
-  const nodeDef = useMemo(() => (node ? getCatalogNodeDefinition(node.type, catalog) : null), [node, catalog]);
+  const nodeDef = useMemo(
+    () => (node ? getCatalogNodeDefinition(node.type, catalog, projectState?.integrations) : null),
+    [node, catalog, projectState?.integrations],
+  );
 
   const nodeDataJson = JSON.stringify(node?.data ?? {});
   const [activeNodeTab, setActiveNodeTab] = useState<"params" | "io">("params");
@@ -1072,7 +1075,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
 
   const upstreamAncestors = useMemo(() => {
     if (!wf || !node) return [];
-    return getUpstreamAncestorNodes(wf, node.id, catalog, entities);
+    return getUpstreamAncestorNodes(wf, node.id, catalog, entities, projectState?.integrations);
   }, [wf, node, catalog, entities]);
 
   const ancestorSchemaMap = useMemo(() => {
@@ -1089,7 +1092,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
       ...node,
       data: { ...node.data, ...draftData },
     };
-    return getEffectiveNodePorts(previewNode, catalog, entities);
+    return getEffectiveNodePorts(previewNode, catalog, entities, projectState?.integrations);
   }, [node, draftData, catalog, entities]);
 
   if (!node || !wf || !nodeDef) {
