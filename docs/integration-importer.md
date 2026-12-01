@@ -322,9 +322,14 @@ For all 5 packs and all 61 curated operations, it imports each operation from th
 
 | Module | Responsibility |
 |---|---|
-| `importer.ts` | `importIntegrationSpec` / `analyzeSpec` orchestration, manifest assembly, facade re-exports |
+| `importer.ts` | `importIntegrationSpec` / `analyzeSpec` (the core plus `computeSpecHash` and token metrics), facade re-exports |
+| `import-core.ts` | story 6.13: the orchestration and manifest assembly, given the spec hash (`importIntegrationCore`, `analyzeSpecCore`); no tokenizer, no `node:crypto` |
+| `worker.ts` | story 6.13: the Worker entry, `@tangebricks/integrations/worker` (see section 14) |
+| `spec-hash.ts`, `spec-hash-web.ts` | `computeSpecHash` (Node) and `computeSpecHashWeb` (WebCrypto): the same bytes give the same `sha256:` hash |
+| `spec-operations.ts` | story 6.13: a spec's operations and root server URLs before any curation (`listSpecOperations`, `specServerUrls`) |
+| `credential-scrub.ts` | story 6.13: credentials found in a spec (`collectSpecCredentials`) and their removal (`scrubImportedManifest`, `redactCredentials`) |
 | `types.ts` | `IMPORTER_VERSION`, `ImportSpecFormat`, `ImportIntegrationResult` |
-| `util.ts` | JSON helpers, identifier sanitising, schema-to-port mapping, `$ref` deref, `parseSpecDocument`, `computeSpecHash` |
+| `util.ts` | JSON helpers, identifier sanitising, schema-to-port mapping, `$ref` deref, `parseSpecDocument` |
 | `servers.ts` | spec dialect detection, `servers` / `baseUrl` diff |
 | `security.ts` | `securitySchemes` and requirement parsing |
 | `response.ts` | response outputs, `dataPath`, error shape (UC3.2) |
@@ -384,4 +389,68 @@ Swagger 2.0 specifications are faithfully imported by in-importer up-conversion 
 | `#/definitions/` refs | `#/components/schemas/` | Rewritten recursively in all schemas and parameter items |
 | response `schema` | response `content` | Converted to `responses[code].content[produceType].schema` |
 
+## 14. Import Your Own API from Studio and MCP (story 6.13)
 
+A builder imports their own service into **one project**: in Studio (Bricks, "Import API": paste a spec URL or upload a
+file) or through the MCP `import_api` tool (a URL). OpenAPI 3.x, Swagger 2.0 and Google Discovery are accepted. Nothing
+is written under `integrations/` or into the shipped catalog: the import lives in that project's blueprint state, and its
+operations become `int:<app>.<operationId>` nodes of that project only.
+
+**One code path.** Studio's routes `POST /api/projects/:project/integrations/import/preview` and `.../proposal` and the
+MCP tool (which calls the proposal route) all run `apps/studio-api/src/integration-import.ts`, so the same spec gives the
+same report JSON, `specHash` included. The importer runs in the Worker through `@tangebricks/integrations/worker`, which
+loads neither `gpt-tokenizer` nor `node:crypto`: the core (`importIntegrationCore`) is `importIntegrationSpec` without
+token metrics, and `computeSpecHashWeb` hashes exactly the bytes `computeSpecHash` hashes. The CLI, `pnpm fidelity:check`
+and `pnpm openapi:import --all --check` are unchanged.
+
+**Fetching the spec.** A URL must be https, carry no username, password or key in its query, and resolve to a public
+address; it is fetched through the sdk's egress guard (`createPublicUrlFetch`, every redirect re-checked, https on every
+hop) with a 10 s timeout and a streamed 2 MiB cap (`IMPORT_SPEC_MAX_BYTES`; a larger `content-length` is refused before
+the body is read). A private, loopback, link-local or metadata address is refused before any request is made to it.
+An uploaded spec is sent as the raw request body (any content type but JSON; `app`, `filename`, `baseUrl`,
+`operations=a,b`, `expectedSpecHash` and `summary` in the query), so the same 2 MiB cap counts the spec's own bytes and the
+stream is cut there, before anything is parsed; a JSON request (a URL and options) is capped at 64 KiB
+(`IMPORT_REQUEST_TOO_LARGE`). The audit log records a spec URL as origin and path only (no userinfo, query names only).
+Codes: `IMPORT_URL_INVALID`, `IMPORT_URL_NOT_HTTPS`, `IMPORT_URL_CREDENTIALS`,
+`IMPORT_URL_FORBIDDEN` (400), `IMPORT_SPEC_TOO_LARGE` (413), `IMPORT_SPEC_UNAVAILABLE` (502), `IMPORT_SPEC_TIMEOUT` (504),
+`IMPORT_SPEC_INVALID` (422).
+
+**The generated curation** (never taken from the spec): `app` is the builder's slug (`^[a-z][a-z0-9-]{1,39}$`; a catalog
+integration, brick or another import of the project is `INTEGRATION_APP_EXISTS`, 409); `baseUrl` is the spec's first
+https server without credentials or a query (Discovery: its `rootUrl`), or the builder's override; `allowedHosts` is that
+host only; `auth` is the scheme type and parameter name only (`apiKey` with its header or query name, `basic`, `oauth2`
+for bearer, OAuth 2 and OpenID Connect, else `none`); `includeOperations` is the builder's selection, 1 to 30 operations,
+by default the first 30 in the importer's order. The preview lists every operation of the spec and, when there are more
+than 30, says so (`cap.reason`).
+
+**Preview and approval.** The preview runs the importer in lenient mode and returns the report (mapped, normalized,
+curated, approximated, unsupported), every operation with its blocking flag, and the approximated or unsupported entries
+of the selection. Approval creates a pending proposal holding one `set_integration` op: the strict-mode import of the same
+spec and selection with every such entry acknowledged. It is refused while a selected operation has a blocking entry
+(`IMPORT_BLOCKING_OPERATION`, naming it), and, with `expectedSpecHash`, when the spec changed since the preview
+(`IMPORT_SPEC_CHANGED`). Only a human session accepts it: `set_integration` is in `DESTRUCTIVE_OP_KINDS`, an MCP token is
+refused at the accept route (AD-V8), and Studio records the accepting human on the stored import (`acknowledgedBy`).
+
+**What is stored** (`state.integrations[app]`): the manifest, the spec's `specHash`, its source (the URL, or "upload" with
+the file name) and the acknowledged entries. Never the spec, never a credential. `collectSpecCredentials` finds sample
+values (`example`, `default`, `x-*`) on security schemes and on credential-named parameters and headers, server URL
+userinfo and query values, and any value shaped like a key or token. `scrubImportedManifest` drops `defaultHeaders`,
+header templates and OAuth URLs, drops defaults and enums on credential-named parameters, and removes every such value
+from every string; the report is redacted the same way, and the `set_integration` op checks again
+(`INTEGRATION_CREDENTIAL_PRESENT`). Limits: at most 10 imports per project (`INTEGRATION_LIMIT`), 128 KiB per import
+(`INTEGRATION_TOO_LARGE`), and imports and static assets share a 1 MiB content budget of the state
+(`STATE_BUDGET_EXCEEDED`).
+
+**Where the import is seen.** Wherever a project's catalog is read it is `withProjectIntegrations(catalog, ...)`
+(entries marked `scope: "project"`): blueprint `applyOps` and readiness, Studio's runtime (test-step, runs and reruns,
+each with the project's own executors on top of the shared ones), the MCP `search_nodes` and `get_node` index of that
+project, the studio-web palette and integrations view, the assembler (which writes `project-integrations.json`) and the
+deploy bundle (whose Workflow registry and executors then include the project's operations). The isolate-wide integration
+registry holds the shipped catalog only: binding an executor no longer registers its manifest globally, so one project's
+import cannot be reached from another project in the same isolate. Imported operations run through the hardened
+`call-operation` egress with the manifest's `allowedHosts`; their auth binds through `bind_secret_ref` with
+`targetKind: "connection"` and Studio's connections, as for any integration.
+
+**Live drill.** `scripts/live-studio-deploy.ts --blueprint reference-ai-saas --integration-import-check` imports a public
+spec through Studio, checks the refusals, approves one operation, deploys preview and runs it once there; see
+[live-deploy.md](live-deploy.md).

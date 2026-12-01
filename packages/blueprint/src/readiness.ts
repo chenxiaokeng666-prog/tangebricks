@@ -3,6 +3,7 @@ import type { BrickManifestFile, Catalog } from "@tangebricks/assembler";
 import { validateGraph } from "@tangebricks/sdk";
 import type { Registry } from "@tangebricks/sdk";
 import { buildCatalogNodeRegistry } from "./apply.ts";
+import { catalogForState, registryForState } from "./integrations.ts";
 import { toAssemblerBlueprint } from "./schema.ts";
 import type { BlueprintState } from "./schema.ts";
 
@@ -24,7 +25,10 @@ function takesEntities(manifest: BrickManifestFile): boolean {
   return manifest.worker.routes.some((route) => Object.values(route.options).some((v) => typeof v === "object" && "$entities" in v));
 }
 
-export function computeReadiness(state: BlueprintState, catalog: Catalog, nodeRegistry: Registry = buildCatalogNodeRegistry(catalog)): ReadinessResult {
+export function computeReadiness(state: BlueprintState, baseCatalog: Catalog, baseNodeRegistry?: Registry): ReadinessResult {
+  // Story 6.13: the project's imported integrations are part of its catalog and node registry.
+  const catalog = catalogForState(baseCatalog, state);
+  const nodeRegistry = registryForState(baseNodeRegistry ?? buildCatalogNodeRegistry(catalog), state);
   const needs: ReadinessNeed[] = [];
   const available = Object.keys(catalog.bricks).sort();
 

@@ -12,12 +12,30 @@ interface WorkerFetcher {
   routes?: Array<{ path: string; method: string }>;
 }
 
-const emittedEntries = import.meta.glob("../../../out/*/src/index.ts", {
-  eager: true,
-}) as Record<string, { default: WorkerFetcher }>;
-const emittedSpecs = import.meta.glob("../../../out/*/openapi.json", {
-  eager: true,
-}) as Record<string, { default: Record<string, unknown> }>;
+// Only the five projects this file boots. A wildcard (out/*) pulled every emitted app under out/ (max-compatible,
+// reference-ai-saas and whatever else other tests write there) into this file's import graph, and the pool sends a
+// worker's whole warm module graph to workerd in one WebSocket message: with a full CI shard that message passed
+// workerd's 32 MiB cap ("Message is too large") and the worker died.
+const emittedEntries = import.meta.glob(
+  [
+    "../../../out/two-brick/src/index.ts",
+    "../../../out/invoice-flow/src/index.ts",
+    "../../../out/ai-credits-saas/src/index.ts",
+    "../../../out/b2b-workspace-app/src/index.ts",
+    "../../../out/marketplace/src/index.ts",
+  ],
+  { eager: true },
+) as Record<string, { default: WorkerFetcher }>;
+const emittedSpecs = import.meta.glob(
+  [
+    "../../../out/two-brick/openapi.json",
+    "../../../out/invoice-flow/openapi.json",
+    "../../../out/ai-credits-saas/openapi.json",
+    "../../../out/b2b-workspace-app/openapi.json",
+    "../../../out/marketplace/openapi.json",
+  ],
+  { eager: true },
+) as Record<string, { default: Record<string, unknown> }>;
 
 function getEmittedWorker(project: string): WorkerFetcher {
   const mod = emittedEntries[`../../../out/${project}/src/index.ts`];

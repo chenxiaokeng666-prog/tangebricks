@@ -1,5 +1,6 @@
 import { computeSemanticDiff, createEmptyBlueprint, normalizeBlueprintState } from "@tangebricks/blueprint";
 import { AssetsDiffSection } from "./AssetsDiffSection.tsx";
+import { IntegrationsDiffSection } from "./IntegrationsDiffSection.tsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchProjectAuditLogs, fetchProjectDiff, fetchProjectRetentionSettings, fetchProjectRevisions, updateProjectRetentionSettings } from "../api.ts";
 import type { ProjectRetentionSettingsPayload, StudioAuditLogEntry } from "../api.ts";
@@ -383,6 +384,9 @@ function SemanticDiffPanel({
 
           {/* Public page files (story 3.1) */}
           <AssetsDiffSection assets={diff.assets} />
+
+          {/* Imported APIs (story 6.13) */}
+          <IntegrationsDiffSection integrations={diff.integrations} />
         </div>
       )}
     </section>

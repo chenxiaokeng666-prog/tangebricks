@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { MAJORS, ROLL_FORWARD_TARGET, stubAcknowledgingApproval, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 import { MINOR, stubUpgradeReview } from "./upgrade-review-stubs.ts";
+import { IMPORTED_RECORD, stubImportApi } from "./import-api-stubs.ts";
 import { ROLLBACK_TARGET, SHOWN_LOSS_WINDOW, stubDataRestoreApproval, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
 
 async function signInAsAlice(page: Page) {
@@ -203,6 +204,73 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(section).toContainText("index.html");
     await expect(section).toContainText("old.css");
     await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review with a public page files diff");
+  });
+
+  // Story 6.13: the Import API dialog (with a previewed report) and a proposal importing an API pass the audit.
+  test("Story 6.13 import API: the dialog, its report and the imported-API diff pass the axe-core audit", async ({ page }) => {
+    await stubImportApi(page);
+    await signInAsAlice(page);
+    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("import-api-open").click();
+    await page.getByTestId("import-api-url").fill("https://specs.example/petstore.json");
+    await page.getByTestId("import-api-app").fill("petstore");
+    await page.getByTestId("import-api-preview").click();
+    await expect(page.getByTestId("import-api-report")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Import API dialog with a report");
+    await page.getByTestId("import-api-close").click();
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const store = (window as unknown as { __STUDIO_STORE__?: { getState: () => { projectState: { project?: string } | null } } }).__STUDIO_STORE__;
+            return store?.getState().projectState?.project ?? null;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe("acme-saas");
+    const proposal = {
+      proposalId: "prop_a11y_import",
+      project: "acme-saas",
+      baseRev: 0,
+      actor: { type: "agent", id: "claude-a11y", client: "Claude Desktop" },
+      ops: [{ opId: "a11y-import", type: "set_integration", app: "petstore", integration: IMPORTED_RECORD }],
+      summary: "Import API petstore",
+      status: "pending",
+      diff: null,
+      proposedState: null,
+      proposedReadiness: { ready: true, needs: [] },
+      createdAt: new Date().toISOString(),
+    };
+    await page.route("**/api/projects/acme-saas/proposals*", (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json: { proposals: [proposal] } }) : route.continue(),
+    );
+    await page.evaluate(
+      ({ proposal, record }) => {
+        const store = (
+          window as unknown as {
+            __STUDIO_STORE__?: {
+              getState: () => {
+                projectState: Record<string, unknown> | null;
+                currentRevision: number;
+                startProposalReview: (id: string, nav?: string) => void;
+              };
+              setState: (partial: Record<string, unknown>) => void;
+            };
+          }
+        ).__STUDIO_STORE__;
+        if (!store) throw new Error("the e2e store hook is missing");
+        const state = store.getState();
+        if (!state.projectState) throw new Error("no project state");
+        const proposedState = { ...state.projectState, integrations: { petstore: record } };
+        store.setState({ proposals: [{ ...proposal, baseRev: state.currentRevision, proposedState }] });
+        store.getState().startProposalReview(proposal.proposalId, "overview");
+      },
+      { proposal, record: IMPORTED_RECORD },
+    );
+    await expect(page.getByTestId("diff-section-integrations")).toBeVisible();
+    await expect(page.getByTestId("integrations-review-banner")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review importing an API");
   });
 
   // Story 6.2: the major-upgrade acknowledgement (deploy plan and rollback) and the approval that lists acknowledged

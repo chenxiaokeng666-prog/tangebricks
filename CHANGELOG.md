@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.13: import your own API from Studio and MCP
+
+Added:
+
+- **Import API in Studio and over MCP.** A builder imports an OpenAPI 3.x, Swagger 2.0 or Google Discovery spec, by https
+  URL or uploaded file, into one project: `POST /api/projects/:project/integrations/import/preview` shows the importer's
+  report (lenient mode, generated curation), `.../proposal` creates a pending proposal with the new human-only
+  `set_integration` op (strict-mode manifest, every approximated or unsupported entry acknowledged; refused while a selected
+  operation is blocking). The new MCP tool `import_api` (113 definition tokens; Session B 7859 of 8000) runs the same
+  service from a URL and always ends in a pending proposal that only a human session can accept (AD-V8).
+- **Safe fetch and caps.** Spec URLs only through the sdk's egress guard (https, public addresses, every redirect
+  re-checked) with a timeout and a streamed 2 MiB cap; uploads capped while they stream. Private, loopback, metadata,
+  plain-http and userinfo URLs are refused with stable codes before any request; a larger spec is 413
+  `IMPORT_SPEC_TOO_LARGE`.
+- **Per-project integrations** (`state.integrations`, blueprint): manifest, `specHash` and source only (never the spec,
+  never a credential), at most 10 per project and 128 KiB each, sharing a 1 MiB content budget with static assets. They
+  are merged over the shipped catalog wherever a project's catalog is read (`withProjectIntegrations`, assembler):
+  `applyOps`, readiness, diff (`SemanticDiff.integrations`, requires human approval), semantic and build hashes, export
+  and import, Studio's runtime executors, the MCP node index, studio-web's palette, the assembler
+  (`project-integrations.json`) and the deploy bundle's Workflow registry.
+- **Credential scrub** (`@tangebricks/integrations/worker`): sample values on security schemes and credential-named
+  parameters and headers, server URL secrets and key-shaped values are removed from the manifest and the report.
+- **Live drill** `--integration-import-check` on the reference app (offline tests; the owner runs the live drill).
+
+Changed:
+
+- `@tangebricks/integrations` gains a Worker entry (`./worker`) without the tokenizer or `node:crypto`
+  (`importIntegrationCore`, `computeSpecHashWeb`); the CLI, `fidelity:check` and `openapi:import --all --check` are
+  unchanged. `computeSpecHash` moved from `util.ts` to `spec-hash.ts` (same export from the package).
+- Runtime: binding an integration executor no longer registers its manifest isolate-wide, and project-scoped catalog
+  entries are never registered globally; `buildExecutorsFromCatalog` resolves the catalog's own operations first.
+
 ### Story 6.11: brick routes as MCP tools on built apps
 
 Added:

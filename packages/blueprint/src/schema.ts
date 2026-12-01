@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LONGTEXT_DEFAULT_LENGTH, LONGTEXT_MAX_LENGTH, MONEY_CURRENCY_SUFFIX, RESERVED_FIELD_NAMES, entitySchema } from "@tangebricks/sdk";
 import type { Entity as SdkEntity, EntityField as SdkEntityField } from "@tangebricks/sdk";
 import type { Blueprint } from "@tangebricks/assembler";
+import { ProjectIntegrationsSchema } from "./integrations.ts";
 
 export const PROJECT_SLUG_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 export const BRICK_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
@@ -371,6 +372,8 @@ export const BlueprintStateSchema = z.strictObject({
   metadata: BlueprintMetadataSchema.default({}),
   /** Story 3.1: static assets served without the access key (needs a real identity). Absent when the project has none. */
   assets: BlueprintAssetsSchema.optional(),
+  /** Story 6.13: integrations imported into this project from an API spec, by app. Absent when the project has none. */
+  integrations: ProjectIntegrationsSchema.optional(),
 });
 export type BlueprintState = z.infer<typeof BlueprintStateSchema>;
 
@@ -472,6 +475,7 @@ export function normalizeBlueprintState(state: BlueprintState): BlueprintState {
     secretRefs,
     metadata,
     ...(state.assets && Object.keys(state.assets).length > 0 ? { assets: sortRecordKeys(state.assets) } : {}),
+    ...(state.integrations && Object.keys(state.integrations).length > 0 ? { integrations: sortRecordKeys(state.integrations) } : {}),
   };
 }
 

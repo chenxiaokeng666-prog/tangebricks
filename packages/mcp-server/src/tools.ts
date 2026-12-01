@@ -13,6 +13,7 @@ import {
   OP_TYPES,
   buildCatalogNodeRegistry,
   buildConflictActionableIssues,
+  catalogForState,
   buildDeployBlockerActionableIssue,
   buildRuntimeStepActionableIssue,
   collectBlueprintActionableIssues,
@@ -53,6 +54,11 @@ export interface ToolContext {
   baseUrl?: string;
   /** The project the verified token is bound to. Standalone telemetry (no Studio) is read and written for it only. */
   projectId?: string;
+  /**
+   * Story 6.13: the project this call is authorised for (Studio sets it from the call's project or the token's). Node
+   * search and node reads include that project's imported integrations.
+   */
+  scopeProject?: string;
   /** The verified workspace standalone test_workflow runs record (story 1.4); without one it refuses to run. */
   workspaceId?: string;
   /**
@@ -79,8 +85,11 @@ export interface Tool {
   run(context: ToolContext, args: never): Promise<ToolResult>;
 }
 
-/** Story 3.1: set_assets replaces the script and markup served without the key on the app's public origin, so it needs a human. */
-export const DESTRUCTIVE_OP_KINDS = ["remove_brick", "remove_entity", "remove_workflow", "remove_node", "set_assets"] as const;
+/**
+ * Story 3.1: set_assets replaces the script and markup served without the key on the app's public origin, so it needs a human.
+ * Story 6.13: set_integration adds (or removes) an API imported from a spec, with the host it may call; also human-only.
+ */
+export const DESTRUCTIVE_OP_KINDS = ["remove_brick", "remove_entity", "remove_workflow", "remove_node", "set_assets", "set_integration"] as const;
 
 export const MONEY_AFFECTING_BRICKS = ["credit-wallet", "subscription-plans", "metered-usage", "checkout-gateway"] as const;
 
@@ -178,6 +187,12 @@ export const OP_SAFETY_METADATA: Readonly<Record<OpType, OpSafetyMetadata>> = {
   },
   // Story 3.1: replaces the public pages; it can remove pages, so it is marked destructive.
   set_assets: {
+    destructiveHint: true,
+    moneyAffectingHint: false,
+    tool: "apply_ops",
+  },
+  // Story 6.13: an imported API lets the app call a new host, so only a human applies it.
+  set_integration: {
     destructiveHint: true,
     moneyAffectingHint: false,
     tool: "apply_ops",
@@ -337,7 +352,7 @@ function formatConflictFailure(error: BlueprintConflictError, failedOp?: Record<
 /** What the project still lacks before it can be built: the reasons the assembler would give right now. */
 function stillNeeds(_project: string, state: BlueprintState, catalog: Catalog): string[] {
   if (state.bricks.length === 0) return ["no brick is enabled yet"];
-  const result = assemble(toAssemblerBlueprint(state), catalog);
+  const result = assemble(toAssemblerBlueprint(state), catalogForState(catalog, state));
   return result.ok ? [] : result.errors;
 }
 
@@ -395,6 +410,14 @@ interface CatalogNodeEntry {
   source: "core" | "brick" | "integration";
   app: string;
   definition: ManifestNodeDefinition;
+}
+
+/** Story 6.13: the catalog for the project this call is scoped to (its imported integrations merged), else the catalog. */
+async function catalogForScope(context: Pick<ToolContext, "catalog" | "blueprint" | "scopeProject" | "projectId">): Promise<Catalog> {
+  const project = context.scopeProject ?? context.projectId;
+  if (!project) return context.catalog;
+  const stored = await context.blueprint.getProject(project).catch(() => null);
+  return stored ? catalogForState(context.catalog, stored.state) : context.catalog;
 }
 
 function collectCatalogNodes(catalog: Catalog): CatalogNodeEntry[] {
@@ -648,7 +671,7 @@ const searchNodes: Tool = {
     idempotentHint: true,
   },
   async run(
-    { catalog },
+    context,
     args: {
       query?: string;
       role?: "trigger" | "action" | "logic";
@@ -659,6 +682,8 @@ const searchNodes: Tool = {
       cursor?: string;
     },
   ) {
+    // Story 6.13: the index of the project this call is for includes that project's imported integrations, and only its.
+    const catalog = await catalogForScope(context);
     const hash = await nodesCatalogHash(catalog);
     let offset = 0;
     if (args.cursor !== undefined) {
@@ -707,8 +732,8 @@ const getNode: Tool = {
     destructiveHint: false,
     idempotentHint: true,
   },
-  async run({ catalog }, args: { type: string }) {
-    const allNodes = collectCatalogNodes(catalog);
+  async run(context, args: { type: string }) {
+    const allNodes = collectCatalogNodes(await catalogForScope(context));
     const entry = allNodes.find((n) => n.type === args.type);
     if (!entry) {
       return refuse(`unknown node "${args.type}" (use search_nodes to discover available node types)`);
@@ -935,10 +960,12 @@ const validateBlueprint: Tool = {
     const state = stored?.state ?? createEmptyBlueprint(args.project);
     const rev = stored?.revision ?? 0;
     const readiness = computeReadiness(state, catalog);
-    const registry = buildCatalogNodeRegistry(catalog);
+    // Story 6.13: the project's imported integrations are known nodes of this project.
+    const projectCatalog = catalogForState(catalog, state);
+    const registry = buildCatalogNodeRegistry(projectCatalog);
     const boundConnectionIds = await loadBoundConnectionIds(db, args.project, state, studioRequest);
     const actionableIssues = collectBlueprintActionableIssues(state, {
-      catalog,
+      catalog: projectCatalog,
       nodeRegistry: registry,
       boundConnectionIds,
       availableConnectionIds: boundConnectionIds,
@@ -1240,6 +1267,21 @@ export function summarizeSemanticDiff(diff: SemanticDiff) {
       changed: (diff.assets?.changed ?? []).map((f) => ({ path: f.path, before: f.before.sha256, after: f.after.sha256, size: f.after.size })),
       requiresHumanApproval: diff.assets?.requiresHumanApproval ?? false,
     },
+    // Story 6.13: imported APIs by app, with the host each may call and its operations' node types (only when changed).
+    ...(diff.integrations
+      ? {
+          integrations: {
+            added: diff.integrations.added.map((i) => ({
+              app: i.app,
+              baseUrl: i.baseUrl,
+              authType: i.authType,
+              operations: i.operations.map((o) => o.nodeType),
+            })),
+            removed: diff.integrations.removed.map((i) => i.app),
+            requiresHumanApproval: diff.integrations.requiresHumanApproval,
+          },
+        }
+      : {}),
     isEmpty: diff.isEmpty,
   };
 }
@@ -1910,7 +1952,7 @@ const testWorkflow: Tool = {
     if (!wf) {
       return refuse(`unknown workflow "${args.workflowId}" in project "${args.project}"`);
     }
-    const registry = buildCatalogNodeRegistry(catalog);
+    const registry = buildCatalogNodeRegistry(catalogForState(catalog, stored.state));
     const { order } = validateGraph(wf.nodes, wf.edges, registry);
     const orderIndex = new Map(order.map((id, idx) => [id, idx]));
     const orderedNodes = [...wf.nodes].sort((a, b) => (orderIndex.get(a.id) ?? 9999) - (orderIndex.get(b.id) ?? 9999));
@@ -2920,7 +2962,7 @@ const deployPlan: Tool = {
     if (!stored || stored.state.bricks.length === 0) {
       return refuse(`project "${args.project}" has no enabled bricks to plan deployment`);
     }
-    const assembled = assemble(toAssemblerBlueprint(stored.state), catalog);
+    const assembled = assemble(toAssemblerBlueprint(stored.state), catalogForState(catalog, stored.state));
     if (!assembled.ok) {
       return refuse(...assembled.errors, "nothing was planned");
     }
@@ -3308,7 +3350,7 @@ const buildProject: Tool = {
     const stored = await blueprint.getProject(args.project);
     if (!stored) return refuse(`unknown project "${args.project}": enable a brick first`);
     if (stored.state.bricks.length === 0) return refuse("no brick is enabled yet", "nothing was built");
-    const assembled = assemble(toAssemblerBlueprint(stored.state), catalog);
+    const assembled = assemble(toAssemblerBlueprint(stored.state), catalogForState(catalog, stored.state));
     if (!assembled.ok) return refuse(...assembled.errors, "nothing was built");
     const summary = await storeBuild(db, args.project, assembled.files);
     return ok({
@@ -3317,6 +3359,81 @@ const buildProject: Tool = {
       bricks: assembled.order,
       entities: stored.state.entities.map((e) => (e as { name: string }).name),
       revision: stored.revision,
+    });
+  },
+};
+
+/**
+ * Story 6.13: import an API from a spec URL (OpenAPI 3.x, Swagger 2.0 or Google Discovery). It runs Studio's import
+ * service, the same code as Studio's Import API flow, and always creates a pending proposal holding the human-only
+ * set_integration op: an editor accepts it in Studio, never this token (AD-V8). Nothing is applied here.
+ */
+const importApi: Tool = {
+  name: "import_api",
+  description: "Import an API from an https OpenAPI, Swagger 2.0 or Google Discovery spec URL as a pending proposal; a human accepts it in Studio.",
+  input: z.strictObject({
+    project: projectName,
+    url: z.string().min(1).max(2048),
+    app: z.string().min(2).max(40),
+    operations: z.array(z.string().min(1).max(64)).min(1).max(30).optional(),
+    baseUrl: z.string().max(2048).optional(),
+  }),
+  readOnly: false,
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+  },
+  async run({ studioRequest }, args: { project: string; url: string; app: string; operations?: string[]; baseUrl?: string }) {
+    if (!studioRequest)
+      return refuse("IMPORT_NEEDS_STUDIO: import_api runs through Studio's import service; connect this agent to Studio", "nothing was changed");
+    const res = await studioRequest(`/api/projects/${encodeURIComponent(args.project)}/integrations/import/proposal`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        app: args.app,
+        source: { kind: "url", url: args.url },
+        ...(args.operations ? { operations: args.operations } : {}),
+        ...(args.baseUrl ? { baseUrl: args.baseUrl } : {}),
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      error?: { code?: string; message?: string };
+      proposalId?: string;
+      status?: string;
+      preview?: {
+        specHash: string;
+        format: string;
+        baseUrl: string;
+        authType: string;
+        selection: string[];
+        cap: { total: number; reason: string | null };
+        report: { summary: Record<string, number> };
+        acknowledgements: unknown[];
+      };
+    };
+    if (!res.ok || !payload.preview) {
+      return {
+        isError: true,
+        text: JSON.stringify({ error: payload.error ?? { code: "IMPORT_FAILED", message: `Studio answered HTTP ${res.status}` }, project: args.project }),
+      };
+    }
+    const preview = payload.preview;
+    return ok({
+      project: args.project,
+      proposalId: payload.proposalId,
+      status: payload.status ?? "pending",
+      app: args.app,
+      specHash: preview.specHash,
+      format: preview.format,
+      baseUrl: preview.baseUrl,
+      authType: preview.authType,
+      nodes: preview.selection.map((id) => `int:${args.app}.${id}`),
+      totalOperations: preview.cap.total,
+      ...(preview.cap.reason ? { cap: preview.cap.reason } : {}),
+      report: preview.report.summary,
+      acknowledgementsNeeded: preview.acknowledgements.length,
+      next: "An editor reviews and accepts this proposal in Studio; until then nothing is imported.",
     });
   },
 };
@@ -3341,6 +3458,7 @@ export const TOOLS: ReadonlyArray<Tool> = [
   queryLogs,
   deployPlan,
   deployApply,
+  importApi,
 ];
 
 /**

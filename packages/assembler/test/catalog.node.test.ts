@@ -123,6 +123,7 @@ describe("the assembler knows no brick", () => {
       "mcp-tools.ts",
       "openapi-sample.ts",
       "openapi.ts",
+      "project-integrations.ts",
       "schedules.ts",
       "schemas.ts",
       "semver.ts",

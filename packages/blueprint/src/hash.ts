@@ -120,6 +120,8 @@ export function canonicalSemanticPayload(state: BlueprintState) {
     workflows: stripNodeLayoutPositions(normalized.workflows),
     // Story 3.1: a changed landing page is a changed blueprint; a project without assets hashes exactly as before.
     ...(normalized.assets ? { assets: normalized.assets } : {}),
+    // Story 6.13: so is an imported integration; a project without any hashes exactly as before.
+    ...(normalized.integrations ? { integrations: normalized.integrations } : {}),
   };
 }
 
@@ -144,6 +146,8 @@ export interface BlueprintHashInput {
   secretRefs?: ReadonlyArray<unknown>;
   metadata?: Record<string, unknown>;
   assets?: Record<string, string>;
+  /** Story 6.13: the project's imported integrations (they are part of the deployed code). */
+  integrations?: Record<string, unknown>;
 }
 
 function coerceBlueprintState(state: BlueprintHashInput): BlueprintState {
@@ -156,6 +160,7 @@ function coerceBlueprintState(state: BlueprintHashInput): BlueprintState {
     secretRefs: [...((state.secretRefs ?? []) as BlueprintState["secretRefs"])],
     metadata: (state.metadata ?? {}) as BlueprintState["metadata"],
     ...(state.assets ? { assets: state.assets } : {}),
+    ...(state.integrations ? { integrations: state.integrations as BlueprintState["integrations"] } : {}),
   };
 }
 
@@ -167,6 +172,8 @@ export function canonicalCodePayload(state: BlueprintHashInput) {
     identity: normalized.identity,
     project: normalized.project,
     secretRefs: normalized.secretRefs,
+    // Story 6.13: imported integrations go into the deploy bundle, so a changed import is a changed build.
+    ...(normalized.integrations ? { integrations: normalized.integrations } : {}),
   };
 }
 

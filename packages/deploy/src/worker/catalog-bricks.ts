@@ -1,4 +1,6 @@
-import { catalog } from "@tangebricks/assembler/catalog";
+import { catalog as shippedCatalog } from "@tangebricks/assembler/catalog";
+import { withProjectIntegrations } from "@tangebricks/assembler";
+import type { IntegrationManifestFile } from "@tangebricks/assembler";
 import { buildExecutorsFromCatalog, buildRegistryFromCatalog } from "@tangebricks/runtime";
 import { createRegistry } from "@tangebricks/sdk";
 import type { BrickManifest, Executor, Executors, Registry } from "@tangebricks/sdk";
@@ -32,9 +34,15 @@ export interface DeployBricksOptions {
    * The shipped bundle never passes this.
    */
   fixtures?: { manifests: readonly BrickManifest[]; executors: ReadonlyMap<string, Executor> };
+  /**
+   * Story 6.13: the project's imported integrations (the assembler's project-integrations.json), merged over the shipped
+   * catalog for this app's Workflow registry and executors only.
+   */
+  projectIntegrations?: readonly IntegrationManifestFile[];
 }
 
 export function createDeployBricks(options: DeployBricksOptions = {}): DeployBricks {
+  const catalog = withProjectIntegrations(shippedCatalog, options.projectIntegrations);
   const base = buildRegistryFromCatalog(catalog);
   const real = buildExecutorsFromCatalog(catalog, DEPLOY_PACKAGE_EXPORTS, options.environment !== undefined ? { environment: options.environment } : {});
   if (!options.fixtures) return { registry: base, executors: real };

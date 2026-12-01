@@ -14,6 +14,7 @@ import type { Entity } from "@tangebricks/sdk";
 import type { BrickManifestFile, Catalog, ProjectLock, SettingCondition, SettingDefinition, ValueExpr } from "./schemas.ts";
 import { compare, parse, satisfies } from "./semver.ts";
 import { IDENTITY_STUB_SOURCE } from "./identity-stub.ts";
+import { PROJECT_INTEGRATIONS_FILE, projectIntegrationManifests } from "./project-integrations.ts";
 import { duplicateOperationIds, generateOpenApiSpec } from "./openapi.ts";
 import { declaredToolRoutes, deriveMcpTools } from "./mcp-tools.ts";
 import { sha256Sync } from "./hash.ts";
@@ -753,6 +754,9 @@ export function assemble(input: unknown, catalog: Catalog, opts?: AssembleOption
     [...aiBindings][0],
   );
   for (const [path, text] of assets) files[`public/${path}`] = text;
+  // Story 6.13: the project's imported integrations, for the deploy bundle's Workflow registry (only when it has any).
+  const importedIntegrations = projectIntegrationManifests(catalog);
+  if (importedIntegrations.length > 0) files[PROJECT_INTEGRATIONS_FILE] = json(importedIntegrations);
   if (blueprint.observability?.alerts) {
     const webhookSecret = blueprint.observability.alerts.webhookSecret ?? "PX_ALERT_WEBHOOK_URL";
     files["tail/src/index.ts"] = renderTailWorker(blueprint.project, webhookSecret);

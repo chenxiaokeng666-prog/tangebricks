@@ -613,6 +613,21 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     mappedTools: ["get_blueprint_summary", "list_runs", "query_logs"],
     rationale: "Project immutable audit log alias endpoint",
   },
+  // Story 6.13: import your own API (the same import service as the import_api tool)
+  {
+    method: "POST",
+    path: "/api/projects/:project/integrations/import/preview",
+    category: "mapped",
+    mappedTools: ["import_api"],
+    rationale: "Previews an API spec import; import_api runs the same service and returns the same report summary",
+  },
+  {
+    method: "POST",
+    path: "/api/projects/:project/integrations/import/proposal",
+    category: "mapped",
+    mappedTools: ["import_api"],
+    rationale: "Creates the pending set_integration proposal a human accepts; import_api calls this route",
+  },
   {
     method: "GET",
     path: "/api/projects/:project/settings/retention",
@@ -717,6 +732,15 @@ export const MCP_TOOL_PARITY_MAPPINGS: ReadonlyArray<McpToolParityMapping> = [
     toolName: "deploy_apply",
     surfaceKind: "mutation",
     sharedTargets: ["POST /api/projects/:project/environments/:envName/deploy"],
+  },
+  {
+    toolName: "import_api",
+    surfaceKind: "mutation",
+    sharedTargets: [
+      "POST /api/projects/:project/integrations/import/proposal",
+      "POST /api/projects/:project/integrations/import/preview",
+      "Op:set_integration",
+    ],
   },
 ];
 

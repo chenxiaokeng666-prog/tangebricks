@@ -277,11 +277,11 @@ export const UNUSED_ALLOWLIST: readonly UnusedAllowance[] = [
     reason: REASON.proofInput,
   },
   { file: "packages/integrations/src/response.ts", kind: "types", names: ["FlatResponseSchema", "ErrorShape"], reason: REASON.proofInput },
-  { file: "packages/integrations/src/servers.ts", kind: "exports", names: ["normalizeUrlForCompare", "expandServerVariables"], reason: REASON.proofInput },
+  { file: "packages/integrations/src/servers.ts", kind: "exports", names: ["normalizeUrlForCompare"], reason: REASON.proofInput },
   {
     file: "packages/integrations/src/util.ts",
     kind: "exports",
-    names: ["VALID_IDENTIFIER_REGEX", "canonicalStringify", "specHashCache"],
+    names: ["VALID_IDENTIFIER_REGEX"],
     reason: REASON.proofInput,
   },
   { file: "packages/mcp-server/src/self-correction-eval.ts", kind: "types", names: ["SelfCorrectionStepLog"], reason: REASON.proofInput },

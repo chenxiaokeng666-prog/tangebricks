@@ -265,6 +265,34 @@ token. npm, wrangler and the hand-over get only an allowlisted environment (PATH
 TMP, APPDATA, LOCALAPPDATA, plus the proxy's settings); nothing else from the env file reaches them. The guard reads a D1 binding under either name
 (`database_id` from Studio, `id` from wrangler) and requires every id present to be one of the run's own databases.
 
+### The import drill (`--blueprint reference-ai-saas --integration-import-check`, story 6.13)
+
+```
+node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-dir <path-outside-repo>/studio-state --blueprint reference-ai-saas --integration-import-check --foreign-ledger <path-outside-repo>/<other-run>/ledger.json
+```
+
+It proves [import your own API](integration-importer.md) end to end: a public spec imported through Studio runs from a
+deployed app. It makes no model call (`dailyCallCap` 0, checked in the deployed build), no payment, and uses one D1
+database (preview's). It runs on its own: every other drill and check is refused with it.
+
+The public API is **httpbin.org** by default (`--import-spec-url`, `--import-app` and `--import-operation` choose another).
+Its Swagger 2.0 spec is served by the API itself (`https://httpbin.org/spec.json`), and the drill calls `GET /get`, which
+only echoes the request: read-only, no auth and no key, one call (far below any limit), and a stable, widely known test
+service.
+
+1. The reference app is applied through Studio.
+2. The spec URL is previewed through Studio's import route as the owner (format, operations, report).
+3. A private address, the metadata address, a loopback address and a plain-http URL must be refused
+   (`IMPORT_URL_FORBIDDEN` / `IMPORT_URL_NOT_HTTPS`), and a spec over 2 MiB with 413 `IMPORT_SPEC_TOO_LARGE`, all before any
+   request to them.
+4. The owner creates and accepts the import proposal for one operation; the project's state must hold the import; a
+   workflow `import-check` (a manual trigger, then the imported node) is added.
+5. The project is deployed to preview; the build must carry `project-integrations.json`.
+6. One signed run of `import-check` on the deployed preview (with its access key); Cloudflare's own record of the Workflow
+   run must show it complete, with the imported node's step succeeded.
+7. It tears down and writes `evidence/deployed/studio-integration-import-result.json` and
+   `studio-integration-import-calls.json`, redacted like every other run.
+
 ### Another run's resources on the same account (`--foreign-ledger`)
 
 The run refuses to start when the account holds a `px-tangebricks-test-*` resource its own ledger does not list. When a

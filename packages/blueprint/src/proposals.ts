@@ -117,6 +117,8 @@ export function summarizeProposalOps(ops: ReadonlyArray<Op>): string {
         return "Update blueprint metadata";
       case "set_assets":
         return `Set ${Object.keys(op.assets).length} static asset(s)`;
+      case "set_integration":
+        return op.integration ? `Import API ${op.app} (${op.integration.manifest?.operations?.length ?? 0} operation(s))` : `Remove imported API ${op.app}`;
     }
   };
   if (ops.length === 1) {

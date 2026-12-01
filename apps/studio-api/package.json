@@ -9,6 +9,7 @@
   "dependencies": {
     "@tangebricks/assembler": "workspace:*",
     "@tangebricks/blueprint": "workspace:*",
+    "@tangebricks/integrations": "workspace:*",
     "@tangebricks/mcp-server": "workspace:*",
     "@tangebricks/runtime": "workspace:*",
     "@tangebricks/sdk": "workspace:*",

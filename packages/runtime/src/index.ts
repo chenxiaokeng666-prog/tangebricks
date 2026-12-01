@@ -1,6 +1,6 @@
 import { catalog as defaultCatalog } from "@tangebricks/assembler/catalog";
 import { projectIntegrationToNodes } from "@tangebricks/assembler";
-import type { Catalog } from "@tangebricks/assembler";
+import type { Catalog, IntegrationManifestFile, IntegrationOperation } from "@tangebricks/assembler";
 import { coreNodeExecutors } from "@tangebricks/core-nodes";
 import * as coreNodeExports from "@tangebricks/core-nodes";
 import { NotConfiguredError, catalogNodeToBrickManifest, isProductionEnvironment, toyRegistry } from "@tangebricks/sdk";
@@ -455,6 +455,13 @@ export function buildExecutorsFromCatalog(
   }
 
   registerCatalogIntegrations(catalog);
+  // Story 6.13: the operations of this catalog (a project's catalog includes its imported integrations), looked up
+  // before the isolate-wide shipped registry, so a project's own operations resolve here and nowhere else.
+  const catalogOperations = new Map<string, { manifest: IntegrationManifestFile; operation: IntegrationOperation }>();
+  for (const entry of Object.values(catalog.integrations ?? {})) {
+    for (const operation of entry.manifest.operations ?? [])
+      catalogOperations.set(`int:${entry.manifest.app}.${operation.operationId}`, { manifest: entry.manifest, operation });
+  }
   const merged = new Map<string, Executor>(baseExecutors);
   const genericExecutor: Executor = async (ctx) => {
     assertNoReservedDataKeys(ctx);
@@ -465,7 +472,7 @@ export function buildExecutorsFromCatalog(
       (typeof ctx.data.app === "string" && typeof ctx.data.operationId === "string" ? `int:${ctx.data.app}.${ctx.data.operationId}` : undefined);
 
     if (nodeType) {
-      const reg = getRegisteredIntegrationOperation(nodeType);
+      const reg = catalogOperations.get(nodeType) ?? getRegisteredIntegrationOperation(nodeType);
       if (reg) {
         const bound = createIntegrationOperationExecutor(reg.manifest, reg.operation, options?.integration);
         return bound(ctx);
