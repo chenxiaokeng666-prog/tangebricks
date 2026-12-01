@@ -21,7 +21,7 @@ import { compare as compareVersions } from "../../packages/assembler/src/semver.
 import { applyWhatWorks, extractWhatWorks, loadReadmeInputs, renderWhatWorks } from "../generate-readme.ts";
 import { findUnlabelledLiveEvidence, liveEvidenceLines } from "../release-check.ts";
 import type { GitRunner } from "../release.ts";
-import { INTEGRITY_REL, checkLiveIntegrity, latestReleaseFromChangelog, loadLiveRuns, readIntegrity, staleLabel } from "./live-evidence.ts";
+import { INTEGRITY_REL, checkLiveIntegrity, isStale, latestReleaseFromChangelog, loadLiveRuns, readIntegrity, staleLabel } from "./live-evidence.ts";
 
 export const CHANGELOG_FILE = "CHANGELOG.md";
 export const README_FILE = "README.md";
@@ -50,18 +50,33 @@ export function brickVersions(root: string): Map<string, { version: string; dir:
 
 export interface PreviousRelease {
   tag: string;
-  /** Where the versions were read: the tag's release snapshot, or (a tag cut before `pnpm release` existed) its manifests. */
-  source: "snapshot" | "tree";
+  /**
+   * Where the versions were read: the tag's release snapshot; or its brick manifests, because the tag has no snapshot (cut
+   * before `pnpm release` existed) or because its snapshot cannot be read.
+   */
+  source: "snapshot" | "tree" | "unreadable-snapshot";
   versions: Map<string, string>;
 }
 
 /** The brick versions of release `tag`: its releases/<tag>.json at the tag, else the brick manifests in the tag's tree. */
 export function previousReleaseVersions(root: string, tag: string, git: GitRunner): PreviousRelease {
+  let text: string | undefined;
   try {
-    const snapshot = JSON.parse(git(["show", `${tag}:releases/${tag}.json`], root)) as { bricks?: Array<{ id: string; version: string }> };
-    if (Array.isArray(snapshot.bricks)) return { tag, source: "snapshot", versions: new Map(snapshot.bricks.map((b) => [b.id, b.version])) };
+    text = git(["show", `${tag}:releases/${tag}.json`], root);
   } catch {
     // no snapshot in that tag: read its manifests below
+  }
+  let source: PreviousRelease["source"] = "tree";
+  if (text !== undefined) {
+    try {
+      const snapshot = JSON.parse(text) as { bricks?: Array<{ id?: unknown; version?: unknown }> };
+      const bricks = snapshot.bricks;
+      if (Array.isArray(bricks) && bricks.every((b) => typeof b?.id === "string" && typeof b.version === "string"))
+        return { tag, source: "snapshot", versions: new Map(bricks.map((b) => [b.id as string, b.version as string])) };
+    } catch {
+      // not JSON: an unreadable snapshot, below
+    }
+    source = "unreadable-snapshot";
   }
   const versions = new Map<string, string>();
   const manifests = git(["ls-tree", "-r", "--name-only", tag, "--", "bricks"], root)
@@ -71,7 +86,7 @@ export function previousReleaseVersions(root: string, tag: string, git: GitRunne
     const manifest = JSON.parse(git(["show", `${tag}:${path}`], root)) as { id: string; version: string };
     versions.set(manifest.id, manifest.version);
   }
-  return { tag, source: "tree", versions };
+  return { tag, source, versions };
 }
 
 interface BrickChange {
@@ -90,10 +105,19 @@ function brickChanges(previous: ReadonlyMap<string, string>, current: ReadonlyMa
   });
 }
 
+/**
+ * A brick's changelog text as a blockquote. Two kinds of line could change the root CHANGELOG outside the quote, so
+ * their first character is escaped: a link reference definition (`[x]: url`, which would define or override a link of
+ * the whole file) and a line starting with `<` (an HTML block). Other raw HTML is left as written.
+ */
 const quote = (text: string) =>
   text
     .split("\n")
-    .map((line) => (line.trim() ? `> ${line}` : ">"))
+    .map((line) => {
+      if (!line.trim()) return ">";
+      const safe = /^\s*\[[^\]]+\]:/.test(line) ? line.replace("[", "\\[") : /^\s*</.test(line) ? line.replace("<", "\\<") : line;
+      return `> ${safe}`;
+    })
     .join("\n");
 
 /** The "### Bricks" subsection of a release's notes. */
@@ -111,7 +135,9 @@ export function renderBricksSection(
   const from =
     previous.source === "snapshot"
       ? `${previous.tag} (its release snapshot, releases/${previous.tag}.json)`
-      : `${previous.tag} (the brick manifests at that tag, which has no release snapshot)`;
+      : previous.source === "unreadable-snapshot"
+        ? `${previous.tag} (the brick manifests at that tag: its release snapshot, releases/${previous.tag}.json, is unreadable)`
+        : `${previous.tag} (the brick manifests at that tag, which has no release snapshot)`;
   const changes = brickChanges(previous.versions, current);
   if (changes.length === 0) {
     L.push(`No brick changed its version since ${from}.`);
@@ -144,9 +170,28 @@ export function renderBricksSection(
   return L.join("\n");
 }
 
+/** The index in `lines` of the first `## ` heading outside a fenced code block, or -1. */
+function nextLevelTwoHeading(lines: readonly string[]): number {
+  let fence: string | undefined;
+  for (let i = 0; i < lines.length; i += 1) {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(lines[i]!)?.[1];
+    if (marker) {
+      if (fence === undefined) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
+      continue;
+    }
+    if (fence === undefined && /^##\s/.test(lines[i]!)) return i;
+  }
+  return -1;
+}
+
+const UNRELEASED_LINK = /^\[Unreleased\]:\s*(\S*?)compare\/(v?)[^\s/]+\.\.\.HEAD\s*$/i;
+
 /**
  * CHANGELOG.md text with the Unreleased content moved into `## [x.y.z] - date` (followed by `bricksSection`) and a fresh,
- * empty Unreleased above it. Throws when there is no Unreleased section, or the release already has one.
+ * empty Unreleased above it. A `[Unreleased]: <base>compare/vOLD...HEAD` link reference moves on to the new tag, and a
+ * `[x.y.z]: <base>releases/tag/vx.y.z` reference is added below it. Throws when there is no Unreleased section, or the
+ * release already has one.
  */
 export function moveUnreleased(changelog: string, release: string, date: string, bricksSection: string): { text: string; section: string } {
   const lines = lf(changelog).split("\n");
@@ -156,11 +201,21 @@ export function moveUnreleased(changelog: string, release: string, date: string,
   const versionHeading = new RegExp(`^##\\s*\\[?${version.replace(/\./g, "\\.")}\\]?(\\s|$)`);
   if (lines.some((l) => versionHeading.test(l))) throw new Error(`${CHANGELOG_FILE} already has a section for ${version}`);
   const rest = lines.slice(start + 1);
-  const next = rest.findIndex((l) => /^##\s/.test(l));
+  const next = nextLevelTwoHeading(rest);
   const body = (next < 0 ? rest : rest.slice(0, next)).join("\n").trim();
   const after = next < 0 ? [] : rest.slice(next);
   const section = [`## [${version}] - ${date}`, "", ...(body ? [body, ""] : []), bricksSection].join("\n");
-  const text = [...lines.slice(0, start), "## [Unreleased]", "", section, "", ...after].join("\n");
+  const moved = [...lines.slice(0, start), "## [Unreleased]", "", section, "", ...after].join("\n");
+  // the link references (usually at the end of the file); quoted brick text cannot hold one, its "[" is escaped
+  const text = moved
+    .split("\n")
+    .flatMap((line) => {
+      const link = UNRELEASED_LINK.exec(line);
+      if (!link) return [line];
+      const [, base, v] = link;
+      return [`[Unreleased]: ${base}compare/${v}${version}...HEAD`, `[${version}]: ${base}releases/tag/${v}${version}`];
+    })
+    .join("\n");
   return { text: after.length > 0 ? text : `${text.trimEnd()}\n`, section };
 }
 
@@ -188,7 +243,10 @@ export interface EvidenceSnapshot {
   };
   freshness: {
     check: "release:check";
-    /** Live runs that started before this time are stale unless the README labels them so. */
+    /**
+     * The release's day (YYYY-MM-DD). A live run that started before it (or has no run timestamp) is stale and must be
+     * labelled so in the README: `isStale`, the predicate both the README generator and release:check use.
+     */
     cutoff: string;
     passed: boolean;
     runs: Array<{ key: string; file: string; commandStartedAt: string | null; predatesCutoff: boolean; labelledStale: boolean }>;
@@ -199,7 +257,7 @@ export interface EvidenceSnapshot {
 
 /**
  * The evidence snapshot of `release` for the tree in `root` at HEAD. `readme` is the README text the release will ship
- * (after regeneration); the freshness check reads its live-evidence table, with HEAD's commit date as the cut-off.
+ * (after regeneration); the freshness check reads its live-evidence table, with the release's day `date` as the cut-off.
  */
 export function buildEvidenceSnapshot(root: string, release: string, date: string, readme: string | undefined, git: GitRunner): EvidenceSnapshot {
   const commit = git(["rev-parse", "HEAD"], root).trim();
@@ -214,7 +272,6 @@ export function buildEvidenceSnapshot(root: string, release: string, date: strin
     .map(([file, e]) => ({ file, sha256: e.sha256, commandStartedAt: e.runTimestamp, status: e.status, ...(e.note ? { note: e.note } : {}) }));
   const runs = loadLiveRuns(root);
   const table = readme === undefined ? [] : liveEvidenceLines(readme);
-  const cutoff = Date.parse(commitDate);
   return {
     release,
     date,
@@ -222,19 +279,18 @@ export function buildEvidenceSnapshot(root: string, release: string, date: strin
     verdicts: { file: VERDICTS_REL, inputsHash: verdicts?.inputsHash ?? null, verdicts: verdicts?.verdicts ?? null },
     liveEvidence: { file: INTEGRITY_REL, results, integrityErrors: checkLiveIntegrity(root) },
     freshness: (() => {
-      const problems = findUnlabelledLiveEvidence(readme ?? "", runs, commitDate);
+      const problems = findUnlabelledLiveEvidence(readme ?? "", runs, date);
       return {
         check: "release:check" as const,
-        cutoff: commitDate,
+        cutoff: date,
         passed: problems.length === 0,
         runs: runs.map((run) => {
-          const started = run.runTimestamp ? Date.parse(run.runTimestamp) : Number.NaN;
           const row = table.find((line) => line.startsWith(`| ${run.key} |`));
           return {
             key: run.key,
             file: run.file,
             commandStartedAt: run.runTimestamp ?? null,
-            predatesCutoff: !(Number.isFinite(started) && started >= cutoff),
+            predatesCutoff: isStale(run.runTimestamp, date),
             labelledStale: row !== undefined && row.includes(staleLabel(run.runDate)),
           };
         }),
@@ -259,8 +315,8 @@ export function checkPreparedRelease(root: string, release: string, git: GitRunn
   const changelogPath = join(root, CHANGELOG_FILE);
   const changelog = existsSync(changelogPath) ? lf(readFileSync(changelogPath, "utf8")) : "";
   const version = bare(release).replace(/\./g, "\\.");
-  if (!new RegExp(`^##\\s*\\[${version}\\]\\s*-\\s*\\d{4}-\\d{2}-\\d{2}\\s*$`, "m").test(changelog))
-    return [`${CHANGELOG_FILE} has no "## [${bare(release)}] - <date>" section: release:prepare was not run for ${release}; ${rerun}`];
+  const heading = new RegExp(`^##\\s*\\[${version}\\]\\s*-\\s*(\\d{4}-\\d{2}-\\d{2})\\s*$`, "m").exec(changelog);
+  if (!heading) return [`${CHANGELOG_FILE} has no "## [${bare(release)}] - <date>" section: release:prepare was not run for ${release}; ${rerun}`];
   let prepared: EvidenceSnapshot;
   const text = lf(readFileSync(evidencePath, "utf8"));
   try {
@@ -271,6 +327,8 @@ export function checkPreparedRelease(root: string, release: string, git: GitRunn
   if (prepared.release !== release || typeof prepared.date !== "string")
     return [`${evidenceSnapshotFile(release)} is not the evidence snapshot of ${release}; discard it and ${rerun}`];
   const problems: string[] = [];
+  if (prepared.date !== heading[1])
+    problems.push(`${evidenceSnapshotFile(release)} is dated ${prepared.date}, but ${CHANGELOG_FILE}'s section for ${bare(release)} is dated ${heading[1]}`);
   const readme = releaseReadme(root, changelog);
   const readmeOnDisk = existsSync(join(root, README_FILE)) ? lf(readFileSync(join(root, README_FILE), "utf8")) : undefined;
   if (readme !== undefined && readme !== readmeOnDisk)
@@ -286,7 +344,39 @@ export function checkPreparedRelease(root: string, release: string, git: GitRunn
       `${evidenceSnapshotFile(release)} is stale: ${keys.join(", ") || "its text"} differ${keys.length === 1 ? "s" : ""} from what the tree gives now${moved}`,
     );
   }
-  if (problems.length > 0)
-    problems.push(`discard the prepared files (git checkout -- ${CHANGELOG_FILE} ${README_FILE}; delete ${evidenceSnapshotFile(release)}) and ${rerun}`);
+  if (problems.length === 0) {
+    // Up to date, but evidence that cannot be trusted is not released.
+    if (prepared.liveEvidence.integrityErrors.length > 0)
+      problems.push(
+        `the live evidence fails its integrity check, so it is not released:\n${prepared.liveEvidence.integrityErrors.map((e) => `      ${e}`).join("\n")}`,
+      );
+    if (prepared.verdicts.verdicts === null)
+      problems.push(`there are no verdicts (${prepared.verdicts.file} is missing), so there is nothing to release evidence of`);
+    return problems;
+  }
+  let committedByHand = false;
+  try {
+    git(["cat-file", "-e", `HEAD:${evidenceSnapshotFile(release)}`], root);
+    committedByHand = true;
+  } catch {
+    // not committed: the usual case
+  }
+  if (committedByHand)
+    problems.push(
+      `${evidenceSnapshotFile(release)} is committed (HEAD holds it): pnpm release commits the prepared files itself. If HEAD is a commit of only the prepared files, git reset HEAD~1 leaves them uncommitted again, as release:prepare wrote them; then run pnpm release again`,
+    );
+  problems.push(`discard the prepared files (git checkout -- ${CHANGELOG_FILE} ${README_FILE}; delete ${evidenceSnapshotFile(release)}) and ${rerun}`);
   return problems;
+}
+
+/** What `pnpm release` warns about, without refusing: the prepared freshness check failed (the evidence snapshot lists why). */
+export function preparedReleaseWarnings(root: string, release: string): string[] {
+  const path = join(root, evidenceSnapshotFile(release));
+  if (!existsSync(path)) return [];
+  const { freshness } = JSON.parse(readFileSync(path, "utf8")) as EvidenceSnapshot;
+  if (freshness.passed) return [];
+  return [
+    `release:check FAILS for ${release}: ${freshness.problems.length} live run(s) older than ${freshness.cutoff} are not labelled stale in ${README_FILE}:`,
+    ...freshness.problems.map((p) => `  - ${p}`),
+  ];
 }

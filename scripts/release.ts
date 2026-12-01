@@ -12,8 +12,9 @@
 //   pnpm release -- --allow-branch    release from a branch other than main (refused by default)
 //
 // It refuses a working tree with uncommitted changes other than the prepared files, a version release:prepare was not run
-// for or whose prepared files are stale (scripts/lib/release-notes.ts checkPreparedRelease), a catalog.generated.ts that
-// does not match the bricks (run `pnpm catalog:build` first), an existing tag or snapshot, and any version that is not
+// for or whose prepared files are stale, an evidence snapshot with integrity errors or no verdicts (scripts/lib/
+// release-notes.ts checkPreparedRelease; a failed release:check result in it is warned about loudly, not refused), a
+// catalog.generated.ts that does not match the bricks (run `pnpm catalog:build` first), an existing tag or snapshot, and any version that is not
 // v0.x.y.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -21,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCatalog, renderCatalogSource } from "./build-catalog.ts";
-import { CHANGELOG_FILE, README_FILE, checkPreparedRelease, evidenceSnapshotFile } from "./lib/release-notes.ts";
+import { CHANGELOG_FILE, README_FILE, checkPreparedRelease, evidenceSnapshotFile, preparedReleaseWarnings } from "./lib/release-notes.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
@@ -167,6 +168,8 @@ export interface CutReleaseResult {
   snapshot: ReleaseSnapshot;
   committed: boolean;
   tagged: boolean;
+  /** Not refused, but said loudly: the prepared release:check result failed (story 6.7). */
+  warnings: string[];
 }
 
 /**
@@ -233,7 +236,8 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
   const problems = checkPreparedRelease(root, release, git);
   if (problems.length > 0) throw new ReleaseRefusal(`${release} is not prepared:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   const snapshot = buildReleaseSnapshot(root, release, git);
-  if (options.dryRun) return { release, snapshotPath, snapshot, committed: false, tagged: false };
+  const warnings = preparedReleaseWarnings(root, release);
+  if (options.dryRun) return { release, snapshotPath, snapshot, committed: false, tagged: false, warnings };
   const file = `${RELEASES_DIR}/${release}.json`;
   const files = [file, ...prepared];
   mkdirSync(join(root, RELEASES_DIR), { recursive: true });
@@ -264,7 +268,7 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
       ].join("\n"),
     );
   }
-  return { release, snapshotPath, snapshot, committed: true, tagged: true };
+  return { release, snapshotPath, snapshot, committed: true, tagged: true, warnings };
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).trim().split("\n")[0] ?? "";
@@ -284,6 +288,13 @@ function main(argv: string[]): number {
       dryRun: argv.includes("--dry-run"),
       allowBranch: argv.includes("--allow-branch"),
     });
+    if (res.warnings.length > 0) {
+      console.warn("");
+      console.warn("WARNING ".repeat(8).trim());
+      for (const line of res.warnings) console.warn(line);
+      console.warn("The release was not refused for this; label those runs stale (pnpm readme:generate) or re-run them before publishing.");
+      console.warn("");
+    }
     if (!res.committed) {
       process.stdout.write(renderReleaseSnapshot(res.snapshot));
       console.log(`dry run: ${res.release} would be tagged; nothing was written, committed or tagged`);

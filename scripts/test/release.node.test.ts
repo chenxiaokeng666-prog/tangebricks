@@ -43,6 +43,9 @@ function fixtureRepo(): string {
   mkdirSync(join(root, "packages", "assembler"), { recursive: true });
   writeFileSync(join(root, "packages", "assembler", "catalog.generated.ts"), renderCatalogSource(buildCatalog(root)));
   writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\n\n## [Unreleased]\n\n- the fixture.\n");
+  // a release needs verdicts to snapshot (story 6.7)
+  mkdirSync(join(root, "evidence"), { recursive: true });
+  cpSync(join(repoRoot, "evidence", "verdicts.json"), join(root, "evidence", "verdicts.json"));
   runGit(["init", "-q", "-b", "main"], root);
   runGit(["config", "user.name", "Release Test"], root);
   runGit(["config", "user.email", "release-test@tangebricks.test"], root);

@@ -316,6 +316,18 @@ describe("release:check", () => {
     expect(problems[0]).toContain(run.key);
   });
 
+  it("uses the README's predicate: a run from the release day itself is current, an older unlabelled one fails (story 6.7)", () => {
+    const runs = loadLiveRuns(repoRoot).filter((r) => r.runTimestamp !== undefined);
+    const newest = runs.reduce((a, b) => (Date.parse(a.runTimestamp!) >= Date.parse(b.runTimestamp!) ? a : b));
+    const unlabelled = readme().replace(/\*\*stale \(run (\d{4}-\d{2}-\d{2})\)\*\*/g, "current (run $1)");
+    // released on the newest run's day, hours after it started: not stale, so no label is needed
+    const problems = findUnlabelledLiveEvidence(unlabelled, runs, newest.runDate);
+    expect(problems.join("\n")).not.toContain(`${newest.key} (`);
+    const older = runs.filter((r) => r.runDate < newest.runDate);
+    expect(older.length).toBeGreaterThan(0);
+    expect(problems).toHaveLength(older.length);
+  });
+
   it("ignores live runs newer than the release commit", () => {
     const unlabelled = readme().replace(/\*\*stale \(run (\d{4}-\d{2}-\d{2})\)\*\*/g, "current (run $1)");
     expect(findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), "2026-10-01T00:00:00Z")).toEqual([]);

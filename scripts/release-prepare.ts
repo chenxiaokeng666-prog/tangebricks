@@ -71,9 +71,11 @@ export function prepareRelease(options: PrepareReleaseOptions = {}): PrepareRele
     assertReleaseBranch(root, options.allowBranch, git);
     const dirty = changedPaths(root, git);
     if (dirty.length > 0) {
-      const again = dirty.includes(evidenceSnapshotFile(release))
-        ? `\n${release} looks prepared already; to prepare it again, discard the prepared files first: git checkout -- ${CHANGELOG_FILE} ${README_FILE} and delete ${evidenceSnapshotFile(release)}`
-        : "";
+      const prepared = [CHANGELOG_FILE, README_FILE, evidenceSnapshotFile(release)].filter((f) => dirty.includes(f));
+      const again =
+        prepared.length > 0
+          ? `\n${prepared.join(", ")} ${prepared.length === 1 ? "is a file" : "are files"} release:prepare writes (an earlier or interrupted run?); to prepare ${release} again, discard the prepared files first: git checkout -- ${CHANGELOG_FILE} ${README_FILE} and delete ${evidenceSnapshotFile(release)}`
+          : "";
       throw new ReleaseRefusal(`release:prepare runs on a clean tree, and it has uncommitted changes:\n${dirty.join("\n")}${again}`);
     }
   }
@@ -98,16 +100,18 @@ export function prepareRelease(options: PrepareReleaseOptions = {}): PrepareRele
   const result = { release, notes: moved.section, changelog: moved.text, readme, readmeChanged, evidence, written: [] as string[] };
   if (options.dryRun) return result;
 
+  // Everything is built above. The evidence snapshot is written first, so an interrupted run always leaves it behind, and
+  // release:prepare (dirty tree) and release (missing or stale notes) then say how to discard the files and start over.
+  const evidencePath = join(root, evidenceSnapshotFile(release));
+  mkdirSync(dirname(evidencePath), { recursive: true });
+  writeFileSync(evidencePath, renderEvidenceSnapshot(evidence));
+  result.written.push(evidenceSnapshotFile(release));
   writeFileSync(changelogPath, moved.text);
   result.written.push(CHANGELOG_FILE);
   if (readme !== undefined && readmeChanged) {
     writeFileSync(readmePath, readme);
     result.written.push(README_FILE);
   }
-  const evidencePath = join(root, evidenceSnapshotFile(release));
-  mkdirSync(dirname(evidencePath), { recursive: true });
-  writeFileSync(evidencePath, renderEvidenceSnapshot(evidence));
-  result.written.push(evidenceSnapshotFile(release));
   return result;
 }
 

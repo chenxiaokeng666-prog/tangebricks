@@ -168,21 +168,30 @@ publishes anything.
      in `CHANGELOG.md`, which is now this one.
    - `releases/v0.4.0.evidence.json`: the verdicts and `inputsHash` of `evidence/verdicts.json`; the live evidence index
      of `evidence/deployed/integrity.json` (each live result file, its sha256, its `commandStartedAt` and its label); and
-     the `release:check` result at preparation time, with HEAD's commit date as the cut-off. Stale runs are listed with
-     the README's label for each, and a failing check is recorded as failing. The file is deterministic apart from its
-     date.
-2. **Review** the three files. Wording in the notes can be edited. The evidence snapshot cannot: it is checked byte for
-   byte.
+     the `release:check` result at preparation time. The cut-off is the release's day: a run that started before it is
+     stale and must be labelled so, which is the same rule the README generator labels by. A run from the release day
+     itself is current. Stale runs are listed with the README's label for each, and a failing check is recorded as
+     failing. The file is deterministic apart from its date.
+
+   If `CHANGELOG.md` has a `[Unreleased]: …/compare/vOLD...HEAD` link reference, it moves on to `v0.4.0`, and a
+   `[0.4.0]: …/releases/tag/v0.4.0` reference is added. The evidence snapshot is written first, so an interrupted run
+   always leaves it behind, and the next `release:prepare` says how to discard it.
+2. **Review** the three files. Wording in the notes can be edited, but not the section's date: it must equal the
+   evidence snapshot's. The evidence snapshot cannot be edited at all: it is checked byte for byte.
 3. **Cut.** `pnpm release -- 0.4.0` writes `releases/v0.4.0.json` (the catalog snapshot), commits it with the three
    prepared files in one signed-off commit, and tags `v0.4.0` locally. It refuses in these cases:
    - `release:prepare` was not run for that version: there is no evidence snapshot, or `CHANGELOG.md` has no section for
      the version;
-   - the prepared files are stale: HEAD moved, the evidence changed, the README section no longer matches, or the
-     evidence snapshot was edited;
+   - the prepared files are stale: HEAD moved, the evidence changed, the README section no longer matches, the evidence
+     snapshot was edited, or its date differs from the CHANGELOG section's;
+   - the evidence snapshot records integrity errors in the live evidence, or no verdicts;
    - the tree has any other uncommitted change.
 
+   A failed `release:check` result in the snapshot does not refuse the release, but it is printed as a loud warning.
+
    To prepare again, discard the prepared files first: `git checkout -- CHANGELOG.md README.md` and delete
-   `releases/v0.4.0.evidence.json`.
+   `releases/v0.4.0.evidence.json`. If you committed the prepared files yourself, `git reset HEAD~1` puts them back
+   uncommitted, and `pnpm release` can then commit them.
 4. **Publish** (the owner, by hand): `git push origin v0.4.0`. Running the benchmark and publishing packages are separate
    steps.
 

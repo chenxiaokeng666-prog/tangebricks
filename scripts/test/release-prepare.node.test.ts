@@ -5,7 +5,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { buildCatalog, renderCatalogSource } from "../build-catalog.ts";
 import { checkReadme } from "../generate-readme.ts";
 import { latestReleaseFromChangelog, readIntegrity } from "../lib/live-evidence.ts";
-import { checkPreparedRelease, moveUnreleased, renderEvidenceSnapshot } from "../lib/release-notes.ts";
+import {
+  buildEvidenceSnapshot,
+  checkPreparedRelease,
+  moveUnreleased,
+  previousReleaseVersions,
+  renderBricksSection,
+  renderEvidenceSnapshot,
+} from "../lib/release-notes.ts";
 import type { EvidenceSnapshot } from "../lib/release-notes.ts";
 import { prepareRelease } from "../release-prepare.ts";
 import { cutRelease, releaseTags, runGit } from "../release.ts";
@@ -52,7 +59,7 @@ All notable changes.
  * the real README, hypotheses.json and evidence the README's generated section and the evidence snapshot read. Tagged
  * v0.3.0 without a release snapshot, as the real v0.3.0 is.
  */
-function fixtureRepo(withEvidence = false): string {
+function fixtureRepo(withEvidence = false, withVerdicts = true): string {
   const root = mkdtempSync(join(tmpdir(), "px-release-prepare-"));
   dirs.push(root);
   for (const id of [BRICK, OTHER]) {
@@ -64,8 +71,12 @@ function fixtureRepo(withEvidence = false): string {
   mkdirSync(join(root, "packages", "assembler"), { recursive: true });
   writeFileSync(join(root, "packages", "assembler", "catalog.generated.ts"), renderCatalogSource(buildCatalog(root)));
   writeFileSync(join(root, "CHANGELOG.md"), CHANGELOG);
+  if (withVerdicts) {
+    mkdirSync(join(root, "evidence"), { recursive: true });
+    cpSync(join(repoRoot, "evidence", "verdicts.json"), join(root, "evidence", "verdicts.json"));
+  }
   if (withEvidence) {
-    for (const file of ["README.md", "hypotheses.json", "evidence/verdicts.json", "evidence/brick-tiers.json", "evidence/cross-tenant-fuzz.json"]) {
+    for (const file of ["README.md", "hypotheses.json", "evidence/brick-tiers.json", "evidence/cross-tenant-fuzz.json"]) {
       mkdirSync(join(root, file, ".."), { recursive: true });
       cpSync(join(repoRoot, file), join(root, file));
     }
@@ -110,7 +121,7 @@ describe("release:prepare then release (in a throwaway repository)", () => {
 
     const res = prepareRelease({ root, bump: "patch", date: DATE });
     expect(res.release).toBe("v0.3.1");
-    expect(res.written).toEqual(["CHANGELOG.md", "releases/v0.3.1.evidence.json"]);
+    expect(res.written).toEqual(["releases/v0.3.1.evidence.json", "CHANGELOG.md"]);
     // nothing committed or tagged: the owner reviews the files first
     expect(runGit(["rev-parse", "HEAD"], root).trim()).toBe(headAfterBump);
     expect(releaseTags(root)).toEqual(["v0.3.0"]);
@@ -130,16 +141,18 @@ describe("release:prepare then release (in a throwaway repository)", () => {
     expect(bricks).not.toContain(OTHER);
     expect(bricks).not.toContain(`> **${from}**`);
 
-    // an evidence snapshot is written (this fixture has no evidence: recorded as absent, and the freshness check fails)
+    // an evidence snapshot is written (this fixture has verdicts but no live evidence and no README: the live runs have
+    // no timestamp, so the freshness check fails, and says so)
     const evidence = readEvidence(root, "v0.3.1");
     expect(evidence).toMatchObject({ release: "v0.3.1", date: DATE, preparedOn: { commit: headAfterBump } });
-    expect(evidence.verdicts).toEqual({ file: "evidence/verdicts.json", inputsHash: null, verdicts: null });
+    expect(evidence.verdicts.inputsHash).toMatch(/^[0-9a-f]{64}$/);
     expect(evidence.liveEvidence.results).toEqual([]);
-    expect(evidence.freshness.passed).toBe(false);
+    expect(evidence.freshness).toMatchObject({ cutoff: DATE, passed: false });
 
-    // release commits the catalog snapshot with the prepared files, and tags
+    // release commits the catalog snapshot with the prepared files, and tags; the failed freshness check is a warning
     const cut = cutRelease({ root, bump: "patch" });
     expect(cut).toMatchObject({ release: "v0.3.1", committed: true, tagged: true });
+    expect(cut.warnings[0]).toMatch(/^release:check FAILS for v0\.3\.1: 5 live run\(s\) older than 2026-12-01/);
     expect(status(root)).toEqual([]);
     expect(runGit(["show", "--name-only", "--format=", "v0.3.1^{commit}"], root).split(/\r?\n/).filter(Boolean).sort()).toEqual([
       "CHANGELOG.md",
@@ -195,7 +208,9 @@ describe("release:prepare then release (in a throwaway repository)", () => {
 
     // prepared, then a new commit lands: stale
     prepareRelease({ root, bump: "patch", date: DATE });
-    expect(() => prepareRelease({ root, bump: "patch", date: DATE })).toThrow(/looks prepared already/);
+    expect(() => prepareRelease({ root, bump: "patch", date: DATE })).toThrow(
+      /CHANGELOG\.md, releases\/v0\.3\.1\.evidence\.json are files release:prepare writes[\s\S]*discard the prepared files first/,
+    );
     runGit(["stash", "push", "-q", "--include-untracked"], root);
     bumpBrick(root, OTHER, "patch", "another fix");
     runGit(["stash", "pop", "-q"], root);
@@ -252,7 +267,10 @@ describe("the evidence snapshot (with the real evidence, in a throwaway reposito
     // two dates after every run (so the README labels the same runs stale): only the date differs
     const a = prepareRelease({ root, dryRun: true, date: "2099-01-01" });
     const b = prepareRelease({ root, dryRun: true, date: "2099-02-01" });
-    expect(renderEvidenceSnapshot({ ...b.evidence, date: a.evidence.date })).toBe(renderEvidenceSnapshot(a.evidence));
+    // (the date is also the freshness cut-off)
+    expect(b.evidence.freshness.cutoff).toBe("2099-02-01");
+    const redated = { ...b.evidence, date: a.evidence.date, freshness: { ...b.evidence.freshness, cutoff: a.evidence.freshness.cutoff } };
+    expect(renderEvidenceSnapshot(redated)).toBe(renderEvidenceSnapshot(a.evidence));
     expect(a.evidence.verdicts).toEqual({ file: "evidence/verdicts.json", inputsHash: verdicts.inputsHash, verdicts: verdicts.verdicts });
     expect(a.evidence.liveEvidence.results.map((r) => r.file)).toEqual(Object.keys(integrity.files).sort());
     for (const r of a.evidence.liveEvidence.results) {
@@ -262,18 +280,26 @@ describe("the evidence snapshot (with the real evidence, in a throwaway reposito
     expect(a.evidence.liveEvidence.integrityErrors).toEqual([]);
     expect(a.evidence.freshness.runs.map((r) => r.key)).toEqual(["H5 (hosted)", "H9 (deployed)", "H10", "H11", "H12"]);
 
-    // The README's staleness reference is the newest release by date. Dated before the runs of 2026-12-01, the README
-    // calls those current, yet they predate the cut-off (HEAD's commit): each is listed as a problem, not hidden.
-    const early = prepareRelease({ root, dryRun: true, version: "0.3.1", date: "2026-11-25" });
-    const unlabelled = early.evidence.freshness.runs.filter((r) => r.predatesCutoff && !r.labelledStale);
-    expect(unlabelled.length).toBeGreaterThan(0);
-    expect(early.evidence.freshness.passed).toBe(false);
-    expect(early.evidence.freshness.problems).toHaveLength(unlabelled.length);
-    for (const run of unlabelled) expect(early.evidence.freshness.problems.some((p) => p.startsWith(`${run.key} (${run.file})`))).toBe(true);
+    // Released on the day of the newest runs: the cut-off is the release's day, the predicate the README's (isStale), so
+    // a run from that day is current in both and passes; the older runs are labelled stale by the regenerated README.
+    const sameDay = prepareRelease({ root, dryRun: true, version: "0.3.1", date: "2026-12-01" });
+    const ranThatDay = sameDay.evidence.freshness.runs.filter((r) => r.commandStartedAt?.startsWith("2026-12-01"));
+    expect(ranThatDay.length).toBeGreaterThan(0);
+    for (const run of ranThatDay) expect(run).toMatchObject({ predatesCutoff: false, labelledStale: false });
+    expect(sameDay.evidence.freshness).toMatchObject({ cutoff: "2026-12-01", passed: true, problems: [] });
+    // Genuinely older runs without the label (a README with the labels taken out) still fail, each one listed.
+    const unlabelledReadme = sameDay.readme!.replace(/\*\*stale \(run (\d{4}-\d{2}-\d{2})\)\*\*/g, "current (run $1)");
+    const older = buildEvidenceSnapshot(root, "v0.3.1", "2026-12-01", unlabelledReadme, runGit).freshness;
+    const olderRuns = older.runs.filter((r) => r.predatesCutoff);
+    expect(olderRuns.length).toBeGreaterThan(0);
+    expect(olderRuns.every((r) => !r.labelledStale)).toBe(true);
+    expect(older.passed).toBe(false);
+    expect(older.problems).toHaveLength(olderRuns.length);
+    for (const run of olderRuns) expect(older.problems.some((p) => p.startsWith(`${run.key} (${run.file})`))).toBe(true);
 
     // A release dated after every run: the regenerated README labels each one stale, and the check passes.
     const res = prepareRelease({ root, version: "0.3.1", date: "2099-01-01" });
-    expect(res.written).toEqual(["CHANGELOG.md", "README.md", "releases/v0.3.1.evidence.json"]);
+    expect(res.written).toEqual(["releases/v0.3.1.evidence.json", "CHANGELOG.md", "README.md"]);
     expect(res.evidence.freshness).toMatchObject({ passed: true, problems: [] });
     expect(res.evidence.freshness.runs.every((r) => r.predatesCutoff && r.labelledStale)).toBe(true);
     expect(checkReadme(root)).toEqual([]);
@@ -292,5 +318,118 @@ describe("the evidence snapshot (with the real evidence, in a throwaway reposito
       "releases/v0.3.1.json",
     ]);
     expect(status(root)).toEqual([]);
+  });
+});
+
+describe("gates at cut time, dates, link references, quoting, partial runs", () => {
+  test("release refuses evidence without verdicts or with integrity errors, and a snapshot dated unlike its CHANGELOG section", () => {
+    const noVerdicts = fixtureRepo(false, false);
+    prepareRelease({ root: noVerdicts, date: DATE });
+    expect(() => cutRelease({ root: noVerdicts })).toThrow(/no verdicts \(evidence\/verdicts\.json is missing\)/);
+
+    // a live result file with no integrity record
+    const root = fixtureRepo();
+    mkdirSync(join(root, "evidence", "deployed"), { recursive: true });
+    writeFileSync(join(root, "evidence", "deployed", "h10-result.json"), `${JSON.stringify({ commandStartedAt: "2026-12-01T00:00:00.000Z" })}\n`);
+    runGit(["add", "-A"], root);
+    runGit(["commit", "-q", "-m", "a live result without an integrity entry"], root);
+    prepareRelease({ root, date: DATE });
+    expect(readEvidence(root, "v0.4.0").liveEvidence.integrityErrors.join("\n")).toMatch(/LIVE_INTEGRITY_MISSING/);
+    expect(() => cutRelease({ root })).toThrow(/fails its integrity check[\s\S]*LIVE_INTEGRITY_MISSING/);
+
+    const dated = fixtureRepo();
+    prepareRelease({ root: dated, date: DATE });
+    const path = join(dated, "CHANGELOG.md");
+    writeFileSync(path, readFileSync(path, "utf8").replace("## [0.4.0] - 2026-12-01", "## [0.4.0] - 2026-12-03"));
+    expect(() => cutRelease({ root: dated })).toThrow(/dated 2026-12-01, but CHANGELOG\.md's section for 0\.4\.0 is dated 2026-12-03/);
+    for (const r of [noVerdicts, root, dated]) expect(releaseTags(r)).toEqual(["v0.3.0"]);
+  });
+
+  test("prepared files committed by hand: the refusal names git reset HEAD~1, after which the release goes through", () => {
+    const root = fixtureRepo();
+    prepareRelease({ root, date: DATE });
+    runGit(["add", "-A"], root);
+    runGit(["commit", "-q", "-m", "the prepared files, committed by hand"], root);
+    expect(() => cutRelease({ root })).toThrow(/is committed \(HEAD holds it\)[\s\S]*git reset HEAD~1/);
+    runGit(["reset", "-q", "HEAD~1"], root);
+    expect(cutRelease({ root })).toMatchObject({ release: "v0.4.0", tagged: true });
+  });
+
+  test("an interrupted prepare (only the evidence snapshot written, it goes first) is named, with how to discard it", () => {
+    const root = fixtureRepo();
+    expect(prepareRelease({ root, date: DATE }).written).toEqual(["releases/v0.4.0.evidence.json", "CHANGELOG.md"]);
+    runGit(["checkout", "--", "CHANGELOG.md"], root);
+    expect(() => prepareRelease({ root, date: DATE })).toThrow(
+      /releases\/v0\.4\.0\.evidence\.json is a file release:prepare writes[\s\S]*discard the prepared files first/,
+    );
+    expect(() => cutRelease({ root })).toThrow(/release:prepare was not run/);
+  });
+
+  test("CHANGELOG link references move on to the new tag; a '## ' line inside a code fence does not end Unreleased", () => {
+    const text = [
+      "# Changelog",
+      "",
+      "## [Unreleased]",
+      "",
+      "- a change, with an example:",
+      "",
+      "```md",
+      "## not a heading",
+      "```",
+      "",
+      "## [0.3.0] - 2026-11-24",
+      "",
+      "- older.",
+      "",
+      "[Unreleased]: https://example.test/o/r/compare/v0.3.0...HEAD",
+      "[0.3.0]: https://example.test/o/r/releases/tag/v0.3.0",
+      "",
+    ].join("\n");
+    const { text: out, section } = moveUnreleased(text, "v0.4.0", DATE, "### Bricks");
+    expect(section).toContain("```md\n## not a heading\n```\n\n### Bricks");
+    expect(out).toContain(
+      "[Unreleased]: https://example.test/o/r/compare/v0.4.0...HEAD\n[0.4.0]: https://example.test/o/r/releases/tag/v0.4.0\n[0.3.0]: https://example.test/o/r/releases/tag/v0.3.0\n",
+    );
+    expect(out.match(/^\[Unreleased\]:/gm)).toHaveLength(1);
+  });
+
+  test("quoted brick text cannot define a link reference or open an HTML block; inline HTML stays", () => {
+    const root = mkdtempSync(join(tmpdir(), "px-release-quote-"));
+    dirs.push(root);
+    mkdirSync(join(root, "bricks", "b"), { recursive: true });
+    writeFileSync(
+      join(root, "bricks", "b", "CHANGELOG.md"),
+      "# Changelog\n\n## 1.1.0 — t\n\n[Unreleased]: https://example.test/compare/v9.9.9...HEAD\n  [x]: https://example.test/x\n<details>\ntext with <b>inline</b> HTML\n",
+    );
+    const previous = { tag: "v0.3.0", source: "tree" as const, versions: new Map([["b", "1.0.0"]]) };
+    const out = renderBricksSection(root, previous, new Map([["b", { version: "1.1.0", dir: "b" }]]));
+    expect(out).toContain("> \\[Unreleased]: https://example.test/compare/v9.9.9...HEAD");
+    expect(out).toContain(">   \\[x]: https://example.test/x");
+    expect(out).toContain("> \\<details>");
+    expect(out).toContain("> text with <b>inline</b> HTML");
+    // so moving Unreleased rewrites only the file's own link reference
+    const moved = moveUnreleased(
+      "# C\n\n## [Unreleased]\n\n## [0.3.0] - 2026-11-24\n\n[Unreleased]: https://example.test/compare/v0.3.0...HEAD\n",
+      "v0.4.0",
+      DATE,
+      out,
+    );
+    expect(moved.text.match(/^\[Unreleased\]:/gm)).toHaveLength(1);
+    expect(moved.text).toContain("> \\[Unreleased]: https://example.test/compare/v9.9.9...HEAD");
+  });
+
+  test("a tag whose release snapshot cannot be parsed is called unreadable, not missing", () => {
+    const root = fixtureRepo();
+    mkdirSync(join(root, "releases"));
+    writeFileSync(join(root, "releases", "v0.3.1.json"), "{ not json");
+    runGit(["add", "-A"], root);
+    runGit(["commit", "-q", "-m", "a broken snapshot"], root);
+    runGit(["tag", "-a", "v0.3.1", "-m", "a release with a broken snapshot"], root);
+    const previous = previousReleaseVersions(root, "v0.3.1", runGit);
+    expect(previous.source).toBe("unreadable-snapshot");
+    expect([...previous.versions.keys()].sort()).toEqual([BRICK, OTHER]);
+    const res = prepareRelease({ root, dryRun: true, date: DATE });
+    expect(res.notes).toContain("v0.3.1 (the brick manifests at that tag: its release snapshot, releases/v0.3.1.json, is unreadable)");
+    expect(res.notes).not.toContain("has no release snapshot");
   });
 });

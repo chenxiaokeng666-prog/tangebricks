@@ -90,7 +90,7 @@ The project started as a measured proof of concept. Each architectural claim is 
 - **Offline re-measurement.** `pnpm proof:check` re-runs the offline hypotheses into a temporary directory and compares them with `evidence/verdicts.json`, checks the hash of the inputs, compares `PROOF.md` with what `pnpm proof:generate` would write, and checks the "What works today" section above.
 - **Live results are recorded, not re-run.** H10, H11, H12, the hosted half of H5 and the deployed half of H9 rest on recorded live runs in `evidence/deployed/`. The verifier only re-reads those files.
 - **Live evidence integrity.** `evidence/deployed/integrity.json` holds the sha256 and run timestamp of every live result file. `pnpm proof:check` fails when a result file changes while its run timestamp does not (an edit without a re-run), or when a result file has no entry. After a genuine live re-run, record it with `pnpm evidence:record-live`, then run `pnpm readme:generate`. One past hand edit is recorded rather than hidden: H12's result file was edited on 2026-10-28 without a re-run, and it is marked "hand-edited, unverified" above.
-- **Releases.** `pnpm release:check --ref <commit>` fails when live evidence predates the release commit and the README does not label it stale. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+- **Releases.** `pnpm release:check --ref <commit>` fails when live evidence started before the day of the newest release in that commit's CHANGELOG.md and the README does not label it stale. `pnpm release:prepare` writes a release's notes and evidence snapshot before `pnpm release` cuts it (see "Cutting a release" in [CONTRIBUTING.md](CONTRIBUTING.md)). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **Refreshing evidence.** `pnpm evidence:refresh` regenerates the local evidence, `PROOF.md` and the section above in one pass on a clean tree, then runs the checks. It never touches `evidence/deployed/`. On pull requests from this repository, CI runs it for you and commits the result ([evidence provenance](docs/evidence-provenance.md#refreshed-by-ci-on-pull-requests)).
 
 ## Repository layout
@@ -149,7 +149,7 @@ pnpm readme:generate       # rewrite the "What works today" section from evidenc
 pnpm readme:check          # fail if that section differs from the evidence
 pnpm evidence:check        # check evidence provenance stamps
 pnpm evidence:record-live  # record a genuine live re-run in evidence/deployed/integrity.json
-pnpm release:check         # fail if live evidence older than the release commit is not labelled stale
+pnpm release:check         # fail if live evidence older than the release's day is not labelled stale
 ```
 
 ### Live deploy and teardown

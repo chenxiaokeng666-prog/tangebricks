@@ -19,10 +19,19 @@ Added:
   `releases/v0.x.y.evidence.json`: the verdicts and inputsHash, the live evidence index of
   `evidence/deployed/integrity.json` (file, sha256, `commandStartedAt`, label), and the `release:check` result at
   preparation time, with stale and unlabelled runs listed. It commits nothing, and `--dry-run` writes nothing.
-- **`pnpm release`** commits the catalog snapshot together with those prepared files. It refuses in three cases: the
-  version was not prepared, its prepared files are stale (HEAD moved, the evidence or README changed, or the evidence
-  snapshot was edited), or the tree has any other change. The live upgrade drill prepares each release in its clone
-  before cutting it. "Cutting a release" in CONTRIBUTING.md has the steps. Nothing is pushed or published.
+- **`pnpm release`** commits the catalog snapshot together with those prepared files. It refuses when the version was
+  not prepared; when its prepared files are stale (HEAD moved, the evidence or README changed, the evidence snapshot
+  was edited, or its date differs from the CHANGELOG section's); when the snapshot records live-evidence integrity
+  errors or no verdicts; and when the tree has any other change. A failed `release:check` result is printed as a loud
+  warning, not refused. The live upgrade drill prepares each release in its clone before cutting it. "Cutting a release"
+  in CONTRIBUTING.md has the steps. Nothing is pushed or published.
+
+Changed:
+
+- **`release:check` uses the README's staleness rule.** A live run is stale for a release when it started before the
+  release's day (`isStale`), and the release is the newest one in CHANGELOG.md at `--ref`. Before, the cut-off was the
+  release commit's time, so a run from the release day itself counted as current in the README but failed
+  release:check. `commitDateOf` is removed.
 
 ### Story 6.6: an ejected app goes live and keeps its data
 
