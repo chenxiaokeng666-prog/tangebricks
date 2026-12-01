@@ -38,9 +38,9 @@ Each row below reflects the status and measured values recorded in `evidence/ver
 | H7 | pass | 0.449 seconds | Assembly is deterministic, offline and fast | offline re-measured |
 | H8 | pass | 7/7 checks | An entity declaration yields tenant-safe CRUD | offline re-measured |
 | H9 | pass | 4.8 percent | An MCP session builds the project at a fraction of the source tokens | offline re-measured |
-| H10 | pass | 27.863 seconds | The project deploys to the owner's Cloudflare account over REST, idempotently | recorded live run 2026-10-21T09:42:02.972Z |
-| H11 | pass | 9/9 checks | One Workflow class runs any graph stored in D1; edits need no re-upload | recorded live run 2026-10-21T09:42:02.972Z |
-| H12 | pass | 4/4 checks | A brick's client layer works against its deployed API | recorded live run 2026-10-21T09:42:02.972Z |
+| H10 | pass | 27.863 seconds | The project deploys to the owner's Cloudflare account over REST, idempotently | recorded live run 2026-12-01T05:22:46.440Z |
+| H11 | pass | 9/9 checks | One Workflow class runs any graph stored in D1; edits need no re-upload | recorded live run 2026-10-21T04:16:18.083Z |
+| H12 | pass | 4/4 checks | A brick's client layer works against its deployed API | recorded live run 2026-12-01T05:24:29.974Z |
 
 ---
 
@@ -68,16 +68,16 @@ Each row below reflects the status and measured values recorded in `evidence/ver
    - **H5**: recorded live run 2026-10-21T06:56:57.397Z
      - from the run that started 2026-10-21T06:56:57.397Z
      - 20 runs, 1000 operations, 0 with an unknown outcome (0.0%), 0 violating runs
-   - **H10**: recorded live run 2026-10-21T09:42:02.972Z
+   - **H10**: recorded live run 2026-12-01T05:22:46.440Z
      - from the run that started 2026-12-01T05:22:46.440Z
      - the project bundles to the same bytes on a rebuild
      - the fourth run uploaded the same bundle as the first
-   - **H11**: recorded live run 2026-10-21T09:42:02.972Z
+   - **H11**: recorded live run 2026-10-21T04:16:18.083Z
      - from the run that started 2026-10-21T04:16:18.083Z
      - the refused run's error, as Cloudflare records it: {"name":"Error","message":"NonRetryableError: graph is invalid: cycle at x (node is in or behind a loop); cycle at y (node is in or behind a loop)"}
      - ten writes: inside the Worker median 150.5 ms, slowest 336 ms; over the D1 REST endpoint median 137.5 ms, slowest 187 ms
      - the Worker's newest version before the first run and after the edited run: 482a71cf-859f-4ee1-9dd2-aaf7b8ef34de and 482a71cf-859f-4ee1-9dd2-aaf7b8ef34de (3 version(s) both times)
-   - **H12**: recorded live run 2026-10-21T09:42:02.972Z
+   - **H12**: recorded live run 2026-12-01T05:24:29.974Z
      - from the run that started 2026-12-01T05:24:29.974Z
      - the deployed project has no payment provider configured, so creating an order was refused (503 NOT_CONFIGURED) and no order exists; the credit was added over the D1 REST endpoint
      - the deployed page, run in jsdom with the key in its address fragment, shows 1,534 (D1 holds 1534)

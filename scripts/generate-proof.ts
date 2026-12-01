@@ -67,6 +67,13 @@ export function renderProofMarkdown(verdictsData: VerdictsFile, hypotheses: Read
   lines.push("| Id | Verdict | Measured | Title | Provenance |");
   lines.push("| :-- | :-- | :-- | :-- | :-- |");
 
+  // Story 6.16 review: a live row's date is its own run's start (the "from the run that started ..." reason verify takes from
+  // the run's commandStartedAt), not the verdict's recordedAt, which a later filtered verify can leave at an older shared time.
+  const runStartedAt = (v: { reasons: string[]; recordedAt: string }): string => {
+    const started = v.reasons.find((r) => r.startsWith("from the run that started "));
+    return started ? started.replace("from the run that started ", "").trim() : v.recordedAt;
+  };
+
   for (const h of hypotheses) {
     const v = verdictsData.verdicts[h.id];
     if (!v) {
@@ -74,11 +81,9 @@ export function renderProofMarkdown(verdictsData: VerdictsFile, hypotheses: Read
     }
     let provenance: string;
     if (liveSet.has(h.id)) {
-      provenance = `recorded live run ${v.recordedAt}`;
+      provenance = `recorded live run ${runStartedAt(v)}`;
     } else if (h.id === "H5") {
-      const hostedReason = v.reasons.find((r) => r.startsWith("from the run that started "));
-      const hostedAt = hostedReason ? hostedReason.replace("from the run that started ", "").trim() : v.recordedAt;
-      provenance = `offline + recorded live run ${hostedAt}`;
+      provenance = `offline + recorded live run ${runStartedAt(v)}`;
     } else {
       provenance = `offline re-measured`;
     }
@@ -119,9 +124,7 @@ export function renderProofMarkdown(verdictsData: VerdictsFile, hypotheses: Read
   for (const liveId of ["H5", ...LIVE_HYPOTHESES]) {
     const v = verdictsData.verdicts[liveId];
     if (!v) continue;
-    const startedReason = v.reasons.find((r) => r.startsWith("from the run that started "));
-    const runTimestamp = liveId === "H5" && startedReason ? startedReason.replace("from the run that started ", "").trim() : v.recordedAt;
-    lines.push(`   - **${liveId}**: recorded live run ${runTimestamp}`);
+    lines.push(`   - **${liveId}**: recorded live run ${runStartedAt(v)}`);
     for (const reason of v.reasons) {
       lines.push(`     - ${reason}`);
     }
