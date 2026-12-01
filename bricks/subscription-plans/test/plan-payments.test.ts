@@ -14,6 +14,7 @@ import wallet0001 from "../../credit-wallet/migrations/0001_credit_wallet.sql?ra
 import wallet0002 from "../../credit-wallet/migrations/0002_workspace_scoped_idempotency.sql?raw";
 import wallet0003 from "../../credit-wallet/migrations/0003_order_currency.sql?raw";
 import wallet0004 from "../../credit-wallet/migrations/0004_milli_credits.sql?raw";
+import wallet0005 from "../../credit-wallet/migrations/0005_paid_credits.sql?raw";
 import migration0001 from "../migrations/0001_subscription_plans.sql?raw";
 import migration0002 from "../migrations/0002_plan_credits.sql?raw";
 import migration0003 from "../migrations/0003_plan_orders.sql?raw";
@@ -59,7 +60,8 @@ async function reset(): Promise<void> {
   ]) {
     await db.prepare(`DROP TABLE IF EXISTS ${t}`).run();
   }
-  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, migration0001, migration0002, migration0003]) await applyMigration(db, sql);
+  for (const sql of [mwMigration, wallet0001, wallet0002, wallet0003, wallet0004, wallet0005, migration0001, migration0002, migration0003])
+    await applyMigration(db, sql);
   for (const id of [WS, WS_OTHER]) {
     await db.prepare("INSERT INTO mw_workspaces (id, name, owner_id) VALUES (?, ?, ?)").bind(id, `Workspace ${id}`, OWNER).run();
     await db.prepare("INSERT INTO mw_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')").bind(id, OWNER).run();
@@ -231,6 +233,8 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect((await subscription(WS))?.plan_id).toBe("free");
     expect(await balance(WS)).toBe(100_000);
     expect(await ledgerKeys(WS)).toEqual(["plan-credits:free:0"]);
+    // Story 6.9: free-plan credits and an unpaid checkout do not make the workspace one that has paid.
+    expect(await walletCharger.hasPaid(db, WS)).toBe(false);
   });
 
   it("forged and unsigned webhooks are 401 and change nothing, before and after the payment", async () => {
@@ -276,6 +280,14 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect(await balance(WS)).toBe(1_100_000);
     expect(await ledgerKeys(WS)).toEqual(["plan-credits:free:0", paidPlanCreditKey("pro", orderId)]);
     expect(await orderRow(orderId)).toMatchObject({ status: "applied", refilled: 1 });
+    // Story 6.9: the refill a verified payment bought is marked paid; the free period's grant is not.
+    expect(await walletCharger.hasPaid(db, WS)).toBe(true);
+    expect(await walletCharger.hasPaid(db, WS_OTHER)).toBe(false);
+    const flags = await db.prepare("SELECT idempotency_key, paid FROM credit_ledger WHERE workspace_id = ? ORDER BY rowid").bind(WS).all();
+    expect(flags.results).toEqual([
+      { idempotency_key: "plan-credits:free:0", paid: 0 },
+      { idempotency_key: paidPlanCreditKey("pro", orderId), paid: 1 },
+    ]);
 
     const replays = await Promise.all(Array.from({ length: 5 }, () => webhook(app, hook)));
     for (const res of replays) {

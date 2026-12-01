@@ -11,6 +11,7 @@ import walletMigration from "../migrations/0001_credit_wallet.sql?raw";
 import walletMigration0002 from "../migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../migrations/0003_order_currency.sql?raw";
 import walletMigration0004 from "../migrations/0004_milli_credits.sql?raw";
+import walletMigration0005 from "../migrations/0005_paid_credits.sql?raw";
 import { createFakeGateway, createWallet, createWalletRoutes } from "../src/index.ts";
 
 // POST /wallet/deduct: the HTTP way to spend. Written for H6 (the assembled project must refuse spending another
@@ -55,6 +56,7 @@ beforeEach(async () => {
   await applyMigration(db, walletMigration0002);
   await applyMigration(db, walletMigration0003);
   await applyMigration(db, walletMigration0004);
+  await applyMigration(db, walletMigration0005);
   for (const [ws, owner] of [
     ["ws-a", "alice"],
     ["ws-b", "bob"],

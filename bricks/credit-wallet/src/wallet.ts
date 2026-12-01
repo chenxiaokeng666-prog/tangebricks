@@ -90,6 +90,7 @@ export interface Wallet {
   /**
    * Adds `amountMilli` once per key (a top-up row). Story 2.6: `match` tags the row like a deduction's (e.g. `{ op: "grant" }`),
    * and a retry is a duplicate only when the row under its key is a top-up of the same amount carrying the same tags.
+   * Story 6.9: `paid: true` marks the row as credited by a verified payment (column `paid`, migration 0005); default false.
    */
   refund(input: {
     workspaceId: string;
@@ -99,6 +100,7 @@ export interface Wallet {
     metadata?: Record<string, unknown>;
     idempotencyKey?: string;
     match?: IdempotencyMatch;
+    paid?: boolean;
   }): Promise<DeductResult>;
   /**
    * Story 2.5: moves `amountMilli` from one workspace's wallet to another's in one D1 batch, idempotent per (source
@@ -259,7 +261,7 @@ export function createWallet(db: D1Like, gateway: PaymentGateway | undefined, op
       }
     },
 
-    async refund({ workspaceId, userId, amountMilli, reason, metadata = {}, idempotencyKey, match }) {
+    async refund({ workspaceId, userId, amountMilli, reason, metadata = {}, idempotencyKey, match, paid = false }) {
       if (!isWholeAmount(amountMilli)) throw new RangeError("amountMilli must be a positive whole number of thousandths");
       const ledgerId = crypto.randomUUID();
       // Without `match` the recorded metadata is exactly the caller's, as before story 2.6.
@@ -269,10 +271,10 @@ export function createWallet(db: D1Like, gateway: PaymentGateway | undefined, op
           db.prepare("UPDATE credit_wallets SET balance_milli = balance_milli + ? WHERE workspace_id = ?").bind(amountMilli, workspaceId),
           db
             .prepare(
-              "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, metadata, idempotency_key) " +
-                "SELECT ?, workspace_id, ?, 'topup', ?, balance_milli, ?, ?, ? FROM credit_wallets WHERE workspace_id = ?",
+              "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, metadata, idempotency_key, paid) " +
+                "SELECT ?, workspace_id, ?, 'topup', ?, balance_milli, ?, ?, ?, ? FROM credit_wallets WHERE workspace_id = ?",
             )
-            .bind(ledgerId, userId, amountMilli, reason, JSON.stringify(recorded), idempotencyKey ?? null, workspaceId),
+            .bind(ledgerId, userId, amountMilli, reason, JSON.stringify(recorded), idempotencyKey ?? null, paid ? 1 : 0, workspaceId),
         ]);
         if (credit!.meta.changes === 0) return { ok: false, reason: "wallet_not_found", balanceMilli: null };
         const own = await ownLedgerRow(workspaceId, ledgerId);
@@ -457,8 +459,9 @@ export function createWallet(db: D1Like, gateway: PaymentGateway | undefined, op
           // impossible to commit: it raises, and the balance change above is rolled back with it.
           db
             .prepare(
-              "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, metadata, idempotency_key) " +
-                "SELECT ?, workspace_id, ?, 'topup', ?, balance_milli, 'Top-up', ?, ? FROM credit_wallets WHERE workspace_id = ?",
+              // Story 6.9: a verified order's top-up is the wallet's own paid credit (paid = 1).
+              "INSERT INTO credit_ledger (id, workspace_id, user_id, type, amount_milli, balance_after_milli, reason, metadata, idempotency_key, paid) " +
+                "SELECT ?, workspace_id, ?, 'topup', ?, balance_milli, 'Top-up', ?, ?, 1 FROM credit_wallets WHERE workspace_id = ?",
             )
             .bind(
               crypto.randomUUID(),

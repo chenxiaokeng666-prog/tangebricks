@@ -58,7 +58,8 @@ const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "all", "o
 // a string[] allowlist a host sets for its own app; manifest settings have no list type. `isOperator` (platform-admin,
 // story 2.8) is a function a host passes to back operator identity with its own store; settings hold no functions.
 // `clientVerifyCredits` (credit-wallet, story 3.11) is a host's opt-in that goes only with its own `gateway`.
-const DI_OPTION_KEYS = new Set(["adapter", "adapters", "gateway", "clientVerifyCredits", "publicBaseUrl", "knownPermissions", "isOperator"]);
+// `paidLookup` (llm-gateway, story 6.9) is a wallet a host with billing "none" passes for the unpaid daily-cap split.
+const DI_OPTION_KEYS = new Set(["adapter", "adapters", "gateway", "clientVerifyCredits", "paidLookup", "publicBaseUrl", "knownPermissions", "isOperator"]);
 // Optional app-config env vars a host sets for its own app, not bindings or secrets a brick needs to boot,
 // keyed by the one brick allowed to read each, so rule 8 stays strict for every other brick.
 // `CRON_WORKFLOW_TARGETS` (cron-alarms, story 0.20) is the comma-separated Workflow binding allowlist; unset fails closed.

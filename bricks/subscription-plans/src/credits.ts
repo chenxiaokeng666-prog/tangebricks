@@ -11,7 +11,11 @@ import { scoped } from "@tangebricks/sdk";
  * adds nothing. `sub_subscriptions.credits_granted_period` only spares the sweep from rescanning.
  */
 
-/** The part of credit-wallet's `walletCharger` this brick uses (structurally typed: no import of credit-wallet). */
+/**
+ * The part of credit-wallet's `walletCharger` this brick uses (structurally typed: no import of credit-wallet). Story
+ * 6.9: a paid period's refill passes `{ paid: true }`, so the wallet records that the workspace has paid; a wallet older
+ * than credit-wallet 2.1.0 ignores the argument (the grant itself is unchanged).
+ */
 export interface PlanCreditCharger {
   grant(
     db: D1Like,
@@ -20,6 +24,8 @@ export interface PlanCreditCharger {
     idempotencyKey: string,
     reason: string,
     userId?: string,
+    metadata?: Record<string, unknown>,
+    options?: { paid?: boolean },
   ): Promise<{ ok: true; duplicate: boolean } | { ok: false; code: string }>;
 }
 
@@ -231,7 +237,10 @@ export async function grantPaidPlanCredits(
   }
   const milli = credits * 1000;
   const key = paidPlanCreditKey(order.plan_id, order.order_id);
-  const result = await config.charger.grant(db, order.workspace_id, milli, key, `plan credits: ${order.plan_id} paid period`, "system");
+  // Story 6.9: the credits were bought by a verified payment, so the wallet marks them paid.
+  const result = await config.charger.grant(db, order.workspace_id, milli, key, `plan credits: ${order.plan_id} paid period`, "system", undefined, {
+    paid: true,
+  });
   if (!result.ok) {
     // No wallet can be opened yet, or the order's key is held by another operation (a reused key): nothing was granted.
     // The order stays unrefilled and the sweep tries it again after PLAN_CREDIT_RETRY_DELAY_MS.

@@ -13,6 +13,11 @@ import type { D1Like } from "@tangebricks/sdk";
  *
  * Fail closed: an error while reading or taking a slot refuses the call. A cap of 0 refuses every call without touching
  * the database.
+ *
+ * Story 6.9: a third counter, `unpaid`, is shared by every workspace that has never paid (see the gateway's paid
+ * lookup). A call from such a workspace takes a slot from it as well, between its workspace slot and the app slot, so
+ * free workspaces together can never use more than `unpaidDailyCallCap` of the day's calls, and a paid workspace (which
+ * never touches it) is held back only by the app-wide cap.
  */
 
 /** Default model calls per UTC day for the whole app. */
@@ -22,7 +27,12 @@ export const DEFAULT_WORKSPACE_DAILY_CALL_CAP = 50;
 /** The largest cap a setting may hold. */
 export const MAX_DAILY_CALL_CAP = 5_000;
 
+/** Story 6.9: the setting value that means "the default share": 20% of dailyCallCap (see defaultUnpaidCallCap). */
+export const UNPAID_CAP_AUTO = -1;
+
 export const GLOBAL_SCOPE = "global";
+/** Story 6.9: the counter shared by every workspace that has never paid. */
+export const UNPAID_SCOPE = "unpaid";
 export const workspaceScope = (workspaceId: string) => `ws:${workspaceId}`;
 
 /** The UTC day a call is counted in, YYYY-MM-DD. */
@@ -38,8 +48,38 @@ export function checkCap(value: unknown, what: string): number {
   return value;
 }
 
+/**
+ * Story 6.9: the default unpaid pool, 20% of the app's cap rounded down, at least 1, and 0 when the app's cap is 0.
+ */
+export function defaultUnpaidCallCap(dailyCallCap: number): number {
+  return dailyCallCap === 0 ? 0 : Math.max(1, Math.floor(dailyCallCap / 5));
+}
+
+/**
+ * Story 6.9: checks the `unpaidDailyCallCap` setting against the app's cap. Absent or UNPAID_CAP_AUTO (-1) is the default
+ * share; anything else is checked like the other caps (a whole number from 0 to MAX_DAILY_CALL_CAP) and may not be more
+ * than `dailyCallCap`.
+ */
+export function checkUnpaidCap(value: unknown, dailyCallCap: number): number {
+  if (value === undefined || value === UNPAID_CAP_AUTO) return defaultUnpaidCallCap(dailyCallCap);
+  const cap = checkCap(value, "unpaidDailyCallCap");
+  if (cap > dailyCallCap) {
+    throw new Error(`llm-gateway: unpaidDailyCallCap (${cap}) may not be more than dailyCallCap (${dailyCallCap}); use -1 for 20% of dailyCallCap`);
+  }
+  return cap;
+}
+
+/** The caps a call is held to. `unpaid` is there only for a workspace that has never paid (story 6.9). */
+export interface CallCaps {
+  global: number;
+  workspace: number;
+  unpaid?: number;
+}
+
 export type SlotOutcome =
-  { ok: true; slot: CallSlot } | { ok: false; reason: "cap_reached"; scope: "global" | "workspace" } | { ok: false; reason: "error"; error: unknown };
+  | { ok: true; slot: CallSlot }
+  | { ok: false; reason: "cap_reached"; scope: "global" | "workspace" | "unpaid" }
+  | { ok: false; reason: "error"; error: unknown };
 
 /** The slots one call holds, so they can be given back with the same day they were taken on. */
 export interface CallSlot {
@@ -60,15 +100,27 @@ async function take(db: D1Like, scope: string, day: string, cap: number): Promis
  * Takes one slot from the workspace's and the app's counters for today. The workspace slot is taken first, so one
  * workspace at its cap never holds an app-wide slot, even for a moment; if the app's cap is reached, the workspace slot
  * is given back. Any storage error refuses the call (and gives back what was taken, best effort).
+ *
+ * Story 6.9: with `caps.unpaid` (a workspace that has never paid), a slot of the shared unpaid pool is taken after the
+ * workspace slot and before the app slot, by the same rule: the unpaid pool full means no app slot is held, and the app
+ * cap reached gives both earlier slots back.
  */
-export async function takeCallSlot(db: D1Like, workspaceId: string, caps: { global: number; workspace: number }, now: Date = new Date()): Promise<SlotOutcome> {
+export async function takeCallSlot(db: D1Like, workspaceId: string, caps: CallCaps, now: Date = new Date()): Promise<SlotOutcome> {
   if (caps.global < 1) return { ok: false, reason: "cap_reached", scope: "global" };
   if (caps.workspace < 1) return { ok: false, reason: "cap_reached", scope: "workspace" };
+  if (caps.unpaid !== undefined && caps.unpaid < 1) return { ok: false, reason: "cap_reached", scope: "unpaid" };
   const day = utcDay(now);
   const taken: string[] = [];
   try {
     if (!(await take(db, workspaceScope(workspaceId), day, caps.workspace))) return { ok: false, reason: "cap_reached", scope: "workspace" };
     taken.push(workspaceScope(workspaceId));
+    if (caps.unpaid !== undefined) {
+      if (!(await take(db, UNPAID_SCOPE, day, caps.unpaid))) {
+        await giveBackCallSlot(db, { day, scopes: taken });
+        return { ok: false, reason: "cap_reached", scope: "unpaid" };
+      }
+      taken.push(UNPAID_SCOPE);
+    }
     if (!(await take(db, GLOBAL_SCOPE, day, caps.global))) {
       await giveBackCallSlot(db, { day, scopes: taken });
       return { ok: false, reason: "cap_reached", scope: "global" };

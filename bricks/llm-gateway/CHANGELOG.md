@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0 — the unpaid share of the daily cap (story 6.9)
+
+- New setting **`unpaidDailyCallCap`**: model calls per UTC day shared by every workspace that has never paid. Default
+  `-1`: 20% of `dailyCallCap`, rounded down, at least 1, and 0 when `dailyCallCap` is 0. Otherwise 0 to 5000 and at most
+  `dailyCallCap` (a larger value stops the routes from being created).
+- A call from a workspace that never paid takes a slot of the shared `unpaid` counter between its workspace slot and the
+  app slot (same atomic upsert, same give-back rules); over it the call answers `429 DAILY_CAP_REACHED`. Paid
+  workspaces use only the app-wide pool.
+- "Paid" comes from credit-wallet's `walletCharger.hasPaid` (credit-wallet 2.1.0), read through the `charger` the
+  assembler wires with `billingMode` `wallet`. New host-only route option `paidLookup` (not in the manifest) for a host
+  that mounts the routes with billing `none` and still wants the split.
+- **Fail closed:** no wallet (billing `none` in an assembled app, or no credit-wallet), an older wallet without
+  `hasPaid`, or a lookup that fails holds the workspace to the unpaid pool. Such an app therefore gets 20% of
+  `dailyCallCap` by default for every workspace; set `unpaidDailyCallCap` equal to `dailyCallCap` to keep the earlier
+  behaviour.
+- Existing projects take the new setting at its default on their next assembly. The assembled entry passes the new
+  option, so its hash changes.
+
 ## 1.1.0 — Workers AI provider and hard cost caps (story 3.5)
 
 - **Workers AI adapter** (`WorkersAiAdapter`, provider `workers-ai`): generation through the Worker's `AI` binding, no

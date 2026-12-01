@@ -33,6 +33,17 @@ export type GrantResult =
   | { ok: true; balanceAfterMilli: number; duplicate: boolean; opened: boolean }
   | { ok: false; code: "WALLET_NOT_FOUND" | "IDEMPOTENCY_KEY_REUSED"; balanceMilli: number };
 
+/** Story 6.9: options of `grant`. */
+export interface GrantOptions {
+  /**
+   * The credit was bought with a verified payment (for example a plan's refill after its verified webhook). The ledger
+   * row is marked paid, and `hasPaid` answers true for the workspace from then on. Only pass it from code that has
+   * verified the payment itself: free-plan and operator grants leave it out. A paid retry of a grant already on the
+   * ledger is a duplicate as before, and marks that row paid (a row written by an older wallet, before the marker).
+   */
+  paid?: boolean;
+}
+
 export interface ChargeActionOptions {
   /** Recorded on the ledger row. Default "system". */
   userId?: string;
@@ -94,6 +105,7 @@ export interface WalletCharger {
    * same amount; a key used for anything else is `IDEMPOTENCY_KEY_REUSED`. A workspace with no wallet gets one opened
    * only when it is live (in the workspace registry and not suspended); otherwise, and with no registry, the answer is
    * `WALLET_NOT_FOUND`. Story 2.9: `metadata` is merged into the row's metadata as for `debit` (the `op` tag wins).
+   * Story 6.9: `options.paid` marks the credit as bought with a verified payment (see `hasPaid`).
    */
   grant(
     db: D1Like,
@@ -103,7 +115,16 @@ export interface WalletCharger {
     reason: string,
     userId?: string,
     metadata?: Record<string, unknown>,
+    options?: GrantOptions,
   ): Promise<GrantResult>;
+  /**
+   * Story 6.9: whether the workspace has ever been credited by a verified payment: at least one ledger row marked paid.
+   * The wallet's verified-order top-ups (`order:<id>`) and grants made with `{ paid: true }` (subscription-plans' refill
+   * after a verified plan payment, `plan-credits:<plan>:order:<id>`) are paid; free-plan grants, operator grants,
+   * refunds, imported balances and transfers are not. It never becomes false again: a paid workspace that spends or
+   * transfers everything is still one that has paid.
+   */
+  hasPaid(db: D1Like, workspaceId: string): Promise<boolean>;
 }
 
 function checkKey(idempotencyKey: string): void {
@@ -201,6 +222,12 @@ export const walletCharger: WalletCharger = Object.freeze({
 
   settled,
 
+  async hasPaid(db: D1Like, workspaceId: string): Promise<boolean> {
+    if (typeof workspaceId !== "string" || workspaceId.length === 0) return false;
+    // One indexed read (credit_ledger_paid_idx, migration 0005).
+    return (await scoped(db, workspaceId).first<{ paid: number }>("credit_ledger", "paid = 1")) !== null;
+  },
+
   async grant(
     db: D1Like,
     workspaceId: string,
@@ -209,9 +236,11 @@ export const walletCharger: WalletCharger = Object.freeze({
     reason: string,
     userId = "system",
     metadata?: Record<string, unknown>,
+    options: GrantOptions = {},
   ): Promise<GrantResult> {
     checkKey(idempotencyKey);
     const extra = checkMetadata(metadata);
+    const paid = options.paid === true;
     if (!Number.isSafeInteger(milli) || milli <= 0) throw new RangeError("milli must be a positive whole number of thousandths");
     const wallet = createWallet(db, undefined);
     let opened = false;
@@ -231,7 +260,13 @@ export const walletCharger: WalletCharger = Object.freeze({
       metadata: extra,
       idempotencyKey,
       match: { op: "grant" },
+      paid,
     });
+    // Story 6.9: a paid retry of a grant already on the ledger (one written before the marker existed, say) marks that
+    // row paid. It changes no amount or balance, only the marker, and only on this workspace's grant under this key.
+    if (result.ok && result.duplicate && paid) {
+      await scoped(db, workspaceId).update("credit_ledger", { paid: 1 }, "idempotency_key = ? AND type = 'topup' AND paid = 0", [idempotencyKey]);
+    }
     if (result.ok) return { ok: true, balanceAfterMilli: result.balanceAfterMilli, duplicate: result.duplicate, opened };
     if (result.reason === "idempotency_key_reused") return { ok: false, code: "IDEMPOTENCY_KEY_REUSED", balanceMilli: 0 };
     return { ok: false, code: "WALLET_NOT_FOUND", balanceMilli: 0 };

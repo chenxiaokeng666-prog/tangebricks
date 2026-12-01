@@ -7,6 +7,7 @@ import walletMigration from "../migrations/0001_credit_wallet.sql?raw";
 import walletMigration0002 from "../migrations/0002_workspace_scoped_idempotency.sql?raw";
 import walletMigration0003 from "../migrations/0003_order_currency.sql?raw";
 import walletMigration0004 from "../migrations/0004_milli_credits.sql?raw";
+import walletMigration0005 from "../migrations/0005_paid_credits.sql?raw";
 import { createWallet, creditWalletBricks, creditWalletExecutors } from "../src/index.ts";
 
 // Rewritten from cephlow apps/api-worker/src/routes/clientGenerate.test.ts (see ported-tests.json). The originals drive
@@ -42,6 +43,7 @@ beforeEach(async () => {
   await applyMigration(db, walletMigration0002);
   await applyMigration(db, walletMigration0003);
   await applyMigration(db, walletMigration0004);
+  await applyMigration(db, walletMigration0005);
 });
 
 describe("POST /batches/:batchId/client-generate - Credit Security & Regeneration Rates", () => {

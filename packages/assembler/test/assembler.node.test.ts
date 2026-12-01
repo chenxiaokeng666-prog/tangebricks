@@ -30,8 +30,9 @@ describe("the two-brick blueprint", () => {
       "migrations/0005_credit-wallet__0003_order_currency.sql",
       // Story 2.5: credit-wallet's milli-credit migration.
       "migrations/0006_credit-wallet__0004_milli_credits.sql",
+      "migrations/0007_credit-wallet__0005_paid_credits.sql", // story 6.9: credit-wallet's paid marker
       // Story 0.21: credit-wallet declares rate-limited routes, so the shared limiter's table comes with it.
-      "migrations/0007_shell__px_rate_limits.sql",
+      "migrations/0008_shell__px_rate_limits.sql",
       "openapi.json",
       "package.json",
       "project.json",
@@ -109,7 +110,7 @@ describe("the two-brick blueprint", () => {
       name: "invoice-flow",
       dependencies: { "@tangebricks/credit-wallet": "workspace:*", "@tangebricks/multi-workspace": "workspace:*", hono: "4.13.20", zod: "4.6.7" },
     });
-    expect(JSON.parse(result.files["project.json"]!).migrations).toHaveLength(7);
+    expect(JSON.parse(result.files["project.json"]!).migrations).toHaveLength(8);
   });
 
   test("the identity stub is in the project and says it is a stub", () => {
@@ -486,7 +487,9 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // privacy manifest (credit_action_costs, and credit_ledger now retained on user erasure) changed. Every other file
       // is as before.
       "migrations/0006_credit-wallet__0004_milli_credits.sql": "64881c99f808c5139e20c16415f289f51a746e4bca84e7c5150116d0e02ad57e",
-      "migrations/0007_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
+      // Story 6.9: credit-wallet's paid marker (0005) moves the later migrations up by one again.
+      "migrations/0007_credit-wallet__0005_paid_credits.sql": "73032780d26c94711d637fb7bdad4c73eee268bdff57c6942e2ec41a8cb9c1a2",
+      "migrations/0008_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
       "openapi.json": "c77c2e7c33606f6a369cf1b1a90809da38adaa3a5145d15159f30fb704c49487",
       // Story 6.15: the packages were renamed from @poc/* to @tangebricks/*, so the files that name them (package.json, the entry,
       // the privacy manifest and wrangler.jsonc, by their imports, dependencies and "Assembled by" headers) changed.
@@ -497,10 +500,11 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // and the entry's BUILD_SHA again.
       // Story 3.6: credit-wallet 1.3.0 (three new payment settings, default off) changes project.json and the entry's BUILD_SHA.
       // Story 3.11: credit-wallet 2.0.0 (a version bump; the entry passes no gateway) changes them again.
-      "project.json": "0708c598de35fde2f7f647d26fa537c2e7639497b3925a6752db849168afe396",
+      // Story 6.9: credit-wallet 2.1.0 (its migration 0005, which project.json and the entry list) changes them again.
+      "project.json": "ea9f3a2b87d447369326f4efdb9371767b59f7daf24634227eabb937a23410d9",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (the workspace-data purge, the suspension check and its app.use lines).
-      "src/index.ts": "028002cd614786fdc002269ee1d7b8a19e81c223ba3bb0eb4adb43b320e7b64c",
+      "src/index.ts": "d6bf380c114bfcb55c29e66a87149011972dab35aad42162d1b1edd46b5966d1",
       "src/privacy.generated.ts": "330ba401f83c9a1da63158c6a5678e91cbeb1191ab26b17d02a955346c7a101b",
       "wrangler.jsonc": "f152b12604a300e0b375ac96cb24249770a3e1ca4ba8cd84cef896a59c0568a4",
     });
@@ -516,8 +520,10 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "migrations/0005_credit-wallet__0003_order_currency.sql": "93a348efbe24eeccf8e252308153a3499c6ac1265a4677707af13f3b7a5f91e0",
       // Story 2.5: credit-wallet's 0004 moves the later migrations up by one again.
       "migrations/0006_credit-wallet__0004_milli_credits.sql": "64881c99f808c5139e20c16415f289f51a746e4bca84e7c5150116d0e02ad57e",
-      "migrations/0007_entity__invoices.sql": "43c67676212cbfd376e0479b1fe3e955c054eb127b09e84ad0922012e1a445ff",
-      "migrations/0008_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
+      // Story 6.9: credit-wallet's paid marker (0005) moves the later migrations up by one again.
+      "migrations/0007_credit-wallet__0005_paid_credits.sql": "73032780d26c94711d637fb7bdad4c73eee268bdff57c6942e2ec41a8cb9c1a2",
+      "migrations/0008_entity__invoices.sql": "43c67676212cbfd376e0479b1fe3e955c054eb127b09e84ad0922012e1a445ff",
+      "migrations/0009_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
       "openapi.json": "fc78a27cbc505836cef15723d4c63e5feed04a53f4071a2ef1f7868d8a7fe902",
       // Story 6.15: the package rename changed package.json, the entry, the privacy manifest and wrangler.jsonc, as above.
       "package.json": "09e0874ce8e4e07ceb05a10ecf191d98bb5d95fcee446ee112537785e4bb4e40",
@@ -526,11 +532,12 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // app) change project.json and the entry's BUILD_SHA.
       // Story 3.6: credit-wallet 1.3.0 changes project.json and the entry's BUILD_SHA, as above.
       // Story 3.11: credit-wallet 2.0.0 changes them again, as above.
-      "project.json": "630e0bd00d085f71e2beb6b87cbafdd07c77093e716ff17346b53de5af5cf398",
+      // Story 6.9: credit-wallet 2.1.0 changes them again, as above.
+      "project.json": "cdf029000b0552911e471deca3e5e3ac6fa4fd0ce97b7c5d2a9cdb8d130eea84",
       "src/entities.json": "5b153446783e693c0ada62b9c2626071e38f3e3e9bb047dd5a3a39c24179ba0a",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (purge, including the declared entity's table, and the suspension check).
-      "src/index.ts": "e6eb9b5a2b9de22632f6087f8c42a1b16fb30683e1f8429a36ba8aa1b2b1b995",
+      "src/index.ts": "4bc1fb5daf5a727e8aabebc81f36a993187fec1c39a0aa657627a3ad0dc8886e",
       "src/privacy.generated.ts": "b39a4e672ebcf4772fb9ee52947c5c77770af20ee9694f9ca863e39bc696b575",
       "wrangler.jsonc": "eeea48db4f51d12b62d2129dc27274b2686d605957c4317ee9cd6f15ca289df3",
     });
@@ -1109,7 +1116,7 @@ describe("story 1.10: workspace delete cascade and suspension enforcement", () =
     const entry = files(INVOICE_FLOW_BLUEPRINT).files["src/index.ts"]!;
     // Only guard lines and the readiness manifest's migration names may name an entity (as test/support/scan.ts checks).
     const named = entry.split("\n").filter((line) => line.includes("invoices"));
-    expect(named.every((line) => line.startsWith('app.use("/api/invoices') || line.includes('"name": "0007_entity__invoices.sql"'))).toBe(true);
+    expect(named.every((line) => line.startsWith('app.use("/api/invoices') || line.includes('"name": "0008_entity__invoices.sql"'))).toBe(true);
     expect(entry).not.toContain("ent_invoices");
     expect(entry).toContain("tableName(entity)");
     expect(entry).toContain('import entities from "./entities.json";');

@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "12da57d6233f784ce5e2ff8e9ccdeb0c8de547d5a00eb11ef5548f04f62e4ea6",
+  "catalogVersion": "31236650d2ab1d685207d426702142f0b26b63bc75431c6a4c809c986bc5ff75",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -891,7 +891,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "credit-wallet",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -904,7 +904,8 @@
         "migrations/0001_credit_wallet.sql",
         "migrations/0002_workspace_scoped_idempotency.sql",
         "migrations/0003_order_currency.sql",
-        "migrations/0004_milli_credits.sql"
+        "migrations/0004_milli_credits.sql",
+        "migrations/0005_paid_credits.sql"
       ],
       "routePrefixes": [
         "wallet",
@@ -2496,7 +2497,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "llm-gateway",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [
@@ -2567,6 +2568,13 @@
           "min": 0,
           "max": 5000,
           "default": 50
+        },
+        "unpaidDailyCallCap": {
+          "type": "integer",
+          "min": -1,
+          "max": 5000,
+          "default": -1,
+          "since": "1.2.0"
         }
       },
       "nodes": [],
@@ -2664,6 +2672,9 @@
               },
               "workspaceDailyCallCap": {
                 "$setting": "workspaceDailyCallCap"
+              },
+              "unpaidDailyCallCap": {
+                "$setting": "unpaidDailyCallCap"
               }
             },
             "guardPaths": [
@@ -4527,7 +4538,7 @@
       "manifestVersion": 2,
       "kind": "brick",
       "id": "subscription-plans",
-      "version": "4.0.0",
+      "version": "4.1.0",
       "trust": "first-party",
       "isolation": "none",
       "provides": [

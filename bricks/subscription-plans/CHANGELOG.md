@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.0 — paid refills are marked paid (story 6.9)
+
+- The credit refill of a verified plan payment (`plan-credits:<plan>:order:<orderId>`) is granted with `{ paid: true }`,
+  so credit-wallet 2.1.0 and later records that the workspace has paid (`walletCharger.hasPaid`). llm-gateway uses that
+  to keep such a workspace out of its shared unpaid share of the daily AI cap. A free plan's period grant is not paid.
+- The structural `PlanCreditCharger.grant` takes the optional trailing `metadata` and `options` arguments. A wallet older
+  than 2.1.0 ignores them, and the grant is unchanged.
+
 ## 4.0.0 — paid plan changes only after a verified payment (story 3.7)
 
 ### Breaking
