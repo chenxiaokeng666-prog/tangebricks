@@ -324,6 +324,39 @@ export interface WorkflowInstance {
   steps: Array<{ type: string; name: string; success: boolean | null; start: string | null; end: string | null; attempts: number; output?: unknown }>;
 }
 
+/** Story 6.18: the largest subscriptions answer read (an account has a handful of subscriptions; this is far above that). */
+export const SUBSCRIPTIONS_MAX_BYTES = 256 * 1024;
+
+/** The body as text, reading at most `maxBytes` (null when it is longer; the rest is not read). */
+async function readCapped(response: Response, maxBytes: number): Promise<string | null> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 export function createClient(options: ClientOptions): Client {
   const { token, accountId } = options.credentials;
   const hideBase = createRedactor([token, accountId, ...(options.alsoHide ?? [])]);
@@ -351,6 +384,8 @@ export function createClient(options: ClientOptions): Client {
     outsideAccount?: boolean;
     /** Sent as the bearer instead of the API token (an assets upload token); hidden like the token in every message. */
     bearer?: string;
+    /** Story 6.18: the most bytes of answer body read; a longer answer is refused as malformed (read no further). */
+    maxBytes?: number;
     /** Receives the answer's result_info (paging), when it has one. */
     onInfo?: (
       info:
@@ -409,7 +444,15 @@ export function createClient(options: ClientOptions): Client {
         throw new CloudflareNetworkError(spec.method, shownPath, hide(error instanceof Error ? error.message : String(error)));
       }
 
-      const text = await response.text();
+      let text: string;
+      if (spec.maxBytes !== undefined) {
+        const capped = await readCapped(response, spec.maxBytes);
+        if (capped === null) {
+          record(response.status, "malformed");
+          throw new CloudflareMalformedError(spec.method, shownPath, response.status, `the answer is larger than ${spec.maxBytes} bytes`);
+        }
+        text = capped;
+      } else text = await response.text();
       let body: { success?: boolean; errors?: Array<{ code?: number; message?: string }>; result?: unknown } | null = null;
       try {
         body = JSON.parse(text);
@@ -575,6 +618,7 @@ export function createClient(options: ClientOptions): Client {
       const result = await send<unknown>({
         method: "GET",
         path: "/subscriptions",
+        maxBytes: SUBSCRIPTIONS_MAX_BYTES,
         onInfo: (info) => {
           if (typeof info?.total_count === "number") totalCount = info.total_count;
         },

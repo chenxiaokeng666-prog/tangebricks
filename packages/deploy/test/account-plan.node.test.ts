@@ -3,9 +3,11 @@ import { describe, expect, test } from "vitest";
 import type { Catalog, ProjectLock } from "@tangebricks/assembler";
 import { catalog } from "../../assembler/catalog.generated.ts";
 import {
+  AccountPlanTokenUnavailable,
   accountPlanCheck,
   checkAccountPlan,
   classifySubscriptions,
+  createAccountPlanProbeCache,
   describeAccountPlanCheck,
   pendingPlanHints,
   probeAccountPlan,
@@ -13,7 +15,7 @@ import {
 import { createClient, deploy, isWriteCall, memoryStore, openLedger, resourceNames } from "../src/provisioner/index.ts";
 import type { DeployInput } from "../src/provisioner/index.ts";
 import { formatPlan, planDeploy } from "../src/provisioner/plan.ts";
-import { CloudflareApiError, CloudflareMalformedError } from "../src/provisioner/cloudflare.ts";
+import { CloudflareApiError, CloudflareMalformedError, SUBSCRIPTIONS_MAX_BYTES } from "../src/provisioner/cloudflare.ts";
 import { createFakeCloudflare } from "./support/fake-cloudflare.ts";
 
 // Story 6.18: the deploy plan reads the account's plan (GET /accounts/{id}/subscriptions with the deploy token) only when
@@ -230,5 +232,72 @@ describe("the CLI provisioner plan (planDeploy) with a mocked subscriptions API"
     const { input, seen } = setup({ status: 200, body: { success: true, result: PAID.result } });
     await deploy({ ...input(), lock: { ...lockWith("low"), identity: "stub" }, catalog: TOY });
     expect(seen).toEqual([]);
+  });
+});
+
+// Story 6.18 security review (LOW-5): token failures named as such, probes kept per account for 5 minutes, and a byte cap
+// on the subscriptions answer.
+describe("probe cache, token failures and the answer's size (story 6.18 review)", () => {
+  test("a token that cannot be read is 'token unavailable', not 'unreachable'", async () => {
+    expect(
+      await probeAccountPlan(async () => {
+        throw new AccountPlanTokenUnavailable();
+      }),
+    ).toEqual({ plan: "unknown", reason: "token-unavailable" });
+    expect(accountPlanCheck([], { plan: "unknown", reason: "token-unavailable" }).summary).toBe(
+      "plan unknown: the deploy token could not be read (nothing is blocked)",
+    );
+  });
+
+  test("the cache keeps an answer per key for its TTL, and retries failures that are not answers", async () => {
+    let clock = 0;
+    const cache = createAccountPlanProbeCache({ ttlMs: 1000, now: () => clock });
+    let calls = 0;
+    const probe = (answer: Awaited<ReturnType<typeof probeAccountPlan>>) => async () => {
+      calls += 1;
+      return answer;
+    };
+    expect(await cache.get("a", probe({ plan: "workers-paid" }))).toEqual({ plan: "workers-paid" });
+    expect(await cache.get("a", probe({ plan: "not-workers-paid" }))).toEqual({ plan: "workers-paid" });
+    expect(calls).toBe(1);
+    expect(await cache.get("b", probe({ plan: "not-workers-paid" }))).toEqual({ plan: "not-workers-paid" });
+    clock = 1001;
+    expect(await cache.get("a", probe({ plan: "not-workers-paid" }))).toEqual({ plan: "not-workers-paid" });
+    expect(await cache.get("c", probe({ plan: "unknown", reason: "unreachable" }))).toMatchObject({ reason: "unreachable" });
+    expect(await cache.get("c", probe({ plan: "workers-paid" }))).toEqual({ plan: "workers-paid" });
+    expect(calls).toBe(5);
+    // checkAccountPlan uses it; with no hint nothing is read or kept.
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      return PAID;
+    };
+    const hints = pendingPlanHints({ catalog: TOY, lock: lockWith("low"), blueprintBricks: ["gate"] });
+    const store = createAccountPlanProbeCache();
+    await checkAccountPlan(hints, read, { key: "acct", store });
+    await checkAccountPlan(hints, read, { key: "acct", store });
+    expect(reads).toBe(1);
+    expect(await checkAccountPlan([], read, { key: "other", store })).toBeNull();
+    expect(reads).toBe(1);
+  });
+
+  test(`a subscriptions answer over ${SUBSCRIPTIONS_MAX_BYTES} bytes is refused as malformed (plan unknown), whether or not it declares its length`, async () => {
+    const ACCOUNT = "0123456789abcdef0123456789abcdef";
+    const huge = JSON.stringify({
+      success: true,
+      errors: [],
+      result: [{ id: "x".repeat(SUBSCRIPTIONS_MAX_BYTES), state: "Paid", rate_plan: { id: "workers_paid" } }],
+    });
+    for (const declared of [true, false]) {
+      const client = createClient({
+        credentials: { token: "cfut_Zq8rLm3VxN2pTb7YkWd4HsJc9GaE5uRo6QiXf1BvPn0AyMt", accountId: ACCOUNT },
+        sleep: async () => undefined,
+        fetch: async () => {
+          const body = declared ? huge : new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(huge)), c.close()) });
+          return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+        },
+      });
+      expect(await probeAccountPlan(() => client.getAccountSubscriptions())).toEqual({ plan: "unknown", reason: "unexpected-answer" });
+    }
   });
 });

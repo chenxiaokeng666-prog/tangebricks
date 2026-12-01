@@ -243,6 +243,15 @@
       "failClosed": true
     },
     {
+      "method": "GET",
+      "path": "/auth/passkey/generate-authenticate-options",
+      "bucket": "auth-passkey-options-global",
+      "limit": 300,
+      "windowSeconds": 600,
+      "key": "global",
+      "failClosed": true
+    },
+    {
       "method": "POST",
       "path": "/auth/passkey/verify-authentication",
       "bucket": "auth-passkey-sign-in-ip",

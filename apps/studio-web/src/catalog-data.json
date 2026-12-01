@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "e1a469d9ba2fb83ee4c78992ca1023ad646b8009a31ea5d9bb1bc604df8361e0",
+  "catalogVersion": "d7591960eb3323bb29af8ee87ccbb5588f016c648787d3e6ad5b0cb007ad2257",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -946,6 +946,15 @@
           "limit": 30,
           "windowSeconds": 600,
           "key": "ip",
+          "failClosed": true
+        },
+        {
+          "method": "GET",
+          "path": "/auth/passkey/generate-authenticate-options",
+          "bucket": "auth-passkey-options-global",
+          "limit": 300,
+          "windowSeconds": 600,
+          "key": "global",
           "failClosed": true
         },
         {

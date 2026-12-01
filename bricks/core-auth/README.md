@@ -249,7 +249,7 @@ Better Auth's `@better-auth/passkey` (1.7.27, MIT), on SimpleWebAuthn (WebCrypto
 reference app's register and sign-in round trip is tested there). On both profiles; no secret, no setting.
 
 ```sh
-# Add a passkey: only signed in, from a session at most a day old (Better Auth's fresh-session rule).
+# Add a passkey: signed in with a verified email, from a sign-in made in the last 10 minutes (step-up).
 curl "$APP/api/auth/passkey/generate-register-options" -b cookies.txt -c cookies.txt    # WebAuthn creation options
 curl -X POST "$APP/api/auth/passkey/verify-registration" -b cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" \
   -d '{"response": <the browser credential as JSON>, "name": "Laptop"}'
@@ -262,8 +262,18 @@ curl "$APP/api/auth/passkey/list-user-passkeys" -b cookies.txt
 curl -X POST "$APP/api/auth/passkey/delete-passkey" -b cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" -d '{"id":"..."}'
 ```
 
-- **Who can add one.** Only a signed-in user, from their session. There is no passkey-first sign-up: an account starts
-  with an emailed code or GitHub/Google, so it always has a verified email.
+- **Who can add one.** Only a signed-in user whose email is verified (403 `EMAIL_NOT_VERIFIED` otherwise: on `paid` a
+  password sign-up leaves the email unproven until a code or reset proves it). There is no passkey-first sign-up: an
+  account starts with an emailed code or GitHub/Google, so it always has a verified email.
+- **Step-up.** Adding, renaming or removing a passkey needs a session signed in within the last 10 minutes
+  (`PASSKEY_STEP_UP_SECONDS`), else 403 `SIGN_IN_AGAIN`: sign in again with an emailed code (or GitHub/Google) and retry.
+  Better Auth's own fresh-session rule uses the session lifetime (a day), so on its own it would let any stolen session
+  add a backdoor passkey or remove the owner's. Listing your passkeys and signing in with one need no step-up.
+- **The owner is told.** Adding a passkey mails the account's address ("A passkey was added to your account") through
+  the app's email sender (to the outbox without a provider).
+- **An unproven account loses its passkeys.** When Better Auth promotes an account whose email was never verified (the
+  first code or sign-in link sign-in by the mailbox owner; it already removes that account's links and sessions), core-auth
+  removes the account's passkeys too, so nothing made before the mailbox was proven survives the takeover defence.
 - **Recovery is by email.** A user who loses every passkey signs in with an emailed code (or a sign-in link) to the same
   account, then adds a new passkey. Removing a passkey never removes the account's email.
 - **The relying party** is the app's origin: `PX_APP_BASE_URL` when set (Studio binds the Worker's workers.dev address),
@@ -282,8 +292,19 @@ curl -X POST "$APP/api/auth/passkey/delete-passkey" -b cookies.txt -H "Origin: $
   accepted, as WebAuthn allows.
 - **One credential, one user.** `credentialID` is UNIQUE, so another account cannot register an existing credential id
   (the attempt fails and the first owner's passkey keeps working).
-- **Rate limits** (per IP, failing closed, `PX_RATE_LIMITS` overrides): sign-in options 30 and passkey sign-ins 20 per 10
-  minutes; registration options and registrations 10 an hour each.
+- **Rate limits** (failing closed, `PX_RATE_LIMITS` overrides): per IP (an IPv6 address counts by its /64), sign-in
+  options 30 and passkey sign-ins 20 per 10 minutes, registration options and registrations 10 an hour each; and one cap
+  for everyone on sign-in options, 300 per 10 minutes (`auth-passkey-options-global`), since each answer writes a
+  challenge row.
+- **Expired challenge rows are swept.** Every sign-in-options request also deletes up to 50 expired verification rows
+  (`VERIFICATION_SWEEP_LIMIT`), after the answer where the Worker can, so the table does not grow without bound.
+- **On another host** (a custom domain beside `PX_APP_BASE_URL`'s host) `/auth/methods` says `passkeys: false` and the
+  passkey endpoints are not mounted: a passkey is bound to one host and could not work there.
+- **Start-up cost.** The passkey stack (SimpleWebAuthn, its CBOR, ASN.1 and x509 code) adds about 700 KB to the reference
+  bundle (4.0 MB to 4.7 MB; gzip 698 KB to 830 KB). Loading the whole bundle as a module, measured in Node (V8, as workerd)
+  on one developer machine, median of 9: 143 ms before, 170 ms with passkeys (about 25 ms, 17%). A lazy `import()` of the
+  plugin was tried: esbuild still bundles and parses it, the time did not move and the bundle grew, so the import is
+  static. The platform's start-up limit is the check on the real figure (the live deploy is refused above it).
 - **The reference page** offers "Sign in with a passkey" and, once signed in, "Add a passkey" (with the list and Remove),
   only when the browser has WebAuthn; without it the page is as before. No CSP change was needed: the ceremony talks
   only to the app's own origin.

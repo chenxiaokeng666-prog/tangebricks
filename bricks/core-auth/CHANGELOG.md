@@ -21,6 +21,12 @@
 - Rate limits (per IP, failing closed): sign-in options 30 and passkey sign-ins 20 per 10 minutes; registration options
   and registrations 10 an hour each.
 - Exports: `passkeyRelyingParty`, `PASSKEY_USER_VERIFICATION`, type `PasskeyRelyingParty`.
+- Security review: adding, renaming or removing a passkey needs a verified email (403 `EMAIL_NOT_VERIFIED`) and a
+  session signed in within 10 minutes (`PASSKEY_STEP_UP_SECONDS`, 403 `SIGN_IN_AGAIN`); adding one mails the account's
+  owner (kind `passkey-added`); when Better Auth promotes an account whose email was never verified, its passkeys are
+  removed; sign-in options also sweep up to 50 expired verification rows and have a global cap (300 per 10 minutes,
+  bucket `auth-passkey-options-global`); `/auth/methods` reports passkeys off on a host other than the relying party's.
+  Exports `PASSKEY_STEP_UP_SECONDS`, `sweepExpiredVerifications`, `VERIFICATION_SWEEP_LIMIT`, type `PasskeyPlugin`.
 - Manifest `planHints`: on an account that is on Workers Paid, the deploy plan suggests `authProfile: "paid"` when the
   blueprint leaves it unset (never switched automatically).
 

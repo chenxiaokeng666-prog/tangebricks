@@ -61,9 +61,22 @@ export function pendingPlanHints(input: {
   return pending;
 }
 
+/**
+ * Story 6.18 (review): thrown by a `read` that could not get the deploy token (the vault refused, the token is gone): the
+ * plan says "token unavailable", not that Cloudflare was unreachable.
+ */
+export class AccountPlanTokenUnavailable extends Error {
+  constructor() {
+    super("the deploy token could not be read");
+    this.name = "AccountPlanTokenUnavailable";
+  }
+}
+
+/** Why the plan is unknown. */
+export type UnknownPlanReason = "no-billing-read" | "unexpected-answer" | "unreachable" | "token-unavailable";
+
 /** What reading the account's subscriptions found. */
-export type AccountPlanProbe =
-  { plan: "workers-paid" } | { plan: "not-workers-paid" } | { plan: "unknown"; reason: "no-billing-read" | "unexpected-answer" | "unreachable" };
+export type AccountPlanProbe = { plan: "workers-paid" } | { plan: "not-workers-paid" } | { plan: "unknown"; reason: UnknownPlanReason };
 
 /** The subscriptions endpoint's answer, as a client reads it: `result`, and result_info.total_count when given. */
 export interface SubscriptionsAnswer {
@@ -104,6 +117,7 @@ export async function probeAccountPlan(read: () => Promise<SubscriptionsAnswer>)
   try {
     return classifySubscriptions(await read());
   } catch (error) {
+    if (error instanceof AccountPlanTokenUnavailable) return { plan: "unknown", reason: "token-unavailable" };
     if (error instanceof CloudflareApiError) {
       return error.status === 401 || error.status === 403 ? { plan: "unknown", reason: "no-billing-read" } : { plan: "unknown", reason: "unexpected-answer" };
     }
@@ -115,15 +129,16 @@ export async function probeAccountPlan(read: () => Promise<SubscriptionsAnswer>)
 /** What a deploy plan shows about the account's plan: a line for people, and the suggestions (shown, never applied). */
 export interface AccountPlanCheck {
   plan: AccountPlanProbe["plan"];
-  reason?: "no-billing-read" | "unexpected-answer" | "unreachable";
+  reason?: UnknownPlanReason;
   summary: string;
   suggestions: Array<{ brick: string; setting: string; suggest: string | number | boolean; message: string }>;
 }
 
-const UNKNOWN_SUMMARY: Record<"no-billing-read" | "unexpected-answer" | "unreachable", string> = {
+const UNKNOWN_SUMMARY: Record<UnknownPlanReason, string> = {
   "no-billing-read": "plan unknown: the deploy token has no Billing Read (nothing is blocked)",
   "unexpected-answer": "plan unknown: Cloudflare's subscriptions answer was not understood (nothing is blocked)",
   unreachable: "plan unknown: Cloudflare could not be reached (nothing is blocked)",
+  "token-unavailable": "plan unknown: the deploy token could not be read (nothing is blocked)",
 };
 
 /** The plan check for these hints and this probe. */
@@ -138,12 +153,47 @@ export function accountPlanCheck(hints: readonly PendingPlanHint[], probe: Accou
 }
 
 /**
+ * Story 6.18 (review): a per-account memory of probes, so plan views within `ttlMs` (default 5 minutes) neither decrypt
+ * the token nor call Cloudflare again. Only answers are kept ("unreachable" and "token unavailable" are tried again).
+ */
+export function createAccountPlanProbeCache(options: { ttlMs?: number; now?: () => number; maxEntries?: number } = {}) {
+  const ttlMs = options.ttlMs ?? 5 * 60_000;
+  const now = options.now ?? (() => Date.now());
+  const maxEntries = options.maxEntries ?? 1_000;
+  const entries = new Map<string, { probe: AccountPlanProbe; at: number }>();
+  return {
+    /** The probe kept for `key` (an account), or a fresh one through `probe`, kept when it is an answer. */
+    async get(key: string, probe: () => Promise<AccountPlanProbe>): Promise<AccountPlanProbe> {
+      const hit = entries.get(key);
+      if (hit && now() - hit.at < ttlMs) return hit.probe;
+      const fresh = await probe();
+      const keep = fresh.plan !== "unknown" || fresh.reason === "no-billing-read" || fresh.reason === "unexpected-answer";
+      entries.delete(key);
+      if (keep) {
+        if (entries.size >= maxEntries) entries.delete(entries.keys().next().value!);
+        entries.set(key, { probe: fresh, at: now() });
+      }
+      return fresh;
+    },
+    clear(): void {
+      entries.clear();
+    },
+  };
+}
+export type AccountPlanProbeCache = ReturnType<typeof createAccountPlanProbeCache>;
+
+/**
  * The whole check: null (nothing read, nothing shown) when no hint applies; otherwise the account is read once with
  * `read` and the result is shown. Never throws, never blocks.
  */
-export async function checkAccountPlan(hints: readonly PendingPlanHint[], read: () => Promise<SubscriptionsAnswer>): Promise<AccountPlanCheck | null> {
+export async function checkAccountPlan(
+  hints: readonly PendingPlanHint[],
+  read: () => Promise<SubscriptionsAnswer>,
+  cache?: { key: string; store: AccountPlanProbeCache },
+): Promise<AccountPlanCheck | null> {
   if (hints.length === 0) return null;
-  return accountPlanCheck(hints, await probeAccountPlan(read));
+  const probe = cache ? await cache.store.get(cache.key, () => probeAccountPlan(read)) : await probeAccountPlan(read);
+  return accountPlanCheck(hints, probe);
 }
 
 /** One printable line per suggestion (for the CLI plan). */

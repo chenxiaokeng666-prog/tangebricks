@@ -9,7 +9,15 @@ import outbox2 from "../../omnichannel-outbound/migrations/0002_sender_verificat
 import outbox3 from "../../omnichannel-outbound/migrations/0003_outbox.sql?raw";
 import authMigrationSql from "../migrations/0001_core_auth.sql?raw";
 import passkeyMigrationSql from "../migrations/0002_passkeys.sql?raw";
-import { PASSKEY_USER_VERIFICATION, createAuthRoutes, passkeyRelyingParty, sessionMiddleware } from "../src/index.ts";
+import {
+  PASSKEY_STEP_UP_SECONDS,
+  PASSKEY_USER_VERIFICATION,
+  VERIFICATION_SWEEP_LIMIT,
+  createAuthRoutes,
+  passkeyRelyingParty,
+  sessionMiddleware,
+  sweepExpiredVerifications,
+} from "../src/index.ts";
 import type { AuthEnv } from "../src/index.ts";
 import manifest from "../brick.manifest.json";
 import { SoftwareAuthenticator, fromBase64url } from "./support/software-authenticator.ts";
@@ -409,5 +417,163 @@ describe("rate limits on the passkey routes (story 6.18)", () => {
     for (let i = 0; i < rule.limit; i++)
       expect((await browser.call("GET", "/api/auth/passkey/generate-register-options", undefined, headers)).status).toBe(200);
     expect((await browser.call("GET", "/api/auth/passkey/generate-register-options", undefined, headers)).status).toBe(429);
+  });
+});
+
+// Story 6.18 security review: HIGH-1 (a passkey on an account whose email was never proven), MEDIUM-2 (step-up for
+// changing passkeys, and an email when one is added), MEDIUM-3 (unauthenticated challenge rows), and the host check.
+describe("security review fixes (story 6.18)", () => {
+  async function outbox(app: App, email: string) {
+    const res = await app.fetch(
+      new Request(`${ORIGIN}/api/message-outbox?recipient=${encodeURIComponent(email)}`, { headers: { "x-poc-key": ACCESS_KEY } }),
+      TEST_ENV,
+    );
+    return ((await res.json()) as { messages: Array<{ kind: string; body: string }> }).messages;
+  }
+  const passkeyCount = async (userId: string) =>
+    (await db.prepare('SELECT COUNT(*) AS n FROM "passkey" WHERE "userId" = ?').bind(userId).first<{ n: number }>())!.n;
+  /** A passkey row as an older release (or a direct write) could have left on an account. */
+  async function plantPasskey(userId: string, credentialID: string) {
+    await db
+      .prepare(
+        'INSERT INTO "passkey" ("id", "publicKey", "userId", "credentialID", "counter", "deviceType", "backedUp", "createdAt") VALUES (?, ?, ?, ?, 0, ?, 1, ?)',
+      )
+      .bind(`pk_${credentialID}`, "AAAA", userId, credentialID, "multiDevice", new Date().toISOString())
+      .run();
+  }
+  async function unprovenUser(userId: string, email: string) {
+    const now = new Date().toISOString();
+    await db
+      .prepare('INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 0, ?, ?)')
+      .bind(userId, "A", email, now, now)
+      .run();
+  }
+
+  test("paid: an account signed up with a password (email unproven) cannot add a passkey", async () => {
+    const app = buildApp({ authProfile: "paid" });
+    const attacker = new Browser(app);
+    const signUp = await attacker.call("POST", "/api/auth/sign-up/email", { email: "victim-paid@example.test", password: "attacker-pass-123456", name: "A" });
+    expect(signUp.status).toBe(200);
+    for (const [method, path, body] of [
+      ["GET", "/api/auth/passkey/generate-register-options", undefined],
+      ["POST", "/api/auth/passkey/verify-registration", { response: {} }],
+    ] as const) {
+      const res = await attacker.call(method, path, body);
+      expect(res.status).toBe(403);
+      expect((res.json.error as { code: string }).code).toBe("EMAIL_NOT_VERIFIED");
+    }
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM "passkey"').first<{ n: number }>())!.n).toBe(0);
+  });
+
+  for (const authProfile of ["paid", "free"]) {
+    test(`${authProfile}: the mailbox owner's first code sign-in removes passkeys an unproven account carried`, async () => {
+      const app = buildApp({ authProfile });
+      const email = `victim-${authProfile}@example.test`;
+      let userId: string;
+      if (authProfile === "paid") {
+        const signUp = await new Browser(app).call("POST", "/api/auth/sign-up/email", { email, password: "attacker-pass-123456", name: "A" });
+        userId = (signUp.json.user as { id: string }).id;
+      } else {
+        // On free the unproven account comes from a provider sign-up whose email the provider did not verify.
+        userId = "usr_unproven_free";
+        await unprovenUser(userId, email);
+      }
+      await plantPasskey(userId, `cred-${authProfile}`);
+      expect(await passkeyCount(userId)).toBe(1);
+      const owner = new Browser(app);
+      expect(await signInByCode(app, owner, email)).toBe(userId);
+      expect(await passkeyCount(userId)).toBe(0);
+      // A verified account keeps its passkeys through later code sign-ins.
+      expect((await registerPasskey(owner, new SoftwareAuthenticator())).verify.status).toBe(200);
+      await signInByCode(app, new Browser(app), email);
+      expect(await passkeyCount(userId)).toBe(1);
+    });
+  }
+
+  test("free: confirming a sign-in link also removes an unproven account's passkeys", async () => {
+    const app = buildApp();
+    const email = "victim-link@example.test";
+    const userId = "usr_unproven_link";
+    await unprovenUser(userId, email);
+    await plantPasskey(userId, "cred-link");
+    const owner = new Browser(app);
+    expect((await owner.call("POST", "/api/auth/sign-in/magic-link", { email, callbackURL: "/" })).status).toBe(200);
+    const link = (await outbox(app, email)).find((m) => m.kind === "magic-link")!;
+    const token = decodeURIComponent(/#magic-token=(\S+)/.exec(link.body)![1]!);
+    expect((await owner.call("POST", "/api/auth/magic-link/confirm", { token })).status).toBe(200);
+    expect(await passkeyCount(userId)).toBe(0);
+  });
+
+  test(`changing passkeys needs a sign-in from the last ${PASSKEY_STEP_UP_SECONDS / 60} minutes; listing does not`, async () => {
+    const app = buildApp();
+    const browser = new Browser(app);
+    const userId = await signInByCode(app, browser, "pk-stepup@example.test");
+    const reg = await registerPasskey(browser, new SoftwareAuthenticator());
+    expect(reg.verify.status).toBe(200);
+    // The session is now older than the step-up window (a stolen session, say).
+    const old = new Date(Date.now() - (PASSKEY_STEP_UP_SECONDS + 60) * 1000).toISOString();
+    await db.prepare('UPDATE "session" SET "createdAt" = ? WHERE "userId" = ?').bind(old, userId).run();
+    const id = (reg.verify.json as { id: string }).id;
+    for (const [method, path, body] of [
+      ["GET", "/api/auth/passkey/generate-register-options", undefined],
+      ["POST", "/api/auth/passkey/verify-registration", { response: {} }],
+      ["POST", "/api/auth/passkey/delete-passkey", { id }],
+      ["POST", "/api/auth/passkey/update-passkey", { id, name: "x" }],
+    ] as const) {
+      const res = await browser.call(method, path, body);
+      expect(res.status, path).toBe(403);
+      expect((res.json.error as { code: string }).code).toBe("SIGN_IN_AGAIN");
+    }
+    expect(await passkeyCount(userId)).toBe(1);
+    expect((await browser.call("GET", "/api/auth/passkey/list-user-passkeys")).status).toBe(200);
+    // Signing in again (a code) gives a fresh session that may change them.
+    await signInByCode(app, browser, "pk-stepup@example.test");
+    expect((await browser.call("POST", "/api/auth/passkey/delete-passkey", { id })).status).toBe(200);
+  });
+
+  test("adding a passkey emails the account's owner (to the outbox without a provider)", async () => {
+    const app = buildApp();
+    const browser = new Browser(app);
+    await signInByCode(app, browser, "pk-mail@example.test");
+    expect((await outbox(app, "pk-mail@example.test")).some((m) => m.kind === "passkey-added")).toBe(false);
+    expect((await registerPasskey(browser, new SoftwareAuthenticator())).verify.status).toBe(200);
+    const mail = (await outbox(app, "pk-mail@example.test")).find((m) => m.kind === "passkey-added");
+    expect(mail?.body).toMatch(/A passkey was just added to your account/);
+  });
+
+  test("asking for sign-in options sweeps expired verification rows, a bounded number at a time", async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const future = new Date(Date.now() + 600_000).toISOString();
+    const insert = db.prepare('INSERT INTO "verification" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)');
+    const rows = [];
+    for (let i = 0; i < VERIFICATION_SWEEP_LIMIT + 5; i++) rows.push(insert.bind(`old_${i}`, `old_${i}`, "{}", past, past, past));
+    rows.push(insert.bind("live", "live", "{}", future, past, past));
+    await db.batch(rows as never);
+    const count = async (where: string) => (await db.prepare(`SELECT COUNT(*) AS n FROM "verification" WHERE ${where}`).first<{ n: number }>())!.n;
+    const browser = new Browser(buildApp());
+    expect((await browser.call("GET", "/api/auth/passkey/generate-authenticate-options")).status).toBe(200);
+    expect(await count("id LIKE 'old_%'")).toBe(5);
+    expect(await count("id = 'live'")).toBe(1);
+    await sweepExpiredVerifications(db);
+    expect(await count("id LIKE 'old_%'")).toBe(0);
+    expect(await count("id = 'live'")).toBe(1);
+  });
+
+  test("a global cap on sign-in options holds whatever the caller's address", async () => {
+    const app = buildApp({ rateLimits: true });
+    const browser = new Browser(app, { ...TEST_ENV, PX_RATE_LIMITS: JSON.stringify({ "auth-passkey-options-global": { limit: 3, windowSeconds: 600 } }) });
+    expect(manifest.rateLimits.find((r) => r.bucket === "auth-passkey-options-global")).toMatchObject({ key: "global", failClosed: true });
+    for (let i = 0; i < 3; i++) {
+      expect(
+        (await browser.call("GET", "/api/auth/passkey/generate-authenticate-options", undefined, { "cf-connecting-ip": `198.51.100.${i + 1}` })).status,
+      ).toBe(200);
+    }
+    expect((await browser.call("GET", "/api/auth/passkey/generate-authenticate-options", undefined, { "cf-connecting-ip": "2001:db8::77" })).status).toBe(429);
+  });
+
+  test("/auth/methods says no passkeys on a host other than the relying party's (a custom domain beside PX_APP_BASE_URL)", async () => {
+    const elsewhere = { ...TEST_ENV, PX_APP_BASE_URL: "https://other-host.example.test" };
+    expect((await new Browser(buildApp(), elsewhere).call("GET", "/api/auth/methods")).json.passkeys).toBe(false);
+    expect((await new Browser(buildApp(), elsewhere).call("GET", "/api/auth/passkey/generate-authenticate-options")).status).toBe(404);
   });
 });

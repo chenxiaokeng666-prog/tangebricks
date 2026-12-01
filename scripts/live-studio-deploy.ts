@@ -1774,7 +1774,15 @@ async function runReferenceAppProof(p: {
     if (landing.status === 200 && landing.text.includes("<title>")) break;
   }
   const landingIsTemplate = landing.text === templateAssets["index.html"];
-  const script = await browser.request("GET", "/app.js");
+  // Story 6.18: each asset can appear on its own: a file whose contents Cloudflare had not held before (a changed app.js
+  // is a new hash) can still answer as missing for a while after the landing page already does. Asked again, like "/".
+  let script = await browser.request("GET", "/app.js");
+  const scriptStatuses = [script.status];
+  for (const started = Date.now(); script.status !== 200 && Date.now() - started < p.pollTimeoutMs;) {
+    await p.sleep(p.pollIntervalMs);
+    script = await browser.request("GET", "/app.js");
+    scriptStatuses.push(script.status);
+  }
   const noSession = await browser.request("GET", "/api/workspaces");
   const email = `user-${p.randomHex(4)}@tangebricks.test`;
   // Story 6.17: the reference app runs core-auth's "free" profile. Its methods say so, a password sign-up is refused (403
@@ -1813,7 +1821,7 @@ async function runReferenceAppProof(p: {
         referrerPolicy: landing.headers.get("referrer-policy"),
       },
     },
-    script: { status: script.status, contentType: script.contentType },
+    script: { status: script.status, contentType: script.contentType, attempts: scriptStatuses.length, firstStatus: scriptStatuses[0] },
     noSessionWorkspaces: noSession.status,
     authMethods: {
       status: methods.status,

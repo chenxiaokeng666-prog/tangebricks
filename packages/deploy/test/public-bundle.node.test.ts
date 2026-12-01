@@ -1,5 +1,5 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { assemble } from "@tangebricks/assembler";
@@ -162,6 +162,54 @@ describe("passkeys in the bundled reference app (workerd)", () => {
     // The same assertion again: its challenge was consumed.
     expect((await call("POST", "/api/auth/passkey/verify-authentication", { response: assertion })).status).toBe(400);
   });
+});
+
+// Story 6.18 (the live drill's GET /app.js 404): the bundled reference app with its real static assets, routed as the deploy
+// uploads them (run_worker_first: the gate serves every asset through the ASSETS binding), in workerd. Every file of the
+// template's public/ folder is served without the key, with its type and the security headers; a path that is not an
+// asset still needs the key.
+describe("the reference app's static assets, served by the bundled gate (workerd)", () => {
+  test("GET /, /index.html, /app.js and /styles.css answer 200 with their types and the security headers, without the key", async () => {
+    const assetsDir = join(dir("reference"), "served-assets");
+    rmSync(assetsDir, { recursive: true, force: true });
+    for (const file of bundle.assets ?? []) {
+      const target = join(assetsDir, file.path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, file.content);
+    }
+    const served = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script: bundle.code,
+        compatibilityDate: "2026-10-01",
+        compatibilityFlags: bundle.compatibilityFlags,
+        d1Databases: ["DB"],
+        bindings: { POC_ACCESS_KEY: KEY, BETTER_AUTH_SECRET: "public-bundle-better-auth-secret-0123456789" },
+        assets: { directory: assetsDir, binding: "ASSETS", routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } },
+      } as never),
+    );
+    try {
+      const template = referenceBlueprint.assets as Record<string, string>;
+      expect(Object.keys(template).sort()).toEqual(["app.js", "index.html", "styles.css"]);
+      for (const [path, type, text] of [
+        ["/", /^text\/html/, template["index.html"]],
+        ["/index.html", /^text\/html/, template["index.html"]],
+        ["/app.js", /javascript/, template["app.js"]],
+        ["/styles.css", /^text\/css/, template["styles.css"]],
+      ] as const) {
+        const res = (await served.dispatchFetch(`http://deployed.invalid${path}`, {
+          headers: { accept: "application/json, text/html;q=0.9" },
+        })) as unknown as Response;
+        expect(res.status, path).toBe(200);
+        expect(res.headers.get("content-type"), path).toMatch(type);
+        expect(res.headers.get("content-security-policy"), path).toMatch(/frame-ancestors 'none'/);
+        expect(await res.text(), path).toBe(text);
+      }
+      expect(((await served.dispatchFetch("http://deployed.invalid/not-an-asset.js")) as unknown as Response).status).toBe(401);
+    } finally {
+      await served.dispose();
+    }
+  }, 120_000);
 });
 
 describe("the stub identity is never public", () => {

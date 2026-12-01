@@ -1247,6 +1247,39 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
     compatibilityFlags: ["nodejs_compat"],
   });
 
+  // Story 6.18: the live run's GET /app.js answered as missing right after the landing page was served (a new app.js is a
+  // new asset hash, which can appear later than the page). The proof asks again, as it does for "/", instead of failing.
+  test(
+    "story 6.18: an asset that is not served yet on the first try is asked for again until it is; one never served stops the proof",
+    { timeout: 180_000 },
+    async () => {
+      for (const missingFor of [2, Number.POSITIVE_INFINITY]) {
+        const { fake, lines, deps } = world();
+        const app = referenceWorker(fake);
+        let scriptAsks = 0;
+        const result = await runLiveStudioDeploy({
+          ...deps,
+          blueprint: "reference-ai-saas",
+          bundle: assetBundle,
+          workerFetch: async (request) => {
+            if (new URL(request.url).pathname === "/app.js" && (scriptAsks += 1) <= missingFor)
+              return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
+            return app(request);
+          },
+        });
+        const steps = result.steps as Record<string, Record<string, unknown>>;
+        if (missingFor === 2) {
+          expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+          expect(steps.publicClient!.script).toMatchObject({ status: 200, attempts: 3, firstStatus: 404 });
+        } else {
+          expect(result.completed).toBe(false);
+          expect(result.stoppedBecause).toMatch(/GET \/app.js serves the page's script/);
+        }
+        expect(result.teardown!.leftBehind).toEqual([]);
+      }
+    },
+  );
+
   test(
     "a no-key cookie client loads the landing page, is refused a password, signs up and in by emailed code, creates a workspace, is refused a password reset and signs in by a sign-in link once; unchanged redeploy writes nothing; a changed page is served; teardown leaves nothing",
     { timeout: 180_000 },

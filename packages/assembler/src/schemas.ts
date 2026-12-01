@@ -337,7 +337,7 @@ const rateLimitDefinition = z.strictObject({
   bucket: z.string().regex(RATE_LIMIT_BUCKET),
   limit: z.number().int().positive().max(1_000_000),
   windowSeconds: z.number().int().positive().max(86_400),
-  key: z.union([z.enum(["ip", "workspace", "user"]), z.string().regex(RATE_LIMIT_FIELD_OR_PARAM_KEY)]),
+  key: z.union([z.enum(["ip", "global", "workspace", "user"]), z.string().regex(RATE_LIMIT_FIELD_OR_PARAM_KEY)]),
   failClosed: z.boolean().optional(),
 });
 export type BrickRateLimitDefinition = z.infer<typeof rateLimitDefinition>;

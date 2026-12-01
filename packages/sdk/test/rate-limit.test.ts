@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { PX_RATE_LIMITS_DDL, applyMigration, rateLimit } from "../src/index.ts";
+import { PX_RATE_LIMITS_DDL, applyMigration, rateLimit, rateLimitIpKey } from "../src/index.ts";
 import type { D1Like, RateLimitRule } from "../src/index.ts";
 
 const db = env.DB as unknown as D1Like;
@@ -242,5 +242,36 @@ describe("@tangebricks/sdk rateLimit (story 0.21)", () => {
     expect(() => rateLimit({ bucket: "t", limit: 0, windowSeconds: 60, key: "ip" })).toThrow(/RATE_LIMIT_RULE_INVALID/);
     expect(() => rateLimit({ bucket: "t", limit: 1, windowSeconds: 0, key: "ip" })).toThrow(/RATE_LIMIT_RULE_INVALID/);
     expect(() => rateLimit({ bucket: "t", limit: 1, windowSeconds: 86_401, key: "ip" })).toThrow(/RATE_LIMIT_RULE_INVALID/);
+  });
+});
+
+// Story 6.18: an IPv6 caller is counted by its /64 (one subscriber's network), and a "global" key is one count for every
+// caller (a route-wide cap behind the per-IP limits).
+describe("IPv6 /64 and global keys (story 6.18)", () => {
+  test("rateLimitIpKey: IPv4 as it is, IPv6 by its /64 in any spelling, IPv4-mapped as IPv4, junk unchanged", () => {
+    expect(rateLimitIpKey("198.51.100.7")).toBe("198.51.100.7");
+    expect(rateLimitIpKey("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2::/64");
+    expect(rateLimitIpKey("2001:0DB8:0001:0002:ffff:0:0:1")).toBe("2001:db8:1:2::/64");
+    expect(rateLimitIpKey("2001:db8:1:2::9")).toBe("2001:db8:1:2::/64");
+    expect(rateLimitIpKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(rateLimitIpKey("::1")).toBe("0:0:0:0::/64");
+    expect(rateLimitIpKey("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+    expect(rateLimitIpKey("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    for (const junk of ["unknown", "1:2:3", "1::2::3", "zz::1", "1:2:3:4:5:6:7:8:9"]) expect(rateLimitIpKey(junk)).toBe(junk);
+  });
+
+  test("two addresses in one /64 share a count; another /64 does not", async () => {
+    const app = appWith({ bucket: "t-v6", limit: 2, windowSeconds: 60, key: "ip" });
+    expect((await post(app, "/login", {}, { "cf-connecting-ip": "2001:db8:aa:bb::1" })).status).toBe(200);
+    expect((await post(app, "/login", {}, { "cf-connecting-ip": "2001:db8:aa:bb:ffff:1:2:3" })).status).toBe(200);
+    expect((await post(app, "/login", {}, { "cf-connecting-ip": "2001:db8:aa:bb::9999" })).status).toBe(429);
+    expect((await post(app, "/login", {}, { "cf-connecting-ip": "2001:db8:aa:bc::1" })).status).toBe(200);
+  });
+
+  test("a global key counts every caller together", async () => {
+    const app = appWith({ bucket: "t-global", limit: 2, windowSeconds: 60, key: "global" });
+    expect((await post(app, "/login", {}, { "cf-connecting-ip": "198.51.100.1" })).status).toBe(200);
+    expect((await post(app, "/login", {}, { "cf-connecting-ip": "198.51.100.2" })).status).toBe(200);
+    expect((await post(app, "/login", {}, { "cf-connecting-ip": "2001:db8::3" })).status).toBe(429);
   });
 });

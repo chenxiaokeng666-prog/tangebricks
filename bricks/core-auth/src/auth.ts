@@ -1,4 +1,4 @@
-import { passkey } from "@better-auth/passkey";
+import type { passkey as PasskeyPluginFactory } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { getAdapter } from "better-auth/db/adapter";
@@ -68,6 +68,12 @@ export interface AuthEmailOptions {
   mailer?: TransactionalEmailSender;
   background?: (task: Promise<unknown>) => void;
   /**
+   * Story 6.18: Better Auth's passkey plugin factory (`passkey` from "@better-auth/passkey"). The routes give it only for
+   * requests to the passkey endpoints (a lazy `import()` was measured and did not shorten start-up: the code is parsed
+   * either way); without it the passkey endpoints are not mounted, and nothing else depends on them.
+   */
+  passkey?: PasskeyPlugin;
+  /**
    * Story 6.17: whether password sign-up, sign-in and reset are on (the "paid" auth profile). Off by default (fail
    * closed): with it off Better Auth's email-and-password endpoints are disabled and no password email is sent.
    */
@@ -113,6 +119,24 @@ export function emailLinkOrigin(env: Pick<AuthEnv, "PX_APP_BASE_URL" | "PX_ALLOW
  * alone is two factors (the device and the person). An authenticator that cannot verify its user is refused.
  */
 export const PASSKEY_USER_VERIFICATION = "required";
+
+/**
+ * Story 6.18 (security review): adding, renaming or removing a passkey needs a session signed in within this many seconds
+ * (a step-up: Better Auth's own fresh-session rule uses the whole session lifetime, so it would protect nothing). An older
+ * session signs in again with an emailed code (or GitHub/Google) first.
+ */
+export const PASSKEY_STEP_UP_SECONDS = 10 * 60;
+
+/** Story 6.18: the passkey endpoints that change a user's passkeys (step-up and a verified email required). */
+export const PASSKEY_MANAGE_PATHS: ReadonlySet<string> = new Set([
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/delete-passkey",
+  "/passkey/update-passkey",
+]);
+
+/** Story 6.18: the factory of Better Auth's passkey plugin; the routes pass it only for requests to /auth/passkey/*. */
+export type PasskeyPlugin = typeof PasskeyPluginFactory;
 
 /** Story 6.18: the WebAuthn relying party passkeys are bound to, or why passkeys are off for this request. */
 export interface PasskeyRelyingParty {
@@ -179,6 +203,32 @@ function otpEmail(to: string, userId: string | null, otp: string): Transactional
     subject: "Your sign-in code",
     text: `Your sign-in code is ${otp}\n\nIt works once, for ${EMAIL_OTP_TTL_SECONDS / 60} minutes. If you did not ask for it, ignore this email.\n`,
   };
+}
+
+function passkeyAddedEmail(to: string, userId: string): TransactionalEmail {
+  return {
+    to,
+    userId,
+    kind: "passkey-added",
+    subject: "A passkey was added to your account",
+    text:
+      "A passkey was just added to your account; it can now sign in to it.\n\nIf this was not you, sign in with an emailed code, " +
+      "remove the passkey from your account page, and sign out your other sessions.\n",
+  };
+}
+
+/**
+ * Story 6.18 (security review): removes every passkey of a user. Run when Better Auth promotes an account whose email was
+ * never verified (its takeover defence deletes the account links and sessions, not passkeys): a passkey made before the
+ * mailbox was proven is not the mailbox owner's. A database without the passkey table has none to remove.
+ */
+async function deleteUserPasskeys(db: D1Like, userId: string): Promise<void> {
+  try {
+    await db.prepare('DELETE FROM "passkey" WHERE "userId" = ?').bind(userId).run();
+  } catch (error) {
+    if (/no such table/i.test(error instanceof Error ? error.message : String(error))) return;
+    throw error;
+  }
 }
 
 function magicLinkEmail(to: string, userId: string, url: string): TransactionalEmail {
@@ -270,6 +320,9 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
   // Story 6.10: a hash that verified but is not in the current format, remembered by the verify callback for this
   // request's sign-in (one Better Auth instance per request) and rehashed in the after hook, where the user is known.
   let pendingRehash: { hash: string; password: string } | null = null;
+  // Story 6.18: set by the user-update hook when this request marks an email verified (Better Auth's promotion of an
+  // unproven account); the after hook then removes that user's passkeys.
+  let promotingToVerified = false;
   // Story 3.3: a send after the answer when the Worker can (waitUntil), else before it.
   const deliver = async (message: TransactionalEmail): Promise<void> => {
     const task = sendAuthEmail(mailer!, env, message);
@@ -332,8 +385,34 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
     },
     // Story 6.10: after a password sign-in that verified a legacy or older hash, rehash it for that user. After the
     // answer (waitUntil) where the Worker has one, so its CPU does not delay the sign-in; else before it.
+    // Story 6.18 (security review): an update that marks the email verified is Better Auth promoting an account whose
+    // email was never proven (email code, sign-in link, or a provider that verified it); every passkey of that account
+    // predates the proof, so it is removed with the links and sessions Better Auth removes. (Passkeys can only be added to
+    // a verified account since story 6.18's review, so this cleans up what an older release allowed.)
+    databaseHooks: {
+      user: {
+        update: {
+          before: async (data: Record<string, unknown>) => {
+            if (data.emailVerified === true) promotingToVerified = true;
+          },
+          after: async (user: { id: string; emailVerified?: boolean }) => {
+            if (!promotingToVerified) return;
+            promotingToVerified = false;
+            if (user.emailVerified) await deleteUserPasskeys(env.DB, user.id);
+          },
+        },
+      },
+    },
     hooks: {
       after: createAuthMiddleware(async (ctx) => {
+        // Story 6.18: a passkey was added: tell the account's owner by email (the outbox without a provider).
+        if (ctx.path === "/passkey/verify-registration" && mailer) {
+          const returned = ctx.context.returned as { userId?: unknown; credentialID?: unknown } | undefined;
+          const user = ctx.context.session?.user as { id: string; email: string } | undefined;
+          if (user && returned && typeof returned === "object" && !(returned instanceof Error) && typeof returned.credentialID === "string") {
+            await deliver(passkeyAddedEmail(user.email, user.id));
+          }
+        }
         const pending = pendingRehash;
         pendingRehash = null;
         if (!pending || !REHASH_ON_PATHS.has(ctx.path)) return;
@@ -407,15 +486,17 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
             }),
           ]
         : []),
-      // Story 6.18: passkeys (WebAuthn, through SimpleWebAuthn), on every profile, whenever the app's origin is known. A
-      // passkey is added only by a signed-in user from a fresh session (no passkey-first sign-up: an account starts with an
-      // emailed code or OAuth, so it always has a verified email to recover by). Each ceremony's challenge is stored in the
-      // verification table for 5 minutes and consumed on first use; the response must come from this origin and rpID, with
-      // user verification. A user lists and deletes only their own passkeys.
-      ...("error" in relyingParty
+      // Story 6.18: passkeys (WebAuthn, through SimpleWebAuthn), on every profile, whenever the app's origin is known and the
+      // caller loaded the plugin (requests to /auth/passkey/* only). A passkey is added only by a signed-in user with a
+      // verified email, from a session signed in within PASSKEY_STEP_UP_SECONDS (checked by the routes before Better Auth
+      // runs; Better Auth's own freshness rule here is the whole session lifetime). No passkey-first sign-up: an account
+      // starts with an emailed code or OAuth, so it always has a verified email to recover by. Each ceremony's challenge is
+      // stored in the verification table for 5 minutes and consumed on first use; the response must come from this origin
+      // and rpID, with user verification. A user lists and deletes only their own passkeys.
+      ...("error" in relyingParty || !email.passkey
         ? []
         : [
-            passkey({
+            email.passkey({
               rpID: relyingParty.rpID,
               rpName: relyingParty.rpName,
               origin: relyingParty.origin,

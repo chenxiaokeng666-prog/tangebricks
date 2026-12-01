@@ -5,7 +5,7 @@ import type { D1Like } from "@tangebricks/sdk";
 import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import studioSecretVaultSql from "../migrations/0002_studio_secret_vault.sql?raw";
 import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";
-import { app as studioApp, getStudioFakeControlPlane } from "../src/index.ts";
+import { accountPlanProbeCache, app as studioApp, getStudioFakeControlPlane } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
@@ -437,6 +437,7 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
       return (await res.json()) as Plan;
     };
 
+    accountPlanProbeCache.clear();
     const unknown = await plan();
     expect(unknown.accountPlan).toEqual({
       plan: "unknown",
@@ -448,6 +449,12 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     const blockersWithoutProbe = unknown.blockers.map((b) => b.code);
 
     fake.subscriptionsAnswer = { status: 200, result: [{ id: "sub_1", state: "Paid", rate_plan: { id: "workers_paid", public_name: "Workers Paid" } }] };
+    // The account's probe is kept for 5 minutes: a second plan view reads neither the token nor Cloudflare.
+    const reads = () => fake.calls.filter((c) => c.path.endsWith("/subscriptions")).length;
+    const before = reads();
+    expect((await plan()).accountPlan).toMatchObject({ plan: "unknown", reason: "no-billing-read" });
+    expect(reads()).toBe(before);
+    accountPlanProbeCache.clear();
     const paid = await plan();
     expect(paid.accountPlan).toMatchObject({
       plan: "workers-paid",
@@ -469,9 +476,11 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     expect(auth?.config?.authProfile).toBeUndefined();
 
     fake.subscriptionsAnswer = { status: 200, result: [{ id: "sub_2", state: "Paid", rate_plan: { id: "free", public_name: "Free Website" } }] };
+    accountPlanProbeCache.clear();
     expect((await plan()).accountPlan).toMatchObject({ plan: "not-workers-paid", suggestions: [] });
 
     fake.subscriptionsAnswer = { status: 200, result: { unexpected: true } };
+    accountPlanProbeCache.clear();
     expect((await plan()).accountPlan).toMatchObject({ plan: "unknown", reason: "unexpected-answer", suggestions: [] });
 
     // Set in the blueprint: nothing to suggest, the account is not read.
@@ -485,5 +494,6 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     expect((await plan()).accountPlan).toBeUndefined();
     expect(fake.calls.filter((c) => c.path.endsWith("/subscriptions"))).toEqual([]);
     fake.subscriptionsAnswer = { status: 403 };
+    accountPlanProbeCache.clear();
   });
 });

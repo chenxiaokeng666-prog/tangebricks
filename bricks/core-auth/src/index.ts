@@ -2,6 +2,7 @@ export {
   EMAIL_OTP_ATTEMPTS,
   EMAIL_OTP_TTL_SECONDS,
   MAGIC_LINK_TTL_SECONDS,
+  PASSKEY_STEP_UP_SECONDS,
   PASSKEY_USER_VERIFICATION,
   RESET_PASSWORD_TOKEN_TTL_SECONDS,
   TURNSTILE_ACTION,
@@ -14,10 +15,10 @@ export {
   passkeyRelyingParty,
   resolveAuthSession,
 } from "./auth.ts";
-export type { AuthEmailOptions, AuthEnv, AuthSession, AuthUser, PasskeyRelyingParty, SocialProviderName } from "./auth.ts";
+export type { AuthEmailOptions, AuthEnv, AuthSession, AuthUser, PasskeyPlugin, PasskeyRelyingParty, SocialProviderName } from "./auth.ts";
 export { requireAuth, sessionMiddleware } from "./middleware.ts";
 export type { AuthAppEnv } from "./middleware.ts";
 export { PASSWORD_PATHS, blockedAuthPath, passwordsDisabledBody, resolveAuthProfile } from "./profile.ts";
 export type { AuthProfile } from "./profile.ts";
-export { createAuthRoutes } from "./routes.ts";
+export { VERIFICATION_SWEEP_LIMIT, createAuthRoutes, sweepExpiredVerifications } from "./routes.ts";
 export type { AuthRoutesOptions } from "./routes.ts";

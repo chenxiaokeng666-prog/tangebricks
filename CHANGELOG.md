@@ -27,6 +27,13 @@ Added:
   Workers Paid. Without Billing Read (403), an unknown answer shape or Cloudflare unreachable: "plan unknown". Never a
   blocker; `deploy()` never reads it. core-auth's hint suggests `authProfile: "paid"`. The deploy code names no brick
   (`packages/deploy/src/account-plan.ts`).
+- **Security review fixes:** adding, renaming or removing a passkey needs a verified email and a sign-in from the last 10
+  minutes; adding one emails the owner; an unproven account's passkeys are removed when the mailbox owner first signs in;
+  expired challenge rows are swept and sign-in options have a global cap; the SDK limiter counts IPv6 callers by /64 and
+  has a `global` key; Studio keeps each account's plan probe 5 minutes, says "token unavailable" when the deploy token
+  cannot be read, and caps the subscriptions answer at 256 KiB.
+- **The live drill asks again for `/app.js`** (as it does for `/`) when it is not served yet right after the landing page:
+  a changed file is a new asset hash, which can appear later.
 - **`pnpm auth:cpu-bench`** measures the passkey register and sign-in requests through the library (about 4 ms of
   estimated CPU each, like the other passwordless paths).
 - **`--auth-profile-check`** also registers a passkey on the code session (a software authenticator in the driver: an

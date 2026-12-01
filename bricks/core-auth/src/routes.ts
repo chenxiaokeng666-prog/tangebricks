@@ -3,7 +3,16 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { allowedOriginsFromEnv, createHttpGuard, isOriginAllowed } from "@tangebricks/sdk";
 import type { TransactionalEmailSender } from "@tangebricks/sdk";
-import { configuredSocialProviders, createBetterAuth, normalizeAuthHeaders, passkeyRelyingParty } from "./auth.ts";
+import {
+  PASSKEY_MANAGE_PATHS,
+  PASSKEY_STEP_UP_SECONDS,
+  configuredSocialProviders,
+  createBetterAuth,
+  normalizeAuthHeaders,
+  passkeyRelyingParty,
+} from "./auth.ts";
+import type { AuthEnv } from "./auth.ts";
+import { passkey as passkeyPlugin } from "@better-auth/passkey";
 import { authSubpath, blockedAuthPath, passwordsDisabledBody, resolveAuthProfile } from "./profile.ts";
 import { requireAuth, type AuthAppEnv } from "./middleware.ts";
 
@@ -27,6 +36,25 @@ export interface AuthRoutesOptions {
    * contradiction, refused when the routes are built (the assembler refuses it earlier, from the manifest's settingRules).
    */
   passwords?: boolean;
+}
+
+/** Story 6.18: how many expired verification rows one sign-in-options request removes (a bounded sweep). */
+export const VERIFICATION_SWEEP_LIMIT = 50;
+
+/**
+ * Story 6.18 (security review): asking for passkey sign-in options writes a challenge row to the verification table for
+ * anyone. Each such request also removes up to VERIFICATION_SWEEP_LIMIT expired rows (of any kind; expired rows are dead),
+ * so the table does not grow without bound. Never throws: a failed sweep only logs.
+ */
+export async function sweepExpiredVerifications(db: AuthEnv["DB"], now: Date = new Date()): Promise<void> {
+  try {
+    await db
+      .prepare('DELETE FROM "verification" WHERE "id" IN (SELECT "id" FROM "verification" WHERE "expiresAt" < ? LIMIT ?)')
+      .bind(now.toISOString(), VERIFICATION_SWEEP_LIMIT)
+      .run();
+  } catch {
+    console.error("core-auth: verification sweep skipped: SWEEP_FAILED");
+  }
 }
 
 /** The Worker's waitUntil, when the request has an execution context (a deployed Worker); undefined in a bare fetch. */
@@ -71,6 +99,13 @@ function copyAuthHeaders(from: Headers, to: (name: string, value: string) => voi
   if (setAuthToken) to("set-auth-token", setAuthToken);
 }
 
+/** Story 6.18: whether a passkey ceremony can work for a request: the relying party is known and is this request's host. */
+function passkeysWorkHere(env: AuthEnv, requestUrl: string): boolean {
+  const url = new URL(requestUrl);
+  const rp = passkeyRelyingParty(env, url.origin);
+  return !("error" in rp) && rp.rpID === url.hostname;
+}
+
 export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppEnv> {
   const sessionDuration = options.sessionDuration ?? 86400;
   const profile = resolveAuthProfile(options.authProfile);
@@ -110,8 +145,9 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
       passwords,
       emailOtp: Boolean(options.mailer),
       magicLink: Boolean(options.mailer),
-      // Story 6.18: on whenever the app's origin is known (PX_APP_BASE_URL, or a trusted request origin).
-      passkeys: !("error" in passkeyRelyingParty(c.env, new URL(c.req.url).origin)),
+      // Story 6.18: on whenever the app's origin is known (PX_APP_BASE_URL, or a trusted request origin) and this request is
+      // on its host (a passkey is bound to that host: on another one, a custom domain for example, it cannot work).
+      passkeys: passkeysWorkHere(c.env, c.req.url),
       social: Object.keys(configuredSocialProviders(c.env)).sort(),
       turnstileSiteKey: options.turnstileSiteKey && options.turnstileSiteKey.length > 0 ? options.turnstileSiteKey : null,
     }),
@@ -279,16 +315,58 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): Hono<AuthAppE
     return c.json({ ok: true, user: { id: data.user.id, email: data.user.email, displayName: data.user.name ?? null } });
   });
 
+  // Story 6.18 (security review): changing a user's passkeys (adding, renaming, removing) needs a verified email and a
+  // session signed in within PASSKEY_STEP_UP_SECONDS: a stolen older session cannot add a backdoor passkey or remove the
+  // owner's, and an account whose email was never proven (a password sign-up on paid, a provider that did not verify it)
+  // cannot add one that would outlive the mailbox owner's first code sign-in. No session: Better Auth answers 401.
+  router.use("/auth/passkey/*", async (c, next) => {
+    const sub = authSubpath(c.req.path);
+    if (!sub || !PASSKEY_MANAGE_PATHS.has(sub)) return next();
+    const { headers, presentedCredentials } = normalizeAuthHeaders(c.req.raw.headers);
+    if (!presentedCredentials) return next();
+    const auth = createBetterAuth(c.env, c.req.url, sessionDuration);
+    const current = await auth.api.getSession({ headers }).catch(() => null);
+    if (!current?.session || !current.user) return next();
+    if (!current.user.emailVerified) {
+      return c.json(
+        { error: { code: "EMAIL_NOT_VERIFIED", message: "sign in with an emailed code first: only an account with a proven email can add a passkey" } },
+        403,
+      );
+    }
+    const signedInAt = new Date(current.session.createdAt).getTime();
+    if (!Number.isFinite(signedInAt) || Date.now() - signedInAt > PASSKEY_STEP_UP_SECONDS * 1000) {
+      return c.json(
+        {
+          error: {
+            code: "SIGN_IN_AGAIN",
+            message: `changing passkeys needs a sign-in from the last ${PASSKEY_STEP_UP_SECONDS / 60} minutes: sign in again with an emailed code, then retry`,
+          },
+        },
+        403,
+      );
+    }
+    return next();
+  });
+
   // Better Auth's own endpoints (sign-in/up, OAuth, password reset, session management). Their answers, errors included,
   // keep Better Auth's shape (`{ code, message }`), which its client library reads; the routes above are this brick's.
   router.all("/auth/*", async (c) => {
     // Story 3.3: mail goes after the answer; story 6.10: so does the rehash of a legacy password hash on sign-in.
     const background = waitUntilOf(c);
+    // Story 6.18: the passkey plugin only for the passkey endpoints (and only where a ceremony can work).
+    const sub = authSubpath(c.req.path);
+    const passkey = sub?.startsWith("/passkey/") && passkeysWorkHere(c.env, c.req.url) ? passkeyPlugin : undefined;
     const auth = createBetterAuth(c.env, c.req.url, sessionDuration, c.req.raw.headers, {
       passwords,
       ...(options.mailer ? { mailer: options.mailer } : {}),
       ...(background ? { background } : {}),
+      ...(passkey ? { passkey } : {}),
     });
+    if (sub === "/passkey/generate-authenticate-options" && c.req.method === "GET") {
+      const sweep = sweepExpiredVerifications(c.env.DB);
+      if (background) background(sweep);
+      else await sweep;
+    }
     const { headers } = normalizeAuthHeaders(c.req.raw.headers);
     const req = new Request(c.req.url, {
       method: c.req.method,
