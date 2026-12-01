@@ -306,4 +306,55 @@ describe("Story 5.3 — Pre-deploy Plan & Diff Modal, Stub-Identity Blocker & De
       });
     }
   });
+
+  // Story 6.18: the account's plan and the brick's suggestion for it, shown as a note; nothing blocks on it.
+  it("shows the account plan and its suggestion (never a blocker), and nothing when the plan carries none", async () => {
+    const base: DeployPlanPayload = {
+      project: "acme-saas",
+      envName: "preview",
+      revision: 4,
+      action: "create",
+      worker: { scriptName: "px-acme-saas-preview", currentBuildHash: null, nextBuildHash: "sha256_build_v4_abcdef", changed: true },
+      d1: { databaseName: "px-acme-saas-preview-db", createDatabase: true, pendingMigrations: [], pendingMigrationSql: {}, destructiveWarnings: [] },
+      queues: [],
+      cronTriggers: { currentCrons: [], nextCrons: [], schedulesCount: 0, changed: false },
+      workflows: [],
+      secrets: [],
+      blockers: [],
+    };
+    let plan: DeployPlanPayload = {
+      ...base,
+      accountPlan: {
+        plan: "workers-paid",
+        summary: "This account is on Workers Paid.",
+        suggestions: [
+          {
+            brick: "core-auth",
+            setting: "authProfile",
+            suggest: "paid",
+            message: "This account is on Workers Paid; you can set authProfile: paid to allow passwords",
+          },
+        ],
+      },
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/environments/preview/plan")) return new Response(JSON.stringify(plan), { status: 200 });
+      if (url.includes("/secrets")) return new Response(JSON.stringify({ secrets: [] }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    render(<DeployPlanModal open={true} projectSlug="acme-saas" orgId="org_acme" initialEnvName="preview" onClose={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("deploy-plan-account-plan")).toBeTruthy();
+    });
+    expect(screen.getByTestId("deploy-plan-account-plan-summary").textContent).toBe("This account is on Workers Paid.");
+    expect(screen.getByTestId("deploy-plan-account-plan-suggestion-core-auth").textContent).toContain("you can set authProfile: paid to allow passwords");
+    expect((screen.getByTestId("confirm-and-deploy-button") as HTMLButtonElement).disabled).toBe(false);
+
+    plan = base;
+    fireEvent.click(screen.getByTestId("refresh-deploy-plan-button"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("deploy-plan-account-plan")).toBeNull();
+    });
+  });
 });

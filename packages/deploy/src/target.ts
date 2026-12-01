@@ -10,6 +10,7 @@ import type { RollbackSchemaReview } from "./rollback-review.ts";
 import type { LockPlan, MigrationPlan } from "./provisioner/plan-core.ts";
 import { APP_WORKSPACE, GRAPH_TABLE, LATENCY_TABLE } from "./worker/graph-run.ts";
 import { synthesizeDeterministicTokenEntry } from "./fake-token-classifier.ts";
+import { CloudflareApiError, CloudflareNetworkError } from "./provisioner/cloudflare.ts";
 import type { AssetFile } from "./provisioner/assets.ts";
 import {
   DEFAULT_SANDBOX_DISPATCH_NAMESPACE,
@@ -313,6 +314,8 @@ export interface CloudflareApiClient {
   getScript(accountId: string, token: string, scriptName: string, options?: GetScriptOptions): Promise<CloudflareWorkerScriptState | null>;
   /** The account's workers.dev subdomain, or null if it has none (the real client; the address of every Worker). */
   getWorkersSubdomain?(accountId: string, token: string): Promise<string | null>;
+  /** Story 6.18: the account's subscriptions (needs Billing Read; a refusal throws CloudflareApiError), for plan suggestions only. */
+  getAccountSubscriptions?(accountId: string, token: string): Promise<{ result: unknown; totalCount?: number }>;
   /** The Worker's version ids, newest first (the real client), or null if there is no such Worker. */
   listScriptVersionIds?(accountId: string, token: string, scriptName: string): Promise<string[] | null>;
   putScript(
@@ -1045,6 +1048,22 @@ export class MockCloudflareControlPlane implements CloudflareApiClient {
       permissions,
       missingPermissions,
     };
+  }
+
+  /**
+   * Story 6.18 (test-only): what GET /accounts/{id}/subscriptions answers. The default is a refusal (403), as for a deploy
+   * token without Billing Read; "unreachable" plays a network failure.
+   */
+  subscriptionsAnswer: { status: number; result?: unknown; totalCount?: number } | "unreachable" = { status: 403 };
+
+  async getAccountSubscriptions(accountId: string, _token: string): Promise<{ result: unknown; totalCount?: number }> {
+    this.recordCall("GET", `/accounts/${accountId}/subscriptions`, accountId, "get_subscriptions");
+    const answer = this.subscriptionsAnswer;
+    if (answer === "unreachable") throw new CloudflareNetworkError("GET", "/accounts/{account}/subscriptions", "network down");
+    if (answer.status >= 400) {
+      throw new CloudflareApiError("GET", "/accounts/{account}/subscriptions", answer.status, [9109], ["Unauthorized to access requested resource"], "");
+    }
+    return { result: answer.result, ...(answer.totalCount !== undefined ? { totalCount: answer.totalCount } : {}) };
   }
 
   async getScript(accountId: string, token: string, scriptName: string): Promise<CloudflareWorkerScriptState | null> {

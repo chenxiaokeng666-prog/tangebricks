@@ -1,14 +1,14 @@
 # @tangebricks/core-auth
 
 Sign-up and sign-in on Better Auth, with sessions in D1. The default auth profile, `free`, is passwordless (an emailed
-code, a sign-in link, GitHub or Google); the `paid` profile adds email and password (see [Auth profiles](#auth-profiles-story-617)). A session is
+code, a sign-in link, a passkey, GitHub or Google); the `paid` profile adds email and password (see [Auth profiles](#auth-profiles-story-617)). A session is
 an `HttpOnly` cookie for browsers or a bearer token for other clients; session tokens are stored only as SHA-256
 digests. `sessionMiddleware` (the manifest's `worker.guard`) sets `user` on every `/api` request that carries a valid
 session, and answers 401 to a forged or expired one.
 
-Exports: `createAuthRoutes`, `sessionMiddleware`, `requireAuth`, `createBetterAuth`, `resolveAuthSession`, `emailLinkOrigin`
-and the types.
-Tables: `user`, `session`, `account`, `verification`, all global (identity exists before and across workspaces).
+Exports: `createAuthRoutes`, `sessionMiddleware`, `requireAuth`, `createBetterAuth`, `resolveAuthSession`, `emailLinkOrigin`,
+`passkeyRelyingParty`, `PASSKEY_USER_VERIFICATION` and the types.
+Tables: `user`, `session`, `account`, `verification`, `passkey`, all global (identity exists before and across workspaces).
 Secrets: `BETTER_AUTH_SECRET` (Studio generates it); optional: `GITHUB_CLIENT_ID` with `GITHUB_CLIENT_SECRET`,
 `GOOGLE_CLIENT_ID` with `GOOGLE_CLIENT_SECRET`, and `TURNSTILE_SECRET_KEY`. Settings: `authProfile` (`free` | `paid`,
 default `free`), `passwords` (default false), `turnstileSiteKey` (default empty), `sessionDuration`. The brick's own routes answer errors as `{ error: { code, message } }`; Better Auth's endpoints keep Better
@@ -134,6 +134,7 @@ exceeding it is stopped with error 1102). So core-auth has two profiles, chosen 
 | Emailed code (sign-up and sign-in) | on: an email sender is **required** | on, with an email sender |
 | Sign-in link (existing accounts) | on, with an email sender | on, with an email sender |
 | GitHub / Google | when their secrets are set | when their secrets are set |
+| Passkeys (story 6.18) | on, when the app's origin is known | on, when the app's origin is known |
 | Email and password (sign-up, sign-in, reset, change) | **off**: 403 `PASSWORDS_DISABLED` | on (story 6.10's hashes) |
 | Workers plan | Free or Paid | **Paid** (its default 30 s of CPU per request covers a ~155 ms hash; Free's 10 ms does not) |
 
@@ -152,8 +153,12 @@ exceeding it is stopped with error 1102). So core-auth has two profiles, chosen 
 - **No CPU limit is set.** Workers Paid already allows 30 s of CPU per request by default, so the `paid` profile sets no
   `limits.cpu_ms` (setting one would only lower it). Workers Paid includes 30M CPU-ms a month; at ~155 ms per password
   hash that is about 190k password sign-ins.
-- **Plan detection is not built.** The deploy does not read the account's plan; the recorded setting is what counts.
-  Choose `paid` yourself when the account is on Workers Paid.
+- **Plan detection (story 6.18): a suggestion, never a switch.** When the blueprint leaves `authProfile` unset and no
+  earlier lock fixed it (`upgradeDefault`), Studio's deploy plan and the CLI provisioner plan (`planDeploy`) read the
+  account's subscriptions with the deploy token (`GET /accounts/{id}/subscriptions`). On Workers Paid the plan says "This
+  account is on Workers Paid; you can set authProfile: paid to allow passwords" (the manifest's `planHints`); the setting
+  is never changed for you. A token without Billing Read (403) gives "plan unknown"; so does an answer in another shape,
+  or Cloudflare unreachable. None of these blocks the deploy, and `deploy()` itself never reads the plan.
 
 ### Measured CPU (`pnpm auth:cpu-bench`)
 
@@ -164,18 +169,21 @@ calls and fetches, each at its locally calibrated cost (it leans high: a write c
 
 | Path | Median (ms) | D1 calls | Fetches | Est. CPU (ms) |
 | --- | ---: | ---: | ---: | ---: |
-| No-op request (floor) | 2.5 | 0 | 0 | 0 |
-| Email code: send | 9.1 | 4 | 0 | 2.7 |
-| Email code: verify + sign-up (new user) | 15.4 | 10 | 0 | 3.4 |
-| Email code: verify + sign-in (existing user) | 14.3 | 9 | 0 | 3.2 |
-| GitHub OAuth callback (mocked GitHub) | 20.4 | 11 | 3 | 4.9 |
-| Google OAuth callback (mocked, ID token decoded) | 18.2 | 11 | 1 | 4.4 |
-| Google ID-token sign-in (RS256 signature verified) | 12.5 | 6 | 1 | 3.3 |
-| Passkey assertion signature check only (ES256)\* | 1.7 | 0 | 0 | 0.0 |
-| Password sign-in, `paid` (story 6.10 scrypt) | 178.6 | 4 | 0 | 172.1 |
+| No-op request (floor) | 2.3 | 0 | 0 | 0 |
+| Email code: send | 10.6 | 4 | 0 | 4.2 |
+| Email code: verify + sign-up (new user) | 16.6 | 10 | 0 | 4.5 |
+| Email code: verify + sign-in (existing user) | 14.8 | 9 | 0 | 3.6 |
+| GitHub OAuth callback (mocked GitHub) | 19.6 | 11 | 3 | 3.2 |
+| Google OAuth callback (mocked, ID token decoded) | 18.5 | 11 | 1 | 4.3 |
+| Google ID-token sign-in (RS256 signature verified) | 13.4 | 6 | 1 | 4.0 |
+| Passkey assertion signature check only (ES256) | 1.7 | 0 | 0 | 0.0 |
+| Passkey: register (verify attestation, store) | 15.3 | 9 | 0 | 4.1 |
+| Passkey: sign-in (verify assertion, new session) | 13.9 | 8 | 0 | 3.7 |
+| Password sign-in, `paid` (story 6.10 scrypt) | 170.6 | 4 | 0 | 164.2 |
 
-\* `@better-auth/passkey` is not installed (passkeys are not in this release); the row is only the ECDSA check a WebAuthn
-assertion does, not the library's parsing or its reads.
+The passkey rows (story 6.18, run of 2026-12-01; the table above is that run) go through `@better-auth/passkey` with a
+software authenticator (an ES256 key in the bench); the signature-only row is the bare ECDSA check, for comparison. The
+library's CBOR and ASN.1 parsing and its D1 reads, not the signature, are most of a passkey request's cost.
 
 Plainly: every passwordless path estimates at 3 to 5 ms of CPU, under the Free plan's 10 ms but not far under it; the
 OAuth callbacks are the heaviest (a second run measured the GitHub callback at up to 7.3 ms). Raw wall time is 9 to 20
@@ -210,7 +218,7 @@ platform.
   `GOOGLE_CLIENT_SECRET` as Worker secrets. Each provider is on only when both of its secrets are set.
 - **The callback address** is the request's own origin (Better Auth's base URL), `/api/auth/callback/<provider>`:
   register the address people actually use. `PX_APP_BASE_URL` shapes email links only.
-- **Passkeys** are not in this release (`passkeys: false` in `/auth/methods`); see the trade-offs below.
+- **Passkeys** need no secret and no setting: see [Passkeys](#passkeys-story-618).
 
 ### Security trade-offs
 
@@ -232,9 +240,74 @@ platform.
   provider that does not check it, or by pre-registering a password account with someone else's address.
 - **Pre-registered accounts.** The first code (or link) sign-in to an account whose email was never verified removes its
   password and other sign-in methods and ends its sessions, then marks the email verified (Better Auth's defence).
-- **Passkeys** (phishing-resistant) are deferred: `@better-auth/passkey` adds dependencies (SimpleWebAuthn and its
-  ASN.1/CBOR stack) whose licences and workerd support need their own review, and passkey-only users need a recovery
-  path, which the emailed code would be.
+- **Passkeys** (story 6.18) are phishing-resistant: the browser signs the page's origin and the app's host into every
+  answer, and the server checks both. Every account keeps a verified email, so a lost passkey never locks anyone out.
+
+### Passkeys (story 6.18)
+
+Better Auth's `@better-auth/passkey` (1.7.27, MIT), on SimpleWebAuthn (WebCrypto only; it runs in workerd, and the bundled
+reference app's register and sign-in round trip is tested there). On both profiles; no secret, no setting.
+
+```sh
+# Add a passkey: signed in with a verified email, from a sign-in made in the last 10 minutes (step-up).
+curl "$APP/api/auth/passkey/generate-register-options" -b cookies.txt -c cookies.txt    # WebAuthn creation options
+curl -X POST "$APP/api/auth/passkey/verify-registration" -b cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" \
+  -d '{"response": <the browser credential as JSON>, "name": "Laptop"}'
+# Sign in with one (no email typed: the credential is discoverable). The answer sets the session cookie.
+curl "$APP/api/auth/passkey/generate-authenticate-options" -c challenge.txt
+curl -X POST "$APP/api/auth/passkey/verify-authentication" -b challenge.txt -c cookies.txt -H "Origin: $APP" \
+  -H "Content-Type: application/json" -d '{"response": <the browser assertion as JSON>}'
+# Your own passkeys only: list, rename, delete (another user's id answers 401).
+curl "$APP/api/auth/passkey/list-user-passkeys" -b cookies.txt
+curl -X POST "$APP/api/auth/passkey/delete-passkey" -b cookies.txt -H "Origin: $APP" -H "Content-Type: application/json" -d '{"id":"..."}'
+```
+
+- **Who can add one.** Only a signed-in user whose email is verified (403 `EMAIL_NOT_VERIFIED` otherwise: on `paid` a
+  password sign-up leaves the email unproven until a code or reset proves it). There is no passkey-first sign-up: an
+  account starts with an emailed code or GitHub/Google, so it always has a verified email.
+- **Step-up.** Adding, renaming or removing a passkey needs a session signed in within the last 10 minutes
+  (`PASSKEY_STEP_UP_SECONDS`), else 403 `SIGN_IN_AGAIN`: sign in again with an emailed code (or GitHub/Google) and retry.
+  Better Auth's own fresh-session rule uses the session lifetime (a day), so on its own it would let any stolen session
+  add a backdoor passkey or remove the owner's. Listing your passkeys and signing in with one need no step-up.
+- **The owner is told.** Adding a passkey mails the account's address ("A passkey was added to your account") through
+  the app's email sender (to the outbox without a provider).
+- **An unproven account loses its passkeys.** When Better Auth promotes an account whose email was never verified (the
+  first code or sign-in link sign-in by the mailbox owner; it already removes that account's links and sessions), core-auth
+  removes the account's passkeys too, so nothing made before the mailbox was proven survives the takeover defence.
+- **Recovery is by email.** A user who loses every passkey signs in with an emailed code (or a sign-in link) to the same
+  account, then adds a new passkey. Removing a passkey never removes the account's email.
+- **The relying party** is the app's origin: `PX_APP_BASE_URL` when set (Studio binds the Worker's workers.dev address),
+  else the request's own origin when it is trusted (`PX_ALLOWED_ORIGINS`, or a loopback dev server). The passkey is bound
+  to that host (WebAuthn's rpID): a passkey made on the workers.dev address does not work on a custom domain, and the
+  reverse. With neither (an untrusted origin and no `PX_APP_BASE_URL`), passkeys are off and `/auth/methods` says
+  `passkeys: false`. Never from a `Host` or `X-Forwarded-Host` header.
+- **User verification is required** (`PASSKEY_USER_VERIFICATION`): the authenticator must check its user (fingerprint,
+  face or device PIN), so a passkey alone is two factors. An authenticator that cannot is refused at registration and
+  at sign-in. Credentials are discoverable (`residentKey: "required"`).
+- **Challenges** are random, stored in the verification table for 5 minutes behind a signed cookie, and consumed on first
+  use: a replayed answer, an expired challenge or a challenge from another ceremony is refused (400 `CHALLENGE_NOT_FOUND`).
+  The answer must name this origin and this rpID (a phishing page's answer is refused), and its signature must verify.
+- **Counter and backup state** are Better Auth's: the signature counter is stored at registration and updated on each
+  sign-in; the device type and backup state are stored at registration. Synced passkeys report a counter of 0, which is
+  accepted, as WebAuthn allows.
+- **One credential, one user.** `credentialID` is UNIQUE, so another account cannot register an existing credential id
+  (the attempt fails and the first owner's passkey keeps working).
+- **Rate limits** (failing closed, `PX_RATE_LIMITS` overrides): per IP (an IPv6 address counts by its /64), sign-in
+  options 30 and passkey sign-ins 20 per 10 minutes, registration options and registrations 10 an hour each; and one cap
+  for everyone on sign-in options, 300 per 10 minutes (`auth-passkey-options-global`), since each answer writes a
+  challenge row.
+- **Expired challenge rows are swept.** Every sign-in-options request also deletes up to 50 expired verification rows
+  (`VERIFICATION_SWEEP_LIMIT`), after the answer where the Worker can, so the table does not grow without bound.
+- **On another host** (a custom domain beside `PX_APP_BASE_URL`'s host) `/auth/methods` says `passkeys: false` and the
+  passkey endpoints are not mounted: a passkey is bound to one host and could not work there.
+- **Start-up cost.** The passkey stack (SimpleWebAuthn, its CBOR, ASN.1 and x509 code) adds about 700 KB to the reference
+  bundle (4.0 MB to 4.7 MB; gzip 698 KB to 830 KB). Loading the whole bundle as a module, measured in Node (V8, as workerd)
+  on one developer machine, median of 9: 143 ms before, 170 ms with passkeys (about 25 ms, 17%). A lazy `import()` of the
+  plugin was tried: esbuild still bundles and parses it, the time did not move and the bundle grew, so the import is
+  static. The platform's start-up limit is the check on the real figure (the live deploy is refused above it).
+- **The reference page** offers "Sign in with a passkey" and, once signed in, "Add a passkey" (with the list and Remove),
+  only when the browser has WebAuthn; without it the page is as before. No CSP change was needed: the ceremony talks
+  only to the app's own origin.
 
 ### Existing password users on a `free` app (migration)
 
@@ -248,7 +321,7 @@ An app moved to `free`: its password users keep their accounts and data and are 
 emailed code to the same account (matched by the email the code proves, in any letter case; the user id and every row
 keyed by it stay). A password sign-in answers 403 `PASSWORDS_DISABLED` pointing at the code. An account whose email was
 never verified loses its stored password on that first code sign-in (above); a verified one keeps it, and it works again
-if the app moves back to `paid`. Offering a passkey after the code sign-in waits for passkeys.
+if the app moves back to `paid`. After the code sign-in, the reference page offers "Add a passkey" (story 6.18).
 
 ### Rate limits added
 

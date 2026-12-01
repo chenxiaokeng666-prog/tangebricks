@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Story 6.18: passkeys and automatic plan detection for auth profiles
+
+Added:
+
+- **core-auth 2.5.0: passkeys** (Better Auth's `@better-auth/passkey` 1.7.27 on SimpleWebAuthn 13, all MIT apart from
+  `asn1js` BSD-3-Clause, `reflect-metadata` Apache-2.0 and `tslib` 0BSD; WebCrypto only, tested in workerd and in the
+  bundled reference app). On both profiles. A signed-in user adds one from a fresh session; anyone signs in with one (no
+  email typed). User verification is required; challenges are single-use and expire after 5 minutes; the answer must
+  name the app's origin and host; a user lists and deletes only their own. No passkey-first sign-up: every account keeps
+  a verified email, and recovery is by emailed code. The relying party is `PX_APP_BASE_URL` (or a trusted request
+  origin). Migration `0002_passkeys.sql` (the global `passkey` table, `credentialID` UNIQUE); per-IP rate limits on the
+  ceremony routes. `GET /auth/methods` reports `passkeys: true`. The reference page offers "Sign in with a passkey" and,
+  after a code sign-in, "Add a passkey", only where the browser has WebAuthn.
+- **Plan detection, shown never applied.** Manifest `planHints` (assembler, generic): `{ setting, plan: "workers-paid",
+  suggest, message }`. When the blueprint leaves that setting unset and no earlier lock fixed it, Studio's deploy plan
+  (`accountPlan` in `POST .../environments/:env/plan`, shown in the plan dialog) and the CLI provisioner plan
+  (`planDeploy`, `formatPlan`) read `GET /accounts/{id}/subscriptions` with the deploy token and show the message on
+  Workers Paid. Without Billing Read (403), an unknown answer shape or Cloudflare unreachable: "plan unknown". Never a
+  blocker; `deploy()` never reads it. core-auth's hint suggests `authProfile: "paid"`. The deploy code names no brick
+  (`packages/deploy/src/account-plan.ts`).
+- **Security review fixes:** adding, renaming or removing a passkey needs a verified email and a sign-in from the last 10
+  minutes; adding one emails the owner; an unproven account's passkeys are removed when the mailbox owner first signs in;
+  expired challenge rows are swept and sign-in options have a global cap; the SDK limiter counts IPv6 callers by /64 and
+  has a `global` key; Studio keeps each account's plan probe 5 minutes, says "token unavailable" when the deploy token
+  cannot be read, and caps the subscriptions answer at 256 KiB.
+- **The live drill asks again for `/app.js`** (as it does for `/`) when it is not served yet right after the landing page:
+  a changed file is a new asset hash, which can appear later.
+- **`pnpm auth:cpu-bench`** measures the passkey register and sign-in requests through the library (about 4 ms of
+  estimated CPU each, like the other passwordless paths).
+- **`--auth-profile-check`** also registers a passkey on the code session (a software authenticator in the driver: an
+  ES256 key, real verification on the live Worker), signs out and signs in with the passkey alone, inside the CPU tail.
+
 ### Story 6.17: auth profiles for Workers Free and Paid (passwordless on Free)
 
 Changed:

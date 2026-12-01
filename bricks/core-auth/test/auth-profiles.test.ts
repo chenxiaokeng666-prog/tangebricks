@@ -229,7 +229,7 @@ describe("free profile: passwords off (story 6.17)", () => {
       passwords: false,
       emailOtp: true,
       magicLink: true,
-      passkeys: false,
+      passkeys: true,
       social: [],
       turnstileSiteKey: "0x4AAAAAAAtest",
     });
@@ -242,7 +242,7 @@ describe("free profile: passwords off (story 6.17)", () => {
       passwords: true,
       emailOtp: false,
       magicLink: false,
-      passkeys: false,
+      passkeys: true,
       social: ["github"],
       turnstileSiteKey: null,
     });

@@ -1,7 +1,7 @@
 // The reference app's landing page: talks only to its own origin. Sign-up and sign-in go to core-auth
 // (/api/auth/*), which sets an HttpOnly session cookie. Story 6.17: the page asks core-auth which methods are on
 // (GET /api/auth/methods): an emailed code always (sign-up and sign-in), GitHub/Google when configured, and the password
-// forms only on the "paid" auth profile; every later call sends that cookie (same origin) and
+// forms only on the "paid" auth profile; story 6.18: passkeys when the browser supports WebAuthn. Every later call sends that cookie (same origin) and
 // core-auth's guard reads it. core-auth also returns the session token in the JSON body (for bearer clients): this
 // page drops it as soon as the answer is parsed and never keeps or stores it; the cookie is all it relies on.
 const $ = (id) => document.getElementById(id);
@@ -52,7 +52,10 @@ async function showWorkspaces() {
 // Story 6.17: what core-auth offers on this app. Until it answers, only the email code form shows.
 // This page loads no third-party script (its CSP allows its own origin only), so it renders no Turnstile widget: an app
 // that turns Turnstile on (TURNSTILE_SECRET_KEY) adds the widget and sends its token as the x-captcha-response header.
-let methods = { passwords: false, emailOtp: true, magicLink: true, social: [] };
+let methods = { passwords: false, emailOtp: true, magicLink: true, passkeys: false, social: [] };
+// Story 6.18: passkeys only where the browser has WebAuthn (progressive enhancement: without it the page is as before).
+const webauthn = typeof window.PublicKeyCredential === "function" && Boolean(navigator.credentials) && typeof navigator.credentials.create === "function";
+const passkeysOn = () => Boolean(methods.passkeys) && webauthn;
 let codeEmail = null;
 
 async function loadMethods() {
@@ -75,6 +78,7 @@ async function loadMethods() {
     buttons.append(button);
   }
   $("social").hidden = (methods.social || []).length === 0;
+  $("passkey-sign-in").hidden = !passkeysOn();
 }
 
 async function refresh() {
@@ -92,6 +96,7 @@ async function refresh() {
   if (signedIn) {
     $("who").textContent = me.data.user.email || me.data.user.displayName || me.data.user.id;
     await showWorkspaces();
+    await showPasskeys();
   }
 }
 
@@ -115,7 +120,8 @@ $("email-code-verify").addEventListener("submit", async (event) => {
   event.preventDefault();
   const { otp, name } = fields(event.target);
   const res = await api("POST", "/api/auth/sign-in/email-otp", { email: codeEmail, otp, ...(name ? { name } : {}) });
-  status(res.ok ? "Signed in." : `That code did not work: ${reason(res)}`);
+  // Story 6.18: after a code sign-in the page offers a passkey (the signed-in panel's "Add a passkey").
+  status(res.ok ? (passkeysOn() ? "Signed in. Add a passkey below to sign in faster next time." : "Signed in.") : `That code did not work: ${reason(res)}`);
   if (res.ok) {
     event.target.reset();
     codeEmail = null;
@@ -180,6 +186,113 @@ $("magic-cancel-button").addEventListener("click", async () => {
   magicToken = null;
   status("");
   await refresh();
+});
+
+// Story 6.18: passkeys. The server's options are JSON with base64url fields; WebAuthn wants bytes, and the answer goes
+// back as JSON with base64url fields again. A passkey is added only while signed in (from a fresh session); signing in
+// with one needs no email typed (a discoverable credential).
+const fromB64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4)), (c) => c.charCodeAt(0));
+const toB64url = (buffer) => {
+  let binary = "";
+  for (const b of new Uint8Array(buffer)) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const credentialIds = (list) => (list || []).map((c) => ({ ...c, id: fromB64url(c.id) }));
+
+async function showPasskeys() {
+  $("passkeys").hidden = !passkeysOn();
+  if (!passkeysOn()) return;
+  const res = await api("GET", "/api/auth/passkey/list-user-passkeys");
+  const list = $("passkey-list");
+  list.replaceChildren();
+  for (const key of (res.ok && Array.isArray(res.data) && res.data) || []) {
+    const item = document.createElement("li");
+    item.textContent = `${key.name || "Passkey"} (added ${String(key.createdAt || "").slice(0, 10)}) `;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", async () => {
+      const removed = await api("POST", "/api/auth/passkey/delete-passkey", { id: key.id });
+      status(removed.ok ? "Passkey removed." : `Could not remove the passkey: ${reason(removed)}`);
+      await showPasskeys();
+    });
+    item.append(remove);
+    list.append(item);
+  }
+}
+
+$("add-passkey").addEventListener("click", async () => {
+  const options = await api("GET", "/api/auth/passkey/generate-register-options");
+  if (!options.ok || !options.data) {
+    status(`Could not start adding a passkey: ${reason(options)}`);
+    return;
+  }
+  let credential;
+  try {
+    credential = await navigator.credentials.create({
+      publicKey: {
+        ...options.data,
+        challenge: fromB64url(options.data.challenge),
+        user: { ...options.data.user, id: fromB64url(options.data.user.id) },
+        excludeCredentials: credentialIds(options.data.excludeCredentials),
+      },
+    });
+  } catch {
+    status("No passkey was added.");
+    return;
+  }
+  const r = credential.response;
+  const res = await api("POST", "/api/auth/passkey/verify-registration", {
+    response: {
+      id: credential.id,
+      rawId: toB64url(credential.rawId),
+      type: credential.type,
+      response: {
+        clientDataJSON: toB64url(r.clientDataJSON),
+        attestationObject: toB64url(r.attestationObject),
+        transports: typeof r.getTransports === "function" ? r.getTransports() : [],
+      },
+      clientExtensionResults: credential.getClientExtensionResults(),
+      authenticatorAttachment: credential.authenticatorAttachment || undefined,
+    },
+  });
+  status(res.ok ? "Passkey added. Next time, sign in with it." : `Could not add the passkey: ${reason(res)}`);
+  await showPasskeys();
+});
+
+$("passkey-sign-in-button").addEventListener("click", async () => {
+  const options = await api("GET", "/api/auth/passkey/generate-authenticate-options");
+  if (!options.ok || !options.data) {
+    status(`Could not start a passkey sign-in: ${reason(options)}`);
+    return;
+  }
+  let credential;
+  try {
+    credential = await navigator.credentials.get({
+      publicKey: { ...options.data, challenge: fromB64url(options.data.challenge), allowCredentials: credentialIds(options.data.allowCredentials) },
+    });
+  } catch {
+    status("The passkey sign-in was cancelled.");
+    return;
+  }
+  const r = credential.response;
+  const res = await api("POST", "/api/auth/passkey/verify-authentication", {
+    response: {
+      id: credential.id,
+      rawId: toB64url(credential.rawId),
+      type: credential.type,
+      response: {
+        clientDataJSON: toB64url(r.clientDataJSON),
+        authenticatorData: toB64url(r.authenticatorData),
+        signature: toB64url(r.signature),
+        ...(r.userHandle ? { userHandle: toB64url(r.userHandle) } : {}),
+      },
+      clientExtensionResults: credential.getClientExtensionResults(),
+      authenticatorAttachment: credential.authenticatorAttachment || undefined,
+    },
+  });
+  status(res.ok ? "Signed in with your passkey." : "That passkey did not sign you in. Use an emailed code instead.");
+  if (res.ok) await refresh();
 });
 
 $("create-workspace").addEventListener("submit", async (event) => {

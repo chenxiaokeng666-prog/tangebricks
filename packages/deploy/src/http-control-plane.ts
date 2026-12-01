@@ -383,6 +383,10 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
       return restClient(accountId, token).getAccountSubdomain();
     },
 
+    async getAccountSubscriptions(accountId, token) {
+      return restClient(accountId, token).getAccountSubscriptions();
+    },
+
     async listScriptVersionIds(accountId, token, scriptName) {
       const versions = await restClient(accountId, token).listVersions(scriptName);
       return versions === null ? null : versions.map((v) => v.id);

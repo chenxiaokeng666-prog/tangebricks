@@ -229,6 +229,10 @@ import { KEY_HEADER } from "../../../packages/deploy/src/worker/gate.ts";
 import { AssetsRefusedError, assetsFromProjectFiles, assetsHashOf } from "../../../packages/deploy/src/provisioner/assets.ts";
 import { platformBindingsFromProjectFiles } from "../../../packages/deploy/src/provisioner/platform-bindings.ts";
 import { AppliedMigrationSet } from "../../../packages/deploy/src/migration-key.ts";
+import { AccountPlanTokenUnavailable, checkAccountPlan, createAccountPlanProbeCache, pendingPlanHints } from "../../../packages/deploy/src/account-plan.ts";
+
+/** Story 6.18 (review): each account's plan probe is kept 5 minutes, so plan views do not decrypt the token and call Cloudflare each time. */
+export const accountPlanProbeCache = createAccountPlanProbeCache();
 import { describeDataRestoreWindow } from "../../../packages/deploy/src/rollback-review.ts";
 import type { RollbackSchemaReview } from "../../../packages/deploy/src/rollback-review.ts";
 import type { AssetFile } from "../../../packages/deploy/src/provisioner/assets.ts";
@@ -11593,9 +11597,37 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: ctx.error }, ctx.status);
     }
 
+    // Story 6.18: when a brick's planHints apply (its setting left unset by the blueprint), the account's plan is read with
+    // the deploy token and the hint is shown if the account is on that plan. Shown only: never applied, never blocking; a
+    // token without Billing Read gives "plan unknown".
+    const planHints = ctx.nextLock
+      ? pendingPlanHints({ catalog, lock: ctx.nextLock, previousLock: ctx.previousLock, blueprintBricks: ctx.current.state.bricks ?? [] })
+      : [];
+    const accountPlan = await checkAccountPlan(
+      planHints,
+      async () => {
+        const controlPlane = getStudioControlPlane(ctx.envRecord.target.accountId, c.env, appOptions.deploy);
+        if (!controlPlane.getAccountSubscriptions) throw new Error("this Cloudflare client cannot read subscriptions");
+        let token: string;
+        try {
+          token = await createStudioTokenResolver(db, c.env)(ctx.envRecord.target.tokenRef, {
+            actor: resolved.caller.author.id,
+            deployId: "plan_check",
+            action: "plan",
+          });
+        } catch {
+          throw new AccountPlanTokenUnavailable();
+        }
+        return controlPlane.getAccountSubscriptions(ctx.envRecord.target.accountId, token);
+      },
+      // Keyed by account and token: another token for the account (with or without Billing Read) is probed again.
+      { key: `${ctx.envRecord.target.accountId.toLowerCase()}:${ctx.envRecord.target.tokenRef}`, store: accountPlanProbeCache },
+    );
+
     return c.json(
       {
         ...ctx.plan,
+        ...(accountPlan ? { accountPlan } : {}),
         project,
         orgId: authz.orgId,
         envName,

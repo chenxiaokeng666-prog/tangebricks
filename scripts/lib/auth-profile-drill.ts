@@ -59,6 +59,11 @@ export interface CodeSignIn {
   mailFound: boolean;
   code: string;
   signIn: Awaited<ReturnType<AppClient["request"]>>;
+  /**
+   * Story 6.18: what explains a missing mail: the send's error code (when it was refused), how many outbox reads were made,
+   * and every outbox status other than 200 seen while waiting (a 429 or 503 there hides a mail that did arrive).
+   */
+  diagnostics: { sendCode: string | null; outboxReads: number; outboxRefusals: number[] };
 }
 
 /**
@@ -67,24 +72,204 @@ export interface CodeSignIn {
  * cookie jar gets the session.
  */
 export async function signInByEmailCode(p: OutboxAccess & { client: AppClient; email: string; name?: string }): Promise<CodeSignIn> {
-  const before = (await readOutbox(p, p.email)).messages.filter((m) => m.kind === "email-otp").length;
+  const outboxRefusals: number[] = [];
+  let outboxReads = 0;
+  const read = async () => {
+    const box = await readOutbox(p, p.email);
+    outboxReads += 1;
+    if (box.status !== 200) outboxRefusals.push(box.status);
+    return box;
+  };
+  // Story 6.18: the mails already there, by body (not a count): a refused read before the send must not hide the new mail.
+  const first = await read();
+  const known = new Set(first.messages.filter((m) => m.kind === "email-otp").map((m) => m.body ?? ""));
   const send = await p.client.request("POST", "/api/auth/email-otp/send-verification-otp", { email: p.email, type: "sign-in" });
-  let mails: Mail[] = [];
+  let fresh: Mail | undefined;
   for (const started = Date.now(); Date.now() - started < p.pollTimeoutMs; await p.sleep(p.pollIntervalMs)) {
-    mails = (await readOutbox(p, p.email)).messages.filter((m) => m.kind === "email-otp");
-    if (mails.length > before) break;
+    fresh = (await read()).messages.find((m) => m.kind === "email-otp" && !known.has(m.body ?? ""));
+    if (fresh) break;
   }
-  const mailFound = mails.length > before;
-  const code = mailFound ? codeInMail(mails[0]?.body ?? "") : "";
+  const mailFound = fresh !== undefined;
+  const code = mailFound ? codeInMail(fresh!.body ?? "") : "";
   const signIn = await p.client.request("POST", "/api/auth/sign-in/email-otp", { email: p.email, otp: code, ...(p.name ? { name: p.name } : {}) });
-  return { sent: send.status, mailFound, code, signIn };
+  const sendCode = (send.json.code ?? (send.json.error as { code?: unknown } | undefined)?.code) as unknown;
+  return {
+    sent: send.status,
+    mailFound,
+    code,
+    signIn,
+    diagnostics: {
+      sendCode: send.status === 200 ? null : typeof sendCode === "string" ? sendCode : null,
+      outboxReads,
+      outboxRefusals: outboxRefusals.slice(0, 20),
+    },
+  };
+}
+
+/**
+ * Story 6.18: the authenticator the passkey drill uses. A real WebAuthn ceremony needs a browser and a person; the drill
+ * uses a software authenticator instead (bricks/core-auth/test/support/software-authenticator.ts: an ES256 key made in
+ * this process), so the live Worker's verification of the attestation and the signed assertion is the real one.
+ */
+export interface DrillAuthenticator {
+  create(options: never, origin: string): Promise<{ id: string }>;
+  get(options: never, origin: string): Promise<{ id: string }>;
+}
+
+export interface PasskeyDrillResult {
+  registerOptions: number;
+  registered: number;
+  /** The new passkey belongs to the signed-in user. */
+  registeredToUser: boolean;
+  signOut: number;
+  /** After sign-out the session is gone (GET /api/auth/me answers 401). */
+  signedOutMe: number;
+  authOptions: number;
+  signIn: number;
+  /** The passkey sign-in is the same user, and /api/auth/me answers with it. */
+  sameUser: boolean;
+  me: number;
+  /** The same assertion again: its challenge was consumed (400). */
+  replay: number;
+}
+
+/**
+ * Story 6.18: register a passkey from `client`'s signed-in session, sign out, then sign in with the passkey alone, as the
+ * reference page does (GET options, the authenticator's answer, POST verify). `userId` is the signed-in user's id.
+ * The options and answers are never returned or logged (they hold the app's host); only statuses and booleans are.
+ */
+export async function passkeyRoundTrip(p: {
+  client: AppClient;
+  origin: string;
+  authenticator: DrillAuthenticator;
+  userId: string;
+}): Promise<PasskeyDrillResult> {
+  const { client, origin, authenticator } = p;
+  const regOptions = await client.request("GET", "/api/auth/passkey/generate-register-options");
+  let registered = { status: 0, json: {} as Record<string, unknown> };
+  if (regOptions.status === 200) {
+    const response = await authenticator.create(regOptions.json as never, origin);
+    registered = await client.request("POST", "/api/auth/passkey/verify-registration", { response, name: "Drill passkey" });
+  }
+  const signOut = await client.request("POST", "/api/auth/sign-out", {});
+  const signedOutMe = await client.request("GET", "/api/auth/me");
+  const authOptions = await client.request("GET", "/api/auth/passkey/generate-authenticate-options");
+  let signIn = { status: 0, json: {} as Record<string, unknown> };
+  let replay = { status: 0 };
+  if (authOptions.status === 200) {
+    const assertion = await authenticator.get(authOptions.json as never, origin);
+    signIn = await client.request("POST", "/api/auth/passkey/verify-authentication", { response: assertion });
+    replay = await client.request("POST", "/api/auth/passkey/verify-authentication", { response: assertion });
+  }
+  const me = await client.request("GET", "/api/auth/me");
+  const signedInId = (signIn.json.user as { id?: unknown } | undefined)?.id;
+  const meId = (me.json.user as { id?: unknown } | undefined)?.id;
+  return {
+    registerOptions: regOptions.status,
+    registered: registered.status,
+    registeredToUser: registered.json.userId === p.userId,
+    signOut: signOut.status,
+    signedOutMe: signedOutMe.status,
+    authOptions: authOptions.status,
+    signIn: signIn.status,
+    sameUser: signedInId === p.userId && meId === p.userId,
+    me: me.status,
+    replay: replay.status,
+  };
+}
+
+/** Story 6.18: whether a passkey drill result is a pass (each step's expected status). */
+export function passkeyDrillPassed(r: PasskeyDrillResult): boolean {
+  return (
+    r.registerOptions === 200 &&
+    r.registered === 200 &&
+    r.registeredToUser &&
+    r.signOut === 200 &&
+    r.signedOutMe === 401 &&
+    r.authOptions === 200 &&
+    r.signIn === 200 &&
+    r.sameUser &&
+    r.me === 200 &&
+    r.replay === 400
+  );
 }
 
 /** One event of a Worker's live tail (Cloudflare's trace-v1 format), reduced to what the CPU check reads. */
 export interface TailEvent {
   outcome?: string;
-  exceptions?: Array<{ name?: string; message?: string }>;
-  event?: { request?: { url?: string; method?: string } };
+  exceptions?: Array<{ name?: string; message?: string; stack?: string }>;
+  /** Story 6.18: the Worker's console lines of that request (trace-v1: a level and the logged values). */
+  logs?: Array<{ level?: string; message?: unknown }>;
+  event?: { request?: { url?: string; method?: string }; response?: { status?: number } };
+}
+
+/** Story 6.18: one failed request of the tail, reduced to what explains it, every text scrubbed (see scrubTailText). */
+export interface TailFailure {
+  method: string;
+  path: string;
+  outcome: string;
+  status: number | null;
+  exceptions: Array<{ name: string; message: string; stack: string[] }>;
+  errorLogs: string[];
+}
+
+/**
+ * Story 6.18: a tail text made safe to keep: `redact` first (the run's own secrets), then anything shaped like a sign-in
+ * code (6 digits), an email address, or a token or key (24+ characters of [A-Za-z0-9_.-]), and it is cut to 300 characters.
+ */
+export function scrubTailText(text: string, redact: (t: string) => string = (t) => t): string {
+  return redact(text)
+    .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[A-Za-z]{2,}/g, "[email]")
+    .replace(/[A-Za-z0-9_.-]{24,}/g, "[token]")
+    .replace(/\b\d{6}\b/g, "[code]")
+    .slice(0, 300);
+}
+
+/**
+ * Story 6.18: the tail's failed requests under `pathPrefix`: an outcome other than "ok", a 5xx answer, or an exception.
+ * Each keeps its exceptions (name, message, the first 3 stack lines) and its error log lines, scrubbed; the URL keeps only
+ * its path (no query). At most `limit` failures.
+ */
+export function tailFailures(events: TailEvent[], pathPrefix: string, redact?: (t: string) => string, limit = 5): TailFailure[] {
+  const out: TailFailure[] = [];
+  for (const e of events) {
+    const url = e.event?.request?.url;
+    if (typeof url !== "string") continue;
+    let path = "";
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      continue;
+    }
+    if (!path.startsWith(pathPrefix)) continue;
+    const status = typeof e.event?.response?.status === "number" ? e.event.response.status : null;
+    const outcome = String(e.outcome ?? "");
+    const exceptions = e.exceptions ?? [];
+    // Story 6.18: an answer that looked fine can still log an error (a mail sent after the answer, in waitUntil, that failed).
+    const errorLogged = (e.logs ?? []).some((l) => l.level === "error");
+    if (outcome === "ok" && (status === null || status < 500) && exceptions.length === 0 && !errorLogged) continue;
+    const text = (v: unknown) => scrubTailText(typeof v === "string" ? v : JSON.stringify(v ?? ""), redact);
+    out.push({
+      method: String(e.event?.request?.method ?? ""),
+      path: scrubTailText(path, redact),
+      outcome,
+      status,
+      exceptions: exceptions.map((x) => ({
+        name: text(x.name ?? ""),
+        message: text(x.message ?? ""),
+        stack: String(x.stack ?? "")
+          .split("\n")
+          .slice(0, 3)
+          .map((line) => text(line.trim())),
+      })),
+      errorLogs: (e.logs ?? [])
+        .filter((l) => l.level === "error" || l.level === "warn")
+        .slice(0, 5)
+        .map((l) => text(Array.isArray(l.message) ? l.message.map((m) => (typeof m === "string" ? m : JSON.stringify(m))).join(" ") : l.message)),
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 /** The outcomes Cloudflare records when a Worker is stopped for its resource limits. */

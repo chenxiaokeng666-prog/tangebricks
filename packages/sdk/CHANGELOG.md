@@ -3,6 +3,14 @@
 `@tangebricks/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
 changes are listed here.
 
+## Story 6.18 — IPv6 /64 and global rate-limit keys
+
+- A rule keyed by `"ip"` counts an IPv6 caller by its /64 (`rateLimitIpKey`, exported): one subscriber usually holds a
+  whole /64 and could otherwise take a fresh address per request. IPv4 (and IPv4-mapped IPv6) addresses count as before.
+  Every brick's per-IP limits are affected, so they are stricter for IPv6 callers, never looser.
+- New key `"global"`: one count for every caller, a route-wide cap behind the per-caller limits (the manifest schema
+  accepts it).
+
 ## Story 3.8 — the MCP server of an assembled app
 
 New module `app-mcp`, exported from the package root (still 0.0.0):

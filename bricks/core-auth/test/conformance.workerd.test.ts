@@ -63,7 +63,9 @@ runBrickConformance({
   // PX_ALLOWED_ORIGINS is the app's own CORS/CSRF origin allow-list (the sdk's ALLOWED_ORIGINS_ENV), read by the
   // sdk's http guard and Better Auth's trusted origins. It is host configuration every assembled app may set, not a
   // secret or binding of this brick, so it is allowed here by name; every other binding still fails the check.
-  allowedBindings: ["PX_ALLOWED_ORIGINS"],
+  // PX_APP_BASE_URL (story 3.3, Studio binds it on deploy) is the app's public origin: since story 6.18 every auth
+  // request reads it for the passkey relying party, as email links already did.
+  allowedBindings: ["PX_ALLOWED_ORIGINS", "PX_APP_BASE_URL"],
 });
 
 // Racing sign-ups and isolation between users (story 3.2).

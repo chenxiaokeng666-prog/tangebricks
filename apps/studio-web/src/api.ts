@@ -1496,6 +1496,16 @@ export interface DeployPlanPayload {
   identity?: string;
   /** Story 6.1/6.3: the upgrade this plan deploys; `review` describes exactly this plan's build (cached or promoted too). */
   upgrades?: Pick<EnvironmentUpgradesPayload, "upgradeAvailable" | "highest" | "review">;
+  /**
+   * Story 6.18: the account's Cloudflare plan, read only when a brick's plan hint applies (a setting left unset), and the
+   * suggestions for it. Shown, never applied, never blocking.
+   */
+  accountPlan?: {
+    plan: "workers-paid" | "not-workers-paid" | "unknown";
+    reason?: string;
+    summary: string;
+    suggestions: Array<{ brick: string; setting: string; suggest: string | number | boolean; message: string }>;
+  };
   action: "create" | "update" | "hot_apply_graphs" | "noop";
   noChanges?: boolean;
   worker: {

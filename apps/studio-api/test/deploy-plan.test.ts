@@ -5,7 +5,7 @@ import type { D1Like } from "@tangebricks/sdk";
 import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import studioSecretVaultSql from "../migrations/0002_studio_secret_vault.sql?raw";
 import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";
-import { app as studioApp } from "../src/index.ts";
+import { accountPlanProbeCache, app as studioApp, getStudioFakeControlPlane } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
@@ -390,5 +390,110 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     expect(confirmedDeployRes.status).toBe(200);
     const confirmedBody = (await confirmedDeployRes.json()) as { ok: boolean };
     expect(confirmedBody.ok).toBe(true);
+  });
+  // Story 6.18: plan detection. core-auth's authProfile left unset (a new app): the plan reads the account's subscriptions
+  // with the deploy token (the fake control plane plays Cloudflare) and suggests authProfile paid on Workers Paid. Shown
+  // only: never switched, never a blocker; without Billing Read (the fake's default 403) it says "plan unknown".
+  it("story 6.18: suggests authProfile paid on a Workers Paid account when the blueprint leaves it unset; plan unknown without Billing Read; never blocks", async () => {
+    const projectId = "plan-detect-auth";
+    await callStudio(`/api/orgs/${orgId}/projects`, { token: ownerSessionToken, body: { project: projectId } });
+    const connectRes = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/verify-and-save`, {
+      token: ownerSessionToken,
+      body: { token: VALID_CF_TOKEN, projectId },
+    });
+    expect(connectRes.status).toBe(201);
+    const ops = await callStudio(`/api/projects/${projectId}/ops`, {
+      token: ownerSessionToken,
+      headers: { "x-org-id": orgId },
+      body: {
+        summary: "core-auth with authProfile unset",
+        ops: [
+          { opId: "op_ws", type: "enable_brick", brickId: "multi-workspace", config: {} },
+          { opId: "op_mail", type: "enable_brick", brickId: "omnichannel-outbound", config: {} },
+          { opId: "op_auth", type: "enable_brick", brickId: "core-auth", config: {} },
+          { opId: "op_id", type: "set_identity", identity: "core-auth" },
+        ],
+      },
+    });
+    expect(ops.status).toBe(200);
+
+    type Plan = {
+      blockers: Array<{ code: string }>;
+      accountPlan?: {
+        plan: string;
+        reason?: string;
+        summary: string;
+        suggestions: Array<{ brick: string; setting: string; suggest: unknown; message: string }>;
+      };
+      preflight: { tokenPermissions: { accountId: string } };
+    };
+    const plan = async () => {
+      const res = await callStudio(`/api/projects/${projectId}/environments/preview/plan`, {
+        token: ownerSessionToken,
+        headers: { "x-org-id": orgId },
+        body: {},
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as Plan;
+    };
+
+    accountPlanProbeCache.clear();
+    const unknown = await plan();
+    expect(unknown.accountPlan).toEqual({
+      plan: "unknown",
+      reason: "no-billing-read",
+      summary: "plan unknown: the deploy token has no Billing Read (nothing is blocked)",
+      suggestions: [],
+    });
+    const fake = getStudioFakeControlPlane(unknown.preflight.tokenPermissions.accountId, TEST_ENV);
+    const blockersWithoutProbe = unknown.blockers.map((b) => b.code);
+
+    fake.subscriptionsAnswer = { status: 200, result: [{ id: "sub_1", state: "Paid", rate_plan: { id: "workers_paid", public_name: "Workers Paid" } }] };
+    // The account's probe is kept for 5 minutes: a second plan view reads neither the token nor Cloudflare.
+    const reads = () => fake.calls.filter((c) => c.path.endsWith("/subscriptions")).length;
+    const before = reads();
+    expect((await plan()).accountPlan).toMatchObject({ plan: "unknown", reason: "no-billing-read" });
+    expect(reads()).toBe(before);
+    accountPlanProbeCache.clear();
+    const paid = await plan();
+    expect(paid.accountPlan).toMatchObject({
+      plan: "workers-paid",
+      suggestions: [
+        {
+          brick: "core-auth",
+          setting: "authProfile",
+          suggest: "paid",
+          message: "This account is on Workers Paid; you can set authProfile: paid to allow passwords",
+        },
+      ],
+    });
+    // Never applied, never a blocker.
+    expect(paid.blockers.map((b) => b.code)).toEqual(blockersWithoutProbe);
+    const state = (await (await callStudio(`/api/projects/${projectId}`, { token: ownerSessionToken, headers: { "x-org-id": orgId } })).json()) as {
+      state?: { bricks?: Array<string | { id: string; config?: Record<string, unknown> }> };
+    };
+    const auth = (state.state?.bricks ?? []).find((b) => typeof b === "object" && b.id === "core-auth") as { config?: Record<string, unknown> } | undefined;
+    expect(auth?.config?.authProfile).toBeUndefined();
+
+    fake.subscriptionsAnswer = { status: 200, result: [{ id: "sub_2", state: "Paid", rate_plan: { id: "free", public_name: "Free Website" } }] };
+    accountPlanProbeCache.clear();
+    expect((await plan()).accountPlan).toMatchObject({ plan: "not-workers-paid", suggestions: [] });
+
+    fake.subscriptionsAnswer = { status: 200, result: { unexpected: true } };
+    accountPlanProbeCache.clear();
+    expect((await plan()).accountPlan).toMatchObject({ plan: "unknown", reason: "unexpected-answer", suggestions: [] });
+
+    // Set in the blueprint: nothing to suggest, the account is not read.
+    fake.clearCalls();
+    const setOps = await callStudio(`/api/projects/${projectId}/ops`, {
+      token: ownerSessionToken,
+      headers: { "x-org-id": orgId },
+      body: { summary: "set authProfile", ops: [{ opId: "op_set", type: "configure_brick", brickId: "core-auth", config: { authProfile: "free" } }] },
+    });
+    expect(setOps.status).toBe(200);
+    expect((await plan()).accountPlan).toBeUndefined();
+    expect(fake.calls.filter((c) => c.path.endsWith("/subscriptions"))).toEqual([]);
+    fake.subscriptionsAnswer = { status: 403 };
+    accountPlanProbeCache.clear();
   });
 });

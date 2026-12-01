@@ -84,8 +84,11 @@
 // signs up and in by emailed code read from the outbox with the access key). The flag adds a live tail of the preview Worker
 // (Cloudflare's tail API on the run's own Worker; the token needs Workers Tail Read), opened right after the first deploy
 // creates the Worker and before any auth request and the page-change redeploy; after the redeploy one more code sign-in
-// runs, and the tail's events must show the auth requests and no exceededCpu / 1102 on /api/auth/*. No model call
-// (dailyCallCap 0), no payment. Passkeys and OAuth are covered offline only (mocked providers).
+// runs, and the tail's events must show the auth requests and no exceededCpu / 1102 on /api/auth/*. Story 6.18: on that
+// code session a passkey is registered (a software authenticator in this process: an ES256 key, real attestation and
+// assertion verification on the live Worker), the user signs out and signs in with the passkey alone (the same user; the
+// replayed assertion is refused), all inside the tail. No model call (dailyCallCap 0), no payment. OAuth is covered offline
+// only (mocked providers).
 //
 // --eject-check (story 6.6, opt-in, reference-ai-saas only; on its own, with no other drill or check): the drill of the
 // escape hatch (scripts/lib/eject-drill-run.ts). The reference app is deployed to preview through Studio and a user and a
@@ -159,7 +162,18 @@ import { runRollbackDrill } from "./lib/rollback-drill-run.ts";
 import { nodeEjectTools, runEjectDrill } from "./lib/eject-drill-run.ts";
 import type { EjectDrillTools } from "./lib/eject-drill-run.ts";
 import { catalog as shippedCatalog } from "../packages/assembler/catalog.generated.ts";
-import { codeInMail, cpuLimitFindings, nodeTailSocket, openWorkerTail, readOutbox, signInByEmailCode } from "./lib/auth-profile-drill.ts";
+import {
+  codeInMail,
+  cpuLimitFindings,
+  nodeTailSocket,
+  openWorkerTail,
+  passkeyDrillPassed,
+  passkeyRoundTrip,
+  readOutbox,
+  signInByEmailCode,
+  tailFailures,
+} from "./lib/auth-profile-drill.ts";
+import { SoftwareAuthenticator } from "../bricks/core-auth/test/support/software-authenticator.ts";
 import type { OutboxAccess, TailSocket, WorkerTail } from "./lib/auth-profile-drill.ts";
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
@@ -1761,7 +1775,15 @@ async function runReferenceAppProof(p: {
     if (landing.status === 200 && landing.text.includes("<title>")) break;
   }
   const landingIsTemplate = landing.text === templateAssets["index.html"];
-  const script = await browser.request("GET", "/app.js");
+  // Story 6.18: each asset can appear on its own: a file whose contents Cloudflare had not held before (a changed app.js
+  // is a new hash) can still answer as missing for a while after the landing page already does. Asked again, like "/".
+  let script = await browser.request("GET", "/app.js");
+  const scriptStatuses = [script.status];
+  for (const started = Date.now(); script.status !== 200 && Date.now() - started < p.pollTimeoutMs;) {
+    await p.sleep(p.pollIntervalMs);
+    script = await browser.request("GET", "/app.js");
+    scriptStatuses.push(script.status);
+  }
   const noSession = await browser.request("GET", "/api/workspaces");
   const email = `user-${p.randomHex(4)}@tangebricks.test`;
   // Story 6.17: the reference app runs core-auth's "free" profile. Its methods say so, a password sign-up is refused (403
@@ -1800,16 +1822,22 @@ async function runReferenceAppProof(p: {
         referrerPolicy: landing.headers.get("referrer-policy"),
       },
     },
-    script: { status: script.status, contentType: script.contentType },
+    script: { status: script.status, contentType: script.contentType, attempts: scriptStatuses.length, firstStatus: scriptStatuses[0] },
     noSessionWorkspaces: noSession.status,
     authMethods: {
       status: methods.status,
       profile: methods.json.profile ?? null,
       passwords: methods.json.passwords ?? null,
       emailOtp: methods.json.emailOtp ?? null,
+      passkeys: methods.json.passkeys ?? null,
     },
     passwordSignUp: { status: passwordSignUp.status, code: (passwordSignUp.json.error as { code?: string } | undefined)?.code ?? null },
     codeMails: { signUp: codeSignUp.mailFound, signIn: codeSignIn.mailFound },
+    // Story 6.18: why a code mail was missing: each send's status and error code, and the outbox reads that were refused.
+    codeSends: {
+      signUp: { status: codeSignUp.sent, ...codeSignUp.diagnostics },
+      signIn: { status: codeSignIn.sent, ...codeSignIn.diagnostics },
+    },
     signUp: signUp.status,
     signOut: signOut.status,
     signIn: signIn.status,
@@ -1841,9 +1869,20 @@ async function runReferenceAppProof(p: {
     steps.publicClient,
   );
   must("each sign-in code is mailed to the outbox (read with the access key)", codeSignUp.mailFound && codeSignIn.mailFound, steps.publicClient);
+  // Story 6.18: with the tail open, a failed sign-up or sign-in explains itself: the tail's failed /api/auth/* requests
+  // (exceptions, their first stack lines, error logs; scrubbed of codes, tokens and emails) go into the refusal and the
+  // evidence. Tail events arrive a few seconds after the request.
+  const failuresFromTail = async () => {
+    if (!tail || (signUp.status === 200 && signIn.status === 200 && codeSignUp.mailFound && codeSignIn.mailFound)) return undefined;
+    await p.sleep(Math.min(10_000, p.pollTimeoutMs));
+    return tailFailures(tail.events, "/api/auth/", (t) => Object.values(p.secrets).reduce((acc, v) => (v ? acc.split(v).join("[secret]") : acc), t));
+  };
+  const authFailures = await failuresFromTail();
+  if (authFailures) (steps.publicClient as Record<string, unknown>).authFailures = authFailures;
   must("sign-up by emailed code without the key", signUp.status === 200, {
     status: signUp.status,
     error: signUp.json.message ?? signUp.json.error ?? (signUp.status >= 500 ? signUp.text.slice(0, 200) : undefined),
+    ...(authFailures ? { tail: authFailures } : {}),
   });
   must(
     "sign-in by emailed code without the key, with a session cookie",
@@ -1851,6 +1890,7 @@ async function runReferenceAppProof(p: {
     {
       status: signIn.status,
       error: signIn.json.message ?? signIn.json.error,
+      ...(authFailures ? { tail: authFailures } : {}),
     },
   );
   must("the cookie session is the signed-up user", me.status === 200 && (me.json.user as { email?: string } | undefined)?.email === email, {
@@ -1942,14 +1982,23 @@ async function runReferenceAppProof(p: {
   // ---- 7. story 6.17 (--auth-profile-check): one more code sign-in on the redeployed Worker, then the tail's verdict
   if (tail) {
     p.setPhase("cpu-check");
-    const after = await signInByEmailCode({ ...outboxAccess, client: createCookieClient(p.workerFetch, origin), email });
+    const afterClient = createCookieClient(p.workerFetch, origin);
+    const after = await signInByEmailCode({ ...outboxAccess, client: afterClient, email });
     if (after.code) p.secrets.afterRedeployCode = after.code;
     if (typeof after.signIn.json.token === "string" && after.signIn.json.token) p.secrets.afterRedeployToken = after.signIn.json.token;
     const passwordAfter = await createCookieClient(p.workerFetch, origin).request("POST", "/api/auth/sign-in/email", { email, password: rejectedPassword });
+    // Story 6.18: on the code-signed-in session, register a passkey (a software authenticator: a real server-side
+    // verification on the live Worker), sign out, and sign in with the passkey alone; all inside the tail.
+    const afterUserId = String((after.signIn.json.user as { id?: unknown } | undefined)?.id ?? "");
+    const passkey = await passkeyRoundTrip({ client: afterClient, origin, authenticator: new SoftwareAuthenticator(), userId: afterUserId });
+    for (const [name, value] of afterClient.jar) p.secrets[`passkey_cookie_${name}`] = value;
     // Tail events arrive a few seconds after the requests.
     await p.sleep(Math.min(15_000, p.pollTimeoutMs));
     const closed = await tail.close();
     const findings = cpuLimitFindings(tail.events, "/api/auth/");
+    const failedAuth = tailFailures(tail.events, "/api/auth/", (t) =>
+      Object.values(p.secrets).reduce((acc, v) => (v ? acc.split(v).join("[secret]") : acc), t),
+    );
     steps.cpuTail = {
       ...(steps.cpuTail as Record<string, unknown>),
       eventsSeen: tail.events.length,
@@ -1957,14 +2006,21 @@ async function runReferenceAppProof(p: {
       exceededCpu: findings.exceeded,
       codeSignInAfterRedeploy: after.signIn.status,
       passwordSignInAfterRedeploy: passwordAfter.status,
+      passkey,
+      authFailures: failedAuth,
       tailDeleted: closed.deleted,
     };
     must("a code sign-in works on the redeployed Worker", after.signIn.status === 200, steps.cpuTail);
     must("a password sign-in on the redeployed Worker is refused with 403", passwordAfter.status === 403, steps.cpuTail);
+    must(
+      "a passkey is registered from the code session, and after sign-out it alone signs the same user in (its challenge then refused again)",
+      passkeyDrillPassed(passkey),
+      steps.cpuTail,
+    );
     must("the tail saw the auth requests (so its verdict means something)", findings.authEvents >= 4, steps.cpuTail);
     must("no exceededCpu / 1102 on any auth route in the tail", findings.exceeded.length === 0, steps.cpuTail);
     say(
-      `7. tail: ${tail.events.length} events, ${findings.authEvents} on /api/auth/*, ${findings.exceeded.length} over a resource limit; tail deleted: ${closed.deleted}`,
+      `7. passkey: registered ${passkey.registered}, passkey sign-in ${passkey.signIn} (same user: ${passkey.sameUser}), replay ${passkey.replay}; tail: ${tail.events.length} events, ${findings.authEvents} on /api/auth/*, ${findings.exceeded.length} over a resource limit; tail deleted: ${closed.deleted}`,
     );
   }
 }

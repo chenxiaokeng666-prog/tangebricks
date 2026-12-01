@@ -603,6 +603,20 @@ export function DeployPlanModal({
           </div>
         )}
 
+        {/* Story 6.18: the account's plan and the bricks' suggestions for it (never applied, never blocking) */}
+        {plan?.accountPlan && (
+          <div data-testid="deploy-plan-account-plan" role="note" className="p-3.5 rounded-md bg-surface-raised border border-border text-xs space-y-1.5">
+            <div data-testid="deploy-plan-account-plan-summary" className="text-text-secondary">
+              {plan.accountPlan.summary}
+            </div>
+            {plan.accountPlan.suggestions.map((s) => (
+              <div key={`${s.brick}.${s.setting}`} data-testid={`deploy-plan-account-plan-suggestion-${s.brick}`} className="text-text-primary">
+                {s.message} <span className="font-mono text-text-secondary">({s.brick})</span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Graph-Only Hot-Apply Banner when codeHash is unchanged and only graphHash changed */}
         {plan && (plan.action === "hot_apply_graphs" || lastDeployResult?.liveWithoutRedeploy) && (
           <div

@@ -5,6 +5,8 @@ import type { PlannedBrick, PlannedMigration, PlannedSetting } from "./plan-core
 import { DEPLOY_HISTORY_TABLE, DEPLOY_TABLE, MIGRATIONS_TABLE, fingerprintOf, readAccountState, uploadMetadata, versionAnnotationReader } from "./deploy.ts";
 import type { DeployInput } from "./deploy.ts";
 import { assetsHashOf } from "./assets.ts";
+import { checkAccountPlan, describeAccountPlanCheck, pendingPlanHints } from "../account-plan.ts";
+import type { AccountPlanCheck, BlueprintBricks } from "../account-plan.ts";
 
 // A read-only preview of what deploy() would change: every call made here is a GET or a SELECT (isWriteCall is false for all
 // of them), so a plan can be shown to the owner, or refused, before anything in the account is touched. deploy() calls it first
@@ -25,8 +27,19 @@ export interface DeployPlan {
   /** What deploy() refuses to do without being told otherwise: destructive migrations, unacknowledged major bumps, settings errors. */
   blocking: string[];
   empty: boolean;
+  /**
+   * Story 6.18: the account's plan and the manifests' suggestions for it (planHints), when a hint applied to this deploy
+   * (absent otherwise: the account was not read). Shown only: never a blocking item, never applied.
+   */
+  accountPlan?: AccountPlanCheck;
 }
-export type DeployPlanInput = DeployInput & { lock: ProjectLock };
+export type DeployPlanInput = DeployInput & {
+  lock: ProjectLock;
+  /** Story 6.18: the blueprint's bricks (with the settings it sets), so a plan hint is shown only for a setting left unset. */
+  blueprintBricks?: BlueprintBricks;
+  /** Story 6.18: false skips the account-plan read (deploy() plans with it off). Default: on, when `catalog` is given. */
+  accountPlanCheck?: boolean;
+};
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -124,9 +137,28 @@ export async function planDeploy(input: DeployPlanInput): Promise<DeployPlan> {
     else if (!current || worker.changed) action = "update";
   }
 
+  // Story 6.18: a suggestion from a manifest's planHints when the account is on that plan (read with the deploy token;
+  // without Billing Read it is "plan unknown"). Never blocking.
+  const hints =
+    input.catalog && input.accountPlanCheck !== false
+      ? pendingPlanHints({ catalog: input.catalog, lock, previousLock: deployedLock, blueprintBricks: input.blueprintBricks ?? null })
+      : [];
+  const accountPlan = await checkAccountPlan(hints, () => client.getAccountSubscriptions());
+
   const rollbackTo = recorded?.last_good_version_id ?? recorded?.version_id ?? null;
   const empty = migrations.length === 0 && bricks.length === 0 && settings.length === 0 && !worker.changed && action === "none" && blocking.length === 0;
-  return { migrations, bricks, settings, ...(settingsUpgrade ? { settingsUpgrade } : {}), worker, workflow: { action }, rollbackTo, blocking, empty };
+  return {
+    migrations,
+    bricks,
+    settings,
+    ...(settingsUpgrade ? { settingsUpgrade } : {}),
+    worker,
+    workflow: { action },
+    rollbackTo,
+    blocking,
+    empty,
+    ...(accountPlan ? { accountPlan } : {}),
+  };
 }
 
 type Shaped = { type: string; name: string; workflowName?: string; className?: string };
@@ -145,5 +177,5 @@ function shapeDeployedBinding(b: Shaped): Shaped {
 
 /** The plan as text for a person: one line per difference. */
 export function formatPlan(plan: DeployPlan): string {
-  return describePlan(plan);
+  return [describePlan(plan), ...describeAccountPlanCheck(plan.accountPlan)].join("\n");
 }

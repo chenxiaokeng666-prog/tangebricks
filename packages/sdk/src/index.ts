@@ -149,6 +149,7 @@ export {
   hitRateLimit,
   rateLimit,
   rateLimitClientIp,
+  rateLimitIpKey,
   rateLimitStorageKey,
 } from "./rate-limit.ts";
 export type { RateLimitKey, RateLimitOptions, RateLimitResult, RateLimitRule } from "./rate-limit.ts";

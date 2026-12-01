@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "ef6d121c1b6aa782e70a19240de1997ebdf176460e3edcbc786bfacdb14db3d8",
+  "catalogVersion": "d7591960eb3323bb29af8ee87ccbb5588f016c648787d3e6ad5b0cb007ad2257",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -579,7 +579,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.4.0",
+        "version": "2.5.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -588,12 +588,14 @@ export const catalog: Catalog = {
         ],
         "requires": [],
         "migrations": [
-          "migrations/0001_core_auth.sql"
+          "migrations/0001_core_auth.sql",
+          "migrations/0002_passkeys.sql"
         ],
         "routePrefixes": [
           "auth"
         ],
         "npmDependencies": {
+          "@better-auth/passkey": "1.7.27",
           "better-auth": "1.7.27",
           "hono": "4.13.20",
           "zod": "4.6.7"
@@ -633,7 +635,7 @@ export const catalog: Catalog = {
         "ui": {
           "displayName": "Core Authentication",
           "category": "identity",
-          "summary": "Passwordless sign-in (email codes, links, GitHub, Google) on Better Auth; passwords on the paid profile. Default outbox stores emails.",
+          "summary": "Passwordless sign-in (email codes, links, passkeys, GitHub, Google) on Better Auth; passwords on the paid profile. Outbox stores emails.",
           "maturity": "production",
           "behaviourTest": "test/better-auth.test.ts",
           "keywords": [
@@ -648,7 +650,7 @@ export const catalog: Catalog = {
             "email-otp",
             "passwordless",
             "google",
-            "turnstile"
+            "passkeys"
           ]
         },
         "secrets": [
@@ -693,6 +695,10 @@ export const catalog: Catalog = {
           {
             "table": "verification",
             "reason": "Global Better Auth OAuth state and verification tokens created before workspace context exists."
+          },
+          {
+            "table": "passkey",
+            "reason": "Global Better Auth passkeys (WebAuthn public keys) of global user records, used to sign in before any workspace is chosen."
           }
         ],
         "rateLimits": [
@@ -911,6 +917,51 @@ export const catalog: Catalog = {
             "windowSeconds": 600,
             "key": "ip",
             "failClosed": true
+          },
+          {
+            "method": "GET",
+            "path": "/auth/passkey/generate-authenticate-options",
+            "bucket": "auth-passkey-options-ip",
+            "limit": 30,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "GET",
+            "path": "/auth/passkey/generate-authenticate-options",
+            "bucket": "auth-passkey-options-global",
+            "limit": 300,
+            "windowSeconds": 600,
+            "key": "global",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/passkey/verify-authentication",
+            "bucket": "auth-passkey-sign-in-ip",
+            "limit": 20,
+            "windowSeconds": 600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "GET",
+            "path": "/auth/passkey/generate-register-options",
+            "bucket": "auth-passkey-register-options-ip",
+            "limit": 10,
+            "windowSeconds": 3600,
+            "key": "ip",
+            "failClosed": true
+          },
+          {
+            "method": "POST",
+            "path": "/auth/passkey/verify-registration",
+            "bucket": "auth-passkey-register-ip",
+            "limit": 10,
+            "windowSeconds": 3600,
+            "key": "ip",
+            "failClosed": true
           }
         ],
         "privacy": {
@@ -981,6 +1032,14 @@ export const catalog: Catalog = {
             "message": "authProfile free signs people in by emailed code, so it needs an email sender: enable omnichannel-outbound (transactional-email), or set authProfile paid"
           }
         ],
+        "planHints": [
+          {
+            "setting": "authProfile",
+            "plan": "workers-paid",
+            "suggest": "paid",
+            "message": "This account is on Workers Paid; you can set authProfile: paid to allow passwords"
+          }
+        ],
         "worker": {
           "package": "@tangebricks/core-auth",
           "guard": {
@@ -1023,7 +1082,8 @@ export const catalog: Catalog = {
         }
       },
       "files": {
-        "migrations/0001_core_auth.sql": "-- Better Auth core schema for Cloudflare D1 (SQLite)\n-- Generated and verified via `better-auth/db/migration` (`getMigrations().compileMigrations()`)\n\nCREATE TABLE IF NOT EXISTS \"user\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"name\" text NOT NULL,\n  \"email\" text NOT NULL UNIQUE,\n  \"emailVerified\" integer NOT NULL DEFAULT 0,\n  \"image\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"session\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"expiresAt\" date NOT NULL,\n  \"token\" text NOT NULL UNIQUE,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL,\n  \"ipAddress\" text,\n  \"userAgent\" text,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE\n);\n\nCREATE TABLE IF NOT EXISTS \"account\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"accountId\" text NOT NULL,\n  \"providerId\" text NOT NULL,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE,\n  \"accessToken\" text,\n  \"refreshToken\" text,\n  \"idToken\" text,\n  \"accessTokenExpiresAt\" date,\n  \"refreshTokenExpiresAt\" date,\n  \"scope\" text,\n  \"password\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"verification\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"identifier\" text NOT NULL,\n  \"value\" text NOT NULL,\n  \"expiresAt\" date NOT NULL,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE INDEX IF NOT EXISTS \"session_userId_idx\" ON \"session\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"account_userId_idx\" ON \"account\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"verification_identifier_idx\" ON \"verification\" (\"identifier\");\n"
+        "migrations/0001_core_auth.sql": "-- Better Auth core schema for Cloudflare D1 (SQLite)\n-- Generated and verified via `better-auth/db/migration` (`getMigrations().compileMigrations()`)\n\nCREATE TABLE IF NOT EXISTS \"user\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"name\" text NOT NULL,\n  \"email\" text NOT NULL UNIQUE,\n  \"emailVerified\" integer NOT NULL DEFAULT 0,\n  \"image\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"session\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"expiresAt\" date NOT NULL,\n  \"token\" text NOT NULL UNIQUE,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL,\n  \"ipAddress\" text,\n  \"userAgent\" text,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE\n);\n\nCREATE TABLE IF NOT EXISTS \"account\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"accountId\" text NOT NULL,\n  \"providerId\" text NOT NULL,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE,\n  \"accessToken\" text,\n  \"refreshToken\" text,\n  \"idToken\" text,\n  \"accessTokenExpiresAt\" date,\n  \"refreshTokenExpiresAt\" date,\n  \"scope\" text,\n  \"password\" text,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS \"verification\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"identifier\" text NOT NULL,\n  \"value\" text NOT NULL,\n  \"expiresAt\" date NOT NULL,\n  \"createdAt\" date NOT NULL,\n  \"updatedAt\" date NOT NULL\n);\n\nCREATE INDEX IF NOT EXISTS \"session_userId_idx\" ON \"session\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"account_userId_idx\" ON \"account\" (\"userId\");\nCREATE INDEX IF NOT EXISTS \"verification_identifier_idx\" ON \"verification\" (\"identifier\");\n",
+        "migrations/0002_passkeys.sql": "-- core-auth 0002 (story 6.18): passkeys, the table of @better-auth/passkey (Better Auth's passkey plugin), for D1.\n--\n-- One row per registered passkey (a WebAuthn credential): its public key (no secret is stored), the signature counter\n-- and backup state as Better Auth records them. Global like the other identity tables. A passkey belongs to exactly one\n-- user (credentialID is UNIQUE, which Better Auth's own schema leaves to an index), and goes with its user.\n\nCREATE TABLE IF NOT EXISTS \"passkey\" (\n  \"id\" text NOT NULL PRIMARY KEY,\n  \"name\" text,\n  \"publicKey\" text NOT NULL,\n  \"userId\" text NOT NULL REFERENCES \"user\" (\"id\") ON DELETE CASCADE,\n  \"credentialID\" text NOT NULL UNIQUE,\n  \"counter\" integer NOT NULL,\n  \"deviceType\" text NOT NULL,\n  \"backedUp\" integer NOT NULL,\n  \"transports\" text,\n  \"createdAt\" date,\n  \"aaguid\" text\n);\n\nCREATE INDEX IF NOT EXISTS \"passkey_userId_idx\" ON \"passkey\" (\"userId\");\n"
       }
     },
     "credit-wallet": {

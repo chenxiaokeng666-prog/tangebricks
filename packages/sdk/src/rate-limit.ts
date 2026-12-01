@@ -51,7 +51,11 @@ export const PX_RATE_LIMITS_DDL = [
  * - `field:<name>`: that JSON body field, lower-cased and trimmed, else the IP;
  * - `param:<name>`: that route param, else the IP.
  */
-export type RateLimitKey = "ip" | "workspace" | "user" | `field:${string}` | `param:${string}`;
+/**
+ * What a rule counts by. Story 6.18: "global" is one counter for every caller (a route-wide cap behind the per-caller
+ * limits), and an "ip" key counts an IPv6 address by its /64 (one subscriber's whole network), see `rateLimitIpKey`.
+ */
+export type RateLimitKey = "ip" | "global" | "workspace" | "user" | `field:${string}` | `param:${string}`;
 
 export interface RateLimitRule {
   /** The counter's name. Each bucket counts separately, and `PX_RATE_LIMITS` overrides by bucket. */
@@ -99,6 +103,32 @@ export function rateLimitClientIp(headers: Headers): string {
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   if (forwarded) return forwarded;
   return "unknown";
+}
+
+/**
+ * Story 6.18: the address a per-IP limit counts by. An IPv4 address (an IPv4-mapped IPv6 one included) as it is; an IPv6
+ * address by its /64 prefix, since one subscriber usually holds a whole /64 and could otherwise take a fresh address for
+ * every request. Anything that does not parse as IPv6 (for example "unknown") is kept as it is.
+ */
+export function rateLimitIpKey(ip: string): string {
+  const value = ip.trim().toLowerCase();
+  if (!value.includes(":")) return value;
+  const mapped = /^(?:::|(?:0{1,4}:){5})ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(value);
+  if (mapped) return mapped[1]!;
+  const zoneless = value.split("%")[0]!;
+  const halves = zoneless.split("::");
+  if (halves.length > 2) return value;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  if (tail.some((g) => g.includes(".")) || head.some((g) => g.includes("."))) return value;
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? head.length !== 8 : missing < 1) return value;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...tail];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return value;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
 }
 
 /** The stored key: `${bucket}:${sha256(keyValue)}`. */
@@ -211,7 +241,9 @@ async function bodyField(c: Parameters<MiddlewareHandler>[0], field: string): Pr
 }
 
 /** The value a request is counted by, tagged with its kind so an IP fallback never shares a count with a field value. */
-async function keyValueFor(c: Parameters<MiddlewareHandler>[0], key: RateLimitKey, ip: string): Promise<string> {
+async function keyValueFor(c: Parameters<MiddlewareHandler>[0], key: RateLimitKey, rawIp: string): Promise<string> {
+  const ip = rateLimitIpKey(rawIp);
+  if (key === "global") return "global";
   if (key === "workspace") {
     const ws = verifiedWorkspaceId(c);
     return ws ? `workspace:${ws}` : `ip:${ip}`;

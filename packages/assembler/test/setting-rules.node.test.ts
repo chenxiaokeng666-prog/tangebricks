@@ -101,6 +101,24 @@ describe("setting rules (story 6.17)", () => {
     const withUpgrade = (upgradeDefault: unknown) => ({ ...base, settings: { mode: { type: "enum", values: ["a", "b"], default: "a", upgradeDefault } } });
     expect(ManifestSchema.safeParse(withUpgrade("b")).success).toBe(true);
     expect(ManifestSchema.safeParse(withUpgrade("c")).success).toBe(false);
+    // Story 6.18: a plan hint names one of the brick's own settings and suggests a value it accepts.
+    const hint = (h: Record<string, unknown>) => ({
+      ...base,
+      planHints: [{ setting: "mode", plan: "workers-paid", suggest: "b", message: "This account is on Workers Paid; you can set mode: b", ...h }],
+    });
+    expect(ManifestSchema.safeParse(hint({})).success).toBe(true);
+    expect(ManifestSchema.safeParse(hint({ setting: "other" })).success).toBe(false);
+    expect(ManifestSchema.safeParse(hint({ suggest: "c" })).success).toBe(false);
+    expect(ManifestSchema.safeParse(hint({ plan: "enterprise" })).success).toBe(false);
+    expect(ManifestSchema.safeParse(hint({ message: "<script>" })).success).toBe(false);
+    expect(catalog.bricks["core-auth"]!.manifest.planHints).toEqual([
+      {
+        setting: "authProfile",
+        plan: "workers-paid",
+        suggest: "paid",
+        message: "This account is on Workers Paid; you can set authProfile: paid to allow passwords",
+      },
+    ]);
   });
 });
 

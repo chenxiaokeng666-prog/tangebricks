@@ -337,7 +337,7 @@ const rateLimitDefinition = z.strictObject({
   bucket: z.string().regex(RATE_LIMIT_BUCKET),
   limit: z.number().int().positive().max(1_000_000),
   windowSeconds: z.number().int().positive().max(86_400),
-  key: z.union([z.enum(["ip", "workspace", "user"]), z.string().regex(RATE_LIMIT_FIELD_OR_PARAM_KEY)]),
+  key: z.union([z.enum(["ip", "global", "workspace", "user"]), z.string().regex(RATE_LIMIT_FIELD_OR_PARAM_KEY)]),
   failClosed: z.boolean().optional(),
 });
 export type BrickRateLimitDefinition = z.infer<typeof rateLimitDefinition>;
@@ -1414,6 +1414,22 @@ export const ManifestSchema = z
       )
       .max(20)
       .optional(),
+    /**
+     * Story 6.18: suggestions a deploy plan shows when the Cloudflare account is on a plan (read with the deploy token, never
+     * required) and the blueprint leaves `setting` unset: "you can set `setting` to `suggest`", with `message`. Shown,
+     * never applied. Only the plan named here is detected (`workers-paid`: a Workers Paid subscription).
+     */
+    planHints: z
+      .array(
+        z.strictObject({
+          setting: identifier,
+          plan: z.enum(["workers-paid"]),
+          suggest: z.union([z.string().max(512), z.number(), z.boolean()]),
+          message: z.string().min(10).max(200).regex(SAFE_TEXT),
+        }),
+      )
+      .max(5)
+      .optional(),
     worker: z.strictObject({
       package: z.string().regex(PACKAGE_NAME),
       /**
@@ -1537,6 +1553,24 @@ export const ManifestSchema = z
         if ("setting" in condition && !(condition.setting in m.settings))
           problem(`settingRules[${i}] names "${condition.setting}", which is not a setting of this brick`, ["settingRules", i]);
       }
+    });
+    // Story 6.18: a plan hint names one of this brick's own settings and suggests a value that setting accepts.
+    (m.planHints ?? []).forEach((hint, i) => {
+      const sDef = m.settings[hint.setting];
+      if (!sDef) {
+        problem(`planHints[${i}] names "${hint.setting}", which is not a setting of this brick`, ["planHints", i]);
+        return;
+      }
+      const v = hint.suggest;
+      const ok =
+        sDef.type === "enum"
+          ? typeof v === "string" && sDef.values.includes(v)
+          : sDef.type === "integer"
+            ? typeof v === "number" && Number.isSafeInteger(v) && v >= sDef.min && v <= sDef.max
+            : sDef.type === "boolean"
+              ? typeof v === "boolean"
+              : typeof v === "string" && v.length <= sDef.maxLength && (sDef.pattern === undefined || new RegExp(sDef.pattern).test(v));
+      if (!ok) problem(`planHints[${i}] suggests a value setting "${hint.setting}" does not accept`, ["planHints", i, "suggest"]);
     });
     if (m.worker.approvalGuard) {
       const gate = m.worker.approvalGuard;
