@@ -96,7 +96,8 @@ describe("passkeys in the bundled reference app (workerd)", () => {
   const origin = "http://deployed.invalid";
   const jar = new Map<string, string>();
   async function call(method: string, path: string, body?: unknown, key = false) {
-    const headers: Record<string, string> = { origin };
+    // Its own client address: Better Auth's per-address limiter (3 code sends a minute) does not count the other tests' sends.
+    const headers: Record<string, string> = { origin, "cf-connecting-ip": "203.0.113.50" };
     if (jar.size > 0) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
     if (body !== undefined) headers["content-type"] = "application/json";
     if (key) headers[KEY_HEADER] = KEY;
@@ -128,7 +129,8 @@ describe("passkeys in the bundled reference app (workerd)", () => {
     // The app mails after it answers; the outbox is read with the key (never by the browser). A new code each time.
     const seen = new Set<string>();
     async function emailedCode(): Promise<string> {
-      expect((await call("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" })).status).toBe(200);
+      const sent = await call("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+      expect(sent.status, JSON.stringify(sent.json)).toBe(200);
       for (let i = 0; i < 50; i++) {
         const outbox = await call("GET", `/api/message-outbox?recipient=${encodeURIComponent(email)}`, undefined, true);
         const mail = (outbox.json.messages as Array<{ kind: string; body: string }> | undefined)?.find((m) => m.kind === "email-otp");
@@ -173,6 +175,12 @@ describe("passkeys in the bundled reference app (workerd)", () => {
     expect((me.json.user as { id: string }).id).toBe(userId);
     // The same assertion again: its challenge was consumed.
     expect((await call("POST", "/api/auth/passkey/verify-authentication", { response: assertion })).status).toBe(400);
+    // Story 6.18: after requests served with the passkey plugin mounted, the code path (served without it) still mails a
+    // new code to this existing, verified user and signs them in: the two Better Auth configurations share the database.
+    expect((await call("POST", "/api/auth/sign-out", {})).status).toBe(200);
+    const again = await call("POST", "/api/auth/sign-in/email-otp", { email, otp: await emailedCode() });
+    expect(again.status, JSON.stringify(again.json)).toBe(200);
+    expect((again.json.user as { id: string }).id).toBe(userId);
   });
 });
 

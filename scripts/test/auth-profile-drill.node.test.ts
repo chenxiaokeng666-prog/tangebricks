@@ -282,3 +282,66 @@ describe("tail failures (story 6.18)", () => {
     expect(scrubTailText("x".repeat(400)).length).toBeLessThanOrEqual(300);
   });
 });
+
+// Story 6.18: a missing code mail explains itself, and a refused outbox read before the send cannot hide the new mail.
+describe("code mail diagnostics (story 6.18)", () => {
+  test("refused outbox reads are counted; the new mail is told apart by its body, not by a count", async () => {
+    const outbox: Array<{ kind: string; body: string }> = [{ kind: "email-otp", body: "Your sign-in code is 111111" }];
+    let reads = 0;
+    const client: AppClient = {
+      jar: new Map(),
+      async request(_method, path) {
+        if (path.endsWith("/send-verification-otp")) outbox.unshift({ kind: "email-otp", body: "Your sign-in code is 222222" });
+        return { status: 200, text: "{}", json: {} };
+      },
+    };
+    const result = await signInByEmailCode({
+      client,
+      email: "ada@example.test",
+      origin: "https://app.example.test",
+      accessKey: "k".repeat(32),
+      keyHeader: "x-poc-key",
+      sleep: async () => undefined,
+      pollTimeoutMs: 1_000,
+      pollIntervalMs: 1,
+      workerFetch: async () => {
+        reads += 1;
+        // The first read (before the send) and the next one are refused.
+        if (reads <= 2) return new Response(JSON.stringify({ code: "RATE_LIMITED" }), { status: 429 });
+        return new Response(JSON.stringify({ messages: outbox }), { status: 200 });
+      },
+    });
+    expect(result).toMatchObject({ sent: 200, mailFound: true, code: "222222", diagnostics: { sendCode: null, outboxReads: 3, outboxRefusals: [429, 429] } });
+  });
+
+  test("a refused send names its code; no mail means no code and the refusals are kept", async () => {
+    const client: AppClient = {
+      jar: new Map(),
+      async request(_method, path) {
+        if (path.endsWith("/send-verification-otp")) return { status: 429, text: "{}", json: { code: "RATE_LIMITED" } };
+        return { status: 400, text: "{}", json: {} };
+      },
+    };
+    let now = 0;
+    const realNow = Date.now;
+    Date.now = () => (now += 600);
+    try {
+      const result = await signInByEmailCode({
+        client,
+        email: "ada@example.test",
+        origin: "https://app.example.test",
+        accessKey: "k".repeat(32),
+        keyHeader: "x-poc-key",
+        sleep: async () => undefined,
+        pollTimeoutMs: 2_000,
+        pollIntervalMs: 1,
+        workerFetch: async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }),
+      });
+      expect(result.mailFound).toBe(false);
+      expect(result.diagnostics.sendCode).toBe("RATE_LIMITED");
+      expect(result.diagnostics.outboxRefusals.every((s) => s === 503)).toBe(true);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+});

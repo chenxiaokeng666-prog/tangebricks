@@ -1833,6 +1833,11 @@ async function runReferenceAppProof(p: {
     },
     passwordSignUp: { status: passwordSignUp.status, code: (passwordSignUp.json.error as { code?: string } | undefined)?.code ?? null },
     codeMails: { signUp: codeSignUp.mailFound, signIn: codeSignIn.mailFound },
+    // Story 6.18: why a code mail was missing: each send's status and error code, and the outbox reads that were refused.
+    codeSends: {
+      signUp: { status: codeSignUp.sent, ...codeSignUp.diagnostics },
+      signIn: { status: codeSignIn.sent, ...codeSignIn.diagnostics },
+    },
     signUp: signUp.status,
     signOut: signOut.status,
     signIn: signIn.status,
@@ -1868,7 +1873,7 @@ async function runReferenceAppProof(p: {
   // (exceptions, their first stack lines, error logs; scrubbed of codes, tokens and emails) go into the refusal and the
   // evidence. Tail events arrive a few seconds after the request.
   const failuresFromTail = async () => {
-    if (!tail || (signUp.status === 200 && signIn.status === 200)) return undefined;
+    if (!tail || (signUp.status === 200 && signIn.status === 200 && codeSignUp.mailFound && codeSignIn.mailFound)) return undefined;
     await p.sleep(Math.min(10_000, p.pollTimeoutMs));
     return tailFailures(tail.events, "/api/auth/", (t) => Object.values(p.secrets).reduce((acc, v) => (v ? acc.split(v).join("[secret]") : acc), t));
   };

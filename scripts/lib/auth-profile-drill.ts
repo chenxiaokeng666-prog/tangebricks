@@ -59,6 +59,11 @@ export interface CodeSignIn {
   mailFound: boolean;
   code: string;
   signIn: Awaited<ReturnType<AppClient["request"]>>;
+  /**
+   * Story 6.18: what explains a missing mail: the send's error code (when it was refused), how many outbox reads were made,
+   * and every outbox status other than 200 seen while waiting (a 429 or 503 there hides a mail that did arrive).
+   */
+  diagnostics: { sendCode: string | null; outboxReads: number; outboxRefusals: number[] };
 }
 
 /**
@@ -67,17 +72,38 @@ export interface CodeSignIn {
  * cookie jar gets the session.
  */
 export async function signInByEmailCode(p: OutboxAccess & { client: AppClient; email: string; name?: string }): Promise<CodeSignIn> {
-  const before = (await readOutbox(p, p.email)).messages.filter((m) => m.kind === "email-otp").length;
+  const outboxRefusals: number[] = [];
+  let outboxReads = 0;
+  const read = async () => {
+    const box = await readOutbox(p, p.email);
+    outboxReads += 1;
+    if (box.status !== 200) outboxRefusals.push(box.status);
+    return box;
+  };
+  // Story 6.18: the mails already there, by body (not a count): a refused read before the send must not hide the new mail.
+  const first = await read();
+  const known = new Set(first.messages.filter((m) => m.kind === "email-otp").map((m) => m.body ?? ""));
   const send = await p.client.request("POST", "/api/auth/email-otp/send-verification-otp", { email: p.email, type: "sign-in" });
-  let mails: Mail[] = [];
+  let fresh: Mail | undefined;
   for (const started = Date.now(); Date.now() - started < p.pollTimeoutMs; await p.sleep(p.pollIntervalMs)) {
-    mails = (await readOutbox(p, p.email)).messages.filter((m) => m.kind === "email-otp");
-    if (mails.length > before) break;
+    fresh = (await read()).messages.find((m) => m.kind === "email-otp" && !known.has(m.body ?? ""));
+    if (fresh) break;
   }
-  const mailFound = mails.length > before;
-  const code = mailFound ? codeInMail(mails[0]?.body ?? "") : "";
+  const mailFound = fresh !== undefined;
+  const code = mailFound ? codeInMail(fresh!.body ?? "") : "";
   const signIn = await p.client.request("POST", "/api/auth/sign-in/email-otp", { email: p.email, otp: code, ...(p.name ? { name: p.name } : {}) });
-  return { sent: send.status, mailFound, code, signIn };
+  const sendCode = (send.json.code ?? (send.json.error as { code?: unknown } | undefined)?.code) as unknown;
+  return {
+    sent: send.status,
+    mailFound,
+    code,
+    signIn,
+    diagnostics: {
+      sendCode: send.status === 200 ? null : typeof sendCode === "string" ? sendCode : null,
+      outboxReads,
+      outboxRefusals: outboxRefusals.slice(0, 20),
+    },
+  };
 }
 
 /**
@@ -219,7 +245,9 @@ export function tailFailures(events: TailEvent[], pathPrefix: string, redact?: (
     const status = typeof e.event?.response?.status === "number" ? e.event.response.status : null;
     const outcome = String(e.outcome ?? "");
     const exceptions = e.exceptions ?? [];
-    if (outcome === "ok" && (status === null || status < 500) && exceptions.length === 0) continue;
+    // Story 6.18: an answer that looked fine can still log an error (a mail sent after the answer, in waitUntil, that failed).
+    const errorLogged = (e.logs ?? []).some((l) => l.level === "error");
+    if (outcome === "ok" && (status === null || status < 500) && exceptions.length === 0 && !errorLogged) continue;
     const text = (v: unknown) => scrubTailText(typeof v === "string" ? v : JSON.stringify(v ?? ""), redact);
     out.push({
       method: String(e.event?.request?.method ?? ""),
