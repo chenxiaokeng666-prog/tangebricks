@@ -107,6 +107,52 @@ curl -X POST "$APP/api/auth/magic-link/confirm" -H "Origin: $APP" -H "Content-Ty
   sign-in link 20 per 10 minutes per IP; opening Better Auth's reset and sign-in link routes 20 per 10 minutes per IP.
   Better Auth's own limiter adds 3 per 10 s on `/sign-in/*`.
 
+## Password hashes (story 6.10)
+
+Each stored password hash says how it was made, so the parameters can change without locking anyone out:
+
+```text
+v2$scrypt$ln=13,r=8,p=10$<salt: 16 bytes hex>$<key: 32 bytes hex>     current (ln is log2 of N)
+<salt: 32 hex>:<key: 128 hex>                                           legacy: Better Auth's default, N=2^14 r=16 p=1
+```
+
+- **Rehash on sign-in.** When a legacy hash, or a v2 hash with older parameters, verifies (sign-in, or the current
+  password on a password change), core-auth hashes the password again with the current parameters and stores it in the
+  same request. The update only replaces the exact hash that verified, so a password changed meanwhile is never
+  overwritten. It is best-effort: a failure is logged as `REHASH_FAILED` and the sign-in still succeeds. Every write of
+  a new password (sign-up, reset, change) stores the current format; a sign-in link stores no password.
+- **Strict parsing.** Anything that is not exactly one of the two formats does not verify, and never throws: a corrupt
+  stored hash is a failed sign-in (401), not a 500. A v2 hash's parameters must stay within 32 MiB of scrypt memory
+  (128·N·r) and 2^20 work (N·r·p), checked before scrypt runs, so a tampered row cannot make a sign-in allocate or spin
+  without bound. Keys are compared in constant time. Nothing logs a password or a hash.
+- **Accounts that never sign in again** keep their legacy hash, which still verifies. A password reset also replaces it.
+
+### Why these parameters
+
+Measured in workerd (Miniflare) with `pnpm auth:hash-bench`, one hash per request, median of 15 (one developer
+machine; the platform's CPU is in the same range but not identical):
+
+| Candidate | ms | OWASP (2026) | Note |
+| --- | ---: | --- | --- |
+| scrypt N=2^14 r=16 p=1 (legacy, Better Auth's default) | 74 | below: 2/5 of the minimum work | 32 MiB |
+| scrypt N=2^14 r=8 p=1 | 39 | below: 1/5 of the minimum work | 16 MiB |
+| **scrypt N=2^13 r=8 p=10 (current)** | **154** | **minimum** | **8 MiB** |
+| scrypt N=2^14 r=8 p=5 | 161 | minimum | 16 MiB |
+| scrypt N=2^15 r=8 p=3 | 199 | minimum | 32 MiB |
+| PBKDF2-SHA256 600,000 (WebCrypto) | 295 | minimum | above the platform's PBKDF2 iteration cap (reported as 100,000) |
+| PBKDF2-SHA256 100,000 (WebCrypto) | 51 | below: 1/6 of the minimum | |
+| PBKDF2-SHA512 220,000 (WebCrypto) | 137 | minimum | above the platform's PBKDF2 iteration cap |
+
+The trade-off, honestly: **no option that meets OWASP's current minimum is cheaper in CPU than the legacy hash.**
+OWASP's scrypt minimums all ask for N·r·p of about 2^19.3 to 2^20, and the legacy default is 2^18, so it was already
+below the minimum; the cheaper candidates are further below it. The current parameters are the cheapest OWASP scrypt
+minimum: about twice the legacy CPU per hash (one sign-up or sign-in, about 155 ms), with a quarter of its memory
+(8 MiB instead of 32 MiB, so concurrent sign-ins in one isolate are far from the 128 MB limit). PBKDF2 at OWASP's
+counts is either slower or beyond what the platform accepts. No password hash at an OWASP minimum fits the Workers
+Free plan's 10 ms CPU limit; an app that signs people up should run on a plan with a higher CPU limit. Changing
+`CURRENT_SCRYPT` in `src/password.ts` is safe at any time: existing hashes keep verifying and move to the new
+parameters on their next sign-in.
+
 ## Conformance
 
 `test/conformance.workerd.test.ts` runs the shared brick conformance kit (migrations, idempotent writes, the error

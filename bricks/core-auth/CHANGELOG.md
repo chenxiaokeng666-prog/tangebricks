@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.3.0 — versioned password hashes, rehashed on sign-in (story 6.10)
+
+### Changed
+
+- New password hashes (sign-up, password reset, change password) carry their algorithm and parameters:
+  `v2$scrypt$ln=13,r=8,p=10$<salt>$<key>`, scrypt at N=2^13, r=8, p=10 (one of OWASP's equivalent scrypt minimums;
+  8 MiB of memory instead of 32 MiB). Hashing goes through Better Auth's `emailAndPassword.password.hash`/`verify`
+  options; nothing is forked.
+- A hash with no version prefix (Better Auth's default: scrypt N=2^14, r=16, p=1) still verifies with those parameters.
+  When it, or a v2 hash with older parameters, verifies on a sign-in or a password change, the password is rehashed
+  with the current parameters and stored in the same request (compare-and-set on the old hash). A failed rehash is
+  logged as `REHASH_FAILED` and never fails the sign-in.
+- The parser is strict: a stored hash that is not exactly one of the two formats, or whose scrypt parameters exceed the
+  limits (at most 32 MiB of memory and 2^20 work), does not verify. A malformed stored hash is now a 401 on sign-in,
+  where Better Auth's default threw (a 500). Keys are compared in constant time.
+- CPU: a current hash takes about twice the time of the legacy one (measured with `pnpm auth:hash-bench`; see the
+  README). A legacy account's first sign-in after this release does both once.
+
 ## Unreleased — story 3.8
 
 - Manifest only: each `permissionExempt` entry names its `kind` (`"auth"`), so the app's MCP tools exclude routes by type

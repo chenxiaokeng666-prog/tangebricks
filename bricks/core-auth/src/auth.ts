@@ -4,6 +4,7 @@ import { bearer } from "better-auth/plugins/bearer";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { allowedOriginsFromEnv, hardenedBetterAuthOptions, hashedSessionDatabase, sessionCookieSecure } from "@tangebricks/sdk";
 import type { AuthUser, D1Like, TransactionalEmail, TransactionalEmailSender } from "@tangebricks/sdk";
+import { hashPassword, verifyPasswordHash } from "./password.ts";
 
 export type { AuthUser };
 
@@ -114,6 +115,20 @@ function magicLinkEmail(to: string, userId: string, url: string): TransactionalE
   };
 }
 
+/**
+ * Story 6.10: replaces a credential's stored hash that just verified (legacy or older parameters) with one in the current
+ * format. Compare-and-set on the old hash, so a password changed meanwhile is never overwritten. Best-effort: a failure
+ * is logged by code only (never the password or a hash) and never fails the sign-in.
+ */
+async function rehashCredential(db: D1Like, storedHash: string, password: string): Promise<void> {
+  try {
+    const next = await hashPassword(password);
+    await db.prepare('UPDATE "account" SET "password" = ? WHERE "providerId" = ? AND "password" = ?').bind(next, "credential", storedHash).run();
+  } catch {
+    console.error("core-auth: password rehash skipped: REHASH_FAILED");
+  }
+}
+
 export interface AuthSession {
   id: string;
   userId: string;
@@ -177,6 +192,16 @@ export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurat
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
+      // Story 6.10: versioned hashes (src/password.ts). Every write of a password (sign-up, reset, change) stores the
+      // current format; a hash in an older format still verifies and is replaced in the same request.
+      password: {
+        hash: hashPassword,
+        verify: async ({ hash, password }: { hash: string; password: string }) => {
+          const result = await verifyPasswordHash(hash, password);
+          if (result.ok && result.needsRehash) await rehashCredential(env.DB, hash, password);
+          return result.ok;
+        },
+      },
       // Story 3.3: password reset by email, when a transactional-email provider is wired. Better Auth answers a known
       // and an unknown email alike; the token is single-use, expires, and travels only inside the email.
       ...(mailer

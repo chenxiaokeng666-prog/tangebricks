@@ -12,6 +12,8 @@ import authMigrationSql from "../migrations/0001_core_auth.sql?raw";
 import { MAGIC_LINK_TTL_SECONDS, RESET_PASSWORD_TOKEN_TTL_SECONDS, createAuthRoutes, sessionMiddleware } from "../src/index.ts";
 import type { AuthEnv } from "../src/index.ts";
 import manifest from "../brick.manifest.json";
+import { CURRENT_SCRYPT } from "../src/password.ts";
+import { hashPassword as betterAuthDefaultHash } from "better-auth/crypto";
 
 // Story 3.3: password reset and email sign-in links through the transactional-email capability (the omnichannel-outbound
 // outbox by default), with no enumeration, single-use expiring tokens, a safe link origin and rate limits.
@@ -241,6 +243,46 @@ describe("password reset by email (story 3.3)", () => {
     const res = await call(app, "POST", "/api/auth/request-password-reset", { body: { email: "ada@example.com", redirectTo: "https://evil.example/steal" } });
     expect(res.status).toBe(403);
     expect(await outboxFor(app, "ada@example.com")).toHaveLength(0);
+  });
+});
+
+describe("password hashes on the email paths (story 6.10)", () => {
+  const credentialHash = async (email: string) =>
+    (
+      await db
+        .prepare('SELECT a."password" AS password FROM "account" a JOIN "user" u ON u.id = a."userId" WHERE u.email = ? AND a."providerId" = \'credential\'')
+        .bind(email)
+        .first<{ password: string | null }>()
+    )?.password ?? null;
+  const CURRENT_PREFIX = `v2$scrypt$ln=${CURRENT_SCRYPT.ln},r=${CURRENT_SCRYPT.r},p=${CURRENT_SCRYPT.p}$`;
+
+  test("a reset over a legacy hash stores the current format, and the new password signs in", async () => {
+    const app = buildApp();
+    await signUp(app, "ada@example.com", "first-password-1");
+    await db
+      .prepare('UPDATE "account" SET "password" = ? WHERE "providerId" = \'credential\'')
+      .bind(await betterAuthDefaultHash("first-password-1"))
+      .run();
+    await call(app, "POST", "/api/auth/request-password-reset", { body: { email: "ada@example.com" } });
+    const token = fragmentToken(linkIn((await outboxFor(app, "ada@example.com"))[0]!.body), "reset-token");
+    expect((await call(app, "POST", "/api/auth/reset-password", { body: { token, newPassword: "second-password-2" } })).status).toBe(200);
+    const stored = await credentialHash("ada@example.com");
+    expect(stored?.startsWith(CURRENT_PREFIX)).toBe(true);
+    expect((await call(app, "POST", "/api/auth/sign-in/email", { body: { email: "ada@example.com", password: "second-password-2" } })).status).toBe(200);
+    expect(await credentialHash("ada@example.com")).toBe(stored);
+  });
+
+  test("a sign-in link stores no password and leaves the stored hash as it was; that password still signs in", async () => {
+    const app = buildApp();
+    await signUp(app, "ada@example.com", "first-password-1");
+    await db.prepare('UPDATE "user" SET "emailVerified" = 1').run();
+    const before = await credentialHash("ada@example.com");
+    expect(before?.startsWith(CURRENT_PREFIX)).toBe(true);
+    await call(app, "POST", "/api/auth/sign-in/magic-link", { body: { email: "ada@example.com" } });
+    const magic = (await outboxFor(app, "ada@example.com")).find((m) => m.kind === "magic-link")!;
+    expect((await confirmLink(app, fragmentToken(linkIn(magic.body), "magic-token"))).status).toBe(200);
+    expect(await credentialHash("ada@example.com")).toBe(before);
+    expect((await call(app, "POST", "/api/auth/sign-in/email", { body: { email: "ada@example.com", password: "first-password-1" } })).status).toBe(200);
   });
 });
 

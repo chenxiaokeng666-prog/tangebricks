@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "ddf7d3b6988460be443850d20e3b28422d2a0f5caafae81aa144d510a94a5fcc",
+  "catalogVersion": "68e87964a8f34ea8dc3733fe7d0f3dc70b97e3ef49b0de79904dec22117248aa",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -579,7 +579,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "core-auth",
-        "version": "2.2.0",
+        "version": "2.3.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
