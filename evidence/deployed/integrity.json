@@ -184,6 +184,11 @@
       "runTimestamp": "2026-11-26T07:37:20.114Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-eject-drill-result.json": {
+      "sha256": "bd510c6127d13c0628c894beebbaff976fb72aa0c9240bad65550bd02b011873",
+      "runTimestamp": "2026-12-01T07:24:34.229Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-reference-app-result.json": {
       "sha256": "edf0d97aec5413ebb7c4da542401a8584babfeafee27a7e64532d95540f69854",
       "runTimestamp": "2026-11-30T19:07:28.665Z",

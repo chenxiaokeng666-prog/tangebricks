@@ -232,6 +232,39 @@ test-only fixture patch: it exists only in the clone and is never released.
 The run's write guard allows a Time Travel restore only in this drill, only in its data-restore phase, and only of the
 production database the run created.
 
+### The eject drill (`--blueprint reference-ai-saas --eject-check`, story 6.6)
+
+```
+node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-dir <path-outside-repo>/studio-state --blueprint reference-ai-saas --eject-check --foreign-ledger <path-outside-repo>/<other-run>/ledger.json
+```
+
+It proves that an app running on Tangebricks can be [ejected](eject.md) and take over its own database. It makes no
+model call (llm-gateway runs with `dailyCallCap` 0, checked in the deployed build and in the ejected entry), no payment
+and no R2 write, and it uses one D1 database (preview's). It runs on its own: every other drill and check is refused with
+it. It needs `npm` on the machine and the npm registry (the ejected folder is installed with `npm ci`).
+
+1. The reference app is deployed to preview through Studio. A user signs up and creates a workspace.
+2. The project is exported from Studio and ejected to a temporary folder outside the repository. Its migrations must be
+   byte for byte the ones the preview deploy ran. `npm ci --ignore-scripts` installs it.
+3. Its `wrangler.jsonc` is pointed at the preview's D1 database, with the Worker name `px-tangebricks-test-<suffix>-ejected`.
+   Wrangler must first list the migrations as pending, and the folder's hand-over check must fail. The hand-over
+   (`adopt-database --remote`) must record every migration; a second run must write nothing; the check must then pass and
+   wrangler must list nothing pending.
+4. The ejected Worker is deployed with the folder's own `wrangler deploy --secrets-file` (a generated value for each
+   secret the app requires; the file is deleted right after) on the same D1.
+5. On the ejected Worker, `/readyz` must answer 200, the landing page must be served, the earlier user must sign in and see
+   their workspace, and a new user must sign up and create a workspace that Studio's preview Worker sees too.
+   `wrangler d1 migrations list` and `apply` must find nothing to apply, and both migration tables must list each
+   migration once.
+6. It tears down (the ejected Worker is in the ledger like everything else) and writes
+   `evidence/deployed/studio-eject-drill-result.json` and `studio-eject-drill-calls.json`.
+
+Wrangler is a separate process, so it reaches Cloudflare through a local proxy (`scripts/lib/wrangler-proxy.ts`, on
+127.0.0.1) that sends every request through the run's write guard. Wrangler is given a one-run proxy token, never the API
+token. npm, wrangler and the hand-over get only an allowlisted environment (PATH, HOME, USERPROFILE, SystemRoot, TEMP,
+TMP, APPDATA, LOCALAPPDATA, plus the proxy's settings); nothing else from the env file reaches them. The guard reads a D1 binding under either name
+(`database_id` from Studio, `id` from wrangler) and requires every id present to be one of the run's own databases.
+
 ### Another run's resources on the same account (`--foreign-ledger`)
 
 The run refuses to start when the account holds a `px-tangebricks-test-*` resource its own ledger does not list. When a

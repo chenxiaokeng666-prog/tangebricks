@@ -3,13 +3,15 @@
 //
 //   pnpm projectx eject <blueprint-file-or-preset> --out <dir> [--force] [--no-lockfile] [--date YYYY-MM-DD] [--allow-stub-identity]
 //
-// <blueprint-file-or-preset> is a blueprint JSON file, or the name of a preset in presets/ (for example
+// <blueprint-file-or-preset> is a blueprint JSON file, a Studio export (the JSON Studio's export gives), or the name of a preset in presets/ (for example
 // `reference-ai-saas` for presets/reference-ai-saas.blueprint.json). Relative paths are read from the folder the command
 // was started in (pnpm passes it as INIT_CWD), not from the repository root that pnpm runs scripts in.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalog } from "@tangebricks/assembler/catalog";
+import { toAssemblerBlueprint } from "@tangebricks/blueprint";
+import type { BlueprintState } from "@tangebricks/blueprint";
 import { planEject } from "./eject.ts";
 import { writeEject, writeLockfile } from "./write.ts";
 
@@ -63,6 +65,17 @@ export function blueprintPath(input: string, root: string = repoRoot, cwd: strin
   return existsSync(preset) ? preset : undefined;
 }
 
+/**
+ * The blueprint an input file holds. A Studio export (Studio's Export button, or GET /api/projects/<id>/export: a
+ * blueprint state with `exportedRevision`) becomes the blueprint Studio itself assembles and deploys; anything else is
+ * passed on as it is (the assembler checks it).
+ */
+export function blueprintFromInput(input: unknown): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input) || !("exportedRevision" in input)) return input;
+  const { exportedRevision: _revision, ...state } = input as Record<string, unknown>;
+  return toAssemblerBlueprint(state as unknown as BlueprintState);
+}
+
 function runEject(argv: string[]): number {
   const args = parseEjectArgs(argv);
   if (typeof args === "string") {
@@ -81,12 +94,19 @@ function runEject(argv: string[]): number {
     console.error(`projectx eject: ${path} is not valid JSON (${(error as Error).message})`);
     return 1;
   }
+  try {
+    blueprint = blueprintFromInput(blueprint);
+  } catch (error) {
+    console.error(`projectx eject: ${path} is not a valid Studio export (${(error as Error).message})`);
+    return 1;
+  }
   const plan = planEject({
     blueprint,
     catalog,
     repoRoot,
     date: args.date ?? new Date().toISOString().slice(0, 10),
     allowStubIdentity: args.allowStubIdentity,
+    lockfile: args.lockfile,
   });
   if (!plan.ok) {
     console.error(`projectx eject: refused\n  ${plan.errors.join("\n  ")}`);
@@ -103,7 +123,8 @@ function runEject(argv: string[]): number {
   if (lockProblem && args.lockfile) console.warn(`warning: no package-lock.json: ${lockProblem}`);
   console.log(
     `ejected ${plan.project} to ${out}: ${Object.keys(plan.files).length} files, vendored ${plan.vendored.join(", ")}\n` +
-      `next: cd ${out} && ${lockProblem ? "npm install" : "npm ci"} && npx wrangler dev`,
+      `next: cd ${out} && ${lockProblem ? "npm install" : "npm ci"} && npx wrangler dev\n` +
+      "taking over the database of an app deployed with Tangebricks: set database_id in wrangler.jsonc, then npm run adopt-database -- --remote (README)",
   );
   return 0;
 }

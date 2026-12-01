@@ -91,7 +91,11 @@ export function createGuardedFetch(params: {
       const type = String(b.type);
       if (PLAIN_BINDINGS.has(type)) continue;
       if (type === "d1") {
-        if (!dbIds.has(String(b.database_id))) refuse(`binding ${String(b.name)} names D1 ${String(b.database_id)}, which is not a database this run ledgered`);
+        // Studio's client names the database `database_id`; wrangler's upload names it `id` (story 6.6's ejected deploy).
+        // Whichever are present must all be this run's own.
+        const ids = [b.database_id, b.id].filter((v) => v !== undefined).map(String);
+        if (ids.length === 0) refuse(`binding ${String(b.name)} names no D1 database`);
+        for (const id of ids) if (!dbIds.has(id)) refuse(`binding ${String(b.name)} names D1 ${id}, which is not a database this run ledgered`);
       } else if (type === "workflow") {
         if (!ownName(b.workflow_name)) refuse(`binding ${String(b.name)} names Workflow "${String(b.workflow_name)}", which is not this run's`);
         if (b.script_name !== undefined && !ownName(b.script_name))

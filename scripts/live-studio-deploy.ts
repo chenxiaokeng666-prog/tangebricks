@@ -11,6 +11,7 @@
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --plan-check     story 3.7: plus one paid plan upgrade
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --upgrade-check  story 6.1: the upgrade drill (below)
 //   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --rollback-check  story 6.4: the rollback drill (below)
+//   node --env-file=<env> scripts/live-studio-deploy.ts --state-dir <folder> --blueprint reference-ai-saas --eject-check     story 6.6: the eject drill (below)
 //   (SIGINT or SIGTERM during any run tears down what the ledger lists before the process exits.)
 //
 // --blueprint core-auth (story 1.19) proves the safe secrets path instead: a core-auth project whose only secret value is
@@ -76,6 +77,18 @@
 // the one before it remains. No model call, no payment, no R2; two D1 databases. Its evidence is
 // studio-rollback-drill-result.json and studio-rollback-drill-calls.json.
 //
+// --eject-check (story 6.6, opt-in, reference-ai-saas only; on its own, with no other drill or check): the drill of the
+// escape hatch (scripts/lib/eject-drill-run.ts). The reference app is deployed to preview through Studio and a user and a
+// workspace are written; the project is exported from Studio and ejected to a temporary folder outside the repository
+// (installed with npm ci); its wrangler.jsonc is pointed at the preview's D1; the folder's own hand-over script records
+// the migrations that ran for wrangler (a second run writes nothing; wrangler then lists nothing pending); the ejected
+// Worker (px-tangebricks-test-<suffix>-ejected) is deployed with the folder's own wrangler on the same D1; on it /readyz
+// answers 200, the landing page is served, the earlier user signs in and sees their workspace, and a new user signs up
+// and creates a workspace that the Tangebricks deploy sees too; `wrangler d1 migrations list` and `apply` find nothing.
+// Wrangler reaches Cloudflare only through a local proxy into this run's guard, with a one-run proxy token (never the API
+// token). No model call (dailyCallCap 0, checked in both builds), no payment, no R2; one D1 database. Its evidence is
+// studio-eject-drill-result.json and studio-eject-drill-calls.json.
+//
 // Env (from an env file OUTSIDE the repositories, never printed): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (the scoped
 // deploy token), PX_TELEMETRY_SECRET (Studio's root secret; the Workers get only values derived from it).
 //
@@ -85,7 +98,8 @@
 // this script sends passes a guard that refuses any name without this run's own prefix, and every create is written to the
 // ledger before it is sent. At the end (and on failure) it tears down exactly what the ledger lists, and checks nothing is left.
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deriveWorkerAccessKey } from "../apps/studio-api/src/index.ts";
@@ -132,6 +146,9 @@ import type { UpgradeReleases } from "./lib/upgrade-drill.ts";
 import { readDeploymentOfBuild, readEnvironmentBuild, runUpgradeDrill } from "./lib/upgrade-drill-run.ts";
 import type { DrillReleases } from "./lib/upgrade-drill-run.ts";
 import { runRollbackDrill } from "./lib/rollback-drill-run.ts";
+import { nodeEjectTools, runEjectDrill } from "./lib/eject-drill-run.ts";
+import type { EjectDrillTools } from "./lib/eject-drill-run.ts";
+import { catalog as shippedCatalog } from "../packages/assembler/catalog.generated.ts";
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
 export { LiveProofRefusal, createGuardedFetch, nodeBundler, runTeardownOnly } from "./lib/live-studio.ts";
@@ -151,6 +168,9 @@ export const UPGRADE_DRILL_CALLS_FILE = "studio-upgrade-drill-calls.json";
 /** Story 6.4: the rollback drill's evidence (--blueprint reference-ai-saas --rollback-check). */
 export const ROLLBACK_DRILL_RESULT_FILE = "studio-rollback-drill-result.json";
 export const ROLLBACK_DRILL_CALLS_FILE = "studio-rollback-drill-calls.json";
+/** Story 6.6 (--eject-check): the eject drill's evidence. */
+export const EJECT_DRILL_RESULT_FILE = "studio-eject-drill-result.json";
+export const EJECT_DRILL_CALLS_FILE = "studio-eject-drill-calls.json";
 export const REFERENCE_TEMPLATE_ID = "reference-ai-saas";
 /** Story 3.5 (--llm-check): the most generate requests the script ever sends, whatever happens. */
 export const LIVE_LLM_MAX_GENERATE_REQUESTS = 5;
@@ -484,6 +504,12 @@ export interface LiveStudioDeployDeps {
    */
   rollbackCheck?: boolean;
   rollbackReleases?: DrillReleases;
+  /**
+   * Story 6.6 (--eject-check, reference-ai-saas only, on its own): the eject drill. `ejectTools` runs the ejected folder's
+   * npm, wrangler and hand-over script (nodeEjectTools: real child processes; the offline test stands in for them).
+   */
+  ejectCheck?: boolean;
+  ejectTools?: EjectDrillTools;
 }
 
 export interface LiveStudioDeployResult {
@@ -535,6 +561,14 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
       );
     if (!deps.rollbackReleases?.migration)
       throw new LiveProofRefusal("--rollback-check needs the drill's releases A and B, B with its additive migration; nothing was sent");
+  }
+  if (deps.ejectCheck) {
+    if (deps.blueprint !== "reference-ai-saas") throw new LiveProofRefusal("--eject-check runs only with --blueprint reference-ai-saas; nothing was sent");
+    if (deps.rollbackCheck || deps.upgradeCheck || deps.llmCheck || deps.paymentCheck || deps.planCheck)
+      throw new LiveProofRefusal(
+        "--eject-check makes no model call and no payment and is its own drill: it cannot run with --rollback-check, --upgrade-check, --llm-check, --payment-check or --plan-check; nothing was sent",
+      );
+    if (!deps.ejectTools) throw new LiveProofRefusal("--eject-check needs the tools that run the ejected folder; nothing was sent");
   }
   if (
     (deps.paymentCheck || deps.planCheck) &&
@@ -650,24 +684,29 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   const variant: LiveBlueprint = deps.blueprint ?? "invoice-flow";
   const upgradeDrill = deps.upgradeCheck === true && deps.upgradeReleases !== undefined;
   const rollbackDrill = deps.rollbackCheck === true && deps.rollbackReleases !== undefined;
+  const ejectDrill = deps.ejectCheck === true && deps.ejectTools !== undefined;
   const resultFile = upgradeDrill
     ? UPGRADE_DRILL_RESULT_FILE
     : rollbackDrill
       ? ROLLBACK_DRILL_RESULT_FILE
-      : variant === "core-auth"
-        ? CORE_AUTH_RESULT_FILE
-        : variant === "reference-ai-saas"
-          ? REFERENCE_APP_RESULT_FILE
-          : RESULT_FILE;
+      : ejectDrill
+        ? EJECT_DRILL_RESULT_FILE
+        : variant === "core-auth"
+          ? CORE_AUTH_RESULT_FILE
+          : variant === "reference-ai-saas"
+            ? REFERENCE_APP_RESULT_FILE
+            : RESULT_FILE;
   const callsFile = upgradeDrill
     ? UPGRADE_DRILL_CALLS_FILE
     : rollbackDrill
       ? ROLLBACK_DRILL_CALLS_FILE
-      : variant === "core-auth"
-        ? CORE_AUTH_CALLS_FILE
-        : variant === "reference-ai-saas"
-          ? REFERENCE_APP_CALLS_FILE
-          : CALLS_FILE;
+      : ejectDrill
+        ? EJECT_DRILL_CALLS_FILE
+        : variant === "core-auth"
+          ? CORE_AUTH_CALLS_FILE
+          : variant === "reference-ai-saas"
+            ? REFERENCE_APP_CALLS_FILE
+            : CALLS_FILE;
   const must = (what: string, ok: boolean, detail: unknown) => {
     if (!ok) throw new LiveProofRefusal(`${what} failed: ${hide(JSON.stringify(detail)).slice(0, 1200)}`);
   };
@@ -767,6 +806,53 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
           },
           llmCapsOps: referenceLlmCapsOps(false),
           llmCapsFromEntry,
+        });
+        result.completed = true;
+        break proof;
+      }
+
+      if (variant === "reference-ai-saas" && ejectDrill) {
+        // Story 6.6: the eject drill instead of the reference proof's own steps.
+        const previewDbName = `${ownPrefix}preview-db`;
+        const previewDatabase = async () => {
+          const found = (await rest.listDatabases(previewDbName)).find((d) => d.name === previewDbName);
+          if (!found) throw new LiveProofRefusal(`the preview database ${previewDbName} was not found`);
+          return { uuid: found.uuid, name: found.name };
+        };
+        await runEjectDrill({
+          call,
+          session,
+          orgId,
+          project,
+          ownPrefix,
+          accountId,
+          token,
+          guardedFetch,
+          steps,
+          secrets,
+          say,
+          must,
+          setPhase: (p) => (phase = p),
+          calls,
+          workerFetch: deps.workerFetch,
+          createCookieClient,
+          randomHex: deps.randomHex,
+          sleep,
+          pollTimeoutMs,
+          pollIntervalMs,
+          readGeneratedSecret: () => (deps.readGeneratedSecret ?? readGeneratedSecretFromVault)(studio, project, "BETTER_AUTH_SECRET"),
+          readEnvBuild: (envName) => readEnvironmentBuild(studio, project, envName),
+          previewDatabase,
+          queryPreviewDatabase: async (statements) => {
+            // read-only: the drill checks the database with SELECTs; every write goes through the ejected folder's own tools
+            if (!statements.every((st) => /^\s*select\b/i.test(st.sql))) throw new LiveProofRefusal("the eject drill reads the database with SELECTs only");
+            return rest.queryDatabase((await previewDatabase()).uuid, statements);
+          },
+          llmCapsOps: referenceLlmCapsOps(false),
+          llmCapsFromEntry,
+          repoRoot,
+          catalog: shippedCatalog,
+          tools: deps.ejectTools!,
         });
         result.completed = true;
         break proof;
@@ -1095,7 +1181,7 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
   // The account's workers.dev subdomain never reaches the evidence: both files are redacted before any hash is taken.
   const callsText = `${JSON.stringify(redactWorkersDevSubdomains({ commandStartedAt, project, calls }), null, 2)}\n`;
   // The calls file is covered by the integrity record through its hash in the result file (only *-result.json are recorded).
-  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), ...(upgradeDrill ? { upgradeCheck: true } : {}), ...(rollbackDrill ? { rollbackCheck: true } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
+  const resultText = `${JSON.stringify({ ...redactWorkersDevSubdomains(result), ...(variant !== "invoice-flow" ? { blueprint: variant } : {}), ...(upgradeDrill ? { upgradeCheck: true } : {}), ...(rollbackDrill ? { rollbackCheck: true } : {}), ...(ejectDrill ? { ejectCheck: true } : {}), callsFile, callsSha256: createHash("sha256").update(callsText).digest("hex") }, null, 2)}\n`;
   for (const [name, text] of [
     [resultFile, resultText],
     [callsFile, callsText],
@@ -2956,6 +3042,18 @@ async function main(argv: string[]): Promise<number> {
     );
     return 2;
   }
+  // Story 6.6: the eject drill is opt-in, only for the reference app, on its own.
+  const ejectCheck = argv.includes("--eject-check");
+  if (ejectCheck && blueprintArg !== "reference-ai-saas") {
+    console.error("--eject-check runs only with --blueprint reference-ai-saas");
+    return 2;
+  }
+  if (ejectCheck && (rollbackCheck || upgradeCheck || llmCheck || paymentCheck || planCheck)) {
+    console.error(
+      "--eject-check is its own drill, with no model call and no payment: run it without --rollback-check, --upgrade-check, --llm-check, --payment-check and --plan-check",
+    );
+    return 2;
+  }
   const paymentKeys =
     paymentCheck || planCheck
       ? { appId: process.env.CASHFREE_SANDBOX_APP_ID?.trim() ?? "", secretKey: process.env.CASHFREE_SANDBOX_SECRET_KEY?.trim() ?? "" }
@@ -2997,6 +3095,12 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
   }
+  // Story 6.6: the ejected app's folder, outside the repository; removed after the run (it holds no secret: the Worker's
+  // generated secrets file is deleted right after the deploy).
+  const ejectWorkDir = ejectCheck ? mkdtempSync(join(tmpdir(), "px-eject-drill-")) : undefined;
+  const removeEjectWorkDir = () => {
+    if (ejectWorkDir) rmSync(ejectWorkDir, { recursive: true, force: true });
+  };
   // Story 3.5: a run stopped by hand (Ctrl+C, a kill) still tears down what its ledger lists.
   const removeSignalTeardown = installSignalTeardown(
     process,
@@ -3004,6 +3108,7 @@ async function main(argv: string[]): Promise<number> {
       runTeardownOnly({ credentials, cloudflareFetch: realFetch, ledgerStore }).finally(() => {
         try {
           releases?.cleanup();
+          removeEjectWorkDir();
         } catch (error) {
           console.warn(`warning: the drill's temporary clone could not be removed (${error instanceof Error ? error.message : String(error)})`);
         }
@@ -3015,6 +3120,7 @@ async function main(argv: string[]): Promise<number> {
     result = await runLiveStudioDeploy({
       ...(releases ? (rollbackCheck ? { rollbackCheck: true, rollbackReleases: releases } : { upgradeCheck: true, upgradeReleases: releases }) : {}),
       ...(foreignResources.length > 0 ? { foreignResources } : {}),
+      ...(ejectWorkDir ? { ejectCheck: true, ejectTools: nodeEjectTools(ejectWorkDir) } : {}),
       blueprint: blueprintArg,
       ...(llmCheck ? { llmCheck } : {}),
       // The Cashfree fetch is wrapped again inside the run (sandbox host only); a redirect is never followed.
@@ -3041,8 +3147,9 @@ async function main(argv: string[]): Promise<number> {
   } finally {
     try {
       releases?.cleanup();
+      removeEjectWorkDir();
     } catch (error) {
-      console.warn(`warning: the drill's temporary clone could not be removed (${error instanceof Error ? error.message : String(error)}); delete it by hand`);
+      console.warn(`warning: the drill's temporary folder could not be removed (${error instanceof Error ? error.message : String(error)}); delete it by hand`);
     }
   }
   removeSignalTeardown();

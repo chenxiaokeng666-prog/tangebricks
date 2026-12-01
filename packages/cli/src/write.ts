@@ -170,12 +170,16 @@ export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** Runs npm (or npx) in a folder with a clean environment. Returns the exit status, or the spawn error. */
-export function runNpm(command: "npm" | "npx", args: string[], cwd: string, stdio: "inherit" | "pipe" = "inherit"): { status: number | null; error?: Error } {
+export function runNpm(
+  command: "npm" | "npx",
+  args: string[],
+  cwd: string,
+  stdio: "inherit" | "pipe" = "inherit",
+  env: NodeJS.ProcessEnv = cleanEnv(process.env),
+): { status: number | null; error?: Error } {
   // On Windows npm and npx are .cmd files, which only a shell runs; callers pass fixed words with no spaces or quotes.
   const result =
-    process.platform === "win32"
-      ? spawnSync([command, ...args].join(" "), { cwd, env: cleanEnv(process.env), stdio, shell: true })
-      : spawnSync(command, args, { cwd, env: cleanEnv(process.env), stdio });
+    process.platform === "win32" ? spawnSync([command, ...args].join(" "), { cwd, env, stdio, shell: true }) : spawnSync(command, args, { cwd, env, stdio });
   return { status: result.status, ...(result.error ? { error: result.error } : {}) };
 }
 
@@ -183,8 +187,8 @@ export function runNpm(command: "npm" | "npx", args: string[], cwd: string, stdi
  * Writes package-lock.json for an ejected folder (`npm install --package-lock-only --ignore-scripts`: resolves and locks,
  * installs nothing, runs nothing) and records it in the marker. Returns a problem, or undefined when written.
  */
-export function writeLockfile(out: string, stdio: "inherit" | "pipe" = "pipe"): string | undefined {
-  const result = runNpm("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], out, stdio);
+export function writeLockfile(out: string, stdio: "inherit" | "pipe" = "pipe", env?: NodeJS.ProcessEnv): string | undefined {
+  const result = runNpm("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], out, stdio, env);
   if (result.error) return `npm could not be run (${result.error.message}); run \`npm install\` in ${out} to create ${LOCKFILE}`;
   if (result.status !== 0 || !existsSync(join(out, LOCKFILE)))
     return `npm install --package-lock-only exited ${result.status}; run \`npm install\` in ${out} to create ${LOCKFILE}`;

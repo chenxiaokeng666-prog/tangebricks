@@ -12,6 +12,10 @@
   },
   "dependencies": {
     "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/blueprint": "workspace:*",
     "typescript": "5.9.3"
+  },
+  "devDependencies": {
+    "yaml": "2.9.1"
   }
 }
