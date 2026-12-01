@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "31236650d2ab1d685207d426702142f0b26b63bc75431c6a4c809c986bc5ff75",
+  "catalogVersion": "ddf7d3b6988460be443850d20e3b28422d2a0f5caafae81aa144d510a94a5fcc",
   "bricks": {
     "admin-console": {
       "manifestVersion": 2,
@@ -1156,6 +1156,11 @@
             "subject": "workspace",
             "erase": "delete",
             "export": true
+          },
+          "credit_paid_marks": {
+            "subject": "workspace",
+            "erase": "delete",
+            "export": true
           }
         },
         "hookTables": [
@@ -1178,6 +1183,9 @@
           },
           {
             "table": "credit_action_costs"
+          },
+          {
+            "table": "credit_paid_marks"
           }
         ],
         "exempt": [

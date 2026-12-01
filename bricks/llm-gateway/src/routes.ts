@@ -42,15 +42,15 @@ export interface AiRouteOptions {
   workspaceDailyCallCap?: number;
   /**
    * Story 6.9: model calls per UTC day shared by every workspace that has never paid. Absent or -1 (the setting's
-   * default): 20% of dailyCallCap, rounded down, at least 1, and 0 when dailyCallCap is 0. Otherwise 0 to 5000 and at
-   * most dailyCallCap, or the routes are not created.
+   * default): 20% of dailyCallCap, rounded down, at least 1, and 0 when dailyCallCap is 0. Otherwise 0 to 5000 (or the
+   * routes are not created); a value above dailyCallCap is clamped to it, with a warning.
    */
   unpaidDailyCallCap?: number;
   /**
    * Story 6.9: where the gateway asks whether a workspace has paid (`hasPaid`). Without it the charger is asked (in an
    * assembled app, credit-wallet's walletCharger, wired with billing "wallet"); with neither, or a wallet older than
-   * credit-wallet 2.1.0, every workspace counts as never paid. A host that mounts the routes with billing "none" can
-   * pass credit-wallet's walletCharger here.
+   * credit-wallet 2.1.0, the unpaid split is off. A host that mounts the routes with billing "none" can pass
+   * credit-wallet's walletCharger here to keep the split.
    */
   paidLookup?: PaidStatusLookup;
   adapters?: LlmProviderAdapter[];

@@ -2,11 +2,17 @@
 
 ## 2.1.0 — paid credits (story 6.9)
 
-- **`walletCharger.hasPaid(db, workspaceId)`**: true once a verified payment has credited the workspace (at least one
-  ledger row marked paid), false otherwise, including for a workspace with no wallet. It never turns false again.
-  llm-gateway asks it to decide whether a workspace shares the unpaid pool of its daily AI cap.
-- **Migration 0005** adds `credit_ledger.paid` (0 or 1, default 0) and a partial index on the paid rows. Existing
-  writers and readers keep working: a row written without the column is unpaid.
+- **`walletCharger.hasPaid(db, workspaceId)`**: true once a verified payment has been applied to the workspace (a paid
+  ledger row, a paid mark, or a top-up only a verified payment writes), false otherwise, including for a workspace with
+  no wallet. It never turns false again. llm-gateway asks it to decide whether a workspace shares the unpaid pool of its
+  daily AI cap. Any verified payment counts, sandbox (test mode) payments included.
+- **`walletCharger.markPaid(db, workspaceId, key)`**: records a verified payment that credits nothing (a paid plan with
+  no plan credits), once per key, in the new `credit_paid_marks` table. No ledger row is written.
+- **Migration 0005** adds `credit_ledger.paid` (0 or 1, default 0), a partial index on the paid rows and the
+  `credit_paid_marks` table. Existing writers and readers keep working: a row written without the column is unpaid.
+- **Rolling deploys.** A provider's retry of an order that is already processed marks that order's own top-up paid, and
+  `hasPaid` also recognises a verified-payment top-up by its key, so a top-up an older Worker wrote while the deploy
+  rolled out still counts.
 - **What is paid.** The wallet's own verified-order top-up (`order:<id>`, written by `confirmOrder`) and a grant made with
   `walletCharger.grant(..., metadata, { paid: true })` (subscription-plans 4.1.0 passes it for a verified plan payment's
   refill). Free-plan grants, operator grants, refunds, imported balances and transfers are not.

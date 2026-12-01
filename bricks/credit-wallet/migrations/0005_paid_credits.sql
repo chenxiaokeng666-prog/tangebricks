@@ -26,3 +26,13 @@ WHERE type = 'topup'
 
 -- hasPaid reads one row per workspace through this index.
 CREATE INDEX IF NOT EXISTS credit_ledger_paid_idx ON credit_ledger(workspace_id) WHERE paid = 1;
+
+-- A payment that credits nothing (a paid plan with no plan credits, say) still makes the workspace one that has paid.
+-- `walletCharger.markPaid` records it here, once per (workspace, key), without a ledger row: the ledger holds money
+-- movements only. hasPaid reads this table and the ledger.
+CREATE TABLE IF NOT EXISTS credit_paid_marks (
+  workspace_id TEXT NOT NULL,
+  mark_key TEXT NOT NULL CHECK (length(mark_key) BETWEEN 1 AND 200),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (workspace_id, mark_key)
+);

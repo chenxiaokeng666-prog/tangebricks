@@ -5,6 +5,9 @@
 - The credit refill of a verified plan payment (`plan-credits:<plan>:order:<orderId>`) is granted with `{ paid: true }`,
   so credit-wallet 2.1.0 and later records that the workspace has paid (`walletCharger.hasPaid`). llm-gateway uses that
   to keep such a workspace out of its shared unpaid share of the daily AI cap. A free plan's period grant is not paid.
+- A verified payment for a plan with no `planCredits` grants nothing and is recorded with the wallet's `markPaid`
+  (`plan-order:<orderId>`, `paidPlanMarkKey`) instead. A mark that fails leaves the order unrefilled, so the sweep or a
+  replayed webhook tries again. A wallet without `markPaid` (older than 2.1.0) records nothing.
 - The structural `PlanCreditCharger.grant` takes the optional trailing `metadata` and `options` arguments. A wallet older
   than 2.1.0 ignores them, and the grant is unchanged.
 

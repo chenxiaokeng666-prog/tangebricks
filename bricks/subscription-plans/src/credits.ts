@@ -27,6 +27,11 @@ export interface PlanCreditCharger {
     metadata?: Record<string, unknown>,
     options?: { paid?: boolean },
   ): Promise<{ ok: true; duplicate: boolean } | { ok: false; code: string }>;
+  /**
+   * Story 6.9 (review M1): records a verified payment that credits nothing (a paid plan with no plan credits). Optional:
+   * a wallet older than credit-wallet 2.1.0 has none, and then nothing is recorded.
+   */
+  markPaid?(db: D1Like, workspaceId: string, key: string): Promise<void>;
 }
 
 export type CreditPeriod = "month" | "year";
@@ -120,6 +125,11 @@ export function planCreditKey(planId: string, periodIndex: number): string {
  */
 export function paidPlanCreditKey(planId: string, orderId: string): string {
   return `plan-credits:${planId}:order:${orderId}`;
+}
+
+/** Story 6.9: the wallet's paid-mark key for a verified plan payment that granted no credits. */
+export function paidPlanMarkKey(orderId: string): string {
+  return `plan-order:${orderId}`;
 }
 
 /**
@@ -232,6 +242,9 @@ export async function grantPaidPlanCredits(
 ): Promise<PaidPlanCreditOutcome> {
   const credits = config.charger && config.planCredits ? (parsePlanCredits(config.planCredits).get(order.plan_id) ?? 0) : 0;
   if (credits <= 0 || !config.charger) {
+    // Story 6.9 (review M1): the payment still makes the workspace one that has paid. Before markRefilled, so a failure
+    // leaves the order unrefilled and the sweep or a replayed webhook tries again; the mark is idempotent per order.
+    if (typeof config.charger?.markPaid === "function") await config.charger.markPaid(db, order.workspace_id, paidPlanMarkKey(order.order_id));
     await markRefilled(db, order);
     return "none";
   }

@@ -2,7 +2,7 @@ import { findWorkspaceState, hasWorkspaceRegistry, scoped } from "@tangebricks/s
 import { chargeAction, parseDefaultActionCosts } from "./costs.ts";
 import type { ChargeActionResult } from "./costs.ts";
 import type { D1Like } from "./d1.ts";
-import { createWallet } from "./wallet.ts";
+import { VERIFIED_PAYMENT_TOPUP, createWallet } from "./wallet.ts";
 
 /**
  * Story 1.13: the small billing surface other bricks are handed through the assembler's `$capability` route option
@@ -125,6 +125,12 @@ export interface WalletCharger {
    * transfers everything is still one that has paid.
    */
   hasPaid(db: D1Like, workspaceId: string): Promise<boolean>;
+  /**
+   * Story 6.9 (review M1): records that a verified payment was applied to the workspace, once per `key`, for a payment
+   * that credits nothing (a paid plan with no plan credits). No ledger row is written. Only call it from code that has
+   * verified the payment itself.
+   */
+  markPaid(db: D1Like, workspaceId: string, key: string): Promise<void>;
 }
 
 function checkKey(idempotencyKey: string): void {
@@ -224,8 +230,23 @@ export const walletCharger: WalletCharger = Object.freeze({
 
   async hasPaid(db: D1Like, workspaceId: string): Promise<boolean> {
     if (typeof workspaceId !== "string" || workspaceId.length === 0) return false;
-    // One indexed read (credit_ledger_paid_idx, migration 0005).
-    return (await scoped(db, workspaceId).first<{ paid: number }>("credit_ledger", "paid = 1")) !== null;
+    // Index-backed reads only (the paid-row index, the marks table's key, and the ledger's (workspace, key) index for the
+    // two prefixes), never a scan of the workspace's whole ledger.
+    const row = await db
+      .prepare(
+        "SELECT EXISTS (SELECT 1 FROM credit_paid_marks WHERE workspace_id = ?) " +
+          "OR EXISTS (SELECT 1 FROM credit_ledger WHERE workspace_id = ? AND paid = 1) " +
+          `OR EXISTS (SELECT 1 FROM credit_ledger WHERE workspace_id = ? AND ${VERIFIED_PAYMENT_TOPUP}) AS paid`,
+      )
+      .bind(workspaceId, workspaceId, workspaceId)
+      .first<{ paid: number }>();
+    return row?.paid === 1;
+  },
+
+  async markPaid(db: D1Like, workspaceId: string, key: string): Promise<void> {
+    checkKey(key);
+    if (typeof workspaceId !== "string" || workspaceId.length === 0) throw new RangeError("workspaceId is required");
+    await db.prepare("INSERT OR IGNORE INTO credit_paid_marks (workspace_id, mark_key) VALUES (?, ?)").bind(workspaceId, key).run();
   },
 
   async grant(

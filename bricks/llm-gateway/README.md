@@ -66,11 +66,14 @@ the day. So workspaces that have **never paid** share one smaller pool, `unpaidD
 the account's bill is still bounded by `dailyCallCap`.
 
 - **Default.** `-1` means 20% of `dailyCallCap`, rounded down, at least 1, and 0 when `dailyCallCap` is 0 (200 gives
-  40). Any other value is 0 to 5000 and may not be more than `dailyCallCap`; a larger one stops the routes from being
-  created, like any other bad cap. A pool as large as `dailyCallCap` turns the split off.
+  40). Any other value is 0 to 5000 (anything else stops the routes from being created, like any other bad cap). A
+  value above `dailyCallCap` is clamped to it, with a warning logged once, rather than stopping the Worker: the
+  assembler cannot compare two settings. A pool as large as `dailyCallCap` turns the split off.
 - **Who has paid.** The gateway asks `hasPaid(db, workspaceId)` of credit-wallet's `walletCharger` (2.1.0 and later):
-  true once a verified payment has credited the workspace (a verified top-up order, or a verified plan payment's
-  refill). Free-plan credits and operator grants do not count. In an assembled app it is the `charger` the assembler
+  true once a verified payment has been applied to the workspace (a verified top-up order, or a verified plan payment,
+  with or without plan credits). Free-plan credits and operator grants do not count. **Any verified payment counts,
+  sandbox (test mode) payments included**: one test payment lifts a workspace out of the unpaid pool. Payments taken
+  through checkout-gateway do not reach the wallet, so they do not count. In an assembled app it is the `charger` the assembler
   wires with `billingMode` `wallet`. A host mounting the routes itself may pass a separate `paidLookup` route option
   (credit-wallet's `walletCharger`), for example with billing `none`; it wins over the charger.
 - **Slots.** An unpaid call takes, in this order, a slot of its workspace's counter, of the shared `unpaid` counter and
@@ -80,10 +83,11 @@ the account's bill is still bounded by `dailyCallCap`.
   its slots by the same rule.
 - **Over the pool** the call answers `429 DAILY_CAP_REACHED` ("The daily limit on AI calls for workspaces that have not
   paid is reached"): nothing is charged and the model is not called.
-- **Fail closed.** With no wallet (billing `none` in an assembled app, or no credit-wallet), a wallet older than
-  credit-wallet 2.1.0 (no `hasPaid`; a warning is logged once), a lookup that fails (logged), or any answer but `true`,
-  the workspace counts as never paid. Such an app holds every workspace to the unpaid pool. To give everyone the whole
-  cap there, set `unpaidDailyCallCap` to the same value as `dailyCallCap`.
+- **No lookup, no split.** With nothing to ask (billing `none` in an assembled app, no credit-wallet, a host charger
+  without `hasPaid`, or a wallet older than credit-wallet 2.1.0), the split is off: every workspace uses the app's whole
+  `dailyCallCap`, as before this story, and a warning is logged once.
+- **Fail closed.** A configured lookup that throws (logged) or answers anything but `true` or `false` counts the
+  workspace as never paid, so it is held to the unpaid pool.
 
 ## Idempotency-Key (story 3.5)
 

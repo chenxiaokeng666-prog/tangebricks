@@ -69,9 +69,10 @@ export interface CreditCharger extends PaidStatusLookup {
 
 /**
  * Story 6.9: how the gateway learns whether a workspace has ever paid. credit-wallet's `walletCharger` (2.1.0 and later)
- * has `hasPaid`: true once a verified payment has credited the workspace. Optional, because an older wallet does not
- * have it (R11). Without it, or when it fails, every workspace is treated as one that has never paid (fail closed): its
- * calls also take a slot of the shared unpaid pool.
+ * has `hasPaid`: true once a verified payment has been applied to the workspace. Optional, because an older wallet does
+ * not have it (R11). Review M2: with no lookup at all (billing "none", a charger without `hasPaid`, an older wallet) the
+ * split is off and every workspace uses the app's whole cap (warned once). A configured lookup that fails or answers
+ * anything but a boolean counts the workspace as never paid (fail closed).
  */
 export interface PaidStatusLookup {
   hasPaid?(db: D1Like, workspaceId: string): Promise<boolean>;
@@ -268,7 +269,7 @@ export interface LlmGatewayOptions {
   workspaceDailyCallCap?: number;
   /**
    * Story 6.9: model calls per UTC day shared by every workspace that has never paid. Absent or -1: 20% of
-   * dailyCallCap (at least 1, 0 when dailyCallCap is 0). At most dailyCallCap.
+   * dailyCallCap (at least 1, 0 when dailyCallCap is 0). A value above dailyCallCap is clamped to it.
    */
   unpaidDailyCallCap?: number;
   /** Story 6.9: where `hasPaid` is read; default the charger. See PaidStatusLookup. */
@@ -642,8 +643,9 @@ export class LlmGatewayService {
 
   /**
    * Story 6.9: the caps a call from this workspace is held to. A workspace that has paid (the lookup answers true) is held
-   * to the workspace and app caps only. Any other answer, no lookup, an older wallet without `hasPaid`, or a lookup that
-   * fails, means "never paid" (fail closed): the call also needs a slot of the shared unpaid pool. When the pool is as
+   * to the workspace and app caps only; one that has not (false) also needs a slot of the shared unpaid pool. Review M2:
+   * with no lookup configured the split is off (warned once), so an app without a wallet keeps its whole cap; a
+   * configured lookup that fails or answers anything but a boolean means "never paid" (fail closed). When the pool is as
    * large as the app's cap it can never refuse a call first, so the lookup is skipped.
    */
   private async capsFor(workspaceId: string): Promise<CallCaps> {
@@ -653,10 +655,15 @@ export class LlmGatewayService {
     const lookup = this.paidLookup;
     if (typeof lookup?.hasPaid !== "function") {
       warnNoPaidLookup();
-      return unpaidCaps;
+      return paidCaps;
     }
     try {
-      return (await lookup.hasPaid(this.db, workspaceId)) === true ? paidCaps : unpaidCaps;
+      const answer: unknown = await lookup.hasPaid(this.db, workspaceId);
+      if (typeof answer !== "boolean") {
+        console.error("llm-gateway: the paid lookup answered something other than true or false; the workspace is held to the unpaid pool");
+        return unpaidCaps;
+      }
+      return answer ? paidCaps : unpaidCaps;
     } catch (error: unknown) {
       console.error("llm-gateway: reading whether the workspace has paid failed; it is held to the unpaid pool", errorText(error));
       return unpaidCaps;
@@ -1052,7 +1059,7 @@ function warnNoPaidLookup(): void {
   if (warnedNoPaidLookup) return;
   warnedNoPaidLookup = true;
   console.warn(
-    "llm-gateway: no wallet with hasPaid (credit-wallet 2.1.0 or later) is wired, so every workspace is held to the unpaid share of the daily AI cap",
+    "llm-gateway: no wallet with hasPaid (credit-wallet 2.1.0 or later) is wired, so the unpaid share of the daily AI cap is off: every workspace uses the app's whole cap",
   );
 }
 

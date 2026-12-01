@@ -761,13 +761,17 @@ describe("the unpaid pool (story 6.9)", () => {
     expect(checkUnpaidCap(200, 200)).toBe(200);
   });
 
-  it("is checked like the other caps, and may not be more than dailyCallCap", async () => {
+  it("is checked like the other caps; a value above dailyCallCap is clamped to it with one warning, not refused at start", async () => {
     for (const bad of [-2, 1.5, 5_001, Number.NaN, "10"]) {
       expect(() => createAiRoutes({ unpaidDailyCallCap: bad as number }), String(bad)).toThrow(/unpaidDailyCallCap/);
     }
-    expect(() => createAiRoutes({ dailyCallCap: 10, unpaidDailyCallCap: 11 })).toThrow(/may not be more than dailyCallCap/);
-    expect(() => createAiRoutes({ dailyCallCap: 0, unpaidDailyCallCap: 1 })).toThrow(/may not be more than dailyCallCap/);
-    expect(() => new LlmGatewayService(db, [], undefined, { dailyCallCap: 5, unpaidDailyCallCap: 6 })).toThrow(/unpaidDailyCallCap/);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(checkUnpaidCap(11, 10)).toBe(10);
+    expect(checkUnpaidCap(1, 0)).toBe(0);
+    expect(() => createAiRoutes({ dailyCallCap: 10, unpaidDailyCallCap: 11 })).not.toThrow();
+    expect(() => new LlmGatewayService(db, [], undefined, { dailyCallCap: 5, unpaidDailyCallCap: 6 })).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/unpaidDailyCallCap \(11\) is more than dailyCallCap \(10\); using 10/));
     expect(() => createAiRoutes({ dailyCallCap: 5_000, unpaidDailyCallCap: 5_000 })).not.toThrow();
     expect(() => createAiRoutes({ dailyCallCap: 0, unpaidDailyCallCap: UNPAID_CAP_AUTO })).not.toThrow();
     const manifest = (await import("../brick.manifest.json")).default as {
@@ -877,7 +881,18 @@ describe("the unpaid pool (story 6.9)", () => {
     expect(ai.runs).toHaveLength(1);
   });
 
-  it("a wallet without hasPaid (older than credit-wallet 2.1.0), or none, holds every workspace to the unpaid pool (fail closed)", async () => {
+  it("a clamped pool equals the app's cap, so there is no separate unpaid pool", async () => {
+    const ai = new FakeAi();
+    const charger = chargerWith([WS_A]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 3; i += 1)
+      expect((await generate(appWith({ charger, dailyCallCap: 3, unpaidDailyCallCap: 9 }), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    expect((await generate(appWith({ charger, dailyCallCap: 3, unpaidDailyCallCap: 9 }), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
+    expect(charger.hasPaidCalls).toBe(0);
+    expect(await counter("unpaid")).toBe(0);
+  });
+
+  it("with no paid lookup configured (a wallet older than credit-wallet 2.1.0, or billing none), the split is off: the app's whole cap", async () => {
     const ai = new FakeAi();
     const full = chargerWith([]);
     // The same wallet, minus hasPaid: an older credit-wallet.
@@ -888,14 +903,19 @@ describe("the unpaid pool (story 6.9)", () => {
       settled: (d, ws, k) => full.settled(d, ws, k),
     };
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect((await generate(appWith({ charger: older, dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_PAID), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
-    expect((await generate(appWith({ charger: older, dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_PAID), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
+    for (let i = 0; i < 3; i += 1) {
+      expect((await generate(appWith({ charger: older, dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_PAID), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    }
     // Billing none with no lookup at all: the same.
-    expect((await generate(appWith({ billing: "none", dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_C), { prompt: PROMPT }, { AI: ai })).status).toBe(429);
-    expect(ai.runs).toHaveLength(1);
+    for (let i = 0; i < 3; i += 1) {
+      expect((await generate(appWith({ billing: "none", dailyCallCap: 10, unpaidDailyCallCap: 1 }, WS_C), { prompt: PROMPT }, { AI: ai })).status).toBe(200);
+    }
+    expect(ai.runs).toHaveLength(6);
+    expect(await counter("unpaid")).toBe(0);
+    expect(await counter("global")).toBe(6);
   });
 
-  it("a lookup that fails or answers anything but true counts as unpaid", async () => {
+  it("a configured lookup that fails or answers anything but a boolean counts as unpaid (fail closed)", async () => {
     const ai = new FakeAi();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const failing = { hasPaid: async () => Promise.reject(new Error("no such column: paid")) };

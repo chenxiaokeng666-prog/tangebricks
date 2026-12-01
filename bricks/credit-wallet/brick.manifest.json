@@ -241,6 +241,9 @@
       },
       {
         "table": "credit_action_costs"
+      },
+      {
+        "table": "credit_paid_marks"
       }
     ],
     "exempt": [
@@ -338,6 +341,11 @@
         "export": true
       },
       "credit_action_costs": {
+        "subject": "workspace",
+        "erase": "delete",
+        "export": true
+      },
+      "credit_paid_marks": {
         "subject": "workspace",
         "erase": "delete",
         "export": true

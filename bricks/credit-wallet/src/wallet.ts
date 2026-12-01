@@ -119,6 +119,15 @@ export interface Wallet {
   confirmOrder(orderId: string): Promise<ConfirmResult>;
 }
 
+/**
+ * Story 6.9: a top-up only a verified payment ever wrote, by its key: the wallet's own order top-up (whose metadata names
+ * the same order) or subscription-plans' paid refill. Migration 0005's backfill uses the same predicate; hasPaid falls
+ * back to it for a row written without the marker (by a Worker older than 2.1.0 while a deploy was rolling out).
+ */
+export const VERIFIED_PAYMENT_TOPUP =
+  "type = 'topup' AND ((idempotency_key GLOB 'order:?*' AND (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.order_id') END) = substr(idempotency_key, 7)) " +
+  "OR idempotency_key GLOB 'plan-credits:?*:order:?*')";
+
 const isWholeAmount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const isOverdraw = (error: unknown) => /CHECK constraint failed: (balance_milli|balance_after_milli) >= 0/.test(errorText(error));
@@ -204,6 +213,23 @@ export function createWallet(db: D1Like, gateway: PaymentGateway | undefined, op
       return { ok: false, reason: "idempotency_key_reused", balanceMilli: null };
     }
     return { ok: true, transferCode: row.transfer_code, amountMilli, balanceAfterMilli: row.balance_after_milli, duplicate: true };
+  }
+
+  // Story 6.9 (review L2): an order credited by a Worker older than 2.1.0 (during a deploy) has an unmarked top-up; the
+  // provider's retry marks it. Only that order's own top-up, never another row.
+  // A failure is logged and never changes the answer: hasPaid also recognises the row by its key.
+  async function markOrderTopUpPaid(workspaceId: string, orderId: string): Promise<void> {
+    try {
+      await db
+        .prepare(
+          "UPDATE credit_ledger SET paid = 1 WHERE workspace_id = ? AND idempotency_key = ? AND type = 'topup' AND paid = 0 " +
+            "AND (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.order_id') END) = ?",
+        )
+        .bind(workspaceId, `order:${orderId}`, orderId)
+        .run();
+    } catch (error) {
+      console.error(`credit-wallet: marking a processed order's top-up paid failed (order ${orderId})`, error instanceof Error ? error.message : String(error));
+    }
   }
 
   return {
@@ -417,7 +443,10 @@ export function createWallet(db: D1Like, gateway: PaymentGateway | undefined, op
         .bind(orderId)
         .first<{ workspace_id: string; user_id: string; amount: number; currency: string | null; provider_ref: string | null; processed: number }>();
       if (!order) return { status: "order_not_found", credited: false };
-      if (order.processed) return { status: "already_processed", credited: false };
+      if (order.processed) {
+        await markOrderTopUpPaid(order.workspace_id, orderId);
+        return { status: "already_processed", credited: false };
+      }
 
       if (!gateway) throw new Error("this wallet was created without a payment gateway");
       const configuredCurrency = requireCurrency();
@@ -489,7 +518,10 @@ export function createWallet(db: D1Like, gateway: PaymentGateway | undefined, op
           // is an error, so the provider retries and someone looks, never a silent "already processed".
           const existing = await ledgerRowFor(order.workspace_id, key);
           const meta = parseMetadata(existing?.metadata ?? null);
-          if (existing?.type === "topup" && meta !== null && meta.order_id === orderId) return { status: "already_processed", credited: false };
+          if (existing?.type === "topup" && meta !== null && meta.order_id === orderId) {
+            await markOrderTopUpPaid(order.workspace_id, orderId);
+            return { status: "already_processed", credited: false };
+          }
           console.error(`credit-wallet: the ledger key of a paid order is held by another operation; nothing was credited (order ${orderId})`);
           return { status: "ledger_key_conflict", credited: false };
         }

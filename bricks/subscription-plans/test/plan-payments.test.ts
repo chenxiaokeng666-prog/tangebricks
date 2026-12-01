@@ -31,6 +31,7 @@ import {
   createPlanRoutes,
   paidPeriodEnd,
   paidPlanCreditKey,
+  paidPlanMarkKey,
   parsePlanCatalog,
   runPlanCreditSweep,
   writePlanCatalog,
@@ -54,6 +55,7 @@ async function reset(): Promise<void> {
     "credit_orders",
     "credit_wallets",
     "credit_action_costs",
+    "credit_paid_marks",
     "mw_invites",
     "mw_members",
     "mw_workspaces",
@@ -487,6 +489,14 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect(await (await webhook(app, await gateway.signWebhook(orderId))).json()).toEqual({ received: true, status: "applied", planId: "pro", refill: "none" });
     expect(await orderRow(orderId)).toMatchObject({ status: "applied", refilled: 1 });
     expect(await ledgerKeys(WS)).toEqual(["plan-credits:free:0"]);
+    // Story 6.9 (review M1): no credits, but a verified payment: the workspace has paid (a mark, no ledger row).
+    expect(await walletCharger.hasPaid(db, WS)).toBe(true);
+    expect(await walletCharger.hasPaid(db, WS_OTHER)).toBe(false);
+    const marks = await db.prepare("SELECT workspace_id, mark_key FROM credit_paid_marks").all();
+    expect(marks.results).toEqual([{ workspace_id: WS, mark_key: paidPlanMarkKey(orderId) }]);
+    // A replayed webhook adds nothing.
+    expect(await (await webhook(app, await gateway.signWebhook(orderId))).json()).toEqual({ received: true, status: "already_processed" });
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM credit_paid_marks").first<{ n: number }>())!.n).toBe(1);
 
     await reset();
     const noCredits = appWith({ planCatalog: CATALOG, gateway, currency: "INR" });
@@ -495,6 +505,29 @@ describe("a paid upgrade waits for the verified webhook (story 3.7)", () => {
     expect(await (await webhook(noCredits, await gateway.signWebhook(second))).json()).toMatchObject({ status: "applied", refill: "none" });
     expect((await subscription(WS))?.plan_id).toBe("pro");
     expect(await ledgerKeys(WS)).toEqual([]);
+  });
+
+  it("a paid mark that cannot be written leaves the order unrefilled; the sweep retries it, once it can land", async () => {
+    const gateway = createFakeGateway();
+    let failMark = true;
+    const charger = {
+      ...walletCharger,
+      markPaid: async (d: D1Like, ws: string, key: string) => {
+        if (failMark) throw new Error("D1 unavailable");
+        return walletCharger.markPaid(d, ws, key);
+      },
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = paidApp(gateway, { planCredits: "free:100", charger });
+    const orderId = await startCheckout(app);
+    gateway.setOrder(orderId, { status: "PAID" });
+    expect(await (await webhook(app, await gateway.signWebhook(orderId))).json()).toMatchObject({ status: "applied", refill: "failed" });
+    expect(await orderRow(orderId)).toMatchObject({ status: "applied", refilled: 0 });
+    expect(await walletCharger.hasPaid(db, WS)).toBe(false);
+    failMark = false;
+    await runPlanCreditSweep({ env: { DB: db }, options: { charger, planCredits: "free:100" } });
+    expect(await orderRow(orderId)).toMatchObject({ refilled: 1 });
+    expect(await walletCharger.hasPaid(db, WS)).toBe(true);
   });
 
   it("a month ends on the same day next month, clamped to the month's last day; a year and a one-time plan buy a year and ten years", () => {

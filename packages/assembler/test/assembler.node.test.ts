@@ -488,7 +488,7 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // is as before.
       "migrations/0006_credit-wallet__0004_milli_credits.sql": "64881c99f808c5139e20c16415f289f51a746e4bca84e7c5150116d0e02ad57e",
       // Story 6.9: credit-wallet's paid marker (0005) moves the later migrations up by one again.
-      "migrations/0007_credit-wallet__0005_paid_credits.sql": "73032780d26c94711d637fb7bdad4c73eee268bdff57c6942e2ec41a8cb9c1a2",
+      "migrations/0007_credit-wallet__0005_paid_credits.sql": "dd51da4991adad01138a667695e176e46b951cdc9b54aa11a72f8deda4c7036e",
       "migrations/0008_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
       "openapi.json": "c77c2e7c33606f6a369cf1b1a90809da38adaa3a5145d15159f30fb704c49487",
       // Story 6.15: the packages were renamed from @poc/* to @tangebricks/*, so the files that name them (package.json, the entry,
@@ -504,8 +504,9 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "project.json": "ea9f3a2b87d447369326f4efdb9371767b59f7daf24634227eabb937a23410d9",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (the workspace-data purge, the suspension check and its app.use lines).
-      "src/index.ts": "d6bf380c114bfcb55c29e66a87149011972dab35aad42162d1b1edd46b5966d1",
-      "src/privacy.generated.ts": "330ba401f83c9a1da63158c6a5678e91cbeb1191ab26b17d02a955346c7a101b",
+      "src/index.ts": "a687127adf134aa19edbefcc02b438650e381a5e3049bffdfec45f68ec9d2904",
+      // Story 6.9: credit-wallet's credit_paid_marks table changes the privacy manifest and the entry's purge.
+      "src/privacy.generated.ts": "62f7cf77ff5b7798a527f539b8a5225d0284a8853ce1fa93d77e3b80e76d4127",
       "wrangler.jsonc": "f152b12604a300e0b375ac96cb24249770a3e1ca4ba8cd84cef896a59c0568a4",
     });
 
@@ -521,7 +522,7 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       // Story 2.5: credit-wallet's 0004 moves the later migrations up by one again.
       "migrations/0006_credit-wallet__0004_milli_credits.sql": "64881c99f808c5139e20c16415f289f51a746e4bca84e7c5150116d0e02ad57e",
       // Story 6.9: credit-wallet's paid marker (0005) moves the later migrations up by one again.
-      "migrations/0007_credit-wallet__0005_paid_credits.sql": "73032780d26c94711d637fb7bdad4c73eee268bdff57c6942e2ec41a8cb9c1a2",
+      "migrations/0007_credit-wallet__0005_paid_credits.sql": "dd51da4991adad01138a667695e176e46b951cdc9b54aa11a72f8deda4c7036e",
       "migrations/0008_entity__invoices.sql": "43c67676212cbfd376e0479b1fe3e955c054eb127b09e84ad0922012e1a445ff",
       "migrations/0009_shell__px_rate_limits.sql": "6828c5012c0036c30563305d8200214fbdccf995ed59506bcaf9464195d63e3a",
       "openapi.json": "fc78a27cbc505836cef15723d4c63e5feed04a53f4071a2ef1f7868d8a7fe902",
@@ -537,8 +538,8 @@ describe("triggers emission and byte-identical baseline when no triggers are dec
       "src/entities.json": "5b153446783e693c0ada62b9c2626071e38f3e3e9bb047dd5a3a39c24179ba0a",
       "src/identity.stub.ts": "f6f7e26885eca9904d03068a7f72620808ab584ee1a66c8b41af7e04fd3907f3",
       // Story 1.10: only the entry changed (purge, including the declared entity's table, and the suspension check).
-      "src/index.ts": "4bc1fb5daf5a727e8aabebc81f36a993187fec1c39a0aa657627a3ad0dc8886e",
-      "src/privacy.generated.ts": "b39a4e672ebcf4772fb9ee52947c5c77770af20ee9694f9ca863e39bc696b575",
+      "src/index.ts": "5f131be7cee89b8ff4a9aac8590aa561cdac0351d9feb94868cd352fe25c5b01",
+      "src/privacy.generated.ts": "8e0b1029afe105f25b50c94533b7fcf13d0a522dc07616a7f03cb3485cacc11c",
       "wrangler.jsonc": "eeea48db4f51d12b62d2129dc27274b2686d605957c4317ee9cd6f15ca289df3",
     });
   });

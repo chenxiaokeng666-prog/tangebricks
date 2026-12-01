@@ -55,18 +55,23 @@ export function defaultUnpaidCallCap(dailyCallCap: number): number {
   return dailyCallCap === 0 ? 0 : Math.max(1, Math.floor(dailyCallCap / 5));
 }
 
+let warnedUnpaidClamped = false;
+
 /**
  * Story 6.9: checks the `unpaidDailyCallCap` setting against the app's cap. Absent or UNPAID_CAP_AUTO (-1) is the default
- * share; anything else is checked like the other caps (a whole number from 0 to MAX_DAILY_CALL_CAP) and may not be more
- * than `dailyCallCap`.
+ * share; anything else is checked like the other caps (a whole number from 0 to MAX_DAILY_CALL_CAP, or it throws).
+ * Review L1: a value above `dailyCallCap` is clamped to it, with a warning once per isolate, rather than stopping the
+ * Worker at start (the assembler cannot compare two settings, so such a value reaches a deployed app).
  */
 export function checkUnpaidCap(value: unknown, dailyCallCap: number): number {
   if (value === undefined || value === UNPAID_CAP_AUTO) return defaultUnpaidCallCap(dailyCallCap);
   const cap = checkCap(value, "unpaidDailyCallCap");
-  if (cap > dailyCallCap) {
-    throw new Error(`llm-gateway: unpaidDailyCallCap (${cap}) may not be more than dailyCallCap (${dailyCallCap}); use -1 for 20% of dailyCallCap`);
+  if (cap <= dailyCallCap) return cap;
+  if (!warnedUnpaidClamped) {
+    warnedUnpaidClamped = true;
+    console.warn(`llm-gateway: unpaidDailyCallCap (${cap}) is more than dailyCallCap (${dailyCallCap}); using ${dailyCallCap} (no separate unpaid pool)`);
   }
-  return cap;
+  return dailyCallCap;
 }
 
 /** The caps a call is held to. `unpaid` is there only for a workspace that has never paid (story 6.9). */
