@@ -359,8 +359,34 @@ describe("the ejected app's readiness and settings", () => {
     expect(pkg.scripts.typecheck).toBe("tsc --noEmit");
     expect(pkg.devDependencies["@cloudflare/workers-types"]).toBe(WORKERS_TYPES_VERSION);
     expect(pkg.devDependencies.typescript).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(JSON.parse(files["tsconfig.json"]!)).toMatchObject({ compilerOptions: { types: ["@cloudflare/workers-types"] } });
+    expect(JSON.parse(files["tsconfig.json"]!)).toMatchObject({ compilerOptions: { types: ["@cloudflare/workers-types", "node"] } });
     expect(files["README.md"]).toContain("packages are installed from `vendor/` (`file:./vendor/...`), not from npm.");
+  });
+
+  test("code that imports node:* gets Node's types at the repository's locked version; code that does not, none", () => {
+    // The reference app's identity (core-auth) imports node:crypto.
+    const nodeImporters = Object.entries(files).filter(([path, text]) => path.endsWith(".ts") && /from\s+["']node:/.test(text));
+    expect(nodeImporters.length).toBeGreaterThan(0);
+    const lockedAtRoot = parseLockImporters(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8"))
+      .get(".")!
+      .get("@types/node")!;
+    expect(lockedAtRoot).toMatch(/^\d+\.\d+\.\d+$/);
+    const pkg = JSON.parse(files["package.json"]!) as { devDependencies: Record<string, string> };
+    expect(pkg.devDependencies["@types/node"]).toBe(lockedAtRoot);
+    expect((JSON.parse(files["tsconfig.json"]!) as { compilerOptions: { types: string[] } }).compilerOptions.types).toEqual([
+      "@cloudflare/workers-types",
+      "node",
+    ]);
+
+    // A project whose code imports no node:* module gets only the Workers types.
+    const plain = plan({ project: "plain-app", bricks: ["multi-workspace", "credit-wallet"] }, DATE, { allowStubIdentity: true });
+    expect(plain.ok, plain.ok ? "" : plain.errors.join("\n")).toBe(true);
+    if (!plain.ok) return;
+    expect(Object.entries(plain.files).some(([path, text]) => path.endsWith(".ts") && /from\s+["']node:/.test(text))).toBe(false);
+    expect((JSON.parse(plain.files["package.json"]!) as { devDependencies: Record<string, string> }).devDependencies["@types/node"]).toBeUndefined();
+    expect((JSON.parse(plain.files["tsconfig.json"]!) as { compilerOptions: { types: string[] } }).compilerOptions.types).toEqual([
+      "@cloudflare/workers-types",
+    ]);
   });
 
   test("relative links in vendored READMEs that point outside the folder become plain text", () => {

@@ -110,7 +110,7 @@ const LEGACY_WORK = LEGACY_SCRYPT.N * LEGACY_SCRYPT.r * LEGACY_SCRYPT.p;
 function scryptKey(password: string, salt: string | Uint8Array, n: number, r: number, p: number, keyBytes: number): Promise<Uint8Array> {
   scryptWorkMeter.total += n * r * p;
   return new Promise((resolve, reject) => {
-    scrypt(password.normalize("NFKC"), salt, keyBytes, { N: n, r, p, maxmem: 2 * 128 * n * r }, (error, key) => {
+    scrypt(password.normalize("NFKC"), salt, keyBytes, { N: n, r, p, maxmem: 2 * 128 * n * r }, (error: Error | null, key: Buffer) => {
       if (error) reject(new Error("scrypt failed"));
       else resolve(new Uint8Array(key.buffer, key.byteOffset, key.byteLength));
     });
