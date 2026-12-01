@@ -1,6 +1,6 @@
 {
   "tokenizer": "gpt-tokenizer 4.1.0, o200k_base",
-  "timestamp": "2026-12-01T05:44:11.695Z",
+  "timestamp": "2026-12-01T05:59:01.869Z",
   "tenBrickSessionRatioPercent": 2.5,
   "tenBrickSession": {
     "tier": "Tier 3: 10-Brick App (10 Bricks, 2 Tables)",
@@ -20,7 +20,7 @@
       "bricksCount": 3,
       "entitiesCount": 1,
       "filesCount": 16,
-      "conversationTokens": 2961,
+      "conversationTokens": 2965,
       "firstPartySourceTokens": 61450,
       "generatedFilesOnlyTokens": 11311,
       "ratioPercent": 4.8,
@@ -32,7 +32,7 @@
       "bricksCount": 7,
       "entitiesCount": 2,
       "filesCount": 23,
-      "conversationTokens": 3197,
+      "conversationTokens": 3193,
       "firstPartySourceTokens": 99543,
       "generatedFilesOnlyTokens": 20027,
       "ratioPercent": 3.2,
@@ -56,7 +56,7 @@
       "bricksCount": 12,
       "entitiesCount": 4,
       "filesCount": 37,
-      "conversationTokens": 3497,
+      "conversationTokens": 3499,
       "firstPartySourceTokens": 165655,
       "generatedFilesOnlyTokens": 39483,
       "ratioPercent": 2.1,
@@ -68,7 +68,7 @@
       "bricksCount": 16,
       "entitiesCount": 4,
       "filesCount": 47,
-      "conversationTokens": 3712,
+      "conversationTokens": 3708,
       "firstPartySourceTokens": 244109,
       "generatedFilesOnlyTokens": 51009,
       "ratioPercent": 1.5,
@@ -92,7 +92,7 @@
       "bricksCount": 39,
       "entitiesCount": 4,
       "filesCount": 75,
-      "conversationTokens": 5789,
+      "conversationTokens": 5803,
       "firstPartySourceTokens": 401354,
       "generatedFilesOnlyTokens": 83620,
       "ratioPercent": 1.4,
@@ -101,8 +101,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-12-01T05:44:07.590Z",
-    "gitSha": "36b868da23f9672b8ff41d54bcfb53488404a2a0",
+    "generatedAt": "2026-12-01T05:58:58.326Z",
+    "gitSha": "c633ae25032885f5c6355c932213a55e5778bcd0",
     "gitDirty": false,
     "generator": "scripts/benchmark-mcp-scale.ts",
     "inputKind": "measured"

@@ -78,8 +78,8 @@
   "sessionB": {
     "calls": 7,
     "toolDefTokens": 1526,
-    "ioTokens": 5940,
-    "totalTokens": 7466,
+    "ioTokens": 5961,
+    "totalTokens": 7487,
     "maxTotalTokens": 8000,
     "passed": true,
     "byCall": [
@@ -122,15 +122,15 @@
       {
         "tool": "test_workflow",
         "requestTokens": 37,
-        "responseTokens": 1936,
-        "totalTokens": 1973
+        "responseTokens": 1957,
+        "totalTokens": 1994
       }
     ]
   },
   "violations": [],
   "provenance": {
-    "generatedAt": "2026-12-01T05:44:07.590Z",
-    "gitSha": "36b868da23f9672b8ff41d54bcfb53488404a2a0",
+    "generatedAt": "2026-12-01T05:58:58.326Z",
+    "gitSha": "c633ae25032885f5c6355c932213a55e5778bcd0",
     "gitDirty": false,
     "generator": "scripts/mcp-budget.ts",
     "inputKind": "measured"
