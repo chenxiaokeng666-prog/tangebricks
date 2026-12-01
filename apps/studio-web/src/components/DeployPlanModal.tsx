@@ -327,13 +327,16 @@ export function DeployPlanModal({
         await loadPlan(envName, acknowledged);
       } else {
         const hasCoreAuthBrick = Boolean(projectState?.bricks.some((b) => b.id === "core-auth"));
+        // Story 6.17: core-auth's default "free" profile signs people in by emailed code and needs an email sender. A project
+        // without omnichannel-outbound gets the "paid" profile (passwords), so the switch still yields a deployable app.
+        const hasEmailSender = Boolean(projectState?.bricks.some((b) => b.id === "omnichannel-outbound"));
         const ops: Array<Record<string, unknown>> = [];
         if (!hasCoreAuthBrick) {
           ops.push({
             opId: `enable-core-auth-${Date.now()}`,
             type: "enable_brick",
             brickId: "core-auth",
-            config: {},
+            config: hasEmailSender ? {} : { authProfile: "paid" },
           });
         }
         ops.push({

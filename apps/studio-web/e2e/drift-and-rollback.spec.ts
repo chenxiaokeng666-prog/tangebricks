@@ -59,7 +59,8 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
                 opId: "op_e2e55_brick_auth",
                 type: "enable_brick",
                 brickId: "core-auth",
-                config: {},
+                // story 6.17: no email sender in this project, so core-auth runs its "paid" profile (passwords)
+                config: { authProfile: "paid" },
               },
               {
                 opId: "op_e2e55_brick_ent",
