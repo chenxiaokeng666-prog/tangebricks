@@ -45,7 +45,7 @@ const scratch = () => {
 afterEach(() => made.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 const ejected = (() => {
-  const result = planEject({ blueprint: reference, catalog, repoRoot, date: DATE });
+  const result = planEject({ blueprint: reference, catalog, repoRoot, date: DATE, mode: "vendor" });
   if (!result.ok) throw new Error(result.errors.join("\n"));
   return result;
 })();
@@ -400,7 +400,7 @@ describe("the deploy workflow (.github/workflows/deploy.yml), validated offline"
   });
 
   test("without a lockfile (--no-lockfile) it installs with npm install and no npm cache, and says how to switch back", () => {
-    const result = planEject({ blueprint: reference, catalog, repoRoot, date: DATE, lockfile: false });
+    const result = planEject({ blueprint: reference, catalog, repoRoot, date: DATE, lockfile: false, mode: "vendor" });
     if (!result.ok) throw new Error(result.errors.join("\n"));
     const unlocked = result.files[DEPLOY_WORKFLOW]!;
     const parsed = YAML.parse(unlocked) as { jobs: { deploy: { steps: Array<{ name: string; run?: string; with?: Record<string, string> }> } } };
@@ -413,7 +413,7 @@ describe("the deploy workflow (.github/workflows/deploy.yml), validated offline"
 
   test("an app ejected with --allow-stub-identity gets a workflow that only fails, with why", () => {
     const stub = { project: "stub-app", bricks: ["multi-workspace", "credit-wallet"] };
-    const result = planEject({ blueprint: stub, catalog, repoRoot, date: DATE, allowStubIdentity: true });
+    const result = planEject({ blueprint: stub, catalog, repoRoot, date: DATE, allowStubIdentity: true, mode: "vendor" });
     if (!result.ok) throw new Error(result.errors.join("\n"));
     const refusing = YAML.parse(result.files[DEPLOY_WORKFLOW]!) as { jobs: { deploy: { steps: Array<{ uses?: string; run?: string; env?: unknown }> } } };
     const only = refusing.jobs.deploy.steps;
@@ -464,7 +464,7 @@ describe("what the ejected app has instead of the Tangebricks deploy wrapper", (
     const assembled = assemble(blueprint, catalog);
     if (!assembled.ok) throw new Error(assembled.errors.join("\n"));
     expect(assembled.files["src/index.ts"]).toMatch(/\nexport default app;\n?$/);
-    const result = planEject({ blueprint, catalog, repoRoot, date: DATE });
+    const result = planEject({ blueprint, catalog, repoRoot, date: DATE, mode: "vendor" });
     if (!result.ok) throw new Error(result.errors.join("\n"));
     expect(result.files[ASSETS_MODULE]).toBeDefined();
     expect(result.files["src/index.ts"]).toContain("app.notFound(async (c) => (await serveAsset(");
@@ -490,7 +490,13 @@ describe("what the ejected app has instead of the Tangebricks deploy wrapper", (
     const isolatedCatalog = structuredClone(catalog) as Catalog;
     (isolatedCatalog.bricks[leaf]!.manifest as { isolation?: string }).isolation = "dispatch";
     const bricks = [{ id: "core-auth", config: { authProfile: "paid" } }, "multi-workspace", leaf];
-    const result = planEject({ blueprint: { project: "iso-app", identity: "core-auth", bricks }, catalog: isolatedCatalog, repoRoot, date: DATE });
+    const result = planEject({
+      blueprint: { project: "iso-app", identity: "core-auth", bricks },
+      catalog: isolatedCatalog,
+      repoRoot,
+      date: DATE,
+      mode: "vendor",
+    });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors.join("\n")).toContain(`brick "${leaf}" cannot be ejected yet: it runs isolated`);
   });
@@ -513,8 +519,8 @@ describe("ejecting a Studio export", () => {
     } as unknown as BlueprintState;
     const bundle = exportBlueprintBundle(state, { revision: 3, semanticHash: "h".repeat(64) });
     expect(bundle.exportedRevision.revision).toBe(3);
-    const fromExport = planEject({ blueprint: blueprintFromInput(JSON.parse(JSON.stringify(bundle))), catalog, repoRoot, date: DATE });
-    const fromState = planEject({ blueprint: toAssemblerBlueprint(state), catalog, repoRoot, date: DATE });
+    const fromExport = planEject({ blueprint: blueprintFromInput(JSON.parse(JSON.stringify(bundle))), catalog, repoRoot, date: DATE, mode: "vendor" });
+    const fromState = planEject({ blueprint: toAssemblerBlueprint(state), catalog, repoRoot, date: DATE, mode: "vendor" });
     if (!fromExport.ok || !fromState.ok) throw new Error("did not eject");
     expect(fromExport.files).toEqual(fromState.files);
     // anything that is not an export is passed on unchanged

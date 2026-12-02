@@ -2,8 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanEnv } from "../../packages/cli/src/index.ts";
-import { installProblems, isInside, metafileProblems } from "../eject-build-check.ts";
+import { cleanEnv, registryEnv } from "../../packages/cli/src/index.ts";
+import { installProblems, isInside, metafileProblems, registryInstallProblems, registryLeaks } from "../eject-build-check.ts";
+import { NPM_CACHE_DIR, npmEnv } from "../registry-check.ts";
 
 const made: string[] = [];
 const scratch = () => {
@@ -45,6 +46,60 @@ describe("the eject CI check's guards", () => {
     expect(Object.keys(env)).not.toEqual(expect.arrayContaining(["npm_config_registry"]));
     expect(env.PNPM_HOME).toBeUndefined();
     expect(env.CLOUDFLARE_API_TOKEN).toBeUndefined();
+  });
+
+  // Story 4.3: registry mode.
+  test("a registry-mode install: every @tangebricks package a published, built copy in node_modules, no vendor/", () => {
+    const root = scratch();
+    const app = join(root, "app");
+    const repo = join(root, "repo");
+    mkdirSync(repo, { recursive: true });
+    const put = (name: string, manifest: Record<string, unknown>) => {
+      mkdirSync(join(app, "node_modules", name), { recursive: true });
+      writeFileSync(join(app, "node_modules", name, "package.json"), JSON.stringify({ name, ...manifest }));
+    };
+    put("@tangebricks/sdk", { private: false, exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } } });
+    put("hono", {});
+    expect(registryInstallProblems(app, repo, ["@tangebricks/sdk"], ["@tangebricks/sdk"])).toEqual([]);
+    expect(registryInstallProblems(app, repo, ["@tangebricks/sdk"], ["@tangebricks/sdk", "@tangebricks/core-auth"]).join()).toContain(
+      "@tangebricks/core-auth was not installed",
+    );
+    put("@tangebricks/sdk", { private: false, exports: { ".": "./src/index.ts" } });
+    expect(registryInstallProblems(app, repo, ["@tangebricks/sdk"], []).join()).toContain("TypeScript source");
+    put("@tangebricks/sdk", { private: false, exports: { ".": "./dist/index.js" } });
+    expect(registryInstallProblems(app, repo, [], []).join()).toContain("not on the publish list");
+    mkdirSync(join(app, "vendor", "sdk"), { recursive: true });
+    expect(registryInstallProblems(app, repo, ["@tangebricks/sdk"], []).join()).toContain("vendor/");
+  });
+
+  test("the registry an eject resolved against is named only in package-lock.json, and no .npmrc is written", () => {
+    const app = scratch();
+    const url = "http://127.0.0.1:4873/";
+    mkdirSync(join(app, "src"));
+    mkdirSync(join(app, "node_modules"));
+    writeFileSync(join(app, "package-lock.json"), JSON.stringify({ resolved: `${url}hono/-/hono-4.13.20.tgz` }));
+    writeFileSync(join(app, "node_modules", "x.json"), url);
+    writeFileSync(join(app, "src", "index.ts"), "export {};\n");
+    expect(registryLeaks(app, url)).toEqual([]);
+    writeFileSync(join(app, ".npmrc"), "registry=x\n");
+    writeFileSync(join(app, "src", "index.ts"), `// ${url}\n`);
+    const leaks = registryLeaks(app, url).join("\n");
+    expect(leaks).toContain(".npmrc");
+    expect(leaks).toContain("src/index.ts");
+  });
+
+  test("every npm and npx child gets a throwaway cache inside the run's work dir; the allowlist is otherwise cleanEnv's", () => {
+    const work = scratch();
+    const parent = { PATH: "/bin", HOME: "/h", npm_config_cache: "/global/npm-cache", npm_config_registry: "x", CLOUDFLARE_API_TOKEN: "z" };
+    const env = npmEnv(work, cleanEnv(parent));
+    expect(env.npm_config_cache).toBe(join(work, NPM_CACHE_DIR));
+    expect(isInside(env.npm_config_cache!, work)).toBe(true);
+    expect({ ...env, npm_config_cache: undefined }).toEqual({ ...cleanEnv(parent), npm_config_cache: undefined });
+    // With the registry an eject resolves against: both reach npm, through the environment only.
+    const withRegistry = npmEnv(work, registryEnv("http://127.0.0.1:4873/", parent));
+    expect(withRegistry).toMatchObject({ npm_config_registry: "http://127.0.0.1:4873/", npm_config_cache: join(work, NPM_CACHE_DIR) });
+    expect(withRegistry.CLOUDFLARE_API_TOKEN).toBeUndefined();
+    expect(isInside(npmEnv(work).npm_config_cache!, work)).toBe(true);
   });
 
   test("isInside", () => {

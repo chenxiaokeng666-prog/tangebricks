@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, test } from "vitest";
+import { spawn } from "node:child_process";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { catalog } from "@tangebricks/assembler/catalog";
 import {
   EJECT_MARKER,
@@ -13,7 +14,9 @@ import {
   checkEjectedFolder,
   ejectedHeader,
   forbiddenPaths,
+  notOnRegistry,
   planEject,
+  registryEnv,
   unsafePath,
   writeEject,
 } from "../src/index.ts";
@@ -33,7 +36,7 @@ const scratch = () => {
 afterEach(() => made.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 const plan = (blueprint: unknown = reference, date = DATE, extra: { allowStubIdentity?: boolean } = {}) =>
-  planEject({ blueprint, catalog, repoRoot, date, ...extra });
+  planEject({ blueprint, catalog, repoRoot, date, mode: "vendor", ...extra });
 
 const okPlan = (blueprint: unknown = reference, date = DATE) => {
   const result = plan(blueprint, date);
@@ -280,6 +283,7 @@ describe("the projectx command", () => {
       force: true,
       lockfile: false,
       allowStubIdentity: false,
+      vendor: false,
       date: DATE,
     });
     expect(parseEjectArgs(["reference-ai-saas", "--out", "x"])).toMatchObject({ lockfile: true });
@@ -298,9 +302,9 @@ describe("the projectx command", () => {
 
   test("ejects end to end and exits 0", () => {
     const out = join(scratch(), "app");
-    expect(main(["eject", "reference-ai-saas", "--out", out, "--date", DATE, "--no-lockfile"])).toBe(0);
+    expect(main(["eject", "reference-ai-saas", "--out", out, "--date", DATE, "--no-lockfile", "--vendor"])).toBe(0);
     expect(JSON.parse(readFileSync(join(out, EJECT_MARKER), "utf8"))).toMatchObject({ date: DATE });
-    expect(main(["eject", "reference-ai-saas", "--out", out, "--no-lockfile"])).toBe(1);
+    expect(main(["eject", "reference-ai-saas", "--out", out, "--no-lockfile", "--vendor"])).toBe(1);
     expect(main(["nope"])).toBe(2);
   });
 
@@ -316,7 +320,7 @@ describe("every preset", () => {
   test.each(presets)("%s ejects, or is refused naming the brick that cannot be ejected yet", (file) => {
     const blueprint = JSON.parse(readFileSync(join(repoRoot, "presets", file), "utf8")) as { bricks: Array<string | { id: string }> };
     const ids = blueprint.bricks.map((b) => (typeof b === "string" ? b : b.id));
-    const result = planEject({ blueprint, catalog, repoRoot, date: DATE, allowStubIdentity: true });
+    const result = planEject({ blueprint, catalog, repoRoot, date: DATE, allowStubIdentity: true, mode: "vendor" });
     if (result.ok) {
       expect(checkEjectedFiles(result.files)).toEqual([]);
       return;
@@ -334,7 +338,7 @@ describe("every preset", () => {
       identity: "core-auth",
       bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }, "webhook-gateway"],
     };
-    const result = planEject({ blueprint, catalog, repoRoot, date: DATE });
+    const result = planEject({ blueprint, catalog, repoRoot, date: DATE, mode: "vendor" });
     if (!result.ok) throw new Error(result.errors.join("\n"));
     expect(result.vendored).toEqual(expect.arrayContaining(["@tangebricks/webhook-gateway", "@tangebricks/assembler"]));
     expect(Object.keys(result.files).some((f) => f.includes("/deploy/"))).toBe(false);
@@ -473,5 +477,218 @@ describe("reading the lockfile", () => {
     const lock = parseLockImporters(text);
     expect([...lock.keys()]).toEqual(["bricks/a"]);
     expect(Object.fromEntries(lock.get("bricks/a")!)).toEqual({ "better-auth": "1.7.27", vitest: "5.1.1" });
+  });
+});
+
+// Story 4.3: the default eject depends on the published packages; --vendor keeps the copies.
+describe("registry mode (the default)", () => {
+  const result = (() => {
+    const r = planEject({ blueprint: reference, catalog, repoRoot, date: DATE });
+    if (!r.ok) throw new Error(r.errors.join("\n"));
+    return r;
+  })();
+  const files = result.files;
+  const pkg = JSON.parse(files["package.json"]!) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  const vendorPlan = okPlan();
+  const vendorPkg = JSON.parse(vendorPlan.files["package.json"]!) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  const versionOf = (name: string) => {
+    const short = name.slice("@tangebricks/".length);
+    const dir = ["packages", "bricks"].map((g) => join(repoRoot, g, short)).find((d) => existsSync(join(d, "package.json")))!;
+    return (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { version: string }).version;
+  };
+
+  test("DEFAULT_REGISTRY: no vendor/; each @tangebricks package the app's code imports, at its exact repository version, and no other", () => {
+    expect(result.mode).toBe("registry");
+    expect(result.vendored).toEqual([]);
+    expect(Object.keys(files).filter((p) => p.startsWith("vendor/"))).toEqual([]);
+    const imported = new Set<string>();
+    for (const [path, text] of Object.entries(files))
+      if (path.endsWith(".ts")) for (const m of text.matchAll(/from\s+["'](@tangebricks\/[a-z0-9-]+)/g)) imported.add(m[1]!);
+    const firstParty = Object.keys(pkg.dependencies).filter((d) => d.startsWith("@tangebricks/"));
+    expect(firstParty.sort()).toEqual([...imported].sort());
+    expect(result.registry).toEqual(Object.fromEntries(firstParty.map((name) => [name, pkg.dependencies[name]])));
+    for (const name of firstParty) expect(pkg.dependencies[name], name).toBe(versionOf(name));
+    // Reached only through other packages: npm installs it as their dependency; the app does not name it.
+    expect(firstParty).not.toContain("@tangebricks/assembler");
+  });
+
+  test("third-party pins, dev dependencies and the app's own files are as --vendor writes them", () => {
+    const thirdParty = (deps: Record<string, string>) => Object.fromEntries(Object.entries(deps).filter(([d]) => !d.startsWith("@tangebricks/")));
+    expect(thirdParty(pkg.dependencies)).toEqual(thirdParty(vendorPkg.dependencies));
+    expect(pkg.devDependencies).toEqual(vendorPkg.devDependencies);
+    for (const path of Object.keys(vendorPlan.files).filter((p) => !p.startsWith("vendor/") && !["package.json", "README.md"].includes(p)))
+      expect(files[path], path).toBe(vendorPlan.files[path]);
+  });
+
+  test("the README says the packages come from npm, how to upgrade them, and --vendor to own the code", () => {
+    const readme = files["README.md"]!;
+    expect(readme).toContain("packages come from npm.");
+    expect(readme).toContain("--vendor");
+    expect(readme).toContain("raise their");
+    expect(readme).not.toContain("file:./vendor/");
+  });
+
+  test("its self-check passes, and catches a vendor/ file, a range or a file: path for a registry package", () => {
+    expect(checkEjectedFiles(files)).toEqual([]);
+    expect(checkEjectedFiles({ ...files, "vendor/sdk/package.json": '{"name":"@tangebricks/sdk"}' }).join("\n")).toContain("vendor/");
+    const sdk = pkg.dependencies["@tangebricks/sdk"]!;
+    const ranged = files["package.json"]!.replace(`"@tangebricks/sdk": "${sdk}"`, `"@tangebricks/sdk": "^${sdk}"`);
+    expect(checkEjectedFiles({ ...files, "package.json": ranged }).join("\n")).toContain("not one exact version");
+    const fileDep = files["package.json"]!.replace(`"@tangebricks/sdk": "${sdk}"`, '"@tangebricks/sdk": "file:./vendor/sdk"');
+    expect(checkEjectedFiles({ ...files, "package.json": fileDep }).join("\n")).toContain("@tangebricks/sdk");
+  });
+
+  test("the settings the packages' code reads are still listed, as with --vendor", () => {
+    expect(files[".dev.vars.example"]).toBe(vendorPlan.files[".dev.vars.example"]);
+  });
+
+  test("UNLISTED_PACKAGE: a package that is not on the publish list is refused by name, suggesting --vendor; nothing is written", () => {
+    const base = ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }];
+    const blueprint = { project: "x", identity: "core-auth", bricks: [...base, "credit-wallet"] };
+    const refused = planEject({
+      blueprint,
+      catalog,
+      repoRoot,
+      date: DATE,
+      published: ["@tangebricks/sdk", "@tangebricks/core-auth", "@tangebricks/multi-workspace"],
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.errors).toHaveLength(1);
+      expect(refused.errors[0]).toContain("@tangebricks/credit-wallet is not published");
+      expect(refused.errors[0]).toContain("--vendor");
+    }
+    // An experimental brick, against the repository's own publish list, through the command.
+    const tiers = JSON.parse(readFileSync(join(repoRoot, "evidence", "brick-tiers.json"), "utf8")) as { bricks: Array<{ id: string; tier: string }> };
+    const experimental =
+      tiers.bricks.find((b) => b.tier === "experimental" && b.id === "admin-console")?.id ?? tiers.bricks.find((b) => b.tier === "experimental")!.id;
+    const dir = scratch();
+    const file = join(dir, "experimental.blueprint.json");
+    writeFileSync(file, JSON.stringify({ ...blueprint, bricks: [...base, experimental] }));
+    const out = join(dir, "app");
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void errors.push(args.join(" ")));
+    try {
+      expect(main(["eject", file, "--out", out, "--date", DATE, "--no-lockfile"])).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(errors.join("\n")).toContain(`@tangebricks/${experimental} is not published`);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  test("NO_LOCKFILE: --no-lockfile writes the folder with no lockfile and no vendor/", () => {
+    const out = join(scratch(), "app");
+    expect(main(["eject", "reference-ai-saas", "--out", out, "--date", DATE, "--no-lockfile"])).toBe(0);
+    expect(existsSync(join(out, "package-lock.json"))).toBe(false);
+    expect(existsSync(join(out, "vendor"))).toBe(false);
+    expect(existsSync(join(out, ".npmrc"))).toBe(false);
+    expect(readFileSync(join(out, "package.json"), "utf8")).toBe(files["package.json"]);
+    expect(checkEjectedFolder(out)).toEqual([]);
+  });
+
+  test("VENDOR: --vendor writes vendor/ and points package.json at it, as before", () => {
+    const out = join(scratch(), "app");
+    expect(main(["eject", "reference-ai-saas", "--out", out, "--date", DATE, "--no-lockfile", "--vendor"])).toBe(0);
+    expect(readFileSync(join(out, "package.json"), "utf8")).toBe(vendorPlan.files["package.json"]);
+    expect(existsSync(join(out, "vendor", "sdk", "package.json"))).toBe(true);
+  });
+
+  // A stand-in registry: each package at the one version the app pins (no dependencies, no tarball needed to lock),
+  // except the names in `missing`, which are 404s.
+  const fakeRegistry = async (versions: Record<string, string>, missing: (name: string) => boolean) => {
+    const serve = [
+      "const [versions, missing] = JSON.parse(process.argv[1]);",
+      "require('node:http').createServer((q, s) => {",
+      " const name = decodeURIComponent(q.url.slice(1)); const v = versions[name];",
+      " if (!v || missing.includes(name)) { s.writeHead(404, { 'content-type': 'application/json' }); s.end(JSON.stringify({ error: 'not found' })); return; }",
+      " const tarball = 'http://' + q.headers.host + '/' + name + '/-/x-' + v + '.tgz';",
+      " s.writeHead(200, { 'content-type': 'application/json' });",
+      " s.end(JSON.stringify({ name, 'dist-tags': { latest: v }, versions: { [v]: { name, version: v, dist: { tarball } } } }));",
+      "}).listen(0, '127.0.0.1', function () { console.log(this.address().port); });",
+    ].join("");
+    const names = Object.keys(versions).filter(missing);
+    const server = spawn(process.execPath, ["-e", serve, JSON.stringify([versions, names])], { stdio: ["ignore", "pipe", "inherit"] });
+    const port = await new Promise<string>((done) => server.stdout!.once("data", (d: Buffer) => done(d.toString().trim())));
+    return { url: `http://127.0.0.1:${port}/`, port, stop: () => server.kill() };
+  };
+  const pinned = { ...pkg.dependencies, ...pkg.devDependencies };
+  const ejectAgainst = (url: string) => {
+    const dir = scratch();
+    const out = join(dir, "app");
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void errors.push(args.join(" ")));
+    const warn = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warnings.push(args.join(" ")));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    // npm gets a throwaway cache inside the test's temp folder, never the developer's own.
+    const env = { ...process.env, npm_config_cache: join(dir, "npm-cache") };
+    try {
+      const code = main(["eject", "reference-ai-saas", "--out", out, "--date", DATE, "--registry", url], env);
+      return { code, out, errors: errors.join("\n"), warnings: warnings.join("\n") };
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+      log.mockRestore();
+    }
+  };
+
+  test("NOT_ON_REGISTRY: a registry without the packages fails, says so and suggests --vendor or --no-lockfile; its address is written nowhere", async () => {
+    const registry = await fakeRegistry(pinned, (name) => name.startsWith("@tangebricks/"));
+    try {
+      const { code, out, errors } = ejectAgainst(registry.url);
+      expect(code).toBe(1);
+      expect(errors).toMatch(/not on the registry \([^)]*\): @tangebricks\//);
+      expect(errors).toContain("--vendor");
+      expect(errors).toContain("--no-lockfile");
+      expect(existsSync(join(out, "package-lock.json"))).toBe(false);
+      expect(existsSync(join(out, ".npmrc"))).toBe(false);
+      const written = Object.keys(JSON.parse(readFileSync(join(out, EJECT_MARKER), "utf8")).files as Record<string, string>);
+      for (const path of written) expect(readFileSync(join(out, path), "utf8"), path).not.toContain(`127.0.0.1:${registry.port}`);
+    } finally {
+      registry.stop();
+    }
+  }, 180_000);
+
+  test("a missing third-party package is not blamed on the Tangebricks packages: the lockfile warning, as before, and exit 0", async () => {
+    const registry = await fakeRegistry(pinned, (name) => name === "hono");
+    try {
+      const { code, errors, warnings } = ejectAgainst(registry.url);
+      expect(code).toBe(0);
+      expect(errors).not.toContain("not on the registry");
+      expect(warnings).toContain("no package-lock.json");
+    } finally {
+      registry.stop();
+    }
+  }, 180_000);
+});
+
+describe("story 4.3: the command line's registry options", () => {
+  test("parses --vendor and --registry, and refuses --registry with --vendor or --no-lockfile", () => {
+    expect(parseEjectArgs(["p", "--out", "x", "--vendor"])).toMatchObject({ vendor: true });
+    expect(parseEjectArgs(["p", "--out", "x", "--registry", "http://127.0.0.1:4873/"])).toMatchObject({ vendor: false, registry: "http://127.0.0.1:4873/" });
+    expect(parseEjectArgs(["p", "--out", "x", "--registry"])).toContain("--registry");
+    expect(parseEjectArgs(["p", "--out", "x", "--registry", "ftp://x"])).toContain("--registry");
+    expect(parseEjectArgs(["p", "--out", "x", "--registry", "http://r/", "--vendor"])).toContain("--registry");
+    expect(parseEjectArgs(["p", "--out", "x", "--registry", "http://r/", "--no-lockfile"])).toContain("--registry");
+  });
+
+  test("the registry reaches npm through the environment only: the one given, or the one in effect", () => {
+    expect(registryEnv("http://127.0.0.1:1/", { PATH: "/bin" }).npm_config_registry).toBe("http://127.0.0.1:1/");
+    expect(registryEnv(undefined, { npm_config_registry: "https://mirror.example/" }).npm_config_registry).toBe("https://mirror.example/");
+    expect(registryEnv(undefined, { PATH: "/bin" }).npm_config_registry).toBeUndefined();
+    expect(registryEnv(undefined, { npm_config_registry: "x", npm_config_user_agent: "pnpm" }).npm_config_user_agent).toBeUndefined();
+    expect(registryEnv(undefined, { npm_config_cache: "/tmp/c" }).npm_config_cache).toBe("/tmp/c");
+  });
+
+  test("npm's not-on-the-registry lines are recognised; other failures are not", () => {
+    const output = [
+      "npm error code E404",
+      "npm error 404 Not Found - GET http://127.0.0.1:4873/@tangebricks%2fsdk - no such package available",
+      "npm error 404  '@tangebricks/sdk@0.0.0' is not in this registry.",
+    ].join("\n");
+    expect(notOnRegistry(output).length).toBeGreaterThan(0);
+    expect(notOnRegistry("npm error code ETARGET\nnpm error notarget No matching version found for @tangebricks/core-auth@2.6.0.")).toHaveLength(2);
+    expect(notOnRegistry("npm error code ECONNREFUSED")).toEqual([]);
   });
 });

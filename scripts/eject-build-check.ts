@@ -1,27 +1,41 @@
 #!/usr/bin/env node
 /**
- * scripts/eject-build-check.ts (`pnpm eject:check`, story 6.5)
+ * scripts/eject-build-check.ts (`pnpm eject:check`, stories 6.5 and 4.3)
  *
- * Proves an ejected app stands on its own. It ejects the reference preset (presets/reference-ai-saas) to a new folder
- * outside this repository, writes its package-lock.json, installs it with `npm ci --ignore-scripts` (public packages only, as its deploy workflow does), type-checks it
- * (`npm run typecheck`, which must pass), builds it with `npx wrangler deploy --dry-run --outdir dist`, applies its migrations to a local D1
- * with `npx wrangler d1 migrations apply --local`, and runs the built Worker on that database (the folder's own Miniflare)
- * to check that GET /readyz answers ready. Nothing is deployed. Fails unless:
- * - eject's own self-check passes on the written folder (no `workspace:`, no path out of the folder, every @tangebricks/* from vendor/);
- * - after the install, every installed @tangebricks/* package, at any depth of node_modules, is the folder's own vendor/ copy, and
- *   no installed package resolves into this repository;
- * - wrangler's build reads nothing outside the folder and no @tangebricks/* source from outside vendor/ (its metafile says);
- * - /readyz answers 200 with every check ok once wrangler has applied the migrations;
- * - story 6.6: the landing page (public/) is served by the ejected Worker with the security headers, and a path with no
- *   file is a 404;
- * - story 6.6: on a local D1 migrated the way a Tangebricks deploy migrates (every migration plus its sha256 in
- *   _projectx_migrations, one of them under an older counter, and a row of data), wrangler first lists every migration as
- *   pending and the hand-over check (`adopt-database --check`) fails; the hand-over records them, a second run writes
- *   nothing, the check passes, `wrangler d1 migrations list` and `apply` find nothing to apply, the data row is still
- *   there and /readyz answers 200. A hand-over over a migration whose recorded sha256 differs is refused, nothing written.
+ * Proves an ejected app stands on its own, in three runs, each in a new folder outside this repository. Nothing is
+ * deployed and nothing is published to the real npm registry.
+ *
+ * Story 4.3 first packs every package on the publish list and publishes it to a local Verdaccio (registry-check.ts's
+ * `publishLocally`: @tangebricks/* served only from what was published there, everything else proxied to npmjs). Then:
+ *
+ * 1. registry (the default eject) of the reference preset (presets/reference-ai-saas): package-lock.json resolved with
+ *    `--registry <local>`'s environment only (no .npmrc, no registry address in any file but package-lock.json's
+ *    `resolved` URLs), `npm ci --ignore-scripts`, and every check below; every installed @tangebricks/* package is a real
+ *    copy under node_modules (published, built: no TypeScript entry points, nothing from the repository) and the folder
+ *    has no vendor/; wrangler bundles each @tangebricks file from node_modules/@tangebricks/<name>/dist/.
+ * 2. registry of the stripe-discord-ops preset (webhook-gateway and integration-connections), with its core-auth brick as
+ *    the identity (the preset names none, and eject refuses the stub): installed from the local registry, type-checked
+ *    and built with wrangler.
+ * 3. `--vendor` of the reference preset, as story 6.5 proved it: installed from public packages only, every installed
+ *    @tangebricks/* package the folder's own vendor/ copy, and every check below.
+ *
+ * Every npm and npx child uses a throwaway cache inside the run's folder, removed at the end.
+ *
+ * The checks of runs 1 and 3: eject's own self-check on the written folder; `npm run typecheck` passes;
+ * `npx wrangler deploy --dry-run --outdir dist` reads nothing outside the folder; the migrations applied to a local D1
+ * with `npx wrangler d1 migrations apply --local`, and the built Worker (the folder's own Miniflare) answering GET /readyz
+ * 503 before and 200 after them; story 6.6: the landing page (public/) served with the security headers and a path with
+ * no file a 404; on a local D1 migrated the way a Tangebricks deploy migrates (every migration plus its sha256 in
+ * _projectx_migrations, one of them under an older counter, and a row of data), wrangler first lists every migration as
+ * pending and the hand-over check (`adopt-database --check`) fails; the hand-over records them, a second run writes
+ * nothing, the check passes, `wrangler d1 migrations list` and `apply` find nothing to apply, the data row is still there
+ * and /readyz answers 200. A hand-over over a migration whose recorded sha256 differs is refused, nothing written.
  *
  * Usage:
  *   node scripts/eject-build-check.ts [--out <empty folder outside the repo>] [--keep]
+ *
+ * Each app folder (under --out too) is deleted once its run has passed, unless --keep; a failed run's folder stays under
+ * --out (without --out the temp folder is removed at the end either way).
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,10 +46,25 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { catalog } from "../packages/assembler/catalog.generated.ts";
-import { ADOPT_SCRIPT, checkEjectedFolder, cleanEnv, forbiddenPaths, planEject, runNpm, writeEject, writeLockfile } from "../packages/cli/src/index.ts";
+import {
+  ADOPT_SCRIPT,
+  checkEjectedFolder,
+  cleanEnv,
+  forbiddenPaths,
+  planEject,
+  registryEnv,
+  runNpm,
+  writeEject,
+  writeLockfile,
+} from "../packages/cli/src/index.ts";
+import type { EjectMode } from "../packages/cli/src/index.ts";
+import { NPM_CACHE_DIR, npmEnv, publishLocally } from "./registry-check.ts";
+import { installProblems as publishedInstallProblems, metafileProblems as publishedMetafileProblems } from "./lib/registry-tracer.ts";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PRESET = "reference-ai-saas";
+/** Story 4.3: a preset with webhook-gateway (and integration-connections), ejectable since story 4.2. */
+const WEBHOOK_PRESET = "stripe-discord-ops";
 
 /** Whether `path` is `folder` or inside it. */
 export function isInside(path: string, folder: string): boolean {
@@ -90,6 +119,33 @@ export function installProblems(folder: string, repo: string): string[] {
     if (isInside(real, repo)) problems.push(`${shown} resolves into the repository (${real})`);
     if (name.startsWith("@tangebricks/") && !isInside(real, vendor)) problems.push(`${shown} is not from vendor/ (${real})`);
   }
+  return problems;
+}
+
+/**
+ * Story 4.3: problems with a registry-mode install. The folder has no vendor/, and every installed @tangebricks/* package
+ * is a real copy under node_modules of a published package (built: no TypeScript entry points), none resolving into the
+ * repository, each of `required` (the app's direct dependencies) among them.
+ */
+export function registryInstallProblems(folder: string, repo: string, published: readonly string[], required: readonly string[]): string[] {
+  const problems = existsSync(join(folder, "vendor")) ? ["the folder has a vendor/ folder, but its packages come from the registry"] : [];
+  return [...problems, ...publishedInstallProblems(folder, repo, published, required)];
+}
+
+/** Story 4.3: files that name the registry the lockfile was resolved against (package-lock.json may) or an .npmrc. */
+export function registryLeaks(folder: string, registryUrl: string): string[] {
+  const problems: string[] = [];
+  const host = new URL(registryUrl).host;
+  const walk = (rel: string) => {
+    for (const name of readdirSync(join(folder, rel))) {
+      if (!rel && ["node_modules", "dist", ".wrangler"].includes(name)) continue;
+      const path = rel ? `${rel}/${name}` : name;
+      if (lstatSync(join(folder, path)).isDirectory()) walk(path);
+      else if (name === ".npmrc") problems.push(`${path}: an .npmrc was written`);
+      else if (path !== "package-lock.json" && readFileSync(join(folder, path), "utf8").includes(host)) problems.push(`${path}: names the registry ${host}`);
+    }
+  };
+  walk("");
   return problems;
 }
 
@@ -262,9 +318,9 @@ function handOverCheck(folder: string): void {
   if (adopt(folder, ["--local"]).status !== 0) throw new Error("the hand-over failed after the record was put back");
 }
 
-function run(command: "npm" | "npx", args: string[], cwd: string): void {
+function run(command: "npm" | "npx", args: string[], cwd: string, env: NodeJS.ProcessEnv): void {
   console.log(`$ ${command} ${args.join(" ")}`);
-  const { status, error } = runNpm(command, args, cwd);
+  const { status, error } = runNpm(command, args, cwd, "inherit", env);
   if (error || status !== 0) throw new Error(`${command} ${args.join(" ")} ${error ? `could not run (${error.message})` : `exited ${status}`}`);
 }
 
@@ -273,71 +329,146 @@ function fail(problems: string[], what: string): void {
   throw new Error(`${what}:\n  ${problems.join("\n  ")}`);
 }
 
+/** Ejects a preset into `folder` (registry mode, or --vendor) and writes its package-lock.json; returns the plan. */
+function ejectPreset(preset: string, folder: string, mode: EjectMode, env: NodeJS.ProcessEnv, overrides: Record<string, unknown> = {}) {
+  const blueprint = { ...(JSON.parse(readFileSync(join(repoRoot, "presets", `${preset}.blueprint.json`), "utf8")) as Record<string, unknown>), ...overrides };
+  const plan = planEject({ blueprint, catalog, repoRoot, date: new Date().toISOString().slice(0, 10), mode });
+  if (!plan.ok) throw new Error(`eject of ${preset} (${mode}) refused:\n  ${plan.errors.join("\n  ")}`);
+  fail(writeEject(folder, plan.files, { repoRoot }), "eject's self-check");
+  const packages = mode === "vendor" ? `vendored ${plan.vendored.join(", ")}` : `from the registry: ${Object.keys(plan.registry).join(", ")}`;
+  console.log(`ejected ${plan.project} (${mode}) to ${folder}; ${packages}`);
+  const lockProblem = writeLockfile(folder, "inherit", env);
+  if (lockProblem) throw new Error(lockProblem);
+  return plan;
+}
+
+/** Installs the folder as its deploy workflow does, with no install scripts (wrangler, workerd and esbuild must work without them). */
+function install(folder: string, env: NodeJS.ProcessEnv): void {
+  console.log("$ npm ci --ignore-scripts --no-audit --no-fund");
+  const { status, error } = runNpm("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], folder, "inherit", env);
+  if (error || status !== 0) throw new Error(`npm ci ${error ? `could not run (${error.message})` : `exited ${status}`}`);
+}
+
+/** Type-checks and builds the folder with its own tools; returns wrangler's metafile. */
+function typecheckAndBuild(folder: string, env: NodeJS.ProcessEnv): { inputs?: Record<string, unknown> } {
+  run("npm", ["run", "typecheck"], folder, env);
+  run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], folder, env);
+  if (!existsSync(join(folder, "dist", "index.js"))) throw new Error("wrangler wrote no dist/index.js");
+  return JSON.parse(readFileSync(join(folder, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> };
+}
+
+/** /readyz before and after wrangler's migrations, the landing page, and the hand-over of a Tangebricks-migrated database. */
+async function runChecks(folder: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const before = await readyz(folder);
+  if (before.status !== 503) throw new Error(`/readyz before any migration answered ${before.status}, not 503: ${JSON.stringify(before.body)}`);
+  run("npx", ["--no-install", "wrangler", "d1", "migrations", "apply", wranglerSettings(folder).database, "--local"], folder, env);
+  const after = await readyz(folder);
+  const checks = (after.body as { ok?: boolean; checks?: Record<string, string> }) ?? {};
+  if (after.status !== 200 || checks.ok !== true)
+    throw new Error(`/readyz after wrangler's migrations answered ${after.status}: ${JSON.stringify(after.body)}`);
+  console.log(`/readyz: 503 before the migrations, 200 after them (${JSON.stringify(checks.checks)})`);
+
+  // Story 6.6: the landing page is served by the ejected Worker itself, with the security headers.
+  const [landing, missing] = await fetchWorker(folder, ["/", "/no-such-file.txt"]);
+  const csp = landing!.headers.get("content-security-policy") ?? "";
+  if (
+    landing!.status !== 200 ||
+    !/<html/i.test(landing!.text) ||
+    !csp.includes("frame-ancestors 'none'") ||
+    landing!.headers.get("x-content-type-options") !== "nosniff"
+  )
+    throw new Error(`GET / answered ${landing!.status} (${csp || "no CSP"}): the landing page is not served with its security headers`);
+  if (missing!.status !== 404) throw new Error(`GET of a path with no file answered ${missing!.status}, not 404`);
+  console.log("landing page: GET / answers 200 with the security headers; a path with no file is a 404");
+
+  // Story 6.6: the hand-over of a database a Tangebricks deploy migrated, then /readyz on it.
+  handOverCheck(folder);
+  const adopted = await readyz(folder);
+  if (adopted.status !== 200) throw new Error(`/readyz after the hand-over answered ${adopted.status}: ${JSON.stringify(adopted.body)}`);
+  console.log("/readyz after the hand-over: 200");
+}
+
+const bundleSize = (folder: string) => {
+  const code = readFileSync(join(folder, "dist", "index.js"));
+  return `dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`;
+};
+
 export async function main(argv: string[]): Promise<number> {
   const keep = argv.includes("--keep");
   const outArg = argv.includes("--out") ? argv[argv.indexOf("--out") + 1] : undefined;
-  const folder = resolve(outArg ?? join(mkdtempSync(join(tmpdir(), "px-eject-")), PRESET));
+  const root = resolve(outArg ?? mkdtempSync(join(tmpdir(), "px-eject-")));
+  const registryApp = join(root, PRESET);
+  const vendorApp = join(root, `${PRESET}-vendor`);
+  const webhookApp = join(root, WEBHOOK_PRESET);
+  const passed: string[] = [];
+  // A run's folder (an installed app, a few hundred MB) is removed once it has passed, unless --keep: less disk at once.
+  const done = (folder: string) => {
+    if (!keep) rmSync(folder, { recursive: true, force: true });
+  };
   try {
-    if (isInside(folder, repoRoot) || isInside(repoRoot, folder)) throw new Error(`${folder} must be outside the repository (${repoRoot})`);
-    const blueprint = JSON.parse(readFileSync(join(repoRoot, "presets", `${PRESET}.blueprint.json`), "utf8")) as unknown;
-    const plan = planEject({ blueprint, catalog, repoRoot, date: new Date().toISOString().slice(0, 10) });
-    if (!plan.ok) throw new Error(`eject refused:\n  ${plan.errors.join("\n  ")}`);
-    fail(writeEject(folder, plan.files, { repoRoot }), "eject's self-check");
-    console.log(`ejected ${plan.project} to ${folder}; vendored ${plan.vendored.join(", ")}`);
+    if (isInside(root, repoRoot) || isInside(repoRoot, root)) throw new Error(`${root} must be outside the repository (${repoRoot})`);
+    if (existsSync(root) && readdirSync(root).length > 0) throw new Error(`${root} is not empty`);
+    mkdirSync(root, { recursive: true });
 
-    const lockProblem = writeLockfile(folder, "inherit");
-    if (lockProblem) throw new Error(lockProblem);
-    // Story 6.6: installed as the ejected deploy workflow installs, with no install scripts (wrangler, workerd and esbuild
-    // must work without them; everything below runs on this install).
-    run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], folder);
-    fail(installProblems(folder, repoRoot), "the install");
-    run("npm", ["run", "typecheck"], folder);
-    run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], folder);
+    // Story 4.3: the publish list, packed and published to a local registry, for the two registry-mode runs.
+    const { registry, packages } = await publishLocally(join(root, "registry-work"), repoRoot);
+    const published = packages.map((p) => p.name);
+    try {
+      // Every npm and npx child uses a throwaway cache under the run's folder, removed at the end.
+      const env = npmEnv(root, registryEnv(registry.url));
 
-    const bundle = join(folder, "dist", "index.js");
-    if (!existsSync(bundle)) throw new Error("wrangler wrote no dist/index.js");
-    fail(metafileProblems(JSON.parse(readFileSync(join(folder, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> }, folder), "the build");
-    fail(checkEjectedFolder(folder, { forbiddenPaths: forbiddenPaths(repoRoot) }), "the folder after install and build");
+      // 1. The reference app, registry mode (the default eject).
+      const plan = ejectPreset(PRESET, registryApp, "registry", env);
+      fail(registryLeaks(registryApp, registry.url), "the registry address is only for resolving");
+      install(registryApp, env);
+      const direct = Object.keys(plan.registry);
+      fail(registryInstallProblems(registryApp, repoRoot, published, direct), "the install (registry)");
+      const meta = typecheckAndBuild(registryApp, env);
+      fail(publishedMetafileProblems(meta, registryApp, repoRoot, direct), "the build (registry)");
+      fail(checkEjectedFolder(registryApp, { forbiddenPaths: forbiddenPaths(repoRoot), mode: "registry" }), "the folder after install and build");
+      await runChecks(registryApp, env);
+      passed.push(
+        `${PRESET} (registry): ${direct.length} @tangebricks packages from the registry, every one built dist/ from node_modules, no vendor/; type-checked, built, ready on a local D1 migrated by wrangler, serves its landing page, hand-over passes; ${bundleSize(registryApp)}`,
+      );
+      done(registryApp);
 
-    const before = await readyz(folder);
-    if (before.status !== 503) throw new Error(`/readyz before any migration answered ${before.status}, not 503: ${JSON.stringify(before.body)}`);
-    run("npx", ["--no-install", "wrangler", "d1", "migrations", "apply", wranglerSettings(folder).database, "--local"], folder);
-    const after = await readyz(folder);
-    const checks = (after.body as { ok?: boolean; checks?: Record<string, string> }) ?? {};
-    if (after.status !== 200 || checks.ok !== true)
-      throw new Error(`/readyz after wrangler's migrations answered ${after.status}: ${JSON.stringify(after.body)}`);
-    console.log(`/readyz: 503 before the migrations, 200 after them (${JSON.stringify(checks.checks)})`);
+      // 2. stripe-discord-ops (webhook-gateway, integration-connections), registry mode: install, type-check, build.
+      // The preset names no identity, so it would assemble with the header-trusting stub, which eject refuses (and whose
+      // scaffolding does not type-check strictly); its core-auth brick is made the identity, as an ejected app needs.
+      const hooks = ejectPreset(WEBHOOK_PRESET, webhookApp, "registry", env, { identity: "core-auth" });
+      install(webhookApp, env);
+      const hookDirect = Object.keys(hooks.registry);
+      fail(registryInstallProblems(webhookApp, repoRoot, published, hookDirect), "the install (stripe-discord-ops)");
+      fail(publishedMetafileProblems(typecheckAndBuild(webhookApp, env), webhookApp, repoRoot, hookDirect), "the build (stripe-discord-ops)");
+      passed.push(`${WEBHOOK_PRESET} (registry): ${hookDirect.join(", ")} installed from the registry, type-checked and built; ${bundleSize(webhookApp)}`);
+      done(webhookApp);
+    } finally {
+      await registry.stop();
+    }
+    done(join(root, "registry-work"));
 
-    // Story 6.6: the landing page is served by the ejected Worker itself, with the security headers.
-    const [landing, missing] = await fetchWorker(folder, ["/", "/no-such-file.txt"]);
-    const csp = landing!.headers.get("content-security-policy") ?? "";
-    if (
-      landing!.status !== 200 ||
-      !/<html/i.test(landing!.text) ||
-      !csp.includes("frame-ancestors 'none'") ||
-      landing!.headers.get("x-content-type-options") !== "nosniff"
-    )
-      throw new Error(`GET / answered ${landing!.status} (${csp || "no CSP"}): the landing page is not served with its security headers`);
-    if (missing!.status !== 404) throw new Error(`GET of a path with no file answered ${missing!.status}, not 404`);
-    console.log("landing page: GET / answers 200 with the security headers; a path with no file is a 404");
-
-    // Story 6.6: the hand-over of a database a Tangebricks deploy migrated, then /readyz on it.
-    handOverCheck(folder);
-    const adopted = await readyz(folder);
-    if (adopted.status !== 200) throw new Error(`/readyz after the hand-over answered ${adopted.status}: ${JSON.stringify(adopted.body)}`);
-    console.log("/readyz after the hand-over: 200");
-
-    const code = readFileSync(bundle);
-    console.log(
-      `eject check passed: ${plan.project} installed (npm ci --ignore-scripts) and built outside the repository with public packages only, type-checked, and ready on a local D1 migrated by wrangler, serves its landing page, and takes over a database migrated the Tangebricks way with its hand-over script; dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`,
+    // 3. The reference app with --vendor, as story 6.5 proved it: public packages only, @tangebricks/* from vendor/.
+    const publicEnv = npmEnv(root, cleanEnv(process.env));
+    const vendored = ejectPreset(PRESET, vendorApp, "vendor", publicEnv);
+    install(vendorApp, publicEnv);
+    fail(installProblems(vendorApp, repoRoot), "the install (--vendor)");
+    fail(metafileProblems(typecheckAndBuild(vendorApp, publicEnv), vendorApp), "the build (--vendor)");
+    fail(checkEjectedFolder(vendorApp, { forbiddenPaths: forbiddenPaths(repoRoot), mode: "vendor" }), "the folder after install and build");
+    await runChecks(vendorApp, publicEnv);
+    passed.push(
+      `${PRESET} (--vendor): ${vendored.vendored.length} packages from vendor/, public packages only; type-checked, built, ready on a local D1 migrated by wrangler, serves its landing page, hand-over passes; ${bundleSize(vendorApp)}`,
     );
+
+    console.log(`eject check passed (npm ci --ignore-scripts, outside the repository, nothing deployed):\n  ${passed.join("\n  ")}`);
     return 0;
   } catch (error) {
     console.error(`eject check failed: ${(error as Error).message}`);
     return 1;
   } finally {
-    if (keep) console.log(`kept ${folder}`);
-    else if (!outArg) rmSync(resolve(folder, ".."), { recursive: true, force: true });
+    // npm's throwaway caches go even with --keep (or --out): the run's own, and the local publish's.
+    for (const cache of [join(root, NPM_CACHE_DIR), join(root, "registry-work", NPM_CACHE_DIR)]) rmSync(cache, { recursive: true, force: true });
+    if (keep) console.log(`kept ${root}`);
+    else if (!outArg) rmSync(root, { recursive: true, force: true });
   }
 }
 

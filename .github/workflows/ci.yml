@@ -34,10 +34,13 @@ jobs:
   #   proof             - `pnpm ci:proof`: boot, proof, restore drill and the studio/beta/sandbox gates.
   #   coverage          - `pnpm coverage:money` against its thresholds (money and auth code only), the coverage
   #                       table in the step summary, the json summary as an artifact, then `pnpm coverage:proof`.
-  #   eject             - `pnpm eject:check` (story 6.5): ejects the reference app (presets/reference-ai-saas) to a folder
-  #                       outside the checkout, locks and installs it with `npm ci` (public packages only), builds it with
+  #   eject             - `pnpm eject:check` (stories 6.5, 4.3): publishes the publish list to a local Verdaccio, then
+  #                       ejects the reference app (presets/reference-ai-saas) outside the checkout twice, by default
+  #                       (@tangebricks/* from that registry, built dist/, no vendor/) and with --vendor (public packages
+  #                       only), locks and installs each with `npm ci`, type-checks, builds it with
   #                       `npx wrangler deploy --dry-run --outdir dist`, applies its migrations with wrangler to a local D1
-  #                       and checks /readyz; fails if anything resolves into the repo.
+  #                       and checks /readyz and the hand-over; and installs, type-checks and builds stripe-discord-ops
+  #                       (webhook-gateway) from the registry. Fails if anything resolves into the repo.
   #   registry          - `pnpm registry:check` (stories 4.1, 4.2): packs every package on the publish list (the
   #                       production and beta bricks, sdk, telemetry, cli, mcp-server and what they need at run time;
   #                       prepack builds dist/), checks each tarball, publishes them to a local Verdaccio, and outside the
@@ -236,7 +239,8 @@ jobs:
       - name: Prove a threshold failure fails the run
         run: pnpm coverage:proof
 
-  # Story 6.5: an ejected app builds on its own, outside the repository, with public npm packages only. Nothing deploys.
+  # Stories 6.5 and 4.3: an ejected app builds on its own, outside the repository, from the published packages (a local
+  # registry) or from vendor/ with public npm packages only. Nothing deploys and nothing is published to npm.
   eject:
     runs-on: ubuntu-latest
     steps:
@@ -257,15 +261,8 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
-      # The ejected app's package-lock.json is written during the check, so npm's download cache is keyed on what decides
-      # it. No fallback key: a cache from other inputs is never restored.
-      - name: Cache npm downloads for the ejected app
-        uses: actions/cache@v6
-        with:
-          path: ~/.npm
-          key: eject-npm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'packages/cli/src/eject.ts') }}
-
-      - name: Eject the reference app outside the repo, npm ci, build and migrate it with wrangler, check /readyz
+      # No npm download cache: every npm and npx child of the check uses a throwaway cache inside the run's own folder.
+      - name: Eject the reference app (registry and --vendor) and stripe-discord-ops outside the repo, npm ci, build, migrate, check /readyz
         run: pnpm eject:check
 
   # Stories 4.1 and 4.2: every publishable package, built, from a (local) registry installs, type-checks and builds outside the repository. Nothing deploys.

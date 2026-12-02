@@ -1,6 +1,8 @@
 // `projectx eject`: an assembled app as a self-contained folder its owner can keep, edit, build and deploy with plain
-// tooling, with no dependency on this repository. Generic: it knows no brick by name. What it vendors is what the app's
-// code reaches, followed import by import from the generated sources into this repository's first-party packages.
+// tooling, with no dependency on this repository. Generic: it knows no brick by name. The app's code is followed import
+// by import from the generated sources into this repository's first-party packages. Story 4.3: by default (registry
+// mode) the app depends on the published @tangebricks/* packages it imports directly, at their versions, installed from
+// npm like any other package; `--vendor` copies what the code reaches into vendor/ as TypeScript source instead.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, resolve, sep } from "node:path";
@@ -9,6 +11,7 @@ import type { Catalog } from "@tangebricks/assembler";
 import { SOURCE_FILE, escapes, exportTarget, importSpecifiers, isRelative, isRuntimeModule, packageNameOf, resolveRelative } from "./imports.ts";
 import { isExactVersion, parseLockImporters } from "./lockfile.ts";
 import type { LockVersions } from "./lockfile.ts";
+import { publishList } from "./publish-list.ts";
 import { FIRST_PARTY_SCOPE, VENDOR_DIR, checkEjectedFiles, pathSpellings } from "./self-check.ts";
 import {
   ADOPT_LIBRARY,
@@ -81,7 +84,21 @@ export interface EjectOptions {
    * installs with `npm install` and uses no npm cache, and says how to switch back to `npm ci`.
    */
   lockfile?: boolean;
+  /**
+   * Story 4.3: where the first-party packages come from. "registry" (the default): the app's package.json names the
+   * published @tangebricks/* packages its code imports directly, each at its version, and nothing is copied. "vendor":
+   * every package the code reaches is copied into vendor/ as TypeScript source (`--vendor`).
+   */
+  mode?: EjectMode;
+  /**
+   * The packages that are published (registry mode refuses any other). Defaults to the repository's publish list
+   * (publish-list.ts); tests pass their own.
+   */
+  published?: readonly string[];
 }
+
+/** Where an ejected app's first-party packages come from: the npm registry, or copies in vendor/. */
+export type EjectMode = "registry" | "vendor";
 
 export type EjectPlan =
   | {
@@ -89,8 +106,11 @@ export type EjectPlan =
       project: string;
       /** Folder-relative path (forward slashes) -> text, keys sorted. */
       files: Record<string, string>;
-      /** The first-party packages copied into vendor/, by name. */
+      mode: EjectMode;
+      /** The first-party packages copied into vendor/, by name (none in registry mode). */
       vendored: string[];
+      /** Registry mode: the first-party packages the app's package.json names, as name -> exact version (none with --vendor). */
+      registry: Record<string, string>;
       warnings: string[];
     }
   | { ok: false; errors: string[] };
@@ -245,6 +265,26 @@ export function planEject(options: EjectOptions): EjectPlan {
   }
   if (errors.length > 0) return { ok: false, errors: [...new Set(errors)].sort() };
 
+  // Story 4.3: registry mode installs every first-party package the code reaches from npm, so each must be published.
+  const mode: EjectMode = options.mode ?? "registry";
+  if (mode === "registry") {
+    let published: ReadonlySet<string>;
+    try {
+      published = new Set(options.published ?? publishList(repoRoot).map((p) => p.name));
+    } catch (error) {
+      return { ok: false, errors: [`cannot read the publish list: ${(error as Error).message}`] };
+    }
+    const unlisted = [...kept.keys()].filter((name) => !published.has(name)).sort();
+    if (unlisted.length > 0)
+      return {
+        ok: false,
+        errors: unlisted.map(
+          (name) =>
+            `${name} is not published to npm (it is not on the publish list: experimental bricks and repository-only packages never are), so the app cannot install it from the registry; eject with --vendor to copy it into the folder instead`,
+        ),
+      };
+  }
+
   // 2. Exact third-party versions, from the repository's lockfile.
   const lockPath = join(repoRoot, "pnpm-lock.yaml");
   const lockVersions: LockVersions = existsSync(lockPath) ? parseLockImporters(readFileSync(lockPath, "utf8")) : new Map();
@@ -258,15 +298,24 @@ export function planEject(options: EjectOptions): EjectPlan {
     return undefined;
   };
 
-  // 3. The vendored packages: the files the app reaches, their notices, and a package.json pointing into vendor/.
-  const vendored = [...kept.keys()].sort();
+  // 3. The vendored packages (--vendor): the files the app reaches, their notices, and a package.json pointing into vendor/.
+  //    In registry mode nothing is copied, but the third-party packages they use are still gathered and pinned.
+  const reachedPackages = [...kept.keys()].sort();
+  const vendored = mode === "vendor" ? reachedPackages : [];
   const files: Record<string, string> = {};
   const rootLicense = readFileSync(join(repoRoot, "LICENSE"), "utf8");
   const rootNotice = existsSync(join(repoRoot, "NOTICE")) ? readFileSync(join(repoRoot, "NOTICE"), "utf8") : undefined;
   const rootThirdParty = new Map<string, Set<string>>();
   const markdown: string[] = [];
-  for (const name of vendored) {
+  for (const name of reachedPackages) {
     const pkg = index.get(name)!;
+    if (mode === "registry") {
+      for (const dep of thirdPartyOf.get(name) ?? []) {
+        const version = versionOf(pkg, dep);
+        if (version) rootThirdParty.set(dep, (rootThirdParty.get(dep) ?? new Set()).add(version));
+      }
+      continue;
+    }
     const dir = `${VENDOR_DIR}/${shortName(name)}`;
     const reached = kept.get(name)!;
     for (const file of [...reached].sort()) files[`${dir}/${file}`] = readFileSync(join(pkg.dir, file), "utf8");
@@ -306,10 +355,19 @@ export function planEject(options: EjectOptions): EjectPlan {
     });
   }
 
-  // 4. The app's package.json: every vendored package from vendor/, third-party packages at their locked versions.
+  // 4. The app's package.json: every vendored package from vendor/ (--vendor), or each first-party package the app's
+  //    code imports directly at its version (registry), and third-party packages at their locked versions.
   const emitted = JSON.parse(appFiles["package.json"] ?? "{}") as { dependencies?: Record<string, string> };
   const appDependencies: Record<string, string> = {};
   for (const name of vendored) appDependencies[name] = `file:./${VENDOR_DIR}/${shortName(name)}`;
+  const registry: Record<string, string> = {};
+  if (mode === "registry") {
+    for (const name of [...firstPartyOf.get("")!].sort()) {
+      const version = index.get(name)!.json.version;
+      if (!version || !isExactVersion(version)) errors.push(`${index.get(name)!.rel}/package.json: "${name}" has no exact version to depend on`);
+      else registry[name] = appDependencies[name] = version;
+    }
+  }
   const thirdParty = new Set([
     ...Object.keys(emitted.dependencies ?? {}).filter((d) => !d.startsWith(FIRST_PARTY_SCOPE)),
     ...thirdPartyOf.get("")!,
@@ -365,7 +423,9 @@ export function planEject(options: EjectOptions): EjectPlan {
   if (typescriptVersion.length !== 1) return { ok: false, errors: ['package.json: no single locked version of "typescript" in pnpm-lock.yaml'] };
   // Story 6.10: code that imports `node:*` (under nodejs_compat) needs Node's types to type-check, next to the Workers
   // types. Decided by the files' imports, never by which package they came from; the version is the repository's own.
-  const usesNodeModules = Object.entries(files).some(
+  // In registry mode the packages' sources are not in the folder, but the app still runs (and type-checks) them.
+  const packageSources = mode === "registry" ? reachedSources(kept, index) : {};
+  const usesNodeModules = Object.entries({ ...files, ...packageSources }).some(
     ([path, text]) => SOURCE_FILE.test(path) && importSpecifiers(text).some((spec) => spec.startsWith("node:")),
   );
   let nodeTypesVersion: string | undefined;
@@ -418,7 +478,7 @@ export function planEject(options: EjectOptions): EjectPlan {
     exclude: ["node_modules", "dist", ".wrangler", "public"],
   });
   const secretNames = new Set([...secretNamesOf(assembled.order, catalog), ...(lock.secretRefs ?? []).flatMap((r) => (r.secretName ? [r.secretName] : []))]);
-  const settings = settingsRead(files, secretNames);
+  const settings = settingsRead({ ...files, ...packageSources }, secretNames);
   files["LICENSE"] = rootLicense;
   if (rootNotice) files["NOTICE"] = rootNotice;
   files[".gitignore"] = ["node_modules/", "dist/", ".wrangler/", ".dev.vars", ""].join("\n");
@@ -430,18 +490,36 @@ export function planEject(options: EjectOptions): EjectPlan {
   files[ADOPT_SCRIPT] = adoptCommand(header);
   const stubIdentity = (lock.identity ?? "stub") === "stub";
   files[DEPLOY_WORKFLOW] = deployWorkflow({ binding: database.binding, lockfile: options.lockfile !== false, stubIdentity });
-  files["README.md"] = readme(assembled.project, vendored, Boolean(appFiles["src/workflows.json"]), settings, database, {
-    servesAssets: Boolean(files[ASSETS_MODULE]),
-    lockfile: options.lockfile !== false,
-    stubIdentity,
-  });
+  files["README.md"] = readme(
+    assembled.project,
+    mode === "vendor" ? vendored : Object.keys(registry),
+    Boolean(appFiles["src/workflows.json"]),
+    settings,
+    database,
+    {
+      servesAssets: Boolean(files[ASSETS_MODULE]),
+      lockfile: options.lockfile !== false,
+      stubIdentity,
+      mode,
+    },
+  );
   // The marker's list of written files and their hashes is added when the folder is written (writeEject).
   files[EJECT_MARKER] = json({ ejectedFrom: "Tangebricks", project: assembled.project, catalogVersion: catalog.catalogVersion ?? null, date: options.date });
 
   const sorted = sortKeys(files);
-  const problems = checkEjectedFiles(sorted, { forbiddenPaths: forbiddenPaths(repoRoot) });
+  const problems = checkEjectedFiles(sorted, { forbiddenPaths: forbiddenPaths(repoRoot), mode });
   if (problems.length > 0) return { ok: false, errors: problems.map((p) => `self-check: ${p}`) };
-  return { ok: true, project: assembled.project, files: sorted, vendored, warnings };
+  return { ok: true, project: assembled.project, mode, files: sorted, vendored, registry, warnings };
+}
+
+/** The source files of the reached packages, keyed as they would sit under node_modules (registry mode reads them, never writes them). */
+function reachedSources(kept: Map<string, Set<string>>, index: Map<string, WorkspacePackage>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, reached] of kept) {
+    const pkg = index.get(name)!;
+    for (const file of reached) if (SOURCE_FILE.test(file)) out[`node_modules/${name}/${file}`] = readFileSync(join(pkg.dir, file), "utf8");
+  }
+  return out;
 }
 
 /** The repository's location and this machine's home folder, in every spelling a file could carry them. */
@@ -599,13 +677,15 @@ const PLATFORM_SETTINGS: Readonly<Record<string, string>> = {
 
 function readme(
   project: string,
-  vendored: string[],
+  /** The vendored packages (--vendor), or the packages installed from npm (registry mode). */
+  firstParty: string[],
   hasWorkflows: boolean,
   settings: string[],
   database: EjectedDatabase,
-  shape: { servesAssets: boolean; lockfile: boolean; stubIdentity: boolean },
+  shape: { servesAssets: boolean; lockfile: boolean; stubIdentity: boolean; mode: EjectMode },
 ): string {
   const { servesAssets } = shape;
+  const vendor = shape.mode === "vendor";
   const platform = settings.filter((s) => Object.hasOwn(PLATFORM_SETTINGS, s));
   return [
     `# ${project}`,
@@ -618,16 +698,29 @@ function readme(
     "- `src/`: the app's Worker (a Hono app). `src/index.ts` mounts every route and the scheduled handler.",
     ...(servesAssets ? ["- `public/`: the static files (the landing page), served by `src/ejected-assets.ts`."] : []),
     "- `migrations/`: the D1 migrations, in the order they run.",
-    `- \`${VENDOR_DIR}/\`: the Tangebricks packages the app uses (${vendored.join(", ")}), copied as TypeScript source.`,
-    "  Only the files the app reaches are copied. Each keeps its licence.",
+    ...(vendor
+      ? [
+          `- \`${VENDOR_DIR}/\`: the Tangebricks packages the app uses (${firstParty.join(", ")}), copied as TypeScript source.`,
+          "  Only the files the app reaches are copied. Each keeps its licence.",
+        ]
+      : []),
     "- `project.json`: a record of what was assembled (bricks, versions, settings), marked `ejected`. Nothing reads it.",
     "- `wrangler.jsonc`: the Worker's configuration. `tsconfig.json`: type-checking (`npm run typecheck`).",
     "- `.dev.vars.example`: the secrets and settings the app reads, with no values.",
     `- \`${ADOPT_SCRIPT}\` (its code in \`${ADOPT_LIBRARY}\`): hands a database a Tangebricks deploy migrated over to wrangler (below).`,
     `- \`${DEPLOY_WORKFLOW}\`: a GitHub Actions workflow that deploys on every push to main (below).`,
     "",
-    `**The \`${FIRST_PARTY_SCOPE}*\` packages are installed from \`${VENDOR_DIR}/\` (\`file:./${VENDOR_DIR}/...\`), not from npm.** They are the`,
-    "copies this app was ejected with; edit them there. Changing these dependencies to registry versions would install other code.",
+    ...(vendor
+      ? [
+          `**The \`${FIRST_PARTY_SCOPE}*\` packages are installed from \`${VENDOR_DIR}/\` (\`file:./${VENDOR_DIR}/...\`), not from npm.** They are the`,
+          "copies this app was ejected with; edit them there. Changing these dependencies to registry versions would install other code.",
+        ]
+      : [
+          `**The \`${FIRST_PARTY_SCOPE}*\` packages come from npm.** \`package.json\` names the ones the app's code imports (${firstParty.join(", ")}),`,
+          "each at the exact version it was ejected with; npm installs the packages they need with them. They are built",
+          "JavaScript under `node_modules/`, not code to edit here: to change one, eject again with `--vendor`, which copies",
+          "their TypeScript source into `vendor/` for you to own.",
+        ]),
     "",
     "## Install",
     "",
@@ -736,12 +829,23 @@ function readme(
           "  ran them (a Cloudflare Workflow and its signed trigger route) is not part of the ejected app.",
         ]
       : []),
-    "- Upgrades are yours: the vendored packages no longer follow Tangebricks releases. To take a newer release, eject it",
-    "  again to another folder and compare the two yourself.",
+    ...(vendor
+      ? [
+          "- Upgrades are yours: the vendored packages no longer follow Tangebricks releases. To take a newer release, eject it",
+          "  again to another folder and compare the two yourself.",
+        ]
+      : [
+          `- Upgrades: the \`${FIRST_PARTY_SCOPE}*\` packages are pinned to exact versions. To take a newer release, raise their`,
+          "  versions in `package.json` together (they are released together), run `npm install`, `npm run typecheck` and",
+          "  `npm run build`, and read each package's CHANGELOG for new migrations: the generated code in `src/` and",
+          "  `migrations/` does not change by itself. Ejecting the newer release to another folder shows what it would generate.",
+        ]),
     "",
     "## Licence",
     "",
-    "The vendored packages are Apache-2.0: see `LICENSE`, `NOTICE` and each package's own `LICENSE`. `package.json` names no",
+    ...(vendor
+      ? ["The vendored packages are Apache-2.0: see `LICENSE`, `NOTICE` and each package's own `LICENSE`. `package.json` names no"]
+      : ["The Tangebricks packages are Apache-2.0: see `LICENSE`, `NOTICE` and each installed package's own. `package.json` names no"]),
     "licence for the app itself; choose your own.",
     "",
   ].join("\n");

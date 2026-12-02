@@ -199,9 +199,20 @@ function npmrcFor(registry: LocalRegistry): string {
   return `registry=${registry.url}\n@tangebricks:registry=${registry.url}\n${host}:_authToken=${registry.token}\n`;
 }
 
-function run(command: "npm" | "npx", args: string[], cwd: string): void {
+/** The folder, under a run's work dir, that holds npm's cache for that run: thrown away with the work dir. */
+export const NPM_CACHE_DIR = "npm-cache";
+
+/**
+ * The environment every npm and npx child of a check runs in: `base` (cleanEnv's allowlist by default) with npm's cache
+ * in a throwaway folder under the run's work dir, so repeated checks never grow the user's own npm cache.
+ */
+export function npmEnv(work: string, base: NodeJS.ProcessEnv = cleanEnv(process.env)): NodeJS.ProcessEnv {
+  return { ...base, npm_config_cache: join(work, NPM_CACHE_DIR) };
+}
+
+function run(command: "npm" | "npx", args: string[], cwd: string, work: string): void {
   console.log(`$ ${command} ${args.join(" ")}`);
-  const { status, error } = runNpm(command, args, cwd);
+  const { status, error } = runNpm(command, args, cwd, "inherit", npmEnv(work));
   if (error || status !== 0) throw new Error(`${command} ${args.join(" ")} ${error ? `could not run (${error.message})` : `exited ${status}`}`);
 }
 
@@ -305,7 +316,7 @@ export async function publishLocally(work: string, root: string = repoRoot, list
   try {
     for (const pkg of packages) {
       writeFileSync(join(pkg.stage, ".npmrc"), npmrcFor(registry));
-      run("npm", ["publish", "--ignore-scripts", "--registry", registry.url, "--tag", "latest"], pkg.stage);
+      run("npm", ["publish", "--ignore-scripts", "--registry", registry.url, "--tag", "latest"], pkg.stage, work);
       const listed = (await (await fetch(`${registry.url}${pkg.name.replace("/", "%2f")}`)).json()) as { versions?: Record<string, PackedManifest> };
       const published = listed.versions?.[pkg.version];
       if (!published || published.private !== false) throw new Error(`${pkg.name}@${pkg.version} is not in the local registry after the publish`);
@@ -319,19 +330,19 @@ export async function publishLocally(work: string, root: string = repoRoot, list
 }
 
 /** Writes an app's files and its .npmrc (the local registry) into `folder` and installs it with npm (no install scripts). */
-function installApp(folder: string, files: Record<string, string>, registry: LocalRegistry): void {
+function installApp(folder: string, files: Record<string, string>, registry: LocalRegistry, work: string): void {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
   }
   writeFileSync(join(folder, ".npmrc"), npmrcFor(registry));
-  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], folder);
+  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], folder, work);
 }
 
 /** Runs npx in `folder` and returns its exit status and output. */
-function npxOutput(args: string[], folder: string): { status: number | null; out: string } {
+function npxOutput(args: string[], folder: string, work: string): { status: number | null; out: string } {
   console.log(`$ npx ${args.join(" ")}`);
-  const env = cleanEnv(process.env);
+  const env = npmEnv(work);
   const result =
     process.platform === "win32"
       ? spawnSync(["npx", ...args].join(" "), { cwd: folder, env, encoding: "utf8", shell: true })
@@ -365,6 +376,7 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
         workersTypes: WORKERS_TYPES_VERSION,
       }),
       registry,
+      work,
     );
 
     // 2. Every export subpath of every published package.
@@ -375,6 +387,7 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
         pins: { typescript: pins.typescript!, "@types/node": pins["@types/node"]!, "@types/react": pins["@types/react"]!, react: pins.react! },
       }),
       registry,
+      work,
     );
 
     // 3. Every production-tier brick, mounted by the assembler.
@@ -388,7 +401,7 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
       workersTypes: WORKERS_TYPES_VERSION,
     });
     fail(app.problems, "the production-bricks app");
-    installApp(production, app.files, registry);
+    installApp(production, app.files, registry, work);
   } finally {
     await registry.stop();
   }
@@ -402,8 +415,8 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
   if (migrations.length === 0) throw new Error("the installed credit-wallet ships no migrations");
   for (const m of migrations) writeFileSync(join(folder, "migrations", m.name), m.sql);
 
-  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], folder);
-  run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], folder);
+  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], folder, work);
+  run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], folder, work);
   const bundle = join(folder, "dist", "index.js");
   if (!existsSync(bundle)) throw new Error("wrangler wrote no dist/index.js");
   fail(
@@ -437,8 +450,8 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
 
   // 2. The all-exports app: every subpath type-checks strictly, and the installed command line runs.
   fail(installProblems(allExports, repoRoot, published, published), "the all-exports app's install");
-  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], allExports);
-  const help = npxOutput(["--no-install", "projectx", "--help"], allExports);
+  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], allExports, work);
+  const help = npxOutput(["--no-install", "projectx", "--help"], allExports, work);
   if (help.status !== 0 || !help.out.includes("usage: projectx"))
     throw new Error(`npx projectx --help exited ${help.status} in the all-exports app:\n${help.out.slice(-1500)}`);
   const subpaths = packages.reduce((n, p) => n + publishedExports(p.manifest).subpaths.length, 0);
@@ -446,8 +459,8 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
 
   // 3. The production-bricks app: installs, type-checks and builds.
   fail(installProblems(production, repoRoot, published, productionNames), "the production-bricks app's install");
-  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], production);
-  run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], production);
+  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], production, work);
+  run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], production, work);
   if (!existsSync(join(production, "dist", "index.js"))) throw new Error("wrangler wrote no dist/index.js for the production-bricks app");
   fail(
     metafileProblems(
@@ -590,6 +603,8 @@ export async function main(argv: string[]): Promise<number> {
     console.error(`registry check failed: ${(error as Error).message}`);
     return 1;
   } finally {
+    // npm's throwaway cache goes even with --keep: only the apps are worth keeping.
+    rmSync(join(work, NPM_CACHE_DIR), { recursive: true, force: true });
     if (keep) console.log(`kept ${work}`);
     else rmSync(work, { recursive: true, force: true });
   }
