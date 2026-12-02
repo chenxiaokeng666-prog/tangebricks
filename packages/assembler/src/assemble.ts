@@ -1,14 +1,7 @@
 import { BlueprintSchema, IMPORTABLE_MODULES, capabilityReference, entryBindingClash, formatIssues, normalizeImportSpecifier, secretNames } from "./schemas.ts";
 import type { ObservabilityConfig } from "./schemas.ts";
-import { lintMigration } from "../../deploy/src/migration-lint.ts";
-import {
-  ASSETS_BINDING,
-  ASSETS_CONFIG,
-  MAX_ASSET_COUNT,
-  MAX_ASSET_FILE_BYTES,
-  MAX_ASSETS_TOTAL_BYTES,
-  assetPathProblem,
-} from "../../deploy/src/provisioner/assets.ts";
+import { lintMigration } from "./migration-lint.ts";
+import { ASSETS_BINDING, ASSETS_CONFIG, MAX_ASSET_COUNT, MAX_ASSET_FILE_BYTES, MAX_ASSETS_TOTAL_BYTES, assetPathProblem } from "./assets.ts";
 import { PX_RATE_LIMITS_DDL, entityDdl, parseEntities, tableName } from "@tangebricks/sdk";
 import type { Entity } from "@tangebricks/sdk";
 import type { BrickManifestFile, Catalog, ProjectLock, SettingCondition, SettingDefinition, ValueExpr } from "./schemas.ts";

@@ -2,12 +2,62 @@
   "name": "@tangebricks/assembler",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tangebricks/tangebricks.git",
+    "directory": "packages/assembler"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./catalog": "./catalog.generated.ts",
     "./changelogs": "./changelogs.generated.ts",
-    "./schedules": "./src/schedules.ts"
+    "./schedules": "./src/schedules.ts",
+    "./migration-lint": "./src/migration-lint.ts",
+    "./assets": "./src/assets.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/src/index.d.ts",
+        "default": "./dist/src/index.js"
+      },
+      "./catalog": {
+        "types": "./dist/catalog.generated.d.ts",
+        "default": "./dist/catalog.generated.js"
+      },
+      "./changelogs": {
+        "types": "./dist/changelogs.generated.d.ts",
+        "default": "./dist/changelogs.generated.js"
+      },
+      "./schedules": {
+        "types": "./dist/src/schedules.d.ts",
+        "default": "./dist/src/schedules.js"
+      },
+      "./migration-lint": {
+        "types": "./dist/src/migration-lint.d.ts",
+        "default": "./dist/src/migration-lint.js"
+      },
+      "./assets": {
+        "types": "./dist/src/assets.d.ts",
+        "default": "./dist/src/assets.js"
+      }
+    },
+    "types": "./dist/src/index.d.ts"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@tangebricks/sdk": "workspace:*",

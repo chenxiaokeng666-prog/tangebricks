@@ -2,10 +2,46 @@
   "name": "@tangebricks/integration-connections",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tangebricks/tangebricks.git",
+    "directory": "bricks/integration-connections"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./client": "./client/index.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/src/index.d.ts",
+        "default": "./dist/src/index.js"
+      },
+      "./client": {
+        "types": "./dist/client/index.d.ts",
+        "default": "./dist/client/index.js"
+      }
+    },
+    "types": "./dist/src/index.d.ts"
+  },
+  "files": [
+    "dist",
+    "src",
+    "client/*.ts",
+    "client/*.tsx",
+    "migrations",
+    "brick.manifest.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@tangebricks/assembler": "workspace:*",

@@ -3,7 +3,7 @@
 // needs (or has) an acknowledgement, what the brick's changelog says for the versions it gains, the migrations it adds,
 // and the settings that change or need a value. Pure functions over the catalog, two locks and two builds' files: no
 // file, clock or network, and no brick known by name.
-import { lintMigration } from "../../deploy/src/migration-lint.ts";
+import { lintMigration } from "./migration-lint.ts";
 import { checkBrickConfig, checkSettingsUpgrade } from "./assemble.ts";
 import { compare, parse } from "./semver.ts";
 import type { Catalog, ProjectLock } from "./schemas.ts";

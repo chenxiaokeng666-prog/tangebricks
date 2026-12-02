@@ -6,7 +6,7 @@
 // <blueprint-file-or-preset> is a blueprint JSON file, a Studio export (the JSON Studio's export gives), or the name of a preset in presets/ (for example
 // `reference-ai-saas` for presets/reference-ai-saas.blueprint.json). Relative paths are read from the folder the command
 // was started in (pnpm passes it as INIT_CWD), not from the repository root that pnpm runs scripts in.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalog } from "@tangebricks/assembler/catalog";
@@ -132,8 +132,28 @@ function runEject(argv: string[]): number {
 export function main(argv: string[]): number {
   const [command, ...rest] = argv;
   if (command === "eject") return runEject(rest);
+  if (command === "--help" || command === "-h" || command === "help") {
+    console.log(USAGE);
+    return 0;
+  }
   console.error(command ? `projectx: unknown command "${command}"\n${USAGE}` : USAGE);
   return 2;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+/**
+ * Whether this module is the command: process.argv[1] names it, directly or (an installed package's bin, story 4.2)
+ * through a node_modules/.bin link, so both sides are compared as real paths.
+ */
+function isCommand(argv1: string | undefined): boolean {
+  if (!argv1) return false;
+  const real = (path: string) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  return real(resolve(argv1)) === real(fileURLToPath(import.meta.url));
+}
+
+if (isCommand(process.argv[1])) process.exitCode = main(process.argv.slice(2));

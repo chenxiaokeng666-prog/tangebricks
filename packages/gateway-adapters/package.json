@@ -2,6 +2,12 @@
   "name": "@tangebricks/gateway-adapters",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tangebricks/tangebricks.git",
+    "directory": "packages/gateway-adapters"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -11,7 +17,47 @@
     "./meta-whatsapp": "./src/meta-whatsapp.ts",
     "./configured": "./src/configured-payment-gateway.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./stripe": {
+        "types": "./dist/stripe-payment-gateway.d.ts",
+        "default": "./dist/stripe-payment-gateway.js"
+      },
+      "./cashfree": {
+        "types": "./dist/cashfree-payment-gateway.d.ts",
+        "default": "./dist/cashfree-payment-gateway.js"
+      },
+      "./zeptomail": {
+        "types": "./dist/zeptomail.d.ts",
+        "default": "./dist/zeptomail.js"
+      },
+      "./meta-whatsapp": {
+        "types": "./dist/meta-whatsapp.d.ts",
+        "default": "./dist/meta-whatsapp.js"
+      },
+      "./configured": {
+        "types": "./dist/configured-payment-gateway.d.ts",
+        "default": "./dist/configured-payment-gateway.js"
+      }
+    },
+    "types": "./dist/index.d.ts"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
     "test": "cd ../.. && vitest run packages/gateway-adapters/test"
   },
   "dependencies": {

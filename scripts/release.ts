@@ -2,7 +2,10 @@
 // version and a content hash of its source, plus the catalogVersion Studio serves), commits it (signed off) together with
 // the files `pnpm release:prepare` wrote for that version (story 6.7: the CHANGELOG.md notes, the regenerated README
 // section and releases/v0.x.y.evidence.json), and makes an annotated tag v0.x.y on the commit. It never pushes a tag and
-// never publishes anything: pushing is the owner's own, separate step.
+// never publishes to npm: pushing is the owner's own, separate step. `--publish-dry-run` (story 4.2) rehearses the
+// package publish: it packs and checks every package on the publish list and publishes them to a throwaway local
+// registry (http://127.0.0.1 only, the same publish `pnpm registry:check` runs), then removes it; nothing is written to the
+// repository, committed or tagged.
 //
 // Run `pnpm release:prepare` for the same version first (scripts/release-prepare.ts) and review what it wrote.
 //
@@ -10,6 +13,8 @@
 //   pnpm release -- --bump patch      or: the next patch (or minor, the default) after the newest v0.x.y tag
 //   pnpm release -- --dry-run         print the snapshot it would write; nothing is written, committed or tagged
 //   pnpm release -- --allow-branch    release from a branch other than main (refused by default)
+//   pnpm release -- 0.5.0 --publish-dry-run   a dry run that also publishes the publish list to a local registry; an
+//                                     unprepared version is warned about, not refused (nothing is released)
 //
 // It refuses a working tree with uncommitted changes other than the prepared files, a version release:prepare was not run
 // for or whose prepared files are stale, an evidence snapshot with integrity errors or no verdicts (scripts/lib/
@@ -18,8 +23,9 @@
 // v0.x.y.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCatalog, renderCatalogSource } from "./build-catalog.ts";
 import { CHANGELOG_FILE, README_FILE, checkPreparedRelease, evidenceSnapshotFile, preparedReleaseWarnings } from "./lib/release-notes.ts";
@@ -159,6 +165,11 @@ export interface CutReleaseOptions {
   dryRun?: boolean;
   /** Release from a branch other than main (`--allow-branch`); without it any other branch is refused. */
   allowBranch?: boolean;
+  /**
+   * Story 4.2 (`--publish-dry-run`): a dry run ahead of the package publish rehearsal (publishDryRun). A version
+   * release:prepare was not run for is a warning, not a refusal: nothing is released, and the real cut still refuses it.
+   */
+  publishDryRun?: boolean;
   git?: GitRunner;
 }
 
@@ -224,7 +235,8 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
   const release = resolveRelease(root, options, git);
   const snapshotPath = join(root, RELEASES_DIR, `${release}.json`);
   const prepared = preparedFiles(root, release);
-  if (!options.dryRun) {
+  const dryRun = options.dryRun === true || options.publishDryRun === true;
+  if (!dryRun) {
     assertReleaseBranch(root, options.allowBranch, git);
     const others = changedPaths(root, git).filter((p) => !prepared.includes(p));
     if (others.length > 0)
@@ -234,10 +246,11 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
   }
   assertCatalogBuilt(root);
   const problems = checkPreparedRelease(root, release, git);
-  if (problems.length > 0) throw new ReleaseRefusal(`${release} is not prepared:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+  const unprepared = problems.length > 0 ? `${release} is not prepared:\n${problems.map((p) => `  - ${p}`).join("\n")}` : undefined;
+  if (unprepared && !options.publishDryRun) throw new ReleaseRefusal(unprepared);
   const snapshot = buildReleaseSnapshot(root, release, git);
-  const warnings = preparedReleaseWarnings(root, release);
-  if (options.dryRun) return { release, snapshotPath, snapshot, committed: false, tagged: false, warnings };
+  const warnings = unprepared ? [`${unprepared}\n(the publish dry run goes on; the real release refuses this)`] : preparedReleaseWarnings(root, release);
+  if (dryRun) return { release, snapshotPath, snapshot, committed: false, tagged: false, warnings };
   const file = `${RELEASES_DIR}/${release}.json`;
   const files = [file, ...prepared];
   mkdirSync(join(root, RELEASES_DIR), { recursive: true });
@@ -271,9 +284,52 @@ export function cutRelease(options: CutReleaseOptions = {}): CutReleaseResult {
   return { release, snapshotPath, snapshot, committed: true, tagged: true, warnings };
 }
 
+/** What a package publish rehearsal published, and where. */
+export interface PublishDryRunResult {
+  registry: string;
+  packages: Array<{ name: string; version: string }>;
+}
+
+/** Publishes `root`'s publish list to a local registry kept under `work`, then stops it. */
+export type LocalPublisher = (work: string, root: string) => Promise<PublishDryRunResult>;
+
+/** The publish `pnpm registry:check` runs (scripts/registry-check.ts publishLocally), its registry stopped afterwards. */
+const publishWithRegistryCheck: LocalPublisher = async (work, root) => {
+  const { publishLocally } = await import("./registry-check.ts");
+  const { registry, packages } = await publishLocally(work, root);
+  await registry.stop();
+  return { registry: registry.url, packages: packages.map((p) => ({ name: p.name, version: p.version })) };
+};
+
+/** The repository's state a publish rehearsal must leave as it was: the working tree, HEAD and the tags. */
+function treeState(root: string, git: GitRunner): string {
+  return [changedPaths(root, git).join("\n"), git(["rev-parse", "HEAD"], root).trim(), git(["tag", "--list"], root).trim()].join("\n--\n");
+}
+
+/**
+ * `--publish-dry-run` (story 4.2): packs, checks and publishes every package on the publish list to a local registry in
+ * a temp folder outside the repository, then removes the folder. Refuses afterwards if the working tree, HEAD or the tags
+ * changed (pack's dist/ folders are ignored by git). Never publishes to npm: the publish refuses any registry that is not
+ * http://127.0.0.1:<port>/.
+ */
+export async function publishDryRun(root: string, publisher: LocalPublisher = publishWithRegistryCheck, git: GitRunner = runGit): Promise<PublishDryRunResult> {
+  const before = treeState(root, git);
+  const work = realpathSync(mkdtempSync(join(tmpdir(), "px-release-publish-")));
+  let result: PublishDryRunResult;
+  try {
+    const rel = relative(root, work);
+    if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) throw new ReleaseRefusal(`${work} must be outside the repository`);
+    result = await publisher(work, root);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  if (treeState(root, git) !== before) throw new ReleaseRefusal("the publish dry run changed the working tree, HEAD or the tags");
+  return result;
+}
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).trim().split("\n")[0] ?? "";
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   const bumpAt = argv.indexOf("--bump");
   const bump = bumpAt >= 0 ? argv[bumpAt + 1] : undefined;
   if (bump !== undefined && bump !== "minor" && bump !== "patch") {
@@ -281,21 +337,29 @@ function main(argv: string[]): number {
     return 2;
   }
   const version = argv.find((a, i) => !a.startsWith("--") && argv[i - 1] !== "--bump");
+  const publish = argv.includes("--publish-dry-run");
   try {
     const res = cutRelease({
       ...(version ? { version } : {}),
       ...(bump ? { bump } : {}),
       dryRun: argv.includes("--dry-run"),
+      publishDryRun: publish,
       allowBranch: argv.includes("--allow-branch"),
     });
     if (res.warnings.length > 0) {
       console.warn("");
       console.warn("WARNING ".repeat(8).trim());
       for (const line of res.warnings) console.warn(line);
-      console.warn("The release was not refused for this; label those runs stale (pnpm readme:generate) or re-run them before publishing.");
+      if (!publish) console.warn("The release was not refused for this; label those runs stale (pnpm readme:generate) or re-run them before publishing.");
       console.warn("");
     }
-    if (!res.committed) {
+    if (publish) {
+      const published = await publishDryRun(repoRoot);
+      console.log(
+        `publish dry run for ${res.release}: ${published.packages.length} packages packed, checked and published to a local registry (${published.registry}), since removed: ${published.packages.map((p) => `${p.name}@${p.version}`).join(", ")}`,
+      );
+      console.log("nothing was published to npm, and nothing was written, committed or tagged");
+    } else if (!res.committed) {
       process.stdout.write(renderReleaseSnapshot(res.snapshot));
       console.log(`dry run: ${res.release} would be tagged; nothing was written, committed or tagged`);
     } else {
@@ -312,5 +376,5 @@ function main(argv: string[]): number {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  process.exit(main(process.argv.slice(2)));
+  process.exit(await main(process.argv.slice(2)));
 }

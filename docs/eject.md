@@ -158,17 +158,13 @@ free plan's limit allows under load.
 
 ## Bricks that cannot be ejected yet
 
-These bricks import `@tangebricks/assembler` at run time, directly or through `@tangebricks/runtime`. The assembler's source imports
-files of `packages/deploy` by relative path, so it cannot be vendored on its own:
-
-| Brick | Why |
-|---|---|
-| `webhook-gateway` | imports `@tangebricks/assembler` (the catalog and webhook signature schemes) |
-| `integration-connections` | imports `@tangebricks/assembler` (the catalog and integration manifests) |
-| `identity-federation` | imports `@tangebricks/runtime`, which imports `@tangebricks/assembler` |
-
-A blueprint with any of them, such as the `stripe-discord-ops` preset (webhook-gateway), is refused with the brick's name.
-Moving what these bricks need out of the assembler into a package of its own is left for later.
+Bricks that import `@tangebricks/assembler` at run time (`webhook-gateway` and `integration-connections` directly,
+`identity-federation` through `@tangebricks/runtime`) used to be refused here: the assembler's source imported files of
+`packages/deploy` by relative path. Since story 4.2 the migration lint and the static-assets rules live in the assembler,
+so eject now plans these bricks and vendors the assembler with them (the `stripe-discord-ops` preset included), its
+sources and the generated catalog among them. The ejected build of an app with these bricks is not yet verified in CI:
+`pnpm eject:check` builds only the reference app, and the tests check the plan and its files, not a build. Story 4.3
+builds ejected apps from the published packages.
 
 A brick that runs isolated (`isolation: "dispatch"` in its manifest) is refused too, by name. Tangebricks builds and
 deploys such a brick as a Worker of its own beside the app, bound to it as a service; eject writes only the app's

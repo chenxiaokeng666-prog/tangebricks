@@ -1183,6 +1183,9 @@ importers:
       '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
+      gpt-tokenizer:
+        specifier: 4.1.2
+        version: 4.1.2
       hono:
         specifier: 4.13.20
         version: 4.13.20
@@ -1204,7 +1207,6 @@ importers:
       '@tangebricks/telemetry':
         specifier: workspace:*
         version: link:../telemetry
-    devDependencies:
       zod:
         specifier: 4.6.7
         version: 4.6.7

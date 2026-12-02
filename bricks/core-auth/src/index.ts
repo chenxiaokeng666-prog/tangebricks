@@ -15,7 +15,7 @@ export {
   passkeyRelyingParty,
   resolveAuthSession,
 } from "./auth.ts";
-export type { AuthEmailOptions, AuthEnv, AuthSession, AuthUser, PasskeyPlugin, PasskeyRelyingParty, SocialProviderName } from "./auth.ts";
+export type { AuthEmailOptions, AuthEnv, AuthSession, AuthUser, CoreBetterAuth, PasskeyPlugin, PasskeyRelyingParty, SocialProviderName } from "./auth.ts";
 export { requireAuth, sessionMiddleware } from "./middleware.ts";
 export type { AuthAppEnv } from "./middleware.ts";
 export { PASSWORD_PATHS, blockedAuthPath, passwordsDisabledBody, resolveAuthProfile } from "./profile.ts";

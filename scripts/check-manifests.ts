@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import ts from "typescript";
-import { lintMigration } from "../packages/deploy/src/migration-lint.ts";
+import { lintMigration } from "../packages/assembler/src/migration-lint.ts";
 import { extractCreatedTables } from "./lib/tenant-tables.ts";
 import { lintTenantQueries } from "./lint-tenant-queries.ts";
 import { checkAllBrickClaims, formatBrickClaimViolation } from "./check-brick-claims.ts";

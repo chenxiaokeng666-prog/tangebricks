@@ -317,7 +317,7 @@ To prevent cross-tenant data leaks and enforce strict multi-tenant boundary comp
 
 ## Migration Linter & Expand/Contract Safety Gates (UC8.4)
 
-To prevent breaking database changes and accidental data loss during deployments (F-DEP-2 / PROOF.md H8), all D1 SQL migrations across the platform (brick manifests, runtime deployment, and assembler entity migrations) are statically analyzed and classified by `packages/deploy/src/migration-lint.ts` before execution.
+To prevent breaking database changes and accidental data loss during deployments (F-DEP-2 / PROOF.md H8), all D1 SQL migrations across the platform (brick manifests, runtime deployment, and assembler entity migrations) are statically analyzed and classified by `packages/assembler/src/migration-lint.ts` before execution.
 
 ### 1. Migration Classifications
 Migrations are classified into one of three structural categories:
