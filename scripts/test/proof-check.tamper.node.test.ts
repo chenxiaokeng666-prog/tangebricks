@@ -16,6 +16,8 @@ function createTempProofRoot(): string {
   cpSync(join(repoRoot, "PROOF.md"), join(tempRoot, "PROOF.md"));
   cpSync(join(repoRoot, "hypotheses.json"), join(tempRoot, "hypotheses.json"));
   cpSync(join(repoRoot, "README.md"), join(tempRoot, "README.md"));
+  // Story 4.6: proof:check also checks the brick reference pages; the bricks themselves are read from the repo.
+  cpSync(join(repoRoot, "docs", "bricks"), join(tempRoot, "docs", "bricks"), { recursive: true });
   return tempRoot;
 }
 

@@ -10,7 +10,7 @@
  * 4. Fails (EVIDENCE_NOT_REGENERATED) if any tracked evidence file was not produced in this run. It never stamps a file
  *    nobody measured. Quarantined (simulated) files and evidence/deployed/** are never touched.
  * 5. Copies the regenerated files into evidence/ in one pass, all stamped with the same gitSha and gitDirty: false.
- * 6. Regenerates PROOF.md from the new verdicts, then runs `proof:check` and `evidence:check`, so the pass only succeeds
+ * 6. Regenerates PROOF.md from the new verdicts (and the README section and docs/bricks pages), then runs `proof:check` and `evidence:check`, so the pass only succeeds
  *    when the committed evidence, PROOF.md and the hash of the inputs all agree.
  *
  * The helpers live in scripts/lib/refresh-evidence-core.ts and are unit-tested.

@@ -82,6 +82,11 @@ Run it again to deploy changes: it reuses the database, applies only new migrati
 Real apps with sign-up belong on Workers Paid: password hashing takes more CPU per sign-up and sign-in than the free
 plan's limit allows under load.
 
+## The bricks in it
+
+Each published brick has a reference page: what it does, its tier, routes, settings, secrets, and how it fared in
+conformance and attack testing. Start at the [brick reference](bricks/README.md).
+
 ## Payments are in beta
 
 The credit wallet and plans are in the app, and they work without a payment provider: purchases answer that payments

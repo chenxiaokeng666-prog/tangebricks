@@ -3,12 +3,16 @@ name: CI (CP0 Foundation)
 on:
   # Full gate only where it matters: pull requests into main, and main itself after a merge.
   # Story branches get CI through their pull request, not on every push (saves Actions minutes).
+  # Prose-only changes (Markdown, docs/, issue templates) skip it, except docs/bricks/**: those pages are generated from
+  # manifests and evidence, and the proof job's proof:check fails when one is edited by hand (story 4.6). GitHub cannot
+  # combine paths and paths-ignore, so the skip list is written as negations, and the last two patterns add back
+  # docs/bricks and the brick READMEs the pages are generated from.
   push:
     branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
+    paths: ["**", "!**/*.md", "!docs/**", "!.github/ISSUE_TEMPLATE/**", "docs/bricks/**", "bricks/*/README.md"]
   pull_request:
     branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
+    paths: ["**", "!**/*.md", "!docs/**", "!.github/ISSUE_TEMPLATE/**", "docs/bricks/**", "bricks/*/README.md"]
   workflow_dispatch:
 
 # A newer push to the same branch or pull request cancels the run still in progress.
