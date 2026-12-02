@@ -547,7 +547,7 @@ async function runSearchBricks(
   const limit = args.limit ?? BRICK_LIST_DEFAULT_LIMIT;
   const items = filtered.slice(offset, offset + limit).map(({ id, summary, category, maturity }) => ({
     id,
-    summary: (summary.split(/[.,;—]/)[0] ?? summary).slice(0, 32).trim() || id,
+    summary: (summary.split(/[.,;—]/)[0] ?? summary).slice(0, 48).trim() || id,
     category,
     maturity,
   }));
@@ -585,7 +585,7 @@ async function runSearchBricks(
 const searchBricks: Tool = {
   name: "search_bricks",
   description:
-    "List the bricks you can enable, 10 a page with total and a note on what else exists; limit:100 returns the complete list in one answer. Filters: query, capability, category, maturity (experimental is hidden unless asked).",
+    'List the bricks you can enable, 10 a page with total and a note on what else exists; limit:100 returns the complete list in one answer. Filters: query, capability, category, maturity (experimental is hidden unless asked). Query with plain words from the brief ("api access", "audit history", "payments"). API access or MCP for other agents needs public-api-keys plus audit-trail.',
   input: searchBricksInputSchema,
   readOnly: true,
   annotations: {

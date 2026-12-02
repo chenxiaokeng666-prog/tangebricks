@@ -197,6 +197,8 @@ export interface CatalogBrickManifest {
     maturity?: BrickMaturity;
     maturityReason?: string;
     behaviourTest?: string;
+    /** Plain words people search with that the summary may not contain (manifest `ui.keywords`). */
+    keywords?: string[];
     derivedTier?: BrickMaturity;
     blockers?: string[];
     evidence?: {

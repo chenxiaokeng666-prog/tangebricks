@@ -27,6 +27,7 @@
     "displayName": "Public API Key Infrastructure",
     "category": "developer",
     "summary": "Workspace SHA-256 API keys with scopes and revocation.",
+    "keywords": ["api", "access", "integrations", "tokens", "mcp", "agents", "keys", "developers"],
     "maturity": "production",
     "behaviourTest": "test/keys.test.ts"
   },

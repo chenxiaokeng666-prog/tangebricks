@@ -100,7 +100,9 @@ afterEach(() => {
  * `freeCredits`, also subscription-plans and credit-wallet: a workspace's first subscription read (plan free) grants
  * that many credits once, and GET /api/wallet answers the balance.
  */
-function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; mcp?: boolean } = {}) {
+function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; mcp?: boolean | (() => boolean) } = {}) {
+  // Story 4.8: `mcp` may be a function, asked on each request: whether the deployed app has the two bricks.
+  const hasMcp = () => (typeof options.mcp === "function" ? options.mcp() : options.mcp === true);
   const workspaces = new Map<string, string>();
   const balances = new Map<string, number>();
   const rows = new Map<string, Map<string, Record<string, unknown>>>();
@@ -153,25 +155,25 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; 
     if (url.pathname === "/openapi.json")
       return json(200, generateOpenApiSpec({ project: script, bricks: BRICKS, entities: [ENTITY] } as never, catalog as never));
     if (url.pathname === "/mcp") {
-      if (!options.mcp) return json(404, {});
+      if (!hasMcp()) return json(404, {});
       await mcpReady;
       return mcpHandler({ req: { raw: request }, env: {} });
     }
     const bearer = /^Bearer (sk_live_\w+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-    const apiKey = options.mcp && bearer ? apiKeys.get(bearer) : undefined;
-    if (bearer && options.mcp && !apiKey) return json(401, { error: { code: "INVALID_API_KEY" } });
+    const apiKey = hasMcp() && bearer ? apiKeys.get(bearer) : undefined;
+    if (bearer && hasMcp() && !apiKey) return json(401, { error: { code: "INVALID_API_KEY" } });
     if (apiKey && !apiKey.scopes.includes("*") && request.method !== "GET")
       return json(403, { error: { code: "API_KEY_SCOPE", message: "This API key may only read" } });
     const user = apiKey ? `apikey:${apiKey.id}` : request.headers.get("x-test-user");
     if (!user) return json(401, { error: "unauthenticated" });
     if (apiKey) workspaces.set(apiKey.ws, workspaces.get(apiKey.ws) ?? user);
-    if (options.mcp && url.pathname === "/api/audit/events" && request.method === "GET") {
+    if (hasMcp() && url.pathname === "/api/audit/events" && request.method === "GET") {
       if (!apiKey || url.searchParams.get("actor") !== "self") return json(403, { error: { code: "FORBIDDEN_PERMISSION" } });
       const own = auditRows.filter((r) => r.workspace_id === apiKey.ws && r.actor_id === user).reverse();
       const offset = Number(url.searchParams.get("offset") ?? 0);
       return json(200, { events: own.slice(offset, offset + Number(url.searchParams.get("limit") ?? 50)) });
     }
-    if (options.mcp && url.pathname === "/api/api-keys" && request.method === "POST" && !apiKey) {
+    if (hasMcp() && url.pathname === "/api/api-keys" && request.method === "POST" && !apiKey) {
       const ws = request.headers.get("x-workspace-id") ?? "";
       if (workspaces.get(ws) !== user) return json(403, { error: "workspace" });
       const body = (await request.json()) as { scopes?: string[] };
@@ -310,8 +312,10 @@ async function waitFor<T>(fn: () => Promise<T | null>, what: string): Promise<T>
 }
 
 /** The build an agent does: bricks (a proposal the owner accepts), the entity, a report workflow, each its own revision. */
-async function build(agent: Agent) {
-  const bricks = await agent.tool("apply_ops", { ops: BRICKS.map((brickId) => ({ opId: `enable-${brickId}`, type: "enable_brick", brickId, config: {} })) });
+async function build(agent: Agent, extraBricks: readonly string[] = []) {
+  const bricks = await agent.tool("apply_ops", {
+    ops: [...BRICKS, ...extraBricks].map((brickId) => ({ opId: `enable-${brickId}`, type: "enable_brick", brickId, config: {} })),
+  });
   expect(bricks.isError, JSON.stringify(bricks.body)).toBe(false);
   expect(bricks.body.status).toBe("pending");
   await waitFor(async () => {
@@ -464,6 +468,33 @@ const successResult = (text: string) => ({
   result: text,
 });
 
+/**
+ * Story 4.8: a scripted agent that finds bricks the way a model would, from the brief's own words. Every word of the brief's
+ * body (headings and a few filler words left out) is a search_bricks query; a query whose answer names exactly one brick
+ * is a specific match, and that brick is enabled. Nothing here names a brick: what is found depends on the catalog.
+ */
+const FILLER = new Set(["the", "and", "for", "with", "that", "this", "will", "what", "from", "into", "its", "has", "are", "was", "did", "who"]);
+function briefQueries(prompt: string): string[] {
+  const body = /<product-brief>([\s\S]*?)<\/product-brief>/.exec(prompt)?.[1] ?? "";
+  const text = body
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join(" ")
+    .toLowerCase();
+  return [...new Set(text.match(/[a-z][a-z-]+/g) ?? [])].filter((w) => w.length >= 3 && !FILLER.has(w));
+}
+async function bricksFromBrief(agent: Agent, prompt: string): Promise<string[]> {
+  const found = new Set<string>();
+  for (const query of briefQueries(prompt)) {
+    const page = await agent.tool("search_bricks", { query, limit: 100 });
+    expect(page.isError, JSON.stringify(page.body)).toBe(false);
+    if (page.body.total === 1) found.add(String(page.body.items[0].id));
+  }
+  return [...found].filter((id) => !BRICKS.includes(id)).sort();
+}
+const API_BRIEF =
+  "# Product brief\n\nA tiny catalogue of books, kept per workspace. Another agent will reach the app through API access, and the owner wants an audit history of everything it did.\n";
+
 describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare", () => {
   test(
     "story 3.8 and 3.9: line 12 passes over the app's own MCP server with scoped keys; line 11's pnpm app:audit lists each key's calls; line 8's summary reads the build back",
@@ -508,6 +539,72 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       expectNothingLeft(fake, record);
     },
   );
+
+  /** Story 4.8: one brief run with the brief-reading agent; the preview has /mcp when the assembled app mounts it. */
+  async function briefRun(brief: string) {
+    const { fake, lines, deps } = world();
+    let mounted = false;
+    const bundle: AgentBenchDeps["bundle"] = async (input) => {
+      mounted = Object.values(input.files).some((code) => code.includes('app.all("/mcp"'));
+      return testBundle(input);
+    };
+    const worker = workerSimulator(fake, { mcp: () => mounted });
+    let workerUrl = "";
+    let chosen: string[] = [];
+    const cli = fakeCli(
+      async (agent, input) => {
+        chosen = await bricksFromBrief(agent, input.prompt);
+        await build(agent, chosen);
+        const deployed = await deployPreview(agent);
+        expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
+        workerUrl = String(deployed.body.workerUrl);
+      },
+      { result: () => successResult(summaryFor(workerUrl, { bricks: [...BRICKS, ...chosen] })) },
+    );
+    const record = await runAgentBench(
+      deps(cli, {
+        workerFetch: worker,
+        bundle,
+        brief: { id: "fixture", brief, answers: FIXTURE_ANSWERS, briefSha256: "a".repeat(64), answersSha256: "b".repeat(64) },
+      }),
+    );
+    expect(record.incompleteReason, lines.join("\n")).toBeNull();
+    const searched = cli.log.filter((c) => c.name === "search_bricks").map((c) => String(c.args.query));
+    const proposed = cli.log
+      .filter((c) => c.name === "apply_ops")
+      .flatMap((c) => (c.args.ops as Array<{ type: string; brickId?: string }>).filter((op) => op.type === "enable_brick").map((op) => op.brickId));
+    return { fake, record, searched, proposed, mounted };
+  }
+
+  test(
+    "story 4.8 BENCH_API_BRIEF: a brief asking for API access and an audit history leads the agent, through search_bricks alone, to public-api-keys and audit-trail; the preview serves POST /api/api-keys and /mcp",
+    { timeout: 120_000 },
+    async () => {
+      const { fake, record, searched, proposed, mounted } = await briefRun(API_BRIEF);
+      // The queries are the brief's own words, not brick names.
+      expect(searched).toEqual(briefQueries(`<product-brief>${API_BRIEF}</product-brief>`));
+      expect(searched).not.toContain("public-api-keys");
+      expect(proposed).toEqual(expect.arrayContaining(["public-api-keys", "audit-trail"]));
+      expect(mounted).toBe(true);
+      const line12 = record.checks!.find((c) => c.line === 12)!;
+      expect(line12.outcome, line12.evidence).toBe("pass");
+      expect(line12.evidence).not.toMatch(/answered 404/);
+      expect(line12.evidence).toMatch(/second agent over the app's \/mcp/);
+      expect(outcome(record, 11)).toBe("pass");
+      expectNothingLeft(fake, record);
+    },
+  );
+
+  test("story 4.8 BENCH_PLAIN_BRIEF: a brief that does not mention API access proposes neither brick", { timeout: 120_000 }, async () => {
+    const { fake, record, searched, proposed, mounted } = await briefRun(FIXTURE_BRIEF);
+    expect(searched.length).toBeGreaterThan(0);
+    expect(proposed).not.toContain("public-api-keys");
+    expect(proposed).not.toContain("audit-trail");
+    expect(mounted).toBe(false);
+    expect(record.checks!.find((c) => c.line === 12)!.evidence).toMatch(/POST \/api\/api-keys answered 404/);
+    expect(outcome(record, 12)).not.toBe("pass");
+    expectNothingLeft(fake, record);
+  });
 
   test(
     "a full brief run: a schema-valid record with all 12 checks, the CLI's own numbers, owner reviews, and everything torn down",

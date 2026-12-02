@@ -14,6 +14,15 @@ import { ALL_TOOLS, LEGACY_TOOLS, TOOLS, checkArguments, revertToRevisionTool, t
 
 export const PROTOCOL_VERSION = "2025-11-25";
 export const SERVER_INFO = { name: "projectx-poc-assembler", version: "0.0.0" } as const;
+
+/**
+ * What `initialize` tells an agent before its first call. Generic for any app (story 4.8): the pairings an agent misses
+ * when the brief speaks of API access or audit history rather than naming a brick.
+ */
+export const SERVER_INSTRUCTIONS =
+  "Build a project: enable_brick, define_entity, or apply_ops, then build_project. " +
+  "Find bricks with search_bricks. If the app needs API access, integrations or another agent calling it over MCP, " +
+  "enable public-api-keys and audit-trail (the app's /mcp needs both). Real sign-in: enable core-auth, then apply_ops with a set_identity op (identity: core-auth).";
 const MAX_BODY_BYTES = 256 * 1024;
 
 const ERR = {
@@ -168,7 +177,7 @@ export function createMcpApp(options: McpOptions): Hono<McpEnv> {
               protocolVersion: PROTOCOL_VERSION,
               capabilities: { tools: { listChanged: false } },
               serverInfo: SERVER_INFO,
-              instructions: "Build a project: enable_brick, define_entity, or apply_ops, then build_project.",
+              instructions: SERVER_INSTRUCTIONS,
             }),
           );
         case "ping":

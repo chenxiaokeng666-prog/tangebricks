@@ -165,6 +165,8 @@ describe("ui.keywords in the manifest schema (story 1.21)", () => {
       "checkout-gateway": ["payments", "stripe", "cashfree"],
       "core-auth": ["login", "signup", "password"],
       "subscription-plans": ["plans", "pricing", "tiers"],
+      "public-api-keys": ["api", "access", "integrations", "tokens", "mcp", "agents"],
+      "audit-trail": ["audit", "history", "activity", "log", "compliance"],
     };
     for (const [id, words] of Object.entries(required)) {
       const manifest = JSON.parse(readFileSync(join(repoRoot, "bricks", id, "brick.manifest.json"), "utf8")) as { ui: { keywords?: string[] } };

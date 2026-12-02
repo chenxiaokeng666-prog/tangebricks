@@ -9,6 +9,7 @@ import {
   hasSchedulingOrQueueTriggers,
 } from "../types.ts";
 import type { BrickCategory, CatalogBrickManifest, CatalogIntegrationManifest } from "../types.ts";
+import { brickMatchesSearch } from "../brick-search.ts";
 import { AuthorBadge, MaturityBadge } from "./Badges.tsx";
 import { ImportApiDialog } from "./ImportApiDialog.tsx";
 
@@ -197,11 +198,7 @@ export function BricksView() {
     if (categoryFilter !== "all" && category !== categoryFilter) {
       return false;
     }
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    const displayName = (manifest.ui?.displayName ?? manifest.id).toLowerCase();
-    const summary = (manifest.ui?.summary ?? "").toLowerCase();
-    return manifest.id.toLowerCase().includes(q) || displayName.includes(q) || summary.includes(q) || category.toLowerCase().includes(q);
+    return brickMatchesSearch(manifest, searchQuery);
   };
 
   // Enabled in Project: always shown regardless of experimental tier (AC 1)

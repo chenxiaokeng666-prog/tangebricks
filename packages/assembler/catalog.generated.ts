@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "78b31e5a91380da43990e77bb8d9dc4ad8d570e171c1da3d6db9fccf6ab6d395",
+  "catalogVersion": "e81b35b74b7b06ad2d4f2d0fa0c902ccf8fd124a3d62eb23ca5dcc6eb969bece",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -205,7 +205,16 @@ export const catalog: Catalog = {
           "category": "governance",
           "summary": "Immutable admin audit ledger and SOC2 CSV exports.",
           "maturity": "production",
-          "behaviourTest": "test/audit.test.ts"
+          "behaviourTest": "test/audit.test.ts",
+          "keywords": [
+            "audit",
+            "history",
+            "activity",
+            "log",
+            "compliance",
+            "events",
+            "logging"
+          ]
         },
         "privacy": {
           "tables": {
@@ -4573,7 +4582,17 @@ export const catalog: Catalog = {
           "category": "developer",
           "summary": "Workspace SHA-256 API keys with scopes and revocation.",
           "maturity": "production",
-          "behaviourTest": "test/keys.test.ts"
+          "behaviourTest": "test/keys.test.ts",
+          "keywords": [
+            "api",
+            "access",
+            "integrations",
+            "tokens",
+            "mcp",
+            "agents",
+            "keys",
+            "developers"
+          ]
         },
         "privacy": {
           "tables": {

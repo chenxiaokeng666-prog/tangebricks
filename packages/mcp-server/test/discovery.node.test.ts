@@ -330,6 +330,21 @@ describe("story 1.21: complete brick list, totals and keyword search", () => {
     expect(await ids("ricing")).not.toContain("subscription-plans");
   });
 
+  test("SEARCH_API_ACCESS and SEARCH_AUDIT: API-access and audit-history wording finds public-api-keys and audit-trail (story 4.8)", async () => {
+    const ids = async (query: string) => ((await callMcpTool("search_bricks", { query, limit: 100 })).json() as Page).items.map((i) => i.id);
+    for (const query of ["api access", "integrations", "tokens", "mcp", "agents"]) expect(await ids(query), query).toContain("public-api-keys");
+    for (const query of ["audit history", "activity log", "compliance", "history"]) expect(await ids(query), query).toContain("audit-trail");
+  });
+
+  test("the server instructions and the search_bricks description name the API-access pairing and real sign-in (story 4.8)", async () => {
+    const { SERVER_INSTRUCTIONS } = await import("../src/mcp.ts");
+    expect(SERVER_INSTRUCTIONS).toMatch(/public-api-keys and audit-trail/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/\/mcp needs both/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/apply_ops with a set_identity op \(identity: core-auth\)/);
+    const { ALL_TOOLS } = await import("../src/tools.ts");
+    expect(ALL_TOOLS.find((t) => t.name === "search_bricks")!.description).toMatch(/public-api-keys plus audit-trail/);
+  });
+
   test("CAPABILITY_FILTER: capability:'workspace-context' returns its providers, with total", async () => {
     const page = (await callMcpTool("search_bricks", { capability: "workspace-context" })).json() as Page;
     expect(page.items.map((i) => i.id)).toEqual(["multi-workspace"]);

@@ -71,6 +71,12 @@ export interface ScriptVersion {
   code: string;
   bindings: Array<Record<string, unknown>>;
   metadata?: Record<string, unknown>;
+  /**
+   * Story 4.8: the secret values this version runs with (its own env). Each version keeps the env it was made with: an
+   * upload has the secrets it carried plus the ones keep_bindings kept, and every secret put or delete makes a new version
+   * (as Cloudflare does) whose env is the deployed version's with that one change.
+   */
+  secrets?: Record<string, string>;
 }
 
 export interface Deployment {
@@ -190,6 +196,48 @@ export function createFakeCloudflare(options: FakeOptions) {
     return json({
       ...envelope(slice),
       result_info: { page, per_page: per, count: slice.length, total_count: list.length, total_pages: Math.max(1, Math.ceil(list.length / per)) },
+    });
+  }
+
+  /** Upload metadata as Cloudflare reads it back: a secret binding's name and type, never its text (story 4.8). */
+  function withoutSecretText(metadata: Record<string, unknown> | undefined): Record<string, unknown> {
+    if (!metadata || !Array.isArray(metadata.bindings)) return { ...metadata };
+    return {
+      ...metadata,
+      bindings: (metadata.bindings as Array<Record<string, unknown>>).map((b) => {
+        if (b.type !== "secret_text") return b;
+        const shown = { ...b };
+        delete shown.text;
+        return shown;
+      }),
+    };
+  }
+
+  /** The version the Worker's newest deployment sends most of its traffic to. */
+  function deployedVersion(script: Script): ScriptVersion | undefined {
+    const top = [...(script.deployments[0]?.versions ?? [])].sort((a, b) => b.percentage - a.percentage)[0];
+    return script.versions.find((v) => v.id === top?.version_id) ?? script.versions[0];
+  }
+
+  /** A secret put or delete: a new version of the deployed code and bindings with these secrets, deployed to 100%. */
+  function secretVersion(script: Script, secrets: Record<string, string>) {
+    const base = deployedVersion(script);
+    versionCounter += 1;
+    const version: ScriptVersion = {
+      id: `ver-${String(versionCounter).padStart(6, "0")}-secrets`,
+      number: script.versions.length + 1,
+      createdOn: new Date().toISOString(),
+      code: base?.code ?? script.code,
+      bindings: script.bindings,
+      ...(base?.metadata ? { metadata: base.metadata } : {}),
+      secrets,
+    };
+    script.versions.unshift(version);
+    script.deployments.unshift({
+      id: `dep-${randomUUID().slice(0, 8)}`,
+      created_on: new Date().toISOString(),
+      strategy: "percentage",
+      versions: [{ version_id: version.id, percentage: 100 }],
     });
   }
 
@@ -484,6 +532,7 @@ export function createFakeCloudflare(options: FakeOptions) {
         code,
         bindings: storedBindings,
         metadata,
+        secrets: Object.fromEntries(secretValues.get(name) ?? []),
       };
       const script: Script = existing ?? { name, code, bindings, versions: [], deployments: [], addressEnabled: false };
       script.code = code;
@@ -541,6 +590,12 @@ export function createFakeCloudflare(options: FakeOptions) {
         code,
         bindings: bindings.map((b) => (b.type === "secret_text" ? { ...b, text: "[stored]" } : b)),
         metadata,
+        secrets: {
+          ...(((metadata as { keep_bindings?: unknown }).keep_bindings as unknown[] | undefined)?.includes("secret_text")
+            ? deployedVersion(script)?.secrets
+            : {}),
+          ...Object.fromEntries(bindings.filter((b) => b.type === "secret_text" && typeof b.text === "string").map((b) => [String(b.name), String(b.text)])),
+        },
       };
       script.versions.unshift(version);
       return json(envelope({ id: version.id, number: version.number, metadata: { created_on: version.createdOn } }));
@@ -600,7 +655,7 @@ export function createFakeCloudflare(options: FakeOptions) {
         const annotations = (v.metadata?.annotations as Record<string, unknown> | undefined) ?? {};
         if (shape === "top-level") return { id: v.id, number: v.number, annotations, metadata: { created_on: v.createdOn, source: "api" } };
         if (shape === "detail-only") return { id: v.id, number: v.number, metadata: { created_on: v.createdOn, source: "api" } };
-        return { id: v.id, number: v.number, metadata: { created_on: v.createdOn, source: "api", annotations, ...v.metadata } };
+        return { id: v.id, number: v.number, metadata: { created_on: v.createdOn, source: "api", annotations, ...withoutSecretText(v.metadata) } };
       });
       const per = Math.min(Number(url.searchParams.get("per_page") ?? items.length) || items.length, opts.maxPerPage ?? Number.MAX_SAFE_INTEGER);
       const page = Math.max(1, Number(url.searchParams.get("page") ?? 1));
@@ -639,6 +694,7 @@ export function createFakeCloudflare(options: FakeOptions) {
       script.bindings = [...script.bindings.filter((b) => b.name !== secretName), { type: "secret_text", name: secretName, text: "[stored]" }];
       if (!secretValues.has(name)) secretValues.set(name, new Map());
       secretValues.get(name)!.set(secretName, body.text);
+      secretVersion(script, { ...deployedVersion(script)?.secrets, [secretName]: body.text });
       return json(envelope({ name: secretName, type: "secret_text" }));
     }
     if ((m = path.match(/^\/workers\/scripts\/([^/]+)\/secrets\/([^/]+)$/)) && method === "DELETE") {
@@ -648,6 +704,9 @@ export function createFakeCloudflare(options: FakeOptions) {
       if (!script || !script.bindings.some((b) => b.type === "secret_text" && b.name === secretName)) return failure(404, 10056, "secret not found");
       script.bindings = script.bindings.filter((b) => !(b.type === "secret_text" && b.name === secretName));
       secretValues.get(name)?.delete(secretName);
+      const rest = { ...deployedVersion(script)?.secrets };
+      delete rest[secretName];
+      secretVersion(script, rest);
       return json(envelope({}));
     }
     if ((m = path.match(/^\/workers\/scripts\/([^/]+)\/schedules$/))) {
@@ -815,6 +874,21 @@ export function createFakeCloudflare(options: FakeOptions) {
     /** A secret value a Worker holds, as set by an upload or PUT .../secrets (tests only; the API never reads one back). */
     secretOf(script: string, secretName: string): string | undefined {
       return secretValues.get(script)?.get(secretName);
+    },
+    /**
+     * Story 4.8: every version any deployment of the Worker has sent traffic to, oldest first, with the names of the secrets
+     * it runs with. A deployment reaches Cloudflare's edge over seconds, so right after a deploy reports success a request
+     * can still be served by any version deployed during it: each must hold what the gate needs.
+     */
+    deployedVersionSecrets(script: string): Array<{ versionId: string; secrets: string[] }> {
+      const s = scripts.get(script);
+      if (!s) return [];
+      const ids = [...new Set([...s.deployments].reverse().flatMap((d) => d.versions.filter((v) => v.percentage > 0).map((v) => v.version_id)))];
+      return ids.map((id) => ({ versionId: id, secrets: Object.keys(s.versions.find((v) => v.id === id)?.secrets ?? {}).sort() }));
+    },
+    /** Story 4.8: the secret values one version runs with (its env), for a test that runs the gate as that version would. */
+    versionSecretEnv(script: string, versionId: string): Record<string, string> {
+      return { ...scripts.get(script)?.versions.find((v) => v.id === versionId)?.secrets };
     },
     /** Puts a Workflow in place with no ledger entry. */
     seedWorkflow(name: string, script = "someone-elses-worker", className = "Other") {
