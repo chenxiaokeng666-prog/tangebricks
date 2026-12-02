@@ -13,11 +13,12 @@ the balance import library (`importWalletBalances`, `parseBalanceFile`), `create
 See [Using bricks outside the monorepo](../../docs/using-bricks-outside-the-monorepo.md) for the whole flow, and
 `fixtures/external-app/` for a working project.
 
-- **Install from a tarball.** Nothing is published to a registry. Run `pnpm pack` here and in `packages/sdk`, then
+- **Install from a tarball.** Nothing is published to the public npm registry yet (the package stays `"private": true`). Run `pnpm pack` here and in `packages/sdk`, then
   depend on both tarballs (`file:` paths) and override `@tangebricks/sdk` to the sdk tarball. Runtime dependencies:
-  `@tangebricks/sdk`, `hono` and `zod`. The tarball ships `src/`, `migrations/` and `brick.manifest.json`; the React widget in
-  `client/` is not included.
-- **TypeScript sources.** `exports` point at `src/index.ts`; bundle with wrangler or esbuild.
+  `@tangebricks/sdk`, `hono` and `zod`. The tarball ships `dist/`, `src/`, `migrations/` and `brick.manifest.json`; the React
+  widget in `client/` is not included.
+- **Built output.** In the tarball `exports` point at `dist/index.js` (types in `dist/index.d.ts`), built by `pnpm pack`'s
+  `prepack`; in this repository they point at `src/index.ts`. Bundle with wrangler or esbuild.
 - **Mount.** The routes are `/wallet`, `/wallet/history`, `/wallet/deduct`, `/wallet/costs`, `/wallet/costs/:action`,
   `/wallet/charge`, `/wallet/transfer`, `/payments/create-order`, `/payments/verify` and `/payments/webhook`, relative to your prefix. Put multi-workspace's `workspaceMiddleware` in
   front of `/wallet`, `/wallet/*` and `/payments/create-order` (not `/payments/verify`, which finds the workspace from
