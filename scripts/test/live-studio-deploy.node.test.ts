@@ -168,6 +168,16 @@ const testBundle = async (input: { project: string; envName: string; files: Reco
   code: `// bundled ${input.project} ${input.envName} (${Object.keys(input.files).length} files)\nexport class GraphRunner {}\nexport default { fetch() { return new Response("ok"); } };`,
 });
 
+/** Story 6.12: a tail socket that opens at once and delivers nothing (no network in offline tests). */
+function silentTailConnect(): TailSocket {
+  return {
+    addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+      if (type === "open") queueMicrotask(() => listener({ data: null }));
+    },
+    close() {},
+  } as unknown as TailSocket;
+}
+
 function world(fakeOptions: Partial<Parameters<typeof createFakeCloudflare>[0]> = {}) {
   const runs: RunRecords = new Map();
   const instanceReads: string[] = [];
@@ -199,6 +209,8 @@ function world(fakeOptions: Partial<Parameters<typeof createFakeCloudflare>[0]> 
     sleep: async () => {},
     pollTimeoutMs: 5_000,
     pollIntervalMs: 1,
+    // Story 6.12: the reference flow always opens a tail; offline it is a socket that opens and stays silent.
+    connectTail: silentTailConnect,
   };
   return { fake, root, store, lines, deps, runs, instanceReads };
 }
@@ -1523,6 +1535,119 @@ describe("scripts/live-studio-deploy.ts --blueprint reference-ai-saas (story 3.1
       },
     );
   }
+
+  /** Story 6.12: the position of the tail's DELETE and of the teardown's first Worker DELETE in the fake's requests. */
+  const tailDeleteBeforeTeardown = (fake: FakeCloudflare) => {
+    const tailDelete = fake.requests.findIndex((r) => r.method === "DELETE" && /\/tails\/[^/]+$/.test(r.path));
+    const scriptDelete = fake.requests.findIndex((r) => r.method === "DELETE" && /\/workers\/scripts\/[^/]+$/.test(r.path));
+    return { tailDelete, scriptDelete };
+  };
+
+  test(
+    "story 6.12: a default reference run (no --auth-profile-check) tails its preview Worker; a 500 the tail saw is recorded, scrubbed, the verdict unchanged, the tail deleted before the teardown",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      const tail = fakeTailSocket();
+      const app = referenceWorker(fake);
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        connectTail: tail.connect,
+        bundle: assetBundle,
+        workerFetch: async (request) => {
+          const answer = await app(request);
+          const path = new URL(request.url).pathname;
+          // the tail reports a 500 on /api/workspaces that the client never saw (the intermittent case)
+          const failing = path === "/api/workspaces" && request.method === "POST";
+          tail.emit({
+            outcome: failing ? "exception" : "ok",
+            ...(failing ? { exceptions: [{ name: "Error", message: `boom with ${TOKEN} for user-1@tangebricks.test`, stack: "Error: boom" }] } : {}),
+            event: { request: { url: `${request.url}?k=${TOKEN}`, method: request.method }, response: { status: failing ? 500 : answer.status } },
+          });
+          return answer;
+        },
+      });
+      expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+      expect(result.completed).toBe(true);
+      const steps = result.steps as Record<string, Record<string, unknown>>;
+      expect(steps.cpuTail).toBeUndefined();
+      const recorded = steps.tail as unknown as { opened: boolean; events: number; failures: Array<Record<string, unknown>> };
+      expect(recorded.opened).toBe(true);
+      expect(recorded.events).toBeGreaterThan(5);
+      expect(recorded.failures).toHaveLength(1);
+      expect(recorded.failures[0]).toMatchObject({ method: "POST", path: "/api/workspaces", status: 500, outcome: "exception" });
+      const text = JSON.stringify(recorded);
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toContain("@tangebricks.test");
+      expect(text).toMatch(/boom with \[[^\]]+\] for \[email\]/);
+      // the tail is this run's own preview Worker's, closed and deleted before the teardown
+      const tailCalls = fake.requests.filter((r) => /\/tails(\/|$)/.test(r.path));
+      expect(tailCalls.map((r) => r.method)).toEqual(["POST", "DELETE"]);
+      expect(tailCalls[0]!.path).toMatch(/\/workers\/scripts\/px-tangebricks-test-[0-9a-f]{8}-preview\/tails$/);
+      expect(tail.isOpen()).toBe(false);
+      const order = tailDeleteBeforeTeardown(fake);
+      expect(order.tailDelete).toBeGreaterThan(-1);
+      expect(order.tailDelete).toBeLessThan(order.scriptDelete);
+      expect(result.teardown!.leftBehind).toEqual([]);
+    },
+  );
+
+  test("story 6.12: a tail that cannot open (403) is recorded and the reference run still completes", { timeout: 180_000 }, async () => {
+    const { fake, lines, deps } = world();
+    fake.fail({
+      when: (m, p) => m === "POST" && p.endsWith("/tails"),
+      respond: { status: 403, body: { success: false, errors: [{ code: 10000, message: "Authentication error" }] } },
+    });
+    const result = await runLiveStudioDeploy({ ...deps, blueprint: "reference-ai-saas", bundle: assetBundle, workerFetch: referenceWorker(fake) });
+    expect(result.stoppedBecause, lines.join("\n")).toBeNull();
+    expect(result.completed).toBe(true);
+    const recorded = (result.steps as Record<string, Record<string, unknown>>).tail!;
+    expect(recorded.opened).toBe(false);
+    expect(String(recorded.error)).toMatch(/could not open a tail .*HTTP 403/);
+    expect(JSON.stringify(recorded)).not.toContain(TOKEN);
+    expect(result.teardown!.leftBehind).toEqual([]);
+  });
+
+  test(
+    "story 6.12: a reference run refused after the tail opened still records the tail's failures, then closes and deletes it before the teardown",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, deps } = world();
+      const tail = fakeTailSocket();
+      const app = referenceWorker(fake);
+      const result = await runLiveStudioDeploy({
+        ...deps,
+        blueprint: "reference-ai-saas",
+        connectTail: tail.connect,
+        bundle: assetBundle,
+        workerFetch: async (request) => {
+          const path = new URL(request.url).pathname;
+          const failing = path === "/api/workspaces" && request.method === "POST";
+          const answer = failing ? new Response("Internal Server Error", { status: 500 }) : await app(request);
+          tail.emit({
+            outcome: failing ? "exception" : "ok",
+            ...(failing ? { exceptions: [{ name: "Error", message: "D1_ERROR: no such table", stack: "Error: D1_ERROR" }] } : {}),
+            event: { request: { url: request.url, method: request.method }, response: { status: answer.status } },
+          });
+          return answer;
+        },
+      });
+      expect(result.completed).toBe(false);
+      const recorded = (result.steps as Record<string, Record<string, unknown>>).tail as unknown as {
+        opened: boolean;
+        failures: Array<Record<string, unknown>>;
+      };
+      expect(recorded.opened).toBe(true);
+      expect(recorded.failures[0]).toMatchObject({ path: "/api/workspaces", status: 500 });
+      expect(JSON.stringify(recorded.failures[0])).toContain("D1_ERROR: no such table");
+      expect(tail.isOpen()).toBe(false);
+      const order = tailDeleteBeforeTeardown(fake);
+      expect(order.tailDelete).toBeGreaterThan(-1);
+      expect(order.tailDelete).toBeLessThan(order.scriptDelete);
+      expect(result.teardown!.leftBehind).toEqual([]);
+    },
+  );
 
   test("story 6.17 --auth-profile-check is refused outside the reference proof and beside the other drills, before anything is sent", async () => {
     const { deps } = world();

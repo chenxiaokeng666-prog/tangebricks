@@ -11,7 +11,7 @@ import { applyMigration } from "../../src/migrate.ts";
 import type { Op, Outcome } from "./workload.ts";
 
 // Copied unchanged from apps/api-worker/schema.sql (the three tables the wallet uses); balances are REAL there.
-export const CEPHLOW2_SCHEMA = `
+export const CEPHLOW_SCHEMA = `
 CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -54,7 +54,7 @@ export async function setupControl(db: D1Like): Promise<void> {
   await db.prepare("DROP TABLE IF EXISTS workspaces").run();
   await db.prepare("DROP TABLE IF EXISTS ledgers").run();
   await db.prepare("DROP TABLE IF EXISTS payment_orders").run();
-  await applyMigration(db, CEPHLOW2_SCHEMA);
+  await applyMigration(db, CEPHLOW_SCHEMA);
 }
 
 export async function seedControl(db: D1Like, workspaceId: string, start: number, ops: Op[]): Promise<void> {

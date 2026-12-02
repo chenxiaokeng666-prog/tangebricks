@@ -13,7 +13,20 @@ import referenceAiSaasBlueprint from "../presets/reference-ai-saas.blueprint.jso
 
 type WorkerApp = { fetch(request: Request, env: unknown): Response | Promise<Response> };
 
-const emittedEntries = import.meta.glob("../out/*/src/index.ts", { eager: true }) as Record<string, { default: WorkerApp }>;
+// Story 6.12: an explicit list of the six booted projects, not `../out/*`. The eager glob ships every listed worker's
+// module graph to workerd in one message (32 MiB cap); importing every `out/` project left only about 7 MB of headroom.
+// Keep this list in step with BOOT_TARGETS below.
+const emittedEntries = import.meta.glob(
+  [
+    "../out/ai-credits-saas/src/index.ts",
+    "../out/b2b-workspace-app/src/index.ts",
+    "../out/marketplace/src/index.ts",
+    "../out/stripe-discord-ops/src/index.ts",
+    "../out/reference-ai-saas/src/index.ts",
+    "../out/max-compatible/src/index.ts",
+  ],
+  { eager: true },
+) as Record<string, { default: WorkerApp }>;
 const getApp = (project: string): WorkerApp => {
   const mod = emittedEntries[`../out/${project}/src/index.ts`];
   if (!mod?.default) throw new Error(`missing emitted worker entry for ${project}`);

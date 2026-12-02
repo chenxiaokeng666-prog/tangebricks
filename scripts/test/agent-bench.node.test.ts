@@ -59,6 +59,7 @@ import {
 } from "../agent-bench.ts";
 import type { AgentBenchDeps, ClaudeRunInput, ClaudeRunner, ReviewFile, RunRecord, WorkerCall } from "../agent-bench.ts";
 import { SUMMARY_TEMPLATE, judgeFinalSummary, summaryBlockOf } from "../lib/final-summary.ts";
+import type { TailSocket } from "../lib/auth-profile-drill.ts";
 
 // Story R55: the benchmark harness, offline. Cloudflare's API is the fake (real SQLite D1, documented shapes); the deployed
 // preview Worker is a small simulator (access key, stub identity, workspaces, generic entity CRUD, the project's
@@ -372,6 +373,35 @@ async function deployPreview(agent: Agent): Promise<ToolAnswer> {
   return answer;
 }
 
+/**
+ * Story 6.12: a stand-in for the scoring tail's WebSocket. It opens at once; `emit` delivers one trace event while it is
+ * open. The default world uses one that stays silent (no network in offline tests).
+ */
+function fakeTailSocket() {
+  const listeners: Record<string, Array<(event: { data: unknown }) => void>> = {};
+  let open = false;
+  const socket = {
+    addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+      (listeners[type] ??= []).push(listener);
+      if (type === "open")
+        queueMicrotask(() => {
+          open = true;
+          listener({ data: null });
+        });
+    },
+    close() {
+      open = false;
+    },
+  };
+  return {
+    connect: (_url: string) => socket as unknown as TailSocket,
+    emit(event: Record<string, unknown>) {
+      if (open) for (const listener of listeners.message ?? []) listener({ data: JSON.stringify(event) });
+    },
+    isOpen: () => open,
+  };
+}
+
 function world() {
   const fake = createFakeCloudflare({ token: TOKEN, accountId: ACCOUNT, tokenKind: "user" });
   const root = mkdtempSync(join(tmpdir(), "agent-bench-"));
@@ -393,6 +423,7 @@ function world() {
     ownerIntervalMs: 5,
     log: (line: string) => lines.push(line),
     sleep: async () => {},
+    connectTail: fakeTailSocket().connect,
     ...extra,
   });
   return { fake, root, lines, deps };
@@ -728,6 +759,86 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
     expect(outcome(record, 10)).toBe("fail");
     expect(record.checks!.find((c) => c.line === 10)!.evidence).toMatch(/no preview deploy \(last preview deploy /);
     expect(outcome(record, 4)).toBe("fail");
+    expect(record.checks).toHaveLength(12);
+    // Story 6.12: nothing deployed, so no tail was opened
+    expect(record.tail).toBeUndefined();
+    expect(fake.requests.some((r) => /\/tails(\/|$)/.test(r.path))).toBe(false);
+    expectNothingLeft(fake, record);
+  });
+
+  test(
+    "story 6.12: a deployed run is tailed while it is scored; an exception the tail saw is recorded, scrubbed; the tail is deleted before the teardown; old records still load",
+    { timeout: 120_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      const tail = fakeTailSocket();
+      const app = workerSimulator(fake);
+      let workerUrl = "";
+      const cli = fakeCli(
+        async (agent) => {
+          await build(agent);
+          const deployed = await deployPreview(agent);
+          expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
+          workerUrl = String(deployed.body.workerUrl);
+        },
+        { result: () => successResult(summaryFor(workerUrl)) },
+      );
+      let reported = false;
+      const record = await runAgentBench(
+        deps(cli, {
+          connectTail: tail.connect,
+          workerFetch: async (request: Request) => {
+            const answer = await app(request);
+            // the tail reports one 503 the scoring client never saw (the lease-digest case), with the token in its text
+            const failing = !reported && tail.isOpen();
+            if (failing) reported = true;
+            tail.emit({
+              outcome: failing ? "exception" : "ok",
+              ...(failing ? { exceptions: [{ name: "Error", message: `this deployment has no access key configured (${TOKEN})`, stack: "Error: x" }] } : {}),
+              event: { request: { url: request.url, method: request.method }, response: { status: failing ? 503 : answer.status } },
+            });
+            return answer;
+          },
+        }),
+      );
+      expect(record.deployed, lines.join("\n")).toBe(true);
+      expect(record.tail?.opened).toBe(true);
+      expect(record.tail!.events).toBeGreaterThan(1);
+      expect(record.tail!.failures).toHaveLength(1);
+      expect(record.tail!.failures![0]).toMatchObject({ status: 503, outcome: "exception" });
+      expect(record.tail!.failures![0]!.exceptions[0]!.message).toMatch(/^this deployment has no access key configured \(\[[^\]]+\]\)$/);
+      expect(JSON.stringify(record)).not.toContain(TOKEN);
+      // the tail of this run's own preview Worker, deleted before the teardown's first Worker delete
+      const tailCalls = fake.requests.filter((r) => /\/tails(\/|$)/.test(r.path));
+      expect(tailCalls.map((r) => r.method)).toEqual(["POST", "DELETE"]);
+      expect(tailCalls[0]!.path).toMatch(new RegExp(`/workers/scripts/px-${record.project}-preview/tails$`));
+      const tailDelete = fake.requests.findIndex((r) => r.method === "DELETE" && /\/tails\/[^/]+$/.test(r.path));
+      const scriptDelete = fake.requests.findIndex((r) => r.method === "DELETE" && /\/workers\/scripts\/[^/]+$/.test(r.path));
+      expect(tailDelete).toBeGreaterThan(-1);
+      expect(tailDelete).toBeLessThan(scriptDelete);
+      expect(tail.isOpen()).toBe(false);
+      // the schema takes the new record, and an older one without `tail`
+      expect(RunRecordSchema.parse(record).tail).toEqual(record.tail);
+      const { tail: _dropped, ...older } = record;
+      expect(RunRecordSchema.parse(older).tail).toBeUndefined();
+      expectNothingLeft(fake, record);
+    },
+  );
+
+  test("story 6.12: a scoring tail that cannot open is noted and the run still scores and tears down", { timeout: 120_000 }, async () => {
+    const { fake, deps } = world();
+    fake.fail({
+      when: (m, p) => m === "POST" && p.endsWith("/tails"),
+      respond: { status: 403, body: { success: false, errors: [{ code: 10000, message: "Authentication error" }] } },
+    });
+    const cli = fakeCli(async (agent) => {
+      await build(agent);
+      await deployPreview(agent);
+    });
+    const record = await runAgentBench(deps(cli));
+    expect(record.deployed).toBe(true);
+    expect(record.tail).toMatchObject({ opened: false });
+    expect(record.tail!.error).toMatch(/could not open a tail .*HTTP 403/);
     expect(record.checks).toHaveLength(12);
     expectNothingLeft(fake, record);
   });

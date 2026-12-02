@@ -69,7 +69,7 @@ export interface Tables {
   /** Stored units per whole credit of the workload. */
   scale: number;
 }
-export const CEPHLOW2_TABLES: Tables = {
+export const CEPHLOW_TABLES: Tables = {
   wallet: "workspaces",
   walletKey: "id",
   balance: "current_balance",
@@ -98,7 +98,7 @@ export const BRICK_TABLES: Tables = {
  *     and none is negative;
  *  4. no payment order was credited more than once.
  */
-export async function violations(db: D1Like, workspaceId: string, start: number, outcomes: Outcome[], tables: Tables = CEPHLOW2_TABLES): Promise<string[]> {
+export async function violations(db: D1Like, workspaceId: string, start: number, outcomes: Outcome[], tables: Tables = CEPHLOW_TABLES): Promise<string[]> {
   const reasons: string[] = [];
   const accepted = outcomes.filter((o) => o.accepted);
   const expected = accepted.reduce((sum, o) => sum + (o.op.kind === "topup" ? o.op.amount : -o.op.amount) * tables.scale, start * tables.scale);
