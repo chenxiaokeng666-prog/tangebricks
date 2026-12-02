@@ -1,6 +1,7 @@
 // The ejected folder's self-check. An eject fails unless every path in the folder stays inside it: no `workspace:`
-// dependency, no `file:` dependency or relative import that climbs out, every first-party package resolved from vendor/,
-// every third-party package declared at an exact version, and no generated "do not edit" header left behind.
+// dependency, no `file:` dependency or relative import that climbs out, every first-party package resolved from vendor/
+// (--vendor) or declared at one exact version and installed from the registry (story 4.3, the default; then the folder
+// has no vendor/), every third-party package declared at an exact version, and no generated "do not edit" header left behind.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -34,6 +35,18 @@ interface PackageJson {
 export interface SelfCheckOptions {
   /** Text that must not appear in any file, compared case-insensitively (see `pathSpellings`). */
   forbiddenPaths?: string[];
+  /**
+   * Where the first-party packages must come from. Unset, it is read from the folder: "registry" when the root
+   * package.json names any @tangebricks/* package other than by a `file:` path, otherwise "vendor".
+   */
+  mode?: "registry" | "vendor";
+}
+
+/** Whether a folder's root package.json takes its first-party packages from the registry (story 4.3) rather than vendor/. */
+function registryMode(root: PackageJson | undefined): boolean {
+  return Object.entries({ ...root?.dependencies, ...root?.devDependencies, ...root?.peerDependencies }).some(
+    ([name, spec]) => name.startsWith(FIRST_PARTY_SCOPE) && !spec.startsWith("file:"),
+  );
 }
 
 /**
@@ -79,13 +92,21 @@ export function checkEjectedFiles(files: Record<string, string>, options: SelfCh
     if (pkg) packages.set(path === "package.json" ? "" : path.slice(0, -"/package.json".length), pkg);
   }
   if (!packages.has("")) problems.push("package.json: missing at the root of the folder");
+  const registry = (options.mode ?? (registryMode(packages.get("")) ? "registry" : "vendor")) === "registry";
+  if (registry) {
+    const copied = Object.keys(files).filter((f) => f.startsWith(`${VENDOR_DIR}/`));
+    if (copied.length > 0)
+      problems.push(`${VENDOR_DIR}/: the first-party packages come from the registry, yet ${copied.length} file(s) are under ${VENDOR_DIR}/`);
+  }
 
   for (const [dir, pkg] of packages) {
     const where = dir ? `${dir}/package.json` : "package.json";
     for (const field of ["dependencies", "devDependencies", "peerDependencies"] as const) {
       for (const [name, spec] of Object.entries(pkg[field] ?? {})) {
         if (spec.startsWith("workspace:")) problems.push(`${where}: ${name} is still "${spec}"`);
-        else if (spec.startsWith("file:")) {
+        else if (registry && name.startsWith(FIRST_PARTY_SCOPE)) {
+          if (!isExactVersion(spec)) problems.push(`${where}: ${name} is "${spec}", not one exact version from the registry`);
+        } else if (spec.startsWith("file:")) {
           const target = posix.normalize(posix.join(dir || ".", spec.slice("file:".length)));
           if (escapes(target)) problems.push(`${where}: ${name} points outside the folder (${spec})`);
           else if (!target.startsWith(`${VENDOR_DIR}/`)) problems.push(`${where}: ${name} is not vendored under ${VENDOR_DIR}/ (${spec})`);
@@ -135,6 +156,7 @@ export function checkEjectedFiles(files: Record<string, string>, options: SelfCh
         }
         if (declared.startsWith("file:")) targetDir = posix.normalize(posix.join(ownerDir || ".", declared.slice("file:".length)));
       }
+      if (name.startsWith(FIRST_PARTY_SCOPE) && registry && targetDir !== ownerDir) continue; // installed from the registry
       if (name.startsWith(FIRST_PARTY_SCOPE)) {
         const target = targetDir === undefined ? undefined : packages.get(targetDir);
         if (!target || targetDir === undefined || !targetDir.startsWith(`${VENDOR_DIR}/`)) {

@@ -6,8 +6,30 @@ ejected and take over its own database: the ejected Worker deploys over the same
 is lost.
 
 ```sh
-pnpm projectx eject <blueprint-file | studio-export | preset> --out <dir> [--force] [--no-lockfile] [--date YYYY-MM-DD] [--allow-stub-identity]
+pnpm projectx eject <blueprint-file | studio-export | preset> --out <dir> [--vendor] [--registry <url>] [--force] [--no-lockfile] [--date YYYY-MM-DD] [--allow-stub-identity]
 ```
+
+## Two modes: packages from npm, or copies you own
+
+By default the ejected app is an ordinary npm app. Its `package.json` names the published `@tangebricks/*` packages its
+generated code imports directly, each at the exact version it was ejected with, and npm installs them (and the
+`@tangebricks/*` packages they need) from the registry as built JavaScript. There is no `vendor/` folder. This is the
+mode to choose when you want to keep taking Tangebricks releases.
+
+With `--vendor`, eject copies every `@tangebricks/*` package the app's code reaches into `vendor/` as TypeScript source
+and points `package.json` at the copies (`file:./vendor/...`). Nothing first-party comes from a registry. This is the
+mode to choose when you want to own and edit that code; the copies no longer follow releases.
+
+| | Default (registry) | `--vendor` |
+|---|---|---|
+| `@tangebricks/*` in `package.json` | the packages the code imports directly, exact versions | every package reached, `file:./vendor/<package>` |
+| `vendor/` | none | the reached files of each package, with its README, CHANGELOG, `LICENSE` and `NOTICE` |
+| Installed as | built `dist/` JavaScript from npm | the vendored TypeScript, bundled by wrangler |
+| Upgrades | raise the versions in `package.json` | eject again and compare |
+| Experimental bricks | refused (they are never published) | copied like any other package |
+
+Everything else (the app's own files, third-party pins, the deploy workflow, the hand-over) is the same in both modes.
+`--vendor` writes exactly what eject wrote before the default changed.
 
 The input is one of:
 
@@ -23,21 +45,29 @@ not from the repository root. `--out` must be outside the repository.
 
 1. The assembled app, as `assemble` writes it, with each generated file's "Do not edit" header replaced by
    `// Ejected from Tangebricks <catalog version> on <date>. This code is yours to edit.`
-2. `vendor/<package>/`: every first-party `@tangebricks/*` package the app's code reaches, followed import by import
-   (type-only imports included) from the generated sources. Only the files reached are copied, with the package's
-   README, CHANGELOG, `LICENSE` and `NOTICE` (the repository's own `LICENSE` and `NOTICE` when the package has none). No
-   tests or fixtures. Relative links in a copied README that point at files not copied become plain text. Each vendored
+2. In both modes eject follows every first-party `@tangebricks/*` package the app's code reaches, import by import
+   (type-only imports included) from the generated sources, to check it can be ejected and to pin the third-party
+   packages it uses. With `--vendor` only, `vendor/<package>/` gets the files reached, with the package's README,
+   CHANGELOG, `LICENSE` and `NOTICE` (the repository's own `LICENSE` and `NOTICE` when the package has none). No tests or
+   fixtures. Relative links in a copied README that point at files not copied become plain text. Each vendored
    `package.json` keeps only the `exports` whose files were copied, and points its `@tangebricks/*` dependencies at
    `file:../<package>`.
-3. `package.json`: each vendored package as `file:./vendor/<package>`, and every third-party package at the exact version
-   in this repository's `pnpm-lock.yaml`. Dev dependencies: `wrangler`, `typescript` and `@cloudflare/workers-types`,
-   pinned. Scripts: `dev`, `build` (`wrangler deploy --dry-run --outdir dist`), `deploy`, `typecheck` and
-   `adopt-database` (the hand-over, below). No licence is named for the app itself; that is the owner's choice. The
-   README notes that the `@tangebricks/*` packages are installed from `vendor/` (`file:`), not from npm, so the `file:`
-   dependencies must not become registry versions.
+3. `package.json`: the `@tangebricks/*` packages the generated code imports, each at its version in this repository
+   (default), or each vendored package as `file:./vendor/<package>` (`--vendor`); and every third-party package at the
+   exact version in this repository's `pnpm-lock.yaml`. Dev dependencies: `wrangler`, `typescript` and
+   `@cloudflare/workers-types` (and `@types/node` when the code, the packages' included, imports `node:*`), pinned.
+   Scripts: `dev`, `build` (`wrangler deploy --dry-run --outdir dist`), `deploy`, `typecheck` and `adopt-database` (the
+   hand-over, below). No licence is named for the app itself; that is the owner's choice. The README says where the
+   `@tangebricks/*` packages come from: npm, and how to upgrade them (default), or `vendor/`, so the `file:`
+   dependencies must not become registry versions (`--vendor`).
 4. `package-lock.json`, from `npm install --package-lock-only --ignore-scripts` (it resolves and locks; it installs and
-   runs nothing). Install with `npm ci` (the workflow adds `--ignore-scripts`). `--no-lockfile` skips it; so does a
-   machine without npm, with a warning.
+   runs nothing). Install with `npm ci` (the workflow adds `--ignore-scripts`). It is resolved against the npm registry
+   in effect (`npm_config_registry`, or npm's own configuration); `--registry <url>` names another registry for that
+   resolution only. The address is passed to npm in the environment and never written into the folder: there is no
+   `.npmrc`, and only `package-lock.json`'s `resolved` URLs name the registry that was used. `--no-lockfile` skips it
+   (nothing is resolved, no network); so does a machine without npm, with a warning. In the default mode, when the
+   registry does not have the packages, eject exits 1, says so, and suggests `--vendor` or `--no-lockfile`; the folder
+   is left written, without a lockfile.
 5. `scripts/adopt-database.mjs` and `scripts/adopt-database.lib.mjs`: the database hand-over (below). The command calls
    the library's `main` unconditionally (a "was I run directly" check fails through symlinks, junctions and substituted
    drives). The library is this repository's `packages/cli/src/adopt-database.ts` with the types removed; it imports only
@@ -48,7 +78,7 @@ not from the repository root. `--out` must be outside the repository.
    in right after `const app = new Hono();`, so it works for both entry shapes the assembler writes (`export default
    app;` when the app has no cron or queue, `export default { fetch: app.fetch, ... }` when it has).
 8. `tsconfig.json` for `npm run typecheck`; `project.json`, kept as a record and marked `ejected`; `LICENSE` and
-   `NOTICE` (Apache-2.0, for the vendored code); a `README.md` covering install, `wrangler dev`, deploy, the hand-over,
+   `NOTICE` (Apache-2.0, for the Tangebricks code); a `README.md` covering install, `wrangler dev`, deploy, the hand-over,
    the workflow and `/readyz`; a `.gitignore`; a `.gitattributes` that keeps `migrations/*.sql` byte for byte; and
    `.dev.vars.example`, with an empty placeholder for every secret the app's bricks declare and a commented line for
    every other setting the code reads (`PX_ALLOWED_ORIGINS`, `PX_APP_BASE_URL`, ...). No secret or `.env` value is
@@ -56,6 +86,18 @@ not from the repository root. `--out` must be outside the repository.
 9. `.tangebricks-eject.json`, the marker: who wrote the folder, and every file it wrote with its sha256.
 
 The same input gives the same files; only the date lines change with `--date`.
+
+## Upgrades
+
+Default mode: the `@tangebricks/*` packages are pinned to exact versions and are released together. To take a newer
+release, raise their versions in `package.json` together, run `npm install` (which updates `package-lock.json`),
+`npm run typecheck` and `npm run build`, and read each package's CHANGELOG. The generated code in `src/` and
+`migrations/` does not change by itself: a release that adds a migration or a route needs it added to the app, and
+ejecting the newer release to another folder shows what it would generate. Commit the lockfile.
+
+`--vendor`: the copies no longer follow releases. To take a newer release, eject it again to another folder and compare
+the two yourself; then hand-edit what you want to keep. To move from the default to owning the code, eject again with
+`--vendor`.
 
 ## Taking over the database of an app deployed with Tangebricks
 
@@ -148,7 +190,7 @@ has run must not change. To change the schema, add a new migration file, and add
 | The graph Workflow runner (a Cloudflare Workflow plus a signed trigger route). | Not ejected: the workflows in `src/workflows.json` do not run. The runner lives in the deploy tool and reaches the assembler at run time (through `@tangebricks/runtime`), which cannot be vendored on its own (below). The file is kept as a record. |
 | The deploy wrapper serves `public/` with security headers. | `src/ejected-assets.ts` does the same as the app's not-found handler: a GET or HEAD no route answers is looked up in the `ASSETS` binding and served with the same headers (no framing, no sniffing, a same-origin CSP). |
 | The deploy binds the database, the Workers AI binding, `PX_ENVIRONMENT` and `PX_APP_BASE_URL`, and stores the secrets. | `wrangler.jsonc` declares the bindings (`DB` with `database_id` to fill in, `ASSETS`, `AI`, the cron trigger). Set `PX_APP_BASE_URL` (the public origin, for links in emails) and `PX_ENVIRONMENT` (`production` for the live app) under `vars`, and each secret in `.dev.vars.example` with `npx wrangler secret put`. The README lists them. |
-| Upgrades from new Tangebricks releases. | None: the vendored packages no longer follow releases. To take a newer release, eject it again to another folder and compare the two yourself; then hand-edit what you want to keep. |
+| Upgrades from new Tangebricks releases. | Default: raise the `@tangebricks/*` versions in `package.json` (above). `--vendor`: none; the vendored packages no longer follow releases. Eject the newer release to another folder and compare. |
 
 Workers AI calls made by an ejected app are billed to the owner's account like any other. The llm-gateway caps the
 blueprint set (daily call caps, max tokens) are baked into `src/index.ts` and keep working.
@@ -161,10 +203,12 @@ free plan's limit allows under load.
 Bricks that import `@tangebricks/assembler` at run time (`webhook-gateway` and `integration-connections` directly,
 `identity-federation` through `@tangebricks/runtime`) used to be refused here: the assembler's source imported files of
 `packages/deploy` by relative path. Since story 4.2 the migration lint and the static-assets rules live in the assembler,
-so eject now plans these bricks and vendors the assembler with them (the `stripe-discord-ops` preset included), its
-sources and the generated catalog among them. The ejected build of an app with these bricks is not yet verified in CI:
-`pnpm eject:check` builds only the reference app, and the tests check the plan and its files, not a build. Story 4.3
-builds ejected apps from the published packages.
+so eject plans these bricks: by default npm installs the published assembler with them, and `--vendor` copies it (its
+sources and the generated catalog among them). `pnpm eject:check` installs, type-checks and builds the
+`stripe-discord-ops` preset (webhook-gateway and integration-connections) from a registry.
+
+In the default mode, a package that is not published is refused by name: experimental bricks and repository-only
+packages are never on the publish list (`packages/cli/src/publish-list.ts`). Eject with `--vendor` to copy it instead.
 
 A brick that runs isolated (`isolation: "dispatch"` in its manifest) is refused too, by name. Tangebricks builds and
 deploys such a brick as a Worker of its own beside the app, bound to it as a service; eject writes only the app's
@@ -185,11 +229,15 @@ Worker, so the ejected folder would bind to a Worker it does not have. No brick 
 - The `stub` identity, which trusts a request header: an ejected app has no access-key gate in front of it.
   `--allow-stub-identity` ejects it anyway, for a local experiment.
 - A brick that cannot be ejected yet (above). The error names the brick and the import chain, or that it runs isolated.
+- Default mode: a package the app needs that is not published (an experimental brick, say). The error names it and
+  suggests `--vendor`; nothing is written.
+- Default mode, with the lockfile: a registry that does not have the packages (exit 1, above).
 - The self-check. Before writing, and again on the written folder, eject fails if:
   - any `package.json` still has a `workspace:` dependency;
   - a `file:` dependency points outside the folder or outside `vendor/`;
   - a relative import climbs out of the folder;
-  - a `@tangebricks/*` import does not resolve to a vendored package's exports;
+  - default mode: a `@tangebricks/*` dependency is not one exact version, or a file is under `vendor/`;
+  - `--vendor`: a `@tangebricks/*` import does not resolve to a vendored package's exports;
   - a third-party import is undeclared or not pinned to one exact version;
   - a generated "Do not edit" header is left (migrations excepted);
   - a file names the repository's location or this machine's home folder. Every spelling counts, compared without case:
@@ -197,8 +245,23 @@ Worker, so the ejected folder would bind to a Worker it does not have. No brick 
 
 ## The CI check
 
-`pnpm eject:check` (the `eject` job in `.github/workflows/ci.yml`) ejects the reference preset to a new folder outside the
-repository. It then:
+`pnpm eject:check` (the `eject` job in `.github/workflows/ci.yml`) works in new folders outside the repository and
+deploys nothing. It first packs every package on the publish list and publishes it to a local Verdaccio (the same path as
+`pnpm registry:check`: `@tangebricks/*` only from what was published there, every other package proxied to npmjs;
+nothing goes to the real npm registry). Then it runs three ejects:
+
+1. The reference preset, default mode, with `--registry`'s environment pointing at the local registry. No file but
+   `package-lock.json` may name that registry, and there must be no `.npmrc`.
+2. The `stripe-discord-ops` preset (webhook-gateway, integration-connections), default mode, with its `core-auth` brick
+   as the identity (the preset names none, and eject refuses the `stub` identity): installed from the local registry,
+   type-checked and built with wrangler.
+3. The reference preset with `--vendor`, installed from public packages only.
+
+Every npm and npx child uses a throwaway cache inside the run's folder, removed at the end, so the check never grows
+your own npm cache. `--out <empty folder>` runs it there instead of a temp folder; each app folder is deleted once its
+run has passed unless `--keep` is given (a failed run's folder is left for inspection).
+
+For each of the two reference apps it:
 
 1. writes its `package-lock.json` and installs with `npm ci --ignore-scripts`, as the deploy workflow does;
 2. runs `npm run typecheck`, which must pass;
@@ -211,7 +274,11 @@ repository. It then:
 
 It fails if:
 
-- any installed `@tangebricks/*` package, at any depth of `node_modules`, is not the folder's own `vendor/` copy;
+- default mode: the folder has a `vendor/` folder; any installed `@tangebricks/*` package is a link, not a real copy under
+  `node_modules`, is not on the publish list, is installed twice, or has entry points on TypeScript source; one the app
+  names is not installed; or wrangler bundles a `@tangebricks` file that is not `node_modules/@tangebricks/<name>/dist/`;
+- `--vendor`: any installed `@tangebricks/*` package, at any depth of `node_modules`, is not the folder's own `vendor/`
+  copy, or wrangler reads a `@tangebricks` file from `node_modules`;
 - any installed package resolves into the repository;
 - wrangler's build metafile shows a file read from outside the folder;
 - `/readyz` does not answer 503 before the migrations and 200 after them;
@@ -221,8 +288,6 @@ It fails if:
   writes anything; `wrangler d1 migrations list` or `apply` then finds anything to apply; the data row is gone;
   `/readyz` is not 200; or a hand-over over a migration whose recorded sha256 differs is not refused with nothing
   written.
-
-Nothing is deployed.
 
 ## The live drill
 
@@ -235,7 +300,8 @@ node --env-file=<path-outside-repo>/.env scripts/live-studio-deploy.ts --state-d
 
 1. The reference app is deployed to preview through Studio (llm-gateway with `dailyCallCap` 0, checked in the deployed
    build). A user signs up and creates a workspace.
-2. The project is exported from Studio and ejected to a temporary folder outside the repository; its migrations must be
+2. The project is exported from Studio and ejected with `--vendor` (the packages are not on the public npm registry
+   yet) to a temporary folder outside the repository; its migrations must be
    byte for byte the ones the preview deploy ran. `npm ci --ignore-scripts` installs it.
 3. Its `wrangler.jsonc` is pointed at the preview's D1. Wrangler first lists every migration as pending and the hand-over
    check fails; the hand-over records the migrations; a second run writes nothing; the check passes; wrangler lists

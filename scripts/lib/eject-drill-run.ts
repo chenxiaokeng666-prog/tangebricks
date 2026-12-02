@@ -264,6 +264,8 @@ export async function runEjectDrill(p: EjectDrillParams): Promise<void> {
     catalog: p.catalog,
     repoRoot: p.repoRoot,
     date: new Date().toISOString().slice(0, 10),
+    // Story 4.3: the drill installs with npm ci from public packages only; the Tangebricks packages are vendored.
+    mode: "vendor",
   });
   must("ejecting the exported project", plan.ok, plan.ok ? {} : { errors: plan.errors });
   if (!plan.ok) return;

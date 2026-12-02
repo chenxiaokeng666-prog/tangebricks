@@ -176,11 +176,46 @@ export function runNpm(
   cwd: string,
   stdio: "inherit" | "pipe" = "inherit",
   env: NodeJS.ProcessEnv = cleanEnv(process.env),
-): { status: number | null; error?: Error } {
+): { status: number | null; error?: Error; output?: string } {
   // On Windows npm and npx are .cmd files, which only a shell runs; callers pass fixed words with no spaces or quotes.
   const result =
     process.platform === "win32" ? spawnSync([command, ...args].join(" "), { cwd, env, stdio, shell: true }) : spawnSync(command, args, { cwd, env, stdio });
-  return { status: result.status, ...(result.error ? { error: result.error } : {}) };
+  const output = stdio === "pipe" ? `${result.stdout?.toString() ?? ""}${result.stderr?.toString() ?? ""}` : undefined;
+  return { status: result.status, ...(result.error ? { error: result.error } : {}), ...(output !== undefined ? { output } : {}) };
+}
+
+/**
+ * Story 4.3: the environment npm resolves an ejected folder's packages in (registry mode). The registry is the one in
+ * effect (`npm_config_registry`, which cleanEnv would otherwise drop, or npm's own configuration), or `registry` when
+ * given; npm's cache is the one in effect too (`npm_config_cache`). Both reach npm in the environment only, never
+ * written into the folder.
+ */
+export function registryEnv(registry?: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const out = cleanEnv(env);
+  const inEffect = registry ?? env.npm_config_registry ?? env.NPM_CONFIG_REGISTRY;
+  if (inEffect) out.npm_config_registry = inEffect;
+  const cache = env.npm_config_cache ?? env.NPM_CONFIG_CACHE;
+  if (cache) out.npm_config_cache = cache;
+  return out;
+}
+
+/** npm's lines saying a package or version is not on the registry (E404, ETARGET), if its output has any. */
+export function notOnRegistry(output: string): string[] {
+  return [
+    ...new Set(
+      output
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^npm (?:ERR!|error)\s*/, "").trim())
+        .filter((line) => /\b(?:E404|ETARGET)\b|is not in this registry|No matching version found|404 Not Found/i.test(line)),
+    ),
+  ];
+}
+
+export interface LockfileResult {
+  /** Why no lockfile was written; undefined when it was. */
+  problem?: string;
+  /** Set when npm said @tangebricks/* packages are not on the registry: the ones it named (never empty). */
+  missing?: string[];
 }
 
 /**
@@ -188,10 +223,27 @@ export function runNpm(
  * installs nothing, runs nothing) and records it in the marker. Returns a problem, or undefined when written.
  */
 export function writeLockfile(out: string, stdio: "inherit" | "pipe" = "pipe", env?: NodeJS.ProcessEnv): string | undefined {
+  return lockFolder(out, stdio, env).problem;
+}
+
+/** writeLockfile, saying also whether npm failed because packages are not on the registry (story 4.3). */
+export function lockFolder(out: string, stdio: "inherit" | "pipe" = "pipe", env?: NodeJS.ProcessEnv): LockfileResult {
   const result = runNpm("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], out, stdio, env);
-  if (result.error) return `npm could not be run (${result.error.message}); run \`npm install\` in ${out} to create ${LOCKFILE}`;
-  if (result.status !== 0 || !existsSync(join(out, LOCKFILE)))
-    return `npm install --package-lock-only exited ${result.status}; run \`npm install\` in ${out} to create ${LOCKFILE}`;
+  if (result.error) return { problem: `npm could not be run (${result.error.message}); run \`npm install\` in ${out} to create ${LOCKFILE}` };
+  if (result.status !== 0 || !existsSync(join(out, LOCKFILE))) {
+    // Only a missing @tangebricks/* package is reported as such: --vendor cannot help with a missing third-party one.
+    const lines = notOnRegistry(result.output ?? "");
+    const missing = [
+      ...new Set(lines.flatMap((l) => [...l.matchAll(/@tangebricks(?:\/|%2f)([a-z0-9][a-z0-9._-]*)/gi)].map((m) => `@tangebricks/${m[1]}`))),
+    ].sort();
+    if (missing.length > 0) {
+      return {
+        problem: `packages this app depends on are not on the registry (${env?.npm_config_registry ?? "npm's configured registry"}): ${missing.join(", ")}\n  npm: ${lines.slice(0, 3).join("\n  npm: ")}`,
+        missing,
+      };
+    }
+    return { problem: `npm install --package-lock-only exited ${result.status}; run \`npm install\` in ${out} to create ${LOCKFILE}` };
+  }
   recordInMarker(out, [LOCKFILE]);
-  return undefined;
+  return {};
 }

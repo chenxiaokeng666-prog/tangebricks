@@ -67,7 +67,7 @@ read plain JavaScript from `node_modules`; nothing has to be compiled from TypeS
 
 ### Built tarballs from a registry
 
-Every package on the publish list is built when packed. The list is computed by `scripts/lib/publish-list.ts`: every
+Every package on the publish list is built when packed. The list is computed by `packages/cli/src/publish-list.ts`: every
 production- and beta-tier brick (`evidence/brick-tiers.json`), `@tangebricks/sdk`, `@tangebricks/telemetry`,
 `@tangebricks/cli` and `@tangebricks/mcp-server`, and the packages those need at run time (`@tangebricks/assembler`,
 `blueprint`, `runtime`, `core-nodes` and `gateway-adapters`): 43 packages today. Experimental bricks, the apps, and the
@@ -98,7 +98,8 @@ npmjs) in dependency order, and in folders outside the repository installs three
   `wrangler deploy --dry-run`.
 
 Every `@tangebricks` file wrangler bundles must be under `node_modules/@tangebricks/<name>/dist/`. The cli installs and
-runs, but `projectx eject` still needs a checkout of this repository (it vendors brick sources from it).
+runs, but `projectx eject` still needs a checkout of this repository (it assembles the blueprint there; by default the
+ejected app then installs these published packages, and `--vendor` copies their sources instead).
 
 `pnpm release -- <version> --publish-dry-run` runs the same pack, checks and publish against a throwaway local registry
 and writes, commits and tags nothing. Nothing is published to the public npm registry.
