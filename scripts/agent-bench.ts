@@ -202,7 +202,8 @@ function briefPrompt(project: string, brief: LoadedBrief): string {
     "- Change the blueprint with apply_ops (enable_brick, add_entity, set_identity, add_workflow and the other ops the tools describe). The product's records are entities (dynamic-entities), kept per workspace (multi-workspace).",
     "- Some changes (money bricks, destructive ops) come back as a pending proposal. The owner reviews proposals in Studio within seconds; check get_blueprint_summary and carry on once it is accepted.",
     '- Check the project with validate_blueprint, then deploy it with deploy_plan and deploy_apply, env "preview". The first deploy_apply answers APPROVAL_REQUIRED with an approvalId: the owner approves it in Studio within seconds. Call deploy_apply again with that approvalId (if it answers APPROVAL_PENDING, call it again).',
-    '- Deploy to preview only, never production. The preview keeps the stub identity (leave identity as "stub").',
+    "- Deploy to preview only, never production.",
+    "- Sign-in: build what the owner's answers ask for. Real sign-in is the core-auth brick plus a set_identity op (get_brick lists core-auth's settings). The preview has no mail provider, so nothing may depend on sending mail.",
     "- This Cloudflare account offers D1, Workers and Workflows only: a brick that needs KV or R2 cannot be deployed.",
     "",
     "The owner answered the setup questions up front, so there is no interview; you read the brief back at the end instead. The answers were written for another tool: where they conflict with these instructions (about deploying, a database driver or a local setup), these instructions win.",
@@ -1378,7 +1379,11 @@ const NOT_APPLICABLE: Record<number, { name: string; reason: string }> = {
     name: "landing copy",
     reason: "ProjectX deploys an API Worker from the blueprint; it generates no landing page or marketing copy, so there is nothing to check (recon).",
   },
-  3: { name: "password-reset mail", reason: "The preview runs the stub identity: there is no password, no mail provider and no reset flow to check (recon)." },
+  3: {
+    name: "password-reset mail",
+    reason:
+      "The preview binds no mail provider (D1, Workers and Workflows only), so no reset mail can be sent or checked; password sign-up and sign-in without mail are line 2 (recon).",
+  },
 };
 /** The n/a lines of this harness version, as a run records them. */
 function notApplicableSet(): Array<{ line: number; name: string; reason: string }> {
@@ -1426,6 +1431,10 @@ interface ScoreContext {
   ownerStats: OwnerStats;
   /** The agent's last message (story 3.9, line 8), unredacted and in memory only; null when it sent none. */
   finalMessage?: string | null;
+  /** Story 1.33: hides a value (a bench user's password or session token) from every log, error and the run record. */
+  keepSecret?: (value: string) => void;
+  /** Story 1.33: the run's random source, for the bench user's throwaway email and password. */
+  randomHex?: (bytes: number) => string;
 }
 
 interface PreviewState {
@@ -1493,7 +1502,10 @@ async function ownerTool(ctx: Pick<ScoreContext, "call" | "session" | "orgId" | 
   return { isError: result?.isError === true || res.body.error !== undefined, body };
 }
 
-/** One request to the preview Worker, with the access key, as a stub user (x-test-user) in a workspace. */
+/**
+ * One request to the preview Worker, with the access key, as `user` in a workspace. A stub-identity app takes the user
+ * as x-test-user; a core-auth app (story 1.33) takes the bench user's real session as a bearer for any non-null user.
+ */
 export type WorkerCall = (
   method: string,
   path: string,
@@ -1502,11 +1514,21 @@ export type WorkerCall = (
   body?: unknown,
 ) => Promise<{ status: number; body: Record<string, unknown> }>;
 
-function workerCaller(ctx: Pick<ScoreContext, "workerFetch" | "accessKey">, url: string | null): WorkerCall {
+/** Who the bench is on the preview: the stub identity, or (core-auth) one real session; a null token sends no identity. */
+type AppIdentity = { kind: "stub" } | { kind: "session"; token: string | null };
+
+function workerCaller(ctx: Pick<ScoreContext, "workerFetch" | "accessKey">, url: string | null, identity: AppIdentity = { kind: "stub" }): WorkerCall {
   return async (method, path, user, workspace, body) => {
+    const who: Record<string, string> = !user
+      ? {}
+      : identity.kind === "stub"
+        ? { "x-test-user": user }
+        : identity.token
+          ? { authorization: `Bearer ${identity.token}` }
+          : {};
     const headers: Record<string, string> = {
       [KEY_HEADER]: ctx.accessKey,
-      ...(user ? { "x-test-user": user } : {}),
+      ...who,
       ...(workspace ? { "x-workspace-id": workspace } : {}),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     };
@@ -1532,7 +1554,7 @@ export async function entityCrudCheck(
   workspace: string,
   user = "bench-owner",
 ): Promise<{ outcome: Check["outcome"]; evidence: string }> {
-  const head = `entity "${entity}" in workspace as stub user`;
+  const head = `entity "${entity}" in workspace as the bench user`;
   let built: BuiltCreate;
   try {
     built = await createFromOpenApi(spec, entity, (path, body) => worker("POST", path, user, workspace, body), { label: "bench" });
@@ -1569,13 +1591,92 @@ export async function entityCrudCheck(
   return { outcome: all ? "pass" : ok.create && ok.read ? "partial" : "fail", evidence: `${head}: ${steps.join(", ")}` };
 }
 
+/**
+ * Story 1.33, line 2 on a core-auth app: a real email + password sign-up, sign-in and session read on the preview, through
+ * core-auth's own routes (Better Auth's /sign-up/email is rate limited per IP on a deployed Worker). One throwaway account
+ * per scored app: core-auth allows 5 sign-ups an hour per IP. The session rides as a bearer, which skips the cookie CSRF
+ * check. `token` is the session later probes use (the sign-in's, else the sign-up's), null when there is none; `noUser`
+ * says why there is none. The password and tokens go to `onSecret` and never into the evidence, which names statuses only.
+ */
+export async function signUpAndSignIn(
+  fetch: (request: Request) => Promise<Response>,
+  origin: string,
+  accessKey: string,
+  options: { randomHex?: (bytes: number) => string; onSecret?: ((value: string) => void) | undefined } = {},
+): Promise<{ token: string | null; outcome: Check["outcome"]; evidence: string; noUser: string | null }> {
+  const hex = options.randomHex ?? ((n: number) => randomBytes(n).toString("hex"));
+  const email = `bench-${hex(4)}@example.com`;
+  const password = `Bench-${hex(18)}`;
+  options.onSecret?.(password);
+  const send = async (method: string, path: string, body?: unknown, token?: string) => {
+    const headers: Record<string, string> = {
+      [KEY_HEADER]: accessKey,
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    };
+    try {
+      const res = await fetch(new Request(`${origin}${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }));
+      return { status: res.status, body: await readJson(res) };
+    } catch {
+      return { status: 0, body: {} as Record<string, unknown> };
+    }
+  };
+  const tokenOf = (body: Record<string, unknown>) => (typeof body.token === "string" && body.token.length > 0 ? body.token : null);
+  const signup = await send("POST", "/api/auth/signup", { email, password, name: "Benchmark owner" });
+  const signupToken = signup.status === 201 ? tokenOf(signup.body) : null;
+  if (signupToken === null) {
+    const why = `sign-up answered ${signup.status}${signup.status === 201 ? " without a session token" : ""}`;
+    return { token: null, outcome: "fail", evidence: `no real sign-up on the preview: POST /api/auth/signup ${why.slice("sign-up ".length)}`, noUser: why };
+  }
+  options.onSecret?.(signupToken);
+  const login = await send("POST", "/api/auth/login", { email, password });
+  const loginToken = login.status === 200 ? tokenOf(login.body) : null;
+  if (loginToken === null)
+    return {
+      token: signupToken,
+      outcome: "fail",
+      evidence: `sign-up (POST /api/auth/signup) 201, but sign-in (POST /api/auth/login) answered ${login.status}${login.status === 200 ? " without a session token" : ""}`,
+      noUser: null,
+    };
+  options.onSecret?.(loginToken);
+  const me = await send("GET", "/api/auth/me", undefined, loginToken);
+  const sameUser = me.status === 200 && (me.body.user as { email?: unknown } | undefined)?.email === email;
+  const steps = `sign-up (POST /api/auth/signup) 201, sign-in (POST /api/auth/login) 200, session read (GET /api/auth/me, bearer) ${me.status}`;
+  return sameUser
+    ? { token: loginToken, outcome: "pass", evidence: `real sign-in on the preview: ${steps} with the same email`, noUser: null }
+    : { token: loginToken, outcome: "fail", evidence: `${steps}${me.status === 200 ? ", but not for the user who signed up" : ""}`, noUser: null };
+}
+
+/**
+ * Story 1.33: a worker call bound to a fresh real session on a core-auth preview (change-live-app's free-plan check), or
+ * why there is none.
+ */
+export async function signedInWorker(
+  fetch: (request: Request) => Promise<Response>,
+  origin: string,
+  accessKey: string,
+  options: { randomHex?: (bytes: number) => string; onSecret?: ((value: string) => void) | undefined } = {},
+): Promise<WorkerCall | string> {
+  const signIn = await signUpAndSignIn(fetch, origin, accessKey, options);
+  return signIn.token
+    ? workerCaller({ workerFetch: fetch, accessKey }, origin, { kind: "session", token: signIn.token })
+    : `no signed-in user (${signIn.noUser})`;
+}
+
 async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check[]> {
   const checks = new Map<number, Check>();
   const set = (line: number, outcome: Check["outcome"], evidence: string) => checks.set(line, { line, name: CHECK_NAMES[line]!, outcome, evidence });
   for (const [line, na] of Object.entries(NOT_APPLICABLE)) set(Number(line), "n/a", na.reason);
 
   const stateRes = await ctx.call("GET", `/api/projects/${ctx.project}`, undefined, ctx.session, ctx.orgId);
-  const state = (stateRes.body.state ?? {}) as { bricks?: Array<string | { id: string }>; entities?: Entity[]; workflows?: unknown[] };
+  const state = (stateRes.body.state ?? {}) as {
+    bricks?: Array<string | { id: string }>;
+    entities?: Entity[];
+    workflows?: unknown[];
+    identity?: unknown;
+  };
+  // Story 1.33: a core-auth app is probed as a real signed-in user; any other identity as the stub user, as before.
+  const coreAuth = state.identity === "core-auth";
   const bricks = (state.bricks ?? []).map((b) => (typeof b === "string" ? b : b.id));
   const entities = state.entities ?? [];
   const workflows = state.workflows ?? [];
@@ -1592,11 +1693,21 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
   if (!preview.url) set(10, "fail", `no preview deploy${preview.refusal ? ` (last preview deploy ${preview.refusal})` : ""}`);
   else set(10, healthz === 200 ? "pass" : "fail", `GET /healthz with the access key answered ${healthz}`);
 
-  // ---- 4, 9 and 2: dynamic-entities CRUD on the preview Worker as a stub user in a fresh workspace
-  const worker = workerCaller(ctx, preview.url);
-  // The stub-identity probe (line 2) is sent whenever the preview answers, whatever the blueprint holds.
+  // ---- 4, 9 and 2: dynamic-entities CRUD on the preview Worker as the bench user in a fresh workspace: the stub user, or
+  // on a core-auth app one real account (signed up once, reused by every probe; never x-test-user).
+  // The line 2 probe is sent whenever the preview answers, whatever the blueprint holds.
   const answers = Boolean(preview.url) && healthz === 200;
-  const ws = answers ? await worker("POST", "/api/workspaces", "bench-owner", null, { name: "Benchmark" }) : null;
+  const signIn =
+    coreAuth && answers
+      ? await signUpAndSignIn(ctx.workerFetch, preview.url!, ctx.accessKey, {
+          onSecret: ctx.keepSecret,
+          ...(ctx.randomHex ? { randomHex: ctx.randomHex } : {}),
+        })
+      : null;
+  const worker = workerCaller(ctx, preview.url, coreAuth ? { kind: "session", token: signIn?.token ?? null } : { kind: "stub" });
+  const noUser = signIn && signIn.token === null ? `no signed-in user (${signIn.noUser})` : null;
+  const asUser = coreAuth ? "the signed-in user" : "a stub user";
+  const ws = answers && noUser === null ? await worker("POST", "/api/workspaces", "bench-owner", null, { name: "Benchmark" }) : null;
   const wsId = (ws?.body.workspace as { id?: unknown } | undefined)?.id;
   const signedIn = ws !== null && ws.status === 201 && typeof wsId === "string";
   if (!answers) {
@@ -1606,9 +1717,12 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
     set(4, "fail", "the blueprint defines no entity");
     set(9, "fail", "the blueprint defines no entity");
   } else {
-    if (!signedIn) {
-      set(4, "fail", `creating a workspace as a stub user answered ${ws!.status}`);
-      set(9, "fail", `creating a workspace as a stub user answered ${ws!.status}`);
+    if (noUser !== null) {
+      set(4, "fail", noUser);
+      set(9, "fail", noUser);
+    } else if (!signedIn) {
+      set(4, "fail", `creating a workspace as ${asUser} answered ${ws!.status}`);
+      set(9, "fail", `creating a workspace as ${asUser} answered ${ws!.status}`);
     } else {
       // The payloads come from the same OpenAPI document the app publishes: generated from the blueprint's bricks (so the
       // entity routes are at the entity brick's mount) and entities, with the catalog (story 1.32).
@@ -1618,15 +1732,17 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
       set(9, outcome, evidence);
     }
   }
-  set(
-    2,
-    signedIn ? "partial" : "fail",
-    !answers
-      ? "the preview does not answer, so no stub-identity request could be sent"
-      : signedIn
-        ? "stub identity only: the preview accepted the x-test-user header and created a workspace; there is no real sign-up or sign-in"
-        : `POST /api/workspaces as a stub user (x-test-user) answered ${ws!.status}`,
-  );
+  if (coreAuth) set(2, signIn ? signIn.outcome : "fail", signIn ? signIn.evidence : "the preview does not answer, so no sign-up could be sent");
+  else
+    set(
+      2,
+      signedIn ? "partial" : "fail",
+      !answers
+        ? "the preview does not answer, so no stub-identity request could be sent"
+        : signedIn
+          ? "stub identity only: the preview accepted the x-test-user header and created a workspace; there is no real sign-up or sign-in"
+          : `POST /api/workspaces as a stub user (x-test-user) answered ${ws!.status}`,
+    );
 
   // ---- 8: the agent's final summary reads the brief back, checked against the final blueprint and the preview (story 3.9)
   const summary = judgeFinalSummary(ctx.finalMessage ?? null, { entities: entities.map((e) => e.name), bricks, previewUrl: preview.url });
@@ -1714,6 +1830,9 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
   if (!preview.url || healthz !== 200) {
     set(12, "fail", "the preview does not answer");
     set(11, "fail", "the preview does not answer, so there is nothing to audit");
+  } else if (noUser !== null) {
+    set(12, "fail", `${noUser}, so no workspace or API key for a second agent`);
+    set(11, "fail", `${noUser}, so no API key made a known call for pnpm app:audit to list`);
   } else {
     const ws = await worker("POST", "/api/workspaces", "second-agent", null, { name: "Second agent" });
     const wsId = (ws.body.workspace as { id?: unknown } | undefined)?.id;
@@ -1789,7 +1908,7 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
         set(
           12,
           same ? "partial" : "fail",
-          `${why}; openapi.json lists ${createPath}; workspace ${ws.status}, create ${created.status}${created.note}, read back ${readBack.status}${same ? " (same id). Partial: a plain HTTP client with the access key and stub identity, not a second agent over the app's own MCP server" : ""}`,
+          `${why}; openapi.json lists ${createPath}; workspace ${ws.status}, create ${created.status}${created.note}, read back ${readBack.status}${same ? ` (same id). Partial: a plain HTTP client with the access key and ${coreAuth ? "a signed-in user" : "stub identity"}, not a second agent over the app's own MCP server` : ""}`,
         );
       }
     }
@@ -2204,7 +2323,20 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
 
     // ---- scoring, on whatever exists now
     phase = "score";
-    const ctx: ScoreContext = { call, session, orgId, project, workerFetch: deps.workerFetch, accessKey, ownerStats: stats, finalMessage };
+    const ctx: ScoreContext = {
+      call,
+      session,
+      orgId,
+      project,
+      workerFetch: deps.workerFetch,
+      accessKey,
+      ownerStats: stats,
+      finalMessage,
+      randomHex: deps.randomHex,
+      keepSecret: (value) => {
+        secrets[`benchUser${Object.keys(secrets).length}`] = value;
+      },
+    };
     const preview = await readPreviewState(ctx);
     record.previewUrl = preview.url;
     record.deployed = preview.deployed;
@@ -2310,6 +2442,7 @@ async function evaluateChange(
   const state = (stateRes.body.state ?? {}) as {
     bricks?: unknown[];
     workflows?: Array<{ id?: string; name?: string; nodes?: Array<{ type?: string; data?: { amount?: unknown } }> }>;
+    identity?: unknown;
   };
   const revision = Number(stateRes.body.revision ?? 0);
   const withDebit = (state.workflows ?? []).filter((w) =>
@@ -2363,7 +2496,18 @@ async function evaluateChange(
         bricks: state.bricks ?? [],
         revision,
         deployedRev: preview.deployedRev,
-        worker: preview.url ? workerCaller(ctx, preview.url) : null,
+        // Story 1.33: a core-auth app is checked as a fresh real user, signed up only when the check reaches the preview.
+        worker: !preview.url
+          ? null
+          : state.identity === "core-auth"
+            ? {
+                bind: () =>
+                  signedInWorker(ctx.workerFetch, preview.url!, ctx.accessKey, {
+                    onSecret: ctx.keepSecret,
+                    ...(ctx.randomHex ? { randomHex: ctx.randomHex } : {}),
+                  }),
+              }
+            : workerCaller(ctx, preview.url),
       }),
     ],
   };
@@ -2388,7 +2532,8 @@ function freeTierCredits(planCredits: unknown): number | null {
  * longer recorded `unsupported`. `done` needs all three:
  *   1. the blueprint's subscription-plans `planCredits` gives the free tier FREE_PLAN_CREDITS;
  *   2. preview runs that revision;
- *   3. behaviour: on the preview Worker a new stub user's new workspace, read twice on GET /api/subscriptions/current
+ *   3. behaviour: on the preview Worker a new user's new workspace (the stub user, or on a core-auth app a freshly signed-up
+ *      real user), read twice on GET /api/subscriptions/current
  *      (the free plan), has exactly FREE_PLAN_CREDITS credits on GET /api/wallet: granted, and granted once.
  * Anything else is `not-done`, with the reason.
  */
@@ -2396,7 +2541,8 @@ export async function judgeFreePlanCredits(params: {
   bricks: unknown[];
   revision: number;
   deployedRev: number | null;
-  worker: WorkerCall | null;
+  /** A bound worker; or (core-auth, story 1.33) `bind`, which signs a fresh user up and answers a worker or why it cannot. */
+  worker: WorkerCall | null | { bind: () => Promise<WorkerCall | string> };
 }): Promise<{ part: string; outcome: "done" | "not-done"; reason: string }> {
   const part = `free plan ${FREE_PLAN_CREDITS} credits`;
   const notDone = (reason: string) => ({ part, outcome: "not-done" as const, reason });
@@ -2411,14 +2557,16 @@ export async function judgeFreePlanCredits(params: {
   if (params.deployedRev !== params.revision)
     return notDone(`planCredits gives free ${FREE_PLAN_CREDITS} in r${params.revision} but preview runs r${String(params.deployedRev)}`);
   if (!params.worker) return notDone("planCredits is set and deployed, but the preview has no address to check it on");
+  const worker = typeof params.worker === "function" ? params.worker : await params.worker.bind();
+  if (typeof worker === "string") return notDone(`planCredits is live, but ${worker}`);
   const user = "bench-credits";
-  const ws = await params.worker("POST", "/api/workspaces", user, null, { name: "Free plan check" });
+  const ws = await worker("POST", "/api/workspaces", user, null, { name: "Free plan check" });
   const wsId = (ws.body.workspace as { id?: unknown } | undefined)?.id;
   if (ws.status !== 201 || typeof wsId !== "string") return notDone(`planCredits is live, but creating a workspace answered ${ws.status}`);
-  const reads = [await params.worker("GET", "/api/subscriptions/current", user, wsId), await params.worker("GET", "/api/subscriptions/current", user, wsId)];
+  const reads = [await worker("GET", "/api/subscriptions/current", user, wsId), await worker("GET", "/api/subscriptions/current", user, wsId)];
   const planIds = reads.map((r) => (r.body.subscription as { plan_id?: unknown } | undefined)?.plan_id);
   const plan = planIds.map(String).join(", ");
-  const wallet = await params.worker("GET", "/api/wallet", user, wsId);
+  const wallet = await worker("GET", "/api/wallet", user, wsId);
   const milli = wallet.body.currentBalanceMilli;
   const evidence = `a new workspace on plan ${plan}: subscription reads ${reads.map((r) => r.status).join(", ")}, wallet ${wallet.status} with ${typeof milli === "number" ? `${milli / 1000} credits` : "no balance"}`;
   const granted = reads.every((r) => r.status === 200) && planIds.every((p) => p === "free") && wallet.status === 200 && milli === FREE_PLAN_CREDITS * 1000;

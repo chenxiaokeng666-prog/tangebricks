@@ -39,6 +39,8 @@ import {
   FREE_PLAN_CREDITS,
   entityCrudCheck,
   judgeFreePlanCredits,
+  signUpAndSignIn,
+  signedInWorker,
   KILL_RULE_VERSION,
   RunRecordSchema,
   GENERIC_OWNER_REPLY,
@@ -62,7 +64,7 @@ import { SUMMARY_TEMPLATE, judgeFinalSummary, summaryBlockOf } from "../lib/fina
 import type { TailSocket } from "../lib/auth-profile-drill.ts";
 
 // Story R55: the benchmark harness, offline. Cloudflare's API is the fake (real SQLite D1, documented shapes); the deployed
-// preview Worker is a small simulator (access key, stub identity, workspaces, generic entity CRUD, the project's
+// preview Worker is a small simulator (access key, stub identity or core-auth sessions, workspaces, generic entity CRUD, the project's
 // openapi.json); the Claude Code CLI is a fake that replays MCP calls through the official MCP client against Studio's real
 // /mcp over the loopback listener. Nothing reaches the network: global fetch refuses every non-loopback address.
 
@@ -99,10 +101,22 @@ afterEach(() => {
  * The deployed preview Worker, simulated: the gate's key check, the stub identity, workspaces and entity CRUD. With
  * `freeCredits`, also subscription-plans and credit-wallet: a workspace's first subscription read (plan free) grants
  * that many credits once, and GET /api/wallet answers the balance.
+ * Story 1.33: with `coreAuth`, the app runs core-auth in public mode: /api/auth/signup, /login and /me over an in-memory
+ * user and bearer-session store; /api and /mcp take no access key; the bearer session is the identity and x-test-user
+ * is ignored. As the real brick (routes.ts): only `authProfile: "paid"` has passwords; any other profile answers a
+ * password sign-up 403 PASSWORDS_DISABLED.
  */
-function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; mcp?: boolean | (() => boolean) } = {}) {
+function workerSimulator(
+  fake: FakeCloudflare,
+  options: { freeCredits?: number; mcp?: boolean | (() => boolean); coreAuth?: { authProfile?: "free" | "paid" } } = {},
+) {
   // Story 4.8: `mcp` may be a function, asked on each request: whether the deployed app has the two bricks.
   const hasMcp = () => (typeof options.mcp === "function" ? options.mcp() : options.mcp === true);
+  const coreAuth = options.coreAuth !== undefined;
+  const users = new Map<string, { id: string; password: string }>();
+  const sessions = new Map<string, { id: string; email: string }>();
+  /** What the core-auth app saw: sign-ups, sign-ins, session reads, requests that carried x-test-user, and the passwords and session tokens. */
+  const auth = { signups: [] as number[], logins: [] as number[], mes: [] as number[], testUserHeaders: 0, passwords: [] as string[], tokens: [] as string[] };
   const workspaces = new Map<string, string>();
   const balances = new Map<string, number>();
   const rows = new Map<string, Map<string, Record<string, unknown>>>();
@@ -150,7 +164,43 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; 
     const url = new URL(request.url);
     const script = url.hostname.split(".")[0]!;
     const key = fake.secretOf(script, "POC_ACCESS_KEY");
-    if (!internal && (!key || request.headers.get(KEY_HEADER) !== key)) return json(401, { error: "unauthorized" });
+    const isPublic = coreAuth && (url.pathname.startsWith("/api/") || url.pathname === "/mcp");
+    if (!internal && !isPublic && (!key || request.headers.get(KEY_HEADER) !== key)) return json(401, { error: "unauthorized" });
+    if (coreAuth && request.headers.get("x-test-user") !== null) auth.testUserHeaders += 1;
+    if (coreAuth && url.pathname.startsWith("/api/auth/")) {
+      const answer = (list: number[], status: number, body: unknown) => {
+        list.push(status);
+        return json(status, body);
+      };
+      const newSession = (email: string) => {
+        const token = `sess_${randomBytes(16).toString("hex")}`;
+        sessions.set(token, { id: users.get(email)!.id, email });
+        auth.tokens.push(token);
+        return token;
+      };
+      if (url.pathname === "/api/auth/signup" && request.method === "POST") {
+        if (options.coreAuth!.authProfile !== "paid") return answer(auth.signups, 403, { error: { code: "PASSWORDS_DISABLED" } });
+        const body = (await request.json()) as { email?: string; password?: string };
+        if (!body.email || !body.password) return answer(auth.signups, 400, { error: { code: "VALIDATION_ERROR" } });
+        if (users.has(body.email)) return answer(auth.signups, 409, { error: { code: "USER_ALREADY_EXISTS" } });
+        users.set(body.email, { id: `usr_${randomBytes(6).toString("hex")}`, password: body.password });
+        auth.passwords.push(body.password);
+        const token = newSession(body.email);
+        return answer(auth.signups, 201, { token, user: { id: users.get(body.email)!.id, email: body.email }, session: { token } });
+      }
+      if (url.pathname === "/api/auth/login" && request.method === "POST") {
+        const body = (await request.json()) as { email?: string; password?: string };
+        const user = users.get(body.email ?? "");
+        if (!user || user.password !== body.password) return answer(auth.logins, 401, { error: { code: "INVALID_CREDENTIALS" } });
+        const token = newSession(body.email!);
+        return answer(auth.logins, 200, { token, user: { id: user.id, email: body.email }, session: { token } });
+      }
+      if (url.pathname === "/api/auth/me" && request.method === "GET") {
+        const session = sessions.get(/^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "");
+        return session ? answer(auth.mes, 200, { user: { id: session.id, email: session.email } }) : answer(auth.mes, 401, { error: "unauthenticated" });
+      }
+      return json(404, {});
+    }
     if (url.pathname === "/healthz") return json(200, { ok: true });
     if (url.pathname === "/openapi.json")
       return json(200, generateOpenApiSpec({ project: script, bricks: BRICKS, entities: [ENTITY] } as never, catalog as never));
@@ -164,7 +214,9 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; 
     if (bearer && hasMcp() && !apiKey) return json(401, { error: { code: "INVALID_API_KEY" } });
     if (apiKey && !apiKey.scopes.includes("*") && request.method !== "GET")
       return json(403, { error: { code: "API_KEY_SCOPE", message: "This API key may only read" } });
-    const user = apiKey ? `apikey:${apiKey.id}` : request.headers.get("x-test-user");
+    const sessionUser =
+      coreAuth && !apiKey && bearer === undefined ? sessions.get(/^Bearer (sess_\w+)$/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "") : undefined;
+    const user = apiKey ? `apikey:${apiKey.id}` : coreAuth ? (sessionUser?.id ?? null) : request.headers.get("x-test-user");
     if (!user) return json(401, { error: "unauthenticated" });
     if (apiKey) workspaces.set(apiKey.ws, workspaces.get(apiKey.ws) ?? user);
     if (hasMcp() && url.pathname === "/api/audit/events" && request.method === "GET") {
@@ -221,7 +273,7 @@ function workerSimulator(fake: FakeCloudflare, options: { freeCredits?: number; 
     }
     return json(405, {});
   };
-  return Object.assign((request: Request) => handle(request), { audited });
+  return Object.assign((request: Request) => handle(request), { audited, auth });
 }
 
 const testBundle = async (input: { project: string; envName: string; files: Record<string, string> }) => ({
@@ -453,7 +505,7 @@ const summaryFor = (previewUrl: string, options: { entities?: string[]; bricks?:
     ...(options.entities ?? [ENTITY.name]).map((e) => `- ${e}: the records the product is about (title, pages)`),
     "Bricks:",
     ...(options.bricks ?? BRICKS).map((b) => `- ${b}: needed by the brief`),
-    "Decisions: kept the stub identity on preview; one report workflow charging 1 credit.",
+    "Decisions: one report workflow charging 1 credit.",
     `Preview: ${previewUrl}`,
     "END SUMMARY",
     `PREVIEW: ${previewUrl}`,
@@ -645,6 +697,10 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       // Story 3.9: the prompt asks for the final summary block (line 8) instead of saying there is nothing to read back.
       expect(cli.inputs[0]!.prompt).toContain(SUMMARY_TEMPLATE);
       expect(cli.inputs[0]!.prompt).toContain("you read the brief back at the end instead");
+      // Story 1.33: the prompt no longer keeps the stub identity; it names how real sign-in is built.
+      expect(cli.inputs[0]!.prompt).not.toMatch(/stub/i);
+      expect(cli.inputs[0]!.prompt).toContain("Real sign-in is the core-auth brick plus a set_identity op");
+      expect(cli.inputs[0]!.prompt).toContain("Deploy to preview only, never production.");
       // the first call gets what is left of the 45-minute cap; a millisecond may already have passed
       expect(cli.inputs[0]!.timeoutMs).toBeLessThanOrEqual(45 * 60 * 1000);
       expect(cli.inputs[0]!.timeoutMs).toBeGreaterThan(45 * 60 * 1000 - 5_000);
@@ -993,6 +1049,119 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
     expect(record.checks!.find((c) => c.line === 2)!.evidence).toMatch(/accepted the x-test-user header/);
     expectNothingLeft(fake, record);
   });
+
+  /**
+   * Story 1.33: the build, then core-auth and set_identity core-auth, deployed to preview. "paid" enables passwords; "free"
+   * sets no passwords setting (the free profile has none) and adds the email sender its readiness needs. `randomHex` is
+   * deterministic, the run's own random source, which the bench user's password is drawn from.
+   */
+  async function coreAuthRun(options: { authProfile: "free" | "paid" }) {
+    const { fake, lines, deps } = world();
+    const worker = workerSimulator(fake, { coreAuth: { authProfile: options.authProfile } });
+    const config = options.authProfile === "paid" ? { authProfile: "paid", passwords: true } : { authProfile: "free" };
+    let draws = 0;
+    const randomHex = (n: number) => {
+      draws += 1;
+      return `${draws.toString(16).padStart(2, "0")}${"c0ffee".repeat(n)}`.slice(0, 2 * n);
+    };
+    const cli = fakeCli(async (agent) => {
+      await build(agent);
+      const identity = await agent.tool("apply_ops", {
+        ops: [
+          // the free profile signs in by emailed code, so its readiness needs an email sender
+          ...(options.authProfile === "free" ? [{ opId: "mail", type: "enable_brick", brickId: "omnichannel-outbound", config: {} }] : []),
+          { opId: "auth", type: "enable_brick", brickId: "core-auth", config },
+          { opId: "identity", type: "set_identity", identity: "core-auth" },
+        ],
+      });
+      expect(identity.isError, JSON.stringify(identity.body)).toBe(false);
+      if (identity.body.status === "pending")
+        await waitFor(
+          async () => (JSON.stringify((await agent.tool("get_blueprint_summary", {})).body).includes("core-auth") ? true : null),
+          "the identity proposal",
+        );
+      const deployed = await deployPreview(agent);
+      expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
+    });
+    // Once the bench user is signed in, the scoring tail reports an exception quoting its password and session tokens (and
+    // a look-alike token the app never issued): only values the harness registered as secrets are scrubbed from it.
+    const tail = fakeTailSocket();
+    const control = `sess_${"ab".repeat(16)}`; // never issued, so never registered
+    let leaked = false;
+    const workerFetch = async (request: Request) => {
+      const answer = await worker(request);
+      if (!leaked && tail.isOpen() && worker.auth.mes.includes(200)) {
+        leaked = true;
+        const message = `leak ${[...worker.auth.passwords, ...worker.auth.tokens].join(" ")} control ${control}`;
+        tail.emit({
+          outcome: "exception",
+          exceptions: [{ name: "Error", message, stack: "Error: x" }],
+          event: { request: { url: request.url, method: request.method }, response: { status: 503 } },
+        });
+      }
+      return answer;
+    };
+    const record = await runAgentBench(deps(cli, { workerFetch, randomHex, connectTail: tail.connect }));
+    expect(record.incompleteReason, lines.join("\n")).toBeNull();
+    expect((record.blueprint as { identity?: unknown } | undefined)?.identity).toBe("core-auth");
+    return { fake, lines, record, worker, leaked };
+  }
+
+  test("story 1.33: a core-auth app is scored by a real sign-up, sign-in and session read; lines 4 and 9 run as that user", { timeout: 120_000 }, async () => {
+    const { fake, lines, record, worker, leaked } = await coreAuthRun({ authProfile: "paid" });
+    const line2 = record.checks!.find((c) => c.line === 2)!;
+    expect(line2.outcome, line2.evidence).toBe("pass");
+    expect(line2.evidence).toBe(
+      "real sign-in on the preview: sign-up (POST /api/auth/signup) 201, sign-in (POST /api/auth/login) 200, session read (GET /api/auth/me, bearer) 200 with the same email",
+    );
+    for (const line of [4, 9]) {
+      const check = record.checks!.find((c) => c.line === line)!;
+      expect(check.outcome, check.evidence).toBe("pass");
+      expect(check.evidence).toMatch(/^entity "books" in workspace as the bench user: create 201, read 200/);
+    }
+    // One account for the whole scoring, and the stub header never sent to a core-auth app.
+    expect(worker.auth.signups).toEqual([201]);
+    expect(worker.auth.logins).toEqual([200]);
+    expect(worker.auth.mes).toEqual([200]);
+    expect(worker.auth.testUserHeaders).toBe(0);
+    // Line 12 (no API-key bricks) falls back to the plain client, signed in as the same user.
+    expect(record.checks!.find((c) => c.line === 12)!.evidence).toContain("a plain HTTP client with the access key and a signed-in user");
+    expect(record.checks!.find((c) => c.line === 3)!.evidence).toMatch(/binds no mail provider/);
+    // Neither the password (from the run's own randomHex) nor any session token reaches the record or the log ...
+    expect(worker.auth.passwords).toEqual([expect.stringMatching(/^Bench-[0-9a-f]*c0ffee/)]);
+    expect(worker.auth.tokens).toHaveLength(2); // sign-up and sign-in
+    const text = JSON.stringify(record) + lines.join("\n");
+    for (const secret of [...worker.auth.passwords, ...worker.auth.tokens]) expect(text).not.toContain(secret);
+    expect(text).not.toMatch(/bench-[0-9a-f]{8}@example\.com/);
+    // ... because the scorer registered each as a secret: in the tail's exception quoting them, the run's secret redactor
+    // hides those three ([hidden]); the look-alike it was never given is only caught by the tail's token pattern ([token]).
+    expect(leaked).toBe(true);
+    expect(record.tail!.failures![0]!.exceptions[0]!.message).toBe("leak [hidden] [hidden] [hidden] control [token]");
+    expectNothingLeft(fake, record);
+  });
+
+  test(
+    "story 1.33: a core-auth app that refuses password sign-up fails line 2, and lines 4, 9, 11 and 12 with no stub fallback",
+    { timeout: 120_000 },
+    async () => {
+      const { fake, record, worker } = await coreAuthRun({ authProfile: "free" });
+      const line2 = record.checks!.find((c) => c.line === 2)!;
+      expect(line2.outcome).toBe("fail");
+      expect(line2.evidence).toBe("no real sign-up on the preview: POST /api/auth/signup answered 403");
+      for (const line of [4, 9]) {
+        expect(outcome(record, line)).toBe("fail");
+        expect(record.checks!.find((c) => c.line === line)!.evidence).toBe("no signed-in user (sign-up answered 403)");
+      }
+      for (const line of [11, 12]) {
+        expect(outcome(record, line)).toBe("fail");
+        expect(record.checks!.find((c) => c.line === line)!.evidence).toMatch(/^no signed-in user \(sign-up answered 403\)/);
+      }
+      expect(worker.auth.signups).toEqual([403]);
+      expect(worker.auth.logins).toEqual([]);
+      expect(worker.auth.testUserHeaders).toBe(0);
+      expectNothingLeft(fake, record);
+    },
+  );
 
   test("line 5 never redeploys a revision the agent left undeployed", { timeout: 120_000 }, async () => {
     const { fake, deps } = world();
@@ -2323,7 +2492,7 @@ describe("story 1.32: payloads built from the published schema; full CRUD for ev
     expect(result.outcome, result.evidence).toBe("pass");
     expect(app.posts).toEqual(["tenant", "unit", "lease"]);
     expect(result.evidence).toBe(
-      'entity "lease" in workspace as stub user: related tenant 201, unit 201 first, create 201, read 200, list 200, update monthly_rent 200, delete 200, read after delete 404',
+      'entity "lease" in workspace as the bench user: related tenant 201, unit 201 first, create 201, read 200, list 200, update monthly_rent 200, delete 200, read after delete 404',
     );
   });
 
@@ -2403,6 +2572,76 @@ describe("story 1.32: payloads built from the published schema; full CRUD for ev
     expect(await judge([{ id: "subscription-plans", config: { planCredits: "pro:100" } }])).toMatchObject({ outcome: "not-done" });
     expect(await judge(configured, 3)).toMatchObject({ outcome: "not-done", reason: "planCredits gives free 100 in r4 but preview runs r3" });
     expect(await judgeFreePlanCredits({ bricks: configured, revision: 4, deployedRev: 4, worker: null })).toMatchObject({ outcome: "not-done" });
+  });
+
+  /** Story 1.33: a core-auth preview of its own, at a script the fake knows nothing about (public mode needs no key on /api). */
+  function coreAuthPreview(options: { authProfile?: "free" | "paid"; freeCredits?: number } = {}) {
+    const fake = createFakeCloudflare({ token: TOKEN, accountId: ACCOUNT, tokenKind: "user" });
+    return workerSimulator(fake, {
+      coreAuth: { authProfile: options.authProfile ?? "paid" },
+      ...(options.freeCredits !== undefined ? { freeCredits: options.freeCredits } : {}),
+    });
+  }
+  const PREVIEW_ORIGIN = "https://px-sim-preview.example.workers.dev";
+
+  test("story 1.33: free-plan credits on a core-auth app are checked as a freshly signed-up real user", async () => {
+    const app = coreAuthPreview({ freeCredits: 100 });
+    const kept: string[] = [];
+    let bound = 0;
+    const done = await judgeFreePlanCredits({
+      bricks: configured,
+      revision: 4,
+      deployedRev: 4,
+      worker: {
+        bind: () => {
+          bound += 1;
+          return signedInWorker(app, PREVIEW_ORIGIN, "unused-in-public-mode", { onSecret: (v) => kept.push(v) });
+        },
+      },
+    });
+    expect(done).toMatchObject({ outcome: "done", reason: expect.stringMatching(/wallet 200 with 100 credits$/) });
+    expect(bound).toBe(1);
+    expect(app.auth.signups).toEqual([201]);
+    expect(app.auth.testUserHeaders).toBe(0);
+    // the password, the sign-up token and the sign-in token were handed over to be hidden
+    expect(kept).toHaveLength(3);
+    // not configured: nobody is signed up at all
+    const idle = coreAuthPreview();
+    await judgeFreePlanCredits({ bricks: ["multi-workspace"], revision: 4, deployedRev: 4, worker: { bind: () => signedInWorker(idle, PREVIEW_ORIGIN, "k") } });
+    expect(idle.auth.signups).toEqual([]);
+    // a refused sign-up is not done, with the status
+    const closed = coreAuthPreview({ authProfile: "free", freeCredits: 100 });
+    expect(
+      await judgeFreePlanCredits({ bricks: configured, revision: 4, deployedRev: 4, worker: { bind: () => signedInWorker(closed, PREVIEW_ORIGIN, "k") } }),
+    ).toEqual({ part: "free plan 100 credits", outcome: "not-done", reason: "planCredits is live, but no signed-in user (sign-up answered 403)" });
+  });
+
+  test("story 1.33: signUpAndSignIn names the failing step by status only, and keeps the sign-up session when sign-in fails", async () => {
+    const base = coreAuthPreview();
+    const noLogin = (request: Request) =>
+      new URL(request.url).pathname === "/api/auth/login" ? Promise.resolve(new Response("{}", { status: 429 })) : base(request);
+    const loginFailed = await signUpAndSignIn(noLogin, PREVIEW_ORIGIN, "k");
+    expect(loginFailed).toMatchObject({
+      outcome: "fail",
+      evidence: "sign-up (POST /api/auth/signup) 201, but sign-in (POST /api/auth/login) answered 429",
+      token: expect.stringMatching(/^sess_/),
+      noUser: null,
+    });
+    const otherUser = (request: Request) =>
+      new URL(request.url).pathname === "/api/auth/me"
+        ? Promise.resolve(new Response(JSON.stringify({ user: { email: "someone-else@example.com" } }), { status: 200 }))
+        : base(request);
+    const mismatch = await signUpAndSignIn(otherUser, PREVIEW_ORIGIN, "k");
+    expect(mismatch.outcome).toBe("fail");
+    expect(mismatch.evidence).toMatch(/session read \(GET \/api\/auth\/me, bearer\) 200, but not for the user who signed up$/);
+    const down = await signUpAndSignIn(() => Promise.reject(new Error("offline")), PREVIEW_ORIGIN, "k");
+    expect(down).toEqual({
+      token: null,
+      outcome: "fail",
+      evidence: "no real sign-up on the preview: POST /api/auth/signup answered 0",
+      noUser: "sign-up answered 0",
+    });
+    for (const r of [loginFailed, mismatch, down]) expect(r.evidence).not.toMatch(/sess_|Bench-|@example\.com/);
   });
 });
 
