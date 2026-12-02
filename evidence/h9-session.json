@@ -8,20 +8,20 @@
   "scored": {
     "session": "the whole invoices project (workspaces, wallet, entities)",
     "toolCalls": 4,
-    "conversationTokens": 3089,
-    "modelVisibleTokens": 2683,
+    "conversationTokens": 3197,
+    "modelVisibleTokens": 2791,
     "firstPartySourceTokens": 63845,
     "generatedFilesOnlyTokens": 12260,
-    "ratioPercent": 4.8,
-    "ratioAgainstGeneratedFilesOnlyPercent": 25.2,
-    "modelVisibleRatioPercent": 4.2,
+    "ratioPercent": 5,
+    "ratioAgainstGeneratedFilesOnlyPercent": 26.1,
+    "modelVisibleRatioPercent": 4.4,
     "projectHash": "7d37b0897ba9cfe2b93bf07c37f94a5bcf888c4f2e4e77ce8a50bab05bd7d089",
     "files": 17,
     "byMessage": [
       {
         "what": "initialize",
         "requestTokens": 51,
-        "responseTokens": 78
+        "responseTokens": 142
       },
       {
         "what": "notifications/initialized",
@@ -31,12 +31,12 @@
       {
         "what": "tools/list",
         "requestTokens": 17,
-        "responseTokens": 1655
+        "responseTokens": 1691
       },
       {
         "what": "tools/call list_bricks",
         "requestTokens": 31,
-        "responseTokens": 350
+        "responseTokens": 358
       },
       {
         "what": "tools/call apply_ops",
@@ -248,45 +248,45 @@
     "filteredDiscovery": {
       "session": "the whole invoices project with filtered list_bricks ({ query: 'workspace' })",
       "toolCalls": 4,
-      "conversationTokens": 2967,
+      "conversationTokens": 3086,
       "firstPartySourceTokens": 63845,
-      "ratioPercent": 4.6
+      "ratioPercent": 4.8
     },
     "tenBricks": {
       "session": "ten bricks and the invoices table in four calls",
       "toolCalls": 4,
-      "conversationTokens": 3397,
-      "firstPartySourceTokens": 123788,
+      "conversationTokens": 3505,
+      "firstPartySourceTokens": 123844,
       "filesBuilt": 0,
-      "ratioPercent": 2.7
+      "ratioPercent": 2.8
     },
     "smallerProject": {
       "session": "workspaces and invoices without the wallet",
       "toolCalls": 4,
-      "conversationTokens": 2596,
+      "conversationTokens": 2704,
       "firstPartySourceTokens": 24159,
-      "ratioPercent": 10.7
+      "ratioPercent": 11.2
     },
     "eightTables": {
       "session": "three bricks and eight tables: in four calls with lists, and one item per call",
       "listsToolCalls": 4,
-      "listsConversationTokens": 3402,
+      "listsConversationTokens": 3510,
       "oneItemPerCallToolCalls": 13,
-      "oneItemPerCallConversationTokens": 4261,
+      "oneItemPerCallConversationTokens": 4369,
       "tokensSavedByLists": 859,
       "filesBuilt": 24
     },
     "oneBrickPerCall": {
       "session": "the same project built one brick per call, the way the first version of the tools required",
       "toolCalls": 6,
-      "conversationTokens": 3217,
-      "toolListTokens": 1672,
-      "ratioPercent": 5
+      "conversationTokens": 3325,
+      "toolListTokens": 1708,
+      "ratioPercent": 5.2
     }
   },
   "provenance": {
-    "generatedAt": "2026-12-02T16:23:05.681Z",
-    "gitSha": "9d7d1d0603b66f1ce5107af6e73afdd58c3ea5e4",
+    "generatedAt": "2026-12-02T19:28:32.379Z",
+    "gitSha": "e9103295579808d82838cfc276e0cc007ec843c6",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"
