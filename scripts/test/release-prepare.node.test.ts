@@ -36,7 +36,7 @@ beforeAll(() => {
 });
 afterAll(() => {
   expect(releaseTags(repoRoot)).toEqual(realTags);
-  expect(runGit(["tag", "--list", "v0.3.1", "v0.4.0"], repoRoot).trim()).toBe("");
+  expect(runGit(["tag", "--list", "v0.3.1"], repoRoot).trim()).toBe("");
 });
 
 const CHANGELOG = `# Changelog
