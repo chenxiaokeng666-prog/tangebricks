@@ -69,8 +69,9 @@ read plain JavaScript from `node_modules`; nothing has to be compiled from TypeS
 
 Every package on the publish list is built when packed. The list is computed by `packages/cli/src/publish-list.ts`: every
 production- and beta-tier brick (`evidence/brick-tiers.json`), `@tangebricks/sdk`, `@tangebricks/telemetry`,
-`@tangebricks/cli` and `@tangebricks/mcp-server`, and the packages those need at run time (`@tangebricks/assembler`,
-`blueprint`, `runtime`, `core-nodes` and `gateway-adapters`): 43 packages today. Experimental bricks, the apps, and the
+`@tangebricks/cli`, `@tangebricks/mcp-server` and `@tangebricks/create` (`npm create @tangebricks`, see
+[quick-start.md](quick-start.md)), and the packages those need at run time (`@tangebricks/assembler`, `blueprint`,
+`runtime`, `core-nodes` and `gateway-adapters`): 44 packages today. Experimental bricks, the apps, and the
 `deploy`, `harness` and `integrations` packages are never on it, and a listed package that depends on one of them fails
 the check, naming both.
 

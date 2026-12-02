@@ -5,6 +5,9 @@ and needs nothing from this repository. The code is yours to edit. An app that a
 ejected and take over its own database: the ejected Worker deploys over the same D1, no migration runs twice and no data
 is lost.
 
+To start a new app from a preset without a checkout of this repository, use `npm create @tangebricks` instead: see
+[quick-start.md](quick-start.md).
+
 ```sh
 pnpm projectx eject <blueprint-file | studio-export | preset> --out <dir> [--vendor] [--registry <url>] [--force] [--no-lockfile] [--date YYYY-MM-DD] [--allow-stub-identity]
 ```

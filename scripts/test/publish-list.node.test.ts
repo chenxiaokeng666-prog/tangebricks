@@ -15,14 +15,16 @@ describe("story 4.2: the repository's publish list", () => {
   const names = list.map((p) => p.name);
   const tiers = readBrickTiers(root);
 
-  test("43 packages: every production and beta brick, the four roots and the internal packages they need", () => {
+  test("44 packages: every production and beta brick, the five roots and the internal packages they need", () => {
     const bricks = tiers.filter((t) => t.tier === "production" || t.tier === "beta").map((t) => `@tangebricks/${t.id}`);
     expect(bricks).toHaveLength(34);
-    expect(names).toHaveLength(43);
+    expect(names).toHaveLength(44);
     expect(names).toEqual(expect.arrayContaining(bricks));
     const others = names.filter((n) => !bricks.includes(n)).sort();
     expect(others).toEqual(
-      ["assembler", "blueprint", "cli", "core-nodes", "gateway-adapters", "mcp-server", "runtime", "sdk", "telemetry"].map((n) => `@tangebricks/${n}`),
+      ["assembler", "blueprint", "cli", "core-nodes", "create", "gateway-adapters", "mcp-server", "runtime", "sdk", "telemetry"].map(
+        (n) => `@tangebricks/${n}`,
+      ),
     );
   });
 
@@ -57,7 +59,9 @@ describe("story 4.2: the repository's publish list", () => {
       expect(manifest.scripts.build, name).toContain("tsc -p tsconfig.build.json");
       expect(existsSync(join(root, dir, "tsconfig.build.json")), name).toBe(true);
       expect(manifest.publishConfig.access, name).toBe("public");
-      expect(manifest.files, name).toEqual(expect.arrayContaining(["dist", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"]));
+      // Story 4.4: @tangebricks/create ships dist/ only (its templates are built there), no src/.
+      const shipped = name === "@tangebricks/create" ? ["dist"] : ["dist", "src"];
+      expect(manifest.files, name).toEqual(expect.arrayContaining([...shipped, "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"]));
       for (const file of ["README.md", "CHANGELOG.md", "LICENSE", "NOTICE"]) expect(existsSync(join(root, dir, file)), `${name} ${file}`).toBe(true);
       expect(Object.keys(manifest.publishConfig.exports).sort(), name).toEqual(Object.keys(manifest.exports).sort());
       for (const [subpath, target] of Object.entries(manifest.exports)) {
@@ -88,6 +92,7 @@ describe("story 4.2: the publish list's refusals", () => {
     pkg("telemetry", "packages/telemetry", ["@tangebricks/sdk"]),
     pkg("cli", "packages/cli", ["@tangebricks/assembler"]),
     pkg("mcp-server", "packages/mcp-server", ["@tangebricks/sdk"]),
+    pkg("create", "packages/create"),
     pkg("assembler", "packages/assembler", ["@tangebricks/sdk"]),
     pkg("wallet", "bricks/wallet", ["@tangebricks/sdk"]),
     pkg("auth", "bricks/auth", ["@tangebricks/sdk"]),
@@ -99,7 +104,9 @@ describe("story 4.2: the publish list's refusals", () => {
   test("the closure adds the internal packages a listed one needs, in dependency order", () => {
     const { packages, problems } = computePublishList(base, tiers);
     expect(problems).toEqual([]);
-    expect(packages.map((p) => p.name)).toEqual(["sdk", "assembler", "auth", "cli", "mcp-server", "telemetry", "wallet"].map((n) => `@tangebricks/${n}`));
+    expect(packages.map((p) => p.name)).toEqual(
+      ["sdk", "assembler", "auth", "cli", "create", "mcp-server", "telemetry", "wallet"].map((n) => `@tangebricks/${n}`),
+    );
     expect(packages.find((p) => p.name === "@tangebricks/assembler")!.reason).toBe("needed by @tangebricks/cli");
   });
 

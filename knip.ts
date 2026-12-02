@@ -64,6 +64,13 @@ const config: KnipConfig = {
         "src/worker/limits-probe.ts",
       ],
     },
+    "packages/create": {
+      entry: [
+        // Story 4.4: a created app's `npm run deploy` script, run by path (`node scripts/deploy.mjs`); scripts/build-templates.ts
+        // copies it into every template, and the tests load it by URL.
+        "template/scripts/deploy.mjs",
+      ],
+    },
     "bricks/*": {},
   },
   // Generated and recorded files are never analysed, nor the agent tooling folders (.agents/, .claude/, _bmad/), which

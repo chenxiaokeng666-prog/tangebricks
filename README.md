@@ -24,11 +24,11 @@ Everything in this section is generated from the committed evidence by `pnpm rea
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | H0 | Infrastructure: tests run inside workerd | pass | 1/1 checks | — | — | 1 | local re-measure 2026-12-02 |
 | H1 | A graph validator is small and catches eight error classes | pass | 111 lines | ≤ 120 lines | ≥ 201 lines | 2 | local re-measure 2026-12-02 |
-| H2 | The runtime interprets graphs with no code generation and runs branches concurrently | pass | 0.501 ratio | < 1 ratio | — | 3 | local re-measure 2026-12-02 |
+| H2 | The runtime interprets graphs with no code generation and runs branches concurrently | pass | 0.5 ratio | < 1 ratio | — | 3 | local re-measure 2026-12-02 |
 | H3 | Executors cannot read secrets their manifest does not declare | pass | 4/4 checks | — | — | 4 | local re-measure 2026-12-02 |
 | H5 | The extracted wallet stays correct under concurrency | pass | 0 runs of 20 | ≤ 0 runs of 20 | ≥ 1 runs of 20 | 5 | local re-measure 2026-12-02; hosted D1 half: live run, **stale (run 2026-10-21)** |
 | H6 | Bricks compose from a blueprint without hand edits | pass | 5/5 checks | — | — | 5 | local re-measure 2026-12-02 |
-| H7 | Assembly is deterministic, offline and fast | pass | 0.416 seconds | < 5 seconds | > 30 seconds | 2 | local re-measure 2026-12-02 |
+| H7 | Assembly is deterministic, offline and fast | pass | 0.474 seconds | < 5 seconds | > 30 seconds | 2 | local re-measure 2026-12-02 |
 | H8 | An entity declaration yields tenant-safe CRUD | pass | 7/7 checks | — | — | 7 | local re-measure 2026-12-02 |
 | H9 | An MCP session builds the project at a fraction of the source tokens | pass | 4.8 percent | ≤ 15 percent | > 40 percent | 3 | local re-measure 2026-12-02; deployed MCP Worker half: live run, **stale (run 2026-10-21)** |
 | H10 | The project deploys to the owner's Cloudflare account over REST, idempotently | pass | 27.863 seconds | ≤ 120 seconds | > 600 seconds | 7 | live run, **stale (run 2026-12-01)** |
@@ -123,6 +123,15 @@ projectx-poc/
 The credit wallet keeps a **single-entry** ledger: one `credit_ledger` row per change, with the balance after it.
 
 ## Quickstart
+
+To start your own app, no checkout needed:
+
+```sh
+npm create @tangebricks@latest my-app
+cd my-app && npm run dev        # then: npx wrangler login && npm run deploy
+```
+
+See [docs/quick-start.md](docs/quick-start.md). To work on Tangebricks itself, from a checkout:
 
 Prerequisites: Node.js 24 or later, pnpm 10.18.
 

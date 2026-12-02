@@ -164,6 +164,21 @@
       "runTimestamp": "2026-12-01T13:38:01.819Z",
       "status": "recorded"
     },
+    "evidence/deployed/attempts/2026-12-02T12-20-03-149Z-create-live-result.json": {
+      "sha256": "2792d8cf1ce1a928a11881927d19dea812887bc5412aa8083dcb50d2122a08cb",
+      "runTimestamp": "2026-12-02T12:20:03.149Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-12-02T12-27-45-066Z-create-live-result.json": {
+      "sha256": "be30c85e36be7c8d93b780215761a819fb3e453cb06fccbc687a29b2a362b111",
+      "runTimestamp": "2026-12-02T12:27:45.066Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/create-live-result.json": {
+      "sha256": "bd28d8b8b63861acecd1d78368cbae1acf5c553c7645fa93a472e8375c51ec60",
+      "runTimestamp": "2026-12-02T14:41:20.447Z",
+      "status": "recorded"
+    },
     "evidence/deployed/h10-result.json": {
       "sha256": "4a09733543b0bf1e52a119fad305426d9ecf82f02c215cb155cc112648d807b3",
       "runTimestamp": "2026-12-01T05:22:46.440Z",

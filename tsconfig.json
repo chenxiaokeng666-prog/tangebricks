@@ -24,6 +24,7 @@
     "apps/studio-api/test",
     "packages/*/src",
     "packages/*/test",
+    "packages/create/scripts",
     "bricks/*/src",
     "bricks/*/test",
     "packages/assembler/catalog.generated.ts",
