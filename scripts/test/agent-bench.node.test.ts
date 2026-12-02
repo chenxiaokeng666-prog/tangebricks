@@ -732,6 +732,26 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
     expectNothingLeft(fake, record);
   });
 
+  test("--foreign-ledger: another run's test Studio is left alone; without it the run refuses to start", { timeout: 120_000 }, async () => {
+    const studio = "px-tangebricks-test-0a1b2c3d-studio";
+    const refusedWorld = world();
+    refusedWorld.fake.seedScript(studio);
+    const quietCli = fakeCli(async () => {});
+    await expect(runAgentBench(refusedWorld.deps(quietCli))).rejects.toThrow(/does not list \(worker_script px-tangebricks-test-0a1b2c3d-studio\)/);
+
+    const { fake, deps } = world();
+    fake.seedScript(studio);
+    const cli = fakeCli(async (agent) => {
+      await build(agent);
+      await deployPreview(agent);
+    });
+    const record = await runAgentBench(deps(cli, { foreignResources: [{ kind: "worker_script", name: studio }] }));
+    expect(record.deployed).toBe(true);
+    expect(record.teardown!.leftBehind).toEqual([]);
+    expect(fake.state().scripts.map((x) => x.name)).toEqual([studio]);
+    expect(record.teardown!.removed.some((r) => r.name === studio)).toBe(false);
+  });
+
   test("teardown on failure: the CLI crashes after deploying; what it made is still removed", { timeout: 120_000 }, async () => {
     const { fake, deps } = world();
     const cli = fakeCli(

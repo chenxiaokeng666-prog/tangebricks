@@ -125,6 +125,7 @@ leaves anything behind stops the set.
 | `--iteration <n>` | 1: the owner's fix iteration this run belongs to |
 | `--max-agent-calls <n>` | 8: `claude -p` calls in one run (the first, then one per owner reply) |
 | `--claude-bin <path>` | see below |
+| `--foreign-ledger <file>` | none: another live run's ledger (a test Studio left up on the same account). The resources it lists are left alone: never written to, not refused as unledgered, not torn down. |
 
 `--claude-bin` is the Claude Code binary. Without it: `claude` on the PATH on macOS and Linux. On Windows a bare
 `claude` cannot be started without a shell, so the harness looks for `claude.exe` on the PATH, then the native
@@ -135,7 +136,7 @@ none is found, pass `--claude-bin <path to claude.exe>`.
 The env file (outside the repository) holds `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (the scoped deploy token for the
 test account) and `PX_TELEMETRY_SECRET`. The state folder must also be outside the repository. A run refuses to start
 while its ledger lists anything not yet removed, or while the account holds `px-tangebricks-test-*` resources the ledger
-does not list.
+does not list (except those a `--foreign-ledger` file lists).
 
 Each run is added to the results file by run id, and the kill rule is evaluated again over every recorded run.
 

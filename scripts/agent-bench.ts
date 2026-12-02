@@ -46,7 +46,8 @@ import type { BuiltCreate, OpenApiLike } from "../packages/assembler/src/openapi
 import { secretDeclarations } from "../packages/assembler/src/schemas.ts";
 import { OP_TYPES } from "../packages/blueprint/src/ops.ts";
 import type { Catalog } from "../packages/assembler/src/schemas.ts";
-import { GLOBAL_API_KEY, connectStudioOwner, nodeBundler, openGuardedStudio, runTeardownOnly, teardownAndVerify } from "./lib/live-studio.ts";
+import { GLOBAL_API_KEY, connectStudioOwner, nodeBundler, openGuardedStudio, resourceKey, runTeardownOnly, teardownAndVerify } from "./lib/live-studio.ts";
+import { readForeignLedger } from "./live-studio-deploy.ts";
 import type { CallLine, StudioCall } from "./lib/live-studio.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
@@ -1804,6 +1805,11 @@ export interface AgentBenchDeps {
   sleep?: (ms: number) => Promise<void>;
   budget?: RequestBudget;
   now?: () => number;
+  /**
+   * Resources another live run's own ledger owns (--foreign-ledger: a long-running deploy on the same account, such as a
+   * test Studio). They are left alone: never written to, not refused as unledgered, not counted as left behind.
+   */
+  foreignResources?: Array<{ kind: string; name: string }>;
 }
 
 export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
@@ -1857,7 +1863,10 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
     alsoHide: Object.values(secrets),
   });
   const { rest } = guarded;
-  const unledgered = await findUnledgered(rest, ledger, STUDIO_TEST_NAME_POLICY);
+  const foreign = new Set((deps.foreignResources ?? []).map(resourceKey));
+  if ((deps.foreignResources ?? []).some((r) => r.name.startsWith(ownPrefix)))
+    throw new BenchRefusal("a --foreign-ledger resource carries this run's own prefix: refusing to treat it as someone else's");
+  const unledgered = (await findUnledgered(rest, ledger, STUDIO_TEST_NAME_POLICY)).filter((u) => !foreign.has(resourceKey(u)));
   if (unledgered.length > 0) {
     throw new BenchRefusal(
       `the account already holds ${unledgered.length} px-tangebricks-test-* resource(s) this ledger does not list (${unledgered.map((u) => `${u.kind} ${u.name}`).join(", ")}); nothing was created`,
@@ -2205,7 +2214,7 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
     if (server) await server.close().catch(() => undefined);
     phase = "teardown";
     try {
-      record.teardown = await teardownAndVerify(rest, ledger);
+      record.teardown = await teardownAndVerify(rest, ledger, foreign);
       if (record.teardown.leftBehind.length > 0)
         reasons.push({ kind: "cleanup", text: `teardown left ${record.teardown.leftBehind.length} resource(s) behind` });
       say(
@@ -2451,6 +2460,25 @@ async function main(argv: string[]): Promise<number> {
   const ledgerStore = fileStore(ledgerPath);
   const realFetch = (request: Request) => fetch(new Request(request, { signal: AbortSignal.timeout(60_000), redirect: "error" }));
 
+  // --foreign-ledger <file>: another live run's ledger (a test Studio left up on the same account); the resources it lists
+  // as created are left alone (never written to), as in live-studio-deploy.
+  const foreignArg = arg("--foreign-ledger");
+  let foreignResources: Array<{ kind: string; name: string }> = [];
+  if (foreignArg) {
+    const foreignPath = resolve(foreignArg);
+    if (foreignPath === resolve(ledgerPath)) {
+      console.error("--foreign-ledger must be another run's ledger, not this one");
+      return 2;
+    }
+    try {
+      foreignResources = readForeignLedger(readFileSync(foreignPath, "utf8"));
+    } catch (error) {
+      console.error(`--foreign-ledger ${foreignArg}: ${error instanceof Error ? error.message : String(error)}`);
+      return 2;
+    }
+    for (const r of foreignResources) console.log(`left alone (listed in --foreign-ledger): ${r.kind} ${r.name}`);
+  }
+
   if (argv.includes("--teardown")) {
     const res = await runTeardownOnly({ credentials, cloudflareFetch: realFetch, ledgerStore });
     console.log(`teardown: removed ${res.removed.length}, already gone ${res.alreadyGone.length}, unledgered ${res.unledgered.length}`);
@@ -2541,6 +2569,7 @@ async function main(argv: string[]): Promise<number> {
       runner,
       ...(model ? { model } : {}),
       maxBudgetUsd,
+      ...(foreignResources.length > 0 ? { foreignResources } : {}),
     });
     console.log(`run ${record.runId}: ${record.status}${record.incompleteReason ? ` (${record.incompleteReason})` : ""}`);
     const saved = saveRun({ out, record, refusal: (path) => privatePathRefusal(path, repoRoot, gitIgnores) });
