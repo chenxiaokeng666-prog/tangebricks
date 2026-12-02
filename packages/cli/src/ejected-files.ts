@@ -1,7 +1,7 @@
 // Files eject adds that the assembler does not write (story 6.6): the database hand-over script, the GitHub Actions
 // deploy workflow, the static-asset fallback the Tangebricks deploy wrapper used to provide, and a .gitattributes that
 // keeps the migrations byte for byte. Generic: none of it knows a brick.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import ts from "typescript";
 
 /** Where the hand-over command lands in the ejected folder (run with `npm run adopt-database -- --remote`). */
@@ -28,12 +28,21 @@ const WORKFLOW_NODE = "24";
 const SOURCE_FOOTER = /\nif \(process\.argv\[1\] && resolve\(process\.argv\[1\]\) === fileURLToPath\(import\.meta\.url\)\)[^\n]*\n?$/;
 
 /**
+ * The hand-over's TypeScript source: beside this module in the repository (src/), or, when this module runs from an
+ * installed package's built dist/ (story 4.2), in the src/ the package ships beside it.
+ */
+function adoptDatabaseSource(): URL {
+  const beside = new URL("./adopt-database.ts", import.meta.url);
+  return existsSync(beside) ? beside : new URL("../src/adopt-database.ts", import.meta.url);
+}
+
+/**
  * The hand-over's code as plain JavaScript: the TypeScript source in this package (checked and tested here), with its
  * types removed and without the source's own "am I the command" footer. It imports only `node:` modules, so it runs
  * with `node` and nothing installed but wrangler.
  */
 export function adoptLibrary(header: string): string {
-  const source = readFileSync(new URL("./adopt-database.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const source = readFileSync(adoptDatabaseSource(), "utf8").replace(/\r\n/g, "\n");
   if (!SOURCE_FOOTER.test(source)) throw new Error("adopt-database.ts does not end with its command footer");
   const out = ts.transpileModule(source.replace(SOURCE_FOOTER, "\n"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true, removeComments: false },

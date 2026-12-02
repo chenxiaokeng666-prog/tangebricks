@@ -1,18 +1,23 @@
-// Story 4.1: what `pnpm registry:check` (scripts/registry-check.ts) checks, as plain functions the offline tests call. The
-// three packages are packed with pnpm (their prepack builds dist/), each tarball is read and checked, a staged copy with
-// `private: false` is published to a local Verdaccio, and an app outside the repository installs them with npm.
+// Stories 4.1 and 4.2: what `pnpm registry:check` (scripts/registry-check.ts) checks, as plain functions the offline tests
+// call. Every package on the publish list (scripts/lib/publish-list.ts) is packed with pnpm (its prepack builds dist/),
+// each tarball is read and checked, a staged copy with `private: false` is published to a local Verdaccio, and apps
+// outside the repository install them with npm: the 4.1 tracer app (sdk, telemetry and credit-wallet, run in Miniflare,
+// and what --live deploys), an app importing every export subpath of every listed package, and the app the assembler
+// makes from every production-tier brick.
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { parseLockImporters } from "../../packages/cli/src/lockfile.ts";
 
-/** The packages the tracer publishes, in publish order: telemetry and credit-wallet depend on the sdk by version. */
+/** The packages the 4.1 tracer app depends on. */
 export const TRACER_PACKAGES = [
   { name: "@tangebricks/sdk", dir: "packages/sdk" },
   { name: "@tangebricks/telemetry", dir: "packages/telemetry" },
   { name: "@tangebricks/credit-wallet", dir: "bricks/credit-wallet" },
 ] as const;
 export type TracerPackage = (typeof TRACER_PACKAGES)[number]["name"];
+/** The tracer app's @tangebricks dependencies, by name. */
+export const TRACER_PACKAGE_NAMES: readonly string[] = TRACER_PACKAGES.map((p) => p.name);
 
 /** The tracer app's Worker name in a dry run (the live drill renames it to this run's prefix). */
 const TRACER_WORKER = "tangebricks-registry-tracer";
@@ -68,6 +73,7 @@ export interface PackedManifest {
   version?: string;
   private?: boolean;
   exports?: unknown;
+  bin?: string | Record<string, string>;
   types?: string;
   main?: string;
   module?: string;
@@ -90,14 +96,59 @@ function entryTargets(manifest: PackedManifest): string[] {
 
 const RAW_TS = /\.[cm]?tsx?$/;
 const DECLARATION = /\.d\.[cm]?ts$/;
-/** A relative import or export of a `.ts` file left in emitted JavaScript (the build did not rewrite it). */
-const TS_SPECIFIER_IN_JS = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["']\.{1,2}\/[^"']+\.[cm]?tsx?["']/;
+/**
+ * A relative import or export of a `.ts` file left in emitted JavaScript (the build did not rewrite it): a statement at
+ * the start of a line (or the `} from` closing a multi-line one), or a dynamic import. Code that only writes such an
+ * import into a string (the assembler and the eject generate source) starts its line with something else.
+ */
+const TS_SPECIFIER_IN_JS =
+  /^\s*(?:(?:import|export)\b[^\n]*?\bfrom\s*|\}\s*from\s*|import\s*)["']\.{1,2}\/[^"'\n]+\.[cm]?tsx?["']|\bimport\s*\(\s*["']\.{1,2}\/[^"'\n]+\.[cm]?tsx?["']\s*\)/m;
+/** The licence every published package carries. */
+const PUBLISHED_LICENSE = "Apache-2.0";
+/** Files every published tarball carries beside package.json. */
+const REQUIRED_FILES = ["README.md", "LICENSE", "NOTICE"];
+
+/** Why a path must not be in a published tarball, or undefined when it may be. */
+export function junkReason(path: string): string | undefined {
+  const segments = path.split("/");
+  const folders = segments.slice(0, -1);
+  const base = segments.at(-1) ?? path;
+  if (folders.some((s) => s === "test" || s === "tests" || s === "__tests__")) return "a test folder";
+  if (folders.some((s) => s === "fixtures" || s === "__fixtures__")) return "a fixtures folder";
+  if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(base)) return "a test file";
+  if (base.endsWith(".map")) return "a source map";
+  if (/^\.env(?:\..*)?$/.test(base) || base === ".dev.vars") return "an environment file";
+  return undefined;
+}
+
+/** Credential shapes no published file may contain. */
+const SECRET_SHAPES: ReadonlyArray<{ kind: string; pattern: RegExp }> = [
+  { kind: "npm token", pattern: /\bnpm_[A-Za-z0-9]{36}\b/ },
+  { kind: "GitHub token", pattern: /\bgh[pousr]_[A-Za-z0-9]{36,}\b/ },
+  { kind: "GitHub token", pattern: /\bgithub_pat_[A-Za-z0-9_]{50,}\b/ },
+  { kind: "Cloudflare API token", pattern: /\bcf(?:ut|at|k)_[A-Za-z0-9_-]{40,}/ },
+  { kind: "Cloudflare API token", pattern: /\b(?:CLOUDFLARE_API_TOKEN|CF_API_TOKEN)["']?\s*[=:]\s*["']?[A-Za-z0-9_-]{40}\b/ },
+  { kind: "Cloudflare API key", pattern: /\b(?:CLOUDFLARE_API_KEY|CF_API_KEY|X-Auth-Key)["']?\s*[=:,]\s*["']?[0-9a-f]{37}\b/i },
+  { kind: "private key", pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\s+[A-Za-z0-9+/=]{40,}/ },
+];
+
+/** The credential shapes a text contains, by kind. */
+export function secretShapesIn(text: string): string[] {
+  return [...new Set(SECRET_SHAPES.filter((s) => s.pattern.test(text)).map((s) => s.kind))];
+}
 
 /**
- * Problems with one packed tarball: it must be the named package, still `private: true` (the repo copy never becomes
- * publishable), free of `workspace:` versions, and every entry point must be a file in the tarball under dist/ that is
- * built output, never TypeScript source (RAW_TS_LEAK). dist/index.js must be there (MISSING_DIST), and no built file may
- * import a `.ts` file.
+ * Problems with one packed tarball (stories 4.1 and 4.2):
+ * - the named package, still `private: true` (the repository copy never becomes publishable; only the staged copy is
+ *   flipped), with no `workspace:` version;
+ * - every `exports` subpath is `{ types, default }`: `default` built output under dist/ (JavaScript, or JSON for a JSON
+ *   subpath, which needs no `types`), `types` a `.d.ts` under dist/, both in the tarball; a subpath still on TypeScript
+ *   source fails naming it (SUBPATH_RAW_TS). Every `bin` is built JavaScript under dist/, and no built file imports a
+ *   `.ts` file;
+ * - nothing that must not ship: test folders and files, fixtures, source maps, environment files, credential-shaped
+ *   strings (JUNK_IN_TARBALL);
+ * - publish metadata: `publishConfig.access` public, `repository`, the Apache-2.0 licence, `files`, README, LICENSE and
+ *   NOTICE.
  */
 export function tarballProblems(name: string, files: Map<string, Buffer>): string[] {
   const raw = files.get("package.json");
@@ -107,23 +158,63 @@ export function tarballProblems(name: string, files: Map<string, Buffer>): strin
   if (manifest.name !== name) problems.push(`${name}: the tarball is ${String(manifest.name)}`);
   if (manifest.private !== true) problems.push(`${name}: the packed package.json is not "private": true (the repository copy must stay private)`);
   if (JSON.stringify(manifest.dependencies ?? {}).includes("workspace:")) problems.push(`${name}: a dependency still says workspace:`);
-  if (!files.has("dist/index.js")) problems.push(`${name}: the tarball has no dist/index.js (dist/ was not built before pack)`);
-  if (!files.has("dist/index.d.ts")) problems.push(`${name}: the tarball has no dist/index.d.ts`);
-  const root = (manifest.exports as Record<string, unknown> | undefined)?.["."];
-  const rootDefault = root && typeof root === "object" ? (root as Record<string, unknown>).default : undefined;
-  if (!root || typeof root !== "object" || typeof (root as Record<string, unknown>).types !== "string" || typeof rootDefault !== "string")
-    problems.push(`${name}: exports["."] is not { types, default } (the tarball's exports come from publishConfig)`);
-  if (typeof rootDefault === "string" && !/^(\.\/)?dist\/.+\.js$/.test(rootDefault))
-    problems.push(`${name}: exports["."].default (${rootDefault}) is not a dist/*.js file`);
-  for (const target of entryTargets(manifest)) {
-    const path = target.replace(/^\.\//, "");
-    if (RAW_TS.test(path) && !DECLARATION.test(path)) problems.push(`${name}: exports point at TypeScript source (${target}), not built output`);
-    else if (!path.startsWith("dist/")) problems.push(`${name}: the entry point ${target} is outside dist/`);
-    else if (!files.has(path)) problems.push(`${name}: the entry point ${target} is not in the tarball`);
+
+  const inTarball = (target: string) => files.has(target.replace(/^\.\//, ""));
+  const exportsMap = manifest.exports && typeof manifest.exports === "object" ? (manifest.exports as Record<string, unknown>) : undefined;
+  if (!exportsMap?.["."]) problems.push(`${name}: exports["."] is not { types, default } (the tarball's exports come from publishConfig)`);
+  for (const [subpath, entry] of Object.entries(exportsMap ?? {})) {
+    const where = `exports["${subpath}"]`;
+    const target = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : { default: entry };
+    const { default: def, types } = target;
+    if (typeof def !== "string") {
+      problems.push(`${name}: ${where} is not { types, default } (the tarball's exports come from publishConfig)`);
+      continue;
+    }
+    if (RAW_TS.test(def) && !DECLARATION.test(def)) {
+      problems.push(`${name}: ${where} points at TypeScript source (${def}), not built output`);
+      continue;
+    }
+    const json = def.endsWith(".json");
+    if (typeof types !== "string" && !json) problems.push(`${name}: ${where} is not { types, default } (the tarball's exports come from publishConfig)`);
+    if (!/^(\.\/)?dist\/.+\.(?:js|json)$/.test(def)) problems.push(`${name}: ${where}.default (${def}) is not a dist/*.js or dist/*.json file`);
+    else if (!inTarball(def)) problems.push(`${name}: ${where}.default (${def}) is not in the tarball (dist/ was not built before pack)`);
+    if (typeof types === "string") {
+      if (!/^(\.\/)?dist\/.+\.d\.ts$/.test(types)) problems.push(`${name}: ${where}.types (${types}) is not a dist/*.d.ts file`);
+      else if (!inTarball(types)) problems.push(`${name}: ${where}.types (${types}) is not in the tarball`);
+    }
   }
-  for (const [path, bytes] of files)
-    if (path.startsWith("dist/") && path.endsWith(".js") && TS_SPECIFIER_IN_JS.test(bytes.toString("utf8")))
+  if (typeof manifest.types !== "string") problems.push(`${name}: the packed package.json has no "types"`);
+  else if (!/^(\.\/)?dist\/.+\.d\.ts$/.test(manifest.types)) problems.push(`${name}: "types" (${manifest.types}) is not a dist/*.d.ts file`);
+  else if (!inTarball(manifest.types)) problems.push(`${name}: "types" (${manifest.types}) is not in the tarball`);
+  const bins = typeof manifest.bin === "string" ? { [name]: manifest.bin } : (manifest.bin ?? {});
+  for (const [command, target] of Object.entries(bins)) {
+    if (RAW_TS.test(target)) problems.push(`${name}: bin "${command}" points at TypeScript source (${target}), not built output`);
+    else if (!/^(\.\/)?dist\/.+\.js$/.test(target)) problems.push(`${name}: bin "${command}" (${target}) is not a dist/*.js file`);
+    else if (!inTarball(target)) problems.push(`${name}: bin "${command}" (${target}) is not in the tarball`);
+  }
+  for (const key of ["main", "module"] as const) {
+    const target = manifest[key];
+    if (typeof target === "string" && (RAW_TS.test(target) || !target.replace(/^\.\//, "").startsWith("dist/") || !inTarball(target)))
+      problems.push(`${name}: "${key}" (${target}) is not built output in the tarball`);
+  }
+
+  for (const [path, bytes] of files) {
+    const text = bytes.toString("latin1");
+    if (path.startsWith("dist/") && path.endsWith(".js") && TS_SPECIFIER_IN_JS.test(text))
       problems.push(`${name}: ${path} imports a .ts file (the build did not rewrite its import specifiers)`);
+    const junk = junkReason(path);
+    if (junk) problems.push(`${name}: ${path} must not be in the tarball (${junk})`);
+    for (const kind of secretShapesIn(text)) problems.push(`${name}: ${path} contains a ${kind}-shaped string`);
+  }
+
+  const publishConfig = manifest.publishConfig as { access?: unknown } | undefined;
+  if (publishConfig?.access !== "public") problems.push(`${name}: publishConfig.access is not "public"`);
+  const repository = manifest.repository as { url?: unknown } | string | undefined;
+  if (!repository || (typeof repository === "object" && typeof repository.url !== "string"))
+    problems.push(`${name}: the packed package.json has no repository`);
+  if (manifest.license !== PUBLISHED_LICENSE) problems.push(`${name}: the licence is ${String(manifest.license)}, not ${PUBLISHED_LICENSE}`);
+  if (!Array.isArray(manifest.files) || manifest.files.length === 0) problems.push(`${name}: the packed package.json has no "files" list`);
+  for (const file of REQUIRED_FILES) if (!files.has(file)) problems.push(`${name}: the tarball has no ${file}`);
   return problems;
 }
 
@@ -306,14 +397,14 @@ function installedPackages(modules: string): Array<{ name: string; path: string 
 
 /**
  * Problems with what npm installed: any package resolving into the repository, a @tangebricks/* package that is not a
- * real folder in the app's own node_modules, one that is not among the published three, a second copy of one, or an
- * installed manifest whose entry points are TypeScript source.
+ * real folder in the app's own node_modules, one that is not on the publish list, a second copy of one, an installed
+ * manifest whose entry points are TypeScript source, or one of `required` (the app's own dependencies) missing.
  */
-export function installProblems(folder: string, repo: string): string[] {
+export function installProblems(folder: string, repo: string, published: readonly string[], required: readonly string[]): string[] {
   const modules = join(folder, "node_modules");
   if (!existsSync(modules)) return ["npm left no node_modules"];
   const problems: string[] = [];
-  const expected = new Set<string>(TRACER_PACKAGES.map((p) => p.name));
+  const expected = new Set<string>(published);
   const seen = new Map<string, number>();
   for (const { name, path } of installedPackages(modules)) {
     const real = realpathSync(path);
@@ -321,23 +412,23 @@ export function installProblems(folder: string, repo: string): string[] {
     if (isInside(real, repo)) problems.push(`${shown} resolves into the repository (${real})`);
     if (!name.startsWith("@tangebricks/")) continue;
     seen.set(name, (seen.get(name) ?? 0) + 1);
-    if (!expected.has(name)) problems.push(`${shown}: ${name} is not one of the published packages`);
+    if (!expected.has(name)) problems.push(`${shown}: ${name} is not on the publish list`);
     if (lstatSync(path).isSymbolicLink() || !isInside(real, modules)) problems.push(`${shown} is a link, not an installed copy (${real})`);
     const manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8")) as PackedManifest;
     if (manifest.private !== false) problems.push(`${shown}: the installed package.json is not the staged copy (private is ${String(manifest.private)})`);
     for (const target of entryTargets(manifest))
       if (RAW_TS.test(target) && !DECLARATION.test(target)) problems.push(`${shown}: exports point at TypeScript source (${target})`);
   }
-  for (const name of expected) if (!seen.has(name)) problems.push(`${name} was not installed`);
+  for (const name of required) if (!seen.has(name)) problems.push(`${name} was not installed`);
   for (const [name, count] of seen) if (count > 1) problems.push(`${name} is installed ${count} times`);
   return problems;
 }
 
 /**
  * Problems with wrangler's metafile: an input outside the app folder or inside the repository, or a @tangebricks input
- * that is not built JavaScript under node_modules/@tangebricks/<name>/dist/. Each published package must be among the inputs.
+ * that is not built output under node_modules/@tangebricks/<name>/dist/. Each of `required` must be among the inputs.
  */
-export function metafileProblems(meta: { inputs?: Record<string, unknown> }, folder: string, repo: string): string[] {
+export function metafileProblems(meta: { inputs?: Record<string, unknown> }, folder: string, repo: string, required: readonly string[]): string[] {
   const problems: string[] = [];
   const bundled = new Set<string>();
   for (const input of Object.keys(meta.inputs ?? {})) {
@@ -347,10 +438,10 @@ export function metafileProblems(meta: { inputs?: Record<string, unknown> }, fol
     else if (isInside(abs, repo)) problems.push(`the build read ${shown}, inside the repository`);
     const first = /(?:^|\/)node_modules\/(@tangebricks\/[^/]+)\/(.*)$/.exec(shown);
     if (!first) continue;
-    if (!/^dist\/.+\.js$/.test(first[2]!)) problems.push(`the build read ${shown}, not a dist/*.js file`);
+    if (!/^dist\/.+\.(?:js|json)$/.test(first[2]!)) problems.push(`the build read ${shown}, not a dist/*.js or dist/*.json file`);
     else bundled.add(first[1]!);
   }
-  for (const { name } of TRACER_PACKAGES) if (!bundled.has(name)) problems.push(`the build read nothing of ${name}'s dist/`);
+  for (const name of required) if (!bundled.has(name)) problems.push(`the build read nothing of ${name}'s dist/`);
   return problems;
 }
 
@@ -364,4 +455,178 @@ export function shippedMigrations(folder: string): Array<{ name: string; sql: st
     const name = rel.split("/").pop()!;
     return { name, sql: readFileSync(join(dir, name), "utf8") };
   });
+}
+
+/** One published package as the apps see it: its version and every export subpath (a JSON subpath is imported as JSON). */
+export interface PublishedExports {
+  name: string;
+  version: string;
+  subpaths: Array<{ subpath: string; json: boolean }>;
+}
+
+/** A published package's exports, read from its packed manifest. */
+export function publishedExports(manifest: PackedManifest): PublishedExports {
+  const map = manifest.exports && typeof manifest.exports === "object" ? (manifest.exports as Record<string, unknown>) : {};
+  const subpaths = Object.entries(map).map(([subpath, entry]) => {
+    const def = entry && typeof entry === "object" ? (entry as { default?: unknown }).default : entry;
+    return { subpath, json: typeof def === "string" && def.endsWith(".json") };
+  });
+  return { name: String(manifest.name), version: String(manifest.version), subpaths };
+}
+
+/** The specifier an app imports a package's subpath by. */
+function subpathSpecifier(name: string, subpath: string): string {
+  return subpath === "." ? name : `${name}/${subpath.replace(/^\.\//, "")}`;
+}
+
+/** The exact third-party versions the all-exports app pins (from pnpm-lock.yaml's root importer). */
+export const ALL_EXPORTS_PINS = ["typescript", "@types/node", "@types/react", "react"] as const;
+
+/**
+ * The all-exports app's src/index.ts: one import of every export subpath of every published package, each kept in a
+ * module map so nothing is elided. A JSON subpath is a default import.
+ */
+export function allExportsAppSource(packages: readonly PublishedExports[]): string {
+  const lines = [
+    "// Story 4.2: every export subpath of every published @tangebricks package, imported from the installed packages and",
+    "// type-checked strictly (their .d.ts files included).",
+  ];
+  const entries: string[] = [];
+  let i = 0;
+  for (const pkg of packages)
+    for (const { subpath, json } of pkg.subpaths) {
+      const spec = subpathSpecifier(pkg.name, subpath);
+      lines.push(json ? `import m${i} from "${spec}";` : `import * as m${i} from "${spec}";`);
+      entries.push(`  ${JSON.stringify(spec)}: m${i},`);
+      i++;
+    }
+  return `${lines.join("\n")}\n\nexport const modules: Record<string, unknown> = {\n${entries.join("\n")}\n};\n`;
+}
+
+/**
+ * A declaration the apps add for a third-party module their dependencies' own .d.ts files import but nobody installs:
+ * better-auth's option types (core-auth's dependency) import Bun's SQLite driver. Declaring it keeps `skipLibCheck: false`,
+ * so every installed @tangebricks .d.ts file is still checked.
+ */
+const THIRD_PARTY_DECLARATIONS = `// Story 4.2: better-auth's declarations import Bun's SQLite driver types, which a Workers app does not install.
+declare module "bun:sqlite" {
+  export class Database {}
+}
+`;
+
+/** The all-exports app's files: every published package at its published version, plus react (integration-connections' client peer). */
+export function allExportsAppFiles(input: {
+  packages: readonly PublishedExports[];
+  pins: Record<(typeof ALL_EXPORTS_PINS)[number], string>;
+}): Record<string, string> {
+  const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+  return {
+    "package.json": json({
+      name: "registry-all-exports-app",
+      version: "0.0.0",
+      private: true,
+      type: "module",
+      dependencies: {
+        ...Object.fromEntries([...input.packages].sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => [p.name, p.version])),
+        react: input.pins.react,
+      },
+      devDependencies: { "@types/node": input.pins["@types/node"], "@types/react": input.pins["@types/react"], typescript: input.pins.typescript },
+    }),
+    "tsconfig.json": json({
+      compilerOptions: {
+        target: "ES2023",
+        lib: ["ES2023", "DOM", "DOM.Iterable"],
+        module: "ESNext",
+        moduleResolution: "Bundler",
+        types: ["node"],
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        verbatimModuleSyntax: true,
+        resolveJsonModule: true,
+        // The installed packages' .d.ts files are checked too: they are what this app is about.
+        skipLibCheck: false,
+        noEmit: true,
+      },
+      include: ["src"],
+    }),
+    "src/index.ts": allExportsAppSource(input.packages),
+    "src/third-party.d.ts": THIRD_PARTY_DECLARATIONS,
+  };
+}
+
+/** The production-bricks app's project name (and Worker name in a dry run). */
+const PRODUCTION_APP = "registry-production-bricks";
+
+/** The production-tier brick ids, sorted. */
+export function productionBricks(tiers: ReadonlyArray<{ id: string; tier: string }>): string[] {
+  return tiers
+    .filter((t) => t.tier === "production")
+    .map((t) => t.id)
+    .sort();
+}
+
+/**
+ * The blueprint of an app with every production-tier brick, for the assembler. core-auth is the identity on its "paid"
+ * profile (the "free" one signs in by emailed code and needs a beta-tier email sender); one entity gives
+ * dynamic-entities a route.
+ */
+export function productionBlueprint(tiers: ReadonlyArray<{ id: string; tier: string }>): Record<string, unknown> {
+  const ids = productionBricks(tiers);
+  return {
+    project: PRODUCTION_APP,
+    ...(ids.includes("core-auth") ? { identity: "core-auth" } : {}),
+    bricks: ids.map((id) => (id === "core-auth" ? { id, config: { authProfile: "paid" } } : id)),
+    entities: [{ name: "notes", fields: [{ name: "title", type: "text", required: true }] }],
+  };
+}
+
+/**
+ * The production-bricks app's files: what the assembler wrote, with its `workspace:*` dependencies replaced by the
+ * published versions, the build tools pinned, and a strict tsconfig. A dependency with no published version is a problem.
+ */
+export function productionAppFiles(input: {
+  assembled: Record<string, string>;
+  versions: Record<string, string>;
+  pins: { typescript: string };
+  wrangler: string;
+  workersTypes: string;
+}): { files: Record<string, string>; problems: string[] } {
+  const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+  const problems: string[] = [];
+  const assembledPackage = JSON.parse(input.assembled["package.json"] ?? "{}") as { dependencies?: Record<string, string> };
+  const dependencies: Record<string, string> = {};
+  for (const [dep, spec] of Object.entries(assembledPackage.dependencies ?? {})) {
+    if (!spec.startsWith("workspace:")) dependencies[dep] = spec;
+    else if (input.versions[dep]) dependencies[dep] = input.versions[dep];
+    else problems.push(`the assembled app depends on ${dep}, which is not on the publish list`);
+  }
+  const files: Record<string, string> = { ...input.assembled };
+  files["package.json"] = json({
+    name: PRODUCTION_APP,
+    version: "0.0.0",
+    private: true,
+    type: "module",
+    dependencies,
+    devDependencies: { "@cloudflare/workers-types": input.workersTypes, typescript: input.pins.typescript, wrangler: input.wrangler },
+  });
+  files["tsconfig.json"] = json({
+    compilerOptions: {
+      target: "ES2022",
+      lib: ["ES2023"],
+      module: "ESNext",
+      moduleResolution: "Bundler",
+      types: ["@cloudflare/workers-types"],
+      strict: true,
+      noEmit: true,
+      // As an ejected app's tsconfig: the app's own code is checked strictly against the installed declarations, and the
+      // declarations themselves are not (better-auth's need Node and DOM types a Workers app does not load). The
+      // all-exports app checks every installed @tangebricks .d.ts file with skipLibCheck off.
+      skipLibCheck: true,
+      allowImportingTsExtensions: true,
+      resolveJsonModule: true,
+      verbatimModuleSyntax: true,
+    },
+    include: ["src"],
+  });
+  return { files, problems };
 }

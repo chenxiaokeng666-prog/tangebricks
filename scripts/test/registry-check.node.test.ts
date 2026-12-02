@@ -1,30 +1,43 @@
-// Story 4.1: `pnpm registry:check`, offline. The tarball, staging, pinning, install and bundle checks run on small
-// hand-made inputs; the live drill runs against the fake Cloudflare, with a stand-in wrangler that talks HTTP to the run's
-// real proxy (so every request goes through the proxy, the guard and the ledger as the real one would) and a stand-in
-// for the deployed Worker that answers from the database the Worker is bound to. What this does not prove: that real
-// wrangler and the real deployed Worker behave the same; the live run settles that.
+// Stories 4.1 and 4.2: `pnpm registry:check`, offline. The tarball, staging, pinning, install and bundle checks and the
+// apps' generators run on small hand-made inputs; the live drill runs against the fake Cloudflare, with a stand-in
+// wrangler that talks HTTP to the run's real proxy (so every request goes through the proxy, the guard and the ledger as
+// the real one would) and a stand-in for the deployed Worker that answers from the database the Worker is bound to. What
+// this does not prove: that real npm, tsc and wrangler accept the apps, and that the real deployed Worker behaves the
+// same; `pnpm registry:check` (CI's registry job) and the live run settle those.
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, test } from "vitest";
+import { assemble } from "../../packages/assembler/src/index.ts";
+import { catalog } from "../../packages/assembler/catalog.generated.ts";
 import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import type { FakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import { memoryStore } from "../../packages/deploy/src/provisioner/index.ts";
 import type { LedgerData } from "../../packages/deploy/src/provisioner/index.ts";
 import { splitStatements } from "../../packages/sdk/src/migrate.ts";
+import { publishList, readBrickTiers } from "../lib/publish-list.ts";
 import { runRegistryLive, runRegistryTeardown } from "../lib/registry-live.ts";
 import type { RegistryLiveDeps, ToolRun } from "../lib/registry-live.ts";
 import {
   TRACER_APP_SOURCE,
   TRACER_PACKAGES,
+  TRACER_PACKAGE_NAMES,
   TRACER_SECRET_NAME,
+  allExportsAppFiles,
+  allExportsAppSource,
   assertLocalRegistry,
   installProblems,
+  junkReason,
   lockPins,
   metafileProblems,
+  productionAppFiles,
+  productionBlueprint,
+  productionBricks,
+  publishedExports,
   readTarball,
+  secretShapesIn,
   stagedManifest,
   tarballProblems,
   tracerAppFiles,
@@ -80,8 +93,12 @@ const builtManifest = (name: string, extra: Record<string, unknown> = {}) =>
     name,
     version: "0.0.0",
     private: true,
+    license: "Apache-2.0",
+    repository: { type: "git", url: "git+https://github.com/tangebricks/tangebricks.git", directory: "packages/x" },
     type: "module",
     exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } },
+    publishConfig: { access: "public" },
+    files: ["dist", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"],
     types: "./dist/index.d.ts",
     dependencies: { zod: "4.6.7" },
     ...extra,
@@ -92,7 +109,11 @@ const builtFiles = (name: string, extra: Record<string, unknown> = {}) => ({
   "dist/a.js": "export const a = 1;\n",
   "dist/index.d.ts": 'export { a } from "./a.ts";\n',
   "src/index.ts": 'export { a } from "./a.ts";\n',
+  "README.md": "# x\n",
+  LICENSE: "Apache License\n",
+  NOTICE: "x\n",
 });
+const problemsOf = (name: string, files: Record<string, string>) => tarballProblems(name, readTarball(tarball(files)));
 
 describe("story 4.1: the packed tarballs", () => {
   test("a built tarball with a long path reads back whole and has no problems", () => {
@@ -104,64 +125,173 @@ describe("story 4.1: the packed tarballs", () => {
   });
 
   test("RAW_TS_LEAK: exports that still point at .ts fail, naming the package", () => {
-    const files = readTarball(tarball(builtFiles("@tangebricks/telemetry", { exports: { ".": "./src/index.ts" }, types: undefined })));
-    const problems = tarballProblems("@tangebricks/telemetry", files);
-    expect(problems.some((p) => p.startsWith("@tangebricks/telemetry: exports point at TypeScript source (./src/index.ts)"))).toBe(true);
+    const problems = problemsOf("@tangebricks/telemetry", builtFiles("@tangebricks/telemetry", { exports: { ".": "./src/index.ts" } }));
+    expect(problems).toContain('@tangebricks/telemetry: exports["."] points at TypeScript source (./src/index.ts), not built output');
   });
 
   test('exports["."] needs a string default pointing at dist/*.js, not only types', () => {
-    const typesOnly = tarballProblems(
-      "@tangebricks/sdk",
-      readTarball(tarball(builtFiles("@tangebricks/sdk", { exports: { ".": { types: "./dist/index.d.ts" } } }))),
-    );
+    const typesOnly = problemsOf("@tangebricks/sdk", builtFiles("@tangebricks/sdk", { exports: { ".": { types: "./dist/index.d.ts" } } }));
     expect(typesOnly).toContain(`@tangebricks/sdk: exports["."] is not { types, default } (the tarball's exports come from publishConfig)`);
-    const notDist = tarballProblems(
-      "@tangebricks/sdk",
-      readTarball(
-        tarball({ ...builtFiles("@tangebricks/sdk", { exports: { ".": { types: "./dist/index.d.ts", default: "./lib/index.js" } } }), "lib/index.js": "" }),
-      ),
-    );
-    expect(notDist).toContain('@tangebricks/sdk: exports["."].default (./lib/index.js) is not a dist/*.js file');
+    const notDist = problemsOf("@tangebricks/sdk", {
+      ...builtFiles("@tangebricks/sdk", { exports: { ".": { types: "./dist/index.d.ts", default: "./lib/index.js" } } }),
+      "lib/index.js": "",
+    });
+    expect(notDist).toContain('@tangebricks/sdk: exports["."].default (./lib/index.js) is not a dist/*.js or dist/*.json file');
   });
 
   test("MISSING_DIST: a tarball without dist/index.js fails", () => {
     const files = builtFiles("@tangebricks/credit-wallet");
     delete (files as Record<string, string>)["dist/index.js"];
-    const problems = tarballProblems("@tangebricks/credit-wallet", readTarball(tarball(files)));
-    expect(problems).toContain("@tangebricks/credit-wallet: the tarball has no dist/index.js (dist/ was not built before pack)");
-    expect(problems).toContain("@tangebricks/credit-wallet: the entry point ./dist/index.js is not in the tarball");
+    expect(problemsOf("@tangebricks/credit-wallet", files)).toContain(
+      '@tangebricks/credit-wallet: exports["."].default (./dist/index.js) is not in the tarball (dist/ was not built before pack)',
+    );
   });
 
   test("built JavaScript that imports a .ts file, a non-private manifest and a workspace: version each fail", () => {
     const files = {
       ...builtFiles("@tangebricks/sdk", { private: false, dependencies: { "@tangebricks/x": "workspace:*" } }),
       "dist/index.js": 'export { a } from "./a.ts";\n',
+      "dist/b.js": 'import {\n  b,\n} from "./b.ts";\nconst c = await import("./c.ts");\n',
     };
-    const problems = tarballProblems("@tangebricks/sdk", readTarball(tarball(files)));
+    const problems = problemsOf("@tangebricks/sdk", files);
     expect(problems).toContain('@tangebricks/sdk: the packed package.json is not "private": true (the repository copy must stay private)');
     expect(problems).toContain("@tangebricks/sdk: a dependency still says workspace:");
     expect(problems).toContain("@tangebricks/sdk: dist/index.js imports a .ts file (the build did not rewrite its import specifiers)");
+    expect(problems).toContain("@tangebricks/sdk: dist/b.js imports a .ts file (the build did not rewrite its import specifiers)");
   });
 
-  test("staging flips private and nothing else; the repo's own manifests stay private with exports on src", () => {
+  test("generated source that writes a .ts import into a string is not an import", () => {
+    const files = {
+      ...builtFiles("@tangebricks/assembler"),
+      "dist/a.js": `export const lines = [\n  ...(x ? [] : ['import { stubIdentity } from "./identity.stub.ts";']),\n];\nconst importLine = \`import { serveAsset } from "./ejected-assets.ts";\`;\n`,
+    };
+    expect(problemsOf("@tangebricks/assembler", files)).toEqual([]);
+  });
+
+  test("staging flips private and nothing else", () => {
     const packed = JSON.parse(builtManifest("@tangebricks/sdk")) as Record<string, unknown>;
     const staged = stagedManifest(packed);
     expect(staged.private).toBe(false);
     expect({ ...staged, private: true }).toEqual(packed);
     expect(packed.private).toBe(true);
-    for (const { dir } of TRACER_PACKAGES) {
-      const repo = JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as {
-        private: boolean;
-        exports: Record<string, string>;
-        publishConfig: { exports: Record<string, unknown>; types: string };
-        files: string[];
-        scripts: Record<string, string>;
-      };
-      expect(repo.private, dir).toBe(true);
-      expect(repo.exports, dir).toEqual({ ".": "./src/index.ts" });
-      expect(repo.publishConfig, dir).toEqual({ exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } }, types: "./dist/index.d.ts" });
-      expect(repo.files, dir).toEqual(expect.arrayContaining(["dist", "src", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md"]));
-      expect(repo.scripts.prepack, dir).toBe("pnpm run build");
+  });
+});
+
+describe("story 4.2: every subpath, bin, file and field of a tarball", () => {
+  const multi = (subpathTarget: unknown) => ({
+    ...builtFiles("@tangebricks/runtime", {
+      exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" }, "./expressions": subpathTarget },
+    }),
+    "dist/expressions.js": "export const e = 1;\n",
+    "dist/expressions.d.ts": "export declare const e = 1;\n",
+  });
+
+  test("every subpath built under dist/ passes; a JSON subpath needs no types", () => {
+    expect(problemsOf("@tangebricks/runtime", multi({ types: "./dist/expressions.d.ts", default: "./dist/expressions.js" }))).toEqual([]);
+    const json = {
+      ...builtFiles("@tangebricks/core-nodes", {
+        exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" }, "./manifest": { default: "./dist/core-nodes.manifest.json" } },
+      }),
+      "dist/core-nodes.manifest.json": "{}",
+    };
+    expect(problemsOf("@tangebricks/core-nodes", json)).toEqual([]);
+  });
+
+  test("SUBPATH_RAW_TS: a non-root subpath still on .ts fails, naming the package and the subpath", () => {
+    expect(problemsOf("@tangebricks/runtime", multi("./src/expressions.ts"))).toEqual([
+      '@tangebricks/runtime: exports["./expressions"] points at TypeScript source (./src/expressions.ts), not built output',
+    ]);
+    expect(problemsOf("@tangebricks/runtime", multi({ types: "./dist/expressions.d.ts", default: "./src/expressions.ts" }))).toEqual([
+      '@tangebricks/runtime: exports["./expressions"] points at TypeScript source (./src/expressions.ts), not built output',
+    ]);
+    expect(problemsOf("@tangebricks/runtime", multi({ default: "./dist/expressions.js" }))).toEqual([
+      `@tangebricks/runtime: exports["./expressions"] is not { types, default } (the tarball's exports come from publishConfig)`,
+    ]);
+    expect(problemsOf("@tangebricks/runtime", multi({ types: "./dist/missing.d.ts", default: "./dist/expressions.js" }))).toEqual([
+      '@tangebricks/runtime: exports["./expressions"].types (./dist/missing.d.ts) is not in the tarball',
+    ]);
+  });
+
+  test('the package-level "types" must be a dist/*.d.ts file in the tarball', () => {
+    expect(problemsOf("@tangebricks/sdk", builtFiles("@tangebricks/sdk", { types: "./src/index.ts" }))).toEqual([
+      '@tangebricks/sdk: "types" (./src/index.ts) is not a dist/*.d.ts file',
+    ]);
+    expect(problemsOf("@tangebricks/sdk", builtFiles("@tangebricks/sdk", { types: "./dist/missing.d.ts" }))).toEqual([
+      '@tangebricks/sdk: "types" (./dist/missing.d.ts) is not in the tarball',
+    ]);
+  });
+
+  test("a bin must be built JavaScript under dist/ in the tarball", () => {
+    const withBin = (bin: unknown) => ({ ...builtFiles("@tangebricks/cli", { bin }), "dist/bin.js": "#!/usr/bin/env node\n" });
+    expect(problemsOf("@tangebricks/cli", withBin({ projectx: "./dist/bin.js" }))).toEqual([]);
+    expect(problemsOf("@tangebricks/cli", withBin({ projectx: "./src/bin.ts" }))).toEqual([
+      '@tangebricks/cli: bin "projectx" points at TypeScript source (./src/bin.ts), not built output',
+    ]);
+    expect(problemsOf("@tangebricks/cli", withBin({ projectx: "./dist/other.js" }))).toEqual([
+      '@tangebricks/cli: bin "projectx" (./dist/other.js) is not in the tarball',
+    ]);
+  });
+
+  test("JUNK_IN_TARBALL: test folders and files, fixtures, source maps and environment files fail, naming the file", () => {
+    const files = {
+      ...builtFiles("@tangebricks/sdk"),
+      "test/a.test.ts": "",
+      "src/fixtures/x.json": "{}",
+      "src/b.spec.ts": "",
+      "dist/index.js.map": "{}",
+      ".env": "X=1",
+      "src/.env.local": "X=1",
+    };
+    expect(problemsOf("@tangebricks/sdk", files)).toEqual([
+      "@tangebricks/sdk: test/a.test.ts must not be in the tarball (a test folder)",
+      "@tangebricks/sdk: src/fixtures/x.json must not be in the tarball (a fixtures folder)",
+      "@tangebricks/sdk: src/b.spec.ts must not be in the tarball (a test file)",
+      "@tangebricks/sdk: dist/index.js.map must not be in the tarball (a source map)",
+      "@tangebricks/sdk: .env must not be in the tarball (an environment file)",
+      "@tangebricks/sdk: src/.env.local must not be in the tarball (an environment file)",
+    ]);
+    expect(junkReason("dist/testing.js")).toBeUndefined();
+    expect(junkReason("src/contest/x.ts")).toBeUndefined();
+  });
+
+  test("JUNK_IN_TARBALL: a token-shaped string fails, naming the file and the kind, never the value", () => {
+    // Built from parts so this file holds no token-shaped literal itself.
+    const npm = ["npm", "_", "a".repeat(36)].join("");
+    const github = ["ghp", "_", "B".repeat(36)].join("");
+    const cloudflare = ["cfut", "_", "c".repeat(40)].join("");
+    const key = ["-----BEGIN ", "PRIVATE KEY-----\n", "M".repeat(64)].join("");
+    const files = { ...builtFiles("@tangebricks/sdk"), "dist/a.js": `const t = "${npm}";\n`, "src/b.ts": `${github}\n${cloudflare}\n`, "README.md": key };
+    const problems = problemsOf("@tangebricks/sdk", files);
+    expect(problems).toEqual([
+      "@tangebricks/sdk: dist/a.js contains a npm token-shaped string",
+      "@tangebricks/sdk: README.md contains a private key-shaped string",
+      "@tangebricks/sdk: src/b.ts contains a GitHub token-shaped string",
+      "@tangebricks/sdk: src/b.ts contains a Cloudflare API token-shaped string",
+    ]);
+    for (const p of problems) for (const secret of [npm, github, cloudflare]) expect(p).not.toContain(secret);
+    // A pattern that only describes a key (the redaction rules in telemetry) is not one.
+    expect(secretShapesIn("/-----BEGIN [A-Z ]*PRIVATE KEY-----/g")).toEqual([]);
+  });
+
+  test("publish metadata: access, repository, licence, files and README/LICENSE/NOTICE are required", () => {
+    const files = builtFiles("@tangebricks/sdk", { publishConfig: undefined, repository: undefined, license: "MIT", files: undefined });
+    delete (files as Record<string, string>)["NOTICE"];
+    delete (files as Record<string, string>)["LICENSE"];
+    expect(problemsOf("@tangebricks/sdk", files)).toEqual([
+      '@tangebricks/sdk: publishConfig.access is not "public"',
+      "@tangebricks/sdk: the packed package.json has no repository",
+      "@tangebricks/sdk: the licence is MIT, not Apache-2.0",
+      '@tangebricks/sdk: the packed package.json has no "files" list',
+      "@tangebricks/sdk: the tarball has no LICENSE",
+      "@tangebricks/sdk: the tarball has no NOTICE",
+    ]);
+  });
+
+  test("the repository's own listed packages keep private: true and exports on their TypeScript sources", () => {
+    for (const { name, dir } of publishList(root)) {
+      const repo = JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as { private: boolean; exports: Record<string, string> };
+      expect(repo.private, name).toBe(true);
+      for (const target of Object.values(repo.exports)) expect(target, name).not.toMatch(/dist\//);
     }
   });
 });
@@ -206,8 +336,8 @@ describe("story 4.1: the local registry and the tracer app", () => {
     ].join("\n");
     expect(lockPins(lock, ["hono", "typescript"])).toEqual({ pins: { hono: "4.13.20", typescript: "5.9.3" }, problems: [] });
     expect(lockPins(lock, ["zod"]).problems).toEqual(['no exact version of "zod" at the root of pnpm-lock.yaml']);
-    // the real lockfile pins both
-    expect(lockPins(readFileSync(join(root, "pnpm-lock.yaml"), "utf8"), ["hono", "typescript"]).problems).toEqual([]);
+    // the real lockfile pins everything the apps need
+    expect(lockPins(readFileSync(join(root, "pnpm-lock.yaml"), "utf8"), ["hono", "typescript", "@types/node", "@types/react", "react"]).problems).toEqual([]);
   });
 
   test("the app depends on the published versions and exact third-party versions only, behind a bearer secret", () => {
@@ -226,11 +356,75 @@ describe("story 4.1: the local registry and the tracer app", () => {
   });
 });
 
+describe("story 4.2: the all-exports app and the production-bricks app", () => {
+  const runtime = JSON.parse(
+    builtManifest("@tangebricks/runtime", {
+      exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" }, "./expressions": { types: "./dist/e.d.ts", default: "./dist/e.js" } },
+    }),
+  );
+  const coreNodes = JSON.parse(
+    builtManifest("@tangebricks/core-nodes", {
+      exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" }, "./manifest": { default: "./dist/m.json" } },
+    }),
+  );
+
+  test("every subpath of every package is imported (a JSON one as JSON) and kept", () => {
+    const packages = [publishedExports(runtime), publishedExports(coreNodes)];
+    expect(packages[1]!.subpaths).toEqual([
+      { subpath: ".", json: false },
+      { subpath: "./manifest", json: true },
+    ]);
+    const source = allExportsAppSource(packages);
+    expect(source).toContain('import * as m0 from "@tangebricks/runtime";');
+    expect(source).toContain('import * as m1 from "@tangebricks/runtime/expressions";');
+    expect(source).toContain('import * as m2 from "@tangebricks/core-nodes";');
+    expect(source).toContain('import m3 from "@tangebricks/core-nodes/manifest";');
+    expect(source).toContain('"@tangebricks/core-nodes/manifest": m3,');
+    const files = allExportsAppFiles({ packages, pins: { typescript: "5.9.3", "@types/node": "24.19.2", "@types/react": "19.3.0", react: "19.3.1" } });
+    const pkg = JSON.parse(files["package.json"]!) as { dependencies: Record<string, string> };
+    expect(pkg.dependencies).toEqual({ "@tangebricks/core-nodes": "0.0.0", "@tangebricks/runtime": "0.0.0", react: "19.3.1" });
+    expect(JSON.parse(files["tsconfig.json"]!).compilerOptions).toMatchObject({ strict: true, skipLibCheck: false });
+    expect(files["src/third-party.d.ts"]).toContain('declare module "bun:sqlite"');
+  });
+
+  test("the production-bricks app is the assembler's app of every production-tier brick, on the published versions", () => {
+    const tiers = readBrickTiers(root);
+    const ids = productionBricks(tiers);
+    expect(ids).toHaveLength(11);
+    const assembled = assemble(productionBlueprint(tiers), catalog);
+    if (!assembled.ok) throw new Error(assembled.errors.join("\n"));
+    for (const id of ids) expect(assembled.files["src/index.ts"], id).toContain(`from "@tangebricks/${id}"`);
+    const versions = Object.fromEntries(publishList(root).map((p) => [p.name, "9.9.9"]));
+    const { files, problems } = productionAppFiles({
+      assembled: assembled.files,
+      versions,
+      pins: { typescript: "5.9.3" },
+      wrangler: "4.162.0",
+      workersTypes: "5.20261113.1",
+    });
+    expect(problems).toEqual([]);
+    const pkg = JSON.parse(files["package.json"]!) as { dependencies: Record<string, string> };
+    for (const spec of Object.values(pkg.dependencies)) expect(spec).toMatch(/^\d+\.\d+\.\d+$/);
+    for (const id of ids) expect(pkg.dependencies[`@tangebricks/${id}`], id).toBe("9.9.9");
+    expect(JSON.parse(files["tsconfig.json"]!).compilerOptions).toMatchObject({ strict: true });
+    // A dependency with no published version is a problem, not a silent workspace: version.
+    const missing = productionAppFiles({
+      assembled: assembled.files,
+      versions: {},
+      pins: { typescript: "5.9.3" },
+      wrangler: "4.162.0",
+      workersTypes: "5.20261113.1",
+    });
+    expect(missing.problems).toContain("the assembled app depends on @tangebricks/core-auth, which is not on the publish list");
+  });
+});
+
 describe("story 4.1: the install and bundle checks", () => {
+  const published = publishList(root).map((p) => p.name);
   /** An app folder whose node_modules holds the three packages as installed copies (or as `overrides` say). */
-  function appWith(overrides: Record<string, Record<string, unknown> | "link-into-repo"> = {}) {
+  function appWith(overrides: Record<string, Record<string, unknown> | "link-into-repo"> = {}, extra: string[] = []) {
     const folder = scratch("registry-app-");
-    for (const { name } of TRACER_PACKAGES) {
+    for (const name of [...TRACER_PACKAGE_NAMES, ...extra]) {
       const dir = join(folder, "node_modules", ...name.split("/"));
       const override = overrides[name];
       if (override === "link-into-repo") {
@@ -247,21 +441,31 @@ describe("story 4.1: the install and bundle checks", () => {
   }
 
   test("installed copies of the staged packages pass", () => {
-    expect(installProblems(appWith(), root)).toEqual([]);
+    expect(installProblems(appWith(), root, published, TRACER_PACKAGE_NAMES)).toEqual([]);
   });
 
   test("REPO_RESOLUTION: a package resolving into the repository fails, naming the path", () => {
-    const problems = installProblems(appWith({ "@tangebricks/sdk": "link-into-repo" }), root);
+    const problems = installProblems(appWith({ "@tangebricks/sdk": "link-into-repo" }), root, published, TRACER_PACKAGE_NAMES);
     expect(problems.some((p) => p.startsWith("node_modules/@tangebricks/sdk resolves into the repository"))).toBe(true);
   });
 
   test("an installed manifest on TypeScript source, or the repo's private copy, fails", () => {
-    const problems = installProblems(appWith({ "@tangebricks/telemetry": { exports: { ".": "./src/index.ts" }, private: true } }), root);
+    const problems = installProblems(
+      appWith({ "@tangebricks/telemetry": { exports: { ".": "./src/index.ts" }, private: true } }),
+      root,
+      published,
+      TRACER_PACKAGE_NAMES,
+    );
     expect(problems).toContain("node_modules/@tangebricks/telemetry: exports point at TypeScript source (./src/index.ts)");
     expect(problems).toContain("node_modules/@tangebricks/telemetry: the installed package.json is not the staged copy (private is true)");
   });
 
-  test("the bundle must read every @tangebricks package from node_modules/<name>/dist/*.js, and nothing outside the app", () => {
+  test("a @tangebricks package not on the publish list, or a required one missing, fails", () => {
+    const problems = installProblems(appWith({}, ["@tangebricks/deploy"]), root, published, [...TRACER_PACKAGE_NAMES, "@tangebricks/runtime"]);
+    expect(problems).toEqual(["node_modules/@tangebricks/deploy: @tangebricks/deploy is not on the publish list", "@tangebricks/runtime was not installed"]);
+  });
+
+  test("the bundle must read every required @tangebricks package from node_modules/<name>/dist/, and nothing outside the app", () => {
     const folder = scratch("registry-meta-");
     const good = {
       inputs: Object.fromEntries([
@@ -270,13 +474,15 @@ describe("story 4.1: the install and bundle checks", () => {
         ...TRACER_PACKAGES.map((p) => [`node_modules/${p.name}/dist/index.js`, {}]),
       ]),
     };
-    expect(metafileProblems(good, folder, root)).toEqual([]);
+    expect(metafileProblems(good, folder, root, TRACER_PACKAGE_NAMES)).toEqual([]);
     const leaked = { inputs: { ...good.inputs, "node_modules/@tangebricks/sdk/src/index.ts": {} } };
-    expect(metafileProblems(leaked, folder, root)).toEqual(["the build read node_modules/@tangebricks/sdk/src/index.ts, not a dist/*.js file"]);
+    expect(metafileProblems(leaked, folder, root, TRACER_PACKAGE_NAMES)).toEqual([
+      "the build read node_modules/@tangebricks/sdk/src/index.ts, not a dist/*.js or dist/*.json file",
+    ]);
     const outside = { inputs: { ...good.inputs, "../../elsewhere/x.js": {} } };
-    expect(metafileProblems(outside, folder, root)).toEqual(["the build read ../../elsewhere/x.js, outside the app folder"]);
+    expect(metafileProblems(outside, folder, root, TRACER_PACKAGE_NAMES)).toEqual(["the build read ../../elsewhere/x.js, outside the app folder"]);
     const missing = { inputs: { "src/index.ts": {}, "node_modules/@tangebricks/sdk/dist/index.js": {} } };
-    expect(metafileProblems(missing, folder, root)).toEqual([
+    expect(metafileProblems(missing, folder, root, TRACER_PACKAGE_NAMES)).toEqual([
       "the build read nothing of @tangebricks/telemetry's dist/",
       "the build read nothing of @tangebricks/credit-wallet's dist/",
     ]);

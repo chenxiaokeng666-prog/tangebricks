@@ -38,10 +38,14 @@ jobs:
   #                       outside the checkout, locks and installs it with `npm ci` (public packages only), builds it with
   #                       `npx wrangler deploy --dry-run --outdir dist`, applies its migrations with wrangler to a local D1
   #                       and checks /readyz; fails if anything resolves into the repo.
-  #   registry          - `pnpm registry:check` (story 4.1): packs sdk, telemetry and credit-wallet (prepack builds dist/),
-  #                       publishes them to a local Verdaccio, installs them with npm in a folder outside the checkout,
-  #                       type-checks it strictly and builds it with `wrangler deploy --dry-run`; fails if a tarball
-  #                       exports TypeScript source or anything resolves into the repo. Nothing deploys.
+  #   registry          - `pnpm registry:check` (stories 4.1, 4.2): packs every package on the publish list (the
+  #                       production and beta bricks, sdk, telemetry, cli, mcp-server and what they need at run time;
+  #                       prepack builds dist/), checks each tarball, publishes them to a local Verdaccio, and outside the
+  #                       checkout installs with npm and strictly type-checks three apps: the 4.1 tracer (also built with
+  #                       `wrangler deploy --dry-run` and run in Miniflare), one importing every export subpath (and running
+  #                       `npx projectx --help`), and the assembler's app of every production-tier brick (also built with
+  #                       wrangler). Fails if a tarball exports TypeScript source, ships tests, maps or a token-shaped string,
+  #                       or anything resolves into the repo. Nothing deploys.
   # `cp0` aggregates them. Branch protection requires a check named `cp0`; this job fails unless
   # every job above succeeded (cancelled or skipped counts as failure), so the required check
   # keeps blocking merges without a branch-protection change.
@@ -264,7 +268,7 @@ jobs:
       - name: Eject the reference app outside the repo, npm ci, build and migrate it with wrangler, check /readyz
         run: pnpm eject:check
 
-  # Story 4.1: built packages from a (local) registry install, type-check and build outside the repository. Nothing deploys.
+  # Stories 4.1 and 4.2: every publishable package, built, from a (local) registry installs, type-checks and builds outside the repository. Nothing deploys.
   registry:
     runs-on: ubuntu-latest
     steps:

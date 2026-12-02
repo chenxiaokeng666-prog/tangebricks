@@ -303,6 +303,11 @@ describe("the projectx command", () => {
     expect(main(["eject", "reference-ai-saas", "--out", out, "--no-lockfile"])).toBe(1);
     expect(main(["nope"])).toBe(2);
   });
+
+  test("story 4.2: --help (and -h, help) prints the usage and exits 0; no command still exits 2", () => {
+    for (const flag of ["--help", "-h", "help"]) expect(main([flag]), flag).toBe(0);
+    expect(main([])).toBe(2);
+  });
 });
 
 describe("every preset", () => {
@@ -323,16 +328,17 @@ describe("every preset", () => {
     }
   });
 
-  test("a brick that imports @tangebricks/assembler at run time is refused by name, with the chain", () => {
+  test("a brick that imports @tangebricks/assembler at run time is vendored with the assembler (story 4.2: it no longer reaches into deploy)", () => {
     const blueprint = {
       project: "hooks",
       identity: "core-auth",
       bricks: ["multi-workspace", { id: "core-auth", config: { authProfile: "paid" } }, "webhook-gateway"],
     };
     const result = planEject({ blueprint, catalog, repoRoot, date: DATE });
-    expect(result.ok).toBe(false);
-    if (!result.ok)
-      expect(result.errors.join("\n")).toMatch(/^brick "webhook-gateway" cannot be ejected yet: .*@tangebricks\/webhook-gateway -> @tangebricks\/assembler/m);
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    expect(result.vendored).toEqual(expect.arrayContaining(["@tangebricks/webhook-gateway", "@tangebricks/assembler"]));
+    expect(Object.keys(result.files).some((f) => f.includes("/deploy/"))).toBe(false);
+    expect(checkEjectedFiles(result.files)).toEqual([]);
   });
 });
 

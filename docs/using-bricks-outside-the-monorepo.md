@@ -35,11 +35,11 @@ pnpm --dir bricks/rbac-policy pack --pack-destination /path/to/my-app/vendor
 pnpm --dir bricks/platform-admin pack --pack-destination /path/to/my-app/vendor
 ```
 
-Each brick's tarball holds `src/`, `migrations/` (none for oidc-verify, which owns no tables), `brick.manifest.json`,
-the README, CHANGELOG, `LICENSE` and `NOTICE`; credit-wallet's also holds `dist/` (built by pack).
-The `@tangebricks/sdk` tarball holds `src/`, `dist/`, the README, CHANGELOG, `LICENSE` and `NOTICE`: no migrations and no
-manifest. `dist/` is built by pack for sdk, telemetry and credit-wallet (see [Built tarballs](#built-tarballs-from-a-registry)). Every
-tarball's `package.json` has its `workspace:*` dependencies rewritten to versions by pack. All eight are Apache-2.0.
+Each brick's tarball holds `dist/` (built by pack), `src/`, `migrations/` (none for oidc-verify, which owns no tables),
+`brick.manifest.json`, the README, CHANGELOG, `LICENSE` and `NOTICE`. The `@tangebricks/sdk` tarball holds `dist/`,
+`src/`, the README, CHANGELOG, `LICENSE` and `NOTICE`: no migrations and no manifest (see
+[Built tarballs](#built-tarballs-from-a-registry)). Every tarball's `package.json` has its `workspace:*` dependencies
+rewritten to versions by pack. All eight are Apache-2.0.
 In your project:
 
 ```json
@@ -62,26 +62,46 @@ npm, use the top-level `"overrides"` field instead. Use the same `hono` version 
 
 ## 2. Bundle
 
-Most bricks' `exports` point at TypeScript sources (`src/index.ts`). Wrangler and esbuild compile them while
-bundling the worker, so nothing has to be built first. Node cannot import them from `node_modules` directly.
+Every packed package's `exports` point at built JavaScript and `.d.ts` files in `dist/`, so wrangler, esbuild and Node
+read plain JavaScript from `node_modules`; nothing has to be compiled from TypeScript first.
 
 ### Built tarballs from a registry
 
-`@tangebricks/sdk`, `@tangebricks/telemetry` and `@tangebricks/credit-wallet` are built when packed: `pnpm pack` runs each
-one's `prepack` (`pnpm run build`: `tsc -p tsconfig.build.json`, JavaScript and `.d.ts` in `dist/`), and the
-tarball's `exports` and `types` point at `dist/` (the `publishConfig` fields, which pnpm applies on pack). In this
-repository their `exports` still point at `src/index.ts`, so the workspace, the tests and the root `tsc` read the
-sources. `src/` ships in the tarball too, for reading; nothing imports it.
+Every package on the publish list is built when packed. The list is computed by `scripts/lib/publish-list.ts`: every
+production- and beta-tier brick (`evidence/brick-tiers.json`), `@tangebricks/sdk`, `@tangebricks/telemetry`,
+`@tangebricks/cli` and `@tangebricks/mcp-server`, and the packages those need at run time (`@tangebricks/assembler`,
+`blueprint`, `runtime`, `core-nodes` and `gateway-adapters`): 43 packages today. Experimental bricks, the apps, and the
+`deploy`, `harness` and `integrations` packages are never on it, and a listed package that depends on one of them fails
+the check, naming both.
 
-`pnpm registry:check` (the `registry` job in CI) proves the three install from a registry: it packs them, checks every
-entry point is built output under `dist/`, publishes a copy with `"private": false` (the only change) to a local
+`pnpm pack` runs each one's `prepack` (`pnpm run build`: `tsc -p tsconfig.build.json`, JavaScript and `.d.ts` in
+`dist/`), and the tarball's `exports` (every subpath), `types` and, for the cli, `bin` point at `dist/` (the
+`publishConfig` fields, which pnpm applies on pack). In this repository their `exports` still point at their TypeScript
+sources and they stay `"private": true`, so the workspace, the tests and the root `tsc` read the sources. `src/` ships in
+the tarball too, for reading; only the cli reads from it (the eject's database hand-over script is generated from
+`src/adopt-database.ts`).
+
+`pnpm registry:check` (the `registry` job in CI) proves they install from a registry: it packs every listed package and
+checks each tarball (every export subpath and bin is built output under `dist/` with its `.d.ts`; no test folders or
+files, fixtures, source maps, `.env` files or token-shaped strings; `publishConfig.access` public, repository, the
+Apache-2.0 licence, README, LICENSE and NOTICE), publishes a copy with `"private": false` (the only change) to a local
 Verdaccio in a temp folder (`@tangebricks/*` served only from what is published there, everything else proxied to
-npmjs), and in a folder outside the repository installs them with plain `npm install`, type-checks a small Worker
-with `tsc --strict` (the installed `.d.ts` files included), and builds it with `wrangler deploy --dry-run`. Every
-`@tangebricks` file wrangler bundles must be a `node_modules/@tangebricks/<name>/dist/*.js` file; the built Worker then
-runs locally on a D1 migrated with the migrations the installed credit-wallet ships. With `--live` (the owner's test
-account) the same Worker is deployed to a workers.dev preview behind a random bearer secret, checked and torn down
-(`evidence/deployed/registry-tracer-result.json`).
+npmjs) in dependency order, and in folders outside the repository installs three apps with plain `npm install`:
+
+- a small Worker on sdk, telemetry and credit-wallet, type-checked with `tsc --strict` (the installed `.d.ts` files
+  included), built with `wrangler deploy --dry-run` and run locally on a D1 migrated with the migrations the installed
+  credit-wallet ships. With `--live` (the owner's test account) the same Worker is deployed to a workers.dev preview
+  behind a random bearer secret, checked and torn down (`evidence/deployed/registry-tracer-result.json`);
+- an app importing every export subpath of every listed package, type-checked with `tsc --strict`, where
+  `npx projectx --help` from the installed cli exits 0;
+- the app the assembler makes from every production-tier brick, type-checked with `tsc --strict` and built with
+  `wrangler deploy --dry-run`.
+
+Every `@tangebricks` file wrangler bundles must be under `node_modules/@tangebricks/<name>/dist/`. The cli installs and
+runs, but `projectx eject` still needs a checkout of this repository (it vendors brick sources from it).
+
+`pnpm release -- <version> --publish-dry-run` runs the same pack, checks and publish against a throwaway local registry
+and writes, commits and tags nothing. Nothing is published to the public npm registry.
 
 ## 3. Mount
 
@@ -147,8 +167,7 @@ EXISTS`), so with armor installed the separate step is a no-op.
   `0003_credit_wallet__0002_workspace_scoped_idempotency.sql`, `0004_audit_trail__0001_audit_trail.sql`,
   `0005_px_rate_limits.sql`.
 - **With `applyMigration(db, sql)` from `@tangebricks/sdk`.** Call it from your bundled worker code (an admin route or a
-  setup step). Most installed packages are TypeScript source, so a plain Node script cannot import them from
-  `node_modules`; the built `@tangebricks/sdk` tarball's `dist/` is plain JavaScript.
+  setup step), or from a plain Node script: the installed `@tangebricks/sdk` exports built JavaScript from `dist/`.
 
 ## 5. Identity
 

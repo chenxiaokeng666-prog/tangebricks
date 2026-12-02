@@ -2,10 +2,42 @@
   "name": "@tangebricks/core-nodes",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tangebricks/tangebricks.git",
+    "directory": "packages/core-nodes"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./manifest": "./core-nodes.manifest.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/src/index.d.ts",
+        "default": "./dist/src/index.js"
+      },
+      "./manifest": {
+        "default": "./dist/core-nodes.manifest.json"
+      }
+    },
+    "types": "./dist/src/index.d.ts"
+  },
+  "files": [
+    "dist",
+    "src",
+    "core-nodes.manifest.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@tangebricks/sdk": "workspace:*",

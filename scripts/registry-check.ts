@@ -1,24 +1,29 @@
 #!/usr/bin/env node
 /**
- * scripts/registry-check.ts (`pnpm registry:check`, story 4.1)
+ * scripts/registry-check.ts (`pnpm registry:check`, stories 4.1 and 4.2)
  *
- * Proves that built packages from a registry install, type-check and build outside the repository. It packs
- * @tangebricks/sdk, @tangebricks/telemetry and @tangebricks/credit-wallet with pnpm (each package's prepack builds dist/,
- * and publishConfig points the tarball's exports there), checks each tarball (built entry points only, dist/index.js
- * present, still `private: true`), stages a copy with `private: false` (the only change; the repository's own copy stays
- * private), starts a local Verdaccio in a temp folder (`@tangebricks/*` served only from what is published to it, every
- * other package proxied to npmjs), publishes the three in dependency order, and in a new folder outside the repository:
+ * Proves that the built packages install, type-check and build from a registry outside the repository. It packs every
+ * package on the publish list (scripts/lib/publish-list.ts: the production- and beta-tier bricks, sdk, telemetry, cli,
+ * mcp-server and the @tangebricks packages they need at run time) with pnpm (each package's prepack builds dist/, and
+ * publishConfig points the tarball's exports and bin there), checks each tarball (every export subpath and bin built
+ * under dist/, no test files, fixtures, source maps, environment files or credential-shaped strings, the publish
+ * metadata, still `private: true`), stages a copy with `private: false` (the only change; the repository's own copy
+ * stays private), starts a local Verdaccio in a temp folder (`@tangebricks/*` served only from what is published to it,
+ * every other package proxied to npmjs), publishes them in dependency order, and in new folders outside the repository
+ * (third-party versions pinned from pnpm-lock.yaml, `.npmrc` pointing at the local registry, `npm install` with no
+ * install scripts; any package resolving into the repository, a @tangebricks/* package that is not an installed copy of
+ * a staged one, or an installed manifest on TypeScript source fails):
  *
- * - writes a small Worker app (third-party versions pinned from pnpm-lock.yaml) that mounts all three behind a bearer
- *   secret, with `.npmrc` pointing at the local registry;
- * - `npm install` (no install scripts), then fails if any package resolves into the repository, if a @tangebricks/*
- *   package is not an installed copy of the staged one, or if an installed manifest points at TypeScript source;
- * - `tsc --noEmit` (strict, the installed .d.ts files checked too) and `wrangler deploy --dry-run --outdir dist`; every
- *   @tangebricks file wrangler bundles must be node_modules/@tangebricks/<name>/dist/*.js (its metafile says);
- * - applies the credit-wallet migrations the installed package ships to a local D1 with wrangler and runs the built
- *   Worker in the app's own Miniflare: 401 without the secret, 200 with a zero balance with it.
+ * - the 4.1 tracer app (sdk, telemetry and credit-wallet behind a bearer secret): `tsc --noEmit` (strict, the installed
+ *   .d.ts files checked too), `wrangler deploy --dry-run` (every @tangebricks file wrangler bundles must be
+ *   node_modules/@tangebricks/<name>/dist/*), the shipped credit-wallet migrations applied to a local D1 with wrangler,
+ *   and the built Worker run in the app's own Miniflare: 401 without the secret, 200 with a zero balance with it;
+ * - an app importing every export subpath of every published package: strict `tsc`, and `npx projectx --help` from the
+ *   installed command line exits 0;
+ * - the app the assembler makes from every production-tier brick: strict `tsc` and `wrangler deploy --dry-run`, every
+ *   brick bundled from its dist/.
  *
- * With --live (owner's test account, credentials from the environment only) the same app is then deployed to a
+ * With --live (owner's test account, credentials from the environment only) the tracer app is then deployed to a
  * workers.dev preview, checked (401 without the secret, 200 and a zero balance with it) and torn down: see
  * scripts/lib/registry-live.ts. The evidence goes to evidence/deployed/registry-tracer-result.json, redacted.
  *
@@ -45,16 +50,26 @@ import { stampEvidence, writeEvidence } from "./lib/evidence-stamp.ts";
 import { recordLiveIntegrity } from "./lib/live-evidence.ts";
 import { accountSubdomainOf, redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import type { RegistryLiveResult, ToolRun } from "./lib/registry-live.ts";
+import { assemble } from "../packages/assembler/src/index.ts";
+import { catalog } from "../packages/assembler/catalog.generated.ts";
+import { publishList, readBrickTiers } from "./lib/publish-list.ts";
+import type { PublishedPackage } from "./lib/publish-list.ts";
 import {
+  ALL_EXPORTS_PINS,
   TRACER_DATABASE,
   TRACER_LOCAL_DATABASE_ID,
-  TRACER_PACKAGES,
+  TRACER_PACKAGE_NAMES,
   TRACER_SECRET_NAME,
+  allExportsAppFiles,
   assertLocalRegistry,
   installProblems,
   isInside,
   lockPins,
   metafileProblems,
+  productionAppFiles,
+  productionBlueprint,
+  productionBricks,
+  publishedExports,
   shippedMigrations,
   readTarball,
   stagedManifest,
@@ -116,7 +131,7 @@ async function freePort(): Promise<number> {
   });
 }
 
-interface LocalRegistry {
+export interface LocalRegistry {
   url: string;
   token: string;
   stop(): Promise<void>;
@@ -242,20 +257,21 @@ async function localWorker(folder: string, secret: string, requests: Array<{ pat
   }
 }
 
-interface PackedPackage {
-  name: TracerPackage;
+export interface PackedPackage {
+  name: string;
   version: string;
   tarball: string;
   files: number;
   stage: string;
+  manifest: PackedManifest;
 }
 
-/** Packs, checks and stages each package (the staged copy differs from the tarball only in `private: false`). */
-function packAndStage(work: string): PackedPackage[] {
+/** Packs, checks and stages each listed package (the staged copy differs from the tarball only in `private: false`). */
+function packAndStage(work: string, root: string, list: readonly PublishedPackage[]): PackedPackage[] {
   const out: PackedPackage[] = [];
   const problems: string[] = [];
-  for (const { name, dir } of TRACER_PACKAGES) {
-    const tarball = pnpmPack(join(repoRoot, dir), join(work, "tarballs"));
+  for (const { name, dir } of list) {
+    const tarball = pnpmPack(join(root, dir), join(work, "tarballs"));
     const files = readTarball(readFileSync(tarball));
     problems.push(...tarballProblems(name, files));
     const manifest = JSON.parse(files.get("package.json")?.toString("utf8") ?? "{}") as PackedManifest;
@@ -266,18 +282,26 @@ function packAndStage(work: string): PackedPackage[] {
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, path === "package.json" ? `${JSON.stringify(stagedManifest(manifest), null, 2)}\n` : bytes);
     }
-    out.push({ name, version: String(manifest.version), tarball, files: files.size, stage });
+    out.push({ name, version: String(manifest.version), tarball, files: files.size, stage, manifest });
   }
   fail(problems, "the packed tarballs");
-  console.log(`packed and checked: ${out.map((p) => `${p.name}@${p.version} (${p.files} files)`).join(", ")}`);
+  console.log(`packed and checked ${out.length} packages: ${out.map((p) => `${p.name}@${p.version} (${p.files} files)`).join(", ")}`);
   return out;
 }
 
-/** The dry run: everything but the live deploy. Leaves the built app in `<work>/app`. */
-async function dryRun(work: string): Promise<{ folder: string; packages: PackedPackage[] }> {
-  const packages = packAndStage(work);
+export interface LocalPublish {
+  registry: LocalRegistry;
+  packages: PackedPackage[];
+}
+
+/**
+ * Packs and checks every package on the publish list, starts a local Verdaccio under `work` and publishes the staged
+ * copies to it in dependency order, each confirmed in the registry afterwards. The caller stops the registry.
+ * `pnpm release -- <version> --publish-dry-run` runs this too.
+ */
+export async function publishLocally(work: string, root: string = repoRoot, list: readonly PublishedPackage[] = publishList(root)): Promise<LocalPublish> {
+  const packages = packAndStage(work, root, list);
   const registry = await startRegistry(join(work, "registry"));
-  const folder = join(work, "app");
   try {
     for (const pkg of packages) {
       writeFileSync(join(pkg.stage, ".npmrc"), npmrcFor(registry));
@@ -286,30 +310,93 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
       const published = listed.versions?.[pkg.version];
       if (!published || published.private !== false) throw new Error(`${pkg.name}@${pkg.version} is not in the local registry after the publish`);
     }
-    console.log(`published to the local registry: ${packages.map((p) => `${p.name}@${p.version}`).join(", ")}`);
+  } catch (error) {
+    await registry.stop();
+    throw error;
+  }
+  console.log(`published ${packages.length} packages to the local registry: ${packages.map((p) => `${p.name}@${p.version}`).join(", ")}`);
+  return { registry, packages };
+}
 
-    const { pins, problems } = lockPins(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8"), ["hono", "typescript"]);
+/** Writes an app's files and its .npmrc (the local registry) into `folder` and installs it with npm (no install scripts). */
+function installApp(folder: string, files: Record<string, string>, registry: LocalRegistry): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    writeFileSync(join(folder, path), text);
+  }
+  writeFileSync(join(folder, ".npmrc"), npmrcFor(registry));
+  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], folder);
+}
+
+/** Runs npx in `folder` and returns its exit status and output. */
+function npxOutput(args: string[], folder: string): { status: number | null; out: string } {
+  console.log(`$ npx ${args.join(" ")}`);
+  const env = cleanEnv(process.env);
+  const result =
+    process.platform === "win32"
+      ? spawnSync(["npx", ...args].join(" "), { cwd: folder, env, encoding: "utf8", shell: true })
+      : spawnSync("npx", args, { cwd: folder, env, encoding: "utf8" });
+  return { status: result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}` };
+}
+
+/** The dry run: everything but the live deploy. Leaves the built tracer app in `<work>/app`. */
+async function dryRun(work: string): Promise<{ folder: string; packages: PackedPackage[] }> {
+  const list = publishList(repoRoot);
+  const published = list.map((p) => p.name);
+  const { registry, packages } = await publishLocally(work, repoRoot, list);
+  const versions = Object.fromEntries(packages.map((p) => [p.name, p.version]));
+  const folder = join(work, "app");
+  const allExports = join(work, "all-exports");
+  const production = join(work, "production");
+  const tiers = readBrickTiers(repoRoot);
+  const productionNames = productionBricks(tiers).map((id) => `@tangebricks/${id}`);
+  try {
+    const lock = readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8");
+    const { pins, problems } = lockPins(lock, ["hono", "typescript", ...ALL_EXPORTS_PINS]);
     fail(problems, "pinning from pnpm-lock.yaml");
-    const versions = Object.fromEntries(packages.map((p) => [p.name, p.version])) as Record<TracerPackage, string>;
-    const files = tracerAppFiles({
+
+    // 1. The 4.1 tracer app: sdk, telemetry and credit-wallet, run in Miniflare below (and deployed by --live).
+    installApp(
+      folder,
+      tracerAppFiles({
+        versions: versions as Record<TracerPackage, string>,
+        pins: { hono: pins.hono!, typescript: pins.typescript! },
+        wrangler: WRANGLER_VERSION,
+        workersTypes: WORKERS_TYPES_VERSION,
+      }),
+      registry,
+    );
+
+    // 2. Every export subpath of every published package.
+    installApp(
+      allExports,
+      allExportsAppFiles({
+        packages: packages.map((p) => publishedExports(p.manifest)),
+        pins: { typescript: pins.typescript!, "@types/node": pins["@types/node"]!, "@types/react": pins["@types/react"]!, react: pins.react! },
+      }),
+      registry,
+    );
+
+    // 3. Every production-tier brick, mounted by the assembler.
+    const assembled = assemble(productionBlueprint(tiers), catalog);
+    if (!assembled.ok) throw new Error(`the production-bricks app does not assemble:\n  ${assembled.errors.join("\n  ")}`);
+    const app = productionAppFiles({
+      assembled: assembled.files,
       versions,
-      pins: { hono: pins.hono!, typescript: pins.typescript! },
+      pins: { typescript: pins.typescript! },
       wrangler: WRANGLER_VERSION,
       workersTypes: WORKERS_TYPES_VERSION,
     });
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(folder, path)), { recursive: true });
-      writeFileSync(join(folder, path), text);
-    }
-    writeFileSync(join(folder, ".npmrc"), npmrcFor(registry));
-    run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], folder);
+    fail(app.problems, "the production-bricks app");
+    installApp(production, app.files, registry);
   } finally {
     await registry.stop();
   }
-  // The registry's token is no use once it has stopped; the app keeps only the registry address.
-  writeFileSync(join(folder, ".npmrc"), `registry=${registry.url}\n`);
-  fail(installProblems(folder, repoRoot), "the install");
+  // The registry's token is no use once it has stopped; each app keeps only the registry address.
+  for (const dir of [folder, allExports, production]) writeFileSync(join(dir, ".npmrc"), `registry=${registry.url}\n`);
 
+  // 1. The tracer app.
+  fail(installProblems(folder, repoRoot, published, TRACER_PACKAGE_NAMES), "the tracer app's install");
   mkdirSync(join(folder, "migrations"), { recursive: true });
   const migrations = shippedMigrations(folder);
   if (migrations.length === 0) throw new Error("the installed credit-wallet ships no migrations");
@@ -320,8 +407,13 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
   const bundle = join(folder, "dist", "index.js");
   if (!existsSync(bundle)) throw new Error("wrangler wrote no dist/index.js");
   fail(
-    metafileProblems(JSON.parse(readFileSync(join(folder, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> }, folder, repoRoot),
-    "the build",
+    metafileProblems(
+      JSON.parse(readFileSync(join(folder, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> },
+      folder,
+      repoRoot,
+      TRACER_PACKAGE_NAMES,
+    ),
+    "the tracer app's build",
   );
 
   // The built Worker, run locally on a D1 migrated by wrangler with the shipped migrations.
@@ -341,11 +433,39 @@ async function dryRun(work: string): Promise<{ folder: string; packages: PackedP
     throw new Error(`the local Worker answered ${withSecret!.status} with the secret: ${JSON.stringify(withSecret!.body)}`);
   if (tracer!.status !== 200 || (tracer!.body as { sdk?: unknown }).sdk !== 1.5)
     throw new Error(`GET /v1/tracer answered ${tracer!.status}: ${JSON.stringify(tracer!.body)}`);
-  console.log("local Worker: 401 without the secret or with a wrong one; 200 and a zero balance with it; each package's dist runs");
+  console.log("tracer app: 401 without the secret or with a wrong one; 200 and a zero balance with it; each package's dist runs");
+
+  // 2. The all-exports app: every subpath type-checks strictly, and the installed command line runs.
+  fail(installProblems(allExports, repoRoot, published, published), "the all-exports app's install");
+  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], allExports);
+  const help = npxOutput(["--no-install", "projectx", "--help"], allExports);
+  if (help.status !== 0 || !help.out.includes("usage: projectx"))
+    throw new Error(`npx projectx --help exited ${help.status} in the all-exports app:\n${help.out.slice(-1500)}`);
+  const subpaths = packages.reduce((n, p) => n + publishedExports(p.manifest).subpaths.length, 0);
+  console.log(`all-exports app: ${subpaths} export subpaths of ${packages.length} packages pass tsc --strict; npx projectx --help exits 0`);
+
+  // 3. The production-bricks app: installs, type-checks and builds.
+  fail(installProblems(production, repoRoot, published, productionNames), "the production-bricks app's install");
+  run("npx", ["--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"], production);
+  run("npx", ["--no-install", "wrangler", "deploy", "--dry-run", "--outdir", "dist", "--metafile", "dist/meta.json"], production);
+  if (!existsSync(join(production, "dist", "index.js"))) throw new Error("wrangler wrote no dist/index.js for the production-bricks app");
+  fail(
+    metafileProblems(
+      JSON.parse(readFileSync(join(production, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> },
+      production,
+      repoRoot,
+      productionNames,
+    ),
+    "the production-bricks app's build",
+  );
+  const productionCode = readFileSync(join(production, "dist", "index.js"));
+  console.log(
+    `production-bricks app: ${productionNames.length} bricks pass tsc --strict and wrangler deploy --dry-run; every bundled @tangebricks file is dist/; dist/index.js ${(productionCode.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(productionCode).length / 1024).toFixed(1)} KiB)`,
+  );
 
   const code = readFileSync(bundle);
   console.log(
-    `registry check PASS: ${packages.length} packages published to a local registry and installed with npm outside the repository; tsc --strict and wrangler deploy --dry-run pass; every bundled @tangebricks file is dist/*.js; dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`,
+    `registry check PASS: ${packages.length} packages published to a local registry and checked; three apps installed with npm outside the repository pass tsc --strict, and the tracer and production-bricks apps build with wrangler deploy --dry-run; tracer dist/index.js ${(code.length / 1024).toFixed(1)} KiB (gzip ${(gzipSync(code).length / 1024).toFixed(1)} KiB)`,
   );
   return { folder, packages };
 }
@@ -360,7 +480,8 @@ function writeLiveEvidence(result: RegistryLiveResult, packages: PackedPackage[]
     ...(result.stoppedBecause ? { stoppedBecause: result.stoppedBecause } : {}),
     mechanism:
       "pnpm pack (prepack builds dist/) -> staged copy with private:false -> local Verdaccio (no uplink for @tangebricks) -> npm install in a folder outside the repository -> tsc --strict and wrangler deploy --dry-run -> the app's own wrangler, through a local proxy into the run's guard, creates a D1 database, applies the shipped migrations remotely and deploys a workers.dev preview with a random bearer secret -> checks -> teardown from the ledger.",
-    packages: packages.map((p) => ({ name: p.name, version: p.version, files: p.files })),
+    // The drill deploys only the tracer app, so the evidence names only its packages.
+    packages: packages.filter((p) => TRACER_PACKAGE_NAMES.includes(p.name)).map((p) => ({ name: p.name, version: p.version, files: p.files })),
     names: result.names,
     url: result.url ?? null,
     checks: result.checks,

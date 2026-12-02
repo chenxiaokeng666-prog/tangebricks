@@ -296,11 +296,23 @@ function requireSecret(name: string, value: string | undefined): string {
 }
 
 /**
+ * The Better Auth instance `createBetterAuth` returns, named so its declaration file does not have to spell out the
+ * plugins' own dependencies (story 4.2: the brick's published `.d.ts`).
+ */
+export type CoreBetterAuth = Pick<ReturnType<typeof betterAuth>, "handler" | "api" | "options">;
+
+/**
  * One Better Auth instance for one request. Session settings (cookie attributes, trusted origins, rate limit) are all
  * explicit, from `hardenedBetterAuthOptions`; session tokens are stored as sha256 digests (`hashedSessionDatabase`).
  * `requestHeaders` lets the rate limiter key on the Cloudflare client address when there is one.
  */
-export function createBetterAuth(env: AuthEnv, requestUrl?: string, sessionDurationSeconds = 86400, requestHeaders?: Headers, email: AuthEmailOptions = {}) {
+export function createBetterAuth(
+  env: AuthEnv,
+  requestUrl?: string,
+  sessionDurationSeconds = 86400,
+  requestHeaders?: Headers,
+  email: AuthEmailOptions = {},
+): CoreBetterAuth {
   const requestOrigin = requestUrl ? new URL(requestUrl).origin : "https://example.test";
   // No fallback: a missing signing secret must fail loudly, never sign sessions with a value written in source.
   const secret = requireSecret("BETTER_AUTH_SECRET", env.BETTER_AUTH_SECRET);

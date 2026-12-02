@@ -2,21 +2,49 @@
   "name": "@tangebricks/runtime",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tangebricks/tangebricks.git",
+    "directory": "packages/runtime"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./expressions": "./src/expressions.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./expressions": {
+        "types": "./dist/expressions.d.ts",
+        "default": "./dist/expressions.js"
+      }
+    },
+    "types": "./dist/index.d.ts"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
     "test": "cd ../.. && vitest run packages/runtime/test"
   },
   "dependencies": {
     "@tangebricks/assembler": "workspace:*",
     "@tangebricks/core-nodes": "workspace:*",
     "@tangebricks/sdk": "workspace:*",
-    "@tangebricks/telemetry": "workspace:*"
-  },
-  "devDependencies": {
+    "@tangebricks/telemetry": "workspace:*",
     "zod": "4.6.7"
   }
 }

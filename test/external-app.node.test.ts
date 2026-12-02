@@ -7,6 +7,7 @@ import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { PX_RATE_LIMITS_DDL, applyMigration } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
+import { publishList } from "../scripts/lib/publish-list.ts";
 
 // Story 2.2: the bricks work outside the monorepo. The packages (sdk and four bricks) are packed with `pnpm pack`, a fixture project in
 // a temp directory outside the repo installs the tarballs (not workspace links), bundles its own Hono entry with
@@ -39,8 +40,11 @@ const BRICKS = [
 const NO_MIGRATIONS = new Set<string>(["@tangebricks/sdk", "@tangebricks/oidc-verify"]);
 /** Each package's runtime dependencies: only what its src imports at runtime. */
 const RUNTIME_DEPS: Record<string, string[]> = { "@tangebricks/sdk": ["zod"], "@tangebricks/oidc-verify": ["@tangebricks/sdk", "hono"] };
-/** Story 4.1: packages whose tarball is built (prepack writes dist/, publishConfig points exports there); the rest ship src/ as their entry. */
-const BUILT = new Set<string>(["@tangebricks/sdk", "@tangebricks/credit-wallet"]);
+/**
+ * Stories 4.1 and 4.2: packages whose tarball is built (prepack writes dist/, publishConfig points exports there): every
+ * package on the publish list, which all eight here are. Any other would ship src/ as its entry.
+ */
+const BUILT = new Set<string>(publishList(root).map((p) => p.name));
 /** A test-only HS256 secret for the fixture's oidc-verify mount (a Miniflare binding, never a real secret). */
 const OIDC_SECRET = "test-only-external-app-hs256-secret-0123456789";
 const SETUP_TIMEOUT = 900_000;

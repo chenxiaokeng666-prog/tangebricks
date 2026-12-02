@@ -11,6 +11,7 @@ import {
   diffReleaseSnapshots,
   nextReleaseVersion,
   parseReleaseVersion,
+  publishDryRun,
   readReleaseSnapshot,
   releaseTags,
   renderReleaseSnapshot,
@@ -226,5 +227,58 @@ describe("cutRelease (in a throwaway repository)", () => {
       const source = readFileSync(join(repoRoot, file), "utf8");
       expect(source).not.toMatch(/["'`]push["'`]|npm publish|pnpm publish|["'`]publish["'`]/);
     }
+    // Story 4.2: the publish dry run's only publish is registry:check's, which refuses any registry but 127.0.0.1.
+    const release = readFileSync(join(repoRoot, "scripts", "release.ts"), "utf8");
+    expect(release).toContain('await import("./registry-check.ts")');
+    const check = readFileSync(join(repoRoot, "scripts", "registry-check.ts"), "utf8");
+    expect(check).toMatch(/assertLocalRegistry\(url\)/);
+    expect(check).toMatch(/run\("npm", \["publish", "--ignore-scripts", "--registry", registry\.url/);
+  });
+});
+
+describe("story 4.2: --publish-dry-run", () => {
+  const fakePublish = (seen: string[]) => async (work: string) => {
+    seen.push(work);
+    expect(existsSync(work)).toBe(true);
+    return { registry: "http://127.0.0.1:4873/", packages: [{ name: "@tangebricks/sdk", version: "0.0.0" }] };
+  };
+
+  test("RELEASE_DRY_RUN: an unprepared version is a warning, not a refusal, and nothing is written, committed or tagged", () => {
+    const root = fixtureRepo();
+    const head = runGit(["rev-parse", "HEAD"], root);
+    expect(() => cutRelease({ root, version: "0.5.0", dryRun: true })).toThrow(/not prepared/);
+    const res = cutRelease({ root, version: "0.5.0", publishDryRun: true, allowBranch: true });
+    expect(res).toMatchObject({ release: "v0.5.0", committed: false, tagged: false });
+    expect(res.warnings.join("\n")).toMatch(/v0\.5\.0 is not prepared[\s\S]*the real release refuses this/);
+    expect(existsSync(join(root, "releases", "v0.5.0.json"))).toBe(false);
+    expect(runGit(["rev-parse", "HEAD"], root)).toBe(head);
+    expect(runGit(["status", "--porcelain", "--untracked-files=all"], root).trim()).toBe("");
+    expect(releaseTags(root)).toEqual([]);
+  });
+
+  test("the publish runs in a temp folder outside the repository, removed afterwards; the tree, HEAD and tags stay", async () => {
+    const root = fixtureRepo();
+    const seen: string[] = [];
+    const result = await publishDryRun(root, fakePublish(seen));
+    expect(result.packages).toEqual([{ name: "@tangebricks/sdk", version: "0.0.0" }]);
+    expect(seen).toHaveLength(1);
+    expect(resolve(seen[0]!).startsWith(resolve(root))).toBe(false);
+    expect(existsSync(seen[0]!)).toBe(false);
+    expect(runGit(["status", "--porcelain", "--untracked-files=all"], root).trim()).toBe("");
+  });
+
+  test("a publish that changes the working tree, or fails, fails the dry run", async () => {
+    const root = fixtureRepo();
+    await expect(
+      publishDryRun(root, async () => {
+        writeFileSync(join(root, "stray.txt"), "x");
+        return { registry: "http://127.0.0.1:4873/", packages: [] };
+      }),
+    ).rejects.toThrow(/changed the working tree/);
+    await expect(
+      publishDryRun(root, async () => {
+        throw new Error("the packed tarballs:\n  @tangebricks/sdk: test/a.test.ts must not be in the tarball (a test folder)");
+      }),
+    ).rejects.toThrow(/must not be in the tarball/);
   });
 });

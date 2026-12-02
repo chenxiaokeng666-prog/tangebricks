@@ -115,12 +115,14 @@ describe("the assembler knows no brick", () => {
     expect(names.has("createWalletRoutes")).toBe(true);
     expect(sources.map((s) => s.file).sort()).toEqual([
       "assemble.ts",
+      "assets.ts",
       "declared-routes.ts",
       "hash.ts",
       "identity-stub.ts",
       "index.ts",
       "integration-fidelity-codes.ts",
       "mcp-tools.ts",
+      "migration-lint.ts",
       "openapi-sample.ts",
       "openapi.ts",
       "project-integrations.ts",
