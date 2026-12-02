@@ -143,7 +143,6 @@ export const UNUSED_ALLOWLIST: readonly UnusedAllowance[] = [
       "Credentials",
       "NamePolicy",
       "Ledger",
-      "LedgerData",
       "LedgerEntry",
       "ResourceKind",
       "KeyStore",

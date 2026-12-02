@@ -1,7 +1,15 @@
 # Changelog
 
-`@tangebricks/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, never from a registry. Notable
-changes are listed here.
+`@tangebricks/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, and not yet from the public npm
+registry. Notable changes are listed here.
+
+## Story 4.1 — built tarball
+
+- `pnpm pack` builds the package first (`prepack`: `tsc -p tsconfig.build.json`, JavaScript and `.d.ts` in `dist/`), and the
+  tarball's `exports` and `types` point at `dist/` (`publishConfig`). In this repository `exports` still point at
+  `src/index.ts`, and the package stays `"private": true`. The tarball also carries `dist/` and this changelog.
+- `pnpm registry:check` publishes it, with `@tangebricks/telemetry` and `@tangebricks/credit-wallet`, to a local registry and
+  installs, type-checks and builds a Worker with them outside the repository.
 
 ## Story 6.11 — the idempotencyKey tool argument
 

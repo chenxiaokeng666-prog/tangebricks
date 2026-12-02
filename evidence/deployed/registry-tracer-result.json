@@ -1,0 +1,270 @@
+{
+  "story": "4.1",
+  "commandStartedAt": "2026-12-02T07:17:08.162Z",
+  "completed": true,
+  "mechanism": "pnpm pack (prepack builds dist/) -> staged copy with private:false -> local Verdaccio (no uplink for @tangebricks) -> npm install in a folder outside the repository -> tsc --strict and wrangler deploy --dry-run -> the app's own wrangler, through a local proxy into the run's guard, creates a D1 database, applies the shipped migrations remotely and deploys a workers.dev preview with a random bearer secret -> checks -> teardown from the ledger.",
+  "packages": [
+    {
+      "name": "@tangebricks/sdk",
+      "version": "0.0.0",
+      "files": 101
+    },
+    {
+      "name": "@tangebricks/telemetry",
+      "version": "0.0.0",
+      "files": 11
+    },
+    {
+      "name": "@tangebricks/credit-wallet",
+      "version": "2.1.0",
+      "files": 41
+    }
+  ],
+  "names": {
+    "worker": "px-tangebricks-test-02fad4cb-registry",
+    "database": "px-tangebricks-test-02fad4cb-registry-db"
+  },
+  "url": "https://px-tangebricks-test-02fad4cb-registry.<account-subdomain>.workers.dev",
+  "checks": {
+    "migrationsApplied": true,
+    "noSecret": 401,
+    "wrongSecret": 401,
+    "withSecret": {
+      "status": 200,
+      "currentBalance": 0,
+      "currentBalanceMilli": 0
+    },
+    "tracerRoute": {
+      "status": 200,
+      "body": {
+        "sdk": 1.5,
+        "telemetry": "Authorization: [REDACTED:bearer]",
+        "placeholder": "[REDACTED]"
+      }
+    }
+  },
+  "proxy": {
+    "forwarded": 18,
+    "refusals": []
+  },
+  "calls": [
+    {
+      "phase": "d1-create",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "migrations",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123/query",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/services/px-tangebricks-test-02fad4cb-registry",
+      "status": 404,
+      "write": false
+    },
+    {
+      "phase": "deploy",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-02fad4cb-registry/secrets",
+      "status": 404,
+      "write": false
+    },
+    {
+      "phase": "deploy",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/subdomain",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-02fad4cb-registry/deployments",
+      "status": 404,
+      "write": false
+    },
+    {
+      "phase": "deploy",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-02fad4cb-registry/settings",
+      "status": 404,
+      "write": false
+    },
+    {
+      "phase": "deploy",
+      "method": "PUT",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-02fad4cb-registry",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "deploy",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/workers/px-tangebricks-test-02fad4cb-registry",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "deploy",
+      "method": "POST",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-02fad4cb-registry/subdomain",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "teardown",
+      "method": "DELETE",
+      "path": "/client/v4/accounts/{account}/workers/scripts/px-tangebricks-test-02fad4cb-registry",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "DELETE",
+      "path": "/client/v4/accounts/{account}/d1/database/6c0f4408-c647-477d-9748-cea696c15123",
+      "status": 200,
+      "write": true
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workflows",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/queues",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workers/scripts",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/d1/database",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/workflows",
+      "status": 200,
+      "write": false
+    },
+    {
+      "phase": "teardown",
+      "method": "GET",
+      "path": "/client/v4/accounts/{account}/queues",
+      "status": 200,
+      "write": false
+    }
+  ],
+  "teardown": {
+    "removed": [
+      "worker_script px-tangebricks-test-02fad4cb-registry",
+      "d1_database px-tangebricks-test-02fad4cb-registry-db"
+    ],
+    "alreadyGone": [],
+    "leftBehind": []
+  },
+  "provenance": {
+    "generatedAt": "2026-12-02T07:17:36.563Z",
+    "gitSha": "db93892146b0a7bf5cbc5f33213dd3aca70238f2",
+    "gitDirty": true,
+    "generator": "scripts/registry-check.ts --live",
+    "inputKind": "measured"
+  }
+}

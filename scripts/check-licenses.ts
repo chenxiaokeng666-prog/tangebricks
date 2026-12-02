@@ -80,6 +80,18 @@ export const LICENSE_EXCEPTIONS: readonly LicenseException[] = [
     license: "BSD",
     reason: "Non-SPDX 'BSD' in the package manifest; the shipped LICENSE file is WTFPL-2.0 (permissive, no conditions).",
   },
+  {
+    match: "argparse",
+    license: "PSF-2.0",
+    reason:
+      "Story 4.1: dev-only, via verdaccio (js-yaml), the local registry `pnpm registry:check` runs; never shipped. PSF-2.0 is a permissive licence (OSI-approved).",
+  },
+  {
+    match: "truncate-utf8-bytes",
+    license: "WTFPL",
+    reason:
+      "Story 4.1: dev-only, via verdaccio (sanitize-filename), the local registry `pnpm registry:check` runs; never shipped. WTFPL is permissive, no conditions.",
+  },
 ];
 
 function findException(name: string, license: string): LicenseException | undefined {

@@ -21,7 +21,8 @@ An app already in production can move onto bricks one route group at a time: see
 
 ## 1. Pack and install
 
-Nothing is published to a registry; the packages stay `"private": true` and keep their `@tangebricks/*` names. In this repo:
+Nothing is published to the public npm registry yet; the packages stay `"private": true` in this repository and keep their
+`@tangebricks/*` names. In this repo:
 
 ```sh
 pnpm --dir packages/sdk pack --pack-destination /path/to/my-app/vendor
@@ -35,8 +36,9 @@ pnpm --dir bricks/platform-admin pack --pack-destination /path/to/my-app/vendor
 ```
 
 Each brick's tarball holds `src/`, `migrations/` (none for oidc-verify, which owns no tables), `brick.manifest.json`,
-the README, CHANGELOG, `LICENSE` and `NOTICE`.
-The `@tangebricks/sdk` tarball holds only `src/`, the README, `LICENSE` and `NOTICE`: no migrations and no manifest. Every
+the README, CHANGELOG, `LICENSE` and `NOTICE`; credit-wallet's also holds `dist/` (built by pack).
+The `@tangebricks/sdk` tarball holds `src/`, `dist/`, the README, CHANGELOG, `LICENSE` and `NOTICE`: no migrations and no
+manifest. `dist/` is built by pack for sdk, telemetry and credit-wallet (see [Built tarballs](#built-tarballs-from-a-registry)). Every
 tarball's `package.json` has its `workspace:*` dependencies rewritten to versions by pack. All eight are Apache-2.0.
 In your project:
 
@@ -60,8 +62,26 @@ npm, use the top-level `"overrides"` field instead. Use the same `hono` version 
 
 ## 2. Bundle
 
-The packages' `exports` point at TypeScript sources (`src/index.ts`). Wrangler and esbuild compile them while
+Most bricks' `exports` point at TypeScript sources (`src/index.ts`). Wrangler and esbuild compile them while
 bundling the worker, so nothing has to be built first. Node cannot import them from `node_modules` directly.
+
+### Built tarballs from a registry
+
+`@tangebricks/sdk`, `@tangebricks/telemetry` and `@tangebricks/credit-wallet` are built when packed: `pnpm pack` runs each
+one's `prepack` (`pnpm run build`: `tsc -p tsconfig.build.json`, JavaScript and `.d.ts` in `dist/`), and the
+tarball's `exports` and `types` point at `dist/` (the `publishConfig` fields, which pnpm applies on pack). In this
+repository their `exports` still point at `src/index.ts`, so the workspace, the tests and the root `tsc` read the
+sources. `src/` ships in the tarball too, for reading; nothing imports it.
+
+`pnpm registry:check` (the `registry` job in CI) proves the three install from a registry: it packs them, checks every
+entry point is built output under `dist/`, publishes a copy with `"private": false` (the only change) to a local
+Verdaccio in a temp folder (`@tangebricks/*` served only from what is published there, everything else proxied to
+npmjs), and in a folder outside the repository installs them with plain `npm install`, type-checks a small Worker
+with `tsc --strict` (the installed `.d.ts` files included), and builds it with `wrangler deploy --dry-run`. Every
+`@tangebricks` file wrangler bundles must be a `node_modules/@tangebricks/<name>/dist/*.js` file; the built Worker then
+runs locally on a D1 migrated with the migrations the installed credit-wallet ships. With `--live` (the owner's test
+account) the same Worker is deployed to a workers.dev preview behind a random bearer secret, checked and torn down
+(`evidence/deployed/registry-tracer-result.json`).
 
 ## 3. Mount
 
@@ -127,8 +147,8 @@ EXISTS`), so with armor installed the separate step is a no-op.
   `0003_credit_wallet__0002_workspace_scoped_idempotency.sql`, `0004_audit_trail__0001_audit_trail.sql`,
   `0005_px_rate_limits.sql`.
 - **With `applyMigration(db, sql)` from `@tangebricks/sdk`.** Call it from your bundled worker code (an admin route or a
-  setup step). The installed package is TypeScript source, so a plain Node script cannot import it from
-  `node_modules`.
+  setup step). Most installed packages are TypeScript source, so a plain Node script cannot import them from
+  `node_modules`; the built `@tangebricks/sdk` tarball's `dist/` is plain JavaScript.
 
 ## 5. Identity
 

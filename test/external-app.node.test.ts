@@ -39,6 +39,8 @@ const BRICKS = [
 const NO_MIGRATIONS = new Set<string>(["@tangebricks/sdk", "@tangebricks/oidc-verify"]);
 /** Each package's runtime dependencies: only what its src imports at runtime. */
 const RUNTIME_DEPS: Record<string, string[]> = { "@tangebricks/sdk": ["zod"], "@tangebricks/oidc-verify": ["@tangebricks/sdk", "hono"] };
+/** Story 4.1: packages whose tarball is built (prepack writes dist/, publishConfig points exports there); the rest ship src/ as their entry. */
+const BUILT = new Set<string>(["@tangebricks/sdk", "@tangebricks/credit-wallet"]);
 /** A test-only HS256 secret for the fixture's oidc-verify mount (a Miniflare binding, never a real secret). */
 const OIDC_SECRET = "test-only-external-app-hs256-secret-0123456789";
 const SETUP_TIMEOUT = 900_000;
@@ -288,6 +290,13 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
     for (const name of Object.keys(PACKAGES) as PackageName[]) {
       const files = listFiles(installed(name)).filter((f) => !f.startsWith("node_modules/"));
       expect(files, name).toContain("src/index.ts");
+      // Story 4.1: a built package's tarball exports dist/ (JS and .d.ts); the others still export their TypeScript sources.
+      const exported = (JSON.parse(readFileSync(join(installed(name), "package.json"), "utf8")) as { exports: Record<string, unknown> }).exports["."];
+      if (BUILT.has(name)) {
+        expect(files, name).toContain("dist/index.js");
+        expect(files, name).toContain("dist/index.d.ts");
+        expect(exported, name).toEqual({ types: "./dist/index.d.ts", default: "./dist/index.js" });
+      } else expect(exported, name).toBe("./src/index.ts");
       expect(files, name).toContain("README.md");
       expect(files, name).toContain("package.json");
       if (name !== "@tangebricks/sdk") expect(files, name).toContain("brick.manifest.json");
@@ -327,7 +336,7 @@ describe("story 2.2: the packed packages install outside the monorepo", () => {
     const normalised = bundleInputs.map((i) => i.split(sep).join("/"));
     for (const name of Object.keys(PACKAGES)) {
       expect(
-        normalised.some((i) => i.includes(`node_modules/${name}/src/`)),
+        normalised.some((i) => i.includes(`node_modules/${name}/${BUILT.has(name) ? "dist" : "src"}/`)),
         name,
       ).toBe(true);
     }
