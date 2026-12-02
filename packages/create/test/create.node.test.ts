@@ -437,7 +437,7 @@ describe("story 4.4: the baked templates", () => {
       ).toEqual([]);
       const pkg = JSON.parse(files["package.json"]!) as { name: string; scripts: Record<string, string>; dependencies: Record<string, string> };
       expect(pkg.name).toBe(APP_NAME_PLACEHOLDER);
-      expect(pkg.scripts.dev).toBe("wrangler d1 migrations apply DB --local && wrangler dev");
+      expect(pkg.scripts.dev).toBe("wrangler d1 migrations apply DB --local && wrangler dev --local");
       expect(pkg.scripts.deploy).toBe("node scripts/deploy.mjs");
       expect(files["scripts/deploy.mjs"]).toBe(deployScript);
       for (const [name, version] of Object.entries(info.packages)) {

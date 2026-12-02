@@ -126,7 +126,7 @@ export function nextSteps(input: { folder: string; cwd: string; installed: boole
     "",
     `  cd ${cd}`,
     ...(input.installed ? [] : ["  npm install          # first: install the app's packages"]),
-    "  npm run dev          # local: applies the migrations to a local D1, then wrangler dev (http://localhost:8787)",
+    "  npm run dev          # local: applies the migrations to a local D1, then wrangler dev --local (http://localhost:8787)",
     "",
     "  npx wrangler login   # once: npm run deploy deploys to the account wrangler is logged in to",
     "  npm run deploy       # creates the D1 database, applies the migrations, sets the generated secrets, deploys",

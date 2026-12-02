@@ -119,7 +119,7 @@ describe("story 4.4: the app npm create wrote", () => {
       join(folder, "package.json"),
       JSON.stringify({
         name: "my-app",
-        scripts: { dev: "wrangler d1 migrations apply DB --local && wrangler dev", deploy: "node scripts/deploy.mjs" },
+        scripts: { dev: "wrangler d1 migrations apply DB --local && wrangler dev --local", deploy: "node scripts/deploy.mjs" },
         dependencies: { "@tangebricks/sdk": "0.0.0", hono: "4.13.20" },
       }),
     );

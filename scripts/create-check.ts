@@ -15,7 +15,8 @@
  *    printed steps name `npm run dev` and `npm run deploy`, it is named after its folder, every @tangebricks package is
  *    a built registry copy (no vendor/, nothing from the repository), no file but package-lock.json names the registry,
  *    `npm run typecheck` and `npm run build` pass (every bundled @tangebricks file from node_modules/<name>/dist/), and
- *    `npm run dev` (local migrations, then wrangler dev) answers GET /readyz 200 and serves the landing page.
+ *    `npm run dev` (local migrations, then wrangler dev) answers GET /readyz 200 and serves the landing page. All of
+ *    step 2 runs with no Cloudflare login (empty home and wrangler config, no CLOUDFLARE_* or WRANGLER_*), as on CI.
  * 3. `npm create` into the now non-empty default folder exits 1 and changes nothing.
  *
  * Usage: node scripts/create-check.ts [--keep]
@@ -30,7 +31,15 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { registryEnv, runNpm } from "../packages/cli/src/index.ts";
 import { registryInstallProblems, registryLeaks } from "./eject-build-check.ts";
-import { CREATE_PACKAGE, createTarballProblems, createdAppProblems, stepsProblems, templateVersionProblems, waitFor200 } from "./lib/create-check.ts";
+import {
+  CREATE_PACKAGE,
+  createTarballProblems,
+  createdAppProblems,
+  stepsProblems,
+  templateVersionProblems,
+  waitFor200,
+  withoutCloudflareLogin,
+} from "./lib/create-check.ts";
 import type { TemplateList } from "./lib/create-check.ts";
 import { isInside, metafileProblems, readTarball } from "./lib/registry-tracer.ts";
 import { NPM_CACHE_DIR, npmEnv, publishLocally } from "./registry-check.ts";
@@ -158,8 +167,11 @@ export async function main(argv: string[]): Promise<number> {
         `${CREATE_PACKAGE}@${create.version}: ${tarball.size} files, dist/ and the papers only; ${templates.presets.length} templates on the published versions`,
       );
 
-      // 2. npm create, outside the repository, with the registry in the environment only and no terminal.
-      const env: NodeJS.ProcessEnv = { ...npmEnv(work, registryEnv(registry.url)), npm_config_yes: "true" };
+      // 2. npm create, outside the repository, with the registry in the environment only, no terminal and no Cloudflare
+      //    login (an empty home and wrangler config, no CLOUDFLARE_*), as on a CI runner.
+      const home = join(work, "home");
+      mkdirSync(home, { recursive: true });
+      const env = withoutCloudflareLogin({ ...npmEnv(work, registryEnv(registry.url)), npm_config_yes: "true" }, home);
       const apps = join(work, "apps");
       mkdirSync(apps, { recursive: true });
       for (const c of CASES) {

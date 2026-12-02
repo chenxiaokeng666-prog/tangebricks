@@ -6,7 +6,7 @@ packages.
 ```sh
 npm create @tangebricks@latest my-app
 cd my-app
-npm run dev        # local: migrations on a local D1, then wrangler dev
+npm run dev        # local, no login: migrations on a local D1, then wrangler dev --local
 npx wrangler login # once
 npm run deploy     # creates the D1 database, migrates, sets the generated secrets, deploys
 ```

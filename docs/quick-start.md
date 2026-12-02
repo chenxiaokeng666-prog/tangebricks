@@ -46,8 +46,13 @@ what [`projectx eject`](eject.md) writes for the preset, with `npm run dev` and 
 npm run dev
 ```
 
-This applies the migrations to a local D1 database, then starts `wrangler dev` on <http://localhost:8787>.
+This applies the migrations to a local D1 database, then starts `wrangler dev --local` on <http://localhost:8787>.
 `http://localhost:8787/readyz` answers 200 once every migration has run.
+
+`npm run dev` needs no Cloudflare login: it runs with remote bindings off. The one thing that needs `npx wrangler login`
+in dev is Workers AI, which has no local version: in `reference-ai-saas` the LLM gateway's calls fail under
+`npm run dev`. To try them, log in and run `npx wrangler dev` instead; the AI calls then run on your account and are
+billed to it.
 
 `.dev.vars` holds the local secrets. `npm create` gave each secret the app makes for itself (the session secret,
 `BETTER_AUTH_SECRET`) a random value. `.gitignore` lists `.dev.vars`: never commit it. `.dev.vars.example` lists every

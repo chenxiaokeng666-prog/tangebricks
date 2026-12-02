@@ -54,7 +54,7 @@ export function createdAppProblems(folder: string, expected: { name: string; pub
   if (existsSync(join(folder, ".tangebricks-eject.json"))) problems.push("the app has eject's marker file");
   const pkg = JSON.parse(read("package.json") ?? "{}") as { name?: string; scripts?: Record<string, string>; dependencies?: Record<string, string> };
   if (pkg.name !== expected.name) problems.push(`package.json is named ${String(pkg.name)}, not ${expected.name}`);
-  if (!/^wrangler d1 migrations apply \S+ --local && wrangler dev$/.test(pkg.scripts?.dev ?? "")) problems.push(`npm run dev is "${pkg.scripts?.dev}"`);
+  if (!/^wrangler d1 migrations apply \S+ --local && wrangler dev --local$/.test(pkg.scripts?.dev ?? "")) problems.push(`npm run dev is "${pkg.scripts?.dev}"`);
   if (pkg.scripts?.deploy !== "node scripts/deploy.mjs" || !read("scripts/deploy.mjs"))
     problems.push(`npm run deploy is "${pkg.scripts?.deploy}" or scripts/deploy.mjs is missing`);
   const first = Object.entries(pkg.dependencies ?? {}).filter(([name]) => name.startsWith("@tangebricks/"));
@@ -97,4 +97,15 @@ export async function waitFor200(
     if (status === 200) break;
   }
   return status;
+}
+
+/**
+ * `env` with no Cloudflare login wrangler could find: its config (where `wrangler login` keeps the token) and the home
+ * directory (the legacy ~/.wrangler) point at `emptyHome`, and every CLOUDFLARE_* and WRANGLER_* setting is dropped.
+ * The created apps are checked so, as on a CI runner, never with the login of the machine that runs the check.
+ */
+export function withoutCloudflareLogin(env: NodeJS.ProcessEnv, emptyHome: string): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) if (!/^(CLOUDFLARE|CF|WRANGLER)_/i.test(key)) out[key] = value;
+  return { ...out, HOME: emptyHome, USERPROFILE: emptyHome, XDG_CONFIG_HOME: join(emptyHome, ".config"), WRANGLER_SEND_METRICS: "false" };
 }

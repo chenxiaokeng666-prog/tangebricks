@@ -6,7 +6,8 @@
 // - the app's name is a placeholder (package.json, wrangler.jsonc: the Worker and its D1 database; README.md;
 //   project.json's project; openapi.json's title) that
 //   createApp fills in from the folder name;
-// - `npm run dev` applies the migrations to the local D1, then runs wrangler dev; `npm run deploy` runs
+// - `npm run dev` applies the migrations to the local D1, then runs `wrangler dev --local` (no remote bindings, so no
+//   Cloudflare login: the Workers AI binding only exists remotely and its calls fail there); `npm run deploy` runs
 //   scripts/deploy.mjs (template/scripts/deploy.mjs: creates the database once, migrates, sets generated secrets, deploys);
 // - the README's run and deploy steps say so; eject's marker file (.tangebricks-eject.json) is left out.
 // Paths are stored with every leading "." of a segment spelled "_dot_" (npm never packs a .gitignore, for one), and
@@ -80,8 +81,12 @@ const README_RUN = (binding: string) =>
     "",
     "```sh",
     "npm install      # npm create already ran it, unless you passed --no-install",
-    "npm run dev      # applies the migrations to a local D1, then starts wrangler dev on http://localhost:8787",
+    "npm run dev      # applies the migrations to a local D1, then starts wrangler dev --local on http://localhost:8787",
     "```",
+    "",
+    "`npm run dev` needs no Cloudflare login: it runs with remote bindings off. Workers AI has no local version, so if the",
+    "app has an AI binding its AI calls fail there; to try them, `npx wrangler login` and run `npx wrangler dev` (the",
+    "AI calls then run on your account and are billed to it).",
     "",
     "`.dev.vars` holds the local secrets: `npm create` gave each secret the app generates for itself a random value.",
     "`.dev.vars.example` lists every setting the app reads.",
@@ -136,7 +141,7 @@ export function bakeTemplate(
   // package.json: the app's name, and dev/deploy that do what a first run needs.
   const pkg = JSON.parse(files["package.json"]!) as { name: string; scripts: Record<string, string>; dependencies: Record<string, string> };
   pkg.name = APP_NAME_PLACEHOLDER;
-  pkg.scripts = { ...pkg.scripts, dev: `wrangler d1 migrations apply ${binding} --local && wrangler dev`, deploy: `node ${DEPLOY_SCRIPT}` };
+  pkg.scripts = { ...pkg.scripts, dev: `wrangler d1 migrations apply ${binding} --local && wrangler dev --local`, deploy: `node ${DEPLOY_SCRIPT}` };
   files["package.json"] = `${JSON.stringify(pkg, null, 2)}\n`;
   const packages = Object.fromEntries(Object.entries(pkg.dependencies).filter(([name]) => name.startsWith("@tangebricks/")));
   for (const [name, version] of Object.entries(packages))
