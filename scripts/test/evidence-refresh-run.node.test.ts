@@ -86,6 +86,7 @@ describe("finishRefresh: PROOF.md is regenerated and proof:check ends the pass",
       "build-catalog.ts",
       "generate-proof.ts",
       "generate-readme.ts",
+      "generate-brick-docs.ts",
       "proof-check.ts",
       "check-evidence.ts",
     ]);
@@ -104,7 +105,13 @@ describe("finishRefresh: PROOF.md is regenerated and proof:check ends the pass",
     expect(res.ok).toBe(false);
     expect(res.code).toBe(3);
     expect(res.error).toContain("proof-check.ts");
-    expect(res.stepsRun.map((s) => s.replace(/^.*[\\/]/, ""))).toEqual(["build-catalog.ts", "generate-proof.ts", "generate-readme.ts", "proof-check.ts"]);
+    expect(res.stepsRun.map((s) => s.replace(/^.*[\\/]/, ""))).toEqual([
+      "build-catalog.ts",
+      "generate-proof.ts",
+      "generate-readme.ts",
+      "generate-brick-docs.ts",
+      "proof-check.ts",
+    ]);
   });
 
   it("a failing generate-proof stops before proof-check", () => {

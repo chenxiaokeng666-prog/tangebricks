@@ -85,6 +85,8 @@
     "evidence:record-live": "node scripts/record-live-evidence.ts",
     "readme:generate": "node scripts/generate-readme.ts",
     "readme:check": "node scripts/generate-readme.ts --check",
+    "docs:bricks": "node scripts/generate-brick-docs.ts",
+    "docs:bricks:check": "node scripts/generate-brick-docs.ts --check",
     "release": "node scripts/release.ts",
     "release:check": "node scripts/release-check.ts",
     "release:prepare": "node scripts/release-prepare.ts",

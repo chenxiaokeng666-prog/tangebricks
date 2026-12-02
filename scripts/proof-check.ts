@@ -1,6 +1,7 @@
 // Verifies evidence/verdicts.json and PROOF.md by re-running offline verification into a temp dir,
 // checking inputsHash against current source/test/catalog inputs, comparing PROOF.md against generate-proof.ts,
-// checking the README's generated "What works today" section (readme:check) and checking that no stored live result in
+// checking the README's generated "What works today" section (readme:check), the brick reference pages in docs/bricks
+// (docs:bricks:check, story 4.6) and checking that no stored live result in
 // evidence/deployed changed without a new run (evidence/deployed/integrity.json).
 //
 // Usage: node scripts/proof-check.ts [--root <dir>]
@@ -11,6 +12,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseHypotheses } from "../packages/harness/src/index.ts";
 import { renderProofMarkdown, resolveBlueprintIdentity } from "./generate-proof.ts";
+import { checkBrickDocs } from "./generate-brick-docs.ts";
 import { checkReadme } from "./generate-readme.ts";
 import { checkLiveIntegrity } from "./lib/live-evidence.ts";
 import type { VerdictsFile } from "./poc-verdict.ts";
@@ -138,6 +140,9 @@ export function runProofCheckCli(argv: string[] = process.argv.slice(2)): number
   // (f) README "What works today" section must match what the evidence generates (readme:check)
   errors.push(...checkReadme(targetRoot, repoRoot));
 
+  // (g) Story 4.6: the brick reference pages (docs/bricks/) must match what the manifests and evidence generate
+  errors.push(...checkBrickDocs(targetRoot, repoRoot));
+
   if (errors.length > 0) {
     console.error("proof:check FAILED with errors:");
     for (const err of errors) console.error(`  - ${err}`);
@@ -145,7 +150,7 @@ export function runProofCheckCli(argv: string[] = process.argv.slice(2)): number
   }
 
   console.log(
-    `proof:check passed: offline hypotheses re-measured, inputsHash (${currentInputsHash.slice(0, 12)}...) verified, PROOF.md matches proof:generate, live evidence matches integrity.json, and the README section matches the evidence.`,
+    `proof:check passed: offline hypotheses re-measured, inputsHash (${currentInputsHash.slice(0, 12)}...) verified, PROOF.md matches proof:generate, live evidence matches integrity.json, the README section and the brick reference pages match the evidence.`,
   );
   return 0;
 }

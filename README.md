@@ -131,7 +131,8 @@ npm create @tangebricks@latest my-app
 cd my-app && npm run dev        # then: npx wrangler login && npm run deploy
 ```
 
-See [docs/quick-start.md](docs/quick-start.md). To work on Tangebricks itself, from a checkout:
+See [docs/quick-start.md](docs/quick-start.md). What each published brick does, how mature it is and how it fared in
+conformance and attack testing: the [brick reference](docs/bricks/README.md). To work on Tangebricks itself, from a checkout:
 
 Prerequisites: Node.js 24 or later, pnpm 10.18.
 
@@ -156,6 +157,8 @@ pnpm poc:verdict           # print the register's decision
 pnpm proof:check           # re-measure offline, check PROOF.md, live-evidence integrity and the README section
 pnpm readme:generate       # rewrite the "What works today" section from evidence
 pnpm readme:check          # fail if that section differs from the evidence
+pnpm docs:bricks           # rewrite the brick reference pages (docs/bricks) from manifests and evidence
+pnpm docs:bricks:check     # fail if a brick reference page differs from what they generate
 pnpm evidence:check        # check evidence provenance stamps
 pnpm evidence:record-live  # record a genuine live re-run in evidence/deployed/integrity.json
 pnpm release:check         # fail if live evidence older than the release's day is not labelled stale
