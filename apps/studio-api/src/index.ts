@@ -11070,13 +11070,25 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const liveSecrets = new Set(live?.secrets ?? []);
     const actions = [...applied.appliedActions];
     let secretsChanged = false;
+    /** Secret puts and deletes: each is one write call that makes a Worker version. */
+    let secretWrites = 0;
     const putVersionIds: Array<string | undefined> = [];
+    // Story 4.8: the secrets the Worker did not hold yet rode on the upload, so every version of it holds them (a first
+    // deploy never deploys a version without the access key, which Cloudflare could still route to after this reports
+    // success). They are bound already and are not put again.
+    const carried = new Set(applied.uploadedSecrets ?? []);
+    for (const name of carried) {
+      // The put path's rule: an update when the secret was bound before. The Worker lacked it before this upload (that is
+      // why it was carried; `live` is read after the upload), so only an earlier deploy's hash says it was bound.
+      const action = previousHashes[name] ? "update" : "create";
+      actions.push({ kind: "secret", name, action, summary: `Bound secret ${name} on ${scriptName} with the upload` });
+    }
     // Story 6.1: every secret put makes a new Worker version holding the secrets put before it, and the smoke check below
     // proves only that a version holding the access key answers. So the access key goes last, and is put again whenever
     // another secret changed: a keyed answer then comes from a version holding every secret of this deploy. (Before, the
     // key went first and a brick secret last: a first deploy could pass the smoke check while the version serving requests
     // still lacked BETTER_AUTH_SECRET, and a sign-up straight after the promotion answered 500.)
-    const changed = Object.keys(upload.secrets).filter((name) => !(previousHashes[name] === hashes[name] && liveSecrets.has(name)));
+    const changed = Object.keys(upload.secrets).filter((name) => !carried.has(name) && !(previousHashes[name] === hashes[name] && liveSecrets.has(name)));
     const others = changed.filter((name) => name !== ACCESS_KEY_SECRET);
     const putOrder = [...others, ...(others.length > 0 || changed.includes(ACCESS_KEY_SECRET) ? [ACCESS_KEY_SECRET] : [])].filter(
       (name) => name in upload.secrets,
@@ -11086,6 +11098,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       const put = await controlPlane.putScriptSecret(target.accountId, token, scriptName, name, value);
       putVersionIds.push(put.versionId);
       secretsChanged = true;
+      secretWrites += 1;
       actions.push({
         kind: "secret",
         name,
@@ -11099,6 +11112,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       if (!controlPlane.deleteScriptSecret) continue;
       await controlPlane.deleteScriptSecret(target.accountId, token, scriptName, name);
       secretsChanged = true;
+      secretWrites += 1;
       actions.push({ kind: "secret", name, action: "delete", summary: `Removed secret ${name} from ${scriptName}` });
     }
     // The Worker's address always comes from the account's workers.dev name, never the provisioner's placeholder (its noop
@@ -11115,7 +11129,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       // Secret puts: the ids their answers returned when every one returned one. Otherwise (no id in the answer, which is not
       // checked against the live API) the newest versions, one per write, as made by Studio just now.
       const returned = putVersionIds.length > 0 && putVersionIds.every((v) => typeof v === "string") ? (putVersionIds as string[]) : null;
-      const secretMade = returned ?? ids.slice(0, secretsChanged ? Math.min(ids.length, actions.length - applied.appliedActions.length) : 0);
+      const secretMade = returned ?? ids.slice(0, secretsChanged ? Math.min(ids.length, secretWrites) : 0);
       const made = uploaded >= 0 ? [...ids.slice(0, uploaded + 1), ...(returned ?? [])] : secretMade;
       studioVersionIds = [...new Set([...made, ...studioVersionIds])].slice(0, 50);
     }
@@ -11135,8 +11149,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         changes: actions.length,
         noChanges: actions.length === 0 && applied.noChanges,
         action: applied.action === "noop" && secretsChanged ? ("update" as const) : applied.action,
-        // each secret put or delete is one write call
-        mutatingCallCount: applied.mutatingCallCount + (actions.length - applied.appliedActions.length),
+        // each secret put or delete is one write call (a secret carried by the upload is part of the upload's)
+        mutatingCallCount: applied.mutatingCallCount + secretWrites,
       },
     };
   }
@@ -11170,7 +11184,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     else if (message.startsWith("NO_WORKERS_DEV_SUBDOMAIN")) refusal = new StudioDeployRefusal("NO_WORKERS_DEV_SUBDOMAIN", message, 422, { partial });
     else if (error instanceof CloudflareApiError)
       refusal = new StudioDeployRefusal("CLOUDFLARE_ERROR", message, 502, {
-        cloudflare: { status: error.status, codes: error.codes, details: error.details },
+        // Story 4.8: an upload carries secret values, so Cloudflare's own text is redacted like the message.
+        cloudflare: { status: error.status, codes: error.codes, details: error.details.map(hide) },
         partial,
       });
     else if (error instanceof CloudflareNetworkError) refusal = new StudioDeployRefusal("CLOUDFLARE_UNREACHABLE", message, 502, { partial });
@@ -11320,10 +11335,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         workflows: deployWorkflows,
         graphs: ctx.graphs,
         schedules: ctx.cronTriggers,
-        // Real client: secrets are synced after the upload by completeRealDeploy (changed values put, removed ones deleted).
+        // Real client: secrets are synced after the upload by completeRealDeploy (changed values put, removed ones deleted),
+        // except the ones the Worker does not hold yet, which ride on the upload (story 4.8: no version without the key).
         secrets: realUpload ? {} : ctx.configuredSecretValues,
         ...(realUpload
-          ? { workerBindings: realUpload.workerBindings, trustedVersionIds: (ctx.deployedState as PersistedDeployedState).studioVersionIds ?? [] }
+          ? {
+              uploadSecrets: realUpload.secrets,
+              workerBindings: realUpload.workerBindings,
+              trustedVersionIds: (ctx.deployedState as PersistedDeployedState).studioVersionIds ?? [],
+            }
           : {}),
         ...(realUpload && realUpload.compatibilityFlags.length > 0 ? { compatibilityFlags: realUpload.compatibilityFlags } : {}),
         envState,
@@ -14357,9 +14377,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         workflows: upload?.workflows ?? b.state.workflows ?? [],
         graphs: b.state.graphs ?? {},
         schedules: b.state.cronTriggers ?? [],
-        // Real path: secrets are synced after the upload by completeRealDeploy, as for a deploy.
+        // Real path: secrets are synced after the upload by completeRealDeploy, as for a deploy (the ones the Worker lacks ride on the upload).
         secrets: {},
-        ...(upload ? { workerBindings: upload.workerBindings, trustedVersionIds: b.previous.studioVersionIds ?? [] } : {}),
+        ...(upload ? { uploadSecrets: upload.secrets, workerBindings: upload.workerBindings, trustedVersionIds: b.previous.studioVersionIds ?? [] } : {}),
         ...(upload && upload.compatibilityFlags.length > 0 ? { compatibilityFlags: upload.compatibilityFlags } : {}),
         // Real path: what is deployed is read from the account, as for a deploy.
         envState: upload

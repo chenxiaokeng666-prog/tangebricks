@@ -289,6 +289,52 @@ describe("Studio's provisioner on the real client (createByocProvisioner + creat
     expect(JSON.stringify(cp.httpCalls)).not.toContain("k".repeat(64));
   });
 
+  test("story 4.8: uploadSecrets the Worker lacks ride on the upload, so its first version already holds them; a held one is never carried again", async () => {
+    const { fake, cp } = setup();
+    const key = "u".repeat(64);
+    const first = await apply(cp, "v1", { secrets: {}, uploadSecrets: { POC_ACCESS_KEY: key, BRICK_SECRET: "b".repeat(40) } });
+    expect(first.uploadedSecrets).toEqual(["POC_ACCESS_KEY", "BRICK_SECRET"]);
+    const script = "px-r53-proj-preview";
+    // no secret put: the one version ever deployed has both
+    expect(fake.requests.filter((r) => r.method === "PUT" && r.path.endsWith("/secrets"))).toEqual([]);
+    expect(fake.deployedVersionSecrets(script)).toEqual([{ versionId: first.versionId, secrets: ["BRICK_SECRET", "POC_ACCESS_KEY"] }]);
+    expect(fake.secretOf(script, "POC_ACCESS_KEY")).toBe(key);
+    // a new upload keeps them (keep_bindings) and carries nothing: the Worker holds both
+    const second = await apply(cp, "v2", { secrets: {}, uploadSecrets: { POC_ACCESS_KEY: key, BRICK_SECRET: "b".repeat(40) } });
+    expect(second.uploadedSecrets).toBeUndefined();
+    expect(fake.deployedVersionSecrets(script).map((v) => v.secrets)).toEqual([
+      ["BRICK_SECRET", "POC_ACCESS_KEY"],
+      ["BRICK_SECRET", "POC_ACCESS_KEY"],
+    ]);
+  });
+
+  test("story 4.8: a Worker that lost a secret, with its code unchanged, is uploaded again carrying it, never left to a lone put", async () => {
+    const { fake, cp } = setup();
+    const key = "u".repeat(64);
+    const uploadSecrets = { POC_ACCESS_KEY: key };
+    await apply(cp, "v1", { secrets: {}, uploadSecrets });
+    const script = "px-r53-proj-preview";
+    await cp.deleteScriptSecret!(target.accountId, TOKEN, script, "POC_ACCESS_KEY");
+    const before = fake.deployedVersionSecrets(script).length;
+    const again = await apply(cp, "v1", { secrets: {}, uploadSecrets });
+    expect(again.rebuiltWorker).toBe(true);
+    expect(again.uploadedSecrets).toEqual(["POC_ACCESS_KEY"]);
+    expect(
+      fake
+        .deployedVersionSecrets(script)
+        .slice(before)
+        .map((v) => v.secrets),
+    ).toEqual([["POC_ACCESS_KEY"]]);
+    expect(fake.secretOf(script, "POC_ACCESS_KEY")).toBe(key);
+  });
+
+  test("story 4.8: a secret is never a deploy binding", async () => {
+    const { cp } = setup();
+    await expect(apply(cp, "v1", { workerBindings: [{ type: "secret_text", name: "POC_ACCESS_KEY", text: "x".repeat(64) }] })).rejects.toThrow(
+      /a secret is never a deploy binding/,
+    );
+  });
+
   test("a redeploy with nothing changed is a no-op with zero write calls", async () => {
     const { cp } = setup();
     await apply(cp, "v1");

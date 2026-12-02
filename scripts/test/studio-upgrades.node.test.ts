@@ -5,7 +5,7 @@ import type { Catalog } from "../../packages/assembler/src/index.ts";
 import { diffAssembledProjects, lockOfFiles, upgradeAckKey } from "../../packages/assembler/src/index.ts";
 import { catalog as shipped } from "../../packages/assembler/catalog.generated.ts";
 import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
-import { KEY_HEADER } from "../../packages/deploy/src/worker/gate.ts";
+import { KEY_HEADER, MIN_KEY_LENGTH, createGatedWorker } from "../../packages/deploy/src/worker/gate.ts";
 import { createStudioCall } from "../lib/live-studio.ts";
 import { createNodeStudioEnv } from "../lib/studio-node-env.ts";
 import { releaseBundleSources } from "../lib/upgrade-drill.ts";
@@ -38,7 +38,10 @@ const [maj, min, pat] = A.split(".").map(Number) as [number, number, number];
 const B = `${maj}.${min}.${pat + 1}`;
 const C = `${maj + 1}.0.0`;
 
-async function world() {
+/** Story 4.8: a stand-in for Cloudflare's answer to one request; null passes it on to the fake. */
+type CloudflareIntercept = (request: Request) => Promise<Response | null>;
+
+async function world(options: { intercept?: CloudflareIntercept } = {}) {
   const fake = createFakeCloudflare({ token: TOKEN, accountId: ACCOUNT, tokenKind: "user" });
   /** The names of the Worker secrets Studio puts, in the order it puts them. */
   const secretPuts: string[] = [];
@@ -46,7 +49,7 @@ async function world() {
     if (request.method === "PUT" && /\/workers\/scripts\/[^/]+\/secrets$/.test(new URL(request.url).pathname)) {
       secretPuts.push(String(((await request.clone().json()) as { name?: unknown }).name));
     }
-    return fake.fetch(request);
+    return (await options.intercept?.(request)) ?? fake.fetch(request);
   };
   const studio = createNodeStudioEnv({ rootSecret: ROOT });
   closers.push(() => studio.close());
@@ -108,6 +111,19 @@ async function world() {
     return upgrades;
   };
   return { fake, studio, studioOn, call, session, orgId, lockIn, filesIn, versionOf, acceptUpgrade, bundled, secretPuts };
+}
+
+/** Story 4.8: the deployed Worker's gate (the real one), in front of an app that always answers. */
+const gate = createGatedWorker({ app: { fetch: () => new Response("ok") }, demoHtml: "" });
+
+/** What each version answers a keyed GET /healthz with, running the real gate with that version's own secrets. */
+async function gateAnswers(w: Awaited<ReturnType<typeof world>>, script: string, versions: Array<{ versionId: string }>, key: string) {
+  const out: Array<{ versionId: string; status: number }> = [];
+  for (const v of versions) {
+    const res = await gate.fetch(new Request("https://w.test/healthz", { headers: { [KEY_HEADER]: key } }), w.fake.versionSecretEnv(script, v.versionId), {});
+    out.push({ versionId: v.versionId, status: res.status });
+  }
+  return out;
 }
 
 /** The first deployment of an environment whose build runs this version of the brick. */
@@ -514,15 +530,15 @@ describe("Studio brick upgrades (story 6.1)", () => {
         );
       expect((await store("first-value-0123456789")).status).toBe(200);
       expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).status).toBe(200);
-      expect(w.secretPuts.at(-1)).toBe("POC_ACCESS_KEY");
-      expect(w.secretPuts).toContain("PX_DRILL_SECRET");
-      expect(w.secretPuts.indexOf("PX_DRILL_SECRET")).toBeLessThan(w.secretPuts.indexOf("POC_ACCESS_KEY"));
-      // the promotion of that build: production gets every secret before its key, too
-      w.secretPuts.length = 0;
+      // Story 4.8: a first deploy carries every secret on its upload, so nothing is put and every version holds them all.
+      expect(w.secretPuts).toEqual([]);
+      const carried = (name: string) =>
+        ((w.fake.metadataOf(name)?.bindings ?? []) as Array<{ type: string; name: string }>).filter((b) => b.type === "secret_text").map((b) => b.name);
+      expect(carried(`px-${PROJECT}-preview`)).toEqual(expect.arrayContaining(["POC_ACCESS_KEY", "PX_DRILL_SECRET"]));
+      // the promotion of that build: production's first upload carries every secret, too
       expect((await w.call("POST", `${P}/production/promote`, {}, session, orgId)).status).toBe(200);
-      expect(w.secretPuts.at(-1)).toBe("POC_ACCESS_KEY");
-      expect(w.secretPuts.filter((n) => n === "POC_ACCESS_KEY")).toHaveLength(1);
-      expect(w.secretPuts).toContain("PX_DRILL_SECRET");
+      expect(w.secretPuts).toEqual([]);
+      expect(carried(`px-${PROJECT}-production`)).toEqual(expect.arrayContaining(["POC_ACCESS_KEY", "PX_DRILL_SECRET"]));
       // only a brick secret changes: it is put, then the (unchanged) key again, so the keyed check still proves it
       w.secretPuts.length = 0;
       expect((await store("second-value-0123456789")).status).toBe(200);
@@ -532,6 +548,93 @@ describe("Studio brick upgrades (story 6.1)", () => {
       w.secretPuts.length = 0;
       expect((await w.call("POST", `${P}/preview/deploy`, {}, session, orgId)).body.action).toBe("noop");
       expect(w.secretPuts).toEqual([]);
+    },
+  );
+
+  test(
+    "story 4.8 FIRST_DEPLOY_RACE: once a first deploy reports success, every version Cloudflare may still serve holds the access key, so no request gets the keyless 503",
+    { timeout: 120_000 },
+    async () => {
+      // A secret put makes and deploys a new version (the fake gives each version its own env). Before story 4.8 the first
+      // upload went out with no secrets and they were put one at a time, the key last: the smoke check passed on the last
+      // version, but the upload's version (and every one before the key) had been deployed without it, and a request the
+      // edge still routed there got the gate's 503 "this deployment has no access key configured".
+      const w = await world();
+      const P = `/api/projects/${PROJECT}/environments`;
+      const deployed = await w.call("POST", `${P}/preview/deploy`, {}, w.session, w.orgId);
+      expect(deployed.status, JSON.stringify(deployed.body).slice(0, 400)).toBe(200);
+      const script = `px-${PROJECT}-preview`;
+      const key = w.fake.secretOf(script, "POC_ACCESS_KEY")!;
+      expect(key.length).toBeGreaterThanOrEqual(MIN_KEY_LENGTH);
+      const served = w.fake.deployedVersionSecrets(script);
+      expect(served.length).toBeGreaterThan(0);
+      // Every deployed version's answer to a keyed request, from the real gate run with that version's own env.
+      expect(await gateAnswers(w, script, served, key)).toEqual(served.map((v) => ({ versionId: v.versionId, status: 200 })));
+      // The gate is still fail-closed: an env without the key answers the keyless 503.
+      const keyless = await gate.fetch(new Request("https://w.test/healthz", { headers: { [KEY_HEADER]: key } }), {}, {});
+      expect(keyless.status).toBe(503);
+      expect(await keyless.json()).toEqual({ error: "this deployment has no access key configured" });
+
+      // The Worker loses its key out of band (or a failed earlier deploy left it without one), and the code is unchanged:
+      // the redeploy uploads again carrying the key, and no version it deploys lacks it.
+      const lost = await w.fake.fetch(
+        new Request(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${script}/secrets/POC_ACCESS_KEY`, {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${TOKEN}` },
+        }),
+      );
+      expect(lost.status).toBe(200);
+      const before = w.fake.deployedVersionSecrets(script).length;
+      w.secretPuts.length = 0;
+      const redeployed = await w.call("POST", `${P}/preview/deploy`, {}, w.session, w.orgId);
+      expect(redeployed.status, JSON.stringify(redeployed.body).slice(0, 400)).toBe(200);
+      expect(w.secretPuts).toEqual([]);
+      const during = w.fake.deployedVersionSecrets(script).slice(before);
+      expect(during.length).toBeGreaterThan(0);
+      const rekey = w.fake.secretOf(script, "POC_ACCESS_KEY")!;
+      expect(await gateAnswers(w, script, during, rekey)).toEqual(during.map((v) => ({ versionId: v.versionId, status: 200 })));
+    },
+  );
+
+  test(
+    "story 4.8: a Cloudflare refusal of an upload that quotes its secret values never shows them in the answer or the audit log",
+    { timeout: 120_000 },
+    async () => {
+      let quoted: string[] = [];
+      const w = await world({
+        // Cloudflare refuses the upload with an error that echoes its metadata, secret values included.
+        intercept: async (request) => {
+          const path = new URL(request.url).pathname;
+          if (request.method !== "PUT" || !/\/workers\/scripts\/[^/]+$/.test(path)) return null;
+          const meta = JSON.parse(await ((await request.clone().formData()).get("metadata") as Blob).text()) as {
+            bindings: Array<{ type: string; text?: string }>;
+          };
+          quoted = meta.bindings.filter((b) => b.type === "secret_text").map((b) => String(b.text));
+          return new Response(
+            JSON.stringify({ success: false, errors: [{ code: 10021, message: `invalid metadata: ${quoted.join(", ")}` }], messages: [], result: null }),
+            {
+              status: 400,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        },
+      });
+      const P = `/api/projects/${PROJECT}/environments`;
+      const failed = await w.call("POST", `${P}/preview/deploy`, {}, w.session, w.orgId);
+      expect(failed.status).toBe(502);
+      expect((failed.body.error as { code?: string }).code).toBe("CLOUDFLARE_ERROR");
+      expect(quoted.length).toBeGreaterThan(0);
+      const audit = await w.studio.env.STUDIO_DB.prepare("SELECT details_json FROM studio_audit_log WHERE project_id = ?")
+        .bind(PROJECT)
+        .all<{ details_json: string | null }>();
+      const auditText = (audit.results ?? []).map((r) => r.details_json ?? "").join("\n");
+      expect(auditText).toContain("CLOUDFLARE_ERROR");
+      const answer = JSON.stringify(failed.body);
+      expect(answer).toContain("invalid metadata");
+      for (const value of quoted) {
+        expect(answer).not.toContain(value);
+        expect(auditText).not.toContain(value);
+      }
     },
   );
 

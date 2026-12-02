@@ -227,7 +227,7 @@ export const UNUSED_ALLOWLIST: readonly UnusedAllowance[] = [
   },
   { file: "packages/deploy/src/worker/proof-bricks.ts", kind: "duplicates", names: ["PROOF_BRICKS|fixtureManifests"], reason: REASON.proofInput },
   { file: "packages/deploy/src/worker/proof-bricks.ts", kind: "exports", names: ["fixtureManifests", "fixtureExecutors"], reason: REASON.proofInput },
-  { file: "packages/deploy/test/support/fake-cloudflare.ts", kind: "types", names: ["ScriptVersion", "Deployment"], reason: REASON.proofInput },
+  { file: "packages/deploy/test/support/fake-cloudflare.ts", kind: "types", names: ["Deployment"], reason: REASON.proofInput },
   {
     file: "packages/gateway-adapters/src/delivery-http.ts",
     kind: "exports",

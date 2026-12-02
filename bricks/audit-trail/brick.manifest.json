@@ -26,6 +26,7 @@
     "displayName": "Audit Trail & Compliance Ledger",
     "category": "governance",
     "summary": "Immutable admin audit ledger and SOC2 CSV exports.",
+    "keywords": ["audit", "history", "activity", "log", "compliance", "events", "logging"],
     "maturity": "production",
     "behaviourTest": "test/audit.test.ts"
   },

@@ -402,9 +402,18 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
       ];
       const seen = new Set<string>();
       for (const b of bindings) {
-        if (b.type === "secret_text") throw new Error(`binding ${String(b.name)}: secrets are set with putScriptSecret, never in an upload's metadata`);
+        if (b.type === "secret_text")
+          throw new Error(
+            `binding ${String(b.name)}: a secret is never a deploy binding: it rides on the upload as input.secrets (one the Worker lacks) or goes through putScriptSecret`,
+          );
         if (seen.has(String(b.name))) throw new Error(`binding ${String(b.name)} is declared twice`);
         seen.add(String(b.name));
+      }
+      // Story 4.8: secrets the Worker does not hold yet ride on the upload, so no version of it is ever deployed without them.
+      for (const [name, text] of Object.entries(input.secrets ?? {})) {
+        if (seen.has(name)) throw new Error(`binding ${name} is declared twice`);
+        seen.add(name);
+        bindings.push({ type: "secret_text", name, text });
       }
       // Story 3.1: static assets go up first (direct upload); the completion token and an ASSETS binding ride on the upload.
       const hasAssets = Boolean(input.assets && input.assets.length > 0);
@@ -426,7 +435,8 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
           ...(input.compatibilityFlags && input.compatibilityFlags.length > 0 ? { compatibility_flags: input.compatibilityFlags } : {}),
           ...(assetsUpload ? assetsMetadata(assetsUpload.completionJwt) : {}),
           bindings,
-          // Secrets were set separately (PUT .../secrets) and are kept by type across uploads; the upload never carries them.
+          // Secrets the Worker already holds were set separately (PUT .../secrets) and are kept by type across uploads; the
+          // upload carries only the ones it does not hold yet (input.secrets).
           keep_bindings: ["secret_text", "secret_key"],
           annotations: { "workers/message": `${ANNOTATION_PREFIX}${input.sha256}` },
         },
