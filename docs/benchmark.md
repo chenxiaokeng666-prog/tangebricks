@@ -159,6 +159,9 @@ Each run is added to the results file by run id, and the kill rule is evaluated 
 - The preview address with the account's workers.dev subdomain redacted, whether preview was deployed, and the code of
   the last refused preview deploy.
 - The twelve checks, the final blueprint (so change-live-app can replay it), and the teardown result.
+- `tail` (when preview was deployed): a live tail of the preview Worker is open while the run is scored, and closed and
+  deleted before the teardown. It records the event count and up to 5 failed requests (5xx, exceptions, error logs),
+  scrubbed of secrets, or why the tail could not open. It is diagnostic only: no check reads it.
 - A run is `incomplete`, with the reason, when the wall-time or budget cap stopped the CLI, the CLI failed, the owner
   stopped a stalled agent, or teardown left something behind. It is still scored on what exists. `incompleteKind` says
   why: `infra` (the harness or the CLI process failed), `agent` (a cap, or the CLI's own error result), `owner-stalled`

@@ -99,7 +99,7 @@ describe("opening a tail", () => {
     expect(connected).toBe(false);
   });
 
-  test("a socket that never opens times out; close is idempotent and deletes the tail once", async () => {
+  test("a socket that never opens times out and its tail is deleted; close is idempotent and deletes the tail once", async () => {
     const calls: string[] = [];
     const cloudflareFetch = async (request: Request) => {
       calls.push(`${request.method} ${new URL(request.url).pathname}`);
@@ -111,6 +111,11 @@ describe("opening a tail", () => {
     await expect(
       openWorkerTail({ cloudflareFetch, accountId: "a", token: "t", scriptName: "px-app-preview", connect: () => silent, openTimeoutMs: 20 }),
     ).rejects.toThrow(/did not open within 20 ms/);
+    // the tail it made on Cloudflare is deleted, not left to expire
+    expect(calls.splice(0)).toEqual([
+      "POST /client/v4/accounts/a/workers/scripts/px-app-preview/tails",
+      "DELETE /client/v4/accounts/a/workers/scripts/px-app-preview/tails/tail-1",
+    ]);
     const opening = { addEventListener: (type: string, fn: () => void) => type === "open" && queueMicrotask(fn), close() {} } as unknown as TailSocket;
     const tail = await openWorkerTail({ cloudflareFetch, accountId: "a", token: "t", scriptName: "px-app-preview", connect: () => opening });
     await Promise.all([tail.close(), tail.close()]);

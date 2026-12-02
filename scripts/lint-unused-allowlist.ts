@@ -76,10 +76,10 @@ export const UNUSED_ALLOWLIST: readonly UnusedAllowance[] = [
   {
     file: "bricks/credit-wallet/test/support/cephlow-control.ts",
     kind: "exports",
-    names: ["CEPHLOW2_SCHEMA", "cephlowVerify", "cephlowDeduct"],
+    names: ["CEPHLOW_SCHEMA", "cephlowVerify", "cephlowDeduct"],
     reason: REASON.proofInput,
   },
-  { file: "bricks/credit-wallet/test/support/workload.ts", kind: "exports", names: ["CEPHLOW2_TABLES"], reason: REASON.proofInput },
+  { file: "bricks/credit-wallet/test/support/workload.ts", kind: "exports", names: ["CEPHLOW_TABLES"], reason: REASON.proofInput },
   { file: "bricks/credit-wallet/test/support/workload.ts", kind: "types", names: ["LedgerRow"], reason: REASON.proofInput },
   { file: "bricks/webhook-gateway/src/presets.ts", kind: "duplicates", names: ["PRESETS|WEBHOOK_PRESETS"], reason: REASON.presetsAlias },
   {

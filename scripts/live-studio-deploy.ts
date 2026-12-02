@@ -78,6 +78,10 @@
 // the one before it remains. No model call, no payment, no R2; two D1 databases. Its evidence is
 // studio-rollback-drill-result.json and studio-rollback-drill-calls.json.
 //
+// Story 6.12: every reference-ai-saas run (with or without --auth-profile-check) opens a live tail of its own preview Worker
+// after the first deploy and records its failed requests, scrubbed, as steps.tail (diagnostics only: no verdict changes; a
+// tail that cannot open is noted and the run goes on); it is closed and deleted before the teardown on every path.
+//
 // --auth-profile-check (story 6.17, opt-in, reference-ai-saas only; not with --upgrade-check, --rollback-check or
 // --eject-check): the reference app runs core-auth's "free" auth profile (passwordless; this is the default reference proof's
 // own flow since story 6.17: a password sign-up and a password reset are refused with 403 PASSWORDS_DISABLED, the user
@@ -191,9 +195,10 @@ import {
   readOutbox,
   signInByEmailCode,
   tailFailures,
+  tailRecord,
 } from "./lib/auth-profile-drill.ts";
 import { SoftwareAuthenticator } from "../bricks/core-auth/test/support/software-authenticator.ts";
-import type { OutboxAccess, TailSocket, WorkerTail } from "./lib/auth-profile-drill.ts";
+import type { OutboxAccess, TailRecord, TailSocket, WorkerTail } from "./lib/auth-profile-drill.ts";
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
 export { LiveProofRefusal, createGuardedFetch, nodeBundler, runTeardownOnly } from "./lib/live-studio.ts";
@@ -808,8 +813,10 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     return { status: res.status, body: json };
   };
 
-  /** Story 6.17: tails opened by --auth-profile-check, closed in the finally whatever happens. */
+  /** Story 6.17: tails opened by the reference flow, closed in the finally whatever happens. */
   const openTails: WorkerTail[] = [];
+  /** Story 6.12: the reference flow's always-on tail (or why it could not open), recorded as steps.tail in the finally. */
+  let referenceTail: { tail: WorkerTail; closed: () => boolean } | { error: string } | null = null;
   try {
     // the invoice-flow proof runs steps 1-6; the core-auth proof (story 1.19) leaves this block after step 1
     proof: {
@@ -1074,20 +1081,35 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
             if (!found) throw new LiveProofRefusal(`the preview database ${dbName} was not found`);
             return rest.queryDatabase(found.uuid, statements);
           },
-          openTail: deps.authProfileCheck
-            ? async (scriptName) => {
-                // Only this run's own Worker (the write guard refuses a tail of any other); closed again in the finally below.
-                const opened = await openWorkerTail({
-                  cloudflareFetch: guardedFetch,
-                  accountId,
-                  token,
-                  scriptName,
-                  connect: deps.connectTail ?? nodeTailSocket,
-                });
-                openTails.push(opened);
-                return opened;
-              }
-            : null,
+          // Story 6.12: the tail is always open in the reference flow (diagnostics only: its failed requests go into
+          // steps.tail and change no verdict); --auth-profile-check also runs its CPU checks on it.
+          openTail: async (scriptName) => {
+            // Only this run's own Worker (the write guard refuses a tail of any other); closed again in the finally below.
+            try {
+              const opened = await openWorkerTail({
+                cloudflareFetch: guardedFetch,
+                accountId,
+                token,
+                scriptName,
+                connect: deps.connectTail ?? nodeTailSocket,
+              });
+              openTails.push(opened);
+              let closedByRun = false;
+              const wrapped: WorkerTail = {
+                events: opened.events,
+                close: () => {
+                  closedByRun = true;
+                  return opened.close();
+                },
+              };
+              referenceTail = { tail: wrapped, closed: () => closedByRun };
+              return wrapped;
+            } catch (error) {
+              referenceTail = { error: hide(error instanceof Error ? error.message : String(error)).slice(0, 300) };
+              throw error;
+            }
+          },
+          authProfileCheck: deps.authProfileCheck === true,
         });
         result.completed = true;
         break proof;
@@ -1312,6 +1334,20 @@ export async function runLiveStudioDeploy(deps: LiveStudioDeployDeps): Promise<L
     );
     say(`stopped: ${result.stoppedBecause}`);
   } finally {
+    // Story 6.12: the reference flow's tail is recorded (scrubbed failed requests, diagnostics only) on every path, before
+    // it closes. A tail still open gets a few seconds first: its events arrive after the requests.
+    if (referenceTail) {
+      const ref = referenceTail as { tail: WorkerTail; closed: () => boolean } | { error: string };
+      if ("error" in ref) steps.tail = { opened: false, error: ref.error } satisfies TailRecord;
+      else {
+        try {
+          if (!ref.closed()) await sleep(Math.min(5_000, pollTimeoutMs));
+        } catch {
+          // a failed wait only means fewer events
+        }
+        steps.tail = tailRecord(ref.tail, hide);
+      }
+    }
     // Story 6.17: a tail still open (a check failed before step 7) is closed and deleted before the teardown.
     for (const tail of openTails.splice(0)) await tail.close();
     // ---- 7. teardown: exactly what the ledger lists, then a read that nothing of ours is left
@@ -1717,11 +1753,14 @@ async function runReferenceAppProof(p: {
   /** Story 3.5: a D1 query on this run's own preview database (the guarded client). */
   queryPreviewDatabase: (statements: Array<{ sql: string; params?: unknown[] }>) => Promise<Array<{ results: Record<string, unknown>[] }>>;
   /**
-   * Story 6.17 (--auth-profile-check): opens a live tail of this run's own preview Worker (by script name); null without the
-   * flag. The tail is opened after the first deploy creates the Worker and before any auth request and the page-change
-   * redeploy; its events are checked for CPU-limit failures on /api/auth/*.
+   * Story 6.17: opens a live tail of this run's own preview Worker (by script name). The tail is opened after the first
+   * deploy creates the Worker and before any auth request and the page-change redeploy. Story 6.12: always opened, for
+   * diagnostics (the driver records its failed requests as steps.tail); a tail that cannot open is noted there and the run
+   * goes on, except under --auth-profile-check, whose CPU checks need it.
    */
-  openTail: ((scriptName: string) => Promise<WorkerTail>) | null;
+  openTail: (scriptName: string) => Promise<WorkerTail>;
+  /** Story 6.17 (--auth-profile-check): the tail's events are checked for CPU-limit failures on /api/auth/*. */
+  authProfileCheck: boolean;
 }): Promise<void> {
   const { call, session, orgId, project, steps, must, say } = p;
 
@@ -1838,14 +1877,26 @@ async function runReferenceAppProof(p: {
   must("preview /healthz without the key", health === 200, { health });
   say(`3. preview deployed by the owner -> ${url} (/healthz without the key: ${health})`);
 
-  // ---- 3-tail. story 6.17 (--auth-profile-check): the tail opens now, before any auth request and before the redeploy
+  // ---- 3-tail. the tail opens now, before any auth request and before the redeploy. Story 6.12: always, for diagnostics
+  // (a tail that cannot open is recorded and the run goes on); story 6.17 (--auth-profile-check): its CPU checks use it.
   let tail: WorkerTail | null = null;
-  if (p.openTail) {
+  {
     p.setPhase("tail");
     const scriptName = new URL(url).hostname.split(".")[0]!;
-    tail = await p.openTail(scriptName);
-    steps.cpuTail = { opened: true, script: scriptName };
-    say(`3-tail. live tail of ${scriptName} open (before the auth requests and the page-change redeploy)`);
+    let opened: WorkerTail | null = null;
+    try {
+      opened = await p.openTail(scriptName);
+    } catch (error) {
+      if (p.authProfileCheck) throw error;
+      say(`3-tail. no live tail of ${scriptName} (diagnostics only; the run goes on)`);
+    }
+    if (opened) {
+      if (p.authProfileCheck) {
+        tail = opened;
+        steps.cpuTail = { opened: true, script: scriptName };
+      }
+      say(`3-tail. live tail of ${scriptName} open (before the auth requests and the page-change redeploy)`);
+    }
   }
   /** Story 6.17: the outbox, read with the preview's access key (the browser client never sends it). */
   const outboxAccess = {

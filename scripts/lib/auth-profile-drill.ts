@@ -272,6 +272,23 @@ export function tailFailures(events: TailEvent[], pathPrefix: string, redact?: (
   return out;
 }
 
+/**
+ * Story 6.12: what a run keeps of its always-on diagnostic tail: whether it opened (or why not), how many events it saw,
+ * and up to 5 failed requests on any path, scrubbed (see tailFailures). Diagnostics only: it decides no verdict.
+ */
+export interface TailRecord {
+  opened: boolean;
+  events?: number;
+  failures?: TailFailure[];
+  error?: string;
+}
+
+/** Story 6.12: the record of an open tail (it does not close it): its event count and failed requests under "/", scrubbed. */
+export function tailRecord(tail: Pick<WorkerTail, "events">, redact?: (t: string) => string): TailRecord {
+  const failures = tailFailures(tail.events, "/", redact);
+  return { opened: true, events: tail.events.length, ...(failures.length > 0 ? { failures } : {}) };
+}
+
 /** The outcomes Cloudflare records when a Worker is stopped for its resource limits. */
 const LIMIT_OUTCOMES = new Set(["exceededCpu", "exceededMemory", "exceededResources"]);
 
@@ -356,7 +373,7 @@ export async function openWorkerTail(p: {
       // not an event (a keep-alive or a Blob we cannot read synchronously): skipped
     }
   });
-  await new Promise<void>((resolve, reject) => {
+  const opened = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error(`the tail of ${p.scriptName} did not open within ${p.openTimeoutMs ?? 15_000} ms`)),
       p.openTimeoutMs ?? 15_000,
@@ -370,6 +387,18 @@ export async function openWorkerTail(p: {
       reject(new Error(`the tail of ${p.scriptName} could not connect`));
     });
   });
+  try {
+    await opened;
+  } catch (error) {
+    // The tail exists on Cloudflare but its socket never opened: close the socket and delete the tail before giving up.
+    try {
+      socket.close();
+    } catch {
+      // never opened
+    }
+    await p.cloudflareFetch(new Request(`${base}/${encodeURIComponent(id)}`, { method: "DELETE", headers })).catch(() => undefined);
+    throw error;
+  }
   const closeOnce = async (): Promise<{ deleted: boolean }> => {
     try {
       socket.close();

@@ -55,6 +55,8 @@ import { auditCliCheck } from "./lib/app-audit-check.ts";
 import { SUMMARY_TEMPLATE, judgeFinalSummary } from "./lib/final-summary.ts";
 import { serveStudioOverHttp } from "./lib/studio-http.ts";
 import type { StudioHttpServer } from "./lib/studio-http.ts";
+import { nodeTailSocket, openWorkerTail, tailRecord } from "./lib/auth-profile-drill.ts";
+import type { TailSocket, WorkerTail } from "./lib/auth-profile-drill.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const PRIVATE_BENCHMARK_DIR = join(repoRoot, "_bmad-output", "initiative-projectx-roadmap", "benchmark");
@@ -928,6 +930,16 @@ const ChangeSchema = z.strictObject({
   agentFlaggedUnsupported: z.boolean(),
 });
 
+/** Story 6.12: one failed request the preview Worker's tail saw during scoring (scrubbed; see tailFailures). */
+const TailFailureSchema = z.strictObject({
+  method: z.string(),
+  path: z.string(),
+  outcome: z.string(),
+  status: z.number().int().nullable(),
+  exceptions: z.array(z.strictObject({ name: z.string(), message: z.string(), stack: z.array(z.string()) })),
+  errorLogs: z.array(z.string()),
+});
+
 export const RunRecordSchema = z.strictObject({
   runId: z.string().min(1),
   task: z.enum(["brief", "change-live-app"]),
@@ -1023,6 +1035,19 @@ export const RunRecordSchema = z.strictObject({
   /** The final blueprint (Studio's export bundle), so change-live-app can stand the same app up again. Private. */
   blueprint: z.unknown().nullable(),
   teardown: TeardownSchema.nullable(),
+  /**
+   * Story 6.12: the live tail of the deployed preview Worker, open while the run is scored: how many events it saw and up to
+   * 5 failed requests (scrubbed), or why it could not open. Diagnostics only (no check reads it); absent when nothing was
+   * deployed, and in records made before 6.12.
+   */
+  tail: z
+    .strictObject({
+      opened: z.boolean(),
+      events: z.number().int().min(0).optional(),
+      failures: z.array(TailFailureSchema).optional(),
+      error: z.string().optional(),
+    })
+    .optional(),
   /** Set when an older record was upgraded on load: the fields it lacked were filled with honest defaults. */
   schemaNote: z.string().optional(),
   /** Set when the run's cost totals were corrected after it was recorded (see repairRunCosts). */
@@ -1810,6 +1835,8 @@ export interface AgentBenchDeps {
    * test Studio). They are left alone: never written to, not refused as unledgered, not counted as left behind.
    */
   foreignResources?: Array<{ kind: string; name: string }>;
+  /** Story 6.12: how the scoring tail's WebSocket is opened (Node's WebSocket by default; a fake offline). */
+  connectTail?: (url: string) => TailSocket;
 }
 
 export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
@@ -1943,6 +1970,8 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
   let server: StudioHttpServer | null = null;
   let owner: ReturnType<typeof startOwnerLoop> | null = null;
   const workRoot = mkdtempSync(join(deps.workRoot ?? tmpdir(), "px-bench-"));
+  /** Story 6.12: the deployed preview's tail while the run is scored (or why it could not open); recorded and closed before the teardown. */
+  let scoringTail: { tail: WorkerTail } | { error: string } | null = null;
 
   try {
     phase = "connect";
@@ -2180,6 +2209,28 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
     record.previewUrl = preview.url;
     record.deployed = preview.deployed;
     record.deployRefusal = preview.deployed ? null : preview.refusal;
+    // Story 6.12: with a preview deployed, its Worker is tailed while it is scored (diagnostics only: the failed requests,
+    // such as a 503 mid-check, are recorded in record.tail and no verdict reads them). A tail that cannot open is noted.
+    if (preview.deployed && preview.url) {
+      phase = "tail";
+      const scriptName = new URL(preview.url).hostname.split(".")[0]!;
+      try {
+        scoringTail = {
+          tail: await openWorkerTail({
+            cloudflareFetch: guarded.guardedFetch,
+            accountId,
+            token,
+            scriptName,
+            connect: deps.connectTail ?? nodeTailSocket,
+          }),
+        };
+        say(`5-tail. live tail of ${scriptName} open while the run is scored`);
+      } catch (error) {
+        scoringTail = { error: hide(error instanceof Error ? error.message : String(error)).slice(0, 300) };
+        say(`5-tail. no live tail of ${scriptName} (diagnostics only; scoring goes on)`);
+      }
+      phase = "score";
+    }
     if (deps.task === "brief") {
       try {
         record.checks = await scoreRun(ctx, preview);
@@ -2212,6 +2263,15 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
       if (stats) record.ownerReview = ownerReviewOf(stats);
     }
     if (server) await server.close().catch(() => undefined);
+    // Story 6.12: the scoring tail is recorded (its events arrive a few seconds after the requests), then closed and
+    // deleted, before the teardown, on every path.
+    const tailState = scoringTail as { tail: WorkerTail } | { error: string } | null;
+    if (tailState && "error" in tailState) record.tail = { opened: false, error: tailState.error };
+    else if (tailState) {
+      await sleep(5_000).catch(() => undefined);
+      record.tail = tailRecord(tailState.tail, hide);
+      await tailState.tail.close();
+    }
     phase = "teardown";
     try {
       record.teardown = await teardownAndVerify(rest, ledger, foreign);
