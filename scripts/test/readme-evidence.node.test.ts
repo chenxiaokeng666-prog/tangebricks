@@ -159,7 +159,7 @@ describe("live evidence staleness (STALE_LABEL)", () => {
     const text = ["## [Unreleased]", "", "## [0.3.0] - 2026-12-05", "", "## [0.1.0] - 2026-11-21", ""].join("\n");
     expect(latestReleaseFromChangelog(text)).toEqual({ version: "0.3.0", date: "2026-12-05" });
     expect(latestReleaseFromChangelog("## [Unreleased]\n")).toBeUndefined();
-    expect(readLatestRelease(repoRoot, repoRoot)).toEqual({ version: "0.3.0", date: "2026-11-24" });
+    expect(readLatestRelease(repoRoot, repoRoot)).toEqual({ version: "0.4.0", date: "2026-12-02" });
   });
 
   it("the generated section depends on committed files only: same inputs, same output", () => {
@@ -311,7 +311,7 @@ describe("release:check", () => {
     const unlabelled = text.replace(liveRow, liveRow.replace(`**stale (run ${run.runDate})**`, `current (run ${run.runDate})`));
     const hypRow = unlabelled.split("\n").find((l) => l.startsWith(`| ${run.key} |`) && !l.includes("whole hypothesis"))!;
     expect(hypRow).toContain(`stale (run ${run.runDate})`);
-    const problems = findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), "2026-11-21T00:00:00Z");
+    const problems = findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), `${readLatestRelease(repoRoot, repoRoot)!.date}T00:00:00Z`);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(run.key);
   });
