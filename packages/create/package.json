@@ -1,0 +1,50 @@
+{
+  "name": "@tangebricks/create",
+  "version": "0.0.0",
+  "private": true,
+  "description": "npm create @tangebricks: a new Cloudflare Workers app from a Tangebricks preset, with npm run dev and npm run deploy.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tangebricks/tangebricks.git",
+    "directory": "packages/create"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "create-tangebricks": "./src/bin.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "types": "./dist/index.d.ts",
+    "bin": {
+      "create-tangebricks": "./dist/bin.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node scripts/build-templates.ts",
+    "prepack": "pnpm run build"
+  },
+  "devDependencies": {
+    "@tangebricks/assembler": "workspace:*",
+    "@tangebricks/cli": "workspace:*"
+  }
+}

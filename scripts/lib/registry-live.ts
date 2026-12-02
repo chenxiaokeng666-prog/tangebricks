@@ -220,9 +220,12 @@ export async function runRegistryLive(deps: RegistryLiveDeps): Promise<RegistryL
   return result;
 }
 
-/** Only teardown: removes what an interrupted run's ledger lists, through the same guard. */
+/**
+ * Only teardown: removes what an interrupted run's ledger lists, through the same guard. `ownSuffix` is the drill's own
+ * name after the run prefix ("registry"; story 4.4's create drill passes "create").
+ */
 export async function runRegistryTeardown(
-  deps: Pick<RegistryLiveDeps, "credentials" | "cloudflareFetch" | "ledgerStore" | "sleep">,
+  deps: Pick<RegistryLiveDeps, "credentials" | "cloudflareFetch" | "ledgerStore" | "sleep"> & { ownSuffix?: string },
 ): Promise<{ removed: string[]; leftBehind: string[] }> {
   const data = deps.ledgerStore.read();
   if (!data) return { removed: [], leftBehind: [] };
@@ -230,7 +233,7 @@ export async function runRegistryTeardown(
   const guardedFetch = createGuardedFetch({
     fetch: deps.cloudflareFetch,
     accountId: deps.credentials.accountId,
-    ownPrefix: `px-${studioTestProject(ledger.suffix)}-registry`,
+    ownPrefix: `px-${studioTestProject(ledger.suffix)}-${deps.ownSuffix ?? "registry"}`,
     ledger,
     log: [],
     phase: () => "teardown",

@@ -133,6 +133,8 @@ export function createGuardedFetch(params: {
     { method: "PUT", sub: /^\/schedules$/ },
     { method: "POST", sub: /^\/subdomain$/ },
     { method: "PATCH", sub: /^\/settings$/ },
+    // Story 4.4: wrangler deploy's non-versioned settings of this run's own Worker (its service tags), inspected below.
+    { method: "PATCH", sub: /^\/script-settings$/ },
     // Story 3.1: the static-assets upload session of this run's own Worker.
     { method: "POST", sub: /^\/assets-upload-session$/ },
     // Story 6.17 (--auth-profile-check): a live tail of this run's own Worker (it only reads its events) and its removal.
@@ -207,6 +209,17 @@ export function createGuardedFetch(params: {
         // an upload (a script or a version) and a settings change are inspected for what they bind to
         if ((method === "PUT" && !sub) || (method === "POST" && sub === "/versions") || (method === "PATCH" && sub === "/settings")) {
           inspectUploadMetadata(await readMetadata(request, name));
+        }
+        // Story 4.4: wrangler deploy sets the Worker's service tags (and may restate its tail consumers, logpush and
+        // observability). Only those keys are accepted, tags as strings, and any tail consumer must be this run's own.
+        if (method === "PATCH" && sub === "/script-settings") {
+          const settings = jsonBody<Record<string, unknown>>(body, shown);
+          const unknown = Object.keys(settings).filter((k) => !["tags", "tail_consumers", "logpush", "observability"].includes(k));
+          if (unknown.length > 0) refuse(`${method} ${shown} carries ${unknown.join(", ")}, which this proof never sets`);
+          if (settings.tags !== undefined && (!Array.isArray(settings.tags) || settings.tags.some((t) => typeof t !== "string")))
+            refuse(`${method} ${shown}: tags must be a list of strings`);
+          const consumers = Array.isArray(settings.tail_consumers) ? (settings.tail_consumers as Array<{ service?: unknown }>) : [];
+          for (const t of consumers) if (!ownName(t.service)) refuse(`tail consumer "${String(t.service)}" is not this run's`);
         }
       } else if ((m = path.match(/^\/workflows\/([^/]+)$/))) {
         const name = decodeURIComponent(m[1]!);

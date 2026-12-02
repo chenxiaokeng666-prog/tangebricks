@@ -1,5 +1,6 @@
 // Story 4.2: which workspace packages are published, computed in one place. The list is every production- and beta-tier
-// brick (evidence/brick-tiers.json), the four packages an app or a person uses directly (sdk, telemetry, cli, mcp-server),
+// brick (evidence/brick-tiers.json), the packages an app or a person uses directly (sdk, telemetry, cli, mcp-server and,
+// story 4.4, create: `npm create @tangebricks`),
 // and every @tangebricks package those need at run time (their `dependencies`, followed to the end). Experimental bricks,
 // apps/* and the packages in NEVER_PUBLISHED never join it; a listed package that needs one of them fails, naming both.
 // `pnpm registry:check` and `pnpm release -- <version> --publish-dry-run` publish this list and nothing else. Story 4.3:
@@ -8,8 +9,8 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-/** The packages published whatever the tiers say: the SDK, telemetry, the command line and the MCP server. */
-const PUBLISH_ROOTS = ["@tangebricks/sdk", "@tangebricks/telemetry", "@tangebricks/cli", "@tangebricks/mcp-server"] as const;
+/** The packages published whatever the tiers say: the SDK, telemetry, the command line, the MCP server and `npm create @tangebricks`. */
+const PUBLISH_ROOTS = ["@tangebricks/sdk", "@tangebricks/telemetry", "@tangebricks/cli", "@tangebricks/mcp-server", "@tangebricks/create"] as const;
 
 /** Workspace packages that are never published: the deploy tooling, the test harness and the integration importer. */
 export const NEVER_PUBLISHED = new Set<string>(["@tangebricks/deploy", "@tangebricks/harness", "@tangebricks/integrations"]);

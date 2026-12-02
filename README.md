@@ -124,6 +124,15 @@ The credit wallet keeps a **single-entry** ledger: one `credit_ledger` row per c
 
 ## Quickstart
 
+To start your own app, no checkout needed:
+
+```sh
+npm create @tangebricks@latest my-app
+cd my-app && npm run dev        # then: npx wrangler login && npm run deploy
+```
+
+See [docs/quick-start.md](docs/quick-start.md). To work on Tangebricks itself, from a checkout:
+
 Prerequisites: Node.js 24 or later, pnpm 10.18.
 
 ```powershell
