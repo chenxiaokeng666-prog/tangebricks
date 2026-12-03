@@ -99,12 +99,21 @@
   --spacing-sheet-width: 640px;
   --spacing-page-max: 1080px;
 
+  /* Breakpoints (DESIGN.md Layout): `<name>:` from the width up, `max-<name>:` below it */
+  --breakpoint-hints: 1180px;
+
   /* Motion */
   --duration-instant: 70ms;
   --duration-fast: 110ms;
   --duration-base: 150ms;
   --duration-slow: 240ms;
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --press-depth: 0.5px;
+
+  /* Focus ring (DESIGN.md: 2px platinum, offset 2px) */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring-color: #d3d7dc;
 }
 
 /* Type ramp roles (DESIGN.md Typography): type-<role> sets family, features, optical size, size, line height, tracking, weight, wrap. */
@@ -223,7 +232,38 @@
   box-shadow: inset 0px 1px 2px 0px rgb(0 0 0 / 0.7), 0px 0px 0px 1px rgb(255 255 255 / 0.07), inset 0px -1px 0px 0px rgb(255 255 255 / 0.04);
 }
 
-/* Materials (DESIGN.md Colors): platinum is a vertical gradient, used only on actions and checked states. */
+/* Materials (DESIGN.md Colors): platinum, a vertical gradient only on actions and checked states; raised, the secondary control fill. */
 @utility platinum {
   background: linear-gradient(180deg, #eef0f3 0%, #d3d7dc 50%, #b7bcc2 100%);
+}
+
+@utility raised {
+  background: linear-gradient(180deg, #1a1c20 0%, #121417 100%);
+}
+
+/* Motion (EXPERIENCE.md): duration-<name> sets a transition's duration; press moves a pressed button down. */
+@utility duration-instant {
+  transition-duration: var(--duration-instant);
+}
+
+@utility duration-fast {
+  transition-duration: var(--duration-fast);
+}
+
+@utility duration-base {
+  transition-duration: var(--duration-base);
+}
+
+@utility duration-slow {
+  transition-duration: var(--duration-slow);
+}
+
+@utility press {
+  translate: 0 var(--press-depth);
+}
+
+/* Focus (DESIGN.md Do's): apply it under focus-visible, as `focus-visible:focus-ring`. */
+@utility focus-ring {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
 }

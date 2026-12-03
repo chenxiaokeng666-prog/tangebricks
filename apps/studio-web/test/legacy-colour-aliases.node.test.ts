@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { isNewCodeFile } from "../../../scripts/lib/ui-baseline.ts";
 
 const studioWebRoot = resolve(import.meta.dirname, "..");
 const css = readFileSync(resolve(studioWebRoot, "src/styles.css"), "utf8");
@@ -91,14 +92,14 @@ describe("legacy colour aliases in styles.css", () => {
   });
 
   it("uses no Tailwind 3 class names that changed meaning in Tailwind 4", () => {
-    const sources = readdirSync(resolve(studioWebRoot, "src"), { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".tsx"))
-      .map((f) => readFileSync(resolve(studioWebRoot, "src", f), "utf8"));
-    for (const text of sources) {
-      expect(text).not.toMatch(/\boutline-none\b/);
+    const files = readdirSync(resolve(studioWebRoot, "src"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx"));
+    for (const file of files) {
+      const text = readFileSync(resolve(studioWebRoot, "src", file), "utf8");
+      expect(text, file).not.toMatch(/\boutline-none\b/);
       // Legacy `rounded-sm` (4px) was rewritten to bare `rounded`, which tokens.css maps to the 4px control radius.
-      // `rounded-sm` is now the 3px chip tier, so it would shrink a legacy corner.
-      expect(text).not.toMatch(/\brounded-sm\b/);
+      // `rounded-sm` is now the 3px chip tier, so it would shrink a legacy corner. New code (src/ui, src/pages and the
+      // other new-code folders) uses it on purpose, for chips, pills and kbd (story 7.4).
+      if (!isNewCodeFile(`src/${file.replace(/\\/g, "/")}`)) expect(text, file).not.toMatch(/\brounded-sm\b/);
     }
   });
 

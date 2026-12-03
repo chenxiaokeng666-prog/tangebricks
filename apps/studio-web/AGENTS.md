@@ -35,6 +35,11 @@ The values themselves live in this repo, in `src/design/tokens.json`.
 - Changing the look of an existing `ui/` variant needs its own story. Never do it inside a page story.
 - `/_gallery` (dev builds only) renders every component in every state. Add your component or variant there.
 - Dependencies point down: `ui/` never imports from `pages/`, `data/` or the store, and a page never imports another page.
+- A new primitive starts from the shadcn CLI (`pnpm --filter @tangebricks/studio-web ui:add <name>`, pinned; `components.json` points it at `src/ui` with Base UI and Phosphor). Its output is stock styling with raw values: rewrite it on tokens before it lands, and keep the file's imports relative.
+- Merge classes with `cn()` from `src/ui/lib/utils.ts`: it knows the token names, so `type-*`, `text-<colour>`, `elev-*` and the spacing heights do not drop each other. Give every interactive part `FOCUS_RING` (the generated `focus-ring` utility under `focus-visible`), hover through `HOVER_MOTION`, and floating layers `POPUP_MOTION`.
+- Controls never use an `elev-1`..`elev-4` class: those mark panels, and the tells check compares radii within each tier. Inputs are `elev-sunk`, secondary buttons the `raised` material.
+- A control that can be disabled takes a `disabledReason`, and the types require it: Button shows it in a tooltip (and as text beside a primary or danger button), fields show it as their helper text. Input, Textarea, Select and Combobox have no `disabled` prop: only their Field's `disabledReason` disables them.
+- Breakpoints are tokens (`breakpoint` in tokens.json): use `max-hints:` (keyboard hints hide below 1180px), never `max-[1180px]:`. The lint flags arbitrary values inside variants too.
 
 ### AD-6: Machine checks keep Studio on brand
 

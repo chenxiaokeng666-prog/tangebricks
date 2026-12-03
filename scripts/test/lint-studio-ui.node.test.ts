@@ -84,6 +84,21 @@ export { h };`,
     expect(rulesOf(file, text)).toContain(rule);
   });
 
+  test("an arbitrary value inside a variant is flagged; named breakpoints and attribute variants pass", () => {
+    for (const cls of [
+      "max-[1180px]:hidden",
+      "min-[900px]:flex",
+      "@min-[400px]:grid",
+      "[&>svg]:size-4",
+      "hover:supports-[display:grid]:grid",
+      "nth-[3]:hidden",
+    ]) {
+      expect(rulesOf("src/ui/x.tsx", `export const A = () => <kbd className="${cls}" />;`), cls).toEqual(["arbitrary-value"]);
+    }
+    const ok = `export const A = () => <kbd className="max-hints:hidden md:flex data-[side=top]:translate-y-1 aria-[sort=ascending]:text-text-primary data-danger:text-status-danger" />;`;
+    expect(rulesOf("src/ui/x.tsx", ok)).toEqual([]);
+  });
+
   test("a violation names the file, line and rule", () => {
     const [v] = lintStudioUiSource("src/pages/x/index.tsx", `export const a = 1;\n\nexport const A = () => <div className="rounded-xl" />;\n`, scale);
     expect(v).toMatchObject({ file: "src/pages/x/index.tsx", line: 3, rule: "off-scale-radius" });
