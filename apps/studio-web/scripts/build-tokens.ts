@@ -275,6 +275,14 @@ export function buildTokensCss(tokens: TokenGroup): string {
     halos.push(`@utility halo-${name} {\n  box-shadow: 0 0 0 ${haloWidth} ${ring};\n}`);
   }
 
+  // The scrim behind e4 layers (sheets, dialogs): the page dimmed and blurred.
+  const scrim = tokens.scrim;
+  if (!isRecord(scrim) || !isRecord(scrim.color) || !isRecord(scrim.blur)) throw new Error("scrim needs a color and a blur");
+  const scrimUtility = `@utility scrim {
+  background: ${color(tokens, scrim.color.$value)};
+  backdrop-filter: blur(${dimension(tokens, scrim.blur.$value)});
+}`;
+
   const materials: string[] = [];
   for (const [name, token] of tokensOf(tokens.material)) {
     const bg = token.background;
@@ -302,6 +310,9 @@ export function buildTokensCss(tokens: TokenGroup): string {
     "",
     "/* Materials (DESIGN.md Colors): platinum, a vertical gradient only on actions and checked states; raised, the secondary control fill. */",
     materials.join("\n\n"),
+    "",
+    "/* Scrim (DESIGN.md Elevation, e4): the page behind a sheet or dialog, dimmed and blurred. */",
+    scrimUtility,
     "",
     "/* Motion (EXPERIENCE.md): duration-<name> sets a transition's duration; press moves a pressed button down. */",
     motionUtilities.join("\n\n"),

@@ -152,6 +152,25 @@ describe("design tokens", () => {
     expect(() => buildTokensCss(tokens)).toThrow(/halo.alpha/);
   });
 
+  // Story 7.6: the overlay widths and the e4 scrim (the page behind a sheet or dialog, dimmed 55% and blurred 2px).
+  it("has the overlay sizes and the scrim", () => {
+    const css = committed();
+    for (const decl of [
+      "--spacing-inspector-min: 320px;",
+      "--spacing-inspector-max: 560px;",
+      "--spacing-inspector-width: 384px;",
+      "--spacing-sheet-min: 560px;",
+      "--spacing-sheet-max: 720px;",
+      "--spacing-dialog-max: 480px;",
+    ]) {
+      expect(css).toContain(decl);
+    }
+    expect(css).toContain("@utility scrim {\n  background: rgb(0 0 0 / 0.55);\n  backdrop-filter: blur(2px);\n}");
+    const tokens = readTokens() as { scrim?: unknown };
+    delete tokens.scrim;
+    expect(() => buildTokensCss(tokens)).toThrow(/scrim/);
+  });
+
   it("changing a font family or a platinum colour in tokens.json changes tokens.css", () => {
     const tokens = readTokens() as {
       font: Record<string, { $value: string[] }>;
