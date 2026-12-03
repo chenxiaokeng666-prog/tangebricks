@@ -2,7 +2,7 @@
 import type { Catalog } from "./src/schemas.ts";
 
 export const catalog: Catalog = {
-  "catalogVersion": "e81b35b74b7b06ad2d4f2d0fa0c902ccf8fd124a3d62eb23ca5dcc6eb969bece",
+  "catalogVersion": "e42eee9f15de5caa56ae58404ce0fd856d6844dd451355f8b303f9193c6717b7",
   "bricks": {
     "admin-console": {
       "manifest": {
@@ -4036,7 +4036,7 @@ export const catalog: Catalog = {
         "manifestVersion": 2,
         "kind": "brick",
         "id": "outbound-webhooks",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "trust": "first-party",
         "isolation": "none",
         "provides": [
@@ -4095,6 +4095,16 @@ export const catalog: Catalog = {
             }
           ]
         },
+        "permissions": [
+          {
+            "id": "webhooks.manage",
+            "description": "List, add and remove the workspace's webhook endpoints (with their signing secrets), send events and replay deliveries",
+            "defaultRoles": [
+              "owner",
+              "admin"
+            ]
+          }
+        ],
         "worker": {
           "package": "@tangebricks/outbound-webhooks",
           "routes": [

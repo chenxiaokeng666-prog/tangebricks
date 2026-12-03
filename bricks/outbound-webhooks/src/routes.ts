@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { requirePermission } from "@tangebricks/sdk";
 import { OutboundWebhookService } from "./outbound.ts";
 import { outboundWebhookMiddleware, type OutboundWebhookEnv } from "./middleware.ts";
+import { OUTBOUND_WEBHOOK_PERMISSIONS } from "./permissions.ts";
 
 const CreateEndpointSchema = z.object({
   targetUrl: z.string().url().min(8).max(512),
@@ -23,6 +25,9 @@ export function createOutboundWebhookRoutes(): Hono<OutboundWebhookEnv> {
   app.post("/subscriptions/webhooks", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    // Owner/admin by default (story 4.10: `webhooks.manage`): registering a receiver gets every event of the workspace.
+    const denied = await requirePermission(c, OUTBOUND_WEBHOOK_PERMISSIONS, "webhooks.manage");
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();
@@ -52,6 +57,9 @@ export function createOutboundWebhookRoutes(): Hono<OutboundWebhookEnv> {
   app.get("/subscriptions/webhooks", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    // Owner/admin by default (story 4.10: `webhooks.manage`): deleting an endpoint stops an admin's deliveries.
+    const denied = await requirePermission(c, OUTBOUND_WEBHOOK_PERMISSIONS, "webhooks.manage");
+    if (denied) return denied;
     const workspaceId = ctx.workspaceId;
 
     const service = c.get("outboundWebhooks") || new OutboundWebhookService(c.env.DB);
@@ -64,6 +72,9 @@ export function createOutboundWebhookRoutes(): Hono<OutboundWebhookEnv> {
   app.delete("/subscriptions/webhooks/:id", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    // Owner/admin by default (story 4.10: `webhooks.manage`): a dispatch sends signed events to every receiver.
+    const denied = await requirePermission(c, OUTBOUND_WEBHOOK_PERMISSIONS, "webhooks.manage");
+    if (denied) return denied;
     const workspaceId = ctx.workspaceId;
     const endpointId = c.req.param("id");
 
@@ -81,6 +92,9 @@ export function createOutboundWebhookRoutes(): Hono<OutboundWebhookEnv> {
   app.post("/subscriptions/webhooks/dispatch", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    // Owner/admin by default (story 4.10: `webhooks.manage`): deliveries show what was sent to each receiver.
+    const denied = await requirePermission(c, OUTBOUND_WEBHOOK_PERMISSIONS, "webhooks.manage");
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();
@@ -105,6 +119,9 @@ export function createOutboundWebhookRoutes(): Hono<OutboundWebhookEnv> {
   app.get("/subscriptions/webhooks/deliveries", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    // Owner/admin by default (story 4.10: `webhooks.manage`): a replay resends a signed event.
+    const denied = await requirePermission(c, OUTBOUND_WEBHOOK_PERMISSIONS, "webhooks.manage");
+    if (denied) return denied;
     const workspaceId = ctx.workspaceId;
     const endpointId = c.req.query("endpointId");
 
@@ -118,6 +135,9 @@ export function createOutboundWebhookRoutes(): Hono<OutboundWebhookEnv> {
   app.post("/subscriptions/webhooks/deliveries/:id/replay", async (c) => {
     const ctx = c.get("ctx");
     if (!ctx) return c.json({ error: "Missing workspace context" }, 400);
+    // Owner/admin by default (story 4.10: `webhooks.manage`): the list carries the signing secrets.
+    const denied = await requirePermission(c, OUTBOUND_WEBHOOK_PERMISSIONS, "webhooks.manage");
+    if (denied) return denied;
     const workspaceId = ctx.workspaceId;
     const deliveryId = c.req.param("id");
 

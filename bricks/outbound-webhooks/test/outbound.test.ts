@@ -273,3 +273,63 @@ describe("Outbound Webhooks HTTP API", () => {
     expect(delRes.status).toBe(200);
   });
 });
+
+describe("Outbound Webhooks HTTP API: permissions (story 4.10)", () => {
+  // A workspace member must not read the endpoints' signing secrets, register a receiver for the workspace's events,
+  // send signed events, delete endpoints, or read and replay deliveries: managing webhooks is owner/admin by default.
+  const routes: Array<{ method: string; path: string; body?: unknown }> = [
+    { method: "GET", path: "/api/subscriptions/webhooks" },
+    { method: "POST", path: "/api/subscriptions/webhooks", body: { targetUrl: "https://attacker.example.com/hook" } },
+    { method: "DELETE", path: "/api/subscriptions/webhooks/whep_x" },
+    { method: "POST", path: "/api/subscriptions/webhooks/dispatch", body: { eventType: "order.completed", payload: {} } },
+    { method: "GET", path: "/api/subscriptions/webhooks/deliveries" },
+    { method: "POST", path: "/api/subscriptions/webhooks/deliveries/whdl_x/replay" },
+  ];
+
+  function appFor(): Hono<OutboundWebhookEnv> {
+    const app = new Hono<OutboundWebhookEnv>();
+    app.use("/api/*", stubWorkspaceContext);
+    app.route("/api", createOutboundWebhookRoutes());
+    return app;
+  }
+
+  it("refuses every route to a member with 403 FORBIDDEN_PERMISSION and leaves the secrets unread", async () => {
+    const service = new OutboundWebhookService(db);
+    const ep = await service.createEndpoint({ workspaceId: WS_ALPHA, targetUrl: "https://admin.example.com/hook" });
+    const app = appFor();
+    for (const r of routes) {
+      const res = await app.request(
+        r.path,
+        {
+          method: r.method,
+          headers: { "Content-Type": "application/json", "x-workspace-id": WS_ALPHA, "x-test-role": "member" },
+          ...(r.body === undefined ? {} : { body: JSON.stringify(r.body) }),
+        },
+        { DB: db },
+      );
+      expect(res.status, `${r.method} ${r.path}`).toBe(403);
+      const text = await res.text();
+      expect(text).toContain("FORBIDDEN_PERMISSION");
+      expect(text).not.toContain(ep.secret);
+    }
+    expect(await service.listEndpoints(WS_ALPHA)).toHaveLength(1);
+  });
+
+  it("lets an admin through every route (none answers 403)", async () => {
+    const app = appFor();
+    for (const r of routes) {
+      const res = await app.request(
+        r.path,
+        {
+          method: r.method,
+          headers: { "Content-Type": "application/json", "x-workspace-id": WS_ALPHA, "x-test-role": "admin" },
+          ...(r.body === undefined ? {} : { body: JSON.stringify(r.body) }),
+        },
+        { DB: db },
+      );
+      expect(res.status, `${r.method} ${r.path}`).not.toBe(403);
+    }
+    const list = await app.request("/api/subscriptions/webhooks", { headers: { "x-workspace-id": WS_ALPHA, "x-test-role": "admin" } }, { DB: db });
+    expect(list.status).toBe(200);
+  });
+});

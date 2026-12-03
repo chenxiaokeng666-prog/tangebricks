@@ -116,6 +116,7 @@ export const brickChangelogs: Record<string, Record<string, string>> = {
     "1.0.0": "initial versioned release"
   },
   "outbound-webhooks": {
+    "2.0.0": "permissions (story 4.10: release review)\n\n### Breaking\n\n- Every route checks `outbound-webhooks/webhooks.manage` (owner or admin by default) with the sdk's\n  `requirePermission`: listing, adding and removing endpoints, sending events, and listing and replaying deliveries. A\n  member now gets 403 `FORBIDDEN_PERMISSION` (with `permission: \"outbound-webhooks/webhooks.manage\"`); before, any\n  member of the workspace could. Clients calling these routes as a member: use an owner or admin, or, with\n  rbac-policy installed, a custom role granted the qualified permission.\n\n### Added\n\n- Manifest `permissions`.",
     "1.0.0": "initial versioned release"
   },
   "platform-admin": {

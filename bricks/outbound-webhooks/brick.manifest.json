@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "kind": "brick",
   "id": "outbound-webhooks",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "trust": "first-party",
   "provides": [
     "outbound-webhooks"
@@ -45,6 +45,16 @@
       }
     ]
   },
+  "permissions": [
+    {
+      "id": "webhooks.manage",
+      "description": "List, add and remove the workspace's webhook endpoints (with their signing secrets), send events and replay deliveries",
+      "defaultRoles": [
+        "owner",
+        "admin"
+      ]
+    }
+  ],
   "worker": {
     "package": "@tangebricks/outbound-webhooks",
     "routes": [
