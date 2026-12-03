@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+Private beta. This release closes Phase 1 (real proof) and passes the G1 private beta gate: see
+[docs/g1-gate.md](docs/g1-gate.md). It is provided as is, with payments in test mode only; see "Beta terms and support"
+in the README for how to ask questions, report bugs and join the beta. Packages are not on npm yet.
+
+### Highlights
+
+- **Agent benchmark passes in both start modes.** Iteration 6 passes on all five briefs, from scratch and from a template
+  (story 1.36 added template-start mode; 1.38 counts brick removals as the bricks stage). A fifth brief that asks for
+  agent access (1.39) passes the API-key and audit lines. The harness signs in for real (1.33) and leaves a running test
+  Studio alone (6.8). See [docs/benchmark.md](docs/benchmark.md).
+- **Agent access.** Agents reach for the public API keys and audit trail bricks when a brief needs other agents to use
+  the app (4.8); `npm create` templates ship both by default (1.34); `validate_blueprint` warns when an app has no agent
+  access path (1.35).
+- **Packages outside the monorepo.** Every publishable package goes through one publish path and is checked against a
+  local registry (4.1, 4.2); ejected apps depend on the `@tangebricks/*` packages (4.3); `npm create @tangebricks` starts
+  an app from a template (4.4).
+- **Docs.** Generated brick reference pages (4.6), quick start and guides (4.7), contributor experience (4.9).
+- **Maintenance.** Refactor sweep: always-on diagnostic tail, glob headroom, name cleanup (6.12).
+
+### Bricks
+
+No brick changed its version since v0.4.0 (its release snapshot, releases/v0.4.0.json).
+
 ## [0.4.0] - 2026-12-02
 
 ### Story 6.14: importer typed responses, pagination and name fidelity
@@ -1650,6 +1675,7 @@ Public repository:
 
 - Proof of concept merged to `main` in the private pre-public repository (story 0.1): the hypothesis register, its evidence and `PROOF.md`, the bricks, assembler, runtime, deploy tooling, MCP endpoint and studio, with a green CI gate.
 
-[Unreleased]: https://github.com/tangebricks/tangebricks/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/tangebricks/tangebricks/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/tangebricks/tangebricks/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tangebricks/tangebricks/releases/tag/v0.4.0
 [0.3.0]: https://github.com/tangebricks/tangebricks/releases/tag/v0.3.0

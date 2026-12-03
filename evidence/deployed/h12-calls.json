@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commandStartedAt": "2026-12-01T05:24:29.974Z",
+  "commandStartedAt": "2026-12-03T10:34:37.867Z",
   "clients": [
     {
       "label": "bracket-before",
@@ -8,11 +8,11 @@
       "calls": [
         {
           "n": 1,
-          "atMs": 0,
+          "atMs": 1,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 1166,
+          "ms": 1116,
           "outcome": "ok",
           "attempt": 1
         }
@@ -20,15 +20,15 @@
     },
     {
       "label": "owner-seed-A",
-      "startedAtMs": 1833,
+      "startedAtMs": 1555,
       "calls": [
         {
           "n": 1,
           "atMs": 1,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 478,
+          "ms": 167,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
@@ -37,15 +37,15 @@
     },
     {
       "label": "owner-check-seed-A",
-      "startedAtMs": 2312,
+      "startedAtMs": 1723,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 154,
+          "ms": 156,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -54,15 +54,15 @@
     },
     {
       "label": "owner-seed-B",
-      "startedAtMs": 2466,
+      "startedAtMs": 1879,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 152,
+          "ms": 323,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
@@ -71,15 +71,15 @@
     },
     {
       "label": "owner-check-seed-B",
-      "startedAtMs": 2618,
+      "startedAtMs": 2202,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 173,
+          "ms": 158,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -88,15 +88,15 @@
     },
     {
       "label": "owner-read-1",
-      "startedAtMs": 3294,
+      "startedAtMs": 2955,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 150,
+          "ms": 162,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -105,15 +105,15 @@
     },
     {
       "label": "owner-read-2",
-      "startedAtMs": 4199,
+      "startedAtMs": 3922,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 155,
+          "ms": 225,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -122,13 +122,13 @@
     },
     {
       "label": "owner-read-3",
-      "startedAtMs": 5106,
+      "startedAtMs": 4822,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 160,
           "outcome": "ok",
@@ -139,15 +139,15 @@
     },
     {
       "label": "owner-topup",
-      "startedAtMs": 5266,
+      "startedAtMs": 4983,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 150,
+          "ms": 180,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
@@ -156,15 +156,15 @@
     },
     {
       "label": "owner-read-4",
-      "startedAtMs": 5809,
+      "startedAtMs": 5607,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 170,
+          "ms": 138,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -173,15 +173,15 @@
     },
     {
       "label": "owner-read-5",
-      "startedAtMs": 6366,
+      "startedAtMs": 6165,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 155,
+          "ms": 150,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -190,30 +190,13 @@
     },
     {
       "label": "owner-read-6",
-      "startedAtMs": 6705,
+      "startedAtMs": 6474,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 186,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        }
-      ]
-    },
-    {
-      "label": "owner-read-page",
-      "startedAtMs": 7517,
-      "calls": [
-        {
-          "n": 1,
-          "atMs": 0,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 144,
           "outcome": "ok",
@@ -223,16 +206,33 @@
       ]
     },
     {
+      "label": "owner-read-page",
+      "startedAtMs": 7212,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 143,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
       "label": "bracket-after",
-      "startedAtMs": 7661,
+      "startedAtMs": 7356,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 849,
+          "ms": 927,
           "outcome": "ok",
           "attempt": 1
         }
@@ -242,8 +242,8 @@
   "urlEvents": [
     {
       "n": 1,
-      "atMs": 1170,
-      "ms": 422,
+      "atMs": 1120,
+      "ms": 257,
       "phase": "setup",
       "method": "POST",
       "path": "/api/workspaces",
@@ -251,8 +251,8 @@
     },
     {
       "n": 2,
-      "atMs": 1592,
-      "ms": 240,
+      "atMs": 1378,
+      "ms": 177,
       "phase": "setup",
       "method": "POST",
       "path": "/api/workspaces",
@@ -260,8 +260,8 @@
     },
     {
       "n": 3,
-      "atMs": 2818,
-      "ms": 321,
+      "atMs": 2382,
+      "ms": 407,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -270,8 +270,8 @@
     },
     {
       "n": 4,
-      "atMs": 2818,
-      "ms": 247,
+      "atMs": 2382,
+      "ms": 188,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -280,8 +280,8 @@
     },
     {
       "n": 5,
-      "atMs": 3445,
-      "ms": 353,
+      "atMs": 3118,
+      "ms": 373,
       "phase": "server-change",
       "method": "POST",
       "path": "/api/wallet/deduct",
@@ -289,8 +289,8 @@
     },
     {
       "n": 6,
-      "atMs": 3813,
-      "ms": 321,
+      "atMs": 3501,
+      "ms": 348,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -299,8 +299,8 @@
     },
     {
       "n": 7,
-      "atMs": 3814,
-      "ms": 210,
+      "atMs": 3502,
+      "ms": 169,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -309,8 +309,8 @@
     },
     {
       "n": 8,
-      "atMs": 4355,
-      "ms": 231,
+      "atMs": 4148,
+      "ms": 271,
       "phase": "server-change",
       "method": "POST",
       "path": "/api/payments/create-order",
@@ -318,8 +318,8 @@
     },
     {
       "n": 9,
-      "atMs": 4589,
-      "ms": 372,
+      "atMs": 4422,
+      "ms": 332,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -328,8 +328,8 @@
     },
     {
       "n": 10,
-      "atMs": 4589,
-      "ms": 448,
+      "atMs": 4422,
+      "ms": 314,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -338,8 +338,8 @@
     },
     {
       "n": 11,
-      "atMs": 5419,
-      "ms": 317,
+      "atMs": 5166,
+      "ms": 368,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -348,8 +348,8 @@
     },
     {
       "n": 12,
-      "atMs": 5419,
-      "ms": 197,
+      "atMs": 5167,
+      "ms": 162,
       "phase": "widget",
       "note": "A",
       "method": "GET",
@@ -358,8 +358,8 @@
     },
     {
       "n": 13,
-      "atMs": 5983,
-      "ms": 322,
+      "atMs": 5749,
+      "ms": 345,
       "phase": "widget",
       "note": "B",
       "method": "GET",
@@ -368,8 +368,8 @@
     },
     {
       "n": 14,
-      "atMs": 5983,
-      "ms": 197,
+      "atMs": 5750,
+      "ms": 167,
       "phase": "widget",
       "note": "B",
       "method": "GET",
@@ -378,8 +378,8 @@
     },
     {
       "n": 15,
-      "atMs": 6523,
-      "ms": 143,
+      "atMs": 6317,
+      "ms": 125,
       "phase": "widget",
       "note": "B-asks-for-A",
       "method": "GET",
@@ -388,8 +388,8 @@
     },
     {
       "n": 16,
-      "atMs": 6523,
-      "ms": 133,
+      "atMs": 6317,
+      "ms": 95,
       "phase": "widget",
       "note": "B-asks-for-A",
       "method": "GET",
@@ -399,20 +399,20 @@
   ],
   "facts": {
     "names": {
-      "suffix": "a75f9340",
-      "script": "projectx-poc-a75f9340",
-      "database": "projectx-poc-a75f9340-db",
-      "workflow": "projectx-poc-a75f9340-graphs"
+      "suffix": "f7284faa",
+      "script": "projectx-poc-f7284faa",
+      "database": "projectx-poc-f7284faa-db",
+      "workflow": "projectx-poc-f7284faa-graphs"
     },
-    "url": "https://projectx-poc-a75f9340.<account-subdomain>.workers.dev",
-    "databaseId": "16cda635-8961-4179-a76c-1960882d56f6",
+    "url": "https://projectx-poc-f7284faa.<account-subdomain>.workers.dev",
+    "databaseId": "cc7ae1f7-fa98-4ab6-bf60-81144504318e",
     "workspaces": {
       "A": {
-        "id": "6475f438-f60a-4016-8f21-3a0841e4849a",
+        "id": "a0a68ae3-8031-4e62-af18-2654fc3ecd7f",
         "user": "alice"
       },
       "B": {
-        "id": "e903ec3b-19d9-4110-965b-1c56db969fe1",
+        "id": "602783db-ed18-48aa-b66b-c08afcd45d5a",
         "user": "bob"
       }
     },
@@ -425,7 +425,7 @@
         "step": "A: first view",
         "tenant": "A",
         "asUser": "alice",
-        "workspace": "6475f438-f60a-4016-8f21-3a0841e4849a",
+        "workspace": "a0a68ae3-8031-4e62-af18-2654fc3ecd7f",
         "shown": "1,234",
         "alert": null,
         "history": [
@@ -437,7 +437,7 @@
         "step": "A: after spending through the API",
         "tenant": "A",
         "asUser": "alice",
-        "workspace": "6475f438-f60a-4016-8f21-3a0841e4849a",
+        "workspace": "a0a68ae3-8031-4e62-af18-2654fc3ecd7f",
         "shown": "1,034",
         "alert": null,
         "history": [
@@ -450,7 +450,7 @@
         "step": "A: after creating an order that is not paid",
         "tenant": "A",
         "asUser": "alice",
-        "workspace": "6475f438-f60a-4016-8f21-3a0841e4849a",
+        "workspace": "a0a68ae3-8031-4e62-af18-2654fc3ecd7f",
         "shown": "1,034",
         "alert": null,
         "history": [
@@ -463,7 +463,7 @@
         "step": "A: after a top-up",
         "tenant": "A",
         "asUser": "alice",
-        "workspace": "6475f438-f60a-4016-8f21-3a0841e4849a",
+        "workspace": "a0a68ae3-8031-4e62-af18-2654fc3ecd7f",
         "shown": "1,534",
         "alert": null,
         "history": [
@@ -477,7 +477,7 @@
         "step": "B: first view",
         "tenant": "B",
         "asUser": "bob",
-        "workspace": "e903ec3b-19d9-4110-965b-1c56db969fe1",
+        "workspace": "602783db-ed18-48aa-b66b-c08afcd45d5a",
         "shown": "567",
         "alert": null,
         "history": [
@@ -489,7 +489,7 @@
         "step": "B asks for A's wallet",
         "tenant": "B",
         "asUser": "bob",
-        "workspace": "6475f438-f60a-4016-8f21-3a0841e4849a",
+        "workspace": "a0a68ae3-8031-4e62-af18-2654fc3ecd7f",
         "shown": null,
         "alert": "Could not load your balance: Not a member of this workspaceTry again",
         "history": [],
@@ -521,80 +521,80 @@
     },
     "versions": {
       "before": [
-        "7d8f42e2-d697-42d0-a29f-f469f055d770",
-        "536243bd-91a9-4347-a51f-7a1acea2455e",
-        "e6643aec-fbd4-4235-a937-e418dbaf3486"
+        "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
+        "41080847-d552-4003-b329-c9f9dcf756a3",
+        "59dcd755-e786-4b80-9cb8-06456edc1433"
       ],
       "after": [
-        "7d8f42e2-d697-42d0-a29f-f469f055d770",
-        "536243bd-91a9-4347-a51f-7a1acea2455e",
-        "e6643aec-fbd4-4235-a937-e418dbaf3486"
+        "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
+        "41080847-d552-4003-b329-c9f9dcf756a3",
+        "59dcd755-e786-4b80-9cb8-06456edc1433"
       ]
     },
-    "deployedVersionFromH10": "7d8f42e2-d697-42d0-a29f-f469f055d770",
+    "deployedVersionFromH10": "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
     "attempts": [
       {
         "n": 1,
         "phase": "seed two tenants",
-        "atMs": 2792,
+        "atMs": 2361,
         "outcome": "ok",
         "detail": "A holds 1234, B holds 567 (read back from D1)"
       },
       {
         "n": 2,
         "phase": "A: first view",
-        "atMs": 3444,
+        "atMs": 3117,
         "outcome": "ok",
         "detail": "the widget shows 1,234; D1 holds 1234"
       },
       {
         "n": 3,
         "phase": "A: after spending through the API",
-        "atMs": 4354,
+        "atMs": 4147,
         "outcome": "ok",
         "detail": "the widget shows 1,034; D1 holds 1034"
       },
       {
         "n": 4,
         "phase": "A: after creating an order that is not paid",
-        "atMs": 5266,
+        "atMs": 4982,
         "outcome": "ok",
         "detail": "the widget shows 1,034; D1 holds 1034"
       },
       {
         "n": 5,
         "phase": "A: after a top-up",
-        "atMs": 5979,
+        "atMs": 5746,
         "outcome": "ok",
         "detail": "the widget shows 1,534; D1 holds 1534"
       },
       {
         "n": 6,
         "phase": "B: first view",
-        "atMs": 6521,
+        "atMs": 6315,
         "outcome": "ok",
         "detail": "the widget shows 567; D1 holds 567"
       },
       {
         "n": 7,
         "phase": "B asks for A's wallet",
-        "atMs": 6891,
+        "atMs": 6618,
         "outcome": "ok",
         "detail": "the widget shows an error (Could not load your balance: Not a member of this workspaceTry again); D1 holds 1534"
       },
       {
         "n": 8,
         "phase": "the deployed page",
-        "atMs": 7661,
+        "atMs": 7356,
         "outcome": "ok",
         "detail": "the page shows 1,534"
       },
       {
         "n": 9,
         "phase": "version at the end",
-        "atMs": 8511,
+        "atMs": 8283,
         "outcome": "ok",
-        "detail": "3 version(s), newest 7d8f42e2"
+        "detail": "3 version(s), newest 8695e3fc"
       }
     ]
   }

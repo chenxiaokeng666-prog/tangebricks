@@ -1,16 +1,18 @@
 {
   "schema": 1,
-  "commandStartedAt": "2026-10-21T04:16:18.083Z",
-  "finishedAt": "2026-10-21T04:16:58.260Z",
+  "commandStartedAt": "2026-12-03T10:15:16.207Z",
+  "finishedAt": "2026-12-03T10:16:02.944Z",
   "completed": true,
-  "callsSha256": "197a50560d74ce218803c4cb8012179dec0668faf0e88b3b16d83f1b844aea05",
+  "callsSha256": "d6bf5814b235c58f0af803e489ff080299bed33736e58584353cf2b27f3dc4ed",
   "leakScan": {
-    "filesScanned": 907,
+    "filesScanned": 6036,
     "found": [],
     "scannedFor": [
       "token",
       "accountId",
-      "accessKey"
+      "accessKey",
+      "signingSecret",
+      "rootSecret"
     ]
   }
 }

@@ -282,14 +282,19 @@ describe("the evidence snapshot (with the real evidence, in a throwaway reposito
 
     // Released on the day of the newest runs: the cut-off is the release's day, the predicate the README's (isStale), so
     // a run from that day is current in both and passes; the older runs are labelled stale by the regenerated README.
-    const sameDay = prepareRelease({ root, dryRun: true, version: "0.3.1", date: "2026-12-01" });
-    const ranThatDay = sameDay.evidence.freshness.runs.filter((r) => r.commandStartedAt?.startsWith("2026-12-01"));
+    // the day of the newest live run (the evidence is refreshed from time to time, so the day is read, not written down)
+    const newestDay = a.evidence.freshness.runs
+      .map((r) => r.commandStartedAt?.slice(0, 10) ?? "")
+      .sort()
+      .at(-1)!;
+    const sameDay = prepareRelease({ root, dryRun: true, version: "0.3.1", date: newestDay });
+    const ranThatDay = sameDay.evidence.freshness.runs.filter((r) => r.commandStartedAt?.startsWith(newestDay));
     expect(ranThatDay.length).toBeGreaterThan(0);
     for (const run of ranThatDay) expect(run).toMatchObject({ predatesCutoff: false, labelledStale: false });
-    expect(sameDay.evidence.freshness).toMatchObject({ cutoff: "2026-12-01", passed: true, problems: [] });
+    expect(sameDay.evidence.freshness).toMatchObject({ cutoff: newestDay, passed: true, problems: [] });
     // Genuinely older runs without the label (a README with the labels taken out) still fail, each one listed.
     const unlabelledReadme = sameDay.readme!.replace(/\*\*stale \(run (\d{4}-\d{2}-\d{2})\)\*\*/g, "current (run $1)");
-    const older = buildEvidenceSnapshot(root, "v0.3.1", "2026-12-01", unlabelledReadme, runGit).freshness;
+    const older = buildEvidenceSnapshot(root, "v0.3.1", newestDay, unlabelledReadme, runGit).freshness;
     const olderRuns = older.runs.filter((r) => r.predatesCutoff);
     expect(olderRuns.length).toBeGreaterThan(0);
     expect(olderRuns.every((r) => !r.labelledStale)).toBe(true);

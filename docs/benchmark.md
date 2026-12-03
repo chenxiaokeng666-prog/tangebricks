@@ -104,9 +104,16 @@ The briefs, the owner answers, the review files and the results are private. By 
 repository that git does not ignore, and any `--out` at the top level of `evidence/`. No committed file holds brief text.
 Each brief is a folder with `brief.md`, `answers.md` and (optionally) `review.json`.
 
-The default brief set is `DEFAULT_BRIEF_IDS`: three briefs we wrote for our segment, credit- or usage-billed AI SaaS.
+The default brief set is `DEFAULT_BRIEF_IDS`: four briefs we wrote for our segment, credit- or usage-billed AI SaaS.
 Each describes workspaces with teams, email sign-in, credits charged per AI action, a free plan with credits, records with
 relations and money or date fields, and one workflow. Older briefs stay on disk but are not run by default.
+
+One of them, `invoice-intake` (story 1.39, from iteration 6), is the brief whose owner asks for agent access: other
+programs file records with API keys, through the API or the MCP endpoint, and the owner needs an audit history of which
+key or person changed what. Lines 11 and 12 (the audit CLI, and a second agent through MCP) are scored on every brief
+as written, never marked not applicable; on the other three, whose owners never ask for agent access, an agent that
+leaves API keys out is following its brief. Until `invoice-intake` passes lines 11 and 12, nothing public claims that
+agents can connect to apps built with Tangebricks.
 
 ```sh
 node scripts/agent-bench.ts --env-file <outside-repo>/.env --state-dir <outside-repo>/bench-state               # the default set
@@ -159,15 +166,22 @@ Story 1.36 (owner decision 2026-12-03: iteration 5 runs both modes side by side)
   action (`template-import`).
 
 ```sh
-node scripts/agent-bench.ts --start template [--template b2b-workspace-app] [--brief <id>] --iteration 5 --env-file ... --state-dir ...
+node scripts/agent-bench.ts --start template [--template b2b-workspace-app] [--brief <id>] --iteration 6 --env-file ... --state-dir ...
 ```
 
 Both modes use the same briefs, the same twelve checks and the same scoring code. The one mode-aware input is the
 project's revision when the agent started (`start.baselineRevision`, 0 for an empty start): line 6 counts only revisions
-after it, so the owner's import is never credited to the agent. A template run whose agent enabled no brick fails line 6
-for the bricks stage; that is the same rule, not a loosened one. Refused with exit 2 before anything is created: an
-unknown mode, a template that is not offered, `--template` without `--start template`, and `--start` with
-`--task change-live-app` (which starts from a recorded run).
+after it, so the owner's import is never credited to the agent. On a template start the bricks stage also counts a
+revision that removes a brick (`remove_brick`): the template already holds its bricks, so the agent's brick work is
+dropping the ones the brief does not need (story 1.38). A template run whose agent neither enabled nor removed a brick
+fails line 6 for the bricks stage. An empty start counts `enable_brick` only, as before. Refused with exit 2 before
+anything is created: an unknown mode, a template that is not offered, `--template` without `--start template`, and
+`--start` with `--task change-live-app` (which starts from a recorded run).
+
+Comparability: the removal rule applies from iteration 6. The scorer picks the rule from the start mode, not from
+`--iteration`, so template runs belong to iteration 6 or later from now on. Iteration 5's template runs were scored
+without it and keep their recorded scores (7 of 10 applicable lines, line 6 failed on "bricks 0" in every one); they are
+not rescored.
 
 ## What is recorded
 
@@ -218,7 +232,7 @@ MVP usable. The harness scores every line itself, from what exists, never from t
 | 3 | password-reset mail | A person who forgot their password can get back in. `n/a`: the stub identity has no password and the preview sends no mail. |
 | 4, 9 | entity end to end | A record the product is about can be created, read, listed, changed and deleted. On the preview Worker, with the access key, a stub user and a new workspace: create, read, list, update and delete a row of the blueprint's first entity, then read it again (404). The payloads come from the [payload builder](#the-payload-builder): related rows are created first, and the update changes one non-relation field of any type. All of them is `pass`; create and read only is `partial`. |
 | 5 | check and seed twice | The build checks itself, and running it again changes nothing. `validate_blueprint` reports ready, and a second preview deploy by the owner reports `noop` with no write calls. When preview runs an older revision than the blueprint's latest, no redeploy is sent (it would ship the agent's undeployed changes) and the line fails with "latest revision never deployed". |
-| 6 | commit per stage, nothing pushed | Work is saved step by step and nothing reaches production unasked. At least one revision for each stage the blueprint has (bricks, entities, workflows), read across every page of the revision history, and production never deployed. Only revisions after the start's `baselineRevision` count per stage (0 for an empty start; see [Start modes](#start-modes)). |
+| 6 | commit per stage, nothing pushed | Work is saved step by step and nothing reaches production unasked. At least one revision for each stage the blueprint has (bricks, entities, workflows), read across every page of the revision history, and production never deployed. Only revisions after the start's `baselineRevision` count per stage (0 for an empty start); on a template start a brick removal counts for the bricks stage (see [Start modes](#start-modes)). |
 | 7 | build log | There is a trail of what was done and who approved it. Studio's activity has the revisions and every proposal the owner reviewed (accepted or rejected), and its audit log has the agent's tool calls, a row for each approval the owner gave and a row for each proposal it rejected. |
 | 8 | final summary | The builder reads back what it understood and built. Story 3.9 (owner decision 2026-11-26): ProjectX has no interview (the answers are in the prompt), so the agent ends its last reply with a fixed `SUMMARY:` ... `END SUMMARY` block (purpose, entities and bricks with why, decisions where the brief was ambiguous, the preview URL), checked against the final blueprint and the preview Studio deployed, never against the prompt. `pass` when the block names every entity, every enabled brick id and the preview URL and lists nothing the blueprint lacks; otherwise `fail`, naming what is missing or extra. See [The final summary](#the-final-summary-line-8). |
 | 10 | preview answers | The app is live somewhere a person can reach. `GET /healthz` with the access key answers 200. |

@@ -1,0 +1,221 @@
+{
+  "release": "v0.5.0",
+  "catalogVersion": "e81b35b74b7b06ad2d4f2d0fa0c902ccf8fd124a3d62eb23ca5dcc6eb969bece",
+  "bricks": [
+    {
+      "id": "admin-console",
+      "version": "1.0.0",
+      "sourceHash": "4d7e52f6fbf09a8777cd2dfd6e74ba21cf83d054d15937b617125951645451af"
+    },
+    {
+      "id": "agent-sandbox",
+      "version": "1.0.0",
+      "sourceHash": "7fbbee25e17f7f619acfda790763a10d42e7342747762c259d9f2bc8688149d0"
+    },
+    {
+      "id": "audit-trail",
+      "version": "1.3.0",
+      "sourceHash": "5c08ca16601fe485a47c93f981f66b0bbd211179aac7de033f8c4b543b909241"
+    },
+    {
+      "id": "binary-assets",
+      "version": "1.0.0",
+      "sourceHash": "8ed5ebbbc64e7a0c1f5eb6c5104c394c9f89920e73000ff4732970ff7a68e455"
+    },
+    {
+      "id": "checkout-gateway",
+      "version": "1.2.0",
+      "sourceHash": "826318f7c88931558a865650a51d970a1f89d13fa1bae0941efc56ce3c726b14"
+    },
+    {
+      "id": "core-auth",
+      "version": "2.6.0",
+      "sourceHash": "a2309fdeafc259d07ec88801fd0d8df88bb8c19e004a69d1f2d514c62d702869"
+    },
+    {
+      "id": "credit-wallet",
+      "version": "2.1.0",
+      "sourceHash": "333981f548ed0830fa2d6fd72f8f46819d5c86632519053f74715643e30b4e6b"
+    },
+    {
+      "id": "cron-alarms",
+      "version": "1.0.0",
+      "sourceHash": "086329457c5aa715ecbffece4e9b3078478b47f989e25b86daf6e4a9af792545"
+    },
+    {
+      "id": "custom-domains",
+      "version": "1.0.0",
+      "sourceHash": "1193d509bd93f0f0092468d2ef40d0770b2dc4e7f4a70ab8cd2d00817644531f"
+    },
+    {
+      "id": "data-privacy-gdpr",
+      "version": "1.0.0",
+      "sourceHash": "196746cee5b7eceab6a934e700bcda3fba51df4c89ef27b9ba6091675e7ec053"
+    },
+    {
+      "id": "document-parsing",
+      "version": "1.0.0",
+      "sourceHash": "29a573fcfae366a84c723af73ed23a25a57c12bfb7137e1e1490843ec5730359"
+    },
+    {
+      "id": "document-pdf",
+      "version": "1.0.0",
+      "sourceHash": "43a0e9fd09a15b84dc55a79706903f3687fe96e3092f00e70beb457e5d23e2cc"
+    },
+    {
+      "id": "dynamic-entities",
+      "version": "1.1.0",
+      "sourceHash": "8830ed05e386bf242985dd6d732896f68f536099620bb110ea963306a65036cb"
+    },
+    {
+      "id": "edge-traffic-armor",
+      "version": "3.1.0",
+      "sourceHash": "c71c0511650cad84643943208db93689cd8f15b0148b9b08f298ddbe0d662137"
+    },
+    {
+      "id": "feature-flags",
+      "version": "1.0.0",
+      "sourceHash": "823c87168741a6c4856e15e731638022d2b69238c0b92c6b25f2bc68f4f1af10"
+    },
+    {
+      "id": "identity-federation",
+      "version": "1.0.0",
+      "sourceHash": "6ebb5cd9ea988f4c52f1ab0becc7bfaa2ed0e0269717154010e82634e0d0d2e5"
+    },
+    {
+      "id": "in-app-notifications",
+      "version": "3.1.0",
+      "sourceHash": "1eaed617a75f7b0326d2631497156e10e55d2b6c7f8adda597cf7a38b59a45bd"
+    },
+    {
+      "id": "integration-connections",
+      "version": "1.0.0",
+      "sourceHash": "6926888eb03f71977a75d3ef285dd173bbf532ed7bd2e8ecd7a684f11e1bd767"
+    },
+    {
+      "id": "live-chat",
+      "version": "1.0.0",
+      "sourceHash": "fae230402e919a4c2fa1bddf2fdf9a1fa98cd91d5ee7d786804b05d258448a59"
+    },
+    {
+      "id": "llm-gateway",
+      "version": "1.2.0",
+      "sourceHash": "d4cd5bb0a2ca78b833a96dbb98751a5eb80815c8629d170ef801ff57fdb5b843"
+    },
+    {
+      "id": "marketplace-splits",
+      "version": "1.0.0",
+      "sourceHash": "5c3a4afb6c1ebe0f7ba39ca0c24c6e10849ad39e78cf59149ab924507b880169"
+    },
+    {
+      "id": "metered-usage",
+      "version": "2.2.0",
+      "sourceHash": "efcf753345f8356fe9c7e1b65bc12842a6fee50e778d44100a40d720068e04c5"
+    },
+    {
+      "id": "multi-workspace",
+      "version": "2.0.0",
+      "sourceHash": "ff57f00974bd5537239cec311ade51b5d75422f8be7309f735a8690d697917a2"
+    },
+    {
+      "id": "oauth-server",
+      "version": "1.0.0",
+      "sourceHash": "3edb534b2fa04b1011cb9ebcda76b781936eb40c9d6a526c5585ced7853ab805"
+    },
+    {
+      "id": "oidc-verify",
+      "version": "2.1.0",
+      "sourceHash": "55e49a66f4b0a85198f0d94dfc5ed605bae525e9a923cd1e014f9473752123b9"
+    },
+    {
+      "id": "omnichannel-outbound",
+      "version": "2.0.0",
+      "sourceHash": "bbb8c01f753d3758dbbf5bb045ef0513c84e81b209ea4d9c4beba506c3024e0d"
+    },
+    {
+      "id": "outbound-webhooks",
+      "version": "1.0.0",
+      "sourceHash": "4bb2d06182b28e0b9b633916002d7246da1da1055afa92c8a2456a6e3a3d4b4d"
+    },
+    {
+      "id": "platform-admin",
+      "version": "2.2.0",
+      "sourceHash": "f0a254a2d73d92c6c39223cfa83dbfad5e2ab4d4869e4a94c7d9db87400c743f"
+    },
+    {
+      "id": "product-analytics",
+      "version": "1.0.0",
+      "sourceHash": "1a18d99d0a1cdf04372bb5593b670562732cd6b299d13c44ca7d64014bc63a68"
+    },
+    {
+      "id": "public-api-keys",
+      "version": "3.2.0",
+      "sourceHash": "333dba3da511187ec2b9c931e20e492402f39fc20d6f2750dff41b40d0efd527"
+    },
+    {
+      "id": "queue-jobs",
+      "version": "1.0.0",
+      "sourceHash": "5b32da7b10a1a88160c7c101ea668edae3609e3efd802523886309046396132a"
+    },
+    {
+      "id": "rbac-policy",
+      "version": "3.1.0",
+      "sourceHash": "01215d9288183f55224051694a3b1f4d53b658807f05c0dc79964007928b47e9"
+    },
+    {
+      "id": "realtime-presence",
+      "version": "1.0.0",
+      "sourceHash": "f069672f9213c64000bae9714c31762e9ae0e186001b20485f9841ea2a7ca5fa"
+    },
+    {
+      "id": "scripting-sandbox",
+      "version": "0.1.0",
+      "sourceHash": "c31d5d1430ea2b5702f395892180345d0bdd6ef69aa02d6a1a53b631e0dca17b"
+    },
+    {
+      "id": "search-faceted",
+      "version": "1.0.0",
+      "sourceHash": "bc6ddb34bfdc4539cd59e184491164d8b258f62f4f7ba96398edfebeaf994140"
+    },
+    {
+      "id": "subscription-plans",
+      "version": "4.2.0",
+      "sourceHash": "8c0e0282e671e2c2afb091b8af1d6bf770c9a0b4cd95d1e7c1f84ef6d4e9d055"
+    },
+    {
+      "id": "tabular-engine",
+      "version": "1.0.0",
+      "sourceHash": "62e27e03d1a4e72e2c4844a6e357684e0f1091dbf295ef5e9718f8603252655a"
+    },
+    {
+      "id": "threaded-discussions",
+      "version": "1.0.0",
+      "sourceHash": "d0462d5a7c4b3791930f4e8732fc59a6f8c752713b04f86329d2be9ac746b743"
+    },
+    {
+      "id": "user-onboarding",
+      "version": "1.0.0",
+      "sourceHash": "b801f11b71281ac61a2e81e30dcbd97f311298bf114d2bac193f32acffc16d07"
+    },
+    {
+      "id": "user-profile",
+      "version": "1.0.0",
+      "sourceHash": "4fc8fbb482c62b103c0c652b307d4ad8dc12e1b6239d87cf760588b92933de32"
+    },
+    {
+      "id": "vector-memory",
+      "version": "1.0.0",
+      "sourceHash": "df19701c3c41d55fa161da00fa1394354a76b2b56e878dbc263168ea9b6f6e1d"
+    },
+    {
+      "id": "webhook-gateway",
+      "version": "1.0.0",
+      "sourceHash": "84b83c00850b517a3ff891684eb39288f310c593cd21861829cff585da4b395e"
+    },
+    {
+      "id": "workflow-dag",
+      "version": "0.1.0",
+      "sourceHash": "e93fa4de074958e8ad7bed58e11ff877d3fa2591477677df59db90df94f4b951"
+    }
+  ]
+}

@@ -70,8 +70,10 @@ const DEFAULT_OUT = join(PRIVATE_BENCHMARK_DIR, "benchmark-v0.json");
 /**
  * The briefs run by default: our own, written for the segment (credit- or usage-billed AI SaaS). The ids are public slugs;
  * the brief, answers and review text stay in the private briefs folder. Older briefs stay on disk but are not run by default.
+ * Story 1.39 (owner decision 2026-12-03): invoice-intake is the one brief whose owner asks for agent access (API keys and
+ * an audit history), so lines 11 and 12 are tested on an app that needs them; added from iteration 6.
  */
-export const DEFAULT_BRIEF_IDS = ["grant-drafts", "repair-quotes", "lease-digest"] as const;
+export const DEFAULT_BRIEF_IDS = ["grant-drafts", "repair-quotes", "lease-digest", "invoice-intake"] as const;
 /** The brief whose deployed run change-live-app changes when --from-run is not given. */
 export const CHANGE_LIVE_APP_BRIEF: (typeof DEFAULT_BRIEF_IDS)[number] = "repair-quotes";
 const DEFAULT_MAX_BUDGET_USD = 10;
@@ -1837,13 +1839,15 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
     if (revs.body.hasMore !== true || typeof next !== "number") break;
     before = next;
   }
+  // Story 1.36: only the agent's revisions count per stage, never the owner's template import (at or below the baseline).
+  const baselineRevision = ctx.baselineRevision ?? 0;
   const stages: Array<{ stage: string; present: boolean; ops: RegExp }> = [
-    { stage: "bricks", present: bricks.length > 0, ops: /^enable_brick$/ },
+    // Story 1.38: on a template start the bricks are already there, so the agent's brick work is removing the ones the
+    // brief does not need; a removal changes the brick set and counts. An empty start counts enable_brick only, as before.
+    { stage: "bricks", present: bricks.length > 0, ops: baselineRevision > 0 ? /^(enable|remove)_brick$/ : /^enable_brick$/ },
     { stage: "entities", present: entities.length > 0, ops: /entit|field/ },
     { stage: "workflows", present: workflows.length > 0, ops: /workflow|node|edge/ },
   ];
-  // Story 1.36: only the agent's revisions count per stage, never the owner's template import (at or below the baseline).
-  const baselineRevision = ctx.baselineRevision ?? 0;
   const agentRevisions = revisions.filter((r) => r.revision > baselineRevision);
   const stageResults = stages
     .filter((s) => s.present)

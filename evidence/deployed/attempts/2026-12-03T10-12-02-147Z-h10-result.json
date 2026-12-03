@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "commandStartedAt": "2026-12-01T05:22:46.440Z",
+  "finishedAt": "2026-12-01T05:24:23.992Z",
+  "completed": true,
+  "secondsToCorrectAnswer": 27.863,
+  "callsSha256": "9084d8f629f17d5edf53c1122c87d824ab8695f3a964c4d4b573fbcce6f2afa7",
+  "leakScan": {
+    "filesScanned": 4567,
+    "found": [],
+    "scannedFor": [
+      "token",
+      "accountId",
+      "accessKey",
+      "rootSecret",
+      "controlPlaneSecret",
+      "webhookSecret"
+    ]
+  }
+}
