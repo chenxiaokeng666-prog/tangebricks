@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionsView } from "../src/components/ConnectionsView.tsx";
 import { StudioShell } from "../src/components/StudioShell.tsx";
 import { useStudioStore } from "../src/store.ts";
+import { openEnvironmentMenu } from "./top-bar-helpers.ts";
 
 describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Modal", () => {
   const originalFetch = globalThis.fetch;
@@ -393,11 +395,13 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
 
     render(<StudioShell renderConnections={() => <ConnectionsView />} />);
 
-    // Top bar shows Preview r2 and Drift warning badge
+    // The environment chip shows Preview at r2, and its menu says drift was found (story 7.7)
     await waitFor(() => {
-      expect(screen.getByTestId("env-badge").textContent).toBe("Preview r2");
+      expect(screen.getByTestId("env-chip").textContent).toContain("Preview · r2");
     });
-    expect(screen.getByTestId("topbar-drift-badge")).toBeTruthy();
+    await openEnvironmentMenu();
+    expect(screen.getByTestId("env-menu-drift").textContent).toContain("Drift found");
+    await userEvent.setup().keyboard("{Escape}");
 
     // Drift card in ConnectionsView shows Drift Detected and out-of-band drift item
     await waitFor(() => {

@@ -13,9 +13,9 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(/^r\d+$/);
-    const initBadgeText = await page.getByTestId("topbar-revision-badge").textContent();
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", /^r\d+$/);
+    const initBadgeText = await page.getByTestId("env-chip").getAttribute("data-current-revision");
     const baseRev = Number((initBadgeText ?? "r2").replace("r", ""));
     const rPlus1 = baseRev + 1;
     const rPlus2 = baseRev + 2;
@@ -56,7 +56,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
       },
     });
     expect(r3Res.status()).toBe(200);
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${rPlus1}`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
 
     // Switch to Workflows canvas view and confirm baseline r3 nodes
     await page.getByTestId("nav-tab-workflows").click();
@@ -142,7 +142,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     expect(proposalPayload1.revision).toBe(rPlus1);
 
     // 4. Mainline revision badge remains while proposal is pending, and WS broadcast surfaces Pending Proposals Banner
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${rPlus1}`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
     await expect(page.getByTestId("pending-proposals-banner")).toBeVisible({
       timeout: 5000,
     });
@@ -189,7 +189,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     // 6. Verify Visual Diff Review Mode survives full page reload (F5)
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${rPlus1}`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
     await expect(page.getByTestId("proposal-review-bar")).toBeVisible();
     await expect(page.getByTestId("diff-badge-added-node-added")).toHaveText("+ Added");
 
@@ -210,7 +210,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     await page.getByTestId("proposal-accept-selected").click();
 
     // Mainline revision advances, review bar closes, and both `node-added` and `node-legacy` are on mainline canvas
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${rPlus2}`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus2}`);
     await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
     await expect(page.getByTestId("canvas-node-node-added")).toBeVisible();
     await expect(page.getByTestId("canvas-node-node-legacy")).toBeVisible();
@@ -279,7 +279,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     // Reject Proposal #2 -> mainline rev stays unchanged
     await page.getByTestId("proposal-reject").click();
     await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${rPlus2}`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus2}`);
 
     // 10. Navigate to History & Activity Feed view and verify proposal statuses + Unified Activity Feed author filters
     await page.getByTestId("nav-tab-history").click();

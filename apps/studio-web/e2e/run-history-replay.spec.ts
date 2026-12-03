@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { e2eAgentOpsWithReview, e2eProjectToken } from "./project-token.ts";
+import { pickProject } from "./shell-helpers.ts";
 
 test.describe("Run History drawer, filtering, historical revision replay, and Run Replay inspector (Real Workerd Backend)", () => {
   test("filters runs in the Run History drawer, replays an r1 run after a node is removed in r2, and inspects node I/O, retries, and error stack", async ({
@@ -141,7 +142,7 @@ test.describe("Run History drawer, filtering, historical revision replay, and Ru
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("project-selector").selectOption(project);
+    await pickProject(page, project);
     await page.getByTestId("nav-tab-workflows").click();
 
     await expect(page.getByTestId("view-workflows")).toBeVisible();
@@ -202,7 +203,7 @@ test.describe("Run History drawer, filtering, historical revision replay, and Ru
     // 9. Verify F5 reload persistence of D1 run history
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("project-selector").selectOption(project);
+    await pickProject(page, project);
     await page.getByTestId("nav-tab-workflows").click();
     // Story 7.8: the open drawer is in the URL (`?drawer=runs`), so the reload keeps it open.
     await expect(page.getByTestId("run-row-run_e2e_r1")).toBeVisible();

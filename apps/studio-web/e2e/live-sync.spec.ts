@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { e2eProjectToken } from "./project-token.ts";
+import { pickProject } from "./shell-helpers.ts";
 
 test.describe("Story 2.7: Live WebSocket Sync (p95 <= 2,000 ms), Author Badges, and Node Highlights", () => {
   test("propagates 10 sequential MCP mutations to Chromium within p95 <= 2,000 ms with agent:Claude Desktop badges, canvas node highlights, and Change Ledger entries (AC 1, AC 2, AC 3)", async ({
@@ -17,8 +18,8 @@ test.describe("Story 2.7: Live WebSocket Sync (p95 <= 2,000 ms), Author Badges, 
     await expect(page.getByTestId("sync-status-chip")).toContainText("Live");
 
     // Select the live-sync-proj project
-    await page.getByTestId("project-selector").selectOption("live-sync-proj");
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
+    await pickProject(page, "live-sync-proj");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
     // Enable Follow AI toggle and open AI Change Ledger tab in Right Dock
     await page.getByTestId("follow-ai-toggle").click();
@@ -299,7 +300,7 @@ test.describe("Story 2.7: Live WebSocket Sync (p95 <= 2,000 ms), Author Badges, 
       expect(mcpRes.status()).toBe(200);
       const tCommit = Date.now();
 
-      await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${mut.step}`, { timeout: 2_000 });
+      await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${mut.step}`, { timeout: 2_000 });
       const deltaMs = Date.now() - tCommit;
       latenciesMs.push(deltaMs);
     }

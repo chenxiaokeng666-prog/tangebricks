@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
 
 test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, and Zero-Leakage (Real Backend)", () => {
   test("creates secrets in Connections Center and inline from Inspector, binds sec_* handles, rotates & deletes with impact warning, persists across F5 reload, and leaks 0 plaintext bytes across DOM and APIs", async ({
@@ -18,9 +19,9 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // 2. Create a dedicated empty project
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
-    const projectSlug = await page.getByTestId("project-selector").inputValue();
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const projectSlug = await currentProject(page);
     expect(projectSlug).toMatch(/^project-\d+$/);
 
     // 3. Enable `core-auth` in Bricks view (declares BETTER_AUTH_SECRET)
@@ -28,7 +29,7 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await expect(page.getByTestId("view-bricks")).toBeVisible();
     await page.getByTestId("catalog-brick-enable-core-auth").click();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r1");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     // 4. Create a workflow with `core.http_request` node
     await page.getByTestId("nav-tab-workflows").click();
@@ -82,10 +83,7 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     // 8. Reload browser (F5) and verify both secrets and their bindings persist from STUDIO_DB + BlueprintDO
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    const projectSelector = page.getByTestId("project-selector");
-    if ((await projectSelector.inputValue()) !== projectSlug) {
-      await projectSelector.selectOption(projectSlug);
-    }
+    await pickProject(page, projectSlug);
 
     await page.getByTestId("nav-tab-connections").click();
     await expect(page.getByTestId("secret-row-sec_core_auth_e2e")).toBeVisible();

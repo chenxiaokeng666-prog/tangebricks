@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { newProject } from "../e2e/shell-helpers.ts";
 
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
@@ -45,7 +46,7 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await page.getByTestId("auth-password-input").fill(password);
   await page.getByTestId("auth-submit-button").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("new-project-button").click();
+  await newProject(page);
   await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/overview`);
 
   // A data table and a workflow to select.

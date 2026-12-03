@@ -34,17 +34,18 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await expect(overviewTab).toBeFocused();
 
     await page.keyboard.press("Control+k");
-    const cmdModal = page.getByTestId("command-palette-modal");
-    const cmdInput = page.getByTestId("command-palette-input");
-    const cmdClose = page.getByTestId("command-palette-close");
+    // Story 7.7: the palette is the ui/ command palette (story 7.6), a dialog with a search box
+    const cmdModal = page.getByRole("dialog", { name: "Command palette" });
+    const cmdInput = cmdModal.getByRole("combobox");
+    const focusInPalette = () => cmdModal.evaluate((el) => el.contains(document.activeElement));
     await expect(cmdModal).toBeVisible();
     await expect(cmdInput).toBeFocused();
 
-    // Tab traps focus inside command-palette-modal
+    // Tab traps focus inside the palette
     await page.keyboard.press("Tab");
-    await expect(cmdClose).toBeFocused();
+    await expect.poll(focusInPalette).toBe(true);
     await page.keyboard.press("Shift+Tab");
-    await expect(cmdInput).toBeFocused();
+    await expect.poll(focusInPalette).toBe(true);
 
     // Escape closes modal and restores focus to trigger element
     await page.keyboard.press("Escape");
@@ -52,16 +53,20 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await expect(overviewTab).toBeFocused();
 
     // Create a dedicated empty project via keyboard so shared seeded projects remain untouched
+    // (story 7.7: "New project" is in the project switcher's menu)
+    const projectSwitcher = page.getByTestId("project-switcher");
+    await projectSwitcher.focus();
+    await page.keyboard.press("Enter");
     const newProjectBtn = page.getByTestId("new-project-button");
     await newProjectBtn.focus();
     await expect(newProjectBtn).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
     // 2. Re-open Command Palette (Ctrl+K) and navigate to Workflows view via keyboard
     await page.keyboard.press("Control+k");
     await expect(cmdInput).toBeFocused();
-    await page.keyboard.type("Switch to Workflows View");
+    await page.keyboard.type("Workflows");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 

@@ -5,6 +5,7 @@ import { canonicalSemanticPayload, semanticHash, toAssemblerBlueprint } from "@t
 import type { BlueprintState } from "@tangebricks/blueprint";
 import { computeBuildHash } from "../../studio-api/src/index.ts";
 import { e2eProjectToken } from "./project-token.ts";
+import { newProject } from "./shell-helpers.ts";
 
 test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proof (Real Backend)", () => {
   test("builds 'invoice -> email' SaaS backend in Chromium UI vs MCP tools, proves identical normalized semanticHash and assemble() buildHash, and co-authors live credit-wallet step on canvas within 2s", async ({
@@ -21,9 +22,9 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // Create empty project `invoice-ui` via UI button
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("project-selector")).toHaveValue("invoice-ui");
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
+    await newProject(page);
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "invoice-ui");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
     // =========================================================================
     // SURFACE 1: Visual UI in Chromium (`invoice-ui`)
@@ -206,7 +207,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     // 5. Reload the page (F5) and verify all bricks, entities, secret bindings, and workflow nodes/edges persist from BlueprintDO
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue("invoice-ui");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "invoice-ui");
 
     await page.getByTestId("nav-tab-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();

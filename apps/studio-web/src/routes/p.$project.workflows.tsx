@@ -1,5 +1,5 @@
 import { createFileRoute, useParams } from "@tanstack/react-router";
-import { workflowsSearchSchema } from "../navigation.ts";
+import { correctSearch, workflowsSearchSchema } from "../navigation.ts";
 import { StudioRoutePage } from "../pages/_shared/studio-route.tsx";
 import type { StudioSelection } from "../types.ts";
 
@@ -7,6 +7,7 @@ import type { StudioSelection } from "../types.ts";
 // AD-2). Search: `drawer` (runs, logs) and the structured logs facets (`logLevel`, `logBrick`, ...).
 export const Route = createFileRoute("/p/$project/workflows")({
   validateSearch: workflowsSearchSchema,
+  beforeLoad: correctSearch(workflowsSearchSchema),
   component: WorkflowsRoute,
 });
 

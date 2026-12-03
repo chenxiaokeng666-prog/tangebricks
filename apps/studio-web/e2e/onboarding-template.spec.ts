@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pickProject } from "./shell-helpers.ts";
 
 test.describe("Story 8.1 — Starter templates, layout coordinate persistence, and onboarding funnel E2E", () => {
   test("creates an empty project, renders all 4 starter template buttons in overview-empty-state, loads stripe-discord-ops at rev=1, and renders workflow nodes on the React Flow canvas", async ({
@@ -25,7 +26,7 @@ test.describe("Story 8.1 — Starter templates, layout coordinate persistence, a
 
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("project-selector").selectOption(emptyProjectSlug);
+    await pickProject(page, emptyProjectSlug);
 
     // 1. Verify overview-empty-state renders all 4 one-click starter template buttons
     await expect(page.getByTestId("overview-empty-state")).toBeVisible();

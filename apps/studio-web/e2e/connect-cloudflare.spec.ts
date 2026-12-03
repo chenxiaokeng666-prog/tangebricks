@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
 
 test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Verifier (Real Backend)", () => {
   test("verifies Connect Cloudflare wizard UI, missing-permission error diagnostics, valid least-privilege token connection, computed styles, F5 reload persistence of preview & production targets, and zero plaintext token leakage", async ({
@@ -17,9 +18,9 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // 2. Create a dedicated project for the Connect Cloudflare E2E flow
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
-    const projectSlug = await page.getByTestId("project-selector").inputValue();
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const projectSlug = await currentProject(page);
     expect(projectSlug).toMatch(/^project-\d+$/);
 
     // 3. Click Top Bar Deploy button -> opens Zero-Credential Choice Modal -> choose Connect BYOC
@@ -88,10 +89,7 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     // 7. Reload browser (F5) and verify connected Cloudflare account & preview/production targets persist from STUDIO_DB
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    const projectSelector = page.getByTestId("project-selector");
-    if ((await projectSelector.inputValue()) !== projectSlug) {
-      await projectSelector.selectOption(projectSlug);
-    }
+    await pickProject(page, projectSlug);
 
     await page.getByTestId("nav-tab-connections").click();
     await expect(page.getByTestId("cloudflare-connection-status")).toContainText("Connected");

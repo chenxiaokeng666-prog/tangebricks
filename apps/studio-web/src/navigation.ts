@@ -1,3 +1,4 @@
+import { redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import type { StudioNavTab, StudioOrg, StudioProjectSummary, StudioSelection } from "./types.ts";
 
@@ -37,12 +38,19 @@ type DataSubTab = "schema" | "browser" | "ledger";
 type RunsDrawerTab = "runs" | "logs";
 type HealthWindow = "1h" | "24h" | "7d";
 
+/** The environments a page can be viewed in (AD-2: `?env=`, Preview when omitted). */
+type StudioEnvironment = "preview" | "production" | "sandbox";
+
 /** How the current page is viewed: the search params of the routes, mirrored in the store. */
 export interface StudioView {
+  /**
+   * Any project page: the environment it is viewed in (`env`, AD-2; story 7.7). One value: the top bar's environment
+   * chip and the data browser's environment toggle both read and write it.
+   */
+  environment: StudioEnvironment;
   /** Data page: the sub-tab (`tab`). */
   dataTab: DataSubTab;
-  /** Data page, data browser: environment (`env`), workspace (`ws`) and table (`browse`). */
-  browserEnv: "preview" | "production";
+  /** Data page, data browser: workspace (`ws`) and table (`browse`); its environment is `environment`. */
   browserWorkspace: string;
   browserTable: string;
   /** Workflows page: which drawer tab shows when the run drawer is open (`drawer`). */
@@ -57,8 +65,8 @@ export interface StudioView {
 }
 
 export const DEFAULT_VIEW: StudioView = {
+  environment: "preview",
   dataTab: "schema",
-  browserEnv: "preview",
   browserWorkspace: "",
   browserTable: "",
   drawerTab: "runs",
@@ -70,7 +78,7 @@ export const DEFAULT_VIEW: StudioView = {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Search schemas (zod `validateSearch`). An invalid value falls back to the default, a default is omitted, and an
-// unknown param is dropped; the page then corrects the URL with a replace (useCanonicalSearch).
+// unknown param is dropped; the route's `beforeLoad` (correctSearch) then corrects the URL with a replace.
 
 /** A value from a fixed set; anything else (or the default) is omitted. */
 function choice<const T extends string>(values: readonly T[], fallback?: T) {
@@ -89,6 +97,9 @@ const text = z
 const commonSearch = {
   proposal: text,
   newProject: text,
+  // AD-2: the environment a page is viewed in; Preview is the default and is omitted. The data page's browser reads it
+  // too (it has Preview and Production data only).
+  env: choice(["preview", "production", "sandbox"], "preview"),
 };
 
 export const pageSearchSchema = z.object(commonSearch);
@@ -102,7 +113,6 @@ export const overviewSearchSchema = z.object({
 export const dataSearchSchema = z.object({
   ...commonSearch,
   tab: choice(["schema", "browser", "ledger"], "schema"),
-  env: choice(["preview", "production"], "preview"),
   ws: text,
   browse: text,
 });
@@ -183,6 +193,26 @@ export function sameSearch(a: Record<string, unknown>, b: Record<string, unknown
   return defined(a) === defined(b);
 }
 
+/**
+ * A route's `beforeLoad`: when the URL's search is not what `schema` makes of it (an invalid value, a default written
+ * out, an unknown param), redirect to the corrected URL with a replace before anything renders. The router does it, so
+ * no effect races a later navigation (story 7.7's fix of 7.8's page-level correction).
+ */
+export function correctSearch(schema: z.ZodType<Record<string, unknown>>) {
+  return ({ location }: { location: { pathname: string; search: unknown } }): void => {
+    const raw = (location.search ?? {}) as Record<string, unknown>;
+    const validated = schema.parse(raw);
+    if (sameSearch(raw, validated)) return;
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(validated)) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+    const text = query.toString();
+    // The path in one encoding (the router's parsed pathname has spaces and non-ASCII decoded), so ids holding
+    // `/ ? # %` survive the correction.
+    const pathname = canonicalPath(location.pathname);
+    throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Route -> store.
 
@@ -213,13 +243,17 @@ export function sameSelection(a: StudioSelection | null, b: StudioSelection | nu
 
 /** The view fields a page's search decides. A page decides only its own; the others keep their value. */
 export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current: StudioView): StudioView {
-  const view: StudioView = { ...current, newProject: search.newProject ?? "" };
+  const env = search.env;
+  const view: StudioView = {
+    ...current,
+    environment: env === "production" || env === "sandbox" ? env : "preview",
+    newProject: search.newProject ?? "",
+  };
   if (nav === "overview") {
     view.healthEnv = search.healthEnv === "production" ? "production" : "preview";
     view.healthWindow = search.healthWindow === "24h" || search.healthWindow === "7d" ? search.healthWindow : "1h";
   } else if (nav === "data") {
     view.dataTab = search.tab === "browser" || search.tab === "ledger" ? search.tab : "schema";
-    view.browserEnv = search.env === "production" ? "production" : "preview";
     view.browserWorkspace = search.ws ?? "";
     view.browserTable = search.browse ?? "";
   } else if (nav === "workflows") {
@@ -291,7 +325,7 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
       put("tab", state.view.dataTab !== "schema" ? state.view.dataTab : null);
-      put("env", state.view.browserEnv === "production" ? "production" : null);
+      put("env", state.view.environment !== "preview" ? state.view.environment : null);
       put("ws", state.view.browserWorkspace);
       put("browse", state.view.browserTable);
     } else if (nav === "workflows") {
@@ -317,6 +351,8 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "history") {
       if (selection?.kind === "revision") path = `${base}/history/${enc(selection.id)}`;
     }
+    // AD-2: the environment the page is viewed in, on every project page (the data page puts it after its tab).
+    put("env", state.view.environment !== "preview" ? state.view.environment : null);
   }
   put("proposal", state.activeProposalId ?? state.requestedProposalId);
   put("newProject", state.view.newProject);

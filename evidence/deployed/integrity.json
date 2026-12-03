@@ -289,6 +289,11 @@
       "runTimestamp": "2026-11-30T15:56:48.279Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-top-bar-result.json": {
+      "sha256": "bf3cdefb2a2b846ba7399ea98337f54b819a05f86677a1a2fd4ccdf335f3ebec",
+      "runTimestamp": "2026-12-03T23:04:10.631Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-upgrade-drill-result.json": {
       "sha256": "331ac47c0f213ee5dfed05742744e59068e64e5a46fc6a35305e996ca11a90b9",
       "runTimestamp": "2026-12-01T08:15:58.719Z",

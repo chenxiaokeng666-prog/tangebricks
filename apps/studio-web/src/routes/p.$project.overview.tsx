@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { overviewSearchSchema } from "../navigation.ts";
+import { correctSearch, overviewSearchSchema } from "../navigation.ts";
 import { StudioRoutePage } from "../pages/_shared/studio-route.tsx";
 
 // `/p/$project/overview` (AD-2): the Overview. `?healthEnv=production&healthWindow=24h` is the backend health panel.
 export const Route = createFileRoute("/p/$project/overview")({
   validateSearch: overviewSearchSchema,
+  beforeLoad: correctSearch(overviewSearchSchema),
   component: OverviewRoute,
 });
 

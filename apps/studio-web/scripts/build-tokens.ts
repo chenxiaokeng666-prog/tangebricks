@@ -283,6 +283,14 @@ export function buildTokensCss(tokens: TokenGroup): string {
   backdrop-filter: blur(${dimension(tokens, scrim.blur.$value)});
 }`;
 
+  // The translucent bars (the top bar, canvas toolbars): black at an alpha, blurring the content under them.
+  const bar = tokens.bar;
+  if (!isRecord(bar) || !isRecord(bar.color) || !isRecord(bar.blur)) throw new Error("bar needs a color and a blur");
+  const barUtility = `@utility bar {
+  background: ${color(tokens, bar.color.$value)};
+  backdrop-filter: blur(${dimension(tokens, bar.blur.$value)});
+}`;
+
   const materials: string[] = [];
   for (const [name, token] of tokensOf(tokens.material)) {
     const bg = token.background;
@@ -313,6 +321,9 @@ export function buildTokensCss(tokens: TokenGroup): string {
     "",
     "/* Scrim (DESIGN.md Elevation, e4): the page behind a sheet or dialog, dimmed and blurred. */",
     scrimUtility,
+    "",
+    "/* Bar (DESIGN.md Elevation rules): the top bar and canvas toolbars, translucent black with a backdrop blur. */",
+    barUtility,
     "",
     "/* Motion (EXPERIENCE.md): duration-<name> sets a transition's duration; press moves a pressed button down. */",
     motionUtilities.join("\n\n"),

@@ -17,7 +17,7 @@ test.describe("Story 6.3 — Structured Logs & Errors Correlated to Runs & Nodes
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
 
     // 2. Add a credit-wallet.debit node ("node-charge") to wf-billing via real BlueprintDO ops
     const addNodeRes = await page.request.post("/api/projects/acme-saas/ops", {

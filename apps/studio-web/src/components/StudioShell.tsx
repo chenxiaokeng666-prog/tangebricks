@@ -9,12 +9,17 @@ import {
   promoteSandboxToByoc,
 } from "../api.ts";
 import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
+import { EnvironmentChip } from "../shell/environment-chip.tsx";
+import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
+import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
+import { ProjectSwitcher } from "../shell/project-switcher.tsx";
+import { AccountMenu, TopBar } from "../shell/top-bar.tsx";
 import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
 import type { StudioNavTab } from "../types.ts";
+import { CommandPalette } from "../ui/command-palette.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { BricksView } from "./BricksView.tsx";
-import { CommandPalette } from "./CommandPalette.tsx";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
@@ -89,28 +94,24 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const currentRevision = useStudioStore((s) => s.currentRevision);
   const projectState = useStudioStore((s) => s.projectState);
   const readiness = useStudioStore((s) => s.readiness);
-  const revisions = useStudioStore((s) => s.revisions);
   const catalog = useStudioStore((s) => s.catalog);
   const secrets = useStudioStore((s) => s.secrets);
   const activeNav = useStudioStore((s) => s.activeNav);
-  const syncStatus = useStudioStore((s) => s.syncStatus);
   const isLoadingMain = useStudioStore((s) => s.isLoadingMain);
-  const presence = useStudioStore((s) => s.presence);
-  const followAi = useStudioStore((s) => s.followAi);
   const liveAnnouncement = useStudioStore((s) => s.liveAnnouncement);
   const issuesDrawerOpen = useStudioStore((s) => s.issuesDrawerOpen);
-  const undoStack = useStudioStore((s) => s.undoStack);
-  const redoStack = useStudioStore((s) => s.redoStack);
-  const isMutating = useStudioStore((s) => s.isMutating);
+  const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
+  const environment = useStudioStore((s) => s.view.environment);
 
   const selectOrg = useStudioStore((s) => s.selectOrg);
   const selectProject = useStudioStore((s) => s.selectProject);
   const setProjects = useStudioStore((s) => s.setProjects);
-  const setView = useStudioStore((s) => s.setView);
   const setProjectData = useStudioStore((s) => s.setProjectData);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const setCommandPaletteOpen = useStudioStore((s) => s.setCommandPaletteOpen);
-  const setFollowAi = useStudioStore((s) => s.setFollowAi);
+  const setView = useStudioStore((s) => s.setView);
+  const selectItem = useStudioStore((s) => s.selectItem);
+  const revisions = useStudioStore((s) => s.revisions);
   const toggleIssuesDrawer = useStudioStore((s) => s.toggleIssuesDrawer);
   const setIssuesDrawerOpen = useStudioStore((s) => s.setIssuesDrawerOpen);
   const jumpToValidationIssue = useStudioStore((s) => s.jumpToValidationIssue);
@@ -151,7 +152,10 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const [upgradeReviewOpen, setUpgradeReviewOpen] = useState(false);
   const [deployModalReviewOpen, setDeployModalReviewOpen] = useState(false);
   const [deployModalEnv, setDeployModalEnv] = useState<"preview" | "production">("preview");
-  const upgradeBadgeRef = useRef<HTMLButtonElement>(null);
+  // Story 7.7: the environment chip; a dialog opened from its menu returns focus here.
+  const envChipRef = useRef<HTMLButtonElement>(null);
+  // A deploy plan the upgrade review's Continue opened gives focus back to the environment chip it started from.
+  const deployFromReviewRef = useRef(false);
   const [zeroCredModalOpen, setZeroCredModalOpen] = useState(false);
   const [moveToByocModalOpen, setMoveToByocModalOpen] = useState(false);
   const [deployingSandbox, setDeployingSandbox] = useState(false);
@@ -170,12 +174,11 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
 
   const closeUpgradeReview = useCallback(() => {
     setUpgradeReviewOpen(false);
-    upgradeBadgeRef.current?.focus();
+    envChipRef.current?.focus();
   }, []);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
   const activeRole = getActiveRole({ orgs, activeOrgId });
-  const roleLabel = formatRoleLabel(activeRole);
   const isViewer = activeRole === "viewer";
 
   const orgProjects = projects.filter((p) => !activeOrg || p.orgId === activeOrg.id);
@@ -228,16 +231,32 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const validationIssues = useMemo(() => computeStudioValidationIssues(projectState, catalog, secrets, readiness), [projectState, catalog, secrets, readiness]);
   const totalIssueCount = Math.max(readiness.needs.length, validationIssues.length);
   const isFullyReady = readiness.ready && validationIssues.length === 0;
-  const canUndo = !isViewer && !isMutating && (undoStack.length > 0 || (revisions.length > 0 && currentRevision > 0));
-  const canRedo = !isViewer && !isMutating && redoStack.length > 0;
+  const upgrade = describeUpgradeIndicator(topBarUpgrades);
+  // The palette's items (story 7.7), and what was opened through it, most recent first: in memory only.
+  const [recentPaletteIds, setRecentPaletteIds] = useState<string[]>([]);
+  const palette = useMemo(
+    () =>
+      withRecent(
+        paletteGroups({
+          projectState,
+          catalog,
+          revisions,
+          openPage: setActiveNav,
+          select: (selection, nav) => selectItem(selection, nav),
+          toggleOutline: () => {
+            setActiveNav("workflows");
+            setWorkflowOutlineMode(!workflowOutlineMode);
+          },
+        }),
+        recentPaletteIds,
+        (id) => setRecentPaletteIds((ids) => rememberRecent(ids, id)),
+      ),
+    [projectState, catalog, revisions, setActiveNav, selectItem, workflowOutlineMode, setWorkflowOutlineMode, recentPaletteIds],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setCommandPaletteOpen(true);
-        return;
-      }
+      // Ctrl+K belongs to the command palette (story 7.6), which also keeps it from opening over a sheet or dialog.
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         if (activeNav === "overview") {
@@ -271,7 +290,6 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    setCommandPaletteOpen,
     activeNav,
     backendMapOutlineMode,
     setBackendMapOutlineMode,
@@ -322,547 +340,323 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     }
   };
 
-  const syncChipContent =
-    syncStatus === "Live"
-      ? { icon: "●", text: "Live", classes: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" }
-      : syncStatus === "Connecting…"
-        ? { icon: "◌", text: "Connecting…", classes: "bg-sky-400/10 text-sky-300 border-sky-400/30" }
-        : { icon: "⚠", text: "Offline", classes: "bg-amber-500/10 text-amber-300 border-amber-500/30" };
+  const handleDeploy = () => {
+    deployFromReviewRef.current = false;
+    void (async () => {
+      try {
+        const envData = await fetchProjectEnvironments(displayProjectName, activeOrg?.id);
+        if (envData.activeToken) {
+          setTopBarDeployModalOpen(true);
+          return;
+        }
+      } catch {
+        // Fallback to zero-credential choice modal
+      }
+      setZeroCredModalOpen(true);
+    })();
+  };
 
   return (
-    <div data-testid="studio-shell" className="min-w-[1280px] min-h-screen bg-surface-base text-text-primary flex flex-col">
-      {/* Top Bar (56px height) */}
-      <header
-        data-testid="studio-topbar"
-        className="h-legacy-topbar-height px-4 bg-surface-raised border-b border-border flex items-center justify-between gap-4 shrink-0"
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 font-bold text-sm text-text-primary">
-            <span className="text-accent">◆</span>
-            <span>Tangebricks Studio</span>
-          </div>
-
-          <span className="text-border-strong">/</span>
-
-          {/* Organization switcher */}
-          <div className="flex items-center gap-2">
-            <label htmlFor="studio-org-select" className="sr-only">
-              Organization
-            </label>
-            <select
-              id="studio-org-select"
-              data-testid="org-selector"
-              value={activeOrg?.id ?? ""}
-              onChange={(e) => selectOrg(e.target.value)}
-              className="px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
-            >
-              {orgs.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.name} ({formatRoleLabel(org.role)})
-                </option>
-              ))}
-            </select>
-
-            <span
-              data-testid="role-badge"
-              className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
-                isViewer ? "bg-amber-500/15 text-amber-300 border-amber-500/40" : "bg-surface-control text-text-secondary border-border-strong"
-              }`}
-            >
-              {roleLabel}
-            </span>
-          </div>
-
-          <span className="text-border-strong">/</span>
-
-          {/* Project switcher */}
-          <div className="flex items-center gap-2">
-            <label htmlFor="studio-project-select" className="sr-only">
-              Project
-            </label>
-            <select
-              id="studio-project-select"
-              data-testid="project-selector"
-              value={displayProjectName}
-              onChange={(e) => selectProject(e.target.value)}
-              className="px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs font-mono text-text-primary"
-            >
-              {orgProjects.length === 0 ? (
-                <option value={displayProjectName}>{displayProjectName}</option>
-              ) : (
-                orgProjects.map((proj) => (
-                  <option key={proj.project} value={proj.project}>
-                    {proj.project}
-                  </option>
-                ))
-              )}
-            </select>
-
-            <button
-              type="button"
-              data-testid="new-project-button"
-              disabled={isViewer || creatingProject}
-              onClick={handleCreateProject}
-              title={isViewer ? "Viewer role cannot create or mutate projects" : "Create a new empty project in this organization"}
-              className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              + New Project
-            </button>
-          </div>
-
-          {/* Environment badge & Current revision */}
-          {(() => {
-            const previewEnv = topBarEnvironments.find((e) => e.envName === "preview" && e.deployedRev !== null && e.deployedRev !== undefined);
-            const prodEnv = topBarEnvironments.find((e) => e.envName === "production" && e.deployedRev !== null && e.deployedRev !== undefined);
-            const activeDeployedEnv = prodEnv ?? previewEnv ?? null;
-            const envLabel = prodEnv ? `Production r${prodEnv.deployedRev}` : previewEnv ? `Preview r${previewEnv.deployedRev}` : "Draft";
-            const hasDrift = [previewEnv, prodEnv].some((e) => e && ((e.driftReport && !e.driftReport.inSync) || e.deployedRev !== currentRevision));
-            return (
-              <>
-                <span
-                  data-testid="env-badge"
-                  className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
-                    activeDeployedEnv
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                      : "bg-surface-control border-border-strong text-text-secondary"
-                  }`}
-                >
-                  {envLabel}
-                </span>
-                {topBarSandbox && topBarSandbox.status === "active" && (
-                  <>
-                    <span
-                      data-testid="topbar-sandbox-badge"
-                      data-sandbox-build-hash={topBarSandbox.buildHash}
-                      title={`Requests: ${topBarSandbox.dailyRequestCount}/${topBarSandbox.dailyRequestLimit} today · D1 rows: ${topBarSandbox.d1RowCount}/${topBarSandbox.d1RowLimit}`}
-                      className="px-2 py-0.5 rounded border bg-sky-500/15 border-sky-500/40 text-sky-200 text-[11px] font-semibold"
-                    >
-                      Sandbox v{topBarSandbox.revision || 1} · {topBarSandbox.remainingDays}d left
-                    </span>
-                    <span
-                      data-testid="sandbox-preview-url"
-                      className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-[10px] text-sky-300"
-                    >
-                      {topBarSandbox.previewUrl}
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="move-to-byoc-button"
-                      disabled={isViewer}
-                      onClick={() => setMoveToByocModalOpen(true)}
-                      className="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[11px] hover:opacity-90 disabled:opacity-40"
-                    >
-                      Move to my Cloudflare account
-                    </button>
-                  </>
-                )}
-                {(() => {
-                  const upgrade = describeUpgradeIndicator(topBarUpgrades);
-                  if (!upgrade) return null;
-                  return (
-                    <button
-                      type="button"
-                      ref={upgradeBadgeRef}
-                      data-testid="topbar-upgrade-badge"
-                      data-upgrade-kind={topBarUpgrades?.highest ?? ""}
-                      aria-haspopup="dialog"
-                      onClick={() => setUpgradeReviewOpen(true)}
-                      title={`${upgrade.title}${upgrade.major ? "\nA major upgrade needs acknowledgement before it deploys." : ""}`}
-                      className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
-                        upgrade.major ? "bg-rose-500/15 border-rose-500/40 text-rose-200" : "bg-sky-500/15 border-sky-500/40 text-sky-200"
-                      }`}
-                    >
-                      {upgrade.label}
-                    </button>
-                  );
-                })()}
-                {hasDrift && (
-                  <button
-                    type="button"
-                    data-testid="topbar-drift-badge"
-                    onClick={() => setActiveNav("connections")}
-                    title="Environment drift detected — click to inspect in Connections & Deploy"
-                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-[11px] font-bold text-amber-300 hover:bg-amber-500/30"
-                  >
-                    ⚠ Drift
-                  </button>
-                )}
-              </>
-            );
-          })()}
-          <span data-testid="topbar-revision-badge" className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-[11px] text-accent">
-            r{currentRevision}
-          </span>
-        </div>
-
-        {/* Right side of Top Bar */}
-        <div className="flex items-center gap-3">
-          {/* Undo / Redo Controls */}
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              data-testid="topbar-undo-button"
-              disabled={!canUndo}
-              onClick={() => void undoLastBatch()}
-              title={undoStack.length > 0 ? `Undo: ${undoStack[undoStack.length - 1]?.summary ?? "last action"} (Ctrl+Z)` : "Undo last revision (Ctrl+Z)"}
-              className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              ↶ Undo{undoStack.length > 0 ? ` (${undoStack.length})` : ""}
-            </button>
-            <button
-              type="button"
-              data-testid="topbar-redo-button"
-              disabled={!canRedo}
-              onClick={() => void redoLastBatch()}
-              title={redoStack.length > 0 ? `Redo: ${redoStack[redoStack.length - 1]?.summary ?? "next action"} (Ctrl+Shift+Z)` : "Redo (Ctrl+Shift+Z)"}
-              className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              ↷ Redo{redoStack.length > 0 ? ` (${redoStack.length})` : ""}
-            </button>
-          </div>
-
-          {/* Follow AI Toggle */}
-          <button
-            type="button"
-            data-testid="follow-ai-toggle"
-            aria-pressed={followAi}
-            onClick={() => setFollowAi(!followAi)}
-            className={`px-2.5 py-1 rounded border text-[11px] font-semibold transition ${
-              followAi ? "bg-sky-400/20 text-sky-200 border-sky-400/50" : "bg-surface-control text-text-muted border-border hover:text-text-secondary"
-            }`}
-          >
-            🤖 Follow AI: {followAi ? "On" : "Off"}
-          </button>
-
-          {/* Sync status chip */}
-          <span
-            data-testid="sync-status-chip"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${syncChipContent.classes}`}
-          >
-            <span>{syncChipContent.icon}</span>
-            <span>{syncChipContent.text}</span>
-          </span>
-
-          {/* Readiness status badge (toggles Issues Drawer) */}
-          <button
-            type="button"
-            data-testid="readiness-badge"
-            aria-expanded={issuesDrawerOpen}
-            onClick={toggleIssuesDrawer}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold transition ${
-              isFullyReady
-                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20"
-                : "bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25"
-            }`}
-          >
-            <span>{isFullyReady ? "✓" : "⚠"}</span>
-            <span>{isFullyReady ? "Ready" : `${totalIssueCount} ${totalIssueCount === 1 ? "issue" : "issues"}`}</span>
-          </button>
-
-          {/* Presence indicator */}
+    <div data-testid="studio-shell" className="min-h-screen bg-surface-base text-text-primary flex flex-col">
+      {/* Story 7.7: the top bar spans the window; the legacy shell under it keeps its 1280px minimum until 7.13. */}
+      <TopBar
+        projectSwitcher={
+          <ProjectSwitcher
+            projects={orgProjects.map((p) => p.project)}
+            current={displayProjectName}
+            onSelect={selectProject}
+            onNewProject={() => void handleCreateProject()}
+            newProjectDisabledReason={isViewer ? "Viewers can't create projects" : creatingProject ? "Creating the project" : undefined}
+          />
+        }
+        environment={
+          <EnvironmentChip
+            selected={environment}
+            onSelect={(env) => setView({ environment: env })}
+            environments={topBarEnvironments}
+            sandbox={topBarSandbox}
+            upgrade={upgrade ? { ...upgrade, kind: topBarUpgrades?.highest ?? "" } : null}
+            currentRevision={currentRevision}
+            ready={isFullyReady}
+            issueCount={totalIssueCount}
+            issuesOpen={issuesDrawerOpen}
+            promoteDisabledReason={isViewer ? "Viewers can't move the sandbox" : undefined}
+            onOpenUpgrades={() => setUpgradeReviewOpen(true)}
+            onOpenDrift={() => setActiveNav("connections")}
+            onOpenHistory={() => setActiveNav("history")}
+            onToggleIssues={toggleIssuesDrawer}
+            onMoveToByoc={() => setMoveToByocModalOpen(true)}
+            triggerRef={envChipRef}
+          />
+        }
+        onOpenSearch={() => setCommandPaletteOpen(true)}
+        onDeploy={handleDeploy}
+        deployDisabledReason={isViewer ? "Viewers can't deploy" : !projectState ? "The project is still loading" : undefined}
+        account={
+          <AccountMenu
+            userName={user?.name || user?.email || "you"}
+            orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
+            activeOrgId={activeOrg?.id ?? null}
+            onSwitchOrg={selectOrg}
+          />
+        }
+      />
+      <div className="min-w-[1280px] flex-1 flex flex-col">
+        {/* Promoted BYOC Confirmation Banner (Story 9.3) */}
+        {promotedByocResult && (
           <div
-            data-testid="presence-indicator"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-control border border-border text-[11px] text-text-secondary"
+            role="status"
+            data-testid="promoted-byoc-banner"
+            className="px-4 py-2 bg-emerald-950/80 border-b border-emerald-600/60 text-emerald-200 text-xs flex items-center justify-between gap-4 flex-wrap"
           >
-            <span>👤 {user?.name || user?.email || "Human"}</span>
-            {presence
-              .filter((p) => p.kind === "agent")
-              .map((agent) => (
-                <span key={agent.id} className="ml-1 px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-300 font-mono text-[10px]">
-                  🤖 {agent.label}
-                </span>
-              ))}
-          </div>
-
-          {/* Command Palette Trigger */}
-          <button
-            type="button"
-            data-testid="command-palette-trigger"
-            onClick={() => setCommandPaletteOpen(true)}
-            className="px-3 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary flex items-center gap-2"
-          >
-            <span>Search</span>
-            <kbd className="px-1.5 py-0.5 rounded bg-surface-base text-[10px] font-mono text-accent">Ctrl+K</kbd>
-          </button>
-
-          {/* Deploy button */}
-          <button
-            type="button"
-            disabled={isViewer}
-            data-testid="deploy-button"
-            onClick={() => {
-              void (async () => {
-                try {
-                  const envData = await fetchProjectEnvironments(displayProjectName, activeOrg?.id);
-                  if (envData.activeToken) {
-                    setTopBarDeployModalOpen(true);
-                    return;
-                  }
-                } catch {
-                  // Fallback to zero-credential choice modal
-                }
-                setZeroCredModalOpen(true);
-              })();
-            }}
-            title={isViewer ? "Viewer role cannot deploy or connect Cloudflare accounts" : "Open Pre-deploy Plan & Diff or Instant Sandbox Preview"}
-            className="px-3 py-1.5 rounded-md bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Deploy
-          </button>
-        </div>
-      </header>
-
-      {/* Promoted BYOC Confirmation Banner (Story 9.3) */}
-      {promotedByocResult && (
-        <div
-          role="status"
-          data-testid="promoted-byoc-banner"
-          className="px-4 py-2 bg-emerald-950/80 border-b border-emerald-600/60 text-emerald-200 text-xs flex items-center justify-between gap-4 flex-wrap"
-        >
-          <div className="flex items-center gap-3 flex-wrap">
-            <span>
-              ✓ Promoted Sandbox to your Cloudflare account (BYOC preview) — 0 extra <code className="font-mono">assemble()</code> calls!
-            </span>
-            <span className="font-mono text-[11px]">
-              sandboxBuildHash: <strong data-testid="promoted-sandbox-build-hash">{promotedByocResult.sandboxBuildHash}</strong>
-            </span>
-            <span className="font-mono text-[11px]">
-              byocBuildHash: <strong data-testid="promoted-byoc-build-hash">{promotedByocResult.byocBuildHash}</strong>
-            </span>
-            <span className="font-mono text-[11px]">
-              oldSandboxDestroyed: <strong data-testid="promoted-old-sandbox-destroyed">{String(promotedByocResult.oldSandboxDestroyed)}</strong>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setPromotedByocResult(null)}
-            className="px-2 py-0.5 rounded bg-emerald-900/60 hover:bg-emerald-800 text-emerald-100 text-[11px]"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Viewer Role Read-Only Banner */}
-      {isViewer && (
-        <div
-          role="status"
-          data-testid="viewer-readonly-banner"
-          className="px-4 py-1.5 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between"
-        >
-          <span>🔒 Read-only access (Viewer role) — project creation and blueprint mutations are disabled.</span>
-          <span className="font-mono text-[11px]">Role: Viewer</span>
-        </div>
-      )}
-
-      {/* Draft-Branch Proposal Visual Diff Review Bar / Pending Proposals Banner (Story 7.2) */}
-      <ProposalReviewBar />
-
-      {/* AD-V8: destructive actions an MCP agent asked for, waiting for an editor's approval */}
-      <PendingApprovals />
-
-      {/* Action Error Alert Banner */}
-      {actionError && (
-        <div
-          role="alert"
-          data-testid="studio-error-banner"
-          className="px-4 py-2 bg-red-950/80 border-b border-red-700 text-red-200 text-xs flex items-center justify-between"
-        >
-          <span>✕ {actionError}</span>
-          <button type="button" onClick={() => setActionError(null)} className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-800 text-red-100 text-[11px]">
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Top Bar Issues Drawer */}
-      {issuesDrawerOpen && (
-        <section
-          aria-label="Blueprint Validation Issues"
-          data-testid="studio-issues-drawer"
-          className="px-4 py-3 bg-surface-raised border-b border-amber-500/40 shadow-lg max-h-72 overflow-y-auto space-y-2"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                {validationIssues.length === 0 ? "✓ Blueprint Validation — 0 Issues" : `⚠ Blueprint Validation Issues (${validationIssues.length})`}
+            <div className="flex items-center gap-3 flex-wrap">
+              <span>
+                ✓ Promoted Sandbox to your Cloudflare account (BYOC preview) — 0 extra <code className="font-mono">assemble()</code> calls!
               </span>
-              <span className="text-[11px] text-text-muted">Click any issue to jump directly to the offending brick, entity, node, or field</span>
+              <span className="font-mono text-[11px]">
+                sandboxBuildHash: <strong data-testid="promoted-sandbox-build-hash">{promotedByocResult.sandboxBuildHash}</strong>
+              </span>
+              <span className="font-mono text-[11px]">
+                byocBuildHash: <strong data-testid="promoted-byoc-build-hash">{promotedByocResult.byocBuildHash}</strong>
+              </span>
+              <span className="font-mono text-[11px]">
+                oldSandboxDestroyed: <strong data-testid="promoted-old-sandbox-destroyed">{String(promotedByocResult.oldSandboxDestroyed)}</strong>
+              </span>
             </div>
             <button
               type="button"
-              data-testid="close-issues-drawer"
-              onClick={() => setIssuesDrawerOpen(false)}
-              className="px-2 py-0.5 rounded bg-surface-control hover:bg-slate-700 border border-border text-[11px] text-text-secondary"
+              onClick={() => setPromotedByocResult(null)}
+              className="px-2 py-0.5 rounded bg-emerald-900/60 hover:bg-emerald-800 text-emerald-100 text-[11px]"
             >
-              Close ✕
+              Dismiss
             </button>
           </div>
+        )}
 
-          {validationIssues.length === 0 ? (
-            <div className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
-              ✓ All brick capabilities, secrets, entity relations, and workflow expressions are valid.
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {validationIssues.map((issue, idx) => (
-                <button
-                  key={issue.id}
-                  type="button"
-                  data-testid={`issue-jump-item-${idx}`}
-                  data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
-                  onClick={() => jumpToValidationIssue(issue)}
-                  className="w-full p-2.5 rounded bg-surface-base hover:bg-surface-control border border-amber-500/30 text-left flex items-center justify-between gap-3 transition"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <span className={`mt-0.5 font-bold text-xs ${issue.severity === "error" ? "text-rose-400" : "text-amber-300"}`}>
-                      {issue.severity === "error" ? "✕" : "⚠"}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] uppercase">{issue.category}</span>
-                        <span className="font-mono text-[10px] text-text-muted">{issue.code}</span>
-                        {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
-                          <span
-                            data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
-                            className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-accent"
-                          >
-                            {issue.nodeId
-                              ? `node:${issue.nodeId}`
-                              : issue.brickId
-                                ? `brick:${issue.brickId}`
-                                : issue.entityName
-                                  ? `entity:${issue.entityName}`
-                                  : `workflow:${issue.workflowId}`}
-                            {issue.fieldKey ? `.${issue.fieldKey}` : ""}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-text-primary mt-1">{issue.message}</div>
-                      {issue.suggestedFix && <div className="text-[11px] text-text-muted mt-0.5">Fix: {issue.suggestedFix}</div>}
-                    </div>
-                  </div>
-                  <span className="shrink-0 px-2 py-1 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
-                    Jump to field →
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* 3-panel body: Left Nav Rail + Main Area + Right Dock */}
-      <div className="flex-1 flex min-h-0">
-        {/* Left Navigation Rail (256px width) */}
-        <nav
-          aria-label="Studio Navigation"
-          data-testid="studio-left-nav"
-          className="w-left-panel-width shrink-0 bg-surface-raised border-r border-border p-3 flex flex-col justify-between"
-        >
-          <div className="space-y-1">
-            <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">Project Workspace</div>
-            {NAV_ITEMS.map((item) => {
-              const active = activeNav === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-testid={`nav-tab-${item.id}`}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setActiveNav(item.id)}
-                  className={`w-full px-3 py-2 rounded-md text-left flex items-center gap-3 transition ${
-                    active
-                      ? "bg-surface-control text-accent font-bold border border-amber-500/40"
-                      : "text-text-secondary hover:bg-surface-control/60 hover:text-text-primary border border-transparent"
-                  }`}
-                >
-                  <span className="text-sm">{item.icon}</span>
-                  <div>
-                    <div className="text-xs leading-tight">{item.label}</div>
-                    <div className="text-[10px] text-text-muted font-normal">{item.subtitle}</div>
-                  </div>
-                </button>
-              );
-            })}
+        {/* Viewer Role Read-Only Banner */}
+        {isViewer && (
+          <div
+            role="status"
+            data-testid="viewer-readonly-banner"
+            className="px-4 py-1.5 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between"
+          >
+            <span>🔒 Read-only access (Viewer role) — project creation and blueprint mutations are disabled.</span>
+            <span className="font-mono text-[11px]">Role: Viewer</span>
           </div>
+        )}
 
-          <div className="p-2.5 rounded bg-surface-base border border-border text-[11px] text-text-muted space-y-1">
-            <div className="font-semibold text-text-secondary">
-              Project: <span className="font-mono">{displayProjectName}</span>
-            </div>
-            <div>
-              Bricks: {projectState?.bricks.length ?? 0} · Entities: {projectState?.entities.length ?? 0} · Workflows: {projectState?.workflows.length ?? 0}
-            </div>
+        {/* Draft-Branch Proposal Visual Diff Review Bar / Pending Proposals Banner (Story 7.2) */}
+        <ProposalReviewBar />
+
+        {/* AD-V8: destructive actions an MCP agent asked for, waiting for an editor's approval */}
+        <PendingApprovals />
+
+        {/* Action Error Alert Banner */}
+        {actionError && (
+          <div
+            role="alert"
+            data-testid="studio-error-banner"
+            className="px-4 py-2 bg-red-950/80 border-b border-red-700 text-red-200 text-xs flex items-center justify-between"
+          >
+            <span>✕ {actionError}</span>
+            <button type="button" onClick={() => setActionError(null)} className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-800 text-red-100 text-[11px]">
+              Dismiss
+            </button>
           </div>
-        </nav>
+        )}
 
-        {/* Main Area */}
-        <main data-testid="main-area" className="flex-1 bg-surface-canvas overflow-y-auto p-6">
-          {isLoadingMain ? (
-            <div data-testid="main-area-skeleton" aria-busy="true" aria-label="Loading active view" className="space-y-4 animate-pulse">
-              <div className="h-7 w-64 rounded bg-surface-control" />
-              <div className="grid grid-cols-3 gap-4">
-                <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                <div className="h-32 rounded-lg bg-surface-raised border border-border" />
+        {/* Top Bar Issues Drawer */}
+        {issuesDrawerOpen && (
+          <section
+            aria-label="Blueprint Validation Issues"
+            data-testid="studio-issues-drawer"
+            className="px-4 py-3 bg-surface-raised border-b border-amber-500/40 shadow-lg max-h-72 overflow-y-auto space-y-2"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                  {validationIssues.length === 0 ? "✓ Blueprint Validation — 0 Issues" : `⚠ Blueprint Validation Issues (${validationIssues.length})`}
+                </span>
+                <span className="text-[11px] text-text-muted">Click any issue to jump directly to the offending brick, entity, node, or field</span>
               </div>
-              <div className="h-64 rounded-lg bg-surface-raised border border-border" />
-            </div>
-          ) : projectLoadFailed ? (
-            <div role="alert" data-testid="project-load-error" className="space-y-2 text-sm text-text-primary">
-              <p>
-                Could not load <span className="font-mono">{activeProjectId}</span>.
-              </p>
-              <button type="button" data-testid="project-load-retry" onClick={projectLoad.retry} className="rounded px-3 py-1 underline">
-                Try again
+              <button
+                type="button"
+                data-testid="close-issues-drawer"
+                onClick={() => setIssuesDrawerOpen(false)}
+                className="px-2 py-0.5 rounded bg-surface-control hover:bg-slate-700 border border-border text-[11px] text-text-secondary"
+              >
+                Close ✕
               </button>
             </div>
-          ) : children !== undefined ? (
-            children
-          ) : activeNav === "overview" ? (
-            renderOverview ? (
-              renderOverview()
-            ) : (
-              <div data-testid="view-overview">
-                <OverviewBackendMap />
-              </div>
-            )
-          ) : activeNav === "bricks" ? (
-            renderBricks ? (
-              renderBricks()
-            ) : (
-              <BricksView />
-            )
-          ) : activeNav === "data" ? (
-            renderData ? (
-              renderData()
-            ) : (
-              <EntitiesView />
-            )
-          ) : activeNav === "workflows" ? (
-            renderWorkflows ? (
-              renderWorkflows()
-            ) : (
-              <WorkflowCanvasView />
-            )
-          ) : activeNav === "connections" ? (
-            renderConnections ? (
-              renderConnections()
-            ) : (
-              <ConnectionsView />
-            )
-          ) : activeNav === "connected" ? (
-            <ConnectedProjectsView />
-          ) : renderHistory ? (
-            renderHistory()
-          ) : (
-            <HistoryAndLedgerView />
-          )}
-        </main>
 
-        {/* Collapsible Right Dock */}
-        <RightDock />
+            {validationIssues.length === 0 ? (
+              <div className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+                ✓ All brick capabilities, secrets, entity relations, and workflow expressions are valid.
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {validationIssues.map((issue, idx) => (
+                  <button
+                    key={issue.id}
+                    type="button"
+                    data-testid={`issue-jump-item-${idx}`}
+                    data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
+                    onClick={() => jumpToValidationIssue(issue)}
+                    className="w-full p-2.5 rounded bg-surface-base hover:bg-surface-control border border-amber-500/30 text-left flex items-center justify-between gap-3 transition"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className={`mt-0.5 font-bold text-xs ${issue.severity === "error" ? "text-rose-400" : "text-amber-300"}`}>
+                        {issue.severity === "error" ? "✕" : "⚠"}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] uppercase">{issue.category}</span>
+                          <span className="font-mono text-[10px] text-text-muted">{issue.code}</span>
+                          {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
+                            <span
+                              data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
+                              className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-accent"
+                            >
+                              {issue.nodeId
+                                ? `node:${issue.nodeId}`
+                                : issue.brickId
+                                  ? `brick:${issue.brickId}`
+                                  : issue.entityName
+                                    ? `entity:${issue.entityName}`
+                                    : `workflow:${issue.workflowId}`}
+                              {issue.fieldKey ? `.${issue.fieldKey}` : ""}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-text-primary mt-1">{issue.message}</div>
+                        {issue.suggestedFix && <div className="text-[11px] text-text-muted mt-0.5">Fix: {issue.suggestedFix}</div>}
+                      </div>
+                    </div>
+                    <span className="shrink-0 px-2 py-1 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
+                      Jump to field →
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 3-panel body: Left Nav Rail + Main Area + Right Dock */}
+        <div className="flex-1 flex min-h-0">
+          {/* Left Navigation Rail (256px width) */}
+          <nav
+            aria-label="Studio Navigation"
+            data-testid="studio-left-nav"
+            className="w-left-panel-width shrink-0 bg-surface-raised border-r border-border p-3 flex flex-col justify-between"
+          >
+            <div className="space-y-1">
+              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">Project Workspace</div>
+              {NAV_ITEMS.map((item) => {
+                const active = activeNav === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`nav-tab-${item.id}`}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setActiveNav(item.id)}
+                    className={`w-full px-3 py-2 rounded-md text-left flex items-center gap-3 transition ${
+                      active
+                        ? "bg-surface-control text-accent font-bold border border-amber-500/40"
+                        : "text-text-secondary hover:bg-surface-control/60 hover:text-text-primary border border-transparent"
+                    }`}
+                  >
+                    <span className="text-sm">{item.icon}</span>
+                    <div>
+                      <div className="text-xs leading-tight">{item.label}</div>
+                      <div className="text-[10px] text-text-muted font-normal">{item.subtitle}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-2.5 rounded bg-surface-base border border-border text-[11px] text-text-muted space-y-1">
+              <div className="font-semibold text-text-secondary">
+                Project: <span className="font-mono">{displayProjectName}</span>
+              </div>
+              <div>
+                Bricks: {projectState?.bricks.length ?? 0} · Entities: {projectState?.entities.length ?? 0} · Workflows: {projectState?.workflows.length ?? 0}
+              </div>
+            </div>
+          </nav>
+
+          {/* Main Area, under the legacy page toolbar (story 7.7) */}
+          <div className="flex-1 flex min-w-0 flex-col">
+            <LegacyPageToolbar />
+            <main data-testid="main-area" className="flex-1 bg-surface-canvas overflow-y-auto p-6">
+              {isLoadingMain ? (
+                <div data-testid="main-area-skeleton" aria-busy="true" aria-label="Loading active view" className="space-y-4 animate-pulse">
+                  <div className="h-7 w-64 rounded bg-surface-control" />
+                  <div className="grid grid-cols-3 gap-4">
+                    <div className="h-32 rounded-lg bg-surface-raised border border-border" />
+                    <div className="h-32 rounded-lg bg-surface-raised border border-border" />
+                    <div className="h-32 rounded-lg bg-surface-raised border border-border" />
+                  </div>
+                  <div className="h-64 rounded-lg bg-surface-raised border border-border" />
+                </div>
+              ) : projectLoadFailed ? (
+                <div role="alert" data-testid="project-load-error" className="space-y-2 text-sm text-text-primary">
+                  <p>
+                    Could not load <span className="font-mono">{activeProjectId}</span>.
+                  </p>
+                  <button type="button" data-testid="project-load-retry" onClick={projectLoad.retry} className="rounded px-3 py-1 underline">
+                    Try again
+                  </button>
+                </div>
+              ) : children !== undefined ? (
+                children
+              ) : activeNav === "overview" ? (
+                renderOverview ? (
+                  renderOverview()
+                ) : (
+                  <div data-testid="view-overview">
+                    <OverviewBackendMap />
+                  </div>
+                )
+              ) : activeNav === "bricks" ? (
+                renderBricks ? (
+                  renderBricks()
+                ) : (
+                  <BricksView />
+                )
+              ) : activeNav === "data" ? (
+                renderData ? (
+                  renderData()
+                ) : (
+                  <EntitiesView />
+                )
+              ) : activeNav === "workflows" ? (
+                renderWorkflows ? (
+                  renderWorkflows()
+                ) : (
+                  <WorkflowCanvasView />
+                )
+              ) : activeNav === "connections" ? (
+                renderConnections ? (
+                  renderConnections()
+                ) : (
+                  <ConnectionsView />
+                )
+              ) : activeNav === "connected" ? (
+                <ConnectedProjectsView />
+              ) : renderHistory ? (
+                renderHistory()
+              ) : (
+                <HistoryAndLedgerView />
+              )}
+            </main>
+          </div>
+
+          {/* Collapsible Right Dock */}
+          <RightDock />
+        </div>
       </div>
 
       {/* Screen-reader live sync announcer */}
@@ -873,11 +667,11 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
         {liveAnnouncement}
       </div>
 
-      {/* Ctrl/Cmd+K Command Palette Modal */}
-      <CommandPalette />
+      {/* Ctrl/Cmd+K, or the top bar's search: the command palette (story 7.6), fed with the store's pages and objects */}
+      <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} recent={palette.recent} groups={palette.groups} />
 
       {/* Pre-deploy Plan & Diff Modal triggered from Top Bar Deploy button */}
-      {/* Story 6.3: the upgrade review, from the top bar's upgrade badge; it continues to the deploy plan (preview first) */}
+      {/* Story 6.3: the upgrade review, from the environment chip's menu (story 7.7); it continues to the deploy plan (preview first) */}
       <UpgradeReviewDialog
         open={upgradeReviewOpen}
         upgrades={topBarUpgrades}
@@ -887,6 +681,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           // the deploy plan of the environment the review described
           setDeployModalEnv(envName);
           setDeployModalReviewOpen(true);
+          deployFromReviewRef.current = true;
           setTopBarDeployModalOpen(true);
         }}
       />
@@ -901,6 +696,10 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           setTopBarDeployModalOpen(false);
           setDeployModalReviewOpen(false);
           setDeployModalEnv("preview");
+          if (deployFromReviewRef.current) {
+            deployFromReviewRef.current = false;
+            requestAnimationFrame(() => envChipRef.current?.focus());
+          }
         }}
         onDeployed={() => {
           window.dispatchEvent(new CustomEvent("studio:environments-updated"));

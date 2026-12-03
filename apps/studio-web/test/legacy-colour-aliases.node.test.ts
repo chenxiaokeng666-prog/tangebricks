@@ -3,7 +3,8 @@
 // Tailwind 3 value, so pages render as before until their epic redesigns them (AD-3).
 // Story 7.1: the generated tokens (src/design/tokens.css) take the names they share with a legacy alias. text-primary,
 // text-secondary and text-muted have the token values; legacy `rounded-sm` (4px) is bare `rounded`, the 4px control
-// radius, so corners keep their size; the old top bar's 56px is legacy-topbar-height (the token topbar-height is 52px).
+// radius, so corners keep their size. Story 7.7 removed the old top bar's 56px legacy-topbar-height with the old bar;
+// the new one is the token topbar-height, 52px.
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -40,7 +41,6 @@ const LEGACY_TOKENS: Record<string, string> = {
   "color-success-text": "#34d399",
   "color-info": "#38bdf8",
   "spacing-base": "4px",
-  "spacing-legacy-topbar-height": "56px",
   "spacing-left-panel-width": "256px",
   "spacing-canvas-grid": "22px",
   "radius-lg": "8px",
@@ -120,7 +120,7 @@ describe("legacy colour aliases in styles.css", () => {
     expect(themeValue("radius-md", tokenTheme)).toBe("6px");
     expect(themeValue("radius-full", tokenTheme)).toBe("9999px");
     expect(themeValue("spacing-topbar-height", tokenTheme)).toBe("52px");
-    expect(themeValue("spacing-legacy-topbar-height")).toBe("56px");
+    expect(css).not.toContain("legacy-topbar-height");
   });
 
   // Story 7.3: the Fontsource families are the tokens' alone. Legacy text keeps its `Inter` / `JetBrains Mono` stacks,
