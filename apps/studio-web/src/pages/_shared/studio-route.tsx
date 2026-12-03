@@ -123,11 +123,11 @@ export interface StudioRoutePageProps {
 }
 
 /**
- * A page route: corrects the URL when its search had an invalid or unknown param (a replace), mirrors the route into
- * the store, and renders the page once the store shows it, so the page never mounts on another page's state.
+ * A page route: mirrors the route into the store, and renders the page once the store shows it, so the page never
+ * mounts on another page's state. A search with an invalid or unknown param never gets here: the route's `beforeLoad`
+ * (`correctSearch` in navigation.ts) has already replaced the URL with the corrected one.
  */
 export function StudioRoutePage({ nav, project, org, selection, search }: StudioRoutePageProps) {
-  const router = useRouter();
   const location = useRenderedLocation();
   const isCurrent = useIsCurrentLocation();
   const route: StudioRoute = { nav, project, org, selection, search };
@@ -139,20 +139,10 @@ export function StudioRoutePage({ nav, project, org, selection, search }: Studio
   const [applied, setApplied] = useState(false);
 
   useLayoutEffect(() => {
-    const loc = locationRef.current;
-    const stale = !isCurrent(loc);
+    const stale = !isCurrent(locationRef.current);
     if (stale && applied) return;
     useStudioStore.getState().applyRoute(routeRef.current);
     setApplied(true);
-    if (!stale && !sameSearch(loc.search as Record<string, unknown>, routeRef.current.search)) {
-      const query = new URLSearchParams();
-      for (const [k, v] of Object.entries(routeRef.current.search)) if (v) query.set(k, v);
-      const text = query.toString();
-      // The path in one encoding (the router's parsed pathname has spaces and non-ASCII decoded), so ids holding
-      // `/ ? # %` survive the correction.
-      const pathname = canonicalPath(loc.pathname);
-      void router.navigate({ href: text ? `${pathname}?${text}` : pathname, replace: true });
-    }
     // `key` stands for the route; `applied` is read only to skip a stale URL after the first mirror.
   }, [key, location.href]);
 

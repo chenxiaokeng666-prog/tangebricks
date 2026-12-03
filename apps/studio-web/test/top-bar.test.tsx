@@ -11,7 +11,9 @@ import { DEFAULT_VIEW, hrefForState, registerStudioNavigator, viewFromSearch } f
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { EnvironmentChip, changesNotLive, hasDrift, summarizeEnvironment } from "../src/shell/environment-chip.tsx";
 import type { EnvironmentChipProps } from "../src/shell/environment-chip.tsx";
-import { LEGACY_PAGE_TOOLBAR_ITEMS } from "../src/shell/legacy-page-toolbar.tsx";
+import { LEGACY_PAGE_TOOLBAR_ITEMS, LegacyPageToolbar } from "../src/shell/legacy-page-toolbar.tsx";
+import { paletteGroups, rememberRecent, withRecent } from "../src/shell/palette-groups.ts";
+import { CommandPalette } from "../src/ui/command-palette.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
 import { openEnvironmentMenu, openMenu } from "./top-bar-helpers.ts";
@@ -235,10 +237,8 @@ describe("?env= in the URL (AD-2)", () => {
     expect(hrefForState(state({ view: { ...DEFAULT_VIEW, environment: "production" } }))).toBe("/p/acme-saas/overview?env=production");
     expect(hrefForState(state({ activeNav: "bricks", view: { ...DEFAULT_VIEW, environment: "sandbox" } }))).toBe("/p/acme-saas/bricks?env=sandbox");
     expect(hrefForState(state({ view: { ...DEFAULT_VIEW, environment: "preview" } }))).toBe("/p/acme-saas/overview");
-    // The data page's browser shows the page's environment.
-    expect(hrefForState(state({ activeNav: "data", view: { ...DEFAULT_VIEW, environment: "production", browserEnv: "production" } }))).toBe(
-      "/p/acme-saas/data?env=production",
-    );
+    // The data page's browser shows the page's environment: one value, Sandbox included.
+    expect(hrefForState(state({ activeNav: "data", view: { ...DEFAULT_VIEW, environment: "production" } }))).toBe("/p/acme-saas/data?env=production");
     expect(hrefForState(state({ activeNav: "data", view: { ...DEFAULT_VIEW, environment: "sandbox" } }))).toBe("/p/acme-saas/data?env=sandbox");
   });
 
@@ -247,7 +247,8 @@ describe("?env= in the URL (AD-2)", () => {
     expect(viewFromSearch("history", { env: "sandbox" }, DEFAULT_VIEW).environment).toBe("sandbox");
     expect(viewFromSearch("bricks", {}, { ...DEFAULT_VIEW, environment: "production" }).environment).toBe("preview");
     const data = viewFromSearch("data", { env: "production" }, DEFAULT_VIEW);
-    expect([data.environment, data.browserEnv]).toEqual(["production", "production"]);
+    expect(data.environment).toBe("production");
+    expect(viewFromSearch("data", { env: "sandbox" }, DEFAULT_VIEW).environment).toBe("sandbox");
   });
 });
 
@@ -329,5 +330,126 @@ describe("the top bar in the shell", () => {
     const deploy = screen.getByTestId("deploy-button");
     expect(deploy.getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByText("The project is still loading")).toBeTruthy();
+  });
+});
+
+describe("the command palette's items (story 7.7 review)", () => {
+  const revisions = [
+    { revision: 1, parentRevision: null, author: { type: "human" as const, id: "alice" }, summary: "Enable bricks", semanticHash: "a", createdAt: "" },
+    {
+      revision: 2,
+      parentRevision: 1,
+      author: { type: "agent" as const, id: "claude-1", client: "Claude Desktop" },
+      summary: null,
+      semanticHash: "b",
+      createdAt: "",
+    },
+  ];
+
+  it("has the old palette's Revisions group (opens History on the revision) and its Toggle Outline View action", () => {
+    const select = vi.fn();
+    const toggleOutline = vi.fn();
+    const groups = paletteGroups({ projectState: null, catalog: {}, revisions, openPage: vi.fn(), select, toggleOutline });
+    const revs = groups.find((g) => g.heading === "Revisions")!;
+    expect(revs.items.map((i) => [i.label, i.hint])).toEqual([
+      ["Revision #2", "Blueprint update (agent:Claude Desktop)"],
+      ["Revision #1", "Enable bricks (human:alice)"],
+    ]);
+    revs.items[1]!.onSelect();
+    expect(select).toHaveBeenCalledWith({ kind: "revision", id: "1" }, "history");
+    const action = groups.find((g) => g.heading === "Actions")!.items[0]!;
+    expect([action.label, action.shortcut]).toEqual(["Toggle Outline View", "Alt+O"]);
+    action.onSelect();
+    expect(toggleOutline).toHaveBeenCalledOnce();
+  });
+
+  it("keeps what was opened through it as recent items, most recent first, without repeats", () => {
+    const groups = paletteGroups({ projectState: null, catalog: {}, revisions, openPage: vi.fn(), select: vi.fn(), toggleOutline: vi.fn() });
+    let ids: string[] = [];
+    const remember = (id: string) => (ids = rememberRecent(ids, id));
+    let palette = withRecent(groups, ids, remember);
+    expect(palette.recent).toEqual([]);
+    palette.groups
+      .find((g) => g.heading === "Pages")!
+      .items.find((i) => i.id === "page:data")!
+      .onSelect();
+    palette.groups.find((g) => g.heading === "Revisions")!.items[0]!.onSelect();
+    palette.groups
+      .find((g) => g.heading === "Pages")!
+      .items.find((i) => i.id === "page:data")!
+      .onSelect();
+    palette = withRecent(groups, ids, remember);
+    expect(palette.recent.map((i) => i.id)).toEqual(["page:data", "revision:2"]);
+    // an item that no longer exists drops out
+    expect(withRecent([], ids, remember).recent).toEqual([]);
+  });
+
+  it("the empty palette in the shell shows the recent items", async () => {
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
+    useStudioStore.getState().resetStore({
+      user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
+      orgs: [{ id: "org_a", slug: "a", name: "Acme", role: "owner" }],
+      activeOrgId: "org_a",
+      projects: [{ project: "acme-saas", orgId: "org_a", revision: 2, semanticHash: "h", updatedAt: "2026-12-04T00:00:00.000Z" }],
+      activeProjectId: "acme-saas",
+      currentRevision: 2,
+      projectState: { ...PRESET_BLUEPRINTS["b2b-workspace-app"]!, project: "acme-saas" },
+    });
+    const unregister = registerStudioNavigator(() => undefined);
+    try {
+      render(<StudioShell />);
+      await user.click(screen.getByTestId("topbar-search"));
+      let dialog = await screen.findByRole("dialog", { name: "Command palette" });
+      expect(within(dialog).getByText("Type to search pages, bricks, tables and actions.")).toBeTruthy();
+      await user.type(within(dialog).getByRole("combobox"), "History");
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull());
+      await user.click(screen.getByTestId("topbar-search"));
+      dialog = await screen.findByRole("dialog", { name: "Command palette" });
+      expect(within(dialog).getByText("Recent")).toBeTruthy();
+      expect(within(dialog).getByRole("option", { name: /History/ })).toBeTruthy();
+    } finally {
+      unregister();
+    }
+  });
+});
+
+describe("Ctrl+K and the legacy modals (story 7.7 review)", () => {
+  it("does not open the palette while an aria-modal dialog is open", async () => {
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <>
+        <div role="dialog" aria-modal="true" aria-label="Deploy plan" />
+        <CommandPalette recent={[]} groups={[]} />
+      </>,
+    );
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
+    rerender(<CommandPalette recent={[]} groups={[]} />);
+    await user.keyboard("{Control>}k{/Control}");
+    expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeTruthy();
+  });
+});
+
+describe("undo and redo say which step (story 7.7 review)", () => {
+  it("shows Undo: <summary> (Ctrl+Z) and Redo: <summary> (Ctrl+Shift+Z) in their tooltips", async () => {
+    const user = userEvent.setup();
+    useStudioStore.getState().resetStore({
+      user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
+      orgs: [{ id: "org_a", slug: "a", name: "Acme", role: "owner" }],
+      activeOrgId: "org_a",
+      currentRevision: 3,
+      undoStack: [{ ops: [], inverseOps: [], summary: "Rename the pick step", revision: 3 }],
+      redoStack: [{ ops: [], inverseOps: [], summary: "Add invoices", revision: 4 }],
+    });
+    render(<LegacyPageToolbar />);
+    await user.hover(screen.getByTestId("undo-button"));
+    expect(await screen.findByText("Undo: Rename the pick step (Ctrl+Z)", {}, { timeout: 2_000 })).toBeTruthy();
+    await user.unhover(screen.getByTestId("undo-button"));
+    await user.hover(screen.getByTestId("redo-button"));
+    expect(await screen.findByText("Redo: Add invoices (Ctrl+Shift+Z)", {}, { timeout: 2_000 })).toBeTruthy();
   });
 });

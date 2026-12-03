@@ -25,6 +25,15 @@ export async function currentProject(page: Page): Promise<string> {
   return (await page.getByTestId("project-switcher").getAttribute("data-project")) ?? "";
 }
 
+/** The chip's environment and live revision, as the old environment badge read: "Preview r12", or "Preview" when nothing is live. */
+export async function environmentLabel(page: Page): Promise<string> {
+  const chip = page.getByTestId("env-chip");
+  const names: Record<string, string> = { preview: "Preview", production: "Production", sandbox: "Sandbox" };
+  const name = names[(await chip.getAttribute("data-env")) ?? ""] ?? "";
+  const live = (await chip.getAttribute("data-live-revision")) ?? "";
+  return live ? `${name} ${live}` : name;
+}
+
 /** Opens the environment chip's menu. */
 export async function openEnvironmentMenu(page: Page): Promise<void> {
   await page.getByTestId("env-chip").click();

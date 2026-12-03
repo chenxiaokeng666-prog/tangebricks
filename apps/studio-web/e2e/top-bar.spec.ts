@@ -135,6 +135,68 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
     await expect(page).not.toHaveURL(/[?&]env=/);
   });
 
+  test("the data browser's environment and the chip are one value, Sandbox included", async ({ page }) => {
+    await signInAsAlice(page);
+    const chip = page.getByTestId("env-chip");
+    const env = () => new URL(page.url()).searchParams.get("env");
+    for (const picked of ["production", "sandbox"] as const) {
+      await openEnvironmentMenu(page);
+      await page.getByTestId(`environment-option-${picked}`).click();
+      await expect(chip).toHaveAttribute("data-env", picked);
+      await page.getByTestId("nav-tab-data").click();
+      await page.getByTestId("data-subtab-browser").click();
+      // the browser shows the chip's environment
+      await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(env).toBe(picked);
+      // flipping the browser to Preview moves the chip, and Preview leaves env out of the URL
+      await page.getByTestId("data-browser-env-preview").click();
+      await expect(chip).toHaveAttribute("data-env", "preview");
+      await expect(page.getByTestId("data-browser-env-preview")).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(env).toBeNull();
+      await page.getByTestId("nav-tab-overview").click();
+    }
+  });
+
+  test("the palette has the revisions, Toggle Outline View and, when empty, what was opened through it", async ({ page }) => {
+    await signInAsAlice(page);
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const input = palette.getByRole("combobox");
+    await page.keyboard.press("Control+k");
+    await expect(palette).toBeVisible();
+    await input.fill("Revision #1");
+    await expect(palette.getByRole("option", { name: /^Revision #1(?!\d)/ }).first()).toBeVisible();
+    await palette
+      .getByRole("option", { name: /^Revision #1(?!\d)/ })
+      .first()
+      .click();
+    await expect(page.getByTestId("view-history")).toBeVisible();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/p/acme-saas/history/1");
+
+    await page.keyboard.press("Control+k");
+    await expect(palette.getByText("Recent")).toBeVisible();
+    await expect(palette.getByRole("option", { name: /^Revision #1(?!\d)/ })).toBeVisible();
+    await input.fill("Toggle Outline");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("view-workflows")).toBeVisible();
+  });
+
+  test("Ctrl+K does not open the palette over a legacy modal", async ({ page }) => {
+    await signInAsAlice(page);
+    await page.getByTestId("deploy-button").click();
+    const modal = page.getByTestId("deploy-plan-modal").or(page.getByTestId("zero-credential-deploy-modal"));
+    await expect(modal).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+  });
+
+  test("undo and redo say which step in their tooltips", async ({ page }) => {
+    await signInAsAlice(page);
+    const undo = page.getByTestId("undo-button");
+    await expect(undo).toBeEnabled();
+    await undo.hover();
+    await expect(page.locator("[data-slot=tooltip]")).toHaveText(/^Undo(: .+| last revision) \(Ctrl\+Z\)$/);
+  });
+
   test("search and Ctrl+K open the command palette; Deploy opens the deploy plan", async ({ page }) => {
     await signInAsAlice(page);
     const palette = page.getByRole("dialog", { name: "Command palette" });

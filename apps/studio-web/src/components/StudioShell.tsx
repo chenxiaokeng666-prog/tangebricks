@@ -11,7 +11,7 @@ import {
 import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
 import { EnvironmentChip } from "../shell/environment-chip.tsx";
 import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
-import { paletteGroups } from "../shell/palette-groups.ts";
+import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
 import { AccountMenu, TopBar } from "../shell/top-bar.tsx";
 import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
@@ -111,6 +111,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const setCommandPaletteOpen = useStudioStore((s) => s.setCommandPaletteOpen);
   const setView = useStudioStore((s) => s.setView);
   const selectItem = useStudioStore((s) => s.selectItem);
+  const revisions = useStudioStore((s) => s.revisions);
   const toggleIssuesDrawer = useStudioStore((s) => s.toggleIssuesDrawer);
   const setIssuesDrawerOpen = useStudioStore((s) => s.setIssuesDrawerOpen);
   const jumpToValidationIssue = useStudioStore((s) => s.jumpToValidationIssue);
@@ -153,6 +154,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const [deployModalEnv, setDeployModalEnv] = useState<"preview" | "production">("preview");
   // Story 7.7: the environment chip; a dialog opened from its menu returns focus here.
   const envChipRef = useRef<HTMLButtonElement>(null);
+  // A deploy plan the upgrade review's Continue opened gives focus back to the environment chip it started from.
+  const deployFromReviewRef = useRef(false);
   const [zeroCredModalOpen, setZeroCredModalOpen] = useState(false);
   const [moveToByocModalOpen, setMoveToByocModalOpen] = useState(false);
   const [deployingSandbox, setDeployingSandbox] = useState(false);
@@ -229,9 +232,26 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const totalIssueCount = Math.max(readiness.needs.length, validationIssues.length);
   const isFullyReady = readiness.ready && validationIssues.length === 0;
   const upgrade = describeUpgradeIndicator(topBarUpgrades);
-  const groups = useMemo(
-    () => paletteGroups({ projectState, catalog, openPage: setActiveNav, select: (selection, nav) => selectItem(selection, nav) }),
-    [projectState, catalog, setActiveNav, selectItem],
+  // The palette's items (story 7.7), and what was opened through it, most recent first: in memory only.
+  const [recentPaletteIds, setRecentPaletteIds] = useState<string[]>([]);
+  const palette = useMemo(
+    () =>
+      withRecent(
+        paletteGroups({
+          projectState,
+          catalog,
+          revisions,
+          openPage: setActiveNav,
+          select: (selection, nav) => selectItem(selection, nav),
+          toggleOutline: () => {
+            setActiveNav("workflows");
+            setWorkflowOutlineMode(!workflowOutlineMode);
+          },
+        }),
+        recentPaletteIds,
+        (id) => setRecentPaletteIds((ids) => rememberRecent(ids, id)),
+      ),
+    [projectState, catalog, revisions, setActiveNav, selectItem, workflowOutlineMode, setWorkflowOutlineMode, recentPaletteIds],
   );
 
   useEffect(() => {
@@ -321,6 +341,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   };
 
   const handleDeploy = () => {
+    deployFromReviewRef.current = false;
     void (async () => {
       try {
         const envData = await fetchProjectEnvironments(displayProjectName, activeOrg?.id);
@@ -351,7 +372,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
         environment={
           <EnvironmentChip
             selected={environment}
-            onSelect={(env) => setView({ environment: env, browserEnv: env === "production" ? "production" : "preview" })}
+            onSelect={(env) => setView({ environment: env })}
             environments={topBarEnvironments}
             sandbox={topBarSandbox}
             upgrade={upgrade ? { ...upgrade, kind: topBarUpgrades?.highest ?? "" } : null}
@@ -647,7 +668,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
       </div>
 
       {/* Ctrl/Cmd+K, or the top bar's search: the command palette (story 7.6), fed with the store's pages and objects */}
-      <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} recent={[]} groups={groups} />
+      <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} recent={palette.recent} groups={palette.groups} />
 
       {/* Pre-deploy Plan & Diff Modal triggered from Top Bar Deploy button */}
       {/* Story 6.3: the upgrade review, from the environment chip's menu (story 7.7); it continues to the deploy plan (preview first) */}
@@ -660,6 +681,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           // the deploy plan of the environment the review described
           setDeployModalEnv(envName);
           setDeployModalReviewOpen(true);
+          deployFromReviewRef.current = true;
           setTopBarDeployModalOpen(true);
         }}
       />
@@ -674,6 +696,10 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           setTopBarDeployModalOpen(false);
           setDeployModalReviewOpen(false);
           setDeployModalEnv("preview");
+          if (deployFromReviewRef.current) {
+            deployFromReviewRef.current = false;
+            requestAnimationFrame(() => envChipRef.current?.focus());
+          }
         }}
         onDeployed={() => {
           window.dispatchEvent(new CustomEvent("studio:environments-updated"));

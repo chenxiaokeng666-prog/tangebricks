@@ -25,6 +25,8 @@ const sampleBlueprint: BlueprintState = {
 
 describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-panel Studio shell", () => {
   beforeEach(() => {
+    // jsdom has no scrolling; cmdk scrolls the active option into view.
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
     useStudioStore.getState().resetStore();
   });
 

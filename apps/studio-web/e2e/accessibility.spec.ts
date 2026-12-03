@@ -411,6 +411,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
     for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-review-ack-${m.brick}`)).toHaveAttribute("data-acknowledged", "false");
+
+    // closing the deploy plan the review's Continue opened gives focus back to the environment chip (story 7.7)
+    await modal.getByTestId("close-deploy-plan-modal").focus();
+    await page.keyboard.press("Enter");
+    await expect(modal).toHaveCount(0);
+    await expect(chip).toBeFocused();
   });
 
   test("AC 4: batched aria-live='polite' announces AI/MCP changes without stealing keyboard focus and respects prefers-reduced-motion", async ({ page }) => {

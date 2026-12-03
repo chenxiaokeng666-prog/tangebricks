@@ -43,6 +43,8 @@ interface ButtonBaseProps extends Omit<ComponentPropsWithRef<"button">, "childre
    * the default for primary and danger buttons, which are a region's main action.
    */
   reasonPlacement?: "tooltip" | "inline";
+  /** A tooltip while the button is enabled ("Undo: Rename step (Ctrl+Z)"); a disabled button shows its reason instead. */
+  tooltip?: string;
 }
 
 type ButtonLabelProps =
@@ -69,6 +71,7 @@ export function Button(props: ButtonProps) {
     loading = false,
     className,
     reasonPlacement,
+    tooltip,
     iconOnly = false,
     children,
     disabled = false,
@@ -169,7 +172,7 @@ export function Button(props: ButtonProps) {
     </ButtonPrimitive>
   );
 
-  const tip = showsReason ? disabledReason : iconOnly ? rest["aria-label"] : truncated ? children : null;
+  const tip = showsReason ? disabledReason : (tooltip ?? (iconOnly ? rest["aria-label"] : truncated ? children : null));
   // Always mounted, so a tooltip that comes and goes (a reason, a truncated label) never remounts the focused button.
   const withTip = (
     <Tooltip content={tip} disabled={!tip}>

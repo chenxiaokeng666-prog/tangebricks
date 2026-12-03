@@ -139,6 +139,22 @@ test("the top bar and the environment chip on the deployed Studio", async ({ pag
   await expect.poll(() => param(page, "env")).toBeNull();
   record("?env=", "production sets env=production and survives reload; Preview removes it");
 
+  // The data browser's environment and the chip are one value (AD-2: one `env`), Sandbox included.
+  for (const picked of ["production", "sandbox"] as const) {
+    await page.goto(`/p/${project}/overview`);
+    await openEnvironmentMenu(page);
+    await page.getByTestId(`environment-option-${picked}`).click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", picked);
+    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("data-subtab-browser").click();
+    await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+    await expect.poll(() => param(page, "env")).toBe(picked);
+    await page.getByTestId("data-browser-env-preview").click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", "preview");
+    await expect.poll(() => param(page, "env")).toBeNull();
+  }
+  record("data browser env", "chip Production/Sandbox -> browser shows it; browser Preview -> chip Preview, env removed");
+
   // Search and Ctrl+K open the command palette.
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await page.getByTestId("topbar-search").click();

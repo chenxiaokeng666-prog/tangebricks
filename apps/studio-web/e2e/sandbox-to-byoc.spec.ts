@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { closeMenu, currentProject, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
+import { closeMenu, currentProject, environmentLabel, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
 
 async function signInAsAlice(page: Page) {
   await page.goto("/");
@@ -78,7 +78,7 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     const moveToByocBtn = page.getByTestId("move-to-byoc-button");
 
     await openEnvironmentMenu(page);
-    await expect(sandboxLine).toContainText(/Sandbox r\d+, 7 days left/, { timeout: 15_000 });
+    await expect(sandboxLine).toContainText(/^Sandbox r1, 7 days left/, { timeout: 15_000 });
     await expect(sandboxLine).toContainText(".sandbox.projectx.dev");
     await expect(moveToByocBtn).toContainText("Move to my Cloudflare account");
 
@@ -134,7 +134,7 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     expect(promotedSandboxHash).toBe(sandboxBuildHash);
 
     await expect(page.getByTestId("promoted-old-sandbox-destroyed")).toHaveText("true");
-    await expect(page.getByTestId("env-chip")).toContainText(/Preview · r\d+ · /);
+    await expect.poll(() => environmentLabel(page)).toMatch(/^Preview r\d+$/);
     await openEnvironmentMenu(page);
     await expect(sandboxLine).toContainText("No sandbox running");
     await closeMenu(page);

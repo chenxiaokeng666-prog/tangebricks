@@ -1,11 +1,12 @@
 import { createFileRoute, useParams } from "@tanstack/react-router";
-import { dataSearchSchema } from "../navigation.ts";
+import { correctSearch, dataSearchSchema } from "../navigation.ts";
 import { StudioRoutePage } from "../pages/_shared/studio-route.tsx";
 
 // `/p/$project/data` and `/p/$project/data/$table` (the selected data table, AD-2). Search: `tab` (schema, browser,
 // ledger) and the data browser's `env`, `ws` (workspace) and `browse` (table).
 export const Route = createFileRoute("/p/$project/data")({
   validateSearch: dataSearchSchema,
+  beforeLoad: correctSearch(dataSearchSchema),
   component: DataRoute,
 });
 

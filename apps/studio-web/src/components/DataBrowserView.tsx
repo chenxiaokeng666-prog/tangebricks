@@ -8,6 +8,7 @@ import {
   mutateDataBrowserRow,
 } from "../api.ts";
 import type { DataBrowserAuditEntryPayload, DataBrowserColumnPayload, DataBrowserTablePayload } from "../api.ts";
+import type { StudioView } from "../navigation.ts";
 import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
 
 interface PendingWriteAction {
@@ -37,8 +38,11 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   const project = props.project ?? projectState?.project ?? activeProjectId ?? "default-project";
   const orgId = props.orgId ?? activeOrg?.id;
 
-  // Environment, workspace and table are the data page's `?env=`, `?ws=` and `?browse=` (story 7.8), in the store.
-  const envName = useStudioStore((s) => s.view.browserEnv);
+  // Environment, workspace and table are the data page's `?env=`, `?ws=` and `?browse=` (story 7.8), in the store. The
+  // environment is the page's one (story 7.7): the top bar's chip and this toggle read and write the same value. Studio's
+  // data routes take preview or production; a sandbox is the project's preview target, so its data is read there.
+  const environment = useStudioStore((s) => s.view.environment);
+  const envName: "preview" | "production" = environment === "production" ? "production" : "preview";
   const selectedWorkspace = useStudioStore((s) => s.view.browserWorkspace);
   const selectedTableName = useStudioStore((s) => s.view.browserTable);
   const setView = useStudioStore((s) => s.setView);
@@ -91,8 +95,8 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   const catalogReqIdRef = useRef(0);
   const rowsReqIdRef = useRef(0);
 
-  const handleSelectEnv = (nextEnv: "preview" | "production") => {
-    setView({ browserEnv: nextEnv });
+  const handleSelectEnv = (nextEnv: StudioView["environment"]) => {
+    setView({ environment: nextEnv });
     setAddingRow(false);
     setEditingRowId(null);
     setPendingWrite(null);
@@ -409,19 +413,32 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
             <button
               type="button"
               data-testid="data-browser-env-preview"
+              aria-pressed={environment === "preview"}
               onClick={() => handleSelectEnv("preview")}
               className={`px-3 py-1 rounded text-xs font-bold transition ${
-                envName === "preview" ? "bg-sky-400 text-slate-950" : "text-text-secondary hover:text-text-primary"
+                environment === "preview" ? "bg-sky-400 text-slate-950" : "text-text-secondary hover:text-text-primary"
               }`}
             >
               preview
             </button>
             <button
               type="button"
+              data-testid="data-browser-env-sandbox"
+              aria-pressed={environment === "sandbox"}
+              onClick={() => handleSelectEnv("sandbox")}
+              className={`px-3 py-1 rounded text-xs font-bold transition ${
+                environment === "sandbox" ? "bg-sky-400 text-slate-950" : "text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              sandbox
+            </button>
+            <button
+              type="button"
               data-testid="data-browser-env-production"
+              aria-pressed={environment === "production"}
               onClick={() => handleSelectEnv("production")}
               className={`px-3 py-1 rounded text-xs font-bold transition ${
-                envName === "production" ? "bg-amber-400 text-slate-950" : "text-text-secondary hover:text-text-primary"
+                environment === "production" ? "bg-amber-400 text-slate-950" : "text-text-secondary hover:text-text-primary"
               }`}
             >
               production

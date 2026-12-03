@@ -228,7 +228,12 @@ export function EnvironmentChip({
       status={summary.status}
       sections={sections}
       triggerRef={triggerRef}
-      triggerData={{ "data-testid": "env-chip", "data-env": selected, "data-current-revision": `r${currentRevision}` }}
+      triggerData={{
+        "data-testid": "env-chip",
+        "data-env": selected,
+        "data-current-revision": `r${currentRevision}`,
+        "data-live-revision": summary.liveRevision === null ? "" : `r${summary.liveRevision}`,
+      }}
     />
   );
 }

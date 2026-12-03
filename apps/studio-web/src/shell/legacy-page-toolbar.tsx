@@ -57,6 +57,7 @@ export function LegacyPageToolbar() {
         data-testid="undo-button"
         disabled={!canUndo}
         disabledReason={blocked ?? "Nothing to undo"}
+        tooltip={undoStack.length > 0 ? `Undo: ${undoStack[undoStack.length - 1]?.summary ?? "last action"} (Ctrl+Z)` : "Undo last revision (Ctrl+Z)"}
         onClick={() => void undoLastBatch()}
       >
         {undoStack.length > 0 ? `Undo (${undoStack.length})` : "Undo"}
@@ -69,6 +70,7 @@ export function LegacyPageToolbar() {
         data-testid="redo-button"
         disabled={!canRedo}
         disabledReason={blocked ?? "Nothing to redo"}
+        tooltip={redoStack.length > 0 ? `Redo: ${redoStack[redoStack.length - 1]?.summary ?? "next action"} (Ctrl+Shift+Z)` : "Redo (Ctrl+Shift+Z)"}
         onClick={() => void redoLastBatch()}
       >
         {redoStack.length > 0 ? `Redo (${redoStack.length})` : "Redo"}

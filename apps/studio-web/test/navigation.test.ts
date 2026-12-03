@@ -118,14 +118,15 @@ describe("the URL of the store's state", () => {
     const view = {
       ...DEFAULT_VIEW,
       dataTab: "browser" as const,
-      browserEnv: "production" as const,
       browserWorkspace: "ws_1",
       browserTable: "invoices",
       healthWindow: "7d" as const,
       logFilters: { ...DEFAULT_VIEW.logFilters, level: "error" as const, brickId: "credit-wallet", liveTail: false },
       drawerTab: "logs" as const,
     };
-    expect(hrefForState(navState({ activeNav: "data", view }))).toBe("/p/acme-saas/data?tab=browser&env=production&ws=ws_1&browse=invoices");
+    expect(hrefForState(navState({ activeNav: "data", view: { ...view, environment: "production" } }))).toBe(
+      "/p/acme-saas/data?tab=browser&env=production&ws=ws_1&browse=invoices",
+    );
     expect(hrefForState(navState({ activeNav: "overview", view }))).toBe("/p/acme-saas/overview?healthWindow=7d");
     expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
       "/p/acme-saas/workflows?drawer=logs&logLevel=error&logBrick=credit-wallet&liveTail=0",

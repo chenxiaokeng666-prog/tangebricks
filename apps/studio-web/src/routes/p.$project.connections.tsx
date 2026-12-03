@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { pageSearchSchema } from "../navigation.ts";
+import { correctSearch, pageSearchSchema } from "../navigation.ts";
 import { StudioRoutePage } from "../pages/_shared/studio-route.tsx";
 
 // `/p/$project/connections` (AD-2): secrets, connections and deploys.
 export const Route = createFileRoute("/p/$project/connections")({
   validateSearch: pageSearchSchema,
+  beforeLoad: correctSearch(pageSearchSchema),
   component: ConnectionsRoute,
 });
 
