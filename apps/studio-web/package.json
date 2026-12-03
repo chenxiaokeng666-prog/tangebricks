@@ -23,6 +23,7 @@
     "@tangebricks/blueprint": "workspace:*",
     "@tanstack/react-query": "5.108.2",
     "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-table": "9.3.1",
     "@xyflow/react": "13.0.2",
     "clsx": "2.1.1",
     "react": "19.3.1",

@@ -20,11 +20,12 @@ import {
 } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { ControlsGallery } from "./controls.tsx";
+import { DisplayGallery } from "./display.tsx";
 
 // The dev-only design gallery (AD-5, story 7.3): the type ramp, the icon set, every elevation level and the platinum
 // material, each labelled with its token name and drawn only with token utilities. The route loads this file lazily and
 // only in dev, so a production build carries none of it. From 7.4 it also shows the form controls and popups in src/ui,
-// each in every state (controls.tsx).
+// each in every state (controls.tsx), and from 7.5 the display components (display.tsx).
 
 // Class names are written out in full so Tailwind finds them in this file.
 const TYPE_RAMP = [
@@ -136,6 +137,7 @@ export function Gallery() {
         </section>
 
         <ControlsGallery />
+        <DisplayGallery />
       </div>
     </main>
   );

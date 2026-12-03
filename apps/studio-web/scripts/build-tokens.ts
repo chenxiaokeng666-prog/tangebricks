@@ -1,6 +1,6 @@
 // Generates src/design/tokens.css from src/design/tokens.json (AD-4): a Tailwind 4 `@theme` block, one type utility per
 // ramp role (`type-h1`: family, features, optical size, size, line height, tracking, weight, wrap), the elevation classes
-// (`elev-sunk`, `elev-1` to `elev-4`) and the material utilities (`platinum`). tokens.json is the only place design
+// (`elev-sunk`, `elev-1` to `elev-4`), the status halos (`halo-ok`) and the material utilities (`platinum`). tokens.json is the only place design
 // values live; tokens.css is never edited by hand.
 //
 //   node apps/studio-web/scripts/build-tokens.ts           writes tokens.css
@@ -67,6 +67,16 @@ function color(root: TokenGroup, value: unknown): string {
   }
   const alpha = col.alpha ?? 1;
   return alpha === 1 ? hex : `rgb(${r} ${g} ${b} / ${round(alpha)})`;
+}
+
+/** A colour token at another alpha (status halos), multiplied with the colour's own alpha. */
+function colorWithAlpha(root: TokenGroup, value: unknown, alpha: number): string {
+  const c = resolveRef(root, value);
+  if (!isRecord(c) || !Array.isArray(c.components)) throw new Error(`not a colour: ${JSON.stringify(value)}`);
+  color(root, value); // validates the colour space and the hex
+  const [r, g, b] = (c.components as number[]).map((x) => Math.round(x * 255)) as [number, number, number];
+  const own = typeof c.alpha === "number" ? c.alpha : 1;
+  return `rgb(${r} ${g} ${b} / ${round(own * alpha)})`;
 }
 
 function dimension(root: TokenGroup, value: unknown): string {
@@ -250,6 +260,21 @@ export function buildTokensCss(tokens: TokenGroup): string {
     utilities.push(`@utility elev-${level} {\n  background: ${background(tokens, bg)};\n  box-shadow: ${shadow(tokens, sh.$value)};\n}`);
   }
 
+  // Status halos: a hard ring of the colour at the halo's alpha (no blur, so never a coloured glow).
+  const halos: string[] = [];
+  const halo = tokens.halo;
+  if (!isRecord(halo) || !isRecord(halo.width) || !isRecord(halo.alpha) || !isRecord(halo.colors)) {
+    throw new Error("halo needs a width, an alpha and colors");
+  }
+  const haloAlpha = halo.alpha.$value;
+  if (typeof haloAlpha !== "number" || haloAlpha <= 0 || haloAlpha > 1)
+    throw new Error(`halo.alpha must be a number in (0, 1], got ${JSON.stringify(haloAlpha)}`);
+  const haloWidth = dimension(tokens, halo.width.$value);
+  for (const [name, token] of tokensOf(halo.colors)) {
+    const ring = colorWithAlpha(tokens, token.$value, haloAlpha);
+    halos.push(`@utility halo-${name} {\n  box-shadow: 0 0 0 ${haloWidth} ${ring};\n}`);
+  }
+
   const materials: string[] = [];
   for (const [name, token] of tokensOf(tokens.material)) {
     const bg = token.background;
@@ -271,6 +296,9 @@ export function buildTokensCss(tokens: TokenGroup): string {
     "",
     "/* Elevation (DESIGN.md Elevation & Depth): background plus ring, edge and shadow layers. */",
     utilities.join("\n\n"),
+    "",
+    "/* Status halos (DESIGN.md Components, Status dot): a hard ring in the dot's own colour. */",
+    halos.join("\n\n"),
     "",
     "/* Materials (DESIGN.md Colors): platinum, a vertical gradient only on actions and checked states; raised, the secondary control fill. */",
     materials.join("\n\n"),

@@ -23,11 +23,14 @@ export interface TooltipProps {
   side?: "top" | "bottom" | "left" | "right";
   /** Turns the tooltip off without changing the trigger (for example, while a label is not truncated). */
   disabled?: boolean;
+  /** Controls the tooltip from outside (with `onOpenChange`); uncontrolled when omitted. */
+  open?: boolean;
+  onOpenChange?: (open: boolean, reason: string) => void;
 }
 
-export function Tooltip({ content, children, side = "top", disabled }: TooltipProps) {
+export function Tooltip({ content, children, side = "top", disabled, open, onOpenChange }: TooltipProps) {
   return (
-    <TooltipPrimitive.Root disabled={disabled}>
+    <TooltipPrimitive.Root disabled={disabled} open={open} onOpenChange={onOpenChange ? (next, details) => onOpenChange(next, details.reason) : undefined}>
       <TooltipPrimitive.Trigger render={children} />
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Positioner side={side} sideOffset={6} className="z-50">

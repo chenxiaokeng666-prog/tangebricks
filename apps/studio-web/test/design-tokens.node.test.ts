@@ -130,6 +130,28 @@ describe("design tokens", () => {
     expect(committed()).toContain("@utility platinum {\n  background: linear-gradient(180deg, #eef0f3 0%, #d3d7dc 50%, #b7bcc2 100%);\n}");
   });
 
+  // Story 7.5: the display components' sizes, the status halo and the fix-it highlight time.
+  it("has the display sizes, a hard 3px halo per status colour, and the 2s highlight", () => {
+    const css = committed();
+    for (const decl of [
+      "--spacing-row-height-two-line: 56px;",
+      "--spacing-tag-height: 20px;",
+      "--spacing-badge-height: 18px;",
+      "--spacing-status-dot: 6px;",
+      "--duration-highlight: 2000ms;",
+    ]) {
+      expect(css).toContain(decl);
+    }
+    expect(css).toContain("@utility halo-ok {\n  box-shadow: 0 0 0 3px rgb(76 207 138 / 0.22);\n}");
+    expect(css).toContain("@utility halo-neutral {\n  box-shadow: 0 0 0 3px rgb(147 151 157 / 0.22);\n}");
+    // The halo follows its status colour, and refuses an alpha outside (0, 1].
+    const tokens = readTokens() as { colors: Record<string, { $value: { components: number[]; hex: string } }>; halo: { alpha: { $value: number } } };
+    tokens.colors["status-ok"]!.$value = { ...tokens.colors["status-ok"]!.$value, components: [0, 0, 1], hex: "#0000ff" };
+    expect(buildTokensCss(tokens)).toContain("@utility halo-ok {\n  box-shadow: 0 0 0 3px rgb(0 0 255 / 0.22);\n}");
+    tokens.halo.alpha.$value = 1.5;
+    expect(() => buildTokensCss(tokens)).toThrow(/halo.alpha/);
+  });
+
   it("changing a font family or a platinum colour in tokens.json changes tokens.css", () => {
     const tokens = readTokens() as {
       font: Record<string, { $value: string[] }>;
