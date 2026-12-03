@@ -5,7 +5,7 @@ import { applyMigration } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
 import migration from "../migrations/0001_outbound_webhooks.sql?raw";
 import { OutboundWebhookService, signWebhookPayload, createOutboundWebhookRoutes } from "../src/index.ts";
-import type { OutboundWebhookEnv } from "../src/middleware.ts";
+import { outboundWebhookMiddleware, type OutboundWebhookEnv } from "../src/middleware.ts";
 import { stubWorkspaceContext } from "../../multi-workspace/test/support/stub-workspace-context.ts";
 
 const db = env.DB as D1Like;
@@ -199,6 +199,15 @@ describe("Outbound Webhooks HTTP API", () => {
   it("provides full HTTP workflow for endpoints, dispatch, and delivery replay", async () => {
     const app = new Hono<OutboundWebhookEnv>();
     app.use("/api/*", stubWorkspaceContext);
+    // Offline: the dispatch and replay below would otherwise resolve and call test.customer.com for real. On CI that took
+    // about 16 s and its unfinished requests outlived the file, which broke the next test file in the same workerd (4.10).
+    const offline = new OutboundWebhookService(db, async () => new Response(null, { status: 204 }), {
+      resolveHost: async () => ["93.184.216.34"],
+    });
+    app.use("/api/*", async (c, next) => {
+      c.set("outboundWebhooks", offline);
+      await next();
+    });
     app.route("/api", createOutboundWebhookRoutes());
 
     // 1. POST /subscriptions/webhooks
@@ -339,5 +348,33 @@ describe("Outbound Webhooks HTTP API: permissions (story 4.10)", () => {
     }
     const list = await app.request("/api/subscriptions/webhooks", { headers: { "x-workspace-id": WS_ALPHA, "x-test-role": "admin" } }, { DB: db });
     expect(list.status).toBe(200);
+  });
+});
+
+describe("outboundWebhookMiddleware (story 4.10)", () => {
+  it("keeps a service the app already set, and sets a default one otherwise", async () => {
+    const own = new OutboundWebhookService(db, async () => new Response(null, { status: 204 }), { resolveHost: async () => ["93.184.216.34"] });
+    const seen: Array<OutboundWebhookService | undefined> = [];
+    const withOwn = new Hono<OutboundWebhookEnv>();
+    withOwn.use("*", async (c, next) => {
+      c.set("outboundWebhooks", own);
+      await next();
+    });
+    withOwn.use("*", outboundWebhookMiddleware);
+    withOwn.get("/", (c) => {
+      seen.push(c.get("outboundWebhooks"));
+      return c.text("ok");
+    });
+    const bare = new Hono<OutboundWebhookEnv>();
+    bare.use("*", outboundWebhookMiddleware);
+    bare.get("/", (c) => {
+      seen.push(c.get("outboundWebhooks"));
+      return c.text("ok");
+    });
+    await withOwn.request("/", {}, { DB: db });
+    await bare.request("/", {}, { DB: db });
+    expect(seen[0]).toBe(own);
+    expect(seen[1]).toBeInstanceOf(OutboundWebhookService);
+    expect(seen[1]).not.toBe(own);
   });
 });

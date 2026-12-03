@@ -12,8 +12,11 @@ export interface OutboundWebhookEnv {
   };
 }
 
+/**
+ * Sets the request's webhook service unless one is already set: an app (or a test) that configures its own service, for
+ * example with a custom fetcher or host resolver, keeps it (story 4.10; before, this always replaced it with a default one).
+ */
 export const outboundWebhookMiddleware: MiddlewareHandler<OutboundWebhookEnv> = async (c, next) => {
-  const service = new OutboundWebhookService(c.env.DB);
-  c.set("outboundWebhooks", service);
+  if (!c.get("outboundWebhooks")) c.set("outboundWebhooks", new OutboundWebhookService(c.env.DB));
   await next();
 };

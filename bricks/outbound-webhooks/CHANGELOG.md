@@ -14,4 +14,9 @@
 
 - Manifest `permissions`.
 
+### Fixed
+
+- `outboundWebhookMiddleware` keeps a webhook service the app already set on the request (for example one with its own
+  fetcher or host resolver) instead of always replacing it with a default one.
+
 ## 1.0.0 — initial versioned release
