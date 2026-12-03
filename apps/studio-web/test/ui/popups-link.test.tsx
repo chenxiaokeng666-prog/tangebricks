@@ -73,9 +73,11 @@ describe("Menu", () => {
     trigger.focus();
     await user.keyboard("{ArrowDown}");
     const menu = await screen.findByRole("menu");
-    const exportItem = within(menu).getByRole("menuitem", { name: /Export as CSV/ });
+    // The reason is shown and is the item's description; the name stays the label.
+    const exportItem = within(menu).getByRole("menuitem", { name: "Export as CSV" });
     expect(exportItem.getAttribute("aria-disabled")).toBe("true");
     expect(exportItem.textContent).toContain("The table is empty.");
+    expect(document.getElementById(exportItem.getAttribute("aria-describedby")!)?.textContent).toBe("The table is empty.");
     await user.click(exportItem);
     expect(exportCsv).not.toHaveBeenCalled();
     const deleteItem = within(menu).getByRole("menuitem", { name: /Delete table/ });
@@ -138,5 +140,34 @@ describe("Link", () => {
     expect(link.getAttribute("target")).toBeNull();
     await user.click(link);
     expect(await screen.findByText("Next page")).toBeTruthy();
+  });
+
+  it("an internal link is reached with Tab and followed with Enter", async () => {
+    const user = userEvent.setup();
+    const rootRoute = createRootRoute();
+    const home = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => <Link to="/_gallery">Open the next page</Link> });
+    const next = createRoute({ getParentRoute: () => rootRoute, path: "/_gallery", component: () => <p>Next page</p> });
+    const router = createRouter({ routeTree: rootRoute.addChildren([home, next]), history: createMemoryHistory({ initialEntries: ["/"] }) });
+    render(<RouterProvider router={router} />);
+    const link = await screen.findByRole("link", { name: "Open the next page" });
+    await user.tab();
+    expect(document.activeElement).toBe(link);
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("Next page")).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/_gallery");
+  });
+
+  it("an external link is reached with Tab, and Enter activates it", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn((event: React.MouseEvent) => event.preventDefault());
+    render(
+      <ExternalLink href="https://developers.cloudflare.com/workers/" onClick={onClick}>
+        Cloudflare Workers docs
+      </ExternalLink>,
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: /Cloudflare Workers docs/ }));
+    await user.keyboard("{Enter}");
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });

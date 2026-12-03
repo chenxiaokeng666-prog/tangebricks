@@ -2,7 +2,7 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { SpinnerGapIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { ComponentPropsWithRef, ReactNode } from "react";
+import type { ComponentPropsWithRef, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { useMergedRef, useTruncated } from "./lib/hooks.ts";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 import { Tooltip } from "./tooltip.tsx";
@@ -110,6 +110,23 @@ export function Button(props: ButtonProps) {
   const placement = reasonPlacement ?? (variant === "primary" || variant === "danger" ? "inline" : "tooltip");
   const describedBy = [rest["aria-describedby"], showsReason ? reasonId : undefined].filter(Boolean).join(" ") || undefined;
   const LeadingIcon = loading ? SpinnerGapIcon : IconComponent;
+  // Loading is busy, not unavailable: the button keeps its look and focus, and nothing activates it. A button used as a
+  // menu or popover trigger gets the trigger's handlers as props; while loading, the ones that open it (pointer and
+  // mouse down, keys, click) are dropped, so a loading trigger opens nothing either.
+  const activation = loading
+    ? {
+        onPointerDown: undefined,
+        onMouseDown: undefined,
+        onTouchStart: undefined,
+        onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+          if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ArrowUp") event.preventDefault();
+        },
+        onKeyUp: (event: KeyboardEvent<HTMLButtonElement>) => {
+          if (event.key === " ") event.preventDefault();
+        },
+        onClick: (event: MouseEvent<HTMLButtonElement>) => event.preventDefault(),
+      }
+    : { onClick };
 
   const button = (
     <ButtonPrimitive
@@ -118,14 +135,7 @@ export function Button(props: ButtonProps) {
       type={type}
       disabled={disabled}
       focusableWhenDisabled
-      // Loading is busy, not unavailable: the button keeps its look and focus, and a click does nothing.
-      onClick={(event) => {
-        if (loading) {
-          event.preventDefault();
-          return;
-        }
-        onClick?.(event);
-      }}
+      {...activation}
       aria-busy={loading || undefined}
       aria-describedby={describedBy}
       data-variant={variant}
@@ -155,7 +165,7 @@ export function Button(props: ButtonProps) {
           {children}
         </span>
       )}
-      {kbd && !iconOnly ? <kbd className="shrink-0 rounded-sm px-1 type-micro text-current opacity-70 max-[1180px]:hidden">{kbd}</kbd> : null}
+      {kbd && !iconOnly ? <kbd className="shrink-0 rounded-sm elev-sunk px-1 type-micro text-text-secondary max-hints:hidden">{kbd}</kbd> : null}
     </ButtonPrimitive>
   );
 

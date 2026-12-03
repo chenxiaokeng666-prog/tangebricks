@@ -131,3 +131,48 @@ describe("Combobox", () => {
     expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain("Turn on the Data brick to pick a table.");
   });
 });
+
+describe("loading options", () => {
+  it("Select: busy with a spinner, keeps its label and value, and does not open", async () => {
+    const user = userEvent.setup();
+    render(
+      <Field label="Environment">
+        <Select options={ENVIRONMENTS} defaultValue="preview" loading />
+      </Field>,
+    );
+    const trigger = screen.getByRole("combobox", { name: "Environment" });
+    expect(trigger.getAttribute("aria-busy")).toBe("true");
+    expect(trigger.querySelector("[data-slot=spinner]")).not.toBeNull();
+    expect(trigger.textContent).toContain("Preview");
+    await user.click(trigger);
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("Combobox: busy and read-only with a spinner, and does not open", async () => {
+    const user = userEvent.setup();
+    render(
+      <Field label="Data table">
+        <Combobox options={TABLES} loading placeholder="Loading tables" />
+      </Field>,
+    );
+    const input = screen.getByRole("combobox", { name: "Data table" }) as HTMLInputElement;
+    expect(input.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("button", { name: "Loading options" }).querySelector("[data-slot=spinner]")).not.toBeNull();
+    await user.click(input);
+    await user.keyboard("inv{ArrowDown}");
+    expect(input.value).toBe("");
+    await user.click(screen.getByRole("button", { name: "Loading options" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("text and choice controls have no bare disabled prop: only a Field's disabledReason disables them (type check)", () => {
+    // @ts-expect-error a disabled Select must say why, through its Field
+    void (<Select options={ENVIRONMENTS} disabled />);
+    // @ts-expect-error a disabled Combobox must say why, through its Field
+    void (<Combobox options={TABLES} disabled />);
+    expect(true).toBe(true);
+  });
+});

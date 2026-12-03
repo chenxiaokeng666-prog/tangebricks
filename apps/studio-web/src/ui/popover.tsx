@@ -1,7 +1,7 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { XIcon } from "@phosphor-icons/react";
 import { useRef } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import { Button } from "./button.tsx";
 import { POPUP_MOTION, cn } from "./lib/utils.ts";
 
@@ -20,9 +20,11 @@ export interface PopoverProps {
   align?: "start" | "center" | "end";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** What opening focuses; the panel itself when omitted. */
+  initialFocus?: RefObject<HTMLElement | null>;
 }
 
-export function Popover({ trigger, title, description, children, side = "bottom", align = "start", open, onOpenChange }: PopoverProps) {
+export function Popover({ trigger, title, description, children, side = "bottom", align = "start", open, onOpenChange, initialFocus }: PopoverProps) {
   // Opening focuses the panel itself, which reads its title; Tab then reaches its controls. Focusing the close button
   // first would pop its tooltip and spend the first Esc on it.
   const popup = useRef<HTMLDivElement>(null);
@@ -33,7 +35,7 @@ export function Popover({ trigger, title, description, children, side = "bottom"
         <PopoverPrimitive.Positioner side={side} align={align} sideOffset={6} className="z-50">
           <PopoverPrimitive.Popup
             ref={popup}
-            initialFocus={popup}
+            initialFocus={initialFocus ?? popup}
             data-slot="popover"
             className={cn("flex w-inspector-min max-w-full flex-col gap-3 rounded-md p-4 elev-3 outline-hidden", POPUP_MOTION)}
           >

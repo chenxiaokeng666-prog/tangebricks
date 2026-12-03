@@ -99,6 +99,9 @@
   --spacing-sheet-width: 640px;
   --spacing-page-max: 1080px;
 
+  /* Breakpoints (DESIGN.md Layout): `<name>:` from the width up, `max-<name>:` below it */
+  --breakpoint-hints: 1180px;
+
   /* Motion */
   --duration-instant: 70ms;
   --duration-fast: 110ms;

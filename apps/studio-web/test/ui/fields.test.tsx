@@ -134,3 +134,20 @@ describe("Textarea", () => {
     expect(area.value).toBe("One\nTwo");
   });
 });
+
+describe("disabled needs a reason", () => {
+  it("Input and Textarea have no bare disabled prop: only a Field's disabledReason disables them (type check)", () => {
+    // @ts-expect-error a disabled Input must say why, through its Field
+    void (<Input disabled />);
+    // @ts-expect-error a disabled Textarea must say why, through its Field
+    void (<Textarea disabled />);
+    render(
+      <Field label="Project id" disabledReason="Set when the project was created.">
+        <Input />
+      </Field>,
+    );
+    const input = screen.getByRole("textbox", { name: "Project id" }) as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("Set when the project was created.");
+  });
+});

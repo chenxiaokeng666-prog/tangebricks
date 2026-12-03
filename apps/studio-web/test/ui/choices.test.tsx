@@ -175,3 +175,77 @@ describe("Slider", () => {
     expect(describedText(number)).toContain("Fixed at 4 on the free plan.");
   });
 });
+
+// The error state: each choice control holds its error until focus leaves it or the form is submitted, then shows it
+// under the control, describes the control with it and marks the control invalid.
+describe("error state", () => {
+  const cases: Array<{ name: string; error: string; ui: (error: string) => React.ReactNode; control: () => HTMLElement }> = [
+    {
+      name: "Checkbox",
+      error: "Tick this to confirm the delete.",
+      ui: (error) => <Checkbox label="I understand" error={error} />,
+      control: () => screen.getByRole("checkbox", { name: "I understand" }),
+    },
+    {
+      name: "Switch",
+      error: "Live sync needs a webhook URL.",
+      ui: (error) => <Switch label="Live sync" error={error} />,
+      control: () => screen.getByRole("switch", { name: "Live sync" }),
+    },
+    {
+      name: "RadioGroup",
+      error: "Choose what happens when a run fails.",
+      ui: (error) => (
+        <RadioGroup
+          label="When a run fails"
+          error={error}
+          options={[
+            { value: "retry", label: "Retry it" },
+            { value: "stop", label: "Stop" },
+          ]}
+        />
+      ),
+      control: () => screen.getByRole("radiogroup", { name: "When a run fails" }),
+    },
+    {
+      name: "Slider",
+      error: "Use 1 or more.",
+      ui: (error) => <Slider label="Timeout" min={0} max={60} defaultValue={0} error={error} />,
+      control: () => screen.getByRole("slider", { name: "Timeout" }),
+    },
+  ];
+
+  it.each(cases)("$name: shows its error after focus leaves it, not before", async ({ error, ui, control }) => {
+    const user = userEvent.setup();
+    render(
+      <form>
+        {ui(error)}
+        <button type="button">After</button>
+      </form>,
+    );
+    expect(screen.queryByText(error)).toBeNull();
+    expect(control().getAttribute("aria-invalid")).toBeNull();
+    const focusable = control().getAttribute("role") === "radiogroup" ? screen.getAllByRole("radio")[0]! : control();
+    focusable.focus();
+    expect(screen.queryByText(error)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "After" }));
+    await waitFor(() => expect(screen.getByText(error)).toBeTruthy());
+    expect(control().getAttribute("aria-invalid")).toBe("true");
+    expect(describedText(control())).toContain(error);
+  });
+
+  it.each(cases)("$name: a submit shows the error, a reset hides it, and showError shows it at once", ({ error, ui, control }) => {
+    const { unmount } = render(<form>{ui(error)}</form>);
+    const form = document.querySelector("form")!;
+    fireEvent.submit(form);
+    expect(screen.getByText(error)).toBeTruthy();
+    expect(control().getAttribute("aria-invalid")).toBe("true");
+    fireEvent.reset(form);
+    expect(screen.queryByText(error)).toBeNull();
+    unmount();
+    const shown = ui(error) as React.ReactElement<{ showError?: boolean }>;
+    render({ ...shown, props: { ...shown.props, showError: true } });
+    expect(screen.getByText(error)).toBeTruthy();
+    expect(control().getAttribute("aria-invalid")).toBe("true");
+  });
+});

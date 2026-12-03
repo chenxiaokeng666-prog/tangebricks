@@ -1,5 +1,5 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
-import { CaretUpDownIcon, CheckIcon } from "@phosphor-icons/react";
+import { CaretUpDownIcon, CheckIcon, SpinnerGapIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { fieldAria, useFieldControl } from "./field.tsx";
 import { WELL_CLASS, WELL_HEIGHT } from "./input.tsx";
@@ -9,7 +9,9 @@ import { Tooltip } from "./tooltip.tsx";
 
 // Select (component-specs 3): a sunk 32px trigger that opens a list of options (e3 popup). Keyboard: Enter, Space or
 // the arrow keys open it, arrows move, typing jumps to a match, Enter picks, Esc closes and focus returns to the
-// trigger. The chosen label stays on one line; when it is cut off, the full text is in a tooltip.
+// trigger. The chosen label stays on one line; when it is cut off, the full text is in a tooltip. It is disabled only
+// by its Field's `disabledReason`. While its options load it is busy: a spinner replaces the caret, the label and value
+// stay, and it does not open.
 
 export interface SelectOption {
   value: string;
@@ -25,7 +27,8 @@ export interface SelectProps {
   /** Shown while nothing is chosen. Never the label: the label belongs to the Field. */
   placeholder?: string;
   size?: "default" | "dense";
-  disabled?: boolean;
+  /** The options are still loading: busy, a spinner, and the list does not open. */
+  loading?: boolean;
   required?: boolean;
   name?: string;
   id?: string;
@@ -39,10 +42,15 @@ export interface SelectProps {
 
 /** The list every popup with options shares (select, combobox, secret field). */
 export const OPTION_CLASS = cn(
-  "flex h-control-height cursor-default items-center gap-2 rounded px-2 type-body text-text-secondary outline-hidden select-none",
+  "flex h-control-height cursor-default items-center gap-2 rounded-xs px-2 type-body text-text-secondary outline-hidden select-none",
   "data-highlighted:bg-surface-4 data-highlighted:text-text-primary data-selected:text-text-primary",
   "data-disabled:cursor-not-allowed data-disabled:opacity-50",
 );
+
+/** The loading spinner of a control that waits for its options; still under reduced motion. */
+export function Spinner() {
+  return <SpinnerGapIcon size={16} aria-hidden="true" data-slot="spinner" className="shrink-0 animate-spin motion-reduce:animate-none" />;
+}
 
 export const LIST_POPUP_CLASS = cn("max-h-inspector-min overflow-y-auto rounded-md p-1 elev-3 outline-hidden", POPUP_MOTION);
 
@@ -53,7 +61,7 @@ export function Select({
   onValueChange,
   placeholder,
   size = "default",
-  disabled,
+  loading = false,
   required,
   name,
   className,
@@ -66,6 +74,7 @@ export function Select({
   const shown = value !== undefined ? value : current;
   const label = options.find((o) => o.value === shown)?.label;
   const truncated = useTruncated(valueElement, label);
+  const [open, setOpen] = useState(false);
 
   return (
     <SelectPrimitive.Root
@@ -76,7 +85,9 @@ export function Select({
         setCurrent(next as string | null);
         onValueChange?.(next as string | null);
       }}
-      disabled={disabled ?? field?.disabled}
+      open={open && !loading}
+      onOpenChange={(next) => setOpen(next && !loading)}
+      disabled={field?.disabled}
       required={required}
       name={name}
     >
@@ -85,17 +96,19 @@ export function Select({
           {...aria}
           aria-label={own["aria-label"]}
           aria-labelledby={own["aria-labelledby"] ?? field?.labelId}
+          aria-busy={loading || undefined}
+          data-loading={loading || undefined}
           data-slot="select-trigger"
           className={cn(
             WELL_CLASS,
             WELL_HEIGHT[size],
-            "flex items-center justify-between gap-2 text-left data-popup-open:ring-1 data-popup-open:ring-border-3",
+            "flex items-center justify-between gap-2 text-left data-loading:cursor-progress data-popup-open:ring-1 data-popup-open:ring-border-3",
             className,
           )}
         >
           <SelectPrimitive.Value ref={setValueElement} placeholder={placeholder} className="min-w-0 truncate data-placeholder:text-text-muted" />
           <SelectPrimitive.Icon className="flex shrink-0 text-text-muted">
-            <CaretUpDownIcon size={16} aria-hidden="true" />
+            {loading ? <Spinner /> : <CaretUpDownIcon size={16} aria-hidden="true" />}
           </SelectPrimitive.Icon>
         </SelectPrimitive.Trigger>
       </Tooltip>

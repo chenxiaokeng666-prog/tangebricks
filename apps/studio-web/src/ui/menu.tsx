@@ -1,6 +1,6 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import type { Icon } from "@phosphor-icons/react";
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
 import type { ReactElement } from "react";
 import { POPUP_MOTION, cn } from "./lib/utils.ts";
 
@@ -31,21 +31,33 @@ export interface MenuProps {
 }
 
 const ITEM_CLASS = cn(
-  "flex min-h-control-height cursor-default items-center gap-2 rounded px-2 py-1.5 type-body text-text-secondary outline-hidden select-none",
+  "flex min-h-control-height cursor-default items-center gap-2 rounded-xs px-2 py-1.5 type-body text-text-secondary outline-hidden select-none",
   "data-highlighted:bg-surface-4 data-highlighted:text-text-primary",
-  "data-disabled:cursor-not-allowed data-[danger]:text-status-danger data-[danger]:data-highlighted:text-status-danger",
+  "data-disabled:cursor-not-allowed data-danger:text-status-danger data-danger:data-highlighted:text-status-danger",
 );
 
 function Item({ item }: { item: MenuAction }) {
   const { label, icon: IconComponent, kbd, onSelect, danger, disabledReason } = item;
+  const reasonId = useId();
   return (
-    <MenuPrimitive.Item disabled={Boolean(disabledReason)} onClick={onSelect} data-danger={danger || undefined} className={ITEM_CLASS}>
+    <MenuPrimitive.Item
+      disabled={Boolean(disabledReason)}
+      onClick={onSelect}
+      data-danger={danger || undefined}
+      // The reason is the item's description, not part of its name: hidden from the name, still read by describedby.
+      aria-describedby={disabledReason ? reasonId : undefined}
+      className={ITEM_CLASS}
+    >
       {IconComponent ? <IconComponent size={16} aria-hidden="true" className={cn("shrink-0", disabledReason && "opacity-50")} /> : null}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("truncate", disabledReason && "opacity-50")}>{label}</span>
-        {disabledReason ? <span className="type-caption text-text-secondary">{disabledReason}</span> : null}
+        {disabledReason ? (
+          <span id={reasonId} aria-hidden="true" className="type-caption text-text-secondary">
+            {disabledReason}
+          </span>
+        ) : null}
       </span>
-      {kbd ? <kbd className="shrink-0 type-micro text-text-muted max-[1180px]:hidden">{kbd}</kbd> : null}
+      {kbd ? <kbd className="shrink-0 rounded-sm elev-sunk px-1 type-micro text-text-muted max-hints:hidden">{kbd}</kbd> : null}
     </MenuPrimitive.Item>
   );
 }

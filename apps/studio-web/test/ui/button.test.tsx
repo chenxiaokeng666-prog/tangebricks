@@ -1,9 +1,10 @@
 // Story 7.4: Button (component-specs 1). Keyboard use, disabled-with-reason, loading, icon-only and the tooltip.
-import { PlusIcon, RocketLaunchIcon, TrashIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, PlusIcon, RocketLaunchIcon, TrashIcon } from "@phosphor-icons/react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button } from "../../src/ui/button.tsx";
+import { Menu } from "../../src/ui/menu.tsx";
 import { TooltipProvider } from "../../src/ui/tooltip.tsx";
 
 afterEach(cleanup);
@@ -128,6 +129,37 @@ describe("Button", () => {
     button.focus();
     await user.keyboard("{Enter}");
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("a loading button used as a menu trigger opens nothing: not by pointer, Enter, Space or the arrows", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const menu = (loading: boolean) => (
+      <TooltipProvider delay={0}>
+        <Menu
+          trigger={
+            <Button icon={DotsThreeIcon} loading={loading}>
+              Actions
+            </Button>
+          }
+          items={[{ label: "Rename", onSelect }]}
+        />
+      </TooltipProvider>
+    );
+    const { rerender } = render(menu(true));
+    const trigger = screen.getByRole("button", { name: "Actions" });
+    await user.click(trigger);
+    await user.pointer({ keys: "[MouseLeft>]", target: trigger });
+    await user.pointer({ keys: "[/MouseLeft]", target: trigger });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    // Once it has loaded, the same trigger opens the menu.
+    rerender(menu(false));
+    await user.click(trigger);
+    expect(await screen.findByRole("menu")).toBeTruthy();
   });
 
   it("loading locks the width the button had before", () => {

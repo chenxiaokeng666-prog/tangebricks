@@ -50,17 +50,31 @@ const CONTROL_STATES: Record<string, string[]> = {
   link: ["internal", "external", "in-text"],
   input: ["default", "helper", "error", "disabled", "search", "long-value", "error-timing"],
   textarea: ["default", "error", "disabled"],
-  select: ["default", "chosen", "long-value", "error", "disabled", "dense"],
-  combobox: ["default", "chosen", "error", "disabled"],
-  expression: ["pills", "mixed", "raw", "error", "disabled"],
-  secret: ["saved", "new", "none-saved", "error", "disabled"],
-  checkbox: ["unchecked", "checked", "indeterminate", "description", "disabled"],
-  switch: ["off", "on", "disabled"],
-  radio: ["vertical", "horizontal", "disabled"],
-  slider: ["default", "step", "disabled"],
+  select: ["default", "chosen", "long-value", "error", "disabled", "loading", "dense"],
+  combobox: ["default", "chosen", "error", "disabled", "loading"],
+  expression: ["pills", "mixed", "raw", "error", "disabled", "loading"],
+  secret: ["saved", "new", "none-saved", "error", "disabled", "loading"],
+  checkbox: ["unchecked", "checked", "indeterminate", "description", "disabled", "error"],
+  switch: ["off", "on", "disabled", "error"],
+  radio: ["vertical", "horizontal", "disabled", "error"],
+  slider: ["default", "step", "disabled", "error"],
   tooltip: ["default"],
   menu: ["default"],
   popover: ["default"],
+};
+
+// Every field's error cell, and the error it shows: the text is visible and the control is marked invalid.
+const ERROR_CELLS: Record<string, string> = {
+  input: "Use a whole number from 0 to 10.",
+  textarea: "Close the quote after 'paid'.",
+  select: "Choose where this deploy goes.",
+  combobox: "Choose a table this step can read.",
+  expression: "Pick a number field, such as amount.",
+  secret: "Choose a saved secret or add a new one.",
+  checkbox: "Tick this to confirm the delete.",
+  switch: "Live sync needs a webhook URL. Add one above.",
+  radio: "Choose what happens when a run fails.",
+  slider: "A timeout of 0 stops every run. Use 1 or more.",
 };
 
 const LEVELS = ["sunk", "1", "2", "3", "4"];
@@ -191,6 +205,32 @@ test.describe("design gallery", () => {
         .sort(),
     );
 
+    // Every field's error cell shows its error and marks its control invalid.
+    for (const [control, text] of Object.entries(ERROR_CELLS)) {
+      const cell = page.getByTestId(`gallery-state-${control}-error`);
+      await expect(cell.locator("[data-slot=field-error]"), control).toHaveText(text);
+      await expect(cell.locator('[aria-invalid="true"]').first(), control).toBeVisible();
+    }
+
+    // Loading: busy, a spinner, the label kept, and the list does not open.
+    const loadingSelect = page.getByTestId("gallery-state-select-loading").getByRole("combobox", { name: "Environment" });
+    await expect(loadingSelect).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByTestId("gallery-state-select-loading").locator("[data-slot=spinner]")).toBeVisible();
+    await loadingSelect.focus();
+    await page.keyboard.press("Enter");
+    await loadingSelect.click();
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    const loadingCombobox = page.getByTestId("gallery-state-combobox-loading").getByRole("combobox", { name: "Data table" });
+    await expect(loadingCombobox).toHaveAttribute("aria-busy", "true");
+    await loadingCombobox.click();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    const loadingPicker = page.getByTestId("gallery-state-expression-loading").getByRole("button", { name: "Data from earlier steps" });
+    await expect(loadingPicker).toHaveAttribute("aria-busy", "true");
+    await loadingPicker.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("gallery-state-secret-loading").getByRole("combobox", { name: "Saved secret" })).toHaveAttribute("aria-busy", "true");
+
     // Sizes: controls 32px, dense 28px; the primary button is the platinum material.
     const height = (testId: string, selector: string) =>
       page
@@ -252,7 +292,10 @@ test.describe("design gallery", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /Rename/ })).toBeFocused();
-    await expect(page.getByRole("menuitem", { name: /Export as CSV/ })).toContainText("The table is empty.");
+    // A disabled item's reason is its description; its name stays the label.
+    const exportItem = page.getByRole("menuitem", { name: "Export as CSV", exact: true });
+    await expect(exportItem).toHaveAccessibleDescription("The table is empty.");
+    await expect(exportItem).toContainText("The table is empty.");
     const axeMenu = await new AxeBuilder({ page }).include("[data-slot=menu]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     expect(axeMenu.violations.map((v) => v.id)).toEqual([]);
     await page.keyboard.press("Escape");
@@ -286,10 +329,24 @@ test.describe("design gallery", () => {
     await expect(page.locator("[data-slot=tooltip]")).toHaveCount(0);
     await expect(copy).toBeFocused();
 
-    // Expression field: inserting from the picker makes a pill; the raw view shows the text and comes back unchanged.
+    // Expression field: the picker is a tree of upstream fields the arrow keys walk; inserting makes a pill, and the raw
+    // view shows the text and comes back unchanged.
     const expression = page.getByTestId("gallery-state-expression-pills");
     await expression.getByRole("button", { name: "Data from earlier steps" }).click();
-    await page.getByRole("menuitem", { name: "name" }).click();
+    const tree = page.getByRole("tree", { name: "Upstream fields" });
+    await expect(tree.getByRole("treeitem", { name: "Webhook received" })).toBeFocused();
+    await page.keyboard.press("End");
+    const lookupStep = tree.getByRole("treeitem", { name: "Find customer" });
+    await expect(lookupStep).toBeFocused();
+    await expect(lookupStep).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("ArrowRight");
+    await expect(lookupStep).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("ArrowRight");
+    await expect(tree.getByRole("treeitem", { name: "name" })).toBeFocused();
+    const axeTree = await new AxeBuilder({ page }).include("[data-slot=popover]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(axeTree.violations.map((v) => v.id)).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(tree).toHaveCount(0);
     await expect(expression.locator("[data-slot=expression-pill]")).toHaveText(["email", "name"]);
     await expression.getByRole("button", { name: "Edit as text" }).click();
     await expect(expression.getByRole("textbox", { name: "Send to" })).toHaveValue("{{steps.trigger.body.email}}{{steps.lookup.row.name}}");

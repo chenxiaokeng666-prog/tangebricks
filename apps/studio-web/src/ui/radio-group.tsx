@@ -3,10 +3,13 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { useId } from "react";
 import type { ReactNode } from "react";
 import { ChoiceText } from "./checkbox.tsx";
+import { FieldError, useFieldError } from "./field.tsx";
+import type { FieldErrorProps } from "./field.tsx";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 
 // Radio group (component-specs 4): one choice from a few, all visible. The group is one tab stop; the arrow keys move
-// and choose. Off is a sunk ring, chosen is platinum. A disabled option shows its reason under its label.
+// and choose. Off is a sunk ring, chosen is platinum. A disabled option shows its reason under its label. An error
+// (nothing chosen yet) waits for blur or submit, as in Field, and marks the group invalid.
 
 interface RadioOption {
   value: string;
@@ -15,7 +18,7 @@ interface RadioOption {
   disabledReason?: string;
 }
 
-export interface RadioGroupProps {
+export interface RadioGroupProps extends FieldErrorProps {
   /** The question the group answers, shown above it. */
   label: ReactNode;
   options: RadioOption[];
@@ -28,20 +31,38 @@ export interface RadioGroupProps {
   disabledReason?: string;
   /** Layout classes only. */
   className?: string;
+  /** Prefixes the group's ids. The group's reason has the id `<id>-reason`, for a control below that it also disables. */
+  id?: string;
 }
 
-export function RadioGroup({ label, options, value, defaultValue, onValueChange, orientation = "vertical", name, disabledReason, className }: RadioGroupProps) {
-  const id = useId();
+export function RadioGroup({
+  label,
+  options,
+  value,
+  defaultValue,
+  onValueChange,
+  orientation = "vertical",
+  name,
+  disabledReason,
+  className,
+  id: ownId,
+  error,
+  showError,
+}: RadioGroupProps) {
+  const autoId = useId();
+  const id = ownId ?? autoId;
+  const { errorShown, errorId, rootProps } = useFieldError({ error, showError });
   const labelId = `${id}-label`;
   const reasonId = `${id}-reason`;
   return (
-    <div data-slot="radio-group" className={cn("flex min-w-0 flex-col gap-2", className)}>
+    <div {...rootProps} data-slot="radio-group" className={cn("flex min-w-0 flex-col gap-2", className)}>
       <span id={labelId} className="type-label text-text-primary">
         {label}
       </span>
       <RadioGroupPrimitive
         aria-labelledby={labelId}
-        aria-describedby={disabledReason ? reasonId : undefined}
+        aria-describedby={[disabledReason ? reasonId : undefined, errorShown ? errorId : undefined].filter(Boolean).join(" ") || undefined}
+        aria-invalid={errorShown || undefined}
         aria-orientation={orientation}
         value={value}
         defaultValue={defaultValue}
@@ -69,6 +90,7 @@ export function RadioGroup({ label, options, value, defaultValue, onValueChange,
                   "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full elev-sunk",
                   "not-data-disabled:hover:ring-1 not-data-disabled:hover:ring-border-3",
                   "data-checked:platinum data-disabled:cursor-not-allowed data-disabled:opacity-50",
+                  errorShown && "ring-1 ring-status-danger",
                   HOVER_MOTION,
                   FOCUS_RING,
                 )}
@@ -91,6 +113,7 @@ export function RadioGroup({ label, options, value, defaultValue, onValueChange,
           {disabledReason}
         </p>
       ) : null}
+      {errorShown ? <FieldError id={errorId}>{error}</FieldError> : null}
     </div>
   );
 }

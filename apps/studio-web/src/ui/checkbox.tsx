@@ -2,13 +2,16 @@ import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import { CheckIcon, MinusIcon } from "@phosphor-icons/react";
 import { useId } from "react";
 import type { ReactNode } from "react";
+import { FieldError, useFieldError } from "./field.tsx";
+import type { FieldErrorProps } from "./field.tsx";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 
 // Checkbox (component-specs 4): selection within a form or a list; a setting that applies at once is a Switch. Off is
 // a sunk well, checked and mixed are platinum (DESIGN.md). Space toggles it. Disabled shows its reason as text below
-// the label, read as the checkbox's description.
+// the label, read as the checkbox's description. An error (a required consent left unticked) waits for blur or submit,
+// as in Field, then shows under the label and marks the checkbox invalid.
 
-export interface ChoiceTextProps {
+export interface ChoiceTextProps extends FieldErrorProps {
   label: ReactNode;
   /** A line under the label. */
   description?: ReactNode;
@@ -17,7 +20,15 @@ export interface ChoiceTextProps {
 }
 
 /** The label and the description or reason beside a checkbox, switch or radio. */
-export function ChoiceText({ id, label, description, disabledReason, descriptionId }: ChoiceTextProps & { id: string; descriptionId: string }) {
+export function ChoiceText({
+  id,
+  label,
+  description,
+  disabledReason,
+  descriptionId,
+  error,
+  errorId,
+}: Omit<ChoiceTextProps, "showError"> & { id: string; descriptionId: string; errorId?: string }) {
   const text = disabledReason ?? description;
   return (
     <span className="flex min-w-0 flex-col">
@@ -29,8 +40,16 @@ export function ChoiceText({ id, label, description, disabledReason, description
           {text}
         </span>
       ) : null}
+      {error && errorId ? <FieldError id={errorId}>{error}</FieldError> : null}
     </span>
   );
+}
+
+/** The error timing of a checkbox or switch: root props for its wrapper, and its describedby, invalid and error id. */
+export function useChoiceError(props: FieldErrorProps, ownDescriptionId: string | undefined) {
+  const { errorShown, errorId, rootProps } = useFieldError(props);
+  const describedBy = [ownDescriptionId, errorShown ? errorId : undefined].filter(Boolean).join(" ") || undefined;
+  return { rootProps, describedBy, invalid: errorShown || undefined, shownErrorId: errorShown ? errorId : undefined };
 }
 
 export interface CheckboxProps extends ChoiceTextProps {
@@ -58,13 +77,16 @@ export function Checkbox({
   value,
   id,
   className,
+  error,
+  showError,
 }: CheckboxProps) {
   const autoId = useId();
   const controlId = id ?? autoId;
   const descriptionId = `${controlId}-description`;
   const hasText = Boolean(disabledReason ?? description);
+  const { rootProps, describedBy, invalid, shownErrorId } = useChoiceError({ error, showError }, hasText ? descriptionId : undefined);
   return (
-    <span data-slot="checkbox" className={cn("flex items-start gap-2", className)}>
+    <span {...rootProps} data-slot="checkbox" className={cn("flex items-start gap-2", className)}>
       <CheckboxPrimitive.Root
         id={controlId}
         nativeButton
@@ -76,11 +98,13 @@ export function Checkbox({
         disabled={Boolean(disabledReason)}
         name={name}
         value={value}
-        aria-describedby={hasText ? descriptionId : undefined}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         className={cn(
           "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded elev-sunk text-on-platinum",
           "not-data-disabled:hover:ring-1 not-data-disabled:hover:ring-border-3",
           "data-checked:platinum data-indeterminate:platinum data-disabled:cursor-not-allowed data-disabled:opacity-50",
+          "aria-invalid:ring-1 aria-invalid:ring-status-danger",
           HOVER_MOTION,
           FOCUS_RING,
         )}
@@ -89,7 +113,15 @@ export function Checkbox({
           {indeterminate ? <MinusIcon size={12} weight="bold" aria-hidden="true" /> : <CheckIcon size={12} weight="bold" aria-hidden="true" />}
         </CheckboxPrimitive.Indicator>
       </CheckboxPrimitive.Root>
-      <ChoiceText id={controlId} descriptionId={descriptionId} label={label} description={description} disabledReason={disabledReason} />
+      <ChoiceText
+        id={controlId}
+        descriptionId={descriptionId}
+        label={label}
+        description={description}
+        disabledReason={disabledReason}
+        error={shownErrorId ? error : undefined}
+        errorId={shownErrorId}
+      />
     </span>
   );
 }

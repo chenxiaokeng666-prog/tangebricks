@@ -210,6 +210,9 @@ export function buildTokensCss(tokens: TokenGroup): string {
   section("Spacing, control and row heights, layout widths (DESIGN.md spacing)");
   for (const [name, token] of tokensOf(tokens.spacing)) decl(`spacing-${name}`, dimension(tokens, token.$value));
 
+  section("Breakpoints (DESIGN.md Layout): `<name>:` from the width up, `max-<name>:` below it");
+  for (const [name, token] of tokensOf(tokens.breakpoint)) decl(`breakpoint-${name}`, dimension(tokens, token.$value));
+
   section("Motion");
   const motion = tokens.motion;
   if (!isRecord(motion)) throw new Error("motion group is missing");

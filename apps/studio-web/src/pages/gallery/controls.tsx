@@ -299,6 +299,11 @@ export function ControlsGallery() {
             <Select options={ENVIRONMENTS} defaultValue="production" />
           </Field>
         </State>
+        <State control="select" state="loading" label="Loading options">
+          <Field label="Environment" className="w-full">
+            <Select options={[]} loading placeholder="Loading environments" />
+          </Field>
+        </State>
         <State control="select" state="dense" label="Dense">
           <Field label="Rows per page" className="w-full">
             <Select
@@ -334,6 +339,11 @@ export function ControlsGallery() {
             <Combobox options={TABLES} placeholder="Search tables" />
           </Field>
         </State>
+        <State control="combobox" state="loading" label="Loading options">
+          <Field label="Data table" className="w-full">
+            <Combobox options={[]} loading placeholder="Loading tables" />
+          </Field>
+        </State>
       </Group>
 
       <Group id="expression" title="Expression field" note="Data from earlier steps shows as pills; the raw view shows the text.">
@@ -362,6 +372,11 @@ export function ControlsGallery() {
             <ExpressionField upstream={UPSTREAM} defaultValue="{{steps.trigger.body.email}}" />
           </Field>
         </State>
+        <State control="expression" state="loading" label="Loading upstream fields">
+          <Field label="Send to" className="w-full">
+            <ExpressionField upstream={[]} loading defaultValue="{{steps.trigger.body.email}}" />
+          </Field>
+        </State>
       </Group>
 
       <Group id="secret" title="Secret field" note="A saved secret by its sec_ handle, or a new masked value.">
@@ -375,10 +390,13 @@ export function ControlsGallery() {
           <SecretField label="SendGrid key" handles={[]} className="w-full" />
         </State>
         <State control="secret" state="error" label="Error">
-          <SecretField label="Stripe key" handles={HANDLES} error="Choose a saved secret or add a new one." className="w-full" />
+          <SecretField label="Stripe key" handles={HANDLES} error="Choose a saved secret or add a new one." showError className="w-full" />
         </State>
         <State control="secret" state="disabled" label="Disabled, with reason">
           <SecretField label="Stripe key" handles={HANDLES} disabledReason="Only owners can change secrets." className="w-full" />
+        </State>
+        <State control="secret" state="loading" label="Loading saved secrets">
+          <SecretField label="Stripe key" handles={[]} loading className="w-full" />
         </State>
       </Group>
 
@@ -398,6 +416,9 @@ export function ControlsGallery() {
         <State control="checkbox" state="disabled" label="Disabled, with reason">
           <Checkbox label="Delete the data too" disabledReason="This table has no data yet." />
         </State>
+        <State control="checkbox" state="error" label="Error">
+          <Checkbox label="I understand this deletes 1,204 rows" error="Tick this to confirm the delete." showError />
+        </State>
       </Group>
 
       <Group id="switch" title="Switch" note="A setting that applies at once.">
@@ -409,6 +430,9 @@ export function ControlsGallery() {
         </State>
         <State control="switch" state="disabled" label="Disabled, with reason">
           <Switch label="Public API" defaultChecked disabledReason="Turn on the API brick first." />
+        </State>
+        <State control="switch" state="error" label="Error">
+          <Switch label="Live sync" error="Live sync needs a webhook URL. Add one above." showError />
         </State>
       </Group>
 
@@ -447,6 +471,17 @@ export function ControlsGallery() {
             ]}
           />
         </State>
+        <State control="radio" state="error" label="Error">
+          <RadioGroup
+            label="When a run fails"
+            error="Choose what happens when a run fails."
+            showError
+            options={[
+              { value: "retry", label: "Retry it" },
+              { value: "stop", label: "Stop the workflow" },
+            ]}
+          />
+        </State>
       </Group>
 
       <Group id="slider" title="Slider" note="Always paired with a number field; shows min, max and default.">
@@ -458,6 +493,17 @@ export function ControlsGallery() {
         </State>
         <State control="slider" state="disabled" label="Disabled, with reason">
           <Slider label="Concurrency" min={1} max={20} defaultValue={4} disabledReason="Fixed at 4 on the free plan." className="w-full" />
+        </State>
+        <State control="slider" state="error" label="Error">
+          <Slider
+            label="Timeout, seconds"
+            min={0}
+            max={60}
+            defaultValue={0}
+            error="A timeout of 0 stops every run. Use 1 or more."
+            showError
+            className="w-full"
+          />
         </State>
       </Group>
 

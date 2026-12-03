@@ -4,7 +4,8 @@ import { fieldAria, useFieldControl } from "./field.tsx";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 
 // Input (component-specs 3; DESIGN.md: a sunk well, 32px). Single line: long values scroll inside the well, never wrap.
-// Inside a Field it takes the label, the description, aria-invalid and the disabled reason from it.
+// Inside a Field it takes the label, the description, aria-invalid and the disabled reason from it. It has no
+// `disabled` prop: it is disabled only by its Field's `disabledReason`, so a disabled input always says why.
 
 /** The sunk well every text control shares: input, textarea, select trigger, combobox, number field. */
 export const WELL_CLASS = cn(
@@ -18,7 +19,7 @@ export const WELL_CLASS = cn(
 
 export const WELL_HEIGHT = { default: "h-control-height", dense: "h-control-height-dense" } as const;
 
-export interface InputProps extends Omit<ComponentPropsWithRef<"input">, "size" | "className"> {
+export interface InputProps extends Omit<ComponentPropsWithRef<"input">, "size" | "className" | "disabled"> {
   size?: "default" | "dense";
   /** Geist Mono, for ids, keys and expressions. */
   mono?: boolean;
@@ -28,7 +29,7 @@ export interface InputProps extends Omit<ComponentPropsWithRef<"input">, "size" 
   className?: string;
 }
 
-export function Input({ size = "default", mono = false, icon: IconComponent, className, disabled, type = "text", ...props }: InputProps) {
+export function Input({ size = "default", mono = false, icon: IconComponent, className, type = "text", ...props }: InputProps) {
   const field = useFieldControl();
   const aria = fieldAria(field, props);
   const input = (
@@ -36,7 +37,7 @@ export function Input({ size = "default", mono = false, icon: IconComponent, cla
       {...props}
       {...aria}
       type={type}
-      disabled={disabled ?? field?.disabled}
+      disabled={field?.disabled}
       data-slot="input"
       className={cn(WELL_CLASS, WELL_HEIGHT[size], mono && "type-mono", IconComponent && "pl-8", IconComponent ? undefined : className)}
     />

@@ -1,7 +1,7 @@
 // Story 7.4: the expression field and the secret field (component-specs 3). Inserting an upstream field as a pill, the
 // raw toggle round trip without loss, and the secret field's masked value and `sec_` handles.
 import { LightningIcon, TableIcon } from "@phosphor-icons/react";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExpressionField, parseExpression } from "../../src/ui/expression-field.tsx";
@@ -53,7 +53,7 @@ describe("ExpressionField", () => {
     expect(editor().getAttribute("contenteditable")).toBe("true");
   });
 
-  it("inserts an upstream field from the picker (a two-level menu the keyboard walks) as a pill", async () => {
+  it("inserts an upstream field from the picker, a tree the arrow keys walk (WAI-ARIA tree), as a pill", async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
     render(
@@ -64,15 +64,136 @@ describe("ExpressionField", () => {
     const picker = screen.getByRole("button", { name: "Data from earlier steps" });
     picker.focus();
     await user.keyboard("{Enter}");
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("Webhook received")).toBeTruthy();
-    expect(within(menu).getByText("Find customer")).toBeTruthy();
-    await waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("menuitem"));
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}"); // email, amount, then name
+    const tree = await screen.findByRole("tree", { name: "Upstream fields" });
+    const webhook = within(tree).getByRole("treeitem", { name: "Webhook received" });
+    await waitFor(() => expect(document.activeElement).toBe(webhook));
+    // The first step starts open, the others closed; one tab stop.
+    expect(webhook.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      within(tree)
+        .getAllByRole("treeitem")
+        .map((t) => t.getAttribute("tabindex")),
+    ).toEqual(["0", "-1", "-1", "-1"]);
+
+    // Left closes an open step, Right opens it, Right again moves to its first field, Left goes back to the step.
+    await user.keyboard("{ArrowLeft}");
+    expect(webhook.getAttribute("aria-expanded")).toBe("false");
+    expect(within(tree).queryByRole("treeitem", { name: "email" })).toBeNull();
+    await user.keyboard("{ArrowRight}");
+    expect(webhook.getAttribute("aria-expanded")).toBe("true");
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(within(tree).getByRole("treeitem", { name: "email" }));
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(webhook);
+
+    // Down walks the visible rows; Right opens the closed step and moves in; Enter inserts the field.
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    const lookup = within(tree).getByRole("treeitem", { name: "Find customer" });
+    expect(document.activeElement).toBe(lookup);
+    expect(lookup.getAttribute("aria-expanded")).toBe("false");
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    const name = within(tree).getByRole("treeitem", { name: "name" });
+    expect(document.activeElement).toBe(name);
+    expect(name.getAttribute("aria-level")).toBe("2");
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(onValueChange).toHaveBeenLastCalledWith("{{steps.lookup.row.name}}"));
     const pill = editor().querySelector("[data-slot=expression-pill]")!;
     expect(pill.textContent).toBe("name");
+    await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(picker));
+  });
+
+  it("takes typing from the keyboard in the pill editor", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(
+      <Field label="Send to">
+        <ExpressionField upstream={UPSTREAM} onValueChange={onValueChange} />
+      </Field>,
+    );
+    await user.click(editor());
+    await user.keyboard("Hi there");
+    expect(onValueChange).toHaveBeenLastCalledWith("Hi there");
+    // Enter does not add a line: the expression is one line.
+    await user.keyboard("{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith("Hi there");
+  });
+
+  it("a click on the label focuses the pill editor", async () => {
+    const user = userEvent.setup();
+    render(
+      <Field label="Send to">
+        <ExpressionField upstream={UPSTREAM} />
+      </Field>,
+    );
+    await user.click(screen.getByText("Send to"));
+    expect(document.activeElement).toBe(editor());
+    expect(editor().getAttribute("aria-labelledby")).toBe(screen.getByText("Send to").id);
+  });
+
+  it("paste replaces the selection, text or pill, with plain text", () => {
+    const onValueChange = vi.fn();
+    render(
+      <Field label="Send to">
+        <ExpressionField upstream={UPSTREAM} defaultValue="Hello world {{steps.trigger.body.email}} end" onValueChange={onValueChange} />
+      </Field>,
+    );
+    const paste = (text: string) => fireEvent.paste(editor(), { clipboardData: { getData: () => text } });
+    const select = (setUp: (range: Range) => void) => {
+      const range = document.createRange();
+      setUp(range);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+
+    // A text selection: "world".
+    const first = editor().firstChild as Text;
+    select((range) => {
+      range.setStart(first, 6);
+      range.setEnd(first, 11);
+    });
+    paste("there");
+    expect(onValueChange).toHaveBeenLastCalledWith("Hello there {{steps.trigger.body.email}} end");
+
+    // A selection of the pill: the whole token goes.
+    const pill = editor().querySelector("[data-slot=expression-pill]")!;
+    select((range) => range.selectNode(pill));
+    paste("you");
+    expect(onValueChange).toHaveBeenLastCalledWith("Hello there you end");
+  });
+
+  it("raw view: each describedby id once, from the Field", async () => {
+    const user = userEvent.setup();
+    render(
+      <Field label="Send to" helper="An email address." error="Use an email field." showError>
+        <ExpressionField upstream={UPSTREAM} defaultRaw defaultValue="x" />
+      </Field>,
+    );
+    const raw = screen.getByRole("textbox", { name: "Send to" });
+    const ids = raw.getAttribute("aria-describedby")!.split(" ");
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(2);
+    expect(raw.getAttribute("aria-invalid")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "Show as pills" }));
+    expect(editor().getAttribute("aria-describedby")!.split(" ")).toEqual(ids);
+  });
+
+  it("loading upstream fields: the picker is busy and does not open", async () => {
+    const user = userEvent.setup();
+    render(
+      <Field label="Send to">
+        <ExpressionField upstream={[]} loading />
+      </Field>,
+    );
+    const picker = screen.getByRole("button", { name: "Data from earlier steps" });
+    expect(picker.getAttribute("aria-busy")).toBe("true");
+    expect(picker.querySelector("[data-slot=spinner]")).not.toBeNull();
+    await user.click(picker);
+    picker.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("tree")).toBeNull();
   });
 
   it("the raw toggle shows the {{…}} text, takes edits, and goes back to pills without losing a character", async () => {
@@ -134,6 +255,11 @@ describe("ExpressionField", () => {
     expect(picker.getAttribute("aria-disabled")).toBe("true");
     const ids = (picker.getAttribute("aria-describedby") ?? "").split(" ");
     expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain("Connect an email provider to edit this.");
+    // The raw toggle is off too, with the same reason.
+    const toggle = screen.getByRole("button", { name: "Edit as text" });
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+    const toggleIds = (toggle.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(toggleIds.map((id) => document.getElementById(id)?.textContent)).toContain("Connect an email provider to edit this.");
   });
 });
 
@@ -165,6 +291,62 @@ describe("SecretField", () => {
     expect(input.type).toBe("password");
     await user.type(input, "abc");
     expect(onValueChange).toHaveBeenLastCalledWith({ kind: "new", value: "abc" });
+  });
+
+  it("is keyboard operable: arrows choose the kind, Tab reaches the control, the select opens with Enter", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<SecretField label="Stripe key" handles={["sec_stripe_live", "sec_sendgrid"]} onValueChange={onValueChange} />);
+    const saved = screen.getByRole("radio", { name: "Use a saved secret" });
+    saved.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "Add new" }).getAttribute("aria-checked")).toBe("true");
+    expect(onValueChange).toHaveBeenLastCalledWith({ kind: "new", value: "" });
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Secret value"));
+    await user.keyboard("k1");
+    expect(onValueChange).toHaveBeenLastCalledWith({ kind: "new", value: "k1" });
+    await user.tab({ shift: true });
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("radio", { name: "Use a saved secret" }).getAttribute("aria-checked")).toBe("true");
+    await user.tab();
+    const select = screen.getByRole("combobox", { name: "Saved secret" });
+    expect(document.activeElement).toBe(select);
+    await user.keyboard("{Enter}");
+    const listbox = await screen.findByRole("listbox");
+    await user.click(within(listbox).getByRole("option", { name: "sec_stripe_live" }));
+    await waitFor(() => expect(onValueChange).toHaveBeenLastCalledWith({ kind: "saved", handle: "sec_stripe_live" }));
+  });
+
+  it("disabled with reason: says why once, and the choice and the control below are off and described by it", async () => {
+    const user = userEvent.setup();
+    render(<SecretField label="Stripe key" handles={["sec_stripe_live"]} disabledReason="Only owners can change secrets." />);
+    expect(screen.getAllByText("Only owners can change secrets.")).toHaveLength(1);
+    const describedBy = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    const select = screen.getByRole("combobox", { name: "Saved secret" });
+    expect(select.hasAttribute("disabled") || select.getAttribute("aria-disabled") === "true" || select.hasAttribute("data-disabled")).toBe(true);
+    expect(describedBy(select)).toContain("Only owners can change secrets.");
+    for (const radio of screen.getAllByRole("radio")) expect(describedBy(radio)).toContain("Only owners can change secrets.");
+    select.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("shows its error at once with showError, marking the control invalid", () => {
+    render(<SecretField label="Stripe key" handles={["sec_stripe_live"]} error="Choose a saved secret or add a new one." showError />);
+    expect(screen.getByText("Choose a saved secret or add a new one.")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Saved secret" }).getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("loading saved secrets: the select is busy and does not open", async () => {
+    const user = userEvent.setup();
+    render(<SecretField label="Stripe key" handles={[]} loading />);
+    expect(screen.queryByText("No saved secrets yet. Add one below.")).toBeNull();
+    const select = screen.getByRole("combobox", { name: "Saved secret" });
+    expect(select.getAttribute("aria-busy")).toBe("true");
+    select.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("with no saved secrets, starts on Add new and says why the saved option is off", () => {

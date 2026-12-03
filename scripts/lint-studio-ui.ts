@@ -19,7 +19,8 @@ import type { BaselineComparison, Counts, UiBaseline } from "./lib/ui-baseline.t
 
 // Studio UI lint (AD-6, story 7.2). Keeps agent-written and human-written studio-web source on brand. It reads every
 // .ts/.tsx file under apps/studio-web/src (except the generated route tree) and bans:
-//   arbitrary-value    Tailwind arbitrary values and properties: `bg-[#123456]`, `h-[13px]`, `[mask-type:alpha]`, `h-(--x)`
+//   arbitrary-value    Tailwind arbitrary values and properties: `bg-[#123456]`, `h-[13px]`, `[mask-type:alpha]`, `h-(--x)`,
+//                      also inside a variant: `max-[1180px]:hidden`, `[&>svg]:size-4`
 //   raw-color          raw colour values in .tsx: `#fff`, `#123456`, `oklch(`, `rgb(`, `hsl(` and the other colour functions
 //   off-scale-height   `h-`, `min-h-`, `max-h-`, `size-` utilities whose value is not a spacing token of tokens.json
 //                      (or a keyword: full, screen, auto, px, ...); `h-7` is off scale, `h-control-height` is on it
@@ -107,8 +108,35 @@ const ARBITRARY_PATTERNS = [
 const CLASS_TOKEN = /^[\w\-:[\]/.!#%(),&>*=@'"+~]+$/;
 const HEIGHT_UTILITY = /^(min-h|max-h|h|size)-(.+)$/;
 
+/** The variants of a class token (`hover`, `max-[1180px]`), split at top-level colons; the utility is left out. */
+function variantsOf(token: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i];
+    if (ch === "[" || ch === "(") depth++;
+    else if (ch === "]" || ch === ")") depth--;
+    else if (ch === ":" && depth === 0) {
+      parts.push(token.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return parts;
+}
+
+// Variants that carry an arbitrary value: a breakpoint or container width (`max-[1180px]:`, `@min-[400px]:`), a
+// feature query, an nth expression, a CSS-variable value (`min-(--x):`) or a free selector (`[&>svg]:`; a plain CSS
+// selector string such as `[tabindex]:not(...)` has no `&` and is not a class). Attribute
+// variants (`data-[side=top]:`, `aria-[sort=ascending]:`) name a state a primitive sets, not a value, and stay allowed.
+const ARBITRARY_VARIANT = /^(?:\[[&@]|@?(?:min|max)-[[(]|@\[|supports-[[(]|nth(?:-last)?(?:-of-type)?-[[(])/;
+
 function classFindings(token: string, scale: StudioUiScale): Array<{ rule: StudioUiRule; detail: string }> {
   if (token.length > 200 || !CLASS_TOKEN.test(token)) return [];
+  const variant = variantsOf(token).find((v) => ARBITRARY_VARIANT.test(v));
+  if (variant) {
+    return [{ rule: "arbitrary-value", detail: `\`${token}\` uses an arbitrary variant \`${variant}:\`; use a named breakpoint or variant from tokens.json` }];
+  }
   const utility = utilityOf(token);
   if (ARBITRARY_PATTERNS.some((re) => re.test(utility))) {
     return [{ rule: "arbitrary-value", detail: `\`${token}\` uses an arbitrary value; use a token utility or a ui/ variant` }];

@@ -1,18 +1,18 @@
-import { BracketsCurlyIcon, CodeIcon } from "@phosphor-icons/react";
+import { BracketsCurlyIcon, CaretDownIcon, CaretRightIcon, CodeIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ClipboardEvent, KeyboardEvent } from "react";
+import type { ClipboardEvent, KeyboardEvent, RefObject } from "react";
 import { Button } from "./button.tsx";
 import { fieldAria, useFieldControl } from "./field.tsx";
 import { Input, WELL_CLASS, WELL_HEIGHT } from "./input.tsx";
-import { cn } from "./lib/utils.ts";
-import { Menu } from "./menu.tsx";
+import { FOCUS_RING, cn } from "./lib/utils.ts";
+import { Popover } from "./popover.tsx";
 
 // Expression field (component-specs 3, step settings): the Geist Mono pill editor. "Data from earlier steps" opens a
-// picker of the upstream fields, grouped by step (a two-level tree the arrow keys walk), and an inserted field shows
+// popover with the upstream fields as a tree (steps that open and close, their fields under them), and an inserted field shows
 // as a pill with its name, not the raw `{{…}}`. The raw toggle switches to the plain text and back without losing a
 // character: a pill keeps the exact text it was made from. The upstream fields come in as props; this component never
-// fetches them.
+// fetches them. While they load (`loading`), the picker is busy and does not open; the editor still takes text.
 
 interface UpstreamField {
   /** The expression path, as written between the braces: `steps.trigger.body.email`. */
@@ -36,6 +36,8 @@ export interface ExpressionFieldProps {
   onValueChange?: (value: string) => void;
   /** Starts in raw text instead of pills. */
   defaultRaw?: boolean;
+  /** The upstream fields are still loading: the picker is busy and does not open. */
+  loading?: boolean;
   /** Labels the editor when it is not inside a Field. */
   "aria-label"?: string;
   /** Layout classes only. */
@@ -80,7 +82,181 @@ function serialize(node: Node, stop?: { container: Node; offset: number }): { te
   return { text, done: stop !== undefined && stop.container === node };
 }
 
-export function ExpressionField({ upstream, value, defaultValue = "", onValueChange, defaultRaw = false, className, ...own }: ExpressionFieldProps) {
+/**
+ * The expression offset of a selection boundary in the editor. A boundary inside a pill moves to the pill's edge: before
+ * it for the start of a range, after it for the end, so a selection touching a pill covers the whole pill.
+ */
+function offsetOf(editor: HTMLElement, container: Node, offset: number, end: boolean): number {
+  const element = container instanceof Element ? container : container.parentElement;
+  const pill = element?.closest<HTMLElement>("[data-raw]");
+  if (pill && pill !== editor && editor.contains(pill) && pill.parentNode) {
+    const index = [...pill.parentNode.childNodes].indexOf(pill);
+    return serialize(editor, { container: pill.parentNode, offset: index + (end ? 1 : 0) }).text.length;
+  }
+  return serialize(editor, { container, offset }).text.length;
+}
+
+/** One row of the picker tree: a step (level 1) or one of its fields (level 2). */
+type TreeRow =
+  | { key: string; kind: "step"; step: UpstreamStep; posinset: number; setsize: number }
+  | { key: string; kind: "field"; step: UpstreamStep; field: UpstreamField; posinset: number; setsize: number; parent: string };
+
+const TREE_ROW_CLASS = cn(
+  "flex h-control-height cursor-default items-center gap-2 rounded-xs px-2 type-body text-text-secondary select-none",
+  "hover:bg-surface-4 hover:text-text-primary focus-visible:bg-surface-4 focus-visible:text-text-primary",
+  FOCUS_RING,
+);
+
+/**
+ * The upstream fields as a WAI-ARIA tree: steps at level 1, their fields at level 2. One tab stop; Up and Down move
+ * through the visible rows, Home and End go to the ends, Right opens a step (or moves into an open one), Left closes it
+ * (or moves from a field to its step), Enter or Space on a step opens or closes it, and on a field inserts it.
+ */
+function UpstreamTree({
+  upstream,
+  onPick,
+  firstRow,
+}: {
+  upstream: UpstreamStep[];
+  onPick: (path: string) => void;
+  firstRow: RefObject<HTMLDivElement | null>;
+}) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(upstream.slice(0, 1).map((s) => s.id)));
+  const [active, setActive] = useState(upstream[0] ? `step:${upstream[0].id}` : "");
+  const rowElements = useRef(new Map<string, HTMLDivElement>());
+
+  const rows: TreeRow[] = [];
+  upstream.forEach((step, i) => {
+    const stepKey = `step:${step.id}`;
+    rows.push({ key: stepKey, kind: "step", step, posinset: i + 1, setsize: upstream.length });
+    if (expanded.has(step.id)) {
+      step.fields.forEach((field, j) =>
+        rows.push({ key: `field:${step.id}:${field.path}`, kind: "field", step, field, posinset: j + 1, setsize: step.fields.length, parent: stepKey }),
+      );
+    }
+  });
+
+  const move = (key: string | undefined) => {
+    if (!key) return;
+    setActive(key);
+    rowElements.current.get(key)?.focus();
+  };
+  const toggle = (step: UpstreamStep, open: boolean) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(step.id);
+      else next.delete(step.id);
+      return next;
+    });
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, row: TreeRow, index: number) => {
+    const open = row.kind === "step" && expanded.has(row.step.id);
+    let handled = true;
+    switch (event.key) {
+      case "ArrowDown":
+        move(rows[index + 1]?.key);
+        break;
+      case "ArrowUp":
+        move(rows[index - 1]?.key);
+        break;
+      case "Home":
+        move(rows[0]?.key);
+        break;
+      case "End":
+        move(rows.at(-1)?.key);
+        break;
+      case "ArrowRight":
+        if (row.kind === "step" && !open) toggle(row.step, true);
+        else if (row.kind === "step") move(rows[index + 1]?.kind === "field" ? rows[index + 1]!.key : undefined);
+        break;
+      case "ArrowLeft":
+        if (row.kind === "step" && open) toggle(row.step, false);
+        else if (row.kind === "field") move(row.parent);
+        break;
+      case "Enter":
+      case " ":
+        if (row.kind === "step") toggle(row.step, !open);
+        else onPick(row.field.path);
+        break;
+      default:
+        handled = false;
+    }
+    if (handled) event.preventDefault();
+  };
+
+  if (upstream.length === 0) return <p className="type-body text-text-muted">No earlier steps yet. Add a step before this one to use its data.</p>;
+
+  const activeKey = rows.some((r) => r.key === active) ? active : rows[0]!.key;
+  return (
+    <div role="tree" aria-label="Upstream fields" data-slot="upstream-tree" className="-mx-2 flex max-h-inspector-min flex-col gap-px overflow-y-auto p-0.5">
+      {rows.map((row, index) => {
+        const StepIcon = row.step.icon;
+        const isActive = row.key === activeKey;
+        const ref = (el: HTMLDivElement | null) => {
+          if (el) rowElements.current.set(row.key, el);
+          else rowElements.current.delete(row.key);
+          if (isActive) firstRow.current = el;
+        };
+        if (row.kind === "step") {
+          const open = expanded.has(row.step.id);
+          const Caret = open ? CaretDownIcon : CaretRightIcon;
+          return (
+            <div
+              key={row.key}
+              ref={ref}
+              role="treeitem"
+              aria-level={1}
+              aria-posinset={row.posinset}
+              aria-setsize={row.setsize}
+              aria-expanded={open}
+              aria-selected={false}
+              tabIndex={isActive ? 0 : -1}
+              onKeyDown={(event) => onKeyDown(event, row, index)}
+              onClick={() => {
+                setActive(row.key);
+                toggle(row.step, !open);
+              }}
+              className={cn(TREE_ROW_CLASS, "type-label")}
+            >
+              <Caret size={12} aria-hidden="true" className="shrink-0 text-text-muted" />
+              {StepIcon ? <StepIcon size={16} aria-hidden="true" className="shrink-0" /> : null}
+              <span className="min-w-0 truncate">{row.step.label}</span>
+            </div>
+          );
+        }
+        return (
+          <div
+            key={row.key}
+            ref={ref}
+            role="treeitem"
+            aria-level={2}
+            aria-posinset={row.posinset}
+            aria-setsize={row.setsize}
+            aria-selected={false}
+            tabIndex={isActive ? 0 : -1}
+            title={row.field.path}
+            onKeyDown={(event) => onKeyDown(event, row, index)}
+            onClick={() => onPick(row.field.path)}
+            className={cn(TREE_ROW_CLASS, "pl-8")}
+          >
+            <span className="min-w-0 truncate">{row.field.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ExpressionField({
+  upstream,
+  value,
+  defaultValue = "",
+  onValueChange,
+  defaultRaw = false,
+  loading = false,
+  className,
+  ...own
+}: ExpressionFieldProps) {
   const field = useFieldControl();
   const aria = fieldAria(field, {});
   const disabled = field?.disabled ?? false;
@@ -96,7 +272,10 @@ export function ExpressionField({ upstream, value, defaultValue = "", onValueCha
   };
   const emitted = useRef(text);
   const editor = useRef<HTMLDivElement>(null);
-  const caret = useRef<number | null>(null);
+  // The last selection in the editor, as expression offsets: where an insert or a paste goes, and what it replaces.
+  const caret = useRef<{ start: number; end: number } | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const firstRow = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (value !== undefined && value !== emitted.current) {
@@ -124,15 +303,25 @@ export function ExpressionField({ upstream, value, defaultValue = "", onValueCha
     const selection = el ? el.ownerDocument.getSelection() : null;
     if (!el || !selection || selection.rangeCount === 0) return;
     const range = selection.getRangeAt(0);
-    if (!el.contains(range.startContainer)) return;
-    caret.current = serialize(el, { container: range.startContainer, offset: range.startOffset }).text.length;
+    if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return;
+    caret.current = {
+      start: offsetOf(el, range.startContainer, range.startOffset, false),
+      end: offsetOf(el, range.endContainer, range.endOffset, true),
+    };
+  };
+
+  /** Puts `inserted` in place of the last selection (or at the caret, or at the end) and rebuilds the pills. */
+  const replaceSelection = (inserted: string) => {
+    const start = Math.min(caret.current?.start ?? text.length, text.length);
+    const end = Math.max(start, Math.min(caret.current?.end ?? start, text.length));
+    caret.current = { start: start + inserted.length, end: start + inserted.length };
+    commit(text.slice(0, start) + inserted + text.slice(end), true);
   };
 
   const insert = (path: string) => {
-    const token = `{{${path}}}`;
-    const at = raw ? text.length : Math.min(caret.current ?? text.length, text.length);
-    caret.current = at + token.length;
-    commit(text.slice(0, at) + token + text.slice(at), true);
+    setPickerOpen(false);
+    if (raw) caret.current = null;
+    replaceSelection(`{{${path}}}`);
   };
 
   // Pills are rendered from the text of the last rebuild; React leaves the browser's edits alone in between.
@@ -164,32 +353,34 @@ export function ExpressionField({ upstream, value, defaultValue = "", onValueCha
   };
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
     // Plain text only, so pasted markup never becomes part of the expression.
+    // It replaces the selection, pills included.
     event.preventDefault();
     rememberCaret();
-    const pasted = event.clipboardData.getData("text/plain").replace(/[\r\n]+/g, " ");
-    const at = caret.current ?? text.length;
-    caret.current = at + pasted.length;
-    commit(text.slice(0, at) + pasted + text.slice(at), true);
+    replaceSelection(event.clipboardData.getData("text/plain").replace(/[\r\n]+/g, " "));
   };
 
+  const reason = field?.disabledReason ?? "";
   const picker = (
-    <Menu
+    <Popover
+      title="Data from earlier steps"
+      description="Right opens a step, Enter inserts a field."
+      open={pickerOpen && !disabled && !loading}
+      onOpenChange={(next) => setPickerOpen(next && !disabled && !loading)}
+      initialFocus={firstRow}
       trigger={
         disabled ? (
-          <Button size="dense" icon={BracketsCurlyIcon} disabled disabledReason={field?.disabledReason ?? ""}>
+          <Button size="dense" icon={BracketsCurlyIcon} disabled disabledReason={reason}>
             Data from earlier steps
           </Button>
         ) : (
-          <Button size="dense" icon={BracketsCurlyIcon}>
+          <Button size="dense" icon={BracketsCurlyIcon} loading={loading}>
             Data from earlier steps
           </Button>
         )
       }
-      items={upstream.map((step) => ({
-        group: step.label,
-        items: step.fields.map((f) => ({ label: f.label, icon: step.icon, onSelect: () => insert(f.path) })),
-      }))}
-    />
+    >
+      <UpstreamTree upstream={upstream} onPick={insert} firstRow={firstRow} />
+    </Popover>
   );
 
   return (
@@ -197,12 +388,9 @@ export function ExpressionField({ upstream, value, defaultValue = "", onValueCha
       {raw ? (
         <Input
           mono
-          id={aria.id}
           aria-label={own["aria-label"]}
-          aria-describedby={aria["aria-describedby"]}
-          aria-invalid={aria["aria-invalid"]}
+          aria-busy={loading || undefined}
           value={text}
-          disabled={disabled}
           onChange={(event) => commit(event.target.value, false)}
           spellCheck={false}
         />
@@ -218,6 +406,7 @@ export function ExpressionField({ upstream, value, defaultValue = "", onValueCha
           aria-describedby={aria["aria-describedby"]}
           aria-invalid={aria["aria-invalid"]}
           aria-disabled={disabled || undefined}
+          aria-busy={loading || undefined}
           contentEditable={!disabled}
           suppressContentEditableWarning
           spellCheck={false}
@@ -241,6 +430,8 @@ export function ExpressionField({ upstream, value, defaultValue = "", onValueCha
           variant="ghost"
           icon={CodeIcon}
           aria-pressed={raw}
+          disabled={disabled}
+          disabledReason={reason}
           onClick={() => {
             if (raw) rebuild(text);
             setRaw(!raw);
