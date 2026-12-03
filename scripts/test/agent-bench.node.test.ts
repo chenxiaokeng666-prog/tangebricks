@@ -2886,6 +2886,43 @@ describe("story 1.36: template-start mode (the agent edits an existing template)
     },
   );
 
+  test("story 1.38: a template run whose agent only removes a brick is credited the bricks stage on line 6", { timeout: 180_000 }, async () => {
+    const { lines, deps } = world();
+    let workerUrl = "";
+    const cli = fakeCli(
+      async (agent) => {
+        // the agent's brick work on a template is removal: it drops a brick the brief does not need (the review accepts removals)
+        const removed = await agent.tool("apply_ops", { ops: [{ opId: "rm-armor", type: "remove_brick", brickId: "edge-traffic-armor" }] });
+        expect(removed.isError, JSON.stringify(removed.body)).toBe(false);
+        if (removed.body.status === "pending")
+          await waitFor(
+            async () => (JSON.stringify((await agent.tool("get_blueprint_summary", {})).body).includes("edge-traffic-armor") ? null : true),
+            "the removal",
+          );
+        const entity = await agent.tool("apply_ops", { ops: [{ opId: "entity-books", type: "add_entity", entity: ENTITY }] });
+        expect(entity.isError, JSON.stringify(entity.body)).toBe(false);
+        if (entity.body.status === "pending")
+          await waitFor(async () => (JSON.stringify((await agent.tool("get_blueprint_summary", {})).body).includes('"books"') ? true : null), "the entity");
+        const deployed = await deployPreview(agent);
+        expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
+        workerUrl = String(deployed.body.workerUrl);
+      },
+      { result: () => successResult(`PREVIEW: ${workerUrl}`) },
+    );
+    const review: ReviewFile = { bricks: [], entities: ["book*"], decisions: [] };
+    const record = await runAgentBench(
+      deps(cli, {
+        start: templateStart(),
+        brief: { id: "fixture", brief: FIXTURE_BRIEF, answers: FIXTURE_ANSWERS, briefSha256: "a".repeat(64), answersSha256: "b".repeat(64), review },
+      }),
+    );
+    expect(record.incompleteReason, lines.join("\n")).toBeNull();
+    const line6 = record.checks!.find((c) => c.line === 6)!;
+    // the removal's revision counts for the bricks stage; the import at the baseline still does not
+    expect(line6.evidence).toMatch(/per stage: bricks 1, entities 1/);
+    expect(line6.evidence).toContain(`only those after the start's r${record.start.baselineRevision} counted per stage`);
+  });
+
   test("an empty run records its start as before: mode empty, no template, baseline 0; line 6 evidence is unchanged", { timeout: 120_000 }, async () => {
     const { fake, deps } = world();
     const cli = fakeCli(async (agent) => buildPlain(agent, { entity: true }));
