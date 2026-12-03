@@ -1,0 +1,257 @@
+// Story 7.2 (AD-6): the tells check. Every key page is measured for the tells in tells.ts and compared with the tells
+// section of apps/studio-web/ui-baseline.json: a count above its baseline, or a tell a page has no entry for, fails.
+// Legacy pages carry today's tells in the baseline; the gallery and every new page start with none. A seeded fixture
+// proves each tell is caught.
+//
+// Lower the baseline after fixing a tell: `UI_BASELINE_UPDATE=1 npx playwright test apps/studio-web/e2e/tells.spec.ts`
+// (it never adds or raises a count). `UI_BASELINE_UPDATE=init` also writes legacy pages that have no entry yet; it was
+// used once to create the baseline.
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import type { Op } from "@tangebricks/blueprint";
+import { compareWithBaseline, formatChange, isLegacyTellsPage, lowerBaseline, readUiBaseline, writeUiBaseline } from "../../../scripts/lib/ui-baseline.ts";
+import type { Counts } from "../../../scripts/lib/ui-baseline.ts";
+import { TELLS, countTells, measureTells } from "./tells.ts";
+import type { TellFinding } from "./tells.ts";
+
+const LEGACY_NAV = ["overview", "bricks", "data", "workflows", "connections", "history", "connected"] as const;
+
+// The same two revisions global-setup commits to acme-saas, committed to this spec's own project (see below).
+const SEED_REVISIONS: Array<{ author: Record<string, string>; summary: string; ops: Op[] }> = [
+  {
+    author: { type: "human", id: "alice" },
+    summary: "Enable core workspace, wallet, and entity bricks",
+    ops: [
+      { opId: "tells-1a", type: "enable_brick", brickId: "multi-workspace", config: {} },
+      { opId: "tells-1b", type: "enable_brick", brickId: "credit-wallet", config: { creditsPerUnit: 10, minOrderAmount: 100 } },
+      { opId: "tells-1c", type: "enable_brick", brickId: "dynamic-entities", config: {} },
+    ],
+  },
+  {
+    author: { type: "agent", id: "claude-1", client: "Claude Desktop" },
+    summary: "Add invoices entity and wf-billing workflow",
+    ops: [
+      {
+        opId: "tells-2a",
+        type: "add_entity",
+        entity: {
+          name: "invoices",
+          workspaceScoped: true,
+          fields: [
+            { name: "title", type: "text", required: true, maxLength: 160 },
+            { name: "amount_cents", type: "number", required: true, min: 0 },
+          ],
+        },
+      },
+      {
+        opId: "tells-2b",
+        type: "add_workflow",
+        workflow: {
+          id: "wf-billing",
+          name: "Invoice Billing Flow",
+          nodes: [
+            { id: "node-trigger", type: "trigger.manual", label: "Manual Trigger", data: {} },
+            { id: "node-pick", type: "transform.pick", label: "Pick Invoice Title", data: { path: "title" } },
+          ],
+          edges: [{ id: "edge-1", source: "node-trigger", target: "node-pick", sourceHandle: "out", targetHandle: "in" }],
+        },
+      },
+    ],
+  },
+];
+
+/**
+ * Signs up a user of its own with a fresh org and one project carrying the seed revisions. Earlier specs change the
+ * seeded users' orgs and projects (connections, deploys, connected projects), so measuring those would make the counts
+ * depend on which specs ran first.
+ */
+async function signUpWithSeededProject(page: Page): Promise<string> {
+  const id = Date.now().toString(36);
+  const email = `tells-${id}@example.com`;
+  const password = "tellspassword123";
+  const signUp = await page.request.post("/api/auth/sign-up/email", { data: { name: "Tells Check", email, password } });
+  expect(signUp.ok(), await signUp.text()).toBe(true);
+  const signIn = await page.request.post("/api/auth/sign-in/email", { data: { email, password } });
+  expect(signIn.ok(), await signIn.text()).toBe(true);
+  const org = await page.request.post("/api/orgs", { data: { name: "Tells Org", slug: `tells-${id}` } });
+  expect(org.ok(), await org.text()).toBe(true);
+  const orgId = ((await org.json()) as { org: { id: string } }).org.id;
+  const project = `tells-${id}`;
+  const created = await page.request.post(`/api/orgs/${encodeURIComponent(orgId)}/projects`, { data: { project } });
+  expect(created.ok(), await created.text()).toBe(true);
+  for (const revision of SEED_REVISIONS) {
+    const res = await page.request.post(`/api/projects/${project}/ops`, { data: revision });
+    expect(res.ok(), await res.text()).toBe(true);
+  }
+  return project;
+}
+
+/** Network idle, fonts loaded, then no DOM change for a while: late renders (catalog, sync status) have landed. */
+async function settle(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        let timer = setTimeout(finish, 1_000);
+        const observer = new MutationObserver(() => {
+          clearTimeout(timer);
+          timer = setTimeout(finish, 1_000);
+        });
+        const deadline = setTimeout(finish, 10_000);
+        function finish() {
+          observer.disconnect();
+          clearTimeout(timer);
+          clearTimeout(deadline);
+          done();
+        }
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      }),
+  );
+}
+
+interface KeyPage {
+  key: string;
+  open(page: Page, project: string): Promise<void>;
+}
+
+const KEY_PAGES: KeyPage[] = [
+  {
+    key: "/_gallery",
+    async open(page) {
+      await page.goto("/_gallery");
+      await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  {
+    key: "/p/$project/overview",
+    async open(page, project) {
+      await page.goto(`/p/${project}/overview`);
+      await expect(page.getByTestId("tracer-frame").getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  ...LEGACY_NAV.map((nav): KeyPage => ({
+    key: `/?nav=${nav}`,
+    async open(page, project) {
+      await page.goto(`/?project=${project}&nav=${nav}`);
+      await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId(`view-${nav}`)).toBeVisible({ timeout: 15_000 });
+    },
+  })),
+];
+
+function describeFindings(findings: TellFinding[], tell: string): string[] {
+  return findings.filter((f) => f.tell === tell).map((f) => `      ${f.signature}  "${f.sample}"`);
+}
+
+test.describe("tells check", () => {
+  test("the key pages hold no tells beyond the baseline", async ({ page }) => {
+    test.setTimeout(240_000);
+    const project = await signUpWithSeededProject(page);
+
+    const actual: Counts = {};
+    const findingsByPage = new Map<string, TellFinding[]>();
+    for (const keyPage of KEY_PAGES) {
+      await keyPage.open(page, project);
+      await settle(page);
+      const findings = await measureTells(page);
+      findingsByPage.set(keyPage.key, findings);
+      if (process.env.TELLS_DEBUG)
+        console.log("PAGE", keyPage.key, JSON.stringify(findings.map((f) => `${f.tell} ${f.signature.slice(0, 60)} ${f.sample.slice(0, 30)}`)));
+      actual[keyPage.key] = countTells(findings);
+    }
+    const measured = KEY_PAGES.map((p) => p.key);
+
+    const read = readUiBaseline();
+    expect(read.errors).toEqual([]);
+    let baseline = read.baseline;
+    const mode = process.env.UI_BASELINE_UPDATE;
+    if (mode) {
+      const tells = lowerBaseline(baseline.tells, actual, measured);
+      if (mode === "init") {
+        for (const key of measured) {
+          if (!(key in baseline.tells) && isLegacyTellsPage(key) && Object.keys(actual[key]!).length > 0) tells[key] = actual[key]!;
+        }
+      }
+      baseline = { lint: baseline.lint, tells };
+      writeUiBaseline(baseline);
+    }
+
+    const { grown, added, shrunk } = compareWithBaseline(actual, baseline.tells, measured);
+    const failures: string[] = [];
+    for (const [kind, changes] of [
+      ["added", added],
+      ["grown", grown],
+    ] as const) {
+      for (const c of changes) {
+        failures.push(formatChange(kind, c, "tell"));
+        failures.push(...describeFindings(findingsByPage.get(c.subject) ?? [], c.rule));
+      }
+    }
+    if (shrunk.length > 0) {
+      test.info().annotations.push({
+        type: "baseline",
+        description: `Fewer tells than the baseline allows; lower it with UI_BASELINE_UPDATE=1:\n${shrunk.map((c) => formatChange("shrunk", c, "tell")).join("\n")}`,
+      });
+    }
+    expect(failures, `Tells beyond apps/studio-web/ui-baseline.json (the baseline may only shrink):\n${failures.join("\n")}`).toEqual([]);
+  });
+
+  test("each tell is caught on a seeded fixture, and good UI shows none", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
+    await settle(page);
+
+    await page.evaluate(() => {
+      const style = document.createElement("style");
+      style.textContent = ".tells-ok:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }";
+      document.head.append(style);
+
+      const bad = document.createElement("section");
+      bad.id = "tells-bad";
+      bad.innerHTML = `
+        <span class="tf-small-text" style="font-size: 11px">Updated 5 min ago</span>
+        <span class="tf-tracked-caps" style="text-transform: uppercase; letter-spacing: 0.08em">Status</span>
+        <span class="tf-emoji">Deployed 🚀</span>
+        <div class="tf-coloured-glow" style="box-shadow: 0 0 16px rgb(245 158 11 / 0.6)">Glow</div>
+        <div class="tf-non-token-gradient" style="background-image: linear-gradient(rgb(14 14 14), rgb(40 40 40))">Gradient</div>
+        <button type="button" class="tf-radius-a tells-ok" style="border-radius: 4px; background: rgb(30 30 30)">Four</button>
+        <button type="button" class="tf-radius-b tells-ok" style="border-radius: 4px; background: rgb(30 30 30)">Four</button>
+        <button type="button" class="tf-radius-c tells-ok" style="border-radius: 8px; padding: 8px 12px; background: rgb(30 30 30)">Eight</button>
+        <button type="button" class="tf-no-focus-ring" style="outline: none; border-radius: 4px; background: rgb(30 30 30)">No ring</button>
+        <button type="button" class="tf-disabled-primary platinum" disabled style="border-radius: 4px">Deploy</button>`;
+      document.body.append(bad);
+
+      const good = document.createElement("section");
+      good.id = "tells-good";
+      good.innerHTML = `
+        <p class="type-body">The agent proposed a new data table.</p>
+        <span class="type-micro">Preview</span>
+        <p class="type-caption">Changes not live</p>
+        <div class="elev-2 rounded-md p-4">A panel</div>
+        <div class="elev-3 rounded-md p-4">A popover</div>
+        <a href="#tells-good" class="tells-ok">Open the change</a>
+        <button type="button" class="platinum rounded tells-ok">Accept 3 changes</button>
+        <button type="button" class="rounded tells-ok" style="background: rgb(26 28 32)">Reject</button>
+        <button type="button" class="platinum rounded" disabled aria-describedby="tells-good-reason">Deploy</button>
+        <p id="tells-good-reason" class="type-caption">Connect Cloudflare before you deploy.</p>
+        <span class="rounded-full bg-surface-3 px-2 type-micro">Live</span>`;
+      document.body.append(good);
+    });
+
+    const bad = await measureTells(page, "#tells-bad");
+    const caught = new Set(bad.map((f) => f.tell));
+    for (const tell of TELLS) expect(caught, `${tell} was not caught: ${JSON.stringify(bad)}`).toContain(tell);
+    expect(bad.find((f) => f.tell === "small-text")?.signature).toBe("span.tf-small-text");
+    expect(bad.find((f) => f.tell === "no-focus-ring")?.signature).toBe("button.tf-no-focus-ring");
+    expect(bad.find((f) => f.tell === "disabled-primary-without-reason")?.signature).toBe("button.platinum.tf-disabled-primary");
+    expect(bad.filter((f) => f.tell === "mixed-radius")).toHaveLength(1);
+
+    const good = await measureTells(page, "#tells-good");
+    expect(good).toEqual([]);
+
+    // A new page, or a new tell on a measured page, fails the comparison with the tell named.
+    const { added } = compareWithBaseline({ "/_gallery": countTells(bad) }, readUiBaseline().baseline.tells);
+    expect(added.map((c) => c.rule).sort()).toEqual([...TELLS].sort());
+  });
+});
