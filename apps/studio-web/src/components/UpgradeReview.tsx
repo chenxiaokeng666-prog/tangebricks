@@ -67,7 +67,7 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className="font-bold text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="font-bold text-text-primary focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
       >
         Upgrade review of {source === "plan" ? "the build this plan deploys" : "the next new revision"}: {bricks.length} brick
         {bricks.length === 1 ? "" : "s"} change
@@ -82,7 +82,7 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
         {bricks.map((b) => {
           const acked = isAcknowledged(b, acknowledged);
           return (
-            <li key={b.id} data-testid={`${p}-brick-${b.id}`} className="p-3 rounded bg-surface-base border border-border space-y-2.5">
+            <li key={b.id} data-testid={`${p}-brick-${b.id}`} className="p-3 rounded-sm bg-surface-base border border-border space-y-2.5">
               <h5 className="font-semibold text-text-primary flex flex-wrap items-center gap-2">
                 <span data-testid={`${p}-version-${b.id}`}>
                   <code className="font-mono">{b.id}</code>: {b.from} → {b.to} ({b.kind})
@@ -91,7 +91,7 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
                   <span
                     data-testid={`${p}-ack-${b.id}`}
                     data-acknowledged={acked ? "true" : "false"}
-                    className={`px-2 py-0.5 rounded border text-[11px] font-mono ${
+                    className={`px-2 py-0.5 rounded-sm border text-[11px] font-mono ${
                       acked ? "bg-emerald-950 border-emerald-500 text-emerald-200" : "bg-amber-950 border-amber-500 text-amber-100"
                     }`}
                   >
@@ -107,7 +107,7 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
                     <div key={entry.version} data-testid={`${p}-notes-${b.id}-${entry.version}`} className="space-y-0.5">
                       <div className="font-mono text-[11px] text-text-secondary">{entry.version}</div>
                       {/* plain text, as written in the brick's changelog: React renders it as text, never as markup */}
-                      <pre className="p-2 rounded bg-surface-raised border border-border font-sans text-[11px] text-text-primary whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
+                      <pre className="p-2 rounded-sm bg-surface-raised border border-border font-sans text-[11px] text-text-primary whitespace-pre-wrap wrap-break-word max-h-48 overflow-y-auto">
                         {entry.notes}
                       </pre>
                     </div>
@@ -134,7 +134,7 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
                         key={m.name}
                         data-testid={`${p}-migration-${m.name}`}
                         data-destructive={m.destructive ? "true" : "false"}
-                        className={`p-1.5 rounded border font-mono text-[11px] ${
+                        className={`p-1.5 rounded-sm border font-mono text-[11px] ${
                           m.destructive ? "bg-rose-950 border-rose-500 text-rose-100" : "bg-surface-raised border-border text-text-primary"
                         }`}
                       >
@@ -162,12 +162,14 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
                       <li key={s.setting} data-testid={`${p}-setting-${b.id}-${s.setting}`} data-change={s.change} className="text-[11px] text-text-primary">
                         <code className="font-mono">{s.setting}</code>: {settingLine(s)}
                         {s.needsValue && (
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500 text-amber-100 font-semibold">needs a value</span>
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded-sm bg-amber-950 border border-amber-500 text-amber-100 font-semibold">
+                            needs a value
+                          </span>
                         )}
                       </li>
                     ))}
                     {b.settingErrors.map((e) => (
-                      <li key={e} className="text-[11px] text-rose-200 bg-rose-950 rounded px-1.5 py-0.5">
+                      <li key={e} className="text-[11px] text-rose-200 bg-rose-950 rounded-sm px-1.5 py-0.5">
                         Refused: {e}
                       </li>
                     ))}
@@ -240,7 +242,7 @@ export function UpgradeReviewDialog({ open, upgrades, onClose, onContinue }: Upg
             id="upgrade-review-dialog-title"
             ref={titleRef}
             tabIndex={-1}
-            className="text-base font-bold text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="text-base font-bold text-text-primary focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
           >
             Review upgrade ({upgrades.highest ?? "none"}) of <span className="font-mono text-amber-300">{envName}</span>
           </h3>
@@ -249,7 +251,7 @@ export function UpgradeReviewDialog({ open, upgrades, onClose, onContinue }: Upg
             data-testid="upgrade-review-dialog-close"
             aria-label="Close upgrade review"
             onClick={onClose}
-            className="px-2.5 py-1 rounded bg-surface-control border border-border text-xs text-text-secondary hover:text-text-primary"
+            className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-xs text-text-secondary hover:text-text-primary"
           >
             ✕
           </button>
@@ -269,14 +271,14 @@ export function UpgradeReviewDialog({ open, upgrades, onClose, onContinue }: Upg
           </p>
         )}
         <div className="flex justify-end gap-2 pt-2 border-t border-border">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs text-text-secondary">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-xs text-text-secondary">
             Close
           </button>
           <button
             type="button"
             data-testid="upgrade-review-dialog-continue"
             onClick={() => onContinue(envName)}
-            className="px-4 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs hover:opacity-90"
+            className="px-4 py-1.5 rounded-sm bg-accent text-text-on-accent font-bold text-xs hover:opacity-90"
           >
             Continue to the deploy plan ({envName})
           </button>

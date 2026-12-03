@@ -12,7 +12,7 @@ function DiffLines({ text, label }: { text: string; label: string }) {
     <pre
       aria-label={label}
       tabIndex={0}
-      className="mt-1 max-h-72 overflow-auto rounded bg-surface-base border border-border p-2 font-mono text-[11px] leading-snug whitespace-pre"
+      className="mt-1 max-h-72 overflow-auto rounded-sm bg-surface-base border border-border p-2 font-mono text-[11px] leading-snug whitespace-pre"
     >
       {text.split("\n").map((line, i) => {
         const tone =
@@ -42,7 +42,7 @@ export function AssetsDiffSection({ assets }: { assets: AssetsDiff | undefined }
         <div
           role="alert"
           data-testid="assets-review-banner"
-          className="p-2 rounded bg-amber-500/15 border border-amber-400/60 text-amber-200 text-[11px] font-semibold"
+          className="p-2 rounded-sm bg-amber-500/15 border border-amber-400/60 text-amber-200 text-[11px] font-semibold"
         >
           Public page files change — review the code. These files are served to anyone, without the access key, on the app&apos;s own address.
         </div>
@@ -51,7 +51,7 @@ export function AssetsDiffSection({ assets }: { assets: AssetsDiff | undefined }
         <div
           key={`asset-add-${f.path}`}
           data-testid={`asset-added-${f.path}`}
-          className="p-2 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px]"
+          className="p-2 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px]"
         >
           <div className="font-mono">
             + {f.path} ({bytes(f.size)}, sha256 {shortHash(f.sha256)})
@@ -70,7 +70,7 @@ export function AssetsDiffSection({ assets }: { assets: AssetsDiff | undefined }
         <div
           key={`asset-rem-${f.path}`}
           data-testid={`asset-removed-${f.path}`}
-          className="p-2 rounded bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
+          className="p-2 rounded-sm bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
         >
           - {f.path} ({bytes(f.size)}, sha256 {shortHash(f.sha256)})
         </div>
@@ -79,7 +79,7 @@ export function AssetsDiffSection({ assets }: { assets: AssetsDiff | undefined }
         <div
           key={`asset-chg-${f.path}`}
           data-testid={`asset-changed-${f.path}`}
-          className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px]"
+          className="p-2 rounded-sm bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px]"
         >
           <div className="font-mono">
             ~ {f.path}: {bytes(f.before.size)} → {bytes(f.after.size)}, sha256 {shortHash(f.before.sha256)} → {shortHash(f.after.sha256)}

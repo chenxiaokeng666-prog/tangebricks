@@ -256,14 +256,14 @@ export function CommandPalette() {
             placeholder="Jump to brick, entity, workflow, node, or revision…"
             aria-label="Search command palette"
             data-testid="command-palette-input"
-            className="flex-1 bg-transparent text-text-primary text-xs focus:outline-none placeholder:text-text-muted"
+            className="flex-1 bg-transparent text-text-primary text-xs focus:outline-hidden placeholder:text-text-muted"
           />
           <button
             ref={closeButtonRef}
             type="button"
             onClick={closeAndRestoreFocus}
             data-testid="command-palette-close"
-            className="px-2 py-0.5 rounded bg-surface-control text-text-muted hover:text-text-primary text-xs"
+            className="px-2 py-0.5 rounded-sm bg-surface-control text-text-muted hover:text-text-primary text-xs"
           >
             Esc
           </button>
@@ -293,13 +293,15 @@ export function CommandPalette() {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-surface-base text-text-muted">{item.group}</span>
+                      <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-sm bg-surface-base text-text-muted">
+                        {item.group}
+                      </span>
                       <span className="font-semibold text-text-primary truncate">{item.title}</span>
                     </div>
                     <div className="text-[11px] text-text-muted font-mono truncate mt-0.5">{item.subtitle}</div>
                   </div>
                   {item.badge && (
-                    <span className="ml-2 shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-surface-base border border-border-strong text-text-secondary">
+                    <span className="ml-2 shrink-0 text-[10px] px-1.5 py-0.5 rounded-sm bg-surface-base border border-border-strong text-text-secondary">
                       {item.badge}
                     </span>
                   )}

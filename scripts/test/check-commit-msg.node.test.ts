@@ -2,7 +2,7 @@
 // by someone other than the author, accept one signed by the author, and skip merges and fixup!/squash! commits. The
 // rules themselves are scripts/check-dco.ts's; these tests pin that the hook applies them to the message file.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -44,6 +44,14 @@ describe("check-commit-msg", () => {
 
   it("accepts a message signed off by the author", () => {
     expect(main([msg(signed)], author, dir)).toBe(0);
+  });
+
+  it("reads a message path with spaces that the hook runner split into several arguments", () => {
+    const spaced = join(dir, "with space");
+    mkdirSync(spaced, { recursive: true });
+    const file = join(spaced, "COMMIT EDITMSG");
+    writeFileSync(file, signed, "utf8");
+    expect(main(file.split(" "), author, dir)).toBe(0);
   });
 
   it("refuses a message signed off by someone else", () => {

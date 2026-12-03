@@ -494,7 +494,7 @@ export function ConnectionsView() {
                 <div
                   key={req.requestId}
                   data-testid={`consent-request-row-${req.requestId}`}
-                  className="p-2.5 rounded bg-surface-base border border-amber-500/30 flex items-center justify-between gap-3 flex-wrap text-xs"
+                  className="p-2.5 rounded-sm bg-surface-base border border-amber-500/30 flex items-center justify-between gap-3 flex-wrap text-xs"
                 >
                   <div className="space-y-0.5">
                     <div className="font-semibold text-text-primary">
@@ -508,7 +508,7 @@ export function ConnectionsView() {
                     data-testid={`consent-banner-connect-${req.requestId}`}
                     disabled={isViewer || isMutating}
                     onClick={() => openAddModalForRequest(req)}
-                    className="px-3 py-1.5 rounded bg-amber-400 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
+                    className="px-3 py-1.5 rounded-sm bg-amber-400 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
                   >
                     Authorize &amp; Connect {req.app}
                   </button>
@@ -527,21 +527,21 @@ export function ConnectionsView() {
               {activeCfToken && activeCfToken.status === "active" ? (
                 <span
                   data-testid="cloudflare-connection-status"
-                  className="px-2 py-0.5 rounded border text-xs font-semibold bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                  className="px-2 py-0.5 rounded-sm border text-xs font-semibold bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
                 >
                   ✓ Connected
                 </span>
               ) : activeCfToken && activeCfToken.status === "expired" ? (
                 <span
                   data-testid="cloudflare-connection-status"
-                  className="px-2 py-0.5 rounded border text-xs font-semibold bg-amber-500/15 text-amber-300 border-amber-500/40"
+                  className="px-2 py-0.5 rounded-sm border text-xs font-semibold bg-amber-500/15 text-amber-300 border-amber-500/40"
                 >
                   ⚠ Token Expired
                 </span>
               ) : (
                 <span
                   data-testid="cloudflare-connection-status"
-                  className="px-2 py-0.5 rounded border text-xs font-semibold bg-surface-control text-text-secondary border-border-strong"
+                  className="px-2 py-0.5 rounded-sm border text-xs font-semibold bg-surface-control text-text-secondary border-border-strong"
                 >
                   Not connected
                 </span>
@@ -558,7 +558,7 @@ export function ConnectionsView() {
               data-testid={deployPlanOpen ? "download-openapi-card-btn" : "download-openapi-btn"}
               data-openapi-url={getProjectOpenApiUrl(projectSlug || "default", currentRevision)}
               onClick={() => void downloadProjectOpenApiSpec(projectSlug || "default", currentRevision)}
-              className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary"
+              className="px-2.5 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary"
             >
               ⬇ Download OpenAPI 3.1 Spec
             </button>
@@ -569,7 +569,7 @@ export function ConnectionsView() {
                   data-testid="cloudflare-recheck-button"
                   disabled={isViewer || cfRechecking}
                   onClick={() => void handleRecheckCfToken()}
-                  className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40"
+                  className="px-2.5 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40"
                 >
                   {cfRechecking ? "Checking…" : "↻ Re-check"}
                 </button>
@@ -581,7 +581,7 @@ export function ConnectionsView() {
                     setReplacingTokenRef(activeCfToken.tokenRef);
                     setCfWizardOpen(true);
                   }}
-                  className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40"
+                  className="px-2.5 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40"
                 >
                   Replace token
                 </button>
@@ -590,7 +590,7 @@ export function ConnectionsView() {
                   data-testid="cloudflare-disconnect-button"
                   disabled={isViewer}
                   onClick={() => setConfirmDisconnectOpen(true)}
-                  className="px-2.5 py-1.5 rounded bg-rose-950/60 hover:bg-rose-900 border border-rose-700/60 text-xs font-semibold text-rose-200 disabled:opacity-40"
+                  className="px-2.5 py-1.5 rounded-sm bg-rose-950/60 hover:bg-rose-900 border border-rose-700/60 text-xs font-semibold text-rose-200 disabled:opacity-40"
                 >
                   Disconnect
                 </button>
@@ -628,7 +628,7 @@ export function ConnectionsView() {
               </span>
               <span
                 data-testid="cloudflare-connected-token-ref"
-                className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-[11px] text-text-secondary"
+                className="px-2 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-text-secondary"
               >
                 {activeCfToken.tokenRef} · ••••{activeCfToken.tokenLast4}
               </span>
@@ -645,7 +645,7 @@ export function ConnectionsView() {
                       key={envName}
                       data-testid={`cloudflare-env-badge-${envName}`}
                       data-build-hash={envRec?.buildHash ?? ""}
-                      className="px-2 py-0.5 rounded border bg-emerald-500/10 border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-semibold"
+                      className="px-2 py-0.5 rounded-sm border bg-emerald-500/10 border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-semibold"
                     >
                       {envName} · byoc
                       {envRec?.deployedRev ? ` · r${envRec.deployedRev}` : ""}
@@ -662,7 +662,7 @@ export function ConnectionsView() {
                   setDeployPlanEnv("preview");
                   setDeployPlanOpen(true);
                 }}
-                className="px-2.5 py-1 rounded bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40"
+                className="px-2.5 py-1 rounded-sm bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40"
               >
                 Plan &amp; Deploy (preview)
               </button>
@@ -674,7 +674,7 @@ export function ConnectionsView() {
                   setDeployPlanEnv("production");
                   setDeployPlanOpen(true);
                 }}
-                className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-amber-300 font-bold text-xs disabled:opacity-40"
+                className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-amber-300 font-bold text-xs disabled:opacity-40"
               >
                 Promote to production
               </button>
@@ -683,7 +683,10 @@ export function ConnectionsView() {
         )}
 
         {confirmDisconnectOpen && activeCfToken && (
-          <div data-testid="cloudflare-disconnect-confirm-panel" className="p-3 rounded bg-rose-950/70 border border-rose-700 text-xs text-rose-100 space-y-2">
+          <div
+            data-testid="cloudflare-disconnect-confirm-panel"
+            className="p-3 rounded-sm bg-rose-950/70 border border-rose-700 text-xs text-rose-100 space-y-2"
+          >
             <div>
               <strong>Disconnect Cloudflare token?</strong> Your already-deployed Workers and D1 databases keep running in your Cloudflare account. Studio will
               immediately wipe the encrypted token from its vault.
@@ -693,7 +696,7 @@ export function ConnectionsView() {
                 type="button"
                 data-testid="cloudflare-confirm-disconnect-button"
                 onClick={() => void handleConfirmDisconnectCf()}
-                className="px-3 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs"
+                className="px-3 py-1 rounded-sm bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs"
               >
                 Confirm Disconnect
               </button>
@@ -702,14 +705,14 @@ export function ConnectionsView() {
                 target="_blank"
                 rel="noreferrer"
                 data-testid="cloudflare-dashboard-revoke-link"
-                className="px-2.5 py-1 rounded bg-surface-control border border-border text-amber-300 underline text-xs"
+                className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-amber-300 underline text-xs"
               >
                 Also delete token in Cloudflare Dashboard ↗
               </a>
               <button
                 type="button"
                 onClick={() => setConfirmDisconnectOpen(false)}
-                className="px-2.5 py-1 rounded bg-surface-control border border-border text-text-secondary text-xs"
+                className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-text-secondary text-xs"
               >
                 Cancel
               </button>
@@ -718,7 +721,7 @@ export function ConnectionsView() {
         )}
 
         {cfStatusMessage && (
-          <div data-testid="cloudflare-status-message" className="p-2.5 rounded bg-surface-base border border-border text-xs text-text-secondary">
+          <div data-testid="cloudflare-status-message" className="p-2.5 rounded-sm bg-surface-base border border-border text-xs text-text-secondary">
             {cfStatusMessage}
           </div>
         )}
@@ -748,7 +751,7 @@ export function ConnectionsView() {
                       {isDeployed ? (
                         <span
                           data-testid={`env-drift-status-${envName}`}
-                          className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
+                          className={`px-2 py-0.5 rounded-sm border text-[11px] font-semibold ${
                             inSync ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300" : "bg-amber-500/20 border-amber-500/50 text-amber-300"
                           }`}
                         >
@@ -757,7 +760,7 @@ export function ConnectionsView() {
                       ) : (
                         <span
                           data-testid={`env-drift-status-${envName}`}
-                          className="px-2 py-0.5 rounded border bg-surface-control border-border text-[11px] text-text-muted"
+                          className="px-2 py-0.5 rounded-sm border bg-surface-control border-border text-[11px] text-text-muted"
                         >
                           Not deployed yet
                         </span>
@@ -769,7 +772,7 @@ export function ConnectionsView() {
                       data-testid={`check-drift-button-${envName}`}
                       disabled={checkingDriftEnv === envName}
                       onClick={() => void handleCheckEnvironmentDrift(envName)}
-                      className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-primary disabled:opacity-40"
+                      className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-primary disabled:opacity-40"
                     >
                       {checkingDriftEnv === envName ? "Checking…" : "↻ Check Drift"}
                     </button>
@@ -777,7 +780,7 @@ export function ConnectionsView() {
 
                   {/* Blueprint Drift Summary */}
                   {isDeployed && bpDrift && (
-                    <div data-testid={`blueprint-drift-summary-${envName}`} className="p-2.5 rounded bg-surface-raised border border-border/80 space-y-1">
+                    <div data-testid={`blueprint-drift-summary-${envName}`} className="p-2.5 rounded-sm bg-surface-raised border border-border/80 space-y-1">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-text-secondary">
                           Deployed Rev: <strong className="font-mono text-text-primary">r{bpDrift.deployedRev}</strong> · Current Blueprint:{" "}
@@ -790,7 +793,7 @@ export function ConnectionsView() {
                           {bpDrift.hasCodeDrift && (
                             <span
                               data-testid={`blueprint-code-drift-badge-${envName}`}
-                              className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[10px]"
+                              className="px-2 py-0.5 rounded-sm bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[10px]"
                             >
                               Code Drift (Worker / Schema changed)
                             </span>
@@ -798,7 +801,7 @@ export function ConnectionsView() {
                           {bpDrift.hasGraphDrift && (
                             <span
                               data-testid={`blueprint-graph-drift-badge-${envName}`}
-                              className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-sky-300 font-mono text-[10px]"
+                              className="px-2 py-0.5 rounded-sm bg-sky-500/15 border border-sky-500/40 text-sky-300 font-mono text-[10px]"
                             >
                               Graph Drift (Workflows / Schedules changed)
                             </span>
@@ -810,7 +813,7 @@ export function ConnectionsView() {
 
                   {/* Out-of-Band Drift Items */}
                   {oobDrift.length > 0 && (
-                    <div data-testid={`out-of-band-drift-list-${envName}`} className="p-2.5 rounded bg-rose-950/60 border border-rose-700/70 space-y-1.5">
+                    <div data-testid={`out-of-band-drift-list-${envName}`} className="p-2.5 rounded-sm bg-rose-950/60 border border-rose-700/70 space-y-1.5">
                       <div className="font-bold text-rose-200 text-[11px]">⚠ Out-of-Band Cloudflare Drift ({oobDrift.length})</div>
                       <ul className="space-y-1 text-[11px] font-mono text-rose-100">
                         {oobDrift.map((item, idx) => (
@@ -832,7 +835,7 @@ export function ConnectionsView() {
                     {deployments.length === 0 ? (
                       <div
                         data-testid={`deployment-history-empty-${envName}`}
-                        className="p-2.5 rounded bg-surface-raised border border-border/60 text-text-muted text-[11px] italic"
+                        className="p-2.5 rounded-sm bg-surface-raised border border-border/60 text-text-muted text-[11px] italic"
                       >
                         No deployments recorded for {envName} yet.
                       </div>
@@ -846,13 +849,13 @@ export function ConnectionsView() {
                               key={dep.deployId}
                               data-testid={`deployment-row-${dep.deployId}`}
                               data-version-label={dep.versionLabel}
-                              className="p-2 rounded bg-surface-raised border border-border flex items-center justify-between gap-2 flex-wrap"
+                              className="p-2 rounded-sm bg-surface-raised border border-border flex items-center justify-between gap-2 flex-wrap"
                             >
                               <div className="space-y-0.5">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span
                                     data-testid={`deployment-version-${envName}-${dep.versionLabel}`}
-                                    className="px-1.5 py-0.5 rounded bg-accent/20 text-accent font-mono font-bold text-[10px]"
+                                    className="px-1.5 py-0.5 rounded-sm bg-accent/20 text-accent font-mono font-bold text-[10px]"
                                   >
                                     {dep.versionLabel}
                                   </span>
@@ -860,16 +863,16 @@ export function ConnectionsView() {
                                   <code data-testid={`deployment-build-hash-${dep.deployId}`} className="font-mono text-[10px] text-amber-300">
                                     {dep.buildHash.slice(0, 10)}
                                   </code>
-                                  <span className="px-1.5 py-0.5 rounded bg-surface-control border border-border text-[10px] text-text-secondary">
+                                  <span className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border text-[10px] text-text-secondary">
                                     {dep.action}
                                   </span>
                                   {isLatest && (
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold text-[10px]">Active</span>
+                                    <span className="px-1.5 py-0.5 rounded-sm bg-emerald-500/15 text-emerald-300 font-semibold text-[10px]">Active</span>
                                   )}
                                   {dep.rollbackFromDeploymentId && (
                                     <span
                                       data-testid={`deployment-rollback-badge-${dep.deployId}`}
-                                      className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[10px]"
+                                      className="px-1.5 py-0.5 rounded-sm bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[10px]"
                                     >
                                       ↶ rolled back from {dep.rollbackFromDeploymentId.slice(0, 12)}
                                     </span>
@@ -892,7 +895,7 @@ export function ConnectionsView() {
                                       currentDeployment: deployments[0] ?? null,
                                     })
                                   }
-                                  className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold text-[11px]"
+                                  className="px-2.5 py-1 rounded-sm bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold text-[11px]"
                                 >
                                   ↶ Roll back
                                 </button>
@@ -948,7 +951,7 @@ export function ConnectionsView() {
                       <span className="font-bold text-sm text-text-primary">{secret.label}</span>
                       <span
                         data-testid={`secret-ref-${secret.ref}`}
-                        className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-xs text-amber-300"
+                        className="px-2 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-xs text-amber-300"
                       >
                         {secret.ref}
                       </span>
@@ -958,7 +961,7 @@ export function ConnectionsView() {
                       >
                         {statusMeta.label}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-surface-control border border-border text-[11px] text-text-secondary">
+                      <span className="px-2 py-0.5 rounded-sm bg-surface-control border border-border text-[11px] text-text-secondary">
                         {formatKindLabel(secret.kind)}
                       </span>
                     </div>
@@ -971,7 +974,7 @@ export function ConnectionsView() {
                         Key Hint:{" "}
                         <code
                           data-testid={`secret-key-hint-${secret.ref}`}
-                          className="px-1.5 py-0.5 rounded bg-surface-base border border-border font-mono text-text-primary"
+                          className="px-1.5 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-text-primary"
                         >
                           {secret.keyHint}
                         </code>
@@ -989,7 +992,7 @@ export function ConnectionsView() {
                       data-testid={`test-connection-button-${secret.ref}`}
                       disabled={isViewer || isMutating}
                       onClick={() => void handleTestConnection(secret)}
-                      className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Test
                     </button>
@@ -998,7 +1001,7 @@ export function ConnectionsView() {
                       data-testid={`reauthorize-connection-button-${secret.ref}`}
                       disabled={isViewer || isMutating}
                       onClick={() => void handleReauthorizeConnection(secret)}
-                      className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-amber-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-amber-300 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Re-authorize
                     </button>
@@ -1007,7 +1010,7 @@ export function ConnectionsView() {
                       data-testid={`rotate-secret-button-${secret.ref}`}
                       disabled={isViewer || isMutating}
                       onClick={() => openRotateModal(secret)}
-                      className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {secret.status === "missing" ? "Provide Value" : "Rotate / Replace"}
                     </button>
@@ -1016,7 +1019,7 @@ export function ConnectionsView() {
                       data-testid={`delete-secret-button-${secret.ref}`}
                       disabled={isViewer || isMutating}
                       onClick={() => setDeletingSecret(secret)}
-                      className="px-2.5 py-1 rounded bg-rose-950/60 hover:bg-rose-900/80 border border-rose-700/60 text-xs font-semibold text-rose-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-2.5 py-1 rounded-sm bg-rose-950/60 hover:bg-rose-900/80 border border-rose-700/60 text-xs font-semibold text-rose-200 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Delete
                     </button>
@@ -1035,7 +1038,7 @@ export function ConnectionsView() {
                         type="button"
                         data-testid={`secret-used-by-target-${secret.ref}-${target.targetId}`}
                         onClick={() => handleJumpToTarget(target)}
-                        className="px-2 py-0.5 rounded bg-surface-control hover:bg-accent/20 border border-border-strong text-[11px] font-mono text-sky-300 flex items-center gap-1.5 transition"
+                        className="px-2 py-0.5 rounded-sm bg-surface-control hover:bg-accent/20 border border-border-strong text-[11px] font-mono text-sky-300 flex items-center gap-1.5 transition"
                       >
                         <span>{target.targetKind === "brick" ? "▣ Brick" : "☍ Node"}:</span>
                         <span className="font-bold">{target.targetId}</span>
@@ -1060,7 +1063,7 @@ export function ConnectionsView() {
           <div>
             <h2 className="text-xs font-bold text-text-primary flex items-center gap-2">
               <span>Case B — Connect your account (Workspace Widget Preview)</span>
-              <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 text-[10px] font-mono">
+              <span className="px-1.5 py-0.5 rounded-sm bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 text-[10px] font-mono">
                 bricks/integration-connections
               </span>
             </h2>
@@ -1092,14 +1095,14 @@ export function ConnectionsView() {
               <div
                 key={provider}
                 data-testid={`case-b-provider-card-${provider}`}
-                className="rounded bg-surface-control border border-border p-3 flex flex-col justify-between gap-2"
+                className="rounded-sm bg-surface-control border border-border p-3 flex flex-col justify-between gap-2"
               >
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-text-primary">{displayName}</span>
                     <span
                       data-testid={`case-b-provider-status-${provider}`}
-                      className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-border-strong text-text-secondary"
+                      className="px-1.5 py-0.5 rounded-sm text-[10px] font-semibold border border-border-strong text-text-secondary"
                     >
                       {statusText}
                     </span>
@@ -1132,7 +1135,7 @@ export function ConnectionsView() {
                           }));
                         }, 10);
                       }}
-                      className="w-full px-2.5 py-1 rounded bg-accent hover:bg-accent-hover text-slate-950 text-[11px] font-bold"
+                      className="w-full px-2.5 py-1 rounded-sm bg-accent hover:bg-accent-hover text-slate-950 text-[11px] font-bold"
                     >
                       Connect {displayName}
                     </button>
@@ -1142,7 +1145,7 @@ export function ConnectionsView() {
                       type="button"
                       disabled
                       data-testid={`case-b-connecting-btn-${provider}`}
-                      className="w-full px-2.5 py-1 rounded bg-surface-raised border border-border-strong text-text-muted text-[11px] font-semibold"
+                      className="w-full px-2.5 py-1 rounded-sm bg-surface-raised border border-border-strong text-text-muted text-[11px] font-semibold"
                     >
                       Connecting…
                     </button>
@@ -1158,7 +1161,7 @@ export function ConnectionsView() {
                           [provider]: { status: "not_connected", accountLabel: null },
                         }))
                       }
-                      className="w-full px-2.5 py-1 rounded bg-rose-950/60 hover:bg-rose-900/60 border border-rose-700/60 text-rose-200 text-[11px] font-semibold"
+                      className="w-full px-2.5 py-1 rounded-sm bg-rose-950/60 hover:bg-rose-900/60 border border-rose-700/60 text-rose-200 text-[11px] font-semibold"
                     >
                       Disconnect
                     </button>
@@ -1177,7 +1180,7 @@ export function ConnectionsView() {
                           },
                         }))
                       }
-                      className="w-full px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold"
+                      className="w-full px-2.5 py-1 rounded-sm bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold"
                     >
                       Reconnect
                     </button>
@@ -1221,7 +1224,7 @@ export function ConnectionsView() {
             </div>
 
             {formError && (
-              <div role="alert" data-testid="secret-modal-error" className="p-2.5 rounded bg-rose-950/80 border border-rose-700 text-rose-200 text-xs">
+              <div role="alert" data-testid="secret-modal-error" className="p-2.5 rounded-sm bg-rose-950/80 border border-rose-700 text-rose-200 text-xs">
                 {formError}
               </div>
             )}
@@ -1235,7 +1238,7 @@ export function ConnectionsView() {
                 data-testid="secret-kind-select"
                 value={kind}
                 onChange={(e) => setKind(e.target.value as StudioSecretKind)}
-                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
               >
                 <option value="api_key">API Key</option>
                 <option value="webhook_secret">Webhook Signing Secret</option>
@@ -1254,7 +1257,7 @@ export function ConnectionsView() {
                 placeholder="e.g. Stripe Webhook Secret"
                 value={label}
                 onChange={(e) => handleLabelChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
               />
             </div>
 
@@ -1272,7 +1275,7 @@ export function ConnectionsView() {
                   setHandleEditedManually(true);
                   setRefHandle(e.target.value);
                 }}
-                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-amber-300 disabled:opacity-60"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-amber-300 disabled:opacity-60"
               />
             </div>
 
@@ -1287,7 +1290,7 @@ export function ConnectionsView() {
                 placeholder="e.g. webhook-gateway or stripe"
                 value={appOrBrick}
                 onChange={(e) => setAppOrBrick(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
               />
             </div>
 
@@ -1303,7 +1306,7 @@ export function ConnectionsView() {
                 placeholder="Enter secret value (never returned after save)"
                 value={secretValue}
                 onChange={(e) => setSecretValue(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
               />
             </div>
 
@@ -1317,7 +1320,7 @@ export function ConnectionsView() {
                   data-testid="secret-bind-target-select"
                   value={selectedBindOption}
                   onChange={(e) => setSelectedBindOption(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
+                  className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
                 >
                   <option value="">Do not bind immediately</option>
                   {availableBindOptions.map((opt) => (
@@ -1337,7 +1340,7 @@ export function ConnectionsView() {
                   setRotatingSecret(null);
                   setSecretValue("");
                 }}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs text-text-secondary"
+                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-xs text-text-secondary"
               >
                 Cancel
               </button>
@@ -1345,7 +1348,7 @@ export function ConnectionsView() {
                 type="submit"
                 data-testid="save-secret-submit"
                 disabled={isMutating}
-                className="px-3.5 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-sm bg-accent text-text-on-accent font-bold text-xs disabled:opacity-50"
               >
                 {rotatingSecret ? "Seal & Rotate Value" : "Seal & Save Secret"}
               </button>
@@ -1371,7 +1374,7 @@ export function ConnectionsView() {
             </p>
 
             {deletingSecret.usedBy.length > 0 && (
-              <div data-testid="delete-secret-impact-warning" className="p-3 rounded bg-amber-500/10 border border-amber-500/30 space-y-1.5">
+              <div data-testid="delete-secret-impact-warning" className="p-3 rounded-sm bg-amber-500/10 border border-amber-500/30 space-y-1.5">
                 <div className="text-xs font-bold text-amber-300">
                   ⚠ Warning: {deletingSecret.usedBy.length} {deletingSecret.usedBy.length === 1 ? "target" : "targets"} will become unready:
                 </div>
@@ -1390,7 +1393,7 @@ export function ConnectionsView() {
                 type="button"
                 data-testid="cancel-delete-secret"
                 onClick={() => setDeletingSecret(null)}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs text-text-secondary"
+                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-xs text-text-secondary"
               >
                 Cancel
               </button>
@@ -1399,7 +1402,7 @@ export function ConnectionsView() {
                 data-testid="confirm-delete-secret"
                 disabled={isMutating}
                 onClick={() => void handleConfirmDelete()}
-                className="px-3.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-sm bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs disabled:opacity-50"
               >
                 Delete &amp; Unbind Secret
               </button>

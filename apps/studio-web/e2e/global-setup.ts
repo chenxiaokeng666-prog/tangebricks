@@ -10,10 +10,9 @@ import { sha256Hex } from "@tangebricks/assembler";
 import type { Op } from "@tangebricks/blueprint";
 import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 import { upsertRunRecord } from "../../../packages/telemetry/src/index.ts";
-import tailwindcss from "tailwindcss";
+import tailwindcss from "@tailwindcss/vite";
 import { BlueprintDO, createStudioApiApp, ensureStudioD1Schema } from "../../studio-api/src/index.ts";
 import type { StudioApiEnv } from "../../studio-api/src/index.ts";
-import tailwindConfig from "../tailwind.config.ts";
 import { e2eConnectedProjectOptions } from "./connected-project-stubs.ts";
 
 // Story 2.14: the app with stubs for a connected project's status endpoint and Cloudflare's Analytics Engine SQL API.
@@ -678,16 +677,7 @@ export default async function globalSetup() {
     root: studioWebRoot,
     configFile: false,
     oxc: { jsx: { runtime: "automatic" } },
-    css: {
-      postcss: {
-        plugins: [
-          tailwindcss({
-            ...tailwindConfig,
-            content: [resolve(studioWebRoot, "./index.html"), resolve(studioWebRoot, "./src/**/*.{ts,tsx}")],
-          }),
-        ],
-      },
-    },
+    plugins: [tailwindcss()],
     server: {
       host: "127.0.0.1",
       port: 4173,
