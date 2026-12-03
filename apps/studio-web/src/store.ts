@@ -260,6 +260,8 @@ export interface StudioState {
   isLoadingRuns: boolean;
   activeReplayRun: ActiveRunReplayState | null;
   proposals: ProposalRecord[];
+  /** The project `proposals` was loaded for (null before the first load): an id the URL names is judged against it. */
+  proposalsProject: string | null;
   /** AD-V8: approval requests for destructive actions an MCP agent asked for (deploy, promote, rollback, revert). */
   approvals: ApprovalRequestRecord[];
   activeProposalId: string | null;
@@ -528,6 +530,7 @@ const BASE_STATE = {
   isLoadingRuns: false,
   activeReplayRun: null as ActiveRunReplayState | null,
   proposals: [] as ProposalRecord[],
+  proposalsProject: null as string | null,
   approvals: [] as ApprovalRequestRecord[],
   activeProposalId: null as string | null,
   selectedProposalOpIds: [] as string[],
@@ -610,11 +613,30 @@ function openRequestedProposal(): void {
   const state = useStudioStore.getState();
   const requested = state.requestedProposalId;
   if (!requested || requested === state.activeProposalId || !state.activeProjectId) return;
-  if (state.projectState?.project !== state.activeProjectId) return;
-  if (state.proposals.some((p) => p.proposalId === requested && p.status === "pending")) {
-    state.startProposalReview(requested, state.activeNav, { replace: true });
+  if (state.proposalsProject !== state.activeProjectId) return;
+  if (!state.proposals.some((p) => p.proposalId === requested && p.status === "pending")) {
+    // Not a pending proposal of this project (unknown, or already accepted or rejected): the param goes, with a replace,
+    // so it does not ride along on every later URL.
+    useStudioStore.setState({ requestedProposalId: null });
+    navigate({ replace: true });
+    return;
   }
+  if (state.projectState?.project !== state.activeProjectId) return;
+  state.startProposalReview(requested, state.activeNav, { replace: true });
 }
+
+/** What a project switch clears: the open review and the page's view belong to the project they were opened on. */
+const PROJECT_SCOPED_RESET = {
+  view: DEFAULT_VIEW,
+  runHistoryDrawerOpen: false,
+  proposals: [] as ProposalRecord[],
+  proposalsProject: null as string | null,
+  activeProposalId: null as string | null,
+  requestedProposalId: null as string | null,
+  selectedProposalOpIds: [] as string[],
+  proposalValidationError: null as string | null,
+  canvasVisualDiff: null,
+} satisfies Partial<StudioState>;
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   ...BASE_STATE,
@@ -625,6 +647,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (route.org && route.org !== state.activeOrgId) patch.activeOrgId = route.org;
     const projectChanged = route.project !== undefined && route.project !== state.activeProjectId;
     if (projectChanged) {
+      Object.assign(patch, PROJECT_SCOPED_RESET);
       patch.activeProjectId = route.project ?? null;
       if (state.selection) patch.selection = null;
     }
@@ -645,19 +668,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     } else if (projectChanged || isPageSelection(route.nav, currentSelection)) {
       if (state.selection) patch.selection = null;
     }
-    const view = viewFromSearch(route.nav, route.search, state.view);
+    const currentView = projectChanged ? DEFAULT_VIEW : state.view;
+    const view = viewFromSearch(route.nav, route.search, currentView);
     if (!sameView(view, state.view)) patch.view = view;
     if (route.nav === "workflows") {
       const drawerOpen = route.search.drawer === "runs" || route.search.drawer === "logs";
       if (drawerOpen !== state.runHistoryDrawerOpen) patch.runHistoryDrawerOpen = drawerOpen;
     }
     const proposal = route.search.proposal ?? null;
-    if (proposal !== state.activeProposalId) {
-      if (proposal !== state.requestedProposalId) patch.requestedProposalId = proposal;
-      if (state.activeProposalId && !proposal) {
+    const activeProposalId = projectChanged ? null : state.activeProposalId;
+    const requestedProposalId = projectChanged ? null : state.requestedProposalId;
+    if (proposal !== activeProposalId) {
+      if (proposal !== requestedProposalId) patch.requestedProposalId = proposal;
+      if (activeProposalId && !proposal) {
         Object.assign(patch, { activeProposalId: null, selectedProposalOpIds: [], proposalValidationError: null, canvasVisualDiff: null });
       }
-    } else if (state.requestedProposalId !== null) {
+    } else if (requestedProposalId !== null) {
       patch.requestedProposalId = null;
     }
     if (Object.keys(patch).length > 0) set(patch);
@@ -726,6 +752,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   selectProject: (projectId) => {
     set((state) => ({
+      ...(projectId !== state.activeProjectId ? PROJECT_SCOPED_RESET : {}),
       activeProjectId: projectId,
       selection: null,
       // The connected page is the org's; a project opens on its own page.
@@ -1675,19 +1702,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     // A live proposal frame arrived while this request was in flight: its answer may predate the frame, so ask again
     // rather than drop the proposal the frame added.
     if (proposalFrameSeq !== seqAtStart) return get().loadProjectProposals(status);
-    set({ proposals: list });
+    set({ proposals: list, proposalsProject: project });
 
-    // A review the URL names (`?proposal=`, so it survives a reload) opens on the page the URL names; an id that is not
-    // a pending proposal of this project is dropped from the URL.
-    const requested = get().requestedProposalId;
-    if (requested && requested !== get().activeProposalId) {
-      if (list.some((p) => p.proposalId === requested && p.status === "pending")) {
-        openRequestedProposal();
-      } else {
-        set({ requestedProposalId: null });
-        navigate({ replace: true });
-      }
-    }
+    // A review the URL names (`?proposal=`, so it survives a reload) opens; an id that is not a pending proposal of
+    // this project is dropped from the URL.
+    openRequestedProposal();
     return list;
   },
 
@@ -2552,9 +2571,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         pendingConflict: nextPendingConflict,
       };
     });
-    // Follow AI moves to what the agent changed: the URL follows.
+    // Follow AI moves to what the agent changed: the URL follows with a replace (an automatic move, not a step to go
+    // back through).
     const after = get();
-    if (after.activeNav !== before.activeNav || after.selection !== before.selection) navigate();
+    if (after.activeNav !== before.activeNav || after.selection !== before.selection) navigate({ replace: true });
 
     setTimeout(() => {
       const now = Date.now();

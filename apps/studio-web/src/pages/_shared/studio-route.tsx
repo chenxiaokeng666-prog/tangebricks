@@ -3,7 +3,7 @@ import type { ParsedLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { StudioPageView, StudioShell } from "../../components/StudioShell.tsx";
-import { sameSearch } from "../../navigation.ts";
+import { canonicalPath, sameSearch } from "../../navigation.ts";
 import type { StudioRoute, StudioSearch } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
 import type { StudioNavTab, StudioSelection } from "../../types.ts";
@@ -21,14 +21,7 @@ function useIsCurrentLocation(): (location: ParsedLocation) => boolean {
   const router = useRouter();
   return (location) => {
     const current = router.history.location;
-    const decode = (path: string) => {
-      try {
-        return decodeURI(path);
-      } catch {
-        return path;
-      }
-    };
-    if (decode(current.pathname) !== decode(location.pathname)) return false;
+    if (canonicalPath(current.pathname) !== canonicalPath(location.pathname)) return false;
     const params = Object.fromEntries(new URLSearchParams(current.search));
     return sameSearch(params, location.search as Record<string, unknown>);
   };
@@ -155,7 +148,10 @@ export function StudioRoutePage({ nav, project, org, selection, search }: Studio
       const query = new URLSearchParams();
       for (const [k, v] of Object.entries(routeRef.current.search)) if (v) query.set(k, v);
       const text = query.toString();
-      void router.navigate({ href: text ? `${loc.pathname}?${text}` : loc.pathname, replace: true });
+      // The path in one encoding (the router's parsed pathname has spaces and non-ASCII decoded), so ids holding
+      // `/ ? # %` survive the correction.
+      const pathname = canonicalPath(loc.pathname);
+      void router.navigate({ href: text ? `${pathname}?${text}` : pathname, replace: true });
     }
     // `key` stands for the route; `applied` is read only to skip a stale URL after the first mirror.
   }, [key, location.href]);

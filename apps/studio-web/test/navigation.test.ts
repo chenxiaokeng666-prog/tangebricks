@@ -1,5 +1,6 @@
 // Story 7.8 (AD-1, AD-2): real URLs. The search schemas (invalid -> default, default omitted, unknown dropped), the URL
 // the store's state maps to, where old `?nav=` links redirect, and the bridge the store navigates through.
+import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_VIEW,
@@ -10,6 +11,7 @@ import {
   overviewSearchSchema,
   pageSearchSchema,
   registerStudioNavigator,
+  canonicalPath,
   sameSearch,
   signInSearchSchema,
   viewFromSearch,
@@ -17,7 +19,7 @@ import {
 } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
-import type { StudioOrg, StudioProjectSummary } from "../src/types.ts";
+import type { ProposalRecord, StudioOrg, StudioProjectSummary } from "../src/types.ts";
 
 const ORGS: StudioOrg[] = [
   { id: "org_a", slug: "a", name: "A", role: "owner" },
@@ -261,5 +263,60 @@ describe("the store navigates through the bridge", () => {
     }
     expect(useStudioStore.getState().requestedProposalId).toBeNull();
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/overview", replace: true });
+  });
+  it("drops a ?proposal= for a proposal already accepted or rejected (Back after a review), so later URLs lose it", () => {
+    const accepted = { proposalId: "prop_done", project: "acme-saas", status: "accepted", ops: [] } as unknown as ProposalRecord;
+    useStudioStore.setState({ proposals: [accepted], proposalsProject: "acme-saas" });
+    useStudioStore.getState().applyRoute({ nav: "bricks", project: "acme-saas", selection: null, search: { proposal: "prop_done" } });
+    expect(useStudioStore.getState().requestedProposalId).toBeNull();
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/bricks", replace: true });
+    useStudioStore.getState().setActiveNav("data");
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data", replace: false });
+  });
+
+  it("starts a project switch with the default view and no review of the old project", () => {
+    const store = useStudioStore.getState();
+    store.applyRoute({ nav: "workflows", project: "acme-saas", selection: null, search: { logLevel: "error", drawer: "logs" } });
+    useStudioStore.setState({ activeProposalId: "prop_a", selectedProposalOpIds: ["op-1"], proposalsProject: "acme-saas" });
+    useStudioStore.getState().selectProject("beta-app");
+    const after = useStudioStore.getState();
+    expect(after.view).toEqual(DEFAULT_VIEW);
+    expect(after.activeProposalId).toBeNull();
+    expect(after.selectedProposalOpIds).toEqual([]);
+    expect(navigations.at(-1)?.href).toBe("/p/beta-app/workflows");
+
+    // The same when the URL switches the project (Back to another project's page).
+    useStudioStore.setState({ activeProposalId: "prop_b" });
+    useStudioStore.getState().applyRoute({ nav: "overview", project: "acme-saas", selection: null, search: {} });
+    expect(useStudioStore.getState().activeProposalId).toBeNull();
+    expect(useStudioStore.getState().view.logFilters.level).toBe("all");
+  });
+
+  it("follows an agent's change with a replace, not a new history entry", () => {
+    useStudioStore.setState({ followAi: true, activeNav: "overview", projectState: createEmptyBlueprint("acme-saas") });
+    useStudioStore.getState().applyIncomingRevision({
+      project: "acme-saas",
+      revision: 3,
+      author: { type: "agent", id: "claude" },
+      ops: [{ opId: "a-1", type: "enable_brick", brickId: "multi-workspace", config: {} }],
+    } as never);
+    expect(navigations.length).toBeGreaterThan(0);
+    expect(navigations.every((n) => n.replace)).toBe(true);
+  });
+});
+
+describe("paths with ids holding / ? # %", () => {
+  const id = "a/b?c#d%e f";
+  it("encodes each id as one path segment", () => {
+    expect(hrefForState(navState({ activeNav: "data", selection: { kind: "entity", id } }))).toBe("/p/acme-saas/data/a%2Fb%3Fc%23d%25e%20f");
+  });
+
+  it("compares the browser's path and the router's parsed path in one encoding", () => {
+    const browser = "/p/acme-saas/data/a%2Fb%3Fc%23d%25e%20f";
+    // The router's parsed pathname decodes spaces and keeps %2F, %3F, %23 and %25.
+    const router = "/p/acme-saas/data/a%2Fb%3Fc%23d%25e f";
+    expect(canonicalPath(router)).toBe(browser);
+    expect(canonicalPath(browser)).toBe(browser);
+    expect(canonicalPath("/p/acme-saas/data/a%2Fb")).not.toBe(canonicalPath("/p/acme-saas/data/a/b"));
   });
 });

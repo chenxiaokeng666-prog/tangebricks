@@ -275,8 +275,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-real-urls-result.json": {
-      "sha256": "c028c0b6cddf3114f6fb7f9e2969e2170671c7918e86f99d52182130d8d7c93d",
-      "runTimestamp": "2026-12-03T20:52:17.687Z",
+      "sha256": "8271343ce97e6bce6b953932d7ff0b4771371eb188e9798900bed17662456638",
+      "runTimestamp": "2026-12-03T21:22:24.222Z",
       "status": "recorded"
     },
     "evidence/deployed/studio-reference-app-result.json": {

@@ -1,19 +1,19 @@
 {
   "story": "7.8",
-  "commandStartedAt": "2026-12-03T20:52:17.687Z",
-  "finishedAt": "2026-12-03T21:01:45.640Z",
+  "commandStartedAt": "2026-12-03T21:22:24.222Z",
+  "finishedAt": "2026-12-03T21:27:23.901Z",
   "completed": true,
   "mechanism": "studio-web built with vite (TanStack Router file routes, zod-validated search) -> one temporary Worker: main = apps/studio-api/src/index.ts, assets = apps/studio-web/dist with not_found_handling single-page-application and run_worker_first [/api/*, /mcp/*, /mcp], D1 STUDIO_DB with Studio migrations applied remotely, BLUEPRINT_DO, generated secrets, PX_ENVIRONMENT=preview -> npx playwright test --project live (apps/studio-web/e2e-live/real-urls.live.spec.ts and overview-tracer.live.spec.ts, STUDIO_LIVE_URL) in Chromium -> teardown from the ledger.",
   "names": {
-    "worker": "px-tangebricks-test-de96b493-studio",
-    "database": "px-tangebricks-test-de96b493-studio-db"
+    "worker": "px-tangebricks-test-588d61bf-studio",
+    "database": "px-tangebricks-test-588d61bf-studio-db"
   },
-  "url": "https://px-tangebricks-test-de96b493-studio.<account-subdomain>.workers.dev",
+  "url": "https://px-tangebricks-test-588d61bf-studio.<account-subdomain>.workers.dev",
   "attempts": {
     "total": 2,
     "first": {
       "passed": false,
-      "step": "real-urls.live: the data page's ledger sub-tab did not show because the spec's seed enabled no wallet brick (a spec seed gap; every earlier row had passed); the seed now enables credit-wallet"
+      "step": "real-urls.live: sign-up answered 500 from the auth API before any route was opened (the tracer spec's sign-up in the same run passed); the Worker was redeployed from the same ledger and the run repeated unchanged"
     },
     "second": {
       "passed": true
@@ -162,9 +162,9 @@
       ]
     },
     "overviewTracer": {
-      "project": "tracer-f79baa51",
+      "project": "tracer-331a7f90",
       "reload": {
-        "path": "/p/tracer-f79baa51/overview",
+        "path": "/p/tracer-331a7f90/overview",
         "status": 200,
         "contentType": "text/html"
       },
@@ -174,7 +174,7 @@
         "overviewTabCurrent": true
       },
       "spaFallback": {
-        "path": "/p/tracer-f79baa51/no-such-page",
+        "path": "/p/tracer-331a7f90/no-such-page",
         "status": 200,
         "contentType": "text/html"
       }
@@ -184,12 +184,12 @@
     "resources": [
       {
         "kind": "d1_database",
-        "name": "px-tangebricks-test-de96b493-studio-db",
+        "name": "px-tangebricks-test-588d61bf-studio-db",
         "status": "removed"
       },
       {
         "kind": "worker_script",
-        "name": "px-tangebricks-test-de96b493-studio",
+        "name": "px-tangebricks-test-588d61bf-studio",
         "status": "removed"
       }
     ],
@@ -198,5 +198,11 @@
       "d1DatabasesLeft": 0
     },
     "urlAfterTeardown": 404
+  },
+  "previousRun": {
+    "commandStartedAt": "2026-12-03T20:52:17.687Z",
+    "worker": "px-tangebricks-test-de96b493-studio",
+    "passed": true,
+    "note": "run on d8e6dd8f, before the review patches"
   }
 }

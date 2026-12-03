@@ -204,6 +204,20 @@ test.describe("real URLs", () => {
     await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
     await expect.poll(() => param(page, "proposal")).toBeNull();
 
+    // Rejected, then Back to the URL that named it: the param is dropped (a replace) and no later URL carries it.
+    await page.getByTestId("nav-tab-bricks").click();
+    await page.goto(`/p/${PROJECT}/bricks?proposal=${proposalId}`);
+    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("proposal-reject").click();
+    await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
+    await expect.poll(() => param(page, "proposal")).toBeNull();
+    await page.goBack();
+    await expect.poll(() => param(page, "proposal"), { timeout: 15_000 }).toBeNull();
+    await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
+    await page.getByTestId("nav-tab-data").click();
+    await expect.poll(() => path(page)).toMatch(new RegExp(`^/p/${PROJECT}/data`));
+    expect(param(page, "proposal")).toBeNull();
+
     await page.goto(`/p/${PROJECT}/bricks?proposal=prop_does_not_exist`);
     await expect(page.getByTestId("nav-tab-bricks")).toHaveAttribute("aria-current", "page", { timeout: 15_000 });
     await expect.poll(() => param(page, "proposal"), { timeout: 15_000 }).toBeNull();

@@ -154,6 +154,24 @@ export const legacySearchSchema = z.looseObject({
   benchmark: z.string().optional(),
 });
 
+/**
+ * One encoding for a path, whichever form it came in: the browser's (every reserved or non-ASCII character
+ * percent-encoded) or the router's parsed one (spaces and non-ASCII decoded, `%2F`, `%3F`, `%23`, `%25` kept). Each
+ * segment is decoded and encoded again with encodeURIComponent, so an id holding `/ ? # %` stays one segment.
+ */
+export function canonicalPath(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch {
+        return segment;
+      }
+    })
+    .join("/");
+}
+
 /** Same params and values, in any order. Used to tell a URL that needs correcting from one that is already canonical. */
 export function sameSearch(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const defined = (o: Record<string, unknown>) =>
