@@ -101,6 +101,14 @@
   --spacing-inspector-min: 320px;
   --spacing-inspector-max: 560px;
   --spacing-sheet-width: 640px;
+  --spacing-sheet-min: 560px;
+  --spacing-sheet-max: 720px;
+  --spacing-dialog-max: 480px;
+  --spacing-inbox-popup-width: 360px;
+  --spacing-palette-width: 600px;
+  --spacing-palette-list-height: 360px;
+  --spacing-code-block-height: 320px;
+  --spacing-stage-height: 480px;
   --spacing-page-max: 1080px;
 
   /* Breakpoints (DESIGN.md Layout): `<name>:` from the width up, `max-<name>:` below it */
@@ -265,6 +273,12 @@
 
 @utility raised {
   background: linear-gradient(180deg, #1a1c20 0%, #121417 100%);
+}
+
+/* Scrim (DESIGN.md Elevation, e4): the page behind a sheet or dialog, dimmed and blurred. */
+@utility scrim {
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(2px);
 }
 
 /* Motion (EXPERIENCE.md): duration-<name> sets a transition's duration; press moves a pressed button down. */

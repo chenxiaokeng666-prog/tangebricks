@@ -63,3 +63,17 @@ export const HIGHLIGHT_MS = tokens.motion.duration.highlight.$value.value;
 
 /** Hover changes light only (ring and surface), over the fast duration; nothing moves under reduced motion. */
 export const HOVER_MOTION = "transition duration-fast ease-out motion-reduce:transition-none";
+
+/**
+ * How e4 layers enter and leave: the scrim fades, and the panel fades plus 6px (a sheet from the right, a dialog from
+ * below), over the slow duration. Reduced motion keeps the fades only.
+ */
+export const SCRIM_MOTION = "transition-opacity duration-slow ease-out data-starting-style:opacity-0 data-ending-style:opacity-0";
+export const SHEET_MOTION =
+  "transition duration-slow ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 " +
+  "motion-safe:data-starting-style:translate-x-1.5 motion-safe:data-ending-style:translate-x-1.5 motion-reduce:transition-opacity";
+export const DIALOG_MOTION =
+  "transition duration-base ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 " +
+  "motion-safe:data-starting-style:translate-y-1.5 motion-safe:data-ending-style:translate-y-1.5 motion-reduce:transition-opacity";
+/** A floating card that mounts open (Inbox pop-up, toast content): it fades in plus 6px, or only fades. */
+export const ENTER_MOTION = "transition duration-slow ease-out starting:opacity-0 motion-safe:starting:-translate-y-1.5 motion-reduce:transition-opacity";
