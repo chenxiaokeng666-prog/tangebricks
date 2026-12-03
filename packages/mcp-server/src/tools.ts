@@ -942,6 +942,29 @@ async function loadBoundConnectionIds(db: D1Like, project: string, state: Bluepr
   return [...refs].sort();
 }
 
+/** A non-blocking note from validate_blueprint: it never changes `ready`. */
+interface BlueprintWarning {
+  code: "NO_AGENT_ACCESS";
+  message: string;
+}
+
+/**
+ * Story 1.35: an app that stores data but enables neither public-api-keys nor audit-trail has no path for any other
+ * agent or program (no API key, no /mcp). Builds from scratch keep these bricks opt-in, so this only nudges.
+ */
+function agentAccessWarnings(state: Pick<BlueprintState, "bricks" | "entities">): BlueprintWarning[] {
+  if (state.entities.length === 0) return [];
+  const enabled = new Set(state.bricks.map((b) => b.id));
+  if (enabled.has("public-api-keys") || enabled.has("audit-trail")) return [];
+  return [
+    {
+      code: "NO_AGENT_ACCESS",
+      message:
+        "No other agent or program can reach this app: it has no API keys and no /mcp. If anything outside should use it, enable public-api-keys and audit-trail (/mcp needs both).",
+    },
+  ];
+}
+
 const validateBlueprint: Tool = {
   name: "validate_blueprint",
   description: "Validate blueprint readiness.",
@@ -975,6 +998,7 @@ const validateBlueprint: Tool = {
     );
     const filteredNeeds = readiness.needs.filter((n) => n.code !== "UNBOUND_CONNECTION" || unboundIssuePaths.has(n.path));
     const assemblerNeeds = stillNeeds(args.project, state, catalog);
+    const warnings = agentAccessWarnings(state);
 
     return ok({
       project: args.project,
@@ -984,6 +1008,8 @@ const validateBlueprint: Tool = {
       needs: filteredNeeds,
       assemblerErrors: assemblerNeeds,
       issues: actionableIssues,
+      // Only when there is one: every validate answer counts against the MCP token budget.
+      ...(warnings.length > 0 ? { warnings } : {}),
     });
   },
 };
