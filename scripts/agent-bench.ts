@@ -1837,13 +1837,15 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
     if (revs.body.hasMore !== true || typeof next !== "number") break;
     before = next;
   }
+  // Story 1.36: only the agent's revisions count per stage, never the owner's template import (at or below the baseline).
+  const baselineRevision = ctx.baselineRevision ?? 0;
   const stages: Array<{ stage: string; present: boolean; ops: RegExp }> = [
-    { stage: "bricks", present: bricks.length > 0, ops: /^enable_brick$/ },
+    // Story 1.38: on a template start the bricks are already there, so the agent's brick work is removing the ones the
+    // brief does not need; a removal changes the brick set and counts. An empty start counts enable_brick only, as before.
+    { stage: "bricks", present: bricks.length > 0, ops: baselineRevision > 0 ? /^(enable|remove)_brick$/ : /^enable_brick$/ },
     { stage: "entities", present: entities.length > 0, ops: /entit|field/ },
     { stage: "workflows", present: workflows.length > 0, ops: /workflow|node|edge/ },
   ];
-  // Story 1.36: only the agent's revisions count per stage, never the owner's template import (at or below the baseline).
-  const baselineRevision = ctx.baselineRevision ?? 0;
   const agentRevisions = revisions.filter((r) => r.revision > baselineRevision);
   const stageResults = stages
     .filter((s) => s.present)
