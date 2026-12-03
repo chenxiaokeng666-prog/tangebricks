@@ -1,6 +1,7 @@
-// Generates src/design/tokens.css from src/design/tokens.json (AD-4): a Tailwind 4 `@theme` block plus the elevation
-// utility classes (`elev-sunk`, `elev-1` to `elev-4`). tokens.json is the only place design values live; tokens.css is
-// never edited by hand.
+// Generates src/design/tokens.css from src/design/tokens.json (AD-4): a Tailwind 4 `@theme` block, one type utility per
+// ramp role (`type-h1`: family, features, optical size, size, line height, tracking, weight, wrap), the elevation classes
+// (`elev-sunk`, `elev-1` to `elev-4`) and the material utilities (`platinum`). tokens.json is the only place design
+// values live; tokens.css is never edited by hand.
 //
 //   node apps/studio-web/scripts/build-tokens.ts           writes tokens.css
 //   node apps/studio-web/scripts/build-tokens.ts --check   exits 1 when tokens.css is not what tokens.json generates
@@ -81,6 +82,46 @@ function fontFamily(root: TokenGroup, value: unknown): string {
   return names.map((n) => (typeof n === "string" && /[\s]/.test(n) ? `"${n}"` : String(n))).join(", ");
 }
 
+/**
+ * Studio's own DTCG extension. On a font token: `opticalSize` (a number) pins Inter's opsz axis (Inter Display) and
+ * `fontFeatures` (OpenType tags) turns features on. On a typography token: `textWrap` (headings: `balance`).
+ */
+const STUDIO_EXTENSION = "com.tangebricks.studio";
+
+function studioExtension(token: Record<string, unknown>, key: string): unknown {
+  const ext = token.$extensions;
+  const studio = isRecord(ext) ? ext[STUDIO_EXTENSION] : undefined;
+  return isRecord(studio) ? studio[key] : undefined;
+}
+
+function opticalSize(token: Record<string, unknown>): number | undefined {
+  const size = studioExtension(token, "opticalSize");
+  if (size === undefined) return undefined;
+  if (typeof size !== "number") throw new Error(`opticalSize must be a number, got ${JSON.stringify(size)}`);
+  return size;
+}
+
+function fontFeatures(token: Record<string, unknown>): string | undefined {
+  const tags = studioExtension(token, "fontFeatures");
+  if (tags === undefined) return undefined;
+  if (!Array.isArray(tags) || tags.length === 0 || !tags.every((t) => typeof t === "string" && /^[a-z0-9]{4}$/.test(t))) {
+    throw new Error(`fontFeatures must be a list of four-character OpenType tags, got ${JSON.stringify(tags)}`);
+  }
+  return tags.map((t) => `"${t}"`).join(", ");
+}
+
+function textWrap(token: Record<string, unknown>): string | undefined {
+  const wrap = studioExtension(token, "textWrap");
+  if (wrap === undefined) return undefined;
+  if (typeof wrap !== "string" || !/^[a-z-]+$/.test(wrap)) throw new Error(`textWrap must be a CSS keyword, got ${JSON.stringify(wrap)}`);
+  return wrap;
+}
+
+/** The `font.<name>` a typography role's fontFamily refers to, or undefined when it is a literal family. */
+function fontTokenName(value: unknown): string | undefined {
+  return typeof value === "string" ? /^\{font\.([^.}]+)\}$/.exec(value)?.[1] : undefined;
+}
+
 function shadow(root: TokenGroup, value: unknown): string {
   const layers = resolveRef(root, value);
   if (!Array.isArray(layers)) throw new Error("a shadow token's value must be a list of layers");
@@ -122,14 +163,41 @@ export function buildTokensCss(tokens: TokenGroup): string {
   section("Colours (DESIGN.md colors)");
   for (const [name, token] of tokensOf(tokens.colors)) decl(`color-${name}`, color(tokens, token.$value));
 
-  section("Font families");
-  for (const [name, token] of tokensOf(tokens.font)) decl(`font-${name}`, fontFamily(tokens, token.$value));
+  section("Font families (Fontsource, self-hosted); an optical size pins Inter's opsz axis; OpenType features");
+  const fontsWithOpsz = new Set<string>();
+  const fontsWithFeatures = new Set<string>();
+  for (const [name, token] of tokensOf(tokens.font)) {
+    decl(`font-${name}`, fontFamily(tokens, token.$value));
+    const features = fontFeatures(token);
+    if (features !== undefined) {
+      decl(`font-${name}--font-feature-settings`, features);
+      fontsWithFeatures.add(name);
+    }
+    const opsz = opticalSize(token);
+    if (opsz !== undefined) {
+      decl(`font-${name}--font-variation-settings`, `"opsz" ${round(opsz)}`);
+      fontsWithOpsz.add(name);
+    }
+  }
 
   section("Type ramp (DESIGN.md typography): text-<role> sets size, line height, tracking and weight");
+  const typeUtilities: string[] = [];
   for (const [name, token] of tokensOf(tokens.typography)) {
     const t = token.$value;
     if (!isRecord(t)) throw new Error(`typography.${name} is not a composite`);
-    fontFamily(tokens, t.fontFamily);
+    // Tailwind's --text-* sub-properties carry no font family, so each role also gets a `type-<role>` utility that sets
+    // the whole role. A font token's family is a var(), so `font-<name>` and `type-<role>` never disagree.
+    const family = fontFamily(tokens, t.fontFamily);
+    const fontName = fontTokenName(t.fontFamily);
+    const body = [`  font-family: ${fontName !== undefined ? `var(--font-${fontName})` : family};`];
+    if (fontName !== undefined && fontsWithFeatures.has(fontName)) body.push(`  font-feature-settings: var(--font-${fontName}--font-feature-settings);`);
+    if (fontName !== undefined && fontsWithOpsz.has(fontName)) body.push(`  font-variation-settings: var(--font-${fontName}--font-variation-settings);`);
+    body.push(`  font-size: var(--text-${name});`, `  line-height: var(--text-${name}--line-height);`);
+    if (t.letterSpacing !== undefined) body.push(`  letter-spacing: var(--text-${name}--letter-spacing);`);
+    body.push(`  font-weight: var(--text-${name}--font-weight);`);
+    const wrap = textWrap(token);
+    if (wrap !== undefined) body.push(`  text-wrap: ${wrap};`);
+    typeUtilities.push(`@utility type-${name} {\n${body.join("\n")}\n}`);
     decl(`text-${name}`, dimension(tokens, t.fontSize));
     decl(`text-${name}--line-height`, dimension(tokens, t.lineHeight));
     if (t.letterSpacing !== undefined) decl(`text-${name}--letter-spacing`, dimension(tokens, t.letterSpacing));
@@ -160,6 +228,13 @@ export function buildTokensCss(tokens: TokenGroup): string {
     utilities.push(`@utility elev-${level} {\n  background: ${background(tokens, bg)};\n  box-shadow: ${shadow(tokens, sh.$value)};\n}`);
   }
 
+  const materials: string[] = [];
+  for (const [name, token] of tokensOf(tokens.material)) {
+    const bg = token.background;
+    if (!isRecord(bg)) throw new Error(`material.${name} needs a background`);
+    materials.push(`@utility ${name} {\n  background: ${background(tokens, bg)};\n}`);
+  }
+
   return [
     "/*",
     " * Generated from tokens.json by apps/studio-web/scripts/build-tokens.ts. Do not edit: change tokens.json and run",
@@ -169,8 +244,14 @@ export function buildTokensCss(tokens: TokenGroup): string {
     ...theme,
     "}",
     "",
+    "/* Type ramp roles (DESIGN.md Typography): type-<role> sets family, features, optical size, size, line height, tracking, weight, wrap. */",
+    typeUtilities.join("\n\n"),
+    "",
     "/* Elevation (DESIGN.md Elevation & Depth): background plus ring, edge and shadow layers. */",
     utilities.join("\n\n"),
+    "",
+    "/* Materials (DESIGN.md Colors): platinum is a vertical gradient, used only on actions and checked states. */",
+    materials.join("\n\n"),
     "",
   ].join("\n");
 }

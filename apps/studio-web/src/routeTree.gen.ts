@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
 import { Route as SplatRouteImport } from "./routes/$";
+import { Route as GalleryRouteImport } from "./routes/[_]gallery";
 import { Route as PProjectOverviewRouteImport } from "./routes/p.$project.overview";
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const SplatRoute = SplatRouteImport.update({
   path: "/$",
   getParentRoute: () => rootRouteImport,
 } as any);
+const GalleryRoute = GalleryRouteImport.update({
+  id: "/_gallery",
+  path: "/_gallery",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const PProjectOverviewRoute = PProjectOverviewRouteImport.update({
   id: "/p/$project/overview",
   path: "/p/$project/overview",
@@ -32,30 +38,34 @@ const PProjectOverviewRoute = PProjectOverviewRouteImport.update({
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
   "/$": typeof SplatRoute;
+  "/_gallery": typeof GalleryRoute;
   "/p/$project/overview": typeof PProjectOverviewRoute;
 }
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
   "/$": typeof SplatRoute;
+  "/_gallery": typeof GalleryRoute;
   "/p/$project/overview": typeof PProjectOverviewRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof IndexRoute;
   "/$": typeof SplatRoute;
+  "/_gallery": typeof GalleryRoute;
   "/p/$project/overview": typeof PProjectOverviewRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
-  fullPaths: "/" | "/$" | "/p/$project/overview";
+  fullPaths: "/" | "/$" | "/_gallery" | "/p/$project/overview";
   fileRoutesByTo: FileRoutesByTo;
-  to: "/" | "/$" | "/p/$project/overview";
-  id: "__root__" | "/" | "/$" | "/p/$project/overview";
+  to: "/" | "/$" | "/_gallery" | "/p/$project/overview";
+  id: "__root__" | "/" | "/$" | "/_gallery" | "/p/$project/overview";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   SplatRoute: typeof SplatRoute;
+  GalleryRoute: typeof GalleryRoute;
   PProjectOverviewRoute: typeof PProjectOverviewRoute;
 }
 
@@ -75,6 +85,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof SplatRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/_gallery": {
+      id: "/_gallery";
+      path: "/_gallery";
+      fullPath: "/_gallery";
+      preLoaderRoute: typeof GalleryRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/p/$project/overview": {
       id: "/p/$project/overview";
       path: "/p/$project/overview";
@@ -88,6 +105,7 @@ declare module "@tanstack/react-router" {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
+  GalleryRoute: GalleryRoute,
   PProjectOverviewRoute: PProjectOverviewRoute,
 };
 export const routeTree = rootRouteImport
