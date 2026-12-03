@@ -96,6 +96,8 @@
   --spacing-badge-height: 18px;
   --spacing-status-dot: 6px;
   --spacing-topbar-height: 52px;
+  --spacing-search-min: 150px;
+  --spacing-search-max: 320px;
   --spacing-sidebar-width: 236px;
   --spacing-inspector-width: 384px;
   --spacing-inspector-min: 320px;
@@ -279,6 +281,12 @@
 @utility scrim {
   background: rgb(0 0 0 / 0.55);
   backdrop-filter: blur(2px);
+}
+
+/* Bar (DESIGN.md Elevation rules): the top bar and canvas toolbars, translucent black with a backdrop blur. */
+@utility bar {
+  background: rgb(0 0 0 / 0.72);
+  backdrop-filter: blur(12px);
 }
 
 /* Motion (EXPERIENCE.md): duration-<name> sets a transition's duration; press moves a pressed button down. */

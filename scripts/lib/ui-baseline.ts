@@ -31,9 +31,9 @@ const COMMENT =
 
 /**
  * New code starts with zero baseline entries (story 7.2): files under these folders of apps/studio-web may not appear
- * in the lint section, except the legacy fallback routes, which render the legacy app.
+ * in the lint section, except the legacy fallback routes, which render the legacy app. Story 7.7 added src/shell/.
  */
-const NEW_CODE_DIRS = ["src/ui/", "src/design/", "src/routes/", "src/pages/"];
+const NEW_CODE_DIRS = ["src/ui/", "src/design/", "src/routes/", "src/pages/", "src/shell/"];
 const LEGACY_FALLBACK_ROUTES = new Set(["src/routes/index.tsx", "src/routes/$.tsx"]);
 
 export function isNewCodeFile(file: string): boolean {

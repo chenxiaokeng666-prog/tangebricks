@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { currentProject, newProject } from "./shell-helpers.ts";
 
 test.describe("Editable Workflow Canvas: searchable palette, typed-port validation, copy/paste, undo, and F5 persistence (Real Backend)", () => {
   test("creates a workflow, adds trigger + logic + data nodes from palette, enforces single trigger, blocks incompatible port connections, connects valid wires, copy-pastes & undoes deletion, auto-layouts, and persists across F5 reload", async ({
@@ -14,9 +15,9 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // Create a dedicated empty project for Workflow Canvas E2E
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
-    const createdProjectSlug = await page.getByTestId("project-selector").inputValue();
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const createdProjectSlug = await currentProject(page);
     expect(createdProjectSlug).toMatch(/^project-\d+$/);
 
     // Navigate to Workflows view
@@ -28,7 +29,7 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await page.getByTestId("new-workflow-name-input").fill("Invoice Processing DAG");
     await page.getByTestId("create-workflow-confirm").click();
 
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r1");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
     await expect(page.getByTestId("workflow-selector-card-wf-invoice-processing-dag")).toBeVisible();
 
     // 2. Search palette for "webhook" and add core.webhook trigger node
@@ -37,7 +38,7 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await page.getByTestId("palette-add-node-core.webhook").click();
 
     await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r2");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r2");
 
     // Verify single-trigger limit warning & disabled trigger button
     await expect(page.getByTestId("palette-trigger-limit-warning")).toBeVisible();
@@ -47,15 +48,15 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await paletteSearch.fill("");
     await page.getByTestId("palette-add-node-core.math").click();
     await expect(page.getByTestId("canvas-node-node-math-2")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r3");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r3");
 
     await page.getByTestId("palette-add-node-core.loop").click();
     await expect(page.getByTestId("canvas-node-node-loop-3")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r4");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r4");
 
     await page.getByTestId("palette-add-node-core.field_map").click();
     await expect(page.getByTestId("canvas-node-node-field-map-4")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r5");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r5");
 
     // 4. Verify computed styles and non-overlapping bounding boxes on palette and canvas nodes
     const layoutGeometry = await page.evaluate(() => {
@@ -101,13 +102,13 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await expect(page.getByTestId("port-validation-error-banner")).toHaveCount(0);
     await expect(page.getByTestId("wire-connect-button")).toBeEnabled();
     await page.getByTestId("wire-connect-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r6");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r6");
 
     // Connect core.field_map (out:object) -> core.math (in:any)
     await page.getByTestId("wire-source-select").selectOption("node-field-map-4::out");
     await page.getByTestId("wire-target-select").selectOption("node-math-2::in");
     await page.getByTestId("wire-connect-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r7");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r7");
 
     // 7. Copy and Paste node-math-2 -> generates fresh ID and offset coordinates
     // The checkbox's checked state comes from React Flow's node store, which updates one render after the click;
@@ -119,26 +120,26 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await page.getByTestId("canvas-paste-button").click();
 
     await expect(page.getByTestId("canvas-node-node-math-2-copy-1")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r8");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r8");
 
     // 8. Delete selected node -> verify Undo toast -> click Undo to restore node
     await page.getByTestId("delete-selected-button").click();
     await expect(page.getByTestId("canvas-node-node-math-2-copy-1")).toHaveCount(0);
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r9");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r9");
     await expect(page.getByTestId("canvas-undo-toast")).toBeVisible();
 
     await page.getByTestId("canvas-undo-toast-button").click();
     await expect(page.getByTestId("canvas-node-node-math-2-copy-1")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r10");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r10");
 
     // 9. Run Auto-Layout and verify revision advances while nodes stay non-overlapping
     await page.getByTestId("workflow-autolayout-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r11");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r11");
 
     // 10. Reload page (F5) and verify workflow, nodes, edges, and positions persist from BlueprintDO
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue(createdProjectSlug);
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", createdProjectSlug);
 
     await page.getByTestId("nav-tab-workflows").click();
     await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();

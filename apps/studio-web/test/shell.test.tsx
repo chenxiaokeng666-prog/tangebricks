@@ -1,9 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
+import { openMenu } from "./top-bar-helpers.ts";
 
 const sampleBlueprint: BlueprintState = {
   ...PRESET_BLUEPRINTS["b2b-workspace-app"]!,
@@ -87,12 +89,14 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     });
 
     expect(fetchSpy).toHaveBeenCalled();
-    expect(screen.getByTestId("role-badge").textContent).toBe("Owner");
-    expect(screen.getByTestId("env-badge").textContent).toBe("Draft");
+    // Story 7.7: the role is in the account menu, beside the org; nothing is live yet.
+    expect(screen.getByTestId("env-chip").textContent).toContain("Preview · Not deployed");
     expect(screen.getByTestId("sync-status-chip").textContent).toContain("Live");
+    await openMenu("account-menu-trigger");
+    expect(screen.getByTestId("account-org-org_acme").textContent).toContain("Owner");
   });
 
-  it("2. renders organization role badges (Owner, Admin, Builder, Viewer) and enforces Viewer read-only banner and disabled create/mutate actions (AC 3, AC 4, AC 6)", () => {
+  it("2. shows the role in each org (Owner, Admin, Builder, Viewer) and enforces Viewer read-only banner and disabled create/mutate actions (AC 3, AC 4, AC 6)", async () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "viewer@example.com", name: "Meera Viewer" },
       orgs: [
@@ -106,35 +110,46 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     });
 
     render(<StudioApp />);
+    const user = userEvent.setup();
 
-    expect(screen.getByTestId("role-badge").textContent).toBe("Owner");
+    // Story 7.7: the account menu switches org and says the role in each; the current org is checked.
+    const switchOrg = async (orgId: string, role: string) => {
+      await openMenu("account-menu-trigger");
+      const option = screen.getByTestId(`account-org-${orgId}`);
+      expect(option.textContent).toContain(role);
+      await user.click(option);
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await openMenu("account-menu-trigger");
+      expect(screen.getByTestId(`account-org-${orgId}`).getAttribute("aria-checked")).toBe("true");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    };
+
+    await openMenu("account-menu-trigger");
+    expect(screen.getByTestId("account-org-org_owner").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("account-org-org_owner").textContent).toContain("Owner");
+    await user.keyboard("{Escape}");
     expect(screen.queryByTestId("viewer-readonly-banner")).toBeNull();
-    expect((screen.getByTestId("new-project-button") as HTMLButtonElement).disabled).toBe(false);
+    await openMenu("project-switcher");
+    expect(screen.getByTestId("new-project-button").getAttribute("aria-disabled")).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
-    // Switch to Admin org
-    fireEvent.change(screen.getByTestId("org-selector"), {
-      target: { value: "org_admin" },
-    });
-    expect(screen.getByTestId("role-badge").textContent).toBe("Admin");
-
-    // Switch to Builder org
-    fireEvent.change(screen.getByTestId("org-selector"), {
-      target: { value: "org_builder" },
-    });
-    expect(screen.getByTestId("role-badge").textContent).toBe("Builder");
-
-    // Switch to Viewer org
-    fireEvent.change(screen.getByTestId("org-selector"), {
-      target: { value: "org_viewer" },
-    });
-    expect(screen.getByTestId("role-badge").textContent).toBe("Viewer");
+    await switchOrg("org_admin", "Admin");
+    await switchOrg("org_builder", "Builder");
+    await switchOrg("org_viewer", "Viewer");
 
     const banner = screen.getByTestId("viewer-readonly-banner");
     expect(banner.textContent).toContain("Read-only access (Viewer role)");
 
-    const newProjectBtn = screen.getByTestId("new-project-button") as HTMLButtonElement;
-    expect(newProjectBtn.disabled).toBe(true);
-    expect(newProjectBtn.getAttribute("title")).toContain("Viewer role cannot create or mutate projects");
+    // A viewer: Deploy and New project are disabled, each saying why.
+    const deploy = screen.getByTestId("deploy-button");
+    expect(deploy.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(deploy.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Viewers can't deploy");
+    const menu = await openMenu("project-switcher");
+    const newProject = within(menu).getByTestId("new-project-button");
+    expect(newProject.getAttribute("aria-disabled")).toBe("true");
+    expect(newProject.textContent).toContain("Viewers can't create projects");
   });
 
   it("3. switches Main Area views via the Left Navigation Rail and preserves layout with skeleton loading states (AC 4, AC 6)", () => {
@@ -215,7 +230,7 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     expect(screen.getByTestId("right-dock")).toBeDefined();
   });
 
-  it("5. opens Ctrl/Cmd+K Command Palette, searches across bricks/entities/workflows/nodes/revisions, and navigates + opens Inspector on selection (AC 5, AC 6)", () => {
+  it("5. opens Ctrl/Cmd+K Command Palette, searches across pages, bricks, tables, workflows and steps, and navigates + opens Inspector on selection (AC 5, AC 6)", async () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
       orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
@@ -235,29 +250,29 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
 
     render(<StudioApp />);
 
-    // Trigger Ctrl+K on window
-    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    expect(screen.getByTestId("command-palette-modal")).toBeDefined();
-
-    const searchInput = screen.getByTestId("command-palette-input");
-    fireEvent.change(searchInput, { target: { value: "projects" } });
-
-    const entityResult = screen.getByTestId("command-palette-item-entity:projects");
-    expect(entityResult).toBeDefined();
-    fireEvent.click(entityResult);
+    // Story 7.7: Ctrl+K opens the command palette (7.6), fed with the store's pages, bricks, tables, workflows and steps
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = () => screen.findByRole("dialog", { name: "Command palette" });
+    const searchInput = within(await palette()).getByRole("combobox");
+    await user.type(searchInput, "projects");
+    const entityResult = await screen.findByRole("option", { name: /^projects/ });
+    expect(within(await palette()).getByRole("group", { name: "Data tables" })).toBeTruthy();
+    await user.click(entityResult);
 
     // Command palette closes, activeNav switches to "data", and Inspector opens entity "projects"
-    expect(screen.queryByTestId("command-palette-modal")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull());
     expect(screen.getByTestId("view-data")).toBeDefined();
     expect(screen.getByTestId("inspector-entity-detail").textContent).toContain("Entity: projects");
 
-    // Reopen Command Palette and navigate to a workflow node via keyboard Enter
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    const searchInput2 = screen.getByTestId("command-palette-input");
-    fireEvent.change(searchInput2, { target: { value: "Send Welcome Alert" } });
-    fireEvent.keyDown(screen.getByTestId("command-palette-modal"), { key: "Enter" });
+    // Reopen it from the top bar's search and open a workflow step with Enter
+    await user.click(screen.getByTestId("topbar-search"));
+    const searchInput2 = within(await palette()).getByRole("combobox");
+    await user.type(searchInput2, "Send Welcome Alert");
+    await screen.findByRole("option", { name: /Send Welcome Alert/ });
+    await user.keyboard("{Enter}");
 
-    expect(screen.getByTestId("view-workflows")).toBeDefined();
+    await waitFor(() => expect(screen.getByTestId("view-workflows")).toBeDefined());
     expect(screen.getByTestId("inspector-node-detail").textContent).toContain("Send Welcome Alert");
   });
 });

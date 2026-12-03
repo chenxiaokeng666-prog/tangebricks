@@ -26,7 +26,7 @@ test.describe("Overview route", () => {
     await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("nav-tab-overview")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
     expect(new URL(page.url()).pathname).toBe("/p/acme-saas/overview");
 
     await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
@@ -105,7 +105,7 @@ test.describe("Overview route", () => {
   test("an old /?nav=data link redirects to the data page's URL", async ({ page }) => {
     await signInAsAlice(page);
     const topbarHeight = await page.getByTestId("studio-topbar").evaluate((el) => el.getBoundingClientRect().height);
-    expect(topbarHeight).toBe(56);
+    expect(topbarHeight).toBe(52);
 
     await page.goto("/?nav=data");
     await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });

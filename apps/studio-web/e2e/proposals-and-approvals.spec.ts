@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { e2eOwnerApi, e2eProjectToken } from "./project-token.ts";
+import { pickProject } from "./shell-helpers.ts";
 
 // AD-V8 / R56 ("done when"): an MCP edit becomes a proposal that a person reviews and accepts in Studio before the
 // blueprint changes; an MCP deploy is refused with APPROVAL_REQUIRED until a person approves it in Studio; the retry with
@@ -51,8 +52,8 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     await page.getByTestId("auth-password-input").fill("password12345");
     await page.getByTestId("auth-submit-button").click();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("project-selector").selectOption(PROJECT);
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${baseRevision}`);
+    await pickProject(page, PROJECT);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${baseRevision}`);
 
     // 1. The agent edits without a mode: a pending proposal; the live blueprint does not change.
     const proposed = await mcp("apply_ops", {
@@ -67,13 +68,13 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     expect(proposed.isError).toBe(false);
     expect(proposed.json.status).toBe("pending");
     await expect(page.getByTestId("pending-proposals-banner")).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${baseRevision}`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${baseRevision}`);
 
     // 2. Alice reviews the diff and accepts (merges) it: the blueprint now has the change.
     await page.getByTestId("review-latest-proposal-button").click();
     await expect(page.getByTestId("proposal-review-bar")).toBeVisible();
     await page.getByTestId("proposal-accept-all").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${baseRevision + 1}`, { timeout: 5_000 });
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${baseRevision + 1}`, { timeout: 5_000 });
     const state = await e2eOwnerApi(`/api/projects/${PROJECT}`);
     expect(((state.body.state as { entities: Array<{ name: string }> }).entities ?? []).map((e) => e.name)).toContain("notes");
 

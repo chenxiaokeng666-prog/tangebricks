@@ -171,6 +171,17 @@ describe("design tokens", () => {
     expect(() => buildTokensCss(tokens)).toThrow(/scrim/);
   });
 
+  // Story 7.7: the top bar is translucent black with a 12px backdrop blur, and its search shrinks from 320px to 150px.
+  it("has the bar utility and the search widths", () => {
+    const css = committed();
+    expect(css).toContain("--spacing-search-min: 150px;");
+    expect(css).toContain("--spacing-search-max: 320px;");
+    expect(css).toContain("@utility bar {\n  background: rgb(0 0 0 / 0.72);\n  backdrop-filter: blur(12px);\n}");
+    const tokens = readTokens() as { bar?: unknown };
+    delete tokens.bar;
+    expect(() => buildTokensCss(tokens)).toThrow(/bar/);
+  });
+
   it("changing a font family or a platinum colour in tokens.json changes tokens.css", () => {
     const tokens = readTokens() as {
       font: Record<string, { $value: string[] }>;

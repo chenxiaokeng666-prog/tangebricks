@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
 
 test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and dynamic data-driven ports (Real Backend)", () => {
   test("builds 'When invoice created -> if status == paid -> format & send email to customer_email' with zero typed '{{' expressions and persists across F5 reload", async ({
@@ -14,9 +15,9 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // Create a dedicated empty project for Data-Pill Picker E2E
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
-    const createdProjectSlug = await page.getByTestId("project-selector").inputValue();
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const createdProjectSlug = await currentProject(page);
     expect(createdProjectSlug).toMatch(/^project-\d+$/);
 
     // 1. Navigate to Data (Entities) view, turn on dynamic-entities, and create `invoices` entity
@@ -24,7 +25,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await expect(page.getByTestId("view-data")).toBeVisible();
 
     await page.getByTestId("turn-on-dynamic-entities-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r1");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     await page.getByTestId("new-entity-button").click();
     await page.getByTestId("entity-name-input").fill("invoices");
@@ -158,10 +159,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
-    const projectSelect = page.getByTestId("project-selector");
-    if ((await projectSelect.inputValue()) !== createdProjectSlug) {
-      await projectSelect.selectOption(createdProjectSlug);
-    }
+    await pickProject(page, createdProjectSlug);
 
     await page.getByTestId("nav-tab-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { pickProject } from "./shell-helpers.ts";
 
 // Story 0.11: brick tiers are derived honestly and recorded in evidence/brick-tiers.json. The badges must show exactly
 // that tier, so the expected text is read from the evidence rather than hard-coded.
@@ -33,7 +34,7 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
-    // Verify Top Bar computed height is 56px and 3-panel shell lays out horizontally with non-zero bounding boxes (AC 1)
+    // Verify Top Bar computed height is 52px (story 7.7) and 3-panel shell lays out horizontally with non-zero bounding boxes (AC 1)
     const layoutMetrics = await page.evaluate(() => {
       const topbar = document.querySelector('[data-testid="studio-topbar"]');
       const leftNav = document.querySelector('[data-testid="studio-left-nav"]');
@@ -48,14 +49,14 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
       };
     });
     expect(layoutMetrics).not.toBeNull();
-    expect(layoutMetrics!.topbarHeight).toBe("56px");
+    expect(layoutMetrics!.topbarHeight).toBe("52px");
     expect(layoutMetrics!.leftBox.width).toBeGreaterThan(200);
     expect(layoutMetrics!.mainBox.width).toBeGreaterThan(400);
     expect(layoutMetrics!.rightBox.width).toBeGreaterThan(200);
     expect(layoutMetrics!.leftBox.x).toBeLessThan(layoutMetrics!.mainBox.x);
     expect(layoutMetrics!.mainBox.x).toBeLessThan(layoutMetrics!.rightBox.x);
 
-    await page.getByTestId("project-selector").selectOption("acme-saas");
+    await pickProject(page, "acme-saas");
 
     // 1. Overview & Backend Map
     await expect(page.getByTestId("overview-backend-map")).toBeVisible();

@@ -12,7 +12,7 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
 
     // 2. Story 17: the project's data lives in its own data store, the active preview sandbox D1 (never STUDIO_DB).
     // Deploy a preview sandbox, then seed 10 rows in workspace_A and 10 in workspace_B into the blueprint's invoices

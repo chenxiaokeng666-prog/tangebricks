@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioShell } from "../src/components/StudioShell.tsx";
 import { MAX_UNDO_STACK_DEPTH, useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG, applyStudioOps, computeStudioReadiness, computeStudioValidationIssues, createEmptyBlueprintState } from "../src/types.ts";
 import type { BlueprintState, RevisionSummary } from "../src/types.ts";
+import { openEnvironmentMenu } from "./top-bar-helpers.ts";
 
 describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
   beforeEach(() => {
@@ -99,12 +101,13 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
 
     render(<StudioShell />);
 
-    // Top bar readiness badge shows 1 issue
-    const badge = screen.getByTestId("readiness-badge");
+    // The environment chip's menu says 1 issue (story 7.7: the readiness badge moved there)
+    await openEnvironmentMenu();
+    const badge = screen.getByTestId("env-menu-readiness");
     expect(badge.textContent).toContain("1 issue");
 
-    // Click the readiness badge to open the Issues Drawer
-    fireEvent.click(badge);
+    // Its readiness line opens the Issues Drawer
+    await userEvent.setup().click(badge);
     const drawer = screen.getByTestId("studio-issues-drawer");
     expect(drawer).toBeTruthy();
     expect(drawer.textContent).toContain("deleted_node");
@@ -126,8 +129,9 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
     fireEvent.change(tplInput, { target: { value: "Hello valid world" } });
     fireEvent.click(screen.getByTestId("inspector-node-save"));
 
+    await openEnvironmentMenu();
     await waitFor(() => {
-      expect(screen.getByTestId("readiness-badge").textContent).toContain("Ready");
+      expect(screen.getByTestId("env-menu-readiness").textContent).toContain("Ready");
     });
   });
 
@@ -260,8 +264,8 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
     expect(useStudioStore.getState().undoStack.length).toBe(3);
     expect(useStudioStore.getState().projectState?.workflows[0]?.nodes.find((n) => n.id === "node-http-1")?.label).toBe("Call Webhook v2");
 
-    // Undo all 3 steps via Top Bar Undo button + Ctrl+Z
-    fireEvent.click(screen.getByTestId("topbar-undo-button"));
+    // Undo all 3 steps via the page toolbar's Undo button + Ctrl+Z
+    fireEvent.click(screen.getByTestId("undo-button"));
     await waitFor(() => {
       expect(useStudioStore.getState().projectState?.workflows[0]?.nodes.find((n) => n.id === "node-http-1")?.label).toBe("Call Webhook");
     });
@@ -277,7 +281,7 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
     });
 
     // Redo all 3 steps via Redo button + Ctrl+Shift+Z
-    fireEvent.click(screen.getByTestId("topbar-redo-button"));
+    fireEvent.click(screen.getByTestId("redo-button"));
     await waitFor(() => {
       expect(useStudioStore.getState().projectState?.workflows[0]?.nodes.some((n) => n.id === "node-http-1")).toBe(true);
     });

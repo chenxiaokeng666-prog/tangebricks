@@ -3,9 +3,10 @@ import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { Command, defaultFilter } from "cmdk";
 import { useEffect, useRef, useState } from "react";
+import type { ComponentPropsWithRef } from "react";
 import { WELL_CLASS } from "./input.tsx";
 import { isModalLayerOpen, registerOpenLayer } from "./lib/layers.ts";
-import { DIALOG_MOTION, SCRIM_MOTION, cn } from "./lib/utils.ts";
+import { DIALOG_MOTION, FOCUS_RING, HOVER_MOTION, SCRIM_MOTION, cn } from "./lib/utils.ts";
 
 // Command palette (component-specs 19; cmdk): Ctrl+K (Cmd+K on a Mac) opens it from anywhere. Empty, it shows recent
 // items; typing shows the matching results grouped (pages, bricks, tables, workflows, steps, changes, actions), with
@@ -186,5 +187,41 @@ export function CommandPalette({
         </DialogPrimitive.Viewport>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  );
+}
+
+export interface PaletteTriggerProps extends Omit<ComponentPropsWithRef<"button">, "children" | "className"> {
+  /** The words in the well. */
+  label?: string;
+  /** Layout classes only (its width comes from its container, between the search-min and search-max tokens). */
+  className?: string;
+}
+
+/**
+ * The search well that opens the command palette (DESIGN.md Components, Top bar: search, sunk). It looks like a field
+ * but is a button: the typing happens in the palette. Ctrl+K is shown on the right and hides below 1180px; the well
+ * shrinks first as the window narrows, down to 150px.
+ */
+export function PaletteTrigger({ label = "Search", className, type = "button", ...props }: PaletteTriggerProps) {
+  return (
+    <button
+      {...props}
+      type={type}
+      aria-keyshortcuts="Control+K Meta+K"
+      data-slot="palette-trigger"
+      className={cn(
+        "flex h-control-height w-full max-w-search-max min-w-search-min items-center gap-2 rounded elev-sunk px-2.5 whitespace-nowrap",
+        "type-body text-text-muted hover:ring-1 hover:ring-border-2 hover:text-text-secondary",
+        HOVER_MOTION,
+        FOCUS_RING,
+        className,
+      )}
+    >
+      <MagnifyingGlassIcon size={16} aria-hidden="true" className="shrink-0" />
+      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      <kbd aria-hidden="true" className="shrink-0 rounded-sm elev-sunk px-1 type-micro text-text-secondary max-hints:hidden">
+        Ctrl+K
+      </kbd>
+    </button>
   );
 }

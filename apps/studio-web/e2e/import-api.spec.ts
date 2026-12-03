@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { stubImportApi } from "./import-api-stubs.ts";
+import { pickProject } from "./shell-helpers.ts";
 
 // Story 6.13: import your own API from Studio: paste a spec URL, see the report, choose operations, acknowledge the
 // losses, approve (the same proposal the MCP import_api tool creates, accepted by this human session), and the imported
@@ -17,8 +18,7 @@ async function signInAsAlice(page: Page) {
     await page.getByTestId("auth-submit-button").click();
   }
   await expect(shell).toBeVisible({ timeout: 15_000 });
-  const projectSelect = page.getByTestId("project-selector");
-  if ((await projectSelect.inputValue()) !== "acme-saas") await projectSelect.selectOption("acme-saas");
+  await pickProject(page, "acme-saas");
 }
 
 test("Story 6.13: import an API from a spec URL, review the report, acknowledge and approve", async ({ page }) => {

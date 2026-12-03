@@ -72,6 +72,12 @@ The tells check (`e2e/tells.spec.ts`) renders `/_gallery` and each legacy page (
 
 The existing axe checks run on every page too. Add each new route to the tells check and to an axe test.
 
+### The top bar and the legacy page toolbar
+
+- `src/shell/` holds the shell's parts. They are built from `src/ui/` and take props, so the gallery can show them; `StudioShell` reads the store and passes the data.
+- The top bar holds exactly the brand, the project switcher, the environment chip, search, Deploy and the account menu. Never add a control or a badge to it. A new environment signal goes in the environment chip's menu (`src/shell/environment-chip.tsx`), with a calm line for when there is nothing to report.
+- The legacy page toolbar (`src/shell/legacy-page-toolbar.tsx`) is a strip at the top of the main area for the old top bar's controls that have no page of their own yet. Its list is closed: undo, redo, Follow AI, sync status and presence. Never add an item. A later epic removes an item when its control moves to its page, updates `LEGACY_PAGE_TOOLBAR_ITEMS` and this list, and deletes the strip with its last item.
+
 ### From DESIGN.md, in short
 
 - Pure black page. Depth comes from light (surface steps, hairline rings, sunk wells), not from heavy shadows.
@@ -99,7 +105,7 @@ pnpm --filter @tangebricks/studio-web routes:check      # routeTree.gen.ts is cu
 - The checks pass while every count is at or below its baseline. They fail when a count grows or a new file/rule or page/tell pair appears, and the failure names the file and line, or the page and element.
 - The file may only shrink. `pnpm lint:studio-ui` compares it with the baseline at the base revision, and an added entry or a raised count fails. The base is `--base <rev>` (or `--base=<rev>`, or `UI_BASELINE_BASE`) when given; a named base that does not resolve, has no `ui-baseline.json` or holds one that does not parse fails the lint. Otherwise the base is the merge base with the pull request's target, then with `origin/main`, and the check is skipped with a message when neither has the file.
 - Until `ui-baseline.json` is on main, the default bases do not have it, so the shrink-only guard only runs when you set `UI_BASELINE_BASE=ui/studio-redesign`.
-- New code starts with none. Files under `src/ui/`, `src/design/`, `src/routes/` (except the legacy fallback routes `index.tsx` and `$.tsx`) and `src/pages/` may not have lint entries. Only the legacy pages (`/?nav=...` and the Overview route, which still renders the legacy Overview) may have tells entries.
+- New code starts with none. Files under `src/ui/`, `src/design/`, `src/routes/` (except the legacy fallback routes `index.tsx` and `$.tsx`), `src/pages/` and `src/shell/` may not have lint entries. Only the legacy pages (`/?nav=...` and the Overview route, which still renders the legacy Overview) may have tells entries.
 - When you fix a legacy violation, lower the baseline in the same change: run `pnpm lint:studio-ui --update` for the lint, and `UI_BASELINE_UPDATE=1 npx playwright test apps/studio-web/e2e/tells.spec.ts` for the tells. Both only lower counts. They never add or raise one.
 - `UI_BASELINE_UPDATE=init` is different: it lowers counts and also adds today's counts for any legacy page that has no tells entry yet. It created the baseline. Do not use it to make a check pass. The tells spec fails on any other value of `UI_BASELINE_UPDATE`.
 - Never edit the file by hand to make a check pass. If you think a check is wrong, say so in the pull request.

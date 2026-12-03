@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { e2eProjectToken } from "./project-token.ts";
+import { pickProject } from "./shell-helpers.ts";
 
 test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () => {
   test("pins node output in Inspector, displays Pinned badge on canvas, re-runs a failed run from a specific step, and displays Resolved by retry badge", async ({
@@ -111,7 +112,7 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("project-selector").selectOption(project);
+    await pickProject(page, project);
     await page.getByTestId("nav-tab-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
@@ -161,7 +162,7 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     // 7. Verify F5 reload persistence of Pinned badge on canvas and Resolved by retry badge in Run History
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("project-selector").selectOption(project);
+    await pickProject(page, project);
     await page.getByTestId("nav-tab-workflows").click();
     await expect(page.getByTestId("node-pinned-badge-step_trigger")).toBeVisible();
     // Story 7.8: the open drawer is in the URL (`?drawer=runs`), so the reload keeps it open.

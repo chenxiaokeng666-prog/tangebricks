@@ -5,6 +5,7 @@ import { MAJORS, ROLL_FORWARD_TARGET, stubAcknowledgingApproval, stubMajorUpgrad
 import { MINOR, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 import { IMPORTED_RECORD, stubImportApi } from "./import-api-stubs.ts";
 import { ROLLBACK_TARGET, SHOWN_LOSS_WINDOW, stubDataRestoreApproval, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
+import { closeMenu, openEnvironmentMenu, pickProject } from "./shell-helpers.ts";
 
 async function signInAsAlice(page: Page) {
   await page.goto("/");
@@ -19,11 +20,7 @@ async function signInAsAlice(page: Page) {
   }
 
   await expect(shell).toBeVisible({ timeout: 15_000 });
-  const projectSelect = page.getByTestId("project-selector");
-  await expect(projectSelect).toBeVisible();
-  if ((await projectSelect.inputValue()) !== "acme-saas") {
-    await projectSelect.selectOption("acme-saas");
-  }
+  await pickProject(page, "acme-saas");
 
   // Clear sessionStorage so subtabs start in clean default state
   await page.evaluate(() => {
@@ -68,7 +65,9 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
 
     // Non-color status indicators check (icon + text label on readiness & sync pills)
     await expect(page.getByTestId("sync-status-chip")).toContainText(/Live|Connecting|Offline/);
-    await expect(page.getByTestId("readiness-badge")).toContainText(/Ready|issue/i);
+    await openEnvironmentMenu(page);
+    await expect(page.getByTestId("env-menu-readiness")).toContainText(/Ready|issue/i);
+    await closeMenu(page);
 
     // 1. Overview (Backend Map)
     await page.getByTestId("nav-tab-overview").click();
@@ -360,16 +359,21 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: data restore opted in and confirmed");
   });
 
-  // Story 6.3: the upgrade review (the badge's dialog and the deploy plan's section) passes the audit and works from the
-  // keyboard: the badge opens it, Escape closes it and gives focus back to the badge, and the review toggle is a button.
+  // Story 6.3: the upgrade review (the dialog and the deploy plan's section) passes the audit and works from the keyboard:
+  // the environment chip's menu opens it (story 7.7 moved the badge there), Escape closes it and gives focus back to the
+  // chip, and the review toggle is a button.
   test("Story 6.3 upgrade review: the dialog and the deploy plan's review pass the axe-core audit and work from the keyboard", async ({ page }) => {
     await stubMajorUpgradeStudio(page);
     await stubUpgradeReview(page);
     await signInAsAlice(page);
 
-    const badge = page.getByTestId("topbar-upgrade-badge");
-    await expect(badge).toBeVisible({ timeout: 15_000 });
-    await badge.focus();
+    const chip = page.getByTestId("env-chip");
+    const upgrades = page.getByTestId("env-menu-upgrades");
+    await expect(chip).toBeVisible({ timeout: 15_000 });
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    await expect(upgrades).toHaveAttribute("data-upgrade-kind", "major", { timeout: 15_000 });
+    await upgrades.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByTestId("upgrade-review-dialog");
     await expect(dialog).toBeVisible();
@@ -377,9 +381,11 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "Upgrade review dialog");
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(badge).toBeFocused();
+    await expect(chip).toBeFocused();
 
     // again, then on to the deploy plan with the keyboard alone
+    await page.keyboard.press("Enter");
+    await upgrades.focus();
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     const cont = dialog.getByTestId("upgrade-review-dialog-continue");

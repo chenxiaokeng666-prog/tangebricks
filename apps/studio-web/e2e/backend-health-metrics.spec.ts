@@ -12,7 +12,7 @@ test.describe("Story 6.4 — Backend Health & Metrics Panel (Real Backend)", () 
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
 
     // 2. Ensure wf-billing has a failing credit-wallet.debit step and trigger a real failing run
     const addNodeRes = await page.request.post("/api/projects/acme-saas/ops", {

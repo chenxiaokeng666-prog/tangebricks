@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { MAJORS, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 import { MARKUP_NOTES, MINOR, PATCH, stubUpgradeReview } from "./upgrade-review-stubs.ts";
+import { closeMenu, openEnvironmentMenu } from "./shell-helpers.ts";
 
 test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Guard & Stub-Identity Blocker (Real Backend)", () => {
   test("verifies first-time create plan, SQL preview, noop repeat plan, production stub-identity blocker + switch to core-auth, inline secret addition, destructive migration confirmation guard, computed styles, and F5 reload persistence", async ({
@@ -22,7 +23,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
 
     // Clean up any org deploy tokens so this test starts from a clean, deterministic BYOC state
     await page.evaluate(async () => {
@@ -247,8 +248,10 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       await page.getByTestId("auth-submit-button").click();
     }
     await expect(shell).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas");
-    await expect(page.getByTestId("topbar-upgrade-badge")).toHaveText("Upgrade available (major)", { timeout: 15_000 });
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
+    await openEnvironmentMenu(page);
+    await expect(page.getByTestId("env-menu-upgrades")).toContainText("Upgrade available (major)", { timeout: 15_000 });
+    await closeMenu(page);
 
     await page.getByTestId("deploy-button").click();
     const modal = page.getByTestId("deploy-plan-modal");
@@ -363,7 +366,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       ]);
   });
 
-  // Story 6.3: the upgrade review, from the top bar's badge and in the deploy plan before preview: each brick's version
+  // Story 6.3: the upgrade review, from the environment chip's menu and in the deploy plan before preview: each brick's version
   // change and acknowledgement, its release notes (markup shown as text), the migrations it adds (a destructive one
   // flagged) and the settings that change or need a value; then the acknowledged deploy, as in story 6.2.
   test("Story 6.3: the upgrade review shows each brick's version change, notes, migrations and settings before preview", async ({ page }) => {
@@ -373,10 +376,11 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await stubUpgradeReview(page);
     await signIn(page);
 
-    // ---- from the badge: the review dialog
-    const badge = page.getByTestId("topbar-upgrade-badge");
-    await expect(badge).toHaveText("Upgrade available (major)", { timeout: 15_000 });
-    await badge.click();
+    // ---- from the environment chip's menu (the old top bar's badge): the review dialog
+    await openEnvironmentMenu(page);
+    const upgrades = page.getByTestId("env-menu-upgrades");
+    await expect(upgrades).toContainText("Upgrade available (major)", { timeout: 15_000 });
+    await upgrades.click();
     const dialog = page.getByTestId("upgrade-review-dialog");
     await expect(dialog).toBeVisible();
     const p = "upgrade-review-dialog-upgrade-review";
@@ -446,5 +450,5 @@ async function signIn(page: Page) {
     await page.getByTestId("auth-submit-button").click();
   }
   await expect(shell).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("project-selector")).toHaveValue("acme-saas", { timeout: 15_000 });
+  await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas", { timeout: 15_000 });
 }

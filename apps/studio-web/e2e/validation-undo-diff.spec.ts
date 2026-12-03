@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { e2eAgentOpsWithReview, e2eProjectToken } from "./project-token.ts";
+import { closeMenu, currentProject, newProject, openEnvironmentMenu, pickProject } from "./shell-helpers.ts";
+
+/** Story 7.7: readiness is a line in the environment chip's menu; open it, read the line, close it. */
+async function expectReadiness(page: Page, text: string): Promise<void> {
+  await openEnvironmentMenu(page);
+  await expect(page.getByTestId("env-menu-readiness")).toContainText(text);
+  await closeMenu(page);
+}
 
 test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Conflict Resolution (Real Backend)", () => {
   test("validates broken pills via Issues Drawer click-to-jump, executes multi-step Undo/Redo + Ledger Undo, renders Canvas Visual Diff overlay, and resolves Human + AI same-object conflicts", async ({
@@ -16,9 +25,9 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // Create a dedicated empty project
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
-    const projectSlug = await page.getByTestId("project-selector").inputValue();
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const projectSlug = await currentProject(page);
     expect(projectSlug).toMatch(/^project-\d+$/);
 
     // Enable multi-workspace brick so project has a base brick enabled
@@ -42,7 +51,7 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
       },
     });
     expect(enableRes.ok()).toBe(true);
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r1");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     // 1. Navigate to Workflows and create a workflow with Webhook Trigger + Noop + Format Template + HTTP Request
     await page.getByTestId("nav-tab-workflows").click();
@@ -108,16 +117,20 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await wireTarget.selectOption(`${tplNodeId}::in`);
     await wireConnectBtn.click();
 
-    // Verify inline validation badge on canvas node + Top Bar Readiness badge shows 1 issue
+    // Verify inline validation badge on canvas node + the readiness line in the environment chip's menu shows 1 issue
     await expect(page.getByTestId(`inline-issue-badge-${tplNodeId}`)).toBeVisible();
-    const readinessBadge = page.getByTestId("readiness-badge");
-    await expect(readinessBadge).toContainText("1 issue");
+    const readinessLine = page.getByTestId("env-menu-readiness");
+    await openEnvironmentMenu(page);
+    await expect(readinessLine).toContainText("1 issue");
+    await closeMenu(page);
 
-    // Navigate to Overview, open Top Bar Issues Drawer, and click the issue to jump back to offending node & field
+    // Navigate to Overview, open the Issues Drawer from the environment chip's menu, and click the issue to jump back to
+    // the offending node & field
     await page.getByTestId("nav-tab-overview").click();
     await expect(page.getByTestId("view-overview")).toBeVisible();
 
-    await readinessBadge.click();
+    await openEnvironmentMenu(page);
+    await readinessLine.click();
     const issuesDrawer = page.getByTestId("studio-issues-drawer");
     await expect(issuesDrawer).toBeVisible();
     await expect(issuesDrawer).toContainText(noopNodeId);
@@ -155,31 +168,31 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
       }
     }
     await page.getByTestId("inspector-node-save").click();
-    await expect(readinessBadge).toContainText("Ready");
+    await expectReadiness(page, "Ready");
 
     // 3. Test Top Bar Undo / Redo + Ctrl+Z / Ctrl+Shift+Z
-    const revBeforeUndo = await page.getByTestId("topbar-revision-badge").textContent();
-    await page.getByTestId("topbar-undo-button").click();
-    await expect(readinessBadge).toContainText("1 issue");
-    await expect(page.getByTestId("topbar-redo-button")).toBeEnabled();
+    const revBeforeUndo = await page.getByTestId("env-chip").getAttribute("data-current-revision");
+    await page.getByTestId("undo-button").click();
+    await expectReadiness(page, "1 issue");
+    await expect(page.getByTestId("redo-button")).toBeEnabled();
 
-    await page.getByTestId("topbar-redo-button").click();
-    await expect(readinessBadge).toContainText("Ready");
-    await expect(page.getByTestId("topbar-undo-button")).toBeEnabled();
-    expect(await page.getByTestId("topbar-revision-badge").textContent()).not.toBe(revBeforeUndo);
+    await page.getByTestId("redo-button").click();
+    await expectReadiness(page, "Ready");
+    await expect(page.getByTestId("undo-button")).toBeEnabled();
+    expect(await page.getByTestId("env-chip").getAttribute("data-current-revision")).not.toBe(revBeforeUndo);
 
     // Test keyboard Ctrl+Z and Ctrl+Shift+Z on window
     await page.locator("body").click({ position: { x: 10, y: 10 } });
     await page.keyboard.press("Control+z");
-    await expect(readinessBadge).toContainText("1 issue");
-    await expect(page.getByTestId("topbar-redo-button")).toBeEnabled();
+    await expectReadiness(page, "1 issue");
+    await expect(page.getByTestId("redo-button")).toBeEnabled();
 
     await page.keyboard.press("Control+Shift+Z");
-    await expect(readinessBadge).toContainText("Ready");
-    await expect(page.getByTestId("topbar-undo-button")).toBeEnabled();
+    await expectReadiness(page, "Ready");
+    await expect(page.getByTestId("undo-button")).toBeEnabled();
 
     // 4. Visual Diff Overlay on the Workflow Canvas
-    const revBeforeAiDiffText = (await page.getByTestId("topbar-revision-badge").textContent()) ?? "r10";
+    const revBeforeAiDiffText = (await page.getByTestId("env-chip").getAttribute("data-current-revision")) ?? "r10";
     const revBeforeAiDiff = Number(revBeforeAiDiffText.replace(/^r/, ""));
 
     // AI commits a revision that removes httpNodeId, adds node-ai-added, and updates tplNodeId
@@ -235,7 +248,7 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     expect(aiDiffRes.status).toBe(200);
     const aiDiffPayload = aiDiffRes.body as { revision: number };
     const revAfterAiDiff = aiDiffPayload.revision;
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText(`r${revAfterAiDiff}`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${revAfterAiDiff}`);
 
     // Open History & AI Change Ledger and click Compare on Canvas between revBeforeAiDiff and revAfterAiDiff
     await page.getByTestId("nav-tab-history").click();
@@ -319,7 +332,7 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
 
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("project-selector").selectOption(projectSlug);
+    await pickProject(page, projectSlug);
     await page.getByTestId("nav-tab-workflows").click();
     await page.getByTestId(`canvas-node-${tplNodeId}`).click();
     await expect(page.getByTestId("inspector-node-detail")).toContainText("Human draft template v3");

@@ -9,6 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { newProject } from "../e2e/shell-helpers.ts";
 
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
@@ -30,8 +31,8 @@ test("a reload of /p/<project>/overview on the deployed Studio shows the Overvie
   await page.getByTestId("auth-submit-button").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
 
-  await page.getByTestId("new-project-button").click();
-  await expect(page.getByTestId("project-selector")).toHaveValue(project, { timeout: 30_000 });
+  await newProject(page);
+  await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", project, { timeout: 30_000 });
 
   await page.goto(`/p/${project}/overview`);
   const reload = await page.reload();

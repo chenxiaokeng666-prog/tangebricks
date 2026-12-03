@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { closeMenu, currentProject, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
 
 async function signInAsAlice(page: Page) {
   await page.goto("/");
@@ -44,12 +45,12 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     });
 
     // 1. Create a fresh empty project so no Cloudflare token is connected
-    await page.getByTestId("new-project-button").click();
+    await newProject(page);
     await expect(page.getByTestId("overview-empty-state")).toBeVisible({
       timeout: 10_000,
     });
 
-    const projectSlug = await page.getByTestId("project-selector").inputValue();
+    const projectSlug = await currentProject(page);
     expect(projectSlug).toBeTruthy();
 
     // 2. Load the ai-credits-saas starter template
@@ -72,20 +73,21 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     await instantSandboxBtn.click();
     await expect(zeroCredModal).toBeHidden({ timeout: 15_000 });
 
-    const sandboxBadge = page.getByTestId("topbar-sandbox-badge");
-    const previewUrlChip = page.getByTestId("sandbox-preview-url");
+    // Story 7.7: the sandbox's status, its preview URL and the promote action live in the environment chip's menu.
+    const sandboxLine = page.getByTestId("env-menu-sandbox");
     const moveToByocBtn = page.getByTestId("move-to-byoc-button");
 
-    await expect(sandboxBadge).toBeVisible({ timeout: 15_000 });
-    await expect(sandboxBadge).toContainText("Sandbox v1 · 7d left");
-    await expect(previewUrlChip).toContainText(".sandbox.projectx.dev");
-    await expect(moveToByocBtn).toHaveText("Move to my Cloudflare account");
+    await openEnvironmentMenu(page);
+    await expect(sandboxLine).toContainText(/Sandbox r\d+, 7 days left/, { timeout: 15_000 });
+    await expect(sandboxLine).toContainText(".sandbox.projectx.dev");
+    await expect(moveToByocBtn).toContainText("Move to my Cloudflare account");
 
     const timeToPreviewMs = Date.now() - t0;
     expect(timeToPreviewMs).toBeLessThan(120_000);
 
-    const sandboxBuildHash = await sandboxBadge.getAttribute("data-sandbox-build-hash");
+    const sandboxBuildHash = await sandboxLine.getAttribute("data-sandbox-build-hash");
     expect(sandboxBuildHash).toBeTruthy();
+    await closeMenu(page);
 
     // 5. Insert a sample entity row into usage_ledgers in the sandbox preview
     const insertStatus = await page.evaluate(async (slug) => {
@@ -108,6 +110,7 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     expect(insertStatus).toBe(201);
 
     // 6. Click "Move to my Cloudflare account" and promote to BYOC
+    await openEnvironmentMenu(page);
     await moveToByocBtn.click();
     const moveModal = page.getByTestId("move-to-byoc-modal");
     await expect(moveModal).toBeVisible();
@@ -131,8 +134,10 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     expect(promotedSandboxHash).toBe(sandboxBuildHash);
 
     await expect(page.getByTestId("promoted-old-sandbox-destroyed")).toHaveText("true");
-    await expect(sandboxBadge).toBeHidden();
-    await expect(page.getByTestId("env-badge")).toContainText(/^Preview r\d+$/);
+    await expect(page.getByTestId("env-chip")).toContainText(/Preview · r\d+ · /);
+    await openEnvironmentMenu(page);
+    await expect(sandboxLine).toContainText("No sandbox running");
+    await closeMenu(page);
 
     // 8. Story 17: with the sandbox destroyed there is no data store Studio can reach (NOT_CONFIGURED, no STUDIO_DB
     // fallback), and the sandbox status is promoted

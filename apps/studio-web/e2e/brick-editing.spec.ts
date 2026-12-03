@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { newProject } from "./shell-helpers.ts";
 
 test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Real Backend)", () => {
   test("enables bricks with transitive requires, blocks conflicts, gates experimental bricks, configures 3 distinct settings shapes in Right Dock Inspector, persists across F5 reload, and disables bricks", async ({
@@ -14,9 +15,9 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // Create a dedicated empty project for brick editing E2E
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("project-selector")).toHaveValue("project-3");
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
+    await newProject(page);
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "project-3");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
     // Navigate to Bricks view
     await page.getByTestId("nav-tab-bricks").click();
@@ -59,7 +60,7 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await expect(enableModal).toHaveCount(0);
     await expect(page.getByTestId("enabled-brick-card-multi-workspace")).toBeVisible();
     await expect(page.getByTestId("enabled-brick-card-credit-wallet")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r1");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     // 2. Turn on subscription-plans, then verify conflict blocking on outbound-webhooks
     await page.getByTestId("catalog-brick-enable-subscription-plans").click();
@@ -146,7 +147,7 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     // 8. Reload page (F5) and verify all enabled bricks and configured settings persist from BlueprintDO
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue("project-3");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "project-3");
 
     await page.getByTestId("nav-tab-bricks").click();
     await expect(page.getByTestId("enabled-brick-card-credit-wallet")).toBeVisible();

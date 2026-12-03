@@ -37,8 +37,13 @@ type DataSubTab = "schema" | "browser" | "ledger";
 type RunsDrawerTab = "runs" | "logs";
 type HealthWindow = "1h" | "24h" | "7d";
 
+/** The environments a page can be viewed in (AD-2: `?env=`, Preview when omitted). */
+type StudioEnvironment = "preview" | "production" | "sandbox";
+
 /** How the current page is viewed: the search params of the routes, mirrored in the store. */
 export interface StudioView {
+  /** Any project page: the environment the top bar's environment chip shows (`env`, story 7.7). */
+  environment: StudioEnvironment;
   /** Data page: the sub-tab (`tab`). */
   dataTab: DataSubTab;
   /** Data page, data browser: environment (`env`), workspace (`ws`) and table (`browse`). */
@@ -57,6 +62,7 @@ export interface StudioView {
 }
 
 export const DEFAULT_VIEW: StudioView = {
+  environment: "preview",
   dataTab: "schema",
   browserEnv: "preview",
   browserWorkspace: "",
@@ -89,6 +95,9 @@ const text = z
 const commonSearch = {
   proposal: text,
   newProject: text,
+  // AD-2: the environment a page is viewed in; Preview is the default and is omitted. The data page's browser reads it
+  // too (it has Preview and Production data only).
+  env: choice(["preview", "production", "sandbox"], "preview"),
 };
 
 export const pageSearchSchema = z.object(commonSearch);
@@ -102,7 +111,6 @@ export const overviewSearchSchema = z.object({
 export const dataSearchSchema = z.object({
   ...commonSearch,
   tab: choice(["schema", "browser", "ledger"], "schema"),
-  env: choice(["preview", "production"], "preview"),
   ws: text,
   browse: text,
 });
@@ -213,7 +221,12 @@ export function sameSelection(a: StudioSelection | null, b: StudioSelection | nu
 
 /** The view fields a page's search decides. A page decides only its own; the others keep their value. */
 export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current: StudioView): StudioView {
-  const view: StudioView = { ...current, newProject: search.newProject ?? "" };
+  const env = search.env;
+  const view: StudioView = {
+    ...current,
+    environment: env === "production" || env === "sandbox" ? env : "preview",
+    newProject: search.newProject ?? "",
+  };
   if (nav === "overview") {
     view.healthEnv = search.healthEnv === "production" ? "production" : "preview";
     view.healthWindow = search.healthWindow === "24h" || search.healthWindow === "7d" ? search.healthWindow : "1h";
@@ -291,7 +304,8 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
       put("tab", state.view.dataTab !== "schema" ? state.view.dataTab : null);
-      put("env", state.view.browserEnv === "production" ? "production" : null);
+      // The data browser's environment is the page's: Production shows there, Sandbox has no browser of its own.
+      put("env", state.view.browserEnv === "production" ? "production" : state.view.environment === "sandbox" ? "sandbox" : null);
       put("ws", state.view.browserWorkspace);
       put("browse", state.view.browserTable);
     } else if (nav === "workflows") {
@@ -317,6 +331,8 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "history") {
       if (selection?.kind === "revision") path = `${base}/history/${enc(selection.id)}`;
     }
+    // AD-2: the environment the page is viewed in, on every project page (the data page wrote it with its browser's).
+    if (nav !== "data") put("env", state.view.environment !== "preview" ? state.view.environment : null);
   }
   put("proposal", state.activeProposalId ?? state.requestedProposalId);
   put("newProject", state.view.newProject);

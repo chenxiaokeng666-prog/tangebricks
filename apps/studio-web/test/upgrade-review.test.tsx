@@ -6,6 +6,7 @@ import { DeployPlanModal } from "../src/components/DeployPlanModal.tsx";
 import { UpgradeReview } from "../src/components/UpgradeReview.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
+import { openUpgradeReviewFromMenu } from "./top-bar-helpers.ts";
 
 // Story 6.3: the upgrade review: per moving brick, its version change (and a major's acknowledgement), its release
 // notes (plain text, never markup), the migrations it adds (a destructive one flagged) and the settings that change.
@@ -134,7 +135,7 @@ describe("the upgrade review (story 6.3)", () => {
     await waitFor(() => expect(screen.queryByTestId("deploy-plan-review-upgrade-toggle")).toBeNull());
   });
 
-  it("the top bar's upgrade badge opens the review, which continues to the deploy plan with the review expanded", async () => {
+  it("the environment chip's Upgrades line opens the review, which continues to the deploy plan with the review expanded", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (/\/environments\/[a-z]+\/upgrades/.test(url)) return json(upgrades);
@@ -149,7 +150,7 @@ describe("the upgrade review (story 6.3)", () => {
       return json({});
     });
     render(<StudioApp />);
-    fireEvent.click(await screen.findByTestId("topbar-upgrade-badge"));
+    await openUpgradeReviewFromMenu();
     const dialog = await screen.findByTestId("upgrade-review-dialog");
     expect(within(dialog).getByTestId("upgrade-review-dialog-upgrade-review-brick-core-auth")).toBeTruthy();
     expect(document.activeElement?.id).toBe("upgrade-review-dialog-title");
@@ -160,7 +161,7 @@ describe("the upgrade review (story 6.3)", () => {
     expect(within(modal).getByTestId("deploy-plan-review-upgrade-toggle").getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("the badge's review continues to the environment it reviewed, says which, keeps Tab inside and closes on its own Escape", async () => {
+  it("the review from the chip's menu continues to the environment it reviewed, says which, keeps Tab inside and closes on its own Escape", async () => {
     const production = { ...upgrades, envName: "production" };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -176,8 +177,8 @@ describe("the upgrade review (story 6.3)", () => {
       return json({});
     });
     render(<StudioApp />);
-    const badge = await screen.findByTestId("topbar-upgrade-badge");
-    fireEvent.click(badge);
+    await openUpgradeReviewFromMenu();
+    const badge = screen.getByTestId("env-chip");
     const dialog = await screen.findByTestId("upgrade-review-dialog");
     expect(within(dialog).getByTestId("upgrade-review-dialog-env").textContent).toContain("production");
     // Tab from the last control wraps to the first, Shift+Tab from the first to the last
@@ -190,8 +191,8 @@ describe("the upgrade review (story 6.3)", () => {
     expect(document.activeElement).toBe(cont);
     fireEvent.keyDown(cont, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("upgrade-review-dialog")).toBeNull());
-    expect(document.activeElement).toBe(badge);
-    fireEvent.click(badge);
+    await waitFor(() => expect(document.activeElement).toBe(badge));
+    await openUpgradeReviewFromMenu();
     fireEvent.click(within(await screen.findByTestId("upgrade-review-dialog")).getByTestId("upgrade-review-dialog-continue"));
     const modal = await screen.findByTestId("deploy-plan-modal");
     expect(within(modal).getByTestId("deploy-plan-env-tab-production").getAttribute("aria-selected")).toBe("true");

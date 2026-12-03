@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { newProject } from "./shell-helpers.ts";
 
 test.describe("Data-Pill Expression Mode Validation & Dynamic Placeholder Ports (Real Backend)", () => {
   test("exposes ph-* template placeholder ports, validates raw step expressions against upstream ancestors, and removes pill chips", async ({ page }) => {
@@ -10,8 +11,8 @@ test.describe("Data-Pill Expression Mode Validation & Dynamic Placeholder Ports 
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
     await page.getByTestId("nav-tab-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { currentProject, newProject } from "./shell-helpers.ts";
 
 test.describe("Visual Entity Designer with SQL migration, route, and workspace_id isolation preview (Real Backend)", () => {
   test("turns on dynamic-entities from banner, rejects reserved route prefixes, creates invoices entity with 4 typed fields, previews SQL DDL / CRUD routes / workspace_id isolation, persists across F5 reload, and guards destructive field removal", async ({
@@ -14,9 +15,9 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
     // Create a dedicated empty project for Entity Designer E2E
-    await page.getByTestId("new-project-button").click();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r0");
-    const createdProjectSlug = await page.getByTestId("project-selector").inputValue();
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const createdProjectSlug = await currentProject(page);
     expect(createdProjectSlug).toMatch(/^project-\d+$/);
 
     // Navigate to Data (Entities) view
@@ -27,7 +28,7 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     await expect(page.getByTestId("entity-missing-handler-banner")).toBeVisible();
     await page.getByTestId("turn-on-dynamic-entities-button").click();
     await expect(page.getByTestId("entity-missing-handler-banner")).toHaveCount(0);
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r1");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     // 2. Click + New Entity and verify reserved brick route prefix rejection ("wallet")
     await page.getByTestId("new-entity-button").click();
@@ -102,12 +103,12 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     await page.getByTestId("save-entity-button").click();
     await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r2");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r2");
 
     // 7. Reload page (F5) and verify invoices entity and all 4 fields persist from BlueprintDO
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-selector")).toHaveValue(createdProjectSlug);
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", createdProjectSlug);
 
     await page.getByTestId("nav-tab-data").click();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
@@ -128,6 +129,6 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     await page.getByTestId("destructive-entity-confirm").click();
     await expect(destructiveModal).toHaveCount(0);
     await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
-    await expect(page.getByTestId("topbar-revision-badge")).toHaveText("r3");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r3");
   });
 });
