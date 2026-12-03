@@ -56,7 +56,8 @@ test.describe("design gallery", () => {
     await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
     await page.evaluate(() => document.fonts.ready);
 
-    // Type ramp: each role in its own family, optical size, size and weight.
+    // Type ramp: each role in its own family, features, optical size, size, tracking, weight and wrap.
+    const optional = (name: string, fallback: string) => (tokensCss.includes(`\n  --${name}:`) ? themeVar(name) : fallback);
     for (const role of ROLES) {
       const sample = page.getByTestId(`gallery-type-${role}`);
       await expect(sample).toBeVisible();
@@ -65,8 +66,13 @@ test.describe("design gallery", () => {
         "font-family": themeVar(font),
         "font-size": themeVar(`text-${role}`),
         "line-height": themeVar(`text-${role}--line-height`),
+        "letter-spacing": optional(`text-${role}--letter-spacing`, "normal"),
         "font-weight": themeVar(`text-${role}--font-weight`),
-        "font-variation-settings": tokensCss.includes(`--${font}--font-variation-settings:`) ? themeVar(`${font}--font-variation-settings`) : "normal",
+        "font-feature-settings": optional(`${font}--font-feature-settings`, "normal"),
+        "font-variation-settings": optional(`${font}--font-variation-settings`, "normal"),
+        "text-wrap": /\n {2}text-wrap: /.test(tokensCss.match(new RegExp(`@utility type-${role} \\{\\n([^}]*)\\}`))?.[1] ?? "")
+          ? utilityDecl(`type-${role}`, "text-wrap")
+          : "wrap",
       };
       const properties = Object.keys(declared);
       const expected = await computedFor(page, declared, properties);
@@ -79,6 +85,12 @@ test.describe("design gallery", () => {
     // Inter Display is Inter's optical size axis at its display end; h2 and body leave it to the browser.
     await expect(page.getByTestId("gallery-type-h1")).toHaveCSS("font-variation-settings", '"opsz" 32');
     await expect(page.getByTestId("gallery-type-body")).toHaveCSS("font-variation-settings", "normal");
+    // Tracking, features and heading wrap actually reach the samples (not only equal to a default).
+    await expect(page.getByTestId("gallery-type-h1")).not.toHaveCSS("letter-spacing", "normal");
+    await expect(page.getByTestId("gallery-type-mono-stat")).not.toHaveCSS("letter-spacing", "normal");
+    await expect(page.getByTestId("gallery-type-body")).toHaveCSS("font-feature-settings", '"cv11", "ss01", "tnum"'); // Chrome lists tags sorted
+    await expect(page.getByTestId("gallery-type-mono")).toHaveCSS("font-feature-settings", '"tnum"');
+    await expect(page.getByTestId("gallery-type-h2")).toHaveCSS("text-wrap", "balance");
 
     // The self-hosted fonts are loaded, not a fallback.
     const fontsLoaded = await page.evaluate(() => ({

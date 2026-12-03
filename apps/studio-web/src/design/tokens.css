@@ -26,11 +26,14 @@
   --color-status-danger: #f06a5b;
   --color-status-info: #78a8e8;
 
-  /* Font families (Fontsource, self-hosted); an optical size pins Inter's opsz axis */
+  /* Font families (Fontsource, self-hosted); an optical size pins Inter's opsz axis; OpenType features */
   --font-ui: "Inter Variable", system-ui, -apple-system, sans-serif;
+  --font-ui--font-feature-settings: "tnum", "cv11", "ss01";
   --font-display: "Inter Variable", system-ui, -apple-system, sans-serif;
+  --font-display--font-feature-settings: "tnum", "cv11", "ss01";
   --font-display--font-variation-settings: "opsz" 32;
   --font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+  --font-code--font-feature-settings: "tnum";
 
   /* Type ramp (DESIGN.md typography): text-<role> sets size, line height, tracking and weight */
   --text-display: 32px;
@@ -104,35 +107,42 @@
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
 }
 
-/* Type ramp roles (DESIGN.md Typography): type-<role> sets family, optical size, size, line height, tracking, weight. */
+/* Type ramp roles (DESIGN.md Typography): type-<role> sets family, features, optical size, size, line height, tracking, weight, wrap. */
 @utility type-display {
   font-family: var(--font-display);
+  font-feature-settings: var(--font-display--font-feature-settings);
   font-variation-settings: var(--font-display--font-variation-settings);
   font-size: var(--text-display);
   line-height: var(--text-display--line-height);
   letter-spacing: var(--text-display--letter-spacing);
   font-weight: var(--text-display--font-weight);
+  text-wrap: balance;
 }
 
 @utility type-h1 {
   font-family: var(--font-display);
+  font-feature-settings: var(--font-display--font-feature-settings);
   font-variation-settings: var(--font-display--font-variation-settings);
   font-size: var(--text-h1);
   line-height: var(--text-h1--line-height);
   letter-spacing: var(--text-h1--letter-spacing);
   font-weight: var(--text-h1--font-weight);
+  text-wrap: balance;
 }
 
 @utility type-h2 {
   font-family: var(--font-ui);
+  font-feature-settings: var(--font-ui--font-feature-settings);
   font-size: var(--text-h2);
   line-height: var(--text-h2--line-height);
   letter-spacing: var(--text-h2--letter-spacing);
   font-weight: var(--text-h2--font-weight);
+  text-wrap: balance;
 }
 
 @utility type-lead {
   font-family: var(--font-ui);
+  font-feature-settings: var(--font-ui--font-feature-settings);
   font-size: var(--text-lead);
   line-height: var(--text-lead--line-height);
   font-weight: var(--text-lead--font-weight);
@@ -140,6 +150,7 @@
 
 @utility type-body {
   font-family: var(--font-ui);
+  font-feature-settings: var(--font-ui--font-feature-settings);
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
   font-weight: var(--text-body--font-weight);
@@ -147,6 +158,7 @@
 
 @utility type-label {
   font-family: var(--font-ui);
+  font-feature-settings: var(--font-ui--font-feature-settings);
   font-size: var(--text-label);
   line-height: var(--text-label--line-height);
   font-weight: var(--text-label--font-weight);
@@ -154,6 +166,7 @@
 
 @utility type-caption {
   font-family: var(--font-ui);
+  font-feature-settings: var(--font-ui--font-feature-settings);
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
   font-weight: var(--text-caption--font-weight);
@@ -161,6 +174,7 @@
 
 @utility type-micro {
   font-family: var(--font-ui);
+  font-feature-settings: var(--font-ui--font-feature-settings);
   font-size: var(--text-micro);
   line-height: var(--text-micro--line-height);
   font-weight: var(--text-micro--font-weight);
@@ -168,6 +182,7 @@
 
 @utility type-mono {
   font-family: var(--font-code);
+  font-feature-settings: var(--font-code--font-feature-settings);
   font-size: var(--text-mono);
   line-height: var(--text-mono--line-height);
   font-weight: var(--text-mono--font-weight);
@@ -175,6 +190,7 @@
 
 @utility type-mono-stat {
   font-family: var(--font-code);
+  font-feature-settings: var(--font-code--font-feature-settings);
   font-size: var(--text-mono-stat);
   line-height: var(--text-mono-stat--line-height);
   letter-spacing: var(--text-mono-stat--letter-spacing);

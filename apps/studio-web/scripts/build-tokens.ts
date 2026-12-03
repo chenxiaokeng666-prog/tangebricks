@@ -1,5 +1,5 @@
 // Generates src/design/tokens.css from src/design/tokens.json (AD-4): a Tailwind 4 `@theme` block, one type utility per
-// ramp role (`type-h1`: family, optical size, size, line height, tracking, weight), the elevation utility classes
+// ramp role (`type-h1`: family, features, optical size, size, line height, tracking, weight, wrap), the elevation classes
 // (`elev-sunk`, `elev-1` to `elev-4`) and the material utilities (`platinum`). tokens.json is the only place design
 // values live; tokens.css is never edited by hand.
 //
@@ -82,16 +82,39 @@ function fontFamily(root: TokenGroup, value: unknown): string {
   return names.map((n) => (typeof n === "string" && /[\s]/.test(n) ? `"${n}"` : String(n))).join(", ");
 }
 
-/** Studio's own DTCG extension on a font token: `{ "opticalSize": 32 }` pins Inter's opsz axis (Inter Display). */
+/**
+ * Studio's own DTCG extension. On a font token: `opticalSize` (a number) pins Inter's opsz axis (Inter Display) and
+ * `fontFeatures` (OpenType tags) turns features on. On a typography token: `textWrap` (headings: `balance`).
+ */
 const STUDIO_EXTENSION = "com.tangebricks.studio";
 
-function opticalSize(token: Record<string, unknown>): number | undefined {
+function studioExtension(token: Record<string, unknown>, key: string): unknown {
   const ext = token.$extensions;
   const studio = isRecord(ext) ? ext[STUDIO_EXTENSION] : undefined;
-  const size = isRecord(studio) ? studio.opticalSize : undefined;
+  return isRecord(studio) ? studio[key] : undefined;
+}
+
+function opticalSize(token: Record<string, unknown>): number | undefined {
+  const size = studioExtension(token, "opticalSize");
   if (size === undefined) return undefined;
   if (typeof size !== "number") throw new Error(`opticalSize must be a number, got ${JSON.stringify(size)}`);
   return size;
+}
+
+function fontFeatures(token: Record<string, unknown>): string | undefined {
+  const tags = studioExtension(token, "fontFeatures");
+  if (tags === undefined) return undefined;
+  if (!Array.isArray(tags) || tags.length === 0 || !tags.every((t) => typeof t === "string" && /^[a-z0-9]{4}$/.test(t))) {
+    throw new Error(`fontFeatures must be a list of four-character OpenType tags, got ${JSON.stringify(tags)}`);
+  }
+  return tags.map((t) => `"${t}"`).join(", ");
+}
+
+function textWrap(token: Record<string, unknown>): string | undefined {
+  const wrap = studioExtension(token, "textWrap");
+  if (wrap === undefined) return undefined;
+  if (typeof wrap !== "string" || !/^[a-z-]+$/.test(wrap)) throw new Error(`textWrap must be a CSS keyword, got ${JSON.stringify(wrap)}`);
+  return wrap;
 }
 
 /** The `font.<name>` a typography role's fontFamily refers to, or undefined when it is a literal family. */
@@ -140,10 +163,16 @@ export function buildTokensCss(tokens: TokenGroup): string {
   section("Colours (DESIGN.md colors)");
   for (const [name, token] of tokensOf(tokens.colors)) decl(`color-${name}`, color(tokens, token.$value));
 
-  section("Font families (Fontsource, self-hosted); an optical size pins Inter's opsz axis");
+  section("Font families (Fontsource, self-hosted); an optical size pins Inter's opsz axis; OpenType features");
   const fontsWithOpsz = new Set<string>();
+  const fontsWithFeatures = new Set<string>();
   for (const [name, token] of tokensOf(tokens.font)) {
     decl(`font-${name}`, fontFamily(tokens, token.$value));
+    const features = fontFeatures(token);
+    if (features !== undefined) {
+      decl(`font-${name}--font-feature-settings`, features);
+      fontsWithFeatures.add(name);
+    }
     const opsz = opticalSize(token);
     if (opsz !== undefined) {
       decl(`font-${name}--font-variation-settings`, `"opsz" ${round(opsz)}`);
@@ -161,10 +190,13 @@ export function buildTokensCss(tokens: TokenGroup): string {
     const family = fontFamily(tokens, t.fontFamily);
     const fontName = fontTokenName(t.fontFamily);
     const body = [`  font-family: ${fontName !== undefined ? `var(--font-${fontName})` : family};`];
+    if (fontName !== undefined && fontsWithFeatures.has(fontName)) body.push(`  font-feature-settings: var(--font-${fontName}--font-feature-settings);`);
     if (fontName !== undefined && fontsWithOpsz.has(fontName)) body.push(`  font-variation-settings: var(--font-${fontName}--font-variation-settings);`);
     body.push(`  font-size: var(--text-${name});`, `  line-height: var(--text-${name}--line-height);`);
     if (t.letterSpacing !== undefined) body.push(`  letter-spacing: var(--text-${name}--letter-spacing);`);
     body.push(`  font-weight: var(--text-${name}--font-weight);`);
+    const wrap = textWrap(token);
+    if (wrap !== undefined) body.push(`  text-wrap: ${wrap};`);
     typeUtilities.push(`@utility type-${name} {\n${body.join("\n")}\n}`);
     decl(`text-${name}`, dimension(tokens, t.fontSize));
     decl(`text-${name}--line-height`, dimension(tokens, t.lineHeight));
@@ -212,7 +244,7 @@ export function buildTokensCss(tokens: TokenGroup): string {
     ...theme,
     "}",
     "",
-    "/* Type ramp roles (DESIGN.md Typography): type-<role> sets family, optical size, size, line height, tracking, weight. */",
+    "/* Type ramp roles (DESIGN.md Typography): type-<role> sets family, features, optical size, size, line height, tracking, weight, wrap. */",
     typeUtilities.join("\n\n"),
     "",
     "/* Elevation (DESIGN.md Elevation & Depth): background plus ring, edge and shadow layers. */",

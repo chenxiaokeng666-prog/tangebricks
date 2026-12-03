@@ -84,12 +84,18 @@ describe("design tokens", () => {
 
   // Story 7.3: each ramp role carries its family (Tailwind's --text-* sub-properties cannot), Inter Display is Inter's
   // optical size axis, and platinum is a material utility.
-  it("gives every type role a utility with its family, size, line height and weight", () => {
+  it("gives every type role a utility with its family, features, size, line height, tracking, weight and wrap", () => {
     const css = committed();
     expect(css).toContain('--font-ui: "Inter Variable", system-ui, -apple-system, sans-serif;');
     expect(css).toContain('--font-display: "Inter Variable", system-ui, -apple-system, sans-serif;');
     expect(css).toContain('--font-display--font-variation-settings: "opsz" 32;');
     expect(css).toContain('--font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;');
+    // DESIGN.md Typography: Inter with tnum, cv11 and ss01 on; numbers always tabular, so Geist Mono gets tnum.
+    expect(css).toContain('--font-ui--font-feature-settings: "tnum", "cv11", "ss01";');
+    expect(css).toContain('--font-display--font-feature-settings: "tnum", "cv11", "ss01";');
+    expect(css).toContain('--font-code--font-feature-settings: "tnum";');
+    const tracked = new Set(["display", "h1", "h2", "mono-stat"]);
+    const headings = new Set(["display", "h1", "h2"]);
     const families: Record<string, string> = {
       display: "display",
       h1: "display",
@@ -108,6 +114,12 @@ describe("design tokens", () => {
       expect(rule, role).toContain(`  font-size: var(--text-${role});\n`);
       expect(rule, role).toContain(`  line-height: var(--text-${role}--line-height);\n`);
       expect(rule, role).toContain(`  font-weight: var(--text-${role}--font-weight);\n`);
+      expect(rule, role).toContain(`  font-feature-settings: var(--font-${family}--font-feature-settings);\n`);
+      const tracking = `  letter-spacing: var(--text-${role}--letter-spacing);\n`;
+      if (tracked.has(role)) expect(rule, role).toContain(tracking);
+      else expect(rule, role).not.toContain(tracking);
+      if (headings.has(role)) expect(rule, role).toContain("  text-wrap: balance;\n");
+      else expect(rule, role).not.toContain("text-wrap");
       const opsz = "  font-variation-settings: var(--font-display--font-variation-settings);\n";
       if (family === "display") expect(rule, role).toContain(opsz);
       else expect(rule, role).not.toContain(opsz);
@@ -146,6 +158,27 @@ describe("design tokens", () => {
     const tokens = readTokens() as { typography: Record<string, { $value: { fontFamily: string } }> };
     tokens.typography.h1!.$value.fontFamily = "{font.no-such-font}";
     expect(() => buildTokensCss(tokens)).toThrow(/unresolved token reference/);
+  });
+
+  it("emits the letter-spacing values the tracked roles carry", () => {
+    const css = committed();
+    for (const decl of [
+      "--text-display--letter-spacing: -0.028em;",
+      "--text-h1--letter-spacing: -0.022em;",
+      "--text-h2--letter-spacing: -0.01em;",
+      "--text-mono-stat--letter-spacing: -0.02em;",
+    ]) {
+      expect(css).toContain(decl);
+    }
+  });
+
+  it("refuses font features that are not OpenType tags and a text wrap that is not a keyword", () => {
+    const fonts = readTokens() as { font: Record<string, { $extensions: Record<string, { fontFeatures: unknown }> }> };
+    fonts.font.ui!.$extensions["com.tangebricks.studio"]!.fontFeatures = ["tabular-nums"];
+    expect(() => buildTokensCss(fonts)).toThrow(/fontFeatures must be a list of four-character OpenType tags/);
+    const type = readTokens() as { typography: Record<string, { $extensions: Record<string, { textWrap: unknown }> }> };
+    type.typography.h1!.$extensions["com.tangebricks.studio"]!.textWrap = "balance; color: red";
+    expect(() => buildTokensCss(type)).toThrow(/textWrap must be a CSS keyword/);
   });
 
   it("refuses a font optical size that is not a number", () => {
