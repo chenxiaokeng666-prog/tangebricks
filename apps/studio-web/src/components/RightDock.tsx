@@ -169,7 +169,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
         <div
           data-testid="inspector-highlighted-field"
           data-field-key={highlightedInspectorField}
-          className="p-2 rounded-sm bg-amber-500/15 border border-amber-500/50 text-[11px] text-amber-200 flex items-center justify-between"
+          className="p-2 rounded bg-amber-500/15 border border-amber-500/50 text-[11px] text-amber-200 flex items-center justify-between"
         >
           <span>
             ⚑ Focused offending field: <span className="font-mono font-bold text-accent">{highlightedInspectorField}</span>
@@ -179,25 +179,19 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
       <div>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-text-primary">{manifest.ui?.displayName ?? manifest.id}</h3>
-          <span
-            data-testid="inspector-brick-maturity"
-            className="px-2 py-0.5 rounded-sm bg-surface-control border border-border-strong text-[11px] font-semibold"
-          >
+          <span data-testid="inspector-brick-maturity" className="px-2 py-0.5 rounded bg-surface-control border border-border-strong text-[11px] font-semibold">
             {maturity.textWithIcon}
           </span>
         </div>
         <div className="font-mono text-[11px] text-text-muted mt-0.5">{manifest.id}</div>
         {manifest.ui?.summary && <p className="text-text-secondary mt-1.5">{manifest.ui.summary}</p>}
         {manifest.ui?.maturityReason && (
-          <div
-            data-testid="inspector-brick-maturity-reason"
-            className="mt-2 p-2 rounded-sm bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]"
-          >
+          <div data-testid="inspector-brick-maturity-reason" className="mt-2 p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]">
             ⚠ {manifest.ui.maturityReason}
           </div>
         )}
         {needsScheduling && (
-          <div data-testid="inspector-brick-scheduling-marker" className="mt-2 p-2 rounded-sm bg-sky-400/10 border border-sky-400/30 text-sky-300 text-[11px]">
+          <div data-testid="inspector-brick-scheduling-marker" className="mt-2 p-2 rounded bg-sky-400/10 border border-sky-400/30 text-sky-300 text-[11px]">
             ⏱ Needs scheduling / queues
           </div>
         )}
@@ -271,11 +265,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
             const isInlineOpen = Boolean(inlineSecretOpen[secretName]);
 
             return (
-              <div
-                key={secretName}
-                data-testid={`inspector-secret-row-${secretName}`}
-                className="p-2 rounded-sm bg-surface-base border border-border space-y-2"
-              >
+              <div key={secretName} data-testid={`inspector-secret-row-${secretName}`} className="p-2 rounded bg-surface-base border border-border space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-mono text-[11px] font-semibold text-amber-300">{secretName}</div>
                   <button
@@ -288,7 +278,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                         [secretName]: !prev[secretName],
                       }))
                     }
-                    className="px-2 py-0.5 rounded-sm bg-accent/15 hover:bg-accent/25 border border-accent/40 text-[10px] font-semibold text-accent disabled:opacity-40"
+                    className="px-2 py-0.5 rounded bg-accent/15 hover:bg-accent/25 border border-accent/40 text-[10px] font-semibold text-accent disabled:opacity-40"
                   >
                     + Add secret inline
                   </button>
@@ -310,7 +300,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                       }));
                       void handleBindSecretRef(secretName, chosen);
                     }}
-                    className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
+                    className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
                   >
                     <option value="">Select existing secret from vault…</option>
                     {secrets.map((sec) => (
@@ -335,14 +325,14 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                         [secretName]: e.target.value,
                       }))
                     }
-                    className="flex-1 px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
+                    className="flex-1 px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
                   />
                   <button
                     type="button"
                     data-testid={`secret-ref-bind-${secretName}`}
                     disabled={!enabledEntry || isViewer || isMutating || trimmed.length === 0 || isInvalid}
                     onClick={() => void handleBindSecretRef(secretName)}
-                    className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong text-[11px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-2 py-1 rounded bg-surface-control border border-border-strong text-[11px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Bind
                   </button>
@@ -350,7 +340,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
 
                 {/* Inline Add Secret Form */}
                 {isInlineOpen && (
-                  <div data-testid={`inline-add-secret-form-${secretName}`} className="p-2 rounded-sm bg-surface-raised border border-accent/40 space-y-1.5">
+                  <div data-testid={`inline-add-secret-form-${secretName}`} className="p-2 rounded bg-surface-raised border border-accent/40 space-y-1.5">
                     <div className="text-[10px] font-bold text-accent">Create &amp; Seal Secret Inline (AES-GCM)</div>
                     <input
                       type="text"
@@ -363,7 +353,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                           [secretName]: e.target.value,
                         }))
                       }
-                      className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-amber-300"
+                      className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-amber-300"
                     />
                     <input
                       type="password"
@@ -378,7 +368,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                           [secretName]: e.target.value,
                         }))
                       }
-                      className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+                      className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
                     />
                     <div className="flex justify-end gap-1.5">
                       <button
@@ -389,7 +379,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                             [secretName]: false,
                           }))
                         }
-                        className="px-2 py-0.5 rounded-sm bg-surface-control border border-border text-[10px] text-text-secondary"
+                        className="px-2 py-0.5 rounded bg-surface-control border border-border text-[10px] text-text-secondary"
                       >
                         Cancel
                       </button>
@@ -398,7 +388,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                         data-testid={`inline-secret-submit-${secretName}`}
                         disabled={isMutating || !inlineVal.trim() || !inlineHandle.trim().startsWith("sec_") || !isValidSecretRefHandle(inlineHandle.trim()).ok}
                         onClick={() => void handleInlineCreateSecret(secretName)}
-                        className="px-2.5 py-0.5 rounded-sm bg-accent text-slate-950 font-bold text-[10px] disabled:opacity-40"
+                        className="px-2.5 py-0.5 rounded bg-accent text-slate-950 font-bold text-[10px] disabled:opacity-40"
                       >
                         Seal &amp; Bind
                       </button>
@@ -448,16 +438,13 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                         : `string (default ${String(def.default ?? "")})`;
 
               return (
-                <div key={key} data-testid={`inspector-setting-${key}`} className="p-2.5 rounded-sm bg-surface-base border border-border space-y-2">
+                <div key={key} data-testid={`inspector-setting-${key}`} className="p-2.5 rounded bg-surface-base border border-border space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="font-mono font-semibold text-text-primary">{key}</div>
                       {uiMeta?.label && uiMeta.label !== key && <div className="text-[10px] text-text-secondary">{uiMeta.label}</div>}
                     </div>
-                    <span
-                      data-testid={`inspector-setting-value-${key}`}
-                      className="font-mono px-1.5 py-0.5 rounded-sm bg-surface-control text-accent font-bold"
-                    >
+                    <span data-testid={`inspector-setting-value-${key}`} className="font-mono px-1.5 py-0.5 rounded bg-surface-control text-accent font-bold">
                       {String(currentVal)}
                     </span>
                   </div>
@@ -491,7 +478,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                           });
                           setSaveSuccess(false);
                         }}
-                        className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
+                        className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
                       />
                       <input
                         type="range"
@@ -531,7 +518,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                         }));
                         setSaveSuccess(false);
                       }}
-                      className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
+                      className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
                     >
                       {def.values.map((v) => (
                         <option key={v} value={v}>
@@ -557,7 +544,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                           }));
                           setSaveSuccess(false);
                         }}
-                        className={`px-2.5 py-1 rounded-sm font-mono text-[11px] font-semibold border transition disabled:opacity-50 ${
+                        className={`px-2.5 py-1 rounded font-mono text-[11px] font-semibold border transition disabled:opacity-50 ${
                           currentVal ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300" : "bg-surface-control border-border-strong text-text-muted"
                         }`}
                       >
@@ -581,7 +568,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                         }));
                         setSaveSuccess(false);
                       }}
-                      className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
+                      className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
                     />
                   )}
 
@@ -610,7 +597,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
                   data-testid="brick-settings-save"
                   disabled={!enabledEntry || isViewer || isMutating || hasValidationErrors}
                   onClick={() => void handleSaveSettings()}
-                  className="px-3 py-1.5 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {isMutating ? "Saving…" : "Save Settings"}
                 </button>
@@ -786,7 +773,7 @@ function NodeIoAndTestStepPanel({
             disabled={isViewer || isRunning || Boolean(jsonParseError && !displayOutputObj)}
             onClick={() => void onPinOutput(displayOutputObj ?? pinnedOutput ?? parsedTestInput)}
             title="Pin this node's output as non-semantic test data for downstream steps"
-            className="px-2.5 py-1.5 rounded-sm bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-semibold text-[11px] disabled:opacity-40"
+            className="px-2.5 py-1.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-semibold text-[11px] disabled:opacity-40"
           >
             📌 Pin output as test data
           </button>
@@ -797,7 +784,7 @@ function NodeIoAndTestStepPanel({
               disabled={isViewer || isRunning}
               onClick={() => void onUnpinOutput()}
               title="Unpin test output for this node"
-              className="px-2 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-text-secondary font-semibold text-[11px] disabled:opacity-40"
+              className="px-2 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-text-secondary font-semibold text-[11px] disabled:opacity-40"
             >
               Unpin
             </button>
@@ -808,7 +795,7 @@ function NodeIoAndTestStepPanel({
             disabled={isViewer || isRunning || Boolean(jsonParseError)}
             onClick={handleTriggerRun}
             title="Execute single node in preview rehearsal mode (Ctrl+Enter)"
-            className="px-3 py-1.5 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
+            className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
           >
             {isRunning ? "Running…" : "▶ Test step"}
           </button>
@@ -818,7 +805,7 @@ function NodeIoAndTestStepPanel({
       {isPinned && (
         <div
           data-testid="node-pinned-output-banner"
-          className="p-2 rounded-sm bg-sky-500/15 border border-sky-400/40 flex items-center justify-between gap-2 text-[11px] text-sky-200"
+          className="p-2 rounded bg-sky-500/15 border border-sky-400/40 flex items-center justify-between gap-2 text-[11px] text-sky-200"
         >
           <span>📌 Pinned test output is active for this node (non-semantic).</span>
           <span className="font-mono text-[10px] text-sky-300 truncate max-w-[160px]">{JSON.stringify(pinnedOutput ?? {})}</span>
@@ -837,7 +824,7 @@ function NodeIoAndTestStepPanel({
           rows={5}
           value={testInputText}
           onChange={(e) => onChangeTestInputText(e.target.value)}
-          className="w-full p-2 rounded-sm bg-slate-950 border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
+          className="w-full p-2 rounded bg-slate-950 border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
         />
         {jsonParseError && (
           <div role="alert" data-testid="test-step-input-json-error" className="text-[11px] text-rose-400 font-semibold">
@@ -852,7 +839,7 @@ function NodeIoAndTestStepPanel({
             <div className="flex items-center gap-2">
               <span
                 data-testid="test-step-status-badge"
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm font-bold text-[11px] border ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold text-[11px] border ${
                   result.status === "succeeded" ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300" : "bg-rose-500/15 border-rose-500/40 text-rose-300"
                 }`}
               >
@@ -860,7 +847,7 @@ function NodeIoAndTestStepPanel({
               </span>
               <span
                 data-testid="test-step-duration-badge"
-                className="px-2 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-text-secondary"
+                className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-[11px] text-text-secondary"
               >
                 {result.durationMs} ms
               </span>
@@ -871,7 +858,7 @@ function NodeIoAndTestStepPanel({
                 type="button"
                 data-testid="test-step-view-mode-json"
                 onClick={() => onChangeOutputViewMode("json")}
-                className={`px-2 py-0.5 rounded-sm text-[10px] font-semibold border ${
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
                   outputViewMode === "json" ? "bg-accent/20 border-accent text-accent" : "bg-surface-control border-border text-text-secondary"
                 }`}
               >
@@ -881,7 +868,7 @@ function NodeIoAndTestStepPanel({
                 type="button"
                 data-testid="test-step-view-mode-table"
                 onClick={() => onChangeOutputViewMode("table")}
-                className={`px-2 py-0.5 rounded-sm text-[10px] font-semibold border ${
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
                   outputViewMode === "table" ? "bg-accent/20 border-accent text-accent" : "bg-surface-control border-border text-text-secondary"
                 }`}
               >
@@ -910,7 +897,7 @@ function NodeIoAndTestStepPanel({
                     type="button"
                     data-testid="test-step-error-focus-field"
                     onClick={() => onFocusErrorField(result.error!.field!)}
-                    className="px-2 py-0.5 rounded-sm bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-semibold text-[10px]"
+                    className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-semibold text-[10px]"
                   >
                     ⚑ Focus field "{result.error.field}" in Params
                   </button>
@@ -923,7 +910,7 @@ function NodeIoAndTestStepPanel({
             data-testid="test-step-output-preview"
             tabIndex={0}
             aria-label={`Step output preview for ${nodeType}`}
-            className="space-y-1 focus:outline-hidden focus:ring-2 focus:ring-accent rounded-sm"
+            className="space-y-1 focus:outline-hidden focus:ring-2 focus:ring-accent rounded"
           >
             <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted">Step Output ({nodeType})</div>
             {outputViewMode === "json" ? (
@@ -931,7 +918,7 @@ function NodeIoAndTestStepPanel({
                 tabIndex={0}
                 aria-label="Test step output JSON"
                 data-testid="test-step-output-json"
-                className="p-2.5 rounded-sm bg-slate-950 border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="p-2.5 rounded bg-slate-950 border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap focus:outline-hidden focus:ring-2 focus:ring-accent"
               >
                 {JSON.stringify(displayOutputObj ?? {}, null, 2)}
               </pre>
@@ -940,7 +927,7 @@ function NodeIoAndTestStepPanel({
                 tabIndex={0}
                 aria-label="Test step output table"
                 data-testid="test-step-output-table"
-                className="rounded-sm bg-slate-950 border border-border overflow-x-auto focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="rounded bg-slate-950 border border-border overflow-x-auto focus:outline-hidden focus:ring-2 focus:ring-accent"
               >
                 <table className="w-full font-mono text-[10px] border-collapse">
                   <thead>
@@ -1324,7 +1311,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
         <div
           data-testid="inspector-highlighted-field"
           data-field-key={highlightedInspectorField}
-          className="p-2 rounded-sm bg-amber-500/15 border border-amber-500/50 text-[11px] text-amber-200 flex items-center justify-between"
+          className="p-2 rounded bg-amber-500/15 border border-amber-500/50 text-[11px] text-amber-200 flex items-center justify-between"
         >
           <span>
             ⚑ Focused offending field: <span className="font-mono font-bold text-accent">{highlightedInspectorField}</span>
@@ -1386,7 +1373,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
           data-testid="inspector-delete-node-button"
           disabled={isViewer || isMutating || Boolean(activeReplayRun)}
           onClick={() => void handleDeleteNode()}
-          className="px-2 py-1 rounded-sm bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-semibold disabled:opacity-40"
+          className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-semibold disabled:opacity-40"
         >
           Delete
         </button>
@@ -1400,7 +1387,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             <div className="flex items-center gap-1.5">
               <span
                 data-testid="replay-node-status"
-                className={`px-2 py-0.5 rounded-sm font-bold text-[10px] border ${
+                className={`px-2 py-0.5 rounded font-bold text-[10px] border ${
                   replayStepTelemetry?.status === "succeeded"
                     ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
                     : replayStepTelemetry?.status === "failed"
@@ -1418,14 +1405,11 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
               </span>
               <span
                 data-testid="replay-node-duration"
-                className="px-2 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-[10px] text-text-secondary"
+                className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-[10px] text-text-secondary"
               >
                 {Math.round(replayStepTelemetry?.durationMs ?? 0)} ms
               </span>
-              <span
-                data-testid="replay-node-retries"
-                className="px-2 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-[10px] text-amber-300"
-              >
+              <span data-testid="replay-node-retries" className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-[10px] text-amber-300">
                 {replayStepTelemetry?.retries ?? 0} {(replayStepTelemetry?.retries ?? 0) === 1 ? "retry" : "retries"}
               </span>
             </div>
@@ -1436,21 +1420,21 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             <div
               role="status"
               data-testid="replay-preview-truncated-notice"
-              className="p-2 rounded-sm bg-amber-500/15 border border-amber-500/50 text-[11px] text-amber-200 font-semibold"
+              className="p-2 rounded bg-amber-500/15 border border-amber-500/50 text-[11px] text-amber-200 font-semibold"
             >
               ⚠ Payload preview truncated at 16 KB cap (redacted preview stored in D1).
             </div>
           )}
 
           {replayStepTelemetry?.status === "failed" && (
-            <div role="alert" data-testid="replay-node-error-card" className="p-2.5 rounded-sm bg-rose-950/90 border border-rose-500/50 space-y-1.5">
+            <div role="alert" data-testid="replay-node-error-card" className="p-2.5 rounded bg-rose-950/90 border border-rose-500/50 space-y-1.5">
               <div data-testid="replay-node-error-message" className="font-bold text-rose-200 text-[11px]">
                 ✕ Step failed: {(replayStepTelemetry.errorStack ?? "Step execution failed").split("\n")[0]}
               </div>
               {replayStepTelemetry.errorStack && (
                 <pre
                   data-testid="replay-node-error-stack"
-                  className="p-2 rounded-sm bg-slate-950 border border-rose-500/30 font-mono text-[10px] text-rose-300 overflow-x-auto whitespace-pre-wrap"
+                  className="p-2 rounded bg-slate-950 border border-rose-500/30 font-mono text-[10px] text-rose-300 overflow-x-auto whitespace-pre-wrap"
                 >
                   {replayStepTelemetry.errorStack}
                 </pre>
@@ -1462,7 +1446,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted">Recorded Redacted Input Preview</div>
             <pre
               data-testid="replay-node-input-preview"
-              className="p-2 rounded-sm bg-slate-950 border border-border font-mono text-[11px] text-sky-300 overflow-x-auto whitespace-pre-wrap"
+              className="p-2 rounded bg-slate-950 border border-border font-mono text-[11px] text-sky-300 overflow-x-auto whitespace-pre-wrap"
             >
               {(() => {
                 const raw = replayStepTelemetry?.inputPreview ?? "{}";
@@ -1479,7 +1463,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted">Recorded Redacted Output Preview</div>
             <pre
               data-testid="replay-node-output-preview"
-              className="p-2 rounded-sm bg-slate-950 border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap"
+              className="p-2 rounded bg-slate-950 border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap"
             >
               {(() => {
                 const raw = replayStepTelemetry?.outputPreview ?? "{}";
@@ -1511,7 +1495,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                       }
                       void pinNodeOutput(wf.id, node.id, parsedReplayOut, activeReplayRun.run.runId);
                     }}
-                    className="px-2.5 py-1 rounded-sm bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-semibold text-[11px] disabled:opacity-40"
+                    className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-semibold text-[11px] disabled:opacity-40"
                   >
                     📌 Pin output as test data
                   </button>
@@ -1521,7 +1505,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                       data-testid="unpin-node-output-button"
                       disabled={isViewer}
                       onClick={() => void unpinNodeOutput(wf.id, node.id)}
-                      className="px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-text-secondary font-semibold text-[11px] disabled:opacity-40"
+                      className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-text-secondary font-semibold text-[11px] disabled:opacity-40"
                     >
                       Unpin
                     </button>
@@ -1533,7 +1517,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                   type="button"
                   data-testid={`run-resolved-by-retry-badge-${activeReplayRun.run.runId}`}
                   onClick={() => void startRunReplay(activeReplayRun.run.resolvedByRunId!)}
-                  className="px-2 py-1 rounded-sm bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 font-semibold text-[11px]"
+                  className="px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 font-semibold text-[11px]"
                 >
                   ✓ Resolved by retry ({activeReplayRun.run.resolvedByRunId})
                 </button>
@@ -1552,14 +1536,14 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                 }
               }}
               title="Re-execute workflow starting from this step while reusing recorded upstream outputs"
-              className="px-2.5 py-1 rounded-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] disabled:opacity-40"
+              className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] disabled:opacity-40"
             >
               {isRunningWorkflow ? "⟳ Re-running…" : "↻ Re-run from this step"}
             </button>
           </div>
 
           {rerunError && (
-            <div role="alert" data-testid="rerun-from-node-error" className="p-2 rounded-sm bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200">
+            <div role="alert" data-testid="rerun-from-node-error" className="p-2 rounded bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200">
               {rerunError}
             </div>
           )}
@@ -1589,7 +1573,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
           aria-selected={activeNodeTab === "params"}
           data-testid="inspector-node-tab-params"
           onClick={() => setActiveNodeTab("params")}
-          className={`flex-1 py-1 px-2 rounded-sm text-[11px] font-semibold transition ${
+          className={`flex-1 py-1 px-2 rounded text-[11px] font-semibold transition ${
             activeNodeTab === "params" ? "bg-accent text-slate-950 font-bold" : "text-text-secondary hover:text-text-primary"
           }`}
         >
@@ -1601,7 +1585,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
           aria-selected={activeNodeTab === "io"}
           data-testid="inspector-node-tab-io"
           onClick={() => setActiveNodeTab("io")}
-          className={`flex-1 py-1 px-2 rounded-sm text-[11px] font-semibold transition ${
+          className={`flex-1 py-1 px-2 rounded text-[11px] font-semibold transition ${
             activeNodeTab === "io" ? "bg-accent text-slate-950 font-bold" : "text-text-secondary hover:text-text-primary"
           }`}
         >
@@ -1676,7 +1660,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
               });
               setSaveSuccess(false);
             }}
-            className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary disabled:opacity-50"
+            className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary disabled:opacity-50"
           />
         </div>
 
@@ -1692,7 +1676,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             disabled={isViewer || isMutating}
             value={selectedEntityName}
             onChange={(e) => handleSelectEntity(e.target.value)}
-            className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
+            className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
           >
             <option value="">None (Standard Node Ports)</option>
             {entities.map((ent) => (
@@ -1704,7 +1688,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
         </div>
 
         {/* Step Connection / Secret Binding (sec_*) */}
-        <div data-testid="inspector-node-secret-binding" className="p-2 rounded-sm bg-surface-base border border-border space-y-2">
+        <div data-testid="inspector-node-secret-binding" className="p-2 rounded bg-surface-base border border-border space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted">Step Secret / Connection ({nodeSecretName})</div>
@@ -1724,7 +1708,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                 }
                 setNodeInlineSecretOpen((prev) => !prev);
               }}
-              className="px-2 py-0.5 rounded-sm bg-accent/15 hover:bg-accent/25 border border-accent/40 text-[10px] font-semibold text-accent disabled:opacity-40"
+              className="px-2 py-0.5 rounded bg-accent/15 hover:bg-accent/25 border border-accent/40 text-[10px] font-semibold text-accent disabled:opacity-40"
             >
               + Add secret inline
             </button>
@@ -1741,7 +1725,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                 void handleBindNodeSecret(chosen);
               }
             }}
-            className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
+            className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
           >
             <option value="">Select existing secret from vault…</option>
             {secrets.map((sec) => (
@@ -1752,7 +1736,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
           </select>
 
           {nodeInlineSecretOpen && (
-            <div data-testid="inline-add-secret-form-node" className="p-2 rounded-sm bg-surface-raised border border-accent/40 space-y-1.5">
+            <div data-testid="inline-add-secret-form-node" className="p-2 rounded bg-surface-raised border border-accent/40 space-y-1.5">
               <div className="text-[10px] font-bold text-accent">Create &amp; Seal Step Secret Inline (AES-GCM)</div>
               <input
                 type="text"
@@ -1760,7 +1744,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                 data-testid="inline-secret-handle-node"
                 value={nodeInlineHandle || defaultNodeSecretHandle}
                 onChange={(e) => setNodeInlineHandle(e.target.value)}
-                className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-amber-300"
+                className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-amber-300"
               />
               <input
                 type="password"
@@ -1770,13 +1754,13 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                 data-testid="inline-secret-value-node"
                 value={nodeInlineValue}
                 onChange={(e) => setNodeInlineValue(e.target.value)}
-                className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+                className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
               />
               <div className="flex justify-end gap-1.5">
                 <button
                   type="button"
                   onClick={() => setNodeInlineSecretOpen(false)}
-                  className="px-2 py-0.5 rounded-sm bg-surface-control border border-border text-[10px] text-text-secondary"
+                  className="px-2 py-0.5 rounded bg-surface-control border border-border text-[10px] text-text-secondary"
                 >
                   Cancel
                 </button>
@@ -1790,7 +1774,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                     !isValidSecretRefHandle((nodeInlineHandle || defaultNodeSecretHandle).trim()).ok
                   }
                   onClick={() => void handleCreateNodeSecretInline()}
-                  className="px-2.5 py-0.5 rounded-sm bg-accent text-slate-950 font-bold text-[10px] disabled:opacity-40"
+                  className="px-2.5 py-0.5 rounded bg-accent text-slate-950 font-bold text-[10px] disabled:opacity-40"
                 >
                   Seal &amp; Bind
                 </button>
@@ -1801,7 +1785,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
 
         {/* Live Dynamic Data-Driven Ports Preview */}
         {effectivePorts && (effectivePorts.boundEntity || effectivePorts.placeholders.length > 0) && (
-          <div data-testid="inspector-node-dynamic-ports" className="p-2 rounded-sm bg-surface-base border border-border space-y-1.5">
+          <div data-testid="inspector-node-dynamic-ports" className="p-2 rounded bg-surface-base border border-border space-y-1.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted">Dynamic Data-Driven Ports</div>
             <div className="flex flex-wrap gap-1">
               {effectivePorts.outputs
@@ -1810,7 +1794,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                   <span
                     key={`out-${p.id}`}
                     data-testid={`dynamic-port-out-${p.id}`}
-                    className="px-1.5 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] text-emerald-300"
+                    className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] text-emerald-300"
                   >
                     out {p.id}:{p.dataType}
                   </span>
@@ -1821,7 +1805,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                   <span
                     key={`in-${p.id}`}
                     data-testid={`dynamic-port-in-${p.id}`}
-                    className="px-1.5 py-0.5 rounded-sm bg-sky-500/15 border border-sky-500/40 font-mono text-[10px] text-sky-300"
+                    className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 font-mono text-[10px] text-sky-300"
                   >
                     in {p.id}:{p.dataType}
                   </span>
@@ -1844,7 +1828,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
               const extractedPills = supportsPills ? extractStepExpressionPills(currentStr) : [];
 
               return (
-                <div key={key} data-testid={`node-config-field-${key}`} className="p-2 rounded-sm bg-surface-base border border-border space-y-1.5">
+                <div key={key} data-testid={`node-config-field-${key}`} className="p-2 rounded bg-surface-base border border-border space-y-1.5">
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-mono font-semibold text-text-primary">{key}</span>
                     {supportsPills && (
@@ -1854,7 +1838,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                           data-testid={`open-pill-picker-${key}`}
                           disabled={isViewer || isMutating}
                           onClick={() => setActivePillPickerField((prev) => (prev === key ? null : key))}
-                          className="px-1.5 py-0.5 rounded-sm bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent font-semibold text-[10px] disabled:opacity-40"
+                          className="px-1.5 py-0.5 rounded bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent font-semibold text-[10px] disabled:opacity-40"
                         >
                           + Insert data pill
                         </button>
@@ -1868,7 +1852,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                               [key]: !prev[key],
                             }))
                           }
-                          className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary text-[10px]"
+                          className="px-1.5 py-0.5 rounded bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary text-[10px]"
                         >
                           {isRawMode ? "Visual mode" : "Advanced: Edit raw expression"}
                         </button>
@@ -1937,7 +1921,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                         });
                         setSaveSuccess(false);
                       }}
-                      className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
+                      className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
                     >
                       {def.values.map((v) => (
                         <option key={v} value={v}>
@@ -1992,7 +1976,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                         });
                         setSaveSuccess(false);
                       }}
-                      className="w-full px-2 py-1 rounded-sm bg-slate-950 border border-accent/50 font-mono text-xs text-amber-200 disabled:opacity-50"
+                      className="w-full px-2 py-1 rounded bg-slate-950 border border-accent/50 font-mono text-xs text-amber-200 disabled:opacity-50"
                     />
                   ) : (
                     <input
@@ -2023,7 +2007,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                         });
                         setSaveSuccess(false);
                       }}
-                      className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
+                      className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-50"
                     />
                   )}
 
@@ -2055,7 +2039,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                                   {anc.label} <span className="font-mono text-[10px] text-text-muted">({anc.node.id})</span>
                                 </span>
                                 {anc.boundEntityName && (
-                                  <span className="px-1.5 py-0.5 rounded-sm bg-emerald-500/15 text-emerald-300 font-mono text-[9px]">
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[9px]">
                                     entity:{anc.boundEntityName}
                                   </span>
                                 )}
@@ -2067,7 +2051,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                                     type="button"
                                     data-testid={`pill-option-${anc.node.id}-${f.fieldName}`}
                                     onClick={() => handleInsertDataPill(key, f.expression)}
-                                    className="px-2 py-0.5 rounded-sm bg-slate-800 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-500/50 font-mono text-[10px] text-text-primary flex items-center gap-1 transition"
+                                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-500/50 font-mono text-[10px] text-text-primary flex items-center gap-1 transition"
                                   >
                                     <span className="font-semibold text-amber-300">{f.label}</span>
                                     <span className="text-[9px] text-sky-300">:{f.dataType}</span>
@@ -2108,14 +2092,14 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             disabled={isViewer || isMutating}
             value={newParamKey}
             onChange={(e) => setNewParamKey(e.target.value)}
-            className="flex-1 px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
+            className="flex-1 px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
           />
           <button
             type="button"
             data-testid="add-node-param-button"
             disabled={isViewer || isMutating || !newParamKey.trim()}
             onClick={handleAddCustomParam}
-            className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong text-[11px] font-semibold text-text-secondary hover:text-text-primary disabled:opacity-40"
+            className="px-2 py-1 rounded bg-surface-control border border-border-strong text-[11px] font-semibold text-text-secondary hover:text-text-primary disabled:opacity-40"
           >
             + Field
           </button>
@@ -2134,7 +2118,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             data-testid="inspector-node-save"
             disabled={isViewer || isMutating || hasValidationErrors}
             onClick={() => void handleSaveNode()}
-            className="px-3 py-1 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
+            className="px-3 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
           >
             Save Step
           </button>
@@ -2145,7 +2129,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
         <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Parameters JSON</div>
         <pre
           data-testid="inspector-node-config"
-          className="p-2 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto"
+          className="p-2 rounded bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto"
         >
           {JSON.stringify(node.data, null, 2)}
         </pre>
@@ -2223,7 +2207,7 @@ export function RightDock() {
           aria-label="Expand right dock"
           data-testid="right-dock-toggle"
           title="Expand Right Dock"
-          className="p-1.5 rounded-sm bg-surface-control text-text-secondary hover:text-text-primary text-xs"
+          className="p-1.5 rounded bg-surface-control text-text-secondary hover:text-text-primary text-xs"
         >
           ◀
         </button>
@@ -2268,7 +2252,7 @@ export function RightDock() {
           <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Deterministic SQLite DDL Preview</div>
           <pre
             data-testid="inspector-entity-ddl"
-            className="p-2.5 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap"
+            className="p-2.5 rounded bg-surface-base border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap"
           >
             {ddl}
           </pre>
@@ -2322,7 +2306,7 @@ export function RightDock() {
             type="button"
             data-testid="right-dock-tab-inspector"
             onClick={() => setRightDockTab("inspector")}
-            className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
+            className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
               tab === "inspector" ? "bg-surface-control text-accent" : "text-text-muted hover:text-text-secondary"
             }`}
           >
@@ -2332,7 +2316,7 @@ export function RightDock() {
             type="button"
             data-testid="right-dock-tab-ledger"
             onClick={() => setRightDockTab("ledger")}
-            className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
+            className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
               tab === "ledger" ? "bg-surface-control text-accent" : "text-text-muted hover:text-text-secondary"
             }`}
           >
@@ -2346,7 +2330,7 @@ export function RightDock() {
           aria-label="Collapse right dock"
           data-testid="right-dock-toggle"
           title="Collapse Right Dock"
-          className="p-1 rounded-sm bg-surface-control text-text-secondary hover:text-text-primary text-xs"
+          className="p-1 rounded bg-surface-control text-text-secondary hover:text-text-primary text-xs"
         >
           ▶
         </button>
@@ -2357,7 +2341,7 @@ export function RightDock() {
           <div data-testid="right-dock-inspector-panel" className="space-y-3">
             <SameObjectConflictCard />
             {!selection ? (
-              <div data-testid="inspector-empty" className="p-4 rounded-sm bg-surface-base border border-border text-text-muted text-xs text-center">
+              <div data-testid="inspector-empty" className="p-4 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
                 Select a brick, entity, workflow, node, or revision to inspect its read-only configuration and schema.
               </div>
             ) : selection.kind === "brick" ? (

@@ -39,7 +39,7 @@ export function AuthScreen() {
     <div data-testid="auth-screen" className="min-h-screen bg-surface-base text-text-primary flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-surface-raised border border-border rounded-lg p-6 shadow-xl">
         <div className="mb-6">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-sm bg-surface-control text-accent text-xs font-bold tracking-wider uppercase mb-3">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-surface-control text-accent text-xs font-bold tracking-wider uppercase mb-3">
             <span>◆</span>
             <span>Tangebricks Studio</span>
           </div>
@@ -55,7 +55,7 @@ export function AuthScreen() {
               setMode("signin");
               setError(null);
             }}
-            className={`flex-1 py-1.5 px-3 rounded-sm text-xs font-semibold transition ${
+            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold transition ${
               mode === "signin" ? "bg-surface-control text-text-primary" : "text-text-muted hover:text-text-secondary"
             }`}
           >
@@ -68,7 +68,7 @@ export function AuthScreen() {
               setMode("signup");
               setError(null);
             }}
-            className={`flex-1 py-1.5 px-3 rounded-sm text-xs font-semibold transition ${
+            className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold transition ${
               mode === "signup" ? "bg-surface-control text-text-primary" : "text-text-muted hover:text-text-secondary"
             }`}
           >
@@ -77,7 +77,7 @@ export function AuthScreen() {
         </div>
 
         {error && (
-          <div role="alert" data-testid="auth-error" className="mb-4 p-3 rounded-sm bg-red-950/60 border border-red-700 text-red-200 text-xs">
+          <div role="alert" data-testid="auth-error" className="mb-4 p-3 rounded bg-red-950/60 border border-red-700 text-red-200 text-xs">
             ✕ {error}
           </div>
         )}
@@ -95,7 +95,7 @@ export function AuthScreen() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Asha Founder"
-                className="w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong text-text-primary text-xs focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-text-primary text-xs focus:outline-hidden focus:ring-2 focus:ring-accent"
                 required
               />
             </div>
@@ -112,7 +112,7 @@ export function AuthScreen() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="asha@example.com"
-              className="w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong text-text-primary text-xs focus:outline-hidden focus:ring-2 focus:ring-accent"
+              className="w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-text-primary text-xs focus:outline-hidden focus:ring-2 focus:ring-accent"
               required
             />
           </div>
@@ -128,7 +128,7 @@ export function AuthScreen() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••••••"
-              className="w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong text-text-primary text-xs focus:outline-hidden focus:ring-2 focus:ring-accent"
+              className="w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-text-primary text-xs focus:outline-hidden focus:ring-2 focus:ring-accent"
               required
             />
           </div>

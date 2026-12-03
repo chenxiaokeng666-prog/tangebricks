@@ -109,7 +109,7 @@ export function ProposalReviewBar() {
         <div className="flex flex-wrap items-center gap-2.5">
           <span
             data-testid="pending-proposals-count-badge"
-            className="px-2 py-0.5 rounded-sm bg-sky-500/20 border border-sky-400/50 text-sky-200 font-bold font-mono text-[11px]"
+            className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-bold font-mono text-[11px]"
           >
             {pendingProposals.length} Pending Proposal
             {pendingProposals.length === 1 ? "" : "s"}
@@ -128,7 +128,7 @@ export function ProposalReviewBar() {
               type="button"
               data-testid={idx === 0 ? "review-latest-proposal-button" : `review-proposal-button-${prop.proposalId}`}
               onClick={() => startProposalReview(prop.proposalId)}
-              className="px-3 py-1 rounded-sm bg-sky-400 text-slate-950 font-bold text-xs hover:bg-sky-300 transition"
+              className="px-3 py-1 rounded bg-sky-400 text-slate-950 font-bold text-xs hover:bg-sky-300 transition"
             >
               Review Visual Diff ({prop.proposalId})
             </button>
@@ -152,7 +152,7 @@ export function ProposalReviewBar() {
         <div className="flex flex-wrap items-center gap-2.5">
           <span
             data-testid="proposal-review-mode-badge"
-            className="px-2.5 py-0.5 rounded-sm bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold uppercase tracking-wider text-[10px]"
+            className="px-2.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold uppercase tracking-wider text-[10px]"
           >
             ☍ Visual Diff Review Mode
           </span>
@@ -161,7 +161,7 @@ export function ProposalReviewBar() {
           </span>
           <span
             data-testid="proposal-review-base-rev"
-            className="px-2 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-text-secondary"
+            className="px-2 py-0.5 rounded bg-surface-base border border-border font-mono text-[11px] text-text-secondary"
           >
             Base: r{activeProposal.baseRev}
           </span>
@@ -178,7 +178,7 @@ export function ProposalReviewBar() {
               type="button"
               data-testid="proposal-jump-workflows"
               onClick={() => setActiveNav("workflows")}
-              className={`px-2 py-1 rounded-sm text-[11px] font-semibold border ${
+              className={`px-2 py-1 rounded text-[11px] font-semibold border ${
                 activeNav === "workflows" ? "bg-accent/20 border-accent text-accent" : "bg-surface-control border-border text-text-secondary"
               }`}
             >
@@ -188,7 +188,7 @@ export function ProposalReviewBar() {
               type="button"
               data-testid="proposal-jump-bricks"
               onClick={() => setActiveNav("bricks")}
-              className={`px-2 py-1 rounded-sm text-[11px] font-semibold border ${
+              className={`px-2 py-1 rounded text-[11px] font-semibold border ${
                 activeNav === "bricks" ? "bg-accent/20 border-accent text-accent" : "bg-surface-control border-border text-text-secondary"
               }`}
             >
@@ -198,7 +198,7 @@ export function ProposalReviewBar() {
               type="button"
               data-testid="proposal-jump-entities"
               onClick={() => setActiveNav("data")}
-              className={`px-2 py-1 rounded-sm text-[11px] font-semibold border ${
+              className={`px-2 py-1 rounded text-[11px] font-semibold border ${
                 activeNav === "data" ? "bg-accent/20 border-accent text-accent" : "bg-surface-control border-border text-text-secondary"
               }`}
             >
@@ -211,7 +211,7 @@ export function ProposalReviewBar() {
             data-testid="proposal-accept-all"
             disabled={isViewer || isMutating}
             onClick={() => void acceptActiveProposal(activeProposal.ops.map((op) => op.opId))}
-            className="px-3 py-1.5 rounded-sm bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             ✓ Accept all ({totalOps})
           </button>
@@ -221,7 +221,7 @@ export function ProposalReviewBar() {
             data-testid="proposal-accept-selected"
             disabled={isViewer || isMutating || selectedCount === 0 || Boolean(proposalValidationError)}
             onClick={() => void acceptActiveProposal(selectedProposalOpIds)}
-            className="px-3 py-1.5 rounded-sm bg-sky-400 text-slate-950 font-bold text-xs hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded bg-sky-400 text-slate-950 font-bold text-xs hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Accept selected ({selectedCount}/{totalOps})
           </button>
@@ -231,7 +231,7 @@ export function ProposalReviewBar() {
             data-testid="proposal-reject"
             disabled={isViewer || isMutating}
             onClick={() => void rejectActiveProposal("Rejected in Studio Review Bar")}
-            className="px-3 py-1.5 rounded-sm bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
           >
             ✕ Reject
           </button>
@@ -240,7 +240,7 @@ export function ProposalReviewBar() {
             type="button"
             data-testid="proposal-exit-review"
             onClick={exitProposalReview}
-            className="px-2.5 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-text-secondary text-xs"
+            className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-text-secondary text-xs"
           >
             Exit Review
           </button>
@@ -263,7 +263,7 @@ export function ProposalReviewBar() {
             type="button"
             data-testid="proposal-select-all-ops"
             onClick={() => setAllProposalOpsSelected(true)}
-            className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary"
+            className="px-1.5 py-0.5 rounded bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary"
           >
             All
           </button>
@@ -271,7 +271,7 @@ export function ProposalReviewBar() {
             type="button"
             data-testid="proposal-deselect-all-ops"
             onClick={() => setAllProposalOpsSelected(false)}
-            className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary"
+            className="px-1.5 py-0.5 rounded bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary"
           >
             None
           </button>
@@ -291,7 +291,7 @@ export function ProposalReviewBar() {
             <label
               key={op.opId}
               data-testid={`proposal-op-item-${op.opId}`}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm border font-mono text-[11px] cursor-pointer select-none transition ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-[11px] cursor-pointer select-none transition ${
                 checked ? badgeColor : "bg-surface-base border-border text-text-muted opacity-60"
               }`}
             >
@@ -300,7 +300,7 @@ export function ProposalReviewBar() {
                 data-testid={`proposal-op-checkbox-${op.opId}`}
                 checked={checked}
                 onChange={() => toggleProposalOp(op.opId)}
-                className="h-3.5 w-3.5 rounded-sm accent-amber-400 cursor-pointer"
+                className="h-3.5 w-3.5 rounded accent-amber-400 cursor-pointer"
               />
               <span className="font-bold">
                 [{idx + 1}] {badgeSign}
@@ -316,7 +316,7 @@ export function ProposalReviewBar() {
         <div
           role="alert"
           data-testid="proposal-validation-error"
-          className="p-2.5 rounded-sm bg-rose-950/90 border border-rose-500/60 text-rose-200 font-semibold text-xs flex items-center justify-between gap-2"
+          className="p-2.5 rounded bg-rose-950/90 border border-rose-500/60 text-rose-200 font-semibold text-xs flex items-center justify-between gap-2"
         >
           <span>✕ Invalid partial operation selection: {proposalValidationError}</span>
           <span className="font-mono text-[10px] text-rose-300 shrink-0">422 VALIDATION_FAILED</span>

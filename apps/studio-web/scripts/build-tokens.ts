@@ -1,0 +1,200 @@
+// Generates src/design/tokens.css from src/design/tokens.json (AD-4): a Tailwind 4 `@theme` block plus the elevation
+// utility classes (`elev-sunk`, `elev-1` to `elev-4`). tokens.json is the only place design values live; tokens.css is
+// never edited by hand.
+//
+//   node apps/studio-web/scripts/build-tokens.ts           writes tokens.css
+//   node apps/studio-web/scripts/build-tokens.ts --check   exits 1 when tokens.css is not what tokens.json generates
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const designDir = resolve(import.meta.dirname, "../src/design");
+export const TOKENS_JSON_PATH = resolve(designDir, "tokens.json");
+export const TOKENS_CSS_PATH = resolve(designDir, "tokens.css");
+
+interface DtcgColor {
+  colorSpace: string;
+  components: number[];
+  alpha?: number;
+  hex?: string;
+}
+interface DtcgDimension {
+  value: number;
+  unit: string;
+}
+type TokenGroup = { [key: string]: unknown };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function tokensOf(group: unknown): Array<[string, Record<string, unknown>]> {
+  if (!isRecord(group)) throw new Error("token group is not an object");
+  return Object.entries(group).filter((entry): entry is [string, Record<string, unknown>] => !entry[0].startsWith("$") && isRecord(entry[1]));
+}
+
+function lookup(root: TokenGroup, ref: string): unknown {
+  const path = ref.slice(1, -1).split(".");
+  let node: unknown = root;
+  for (const key of path) {
+    if (!isRecord(node) || !(key in node)) throw new Error(`unresolved token reference ${ref}`);
+    node = node[key];
+  }
+  if (!isRecord(node) || !("$value" in node)) throw new Error(`token reference ${ref} is not a token`);
+  return node.$value;
+}
+
+function resolveRef(root: TokenGroup, value: unknown): unknown {
+  return typeof value === "string" && /^\{[^}]+\}$/.test(value) ? resolveRef(root, lookup(root, value)) : value;
+}
+
+function round(n: number, digits = 4): string {
+  return String(Number(n.toFixed(digits)));
+}
+
+function color(root: TokenGroup, value: unknown): string {
+  const c = resolveRef(root, value);
+  if (!isRecord(c) || !Array.isArray(c.components)) throw new Error(`not a colour: ${JSON.stringify(value)}`);
+  const col = c as unknown as DtcgColor;
+  if (col.colorSpace !== "srgb") throw new Error(`only srgb colours are supported, got ${col.colorSpace}`);
+  const alpha = col.alpha ?? 1;
+  if (alpha === 1 && typeof col.hex === "string") return col.hex.toLowerCase();
+  const [r, g, b] = col.components.map((x) => Math.round(x * 255));
+  return alpha === 1 ? `rgb(${r} ${g} ${b})` : `rgb(${r} ${g} ${b} / ${round(alpha)})`;
+}
+
+function dimension(root: TokenGroup, value: unknown): string {
+  const d = resolveRef(root, value);
+  if (!isRecord(d) || typeof d.value !== "number" || typeof d.unit !== "string") throw new Error(`not a dimension: ${JSON.stringify(value)}`);
+  const dim = d as unknown as DtcgDimension;
+  return `${round(dim.value)}${dim.unit}`;
+}
+
+function fontFamily(root: TokenGroup, value: unknown): string {
+  const f = resolveRef(root, value);
+  const names = Array.isArray(f) ? f : [f];
+  return names.map((n) => (typeof n === "string" && /[\s]/.test(n) ? `"${n}"` : String(n))).join(", ");
+}
+
+function shadow(root: TokenGroup, value: unknown): string {
+  const layers = resolveRef(root, value);
+  if (!Array.isArray(layers)) throw new Error("a shadow token's value must be a list of layers");
+  return layers
+    .map((layer: unknown) => {
+      if (!isRecord(layer)) throw new Error("shadow layer is not an object");
+      const parts = [
+        dimension(root, layer.offsetX),
+        dimension(root, layer.offsetY),
+        dimension(root, layer.blur),
+        dimension(root, layer.spread),
+        color(root, layer.color),
+      ];
+      return `${layer.inset === true ? "inset " : ""}${parts.join(" ")}`;
+    })
+    .join(", ");
+}
+
+function background(root: TokenGroup, token: Record<string, unknown>): string {
+  if (token.$type === "color") return color(root, token.$value);
+  if (token.$type === "gradient") {
+    const stops = resolveRef(root, token.$value);
+    if (!Array.isArray(stops)) throw new Error("a gradient token's value must be a list of stops");
+    const css = stops.map((stop: unknown) => {
+      if (!isRecord(stop) || typeof stop.position !== "number") throw new Error("gradient stop needs a colour and a position");
+      return `${color(root, stop.color)} ${round(stop.position * 100)}%`;
+    });
+    return `linear-gradient(180deg, ${css.join(", ")})`;
+  }
+  throw new Error(`unsupported background type ${String(token.$type)}`);
+}
+
+/** The tokens.css text tokens.json generates. Pure, so the unit test and `--check` compare the same output. */
+export function buildTokensCss(tokens: TokenGroup): string {
+  const theme: string[] = [];
+  const section = (title: string) => theme.push(`${theme.length > 0 ? "\n" : ""}  /* ${title} */`);
+  const decl = (name: string, value: string) => theme.push(`  --${name}: ${value};`);
+
+  section("Colours (DESIGN.md colors)");
+  for (const [name, token] of tokensOf(tokens.colors)) decl(`color-${name}`, color(tokens, token.$value));
+
+  section("Font families");
+  for (const [name, token] of tokensOf(tokens.font)) decl(`font-${name}`, fontFamily(tokens, token.$value));
+
+  section("Type ramp (DESIGN.md typography): text-<role> sets size, line height, tracking and weight");
+  for (const [name, token] of tokensOf(tokens.typography)) {
+    const t = token.$value;
+    if (!isRecord(t)) throw new Error(`typography.${name} is not a composite`);
+    fontFamily(tokens, t.fontFamily);
+    decl(`text-${name}`, dimension(tokens, t.fontSize));
+    decl(`text-${name}--line-height`, dimension(tokens, t.lineHeight));
+    if (t.letterSpacing !== undefined) decl(`text-${name}--letter-spacing`, dimension(tokens, t.letterSpacing));
+    decl(`text-${name}--font-weight`, String(t.fontWeight));
+  }
+
+  section("Radius tiers (DESIGN.md rounded); DEFAULT is the bare `rounded` class");
+  for (const [name, token] of tokensOf(tokens.rounded)) decl(name === "DEFAULT" ? "radius" : `radius-${name}`, dimension(tokens, token.$value));
+
+  section("Spacing, control and row heights, layout widths (DESIGN.md spacing)");
+  for (const [name, token] of tokensOf(tokens.spacing)) decl(`spacing-${name}`, dimension(tokens, token.$value));
+
+  section("Motion");
+  const motion = tokens.motion;
+  if (!isRecord(motion)) throw new Error("motion group is missing");
+  for (const [name, token] of tokensOf(motion.duration)) decl(`duration-${name}`, dimension(tokens, token.$value));
+  for (const [name, token] of tokensOf(motion.ease)) {
+    const v = resolveRef(tokens, token.$value);
+    if (!Array.isArray(v) || v.length !== 4) throw new Error(`motion.ease.${name} must be four numbers`);
+    decl(`ease-${name}`, `cubic-bezier(${v.map((n) => round(Number(n))).join(", ")})`);
+  }
+
+  const utilities: string[] = [];
+  for (const [level, token] of tokensOf(tokens.elevation)) {
+    const bg = token.background;
+    const sh = token.shadow;
+    if (!isRecord(bg) || !isRecord(sh)) throw new Error(`elevation.${level} needs a background and a shadow`);
+    utilities.push(`@utility elev-${level} {\n  background: ${background(tokens, bg)};\n  box-shadow: ${shadow(tokens, sh.$value)};\n}`);
+  }
+
+  return [
+    "/*",
+    " * Generated from tokens.json by apps/studio-web/scripts/build-tokens.ts. Do not edit: change tokens.json and run",
+    " * `node apps/studio-web/scripts/build-tokens.ts`. The unit suite and `--check` fail when this file is stale (AD-4).",
+    " */",
+    "@theme {",
+    ...theme,
+    "}",
+    "",
+    "/* Elevation (DESIGN.md Elevation & Depth): background plus ring, edge and shadow layers. */",
+    utilities.join("\n\n"),
+    "",
+  ].join("\n");
+}
+
+export function readTokens(): TokenGroup {
+  return JSON.parse(readFileSync(TOKENS_JSON_PATH, "utf8")) as TokenGroup;
+}
+
+function main(argv: string[]): number {
+  const expected = buildTokensCss(readTokens());
+  if (argv.includes("--check")) {
+    let actual = "";
+    try {
+      actual = readFileSync(TOKENS_CSS_PATH, "utf8");
+    } catch {
+      actual = "";
+    }
+    if (actual.replace(/\r\n/g, "\n") !== expected) {
+      console.error("build-tokens: src/design/tokens.css is stale or hand-edited. Run `node apps/studio-web/scripts/build-tokens.ts`.");
+      return 1;
+    }
+    console.log("build-tokens: tokens.css matches tokens.json");
+    return 0;
+  }
+  writeFileSync(TOKENS_CSS_PATH, expected);
+  console.log("build-tokens: wrote src/design/tokens.css");
+  return 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}

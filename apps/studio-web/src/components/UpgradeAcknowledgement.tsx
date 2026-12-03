@@ -92,7 +92,7 @@ export function UpgradeAcknowledgement({
           <div
             key={u.acknowledge}
             data-testid={`${testIdPrefix}-upgrade-ack-row-${u.brick}`}
-            className="p-2 rounded-sm bg-slate-950/60 border border-amber-600/60 space-y-1"
+            className="p-2 rounded bg-slate-950/60 border border-amber-600/60 space-y-1"
           >
             <label className="flex items-center gap-2.5 cursor-pointer select-none font-semibold">
               <input
@@ -100,7 +100,7 @@ export function UpgradeAcknowledgement({
                 data-testid={`${testIdPrefix}-upgrade-ack-checkbox-${u.brick}`}
                 checked={checked.includes(u.acknowledge)}
                 onChange={(e) => onToggle(u.acknowledge, e.target.checked)}
-                className="h-4 w-4 rounded-sm border-amber-400"
+                className="h-4 w-4 rounded border-amber-400"
               />
               <span>
                 <code className="font-mono">{u.brick}</code>: {u.from} → {u.to} (major)
@@ -127,7 +127,7 @@ export function UpgradeAcknowledgement({
           onClick={() => {
             if (!busy) onConfirm();
           }}
-          className="px-3.5 py-1.5 rounded-sm bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:cursor-wait"
+          className="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:cursor-wait"
         >
           {confirmLabel}
         </button>

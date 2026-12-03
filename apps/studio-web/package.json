@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "tokens": "node scripts/build-tokens.ts",
+    "tokens:check": "node scripts/build-tokens.ts --check",
+    "routes:check": "node scripts/check-route-tree.ts",
     "test": "vitest run -c vitest.config.ts",
     "test:e2e": "playwright test -c ../../playwright.config.ts"
   },
@@ -14,14 +17,18 @@
     "@tangebricks/assembler": "workspace:*",
     "@tangebricks/blueprint": "workspace:*",
     "@tanstack/react-query": "5.108.2",
+    "@tanstack/react-router": "1.170.46",
     "@xyflow/react": "13.0.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "zod": "4.6.7",
     "zustand": "5.1.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@tailwindcss/vite": "4.3.5",
+    "@tanstack/router-generator": "1.169.0",
+    "@tanstack/router-plugin": "1.170.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/node": "24.19.2",

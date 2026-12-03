@@ -16,10 +16,20 @@ declare global {
   }
 }
 
-export function StudioApp(props: StudioShellProps = {}) {
-  const queryClient = useMemo(() => createStudioQueryClient(), []);
-  const user = useStudioStore((s) => s.user);
+export interface StudioBootstrapOptions {
+  /**
+   * The project the URL names (`/p/$project/...`). It is selected when the signed-in user has it, in place of
+   * `?project=` and the project saved in sessionStorage.
+   */
+  project?: string;
+}
 
+/**
+ * Signs the user in from the existing session and loads their orgs and projects into the store, once on mount; with no
+ * session it leaves `user` null so the caller shows the sign-in screen. Shared by the legacy app and the routed pages.
+ */
+export function useStudioBootstrap(options: StudioBootstrapOptions = {}) {
+  const routeProject = options.project;
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -52,7 +62,7 @@ export function StudioApp(props: StudioShellProps = {}) {
           const orgs = me.orgs.length > 0 ? me.orgs : await fetchStudioOrgs().catch(() => []);
           const projects = await fetchStudioProjects().catch(() => []);
           if (cancelled || useStudioStore.getState().user) return;
-          let savedProject: string | null = params.get("project");
+          let savedProject: string | null = routeProject ?? params.get("project");
           if (!savedProject) {
             try {
               savedProject = window.sessionStorage.getItem("studio:activeProjectId");
@@ -96,7 +106,15 @@ export function StudioApp(props: StudioShellProps = {}) {
         };
       }
     }
+    // Runs once on mount, as the legacy app always did; the overview route is keyed by its project, so a new project
+    // remounts it.
   }, []);
+}
+
+export function StudioApp(props: StudioShellProps = {}) {
+  const queryClient = useMemo(() => createStudioQueryClient(), []);
+  const user = useStudioStore((s) => s.user);
+  useStudioBootstrap();
 
   return <QueryClientProvider client={queryClient}>{user ? <StudioShell {...props} /> : <AuthScreen />}</QueryClientProvider>;
 }

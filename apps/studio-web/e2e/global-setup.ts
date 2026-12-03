@@ -11,6 +11,8 @@ import type { Op } from "@tangebricks/blueprint";
 import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 import { upsertRunRecord } from "../../../packages/telemetry/src/index.ts";
 import tailwindcss from "@tailwindcss/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
+import { routerPluginOptions } from "../scripts/route-tree.ts";
 import { BlueprintDO, createStudioApiApp, ensureStudioD1Schema } from "../../studio-api/src/index.ts";
 import type { StudioApiEnv } from "../../studio-api/src/index.ts";
 import { e2eConnectedProjectOptions } from "./connected-project-stubs.ts";
@@ -559,6 +561,10 @@ function buildFetchHeaders(req: IncomingMessage): Headers {
 }
 
 export default async function globalSetup() {
+  // Story 7.1: a live run (`STUDIO_LIVE_URL=<url> npx playwright test apps/studio-web/e2e-live`) talks to a deployed
+  // Studio only, so the local API and Vite servers are not started.
+  if (process.env.STUDIO_LIVE_URL) return async () => {};
+
   installNodeWebSocketPair();
 
   const studioWebRoot = resolve(import.meta.dirname, "..");
@@ -677,7 +683,7 @@ export default async function globalSetup() {
     root: studioWebRoot,
     configFile: false,
     oxc: { jsx: { runtime: "automatic" } },
-    plugins: [tailwindcss()],
+    plugins: [tanstackRouter(routerPluginOptions), tailwindcss()],
     server: {
       host: "127.0.0.1",
       port: 4173,

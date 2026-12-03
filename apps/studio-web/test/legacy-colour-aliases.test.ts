@@ -1,6 +1,9 @@
 // Story 7.12: Studio moved to Tailwind 4, and tailwind.config.ts became the @theme block in src/styles.css. Every
 // name the old config defined, and every default-palette shade Studio uses, stays there as a legacy alias with its
 // Tailwind 3 value, so pages render as before until their epic redesigns them (AD-3).
+// Story 7.1: the generated tokens (src/design/tokens.css) take the names they share with a legacy alias. text-primary,
+// text-secondary and text-muted have the token values; legacy `rounded-sm` (4px) is bare `rounded`, the 4px control
+// radius, so corners keep their size; the old top bar's 56px is legacy-topbar-height (the token topbar-height is 52px).
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,9 +11,11 @@ import { describe, expect, it } from "vitest";
 const studioWebRoot = resolve(import.meta.dirname, "..");
 const css = readFileSync(resolve(studioWebRoot, "src/styles.css"), "utf8");
 const theme = css.match(/@theme\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+const tokensCss = readFileSync(resolve(studioWebRoot, "src/design/tokens.css"), "utf8");
+const tokenTheme = tokensCss.match(/@theme\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
 
-function themeValue(name: string): string | undefined {
-  return theme.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
+function themeValue(name: string, block = theme): string | undefined {
+  return block.match(new RegExp(`(?:^|\\s)--${name}:\\s*([^;]+);`))?.[1]?.trim();
 }
 
 function hexToRgb(hex: string): string {
@@ -27,9 +32,6 @@ const LEGACY_TOKENS: Record<string, string> = {
   "color-surface-control": "#1e293b",
   "color-border": "#1e293b",
   "color-border-strong": "#334155",
-  "color-text-primary": "#f1f5f9",
-  "color-text-secondary": "#cbd5e1",
-  "color-text-muted": "#94a3b8",
   "color-text-on-accent": "#020617",
   "color-accent": "#f59e0b",
   "color-accent-hover": "#fbbf24",
@@ -37,14 +39,11 @@ const LEGACY_TOKENS: Record<string, string> = {
   "color-success-text": "#34d399",
   "color-info": "#38bdf8",
   "spacing-base": "4px",
-  "spacing-topbar-height": "56px",
+  "spacing-legacy-topbar-height": "56px",
   "spacing-left-panel-width": "256px",
   "spacing-canvas-grid": "22px",
-  "radius-sm": "4px",
-  "radius-md": "6px",
   "radius-lg": "8px",
   "radius-xl": "12px",
-  "radius-full": "9999px",
   "font-sans": "Inter, system-ui, -apple-system, sans-serif",
   "font-mono": "JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
 };
@@ -97,9 +96,30 @@ describe("legacy colour aliases in styles.css", () => {
       .map((f) => readFileSync(resolve(studioWebRoot, "src", f), "utf8"));
     for (const text of sources) {
       expect(text).not.toMatch(/\boutline-none\b/);
-      // A bare `rounded` inside a class string (4px in Tailwind 3; now `rounded-sm`).
-      expect(text).not.toMatch(/["'`]([^"'`\n]* )?rounded( [^"'`\n]*)?["'`]/);
+      // Legacy `rounded-sm` (4px) was rewritten to bare `rounded`, which tokens.css maps to the 4px control radius.
+      // `rounded-sm` is now the 3px chip tier, so it would shrink a legacy corner.
+      expect(text).not.toMatch(/\brounded-sm\b/);
     }
+  });
+
+  it("leaves the names tokens.css defines to the tokens: one value per name", () => {
+    const tokenNames = [...tokenTheme.matchAll(/--([a-z0-9-]+):/g)].map((m) => m[1]!);
+    expect(tokenNames.length).toBeGreaterThan(0);
+    const legacyNames = new Set([...theme.matchAll(/--([a-z0-9-]+):/g)].map((m) => m[1]!));
+    expect(tokenNames.filter((name) => legacyNames.has(name))).toEqual([]);
+    expect(css).toContain('@import "./design/tokens.css";');
+  });
+
+  it("gives the clashing names the token values (decided 2026-12-03)", () => {
+    expect(themeValue("color-text-primary", tokenTheme)).toBe("#f3f4f6");
+    expect(themeValue("color-text-secondary", tokenTheme)).toBe("#c0c3c8");
+    expect(themeValue("color-text-muted", tokenTheme)).toBe("#93979d");
+    // Bare `rounded` (the old rounded-sm) stays 4px; md and full keep their legacy size.
+    expect(themeValue("radius", tokenTheme)).toBe("4px");
+    expect(themeValue("radius-md", tokenTheme)).toBe("6px");
+    expect(themeValue("radius-full", tokenTheme)).toBe("9999px");
+    expect(themeValue("spacing-topbar-height", tokenTheme)).toBe("52px");
+    expect(themeValue("spacing-legacy-topbar-height")).toBe("56px");
   });
 
   it("is the only Tailwind configuration: tailwind.config.ts is gone", () => {

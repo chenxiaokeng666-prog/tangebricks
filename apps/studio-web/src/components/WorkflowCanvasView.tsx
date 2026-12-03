@@ -354,7 +354,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
       {/* Header: Role Icon + Label + Multi-select + Badges */}
       <div className="flex items-start justify-between gap-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span title={`Role: ${data.role}`} className="px-1.5 py-0.5 rounded-sm bg-surface-control text-accent text-[11px] font-bold shrink-0">
+          <span title={`Role: ${data.role}`} className="px-1.5 py-0.5 rounded bg-surface-control text-accent text-[11px] font-bold shrink-0">
             {roleMeta.icon}
           </span>
           <span className={`font-bold truncate ${data.diffStatus === "removed" ? "line-through text-rose-300" : "text-text-primary"}`}>{data.label}</span>
@@ -364,7 +364,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
           {data.diffStatus === "added" && (
             <span
               data-testid={`diff-badge-added-${data.nodeId}`}
-              className="px-1.5 py-0.5 rounded-sm bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold shrink-0"
+              className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold shrink-0"
             >
               + Added
             </span>
@@ -372,7 +372,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
           {data.diffStatus === "removed" && (
             <span
               data-testid={`diff-badge-removed-${data.nodeId}`}
-              className="px-1.5 py-0.5 rounded-sm bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold shrink-0"
+              className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold shrink-0"
             >
               - Removed
             </span>
@@ -380,7 +380,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
           {data.diffStatus === "changed" && (
             <span
               data-testid={`diff-badge-changed-${data.nodeId}`}
-              className="px-1.5 py-0.5 rounded-sm bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold shrink-0"
+              className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold shrink-0"
             >
               ~ Changed
             </span>
@@ -389,7 +389,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
             <span
               data-testid={`node-pinned-badge-${data.nodeId}`}
               title="Pinned test output active for this step"
-              className="px-1.5 py-0.5 rounded-sm bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-bold shrink-0 inline-flex items-center gap-0.5"
+              className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-bold shrink-0 inline-flex items-center gap-0.5"
             >
               <span aria-hidden="true">📌</span>
               <span>Pinned</span>
@@ -399,7 +399,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
             <span
               data-testid={`node-validation-badge-${data.nodeId}`}
               title={data.validationMessage ?? "Validation issue"}
-              className="px-1.5 py-0.5 rounded-sm bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold shrink-0"
+              className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold shrink-0"
             >
               ⚠ Issue
             </span>
@@ -411,7 +411,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
             checked={isSelectedVisual}
             onClick={(e) => e.stopPropagation()}
             onChange={() => data.onToggleMultiSelect?.(data.nodeId, true)}
-            className="h-3 w-3 rounded-sm accent-amber-500 cursor-pointer"
+            className="h-3 w-3 rounded accent-amber-500 cursor-pointer"
           />
         </div>
       </div>
@@ -420,7 +420,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
       {data.hasValidationIssue && data.validationMessage && (
         <div
           data-testid={`inline-issue-badge-${data.nodeId}`}
-          className="mt-1.5 px-2 py-1 rounded-sm bg-rose-500/15 border border-rose-500/40 text-[10px] text-rose-200 leading-snug"
+          className="mt-1.5 px-2 py-1 rounded bg-rose-500/15 border border-rose-500/40 text-[10px] text-rose-200 leading-snug"
         >
           ✕ {data.validationMessage}
         </div>
@@ -434,7 +434,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
             data-status={data.telemetry.status}
             data-reduced-motion={data.prefersReducedMotion ? "true" : "false"}
             title={data.telemetry.status === "failed" ? (data.telemetry.errorStack ?? "Step execution failed") : `Status: ${data.telemetry.status}`}
-            className={`px-2 py-0.5 rounded-sm border text-[10px] font-bold flex items-center justify-between gap-1.5 ${
+            className={`px-2 py-0.5 rounded border text-[10px] font-bold flex items-center justify-between gap-1.5 ${
               data.telemetry.status === "queued"
                 ? "bg-slate-800/90 border-slate-600 text-slate-200"
                 : data.telemetry.status === "running"
@@ -483,7 +483,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
             <div
               data-testid={`node-telemetry-error-${data.nodeId}`}
               title={data.telemetry.errorStack}
-              className="px-2 py-0.5 rounded-sm bg-rose-950/80 border border-rose-500/40 text-[10px] font-mono text-rose-200 truncate"
+              className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/40 text-[10px] font-mono text-rose-200 truncate"
             >
               {data.telemetry.errorStack.split("\n")[0]}
             </div>
@@ -532,7 +532,7 @@ const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, sele
       {data.authorBadge && (
         <div
           data-testid={`node-author-badge-${data.nodeId}`}
-          className={`mt-1.5 px-1.5 py-0.5 rounded-sm text-[10px] font-mono truncate ${
+          className={`mt-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono truncate ${
             data.isAgentAuthor ? "bg-sky-400/15 text-sky-300 border border-sky-400/30" : "bg-surface-control text-text-secondary"
           }`}
         >
@@ -1766,14 +1766,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             placeholder="Find node on canvas (Ctrl+F)…"
             aria-label="Find node on canvas"
             data-testid="workflow-node-search"
-            className="w-48 px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
+            className="w-48 px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
           />
           <button
             type="button"
             data-testid="workflow-fit-button"
             onClick={handleFitView}
             title="Fit workflow to screen (F)"
-            className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary"
+            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary"
           >
             Fit View (F)
           </button>
@@ -1783,7 +1783,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             disabled={isViewer || isMutating || workflow.nodes.length === 0}
             onClick={() => void handleAutoLayout()}
             title="Compute deterministic 320x190 DAG auto-layout"
-            className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
+            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
           >
             Auto-Layout
           </button>
@@ -1793,7 +1793,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             disabled={isViewer || (selectedNodeIds.length === 0 && selection?.kind !== "node")}
             onClick={handleCopySelected}
             title="Copy selected node(s) (Ctrl+C)"
-            className="px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
+            className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
           >
             Copy
           </button>
@@ -1803,7 +1803,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             disabled={isViewer || isMutating || clipboardNodes.length === 0}
             onClick={() => void handlePasteClipboard()}
             title="Paste copied node(s) (Ctrl+V)"
-            className="px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
+            className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
           >
             Paste {clipboardNodes.length > 0 ? `(${clipboardNodes.length})` : ""}
           </button>
@@ -1813,7 +1813,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             disabled={isViewer || isMutating || (selectedNodeIds.length === 0 && selectedEdgeIds.length === 0 && selection?.kind !== "node")}
             onClick={() => void handleDeleteSelected()}
             title="Delete selected node(s) or edge(s) (Delete)"
-            className="px-2 py-1 rounded-sm bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
+            className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
           >
             Delete Selected
           </button>
@@ -1822,7 +1822,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             data-testid="compare-on-canvas-button"
             onClick={() => void startCanvasVisualDiff(Math.max(0, currentRevision - 1), currentRevision)}
             title="Compare revisions directly on the workflow canvas"
-            className={`px-2.5 py-1 rounded-sm border text-xs font-semibold transition ${
+            className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
               canvasVisualDiff
                 ? "bg-amber-500/20 text-amber-200 border-amber-500/50"
                 : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
@@ -1836,13 +1836,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             disabled={isViewer || isRunningWorkflow || workflow.nodes.length === 0}
             onClick={() => void handleRunWorkflowNow()}
             title="Run whole workflow against preview and stream live telemetry onto the canvas"
-            className="px-3 py-1 rounded-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isRunningWorkflow ? "⟳ Running workflow…" : "▶ Test workflow"}
           </button>
           <label
             title="Short-circuit pinned nodes and feed their pinned outputs to downstream steps during preview rehearsal runs"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm border text-xs font-semibold cursor-pointer select-none transition ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-semibold cursor-pointer select-none transition ${
               usePinnedData ? "bg-sky-500/20 text-sky-200 border-sky-400/60" : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
             }`}
           >
@@ -1851,7 +1851,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
               data-testid="use-pinned-data-toggle"
               checked={usePinnedData}
               onChange={(e) => setUsePinnedData(e.target.checked)}
-              className="h-3 w-3 rounded-sm accent-sky-400 cursor-pointer"
+              className="h-3 w-3 rounded accent-sky-400 cursor-pointer"
             />
             <span>📌 Use pinned data</span>
           </label>
@@ -1860,7 +1860,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             data-testid="toggle-test-workflow-payload-button"
             aria-expanded={showTestWorkflowPanel}
             onClick={() => setShowTestWorkflowPanel((prev) => !prev)}
-            className={`px-2 py-1 rounded-sm border text-xs font-mono transition ${
+            className={`px-2 py-1 rounded border text-xs font-mono transition ${
               showTestWorkflowPanel
                 ? "bg-accent/20 text-accent border-accent"
                 : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
@@ -1881,7 +1881,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 void loadProjectRuns();
               }
             }}
-            className={`px-2.5 py-1 rounded-sm border text-xs font-semibold transition ${
+            className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
               runHistoryDrawerOpen && drawerSubTab === "runs"
                 ? "bg-accent/20 text-accent border-accent"
                 : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
@@ -1902,7 +1902,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 setRunHistoryDrawerOpen(true);
               }
             }}
-            className={`px-2.5 py-1 rounded-sm border text-xs font-semibold transition ${
+            className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
               runHistoryDrawerOpen && drawerSubTab === "logs"
                 ? "bg-accent/20 text-accent border-accent"
                 : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
@@ -1915,7 +1915,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
               type="button"
               data-testid="clear-workflow-telemetry-button"
               onClick={() => clearWorkflowTelemetry(workflow.id)}
-              className="px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] text-text-muted"
+              className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] text-text-muted"
             >
               Clear Run Overlay
             </button>
@@ -1934,13 +1934,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
           className="p-3 rounded-lg bg-slate-900/95 border border-sky-400/60 flex flex-wrap items-center justify-between gap-3 text-xs"
         >
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="px-2 py-0.5 rounded-sm bg-sky-500/20 border border-sky-400/50 text-sky-200 font-bold text-[11px]">⏮ Run Replay</span>
+            <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-bold text-[11px]">⏮ Run Replay</span>
             <span className="font-mono font-bold text-text-primary">
               Replay: Run {activeReplayRun.run.runId.slice(0, 16)} · Revision r{activeReplayRun.run.revision} · {activeReplayRun.run.startedAt}
             </span>
             <span
               data-testid="run-replay-status-badge"
-              className={`px-2 py-0.5 rounded-sm font-bold text-[10px] border ${
+              className={`px-2 py-0.5 rounded font-bold text-[10px] border ${
                 activeReplayRun.run.status === "succeeded"
                   ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
                   : activeReplayRun.run.status === "failed"
@@ -1955,7 +1955,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             {(activeReplayRun.isHistoricalRevision || activeReplayRun.run.revision !== currentRevision) && (
               <span
                 data-testid="run-replay-historical-rev-badge"
-                className="px-2 py-0.5 rounded-sm bg-amber-500/20 border border-amber-500/50 text-amber-200 font-mono text-[11px]"
+                className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-200 font-mono text-[11px]"
               >
                 ⚠ Historical graph at r{activeReplayRun.run.revision} — graph has changed in current r{currentRevision}
               </span>
@@ -1965,7 +1965,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             type="button"
             data-testid="exit-run-replay-button"
             onClick={exitRunReplay}
-            className="px-3 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-bold text-text-primary"
+            className="px-3 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-bold text-text-primary"
           >
             Exit Replay ✕
           </button>
@@ -1986,7 +1986,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 data-testid="test-workflow-env-select"
                 value={testWorkflowEnv}
                 onChange={(e) => setTestWorkflowEnv(e.target.value === "production" ? "production" : "preview")}
-                className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+                className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
               >
                 <option value="preview">preview (default)</option>
                 <option value="production">production</option>
@@ -1996,7 +1996,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 data-testid="run-workflow-confirm-button"
                 disabled={isViewer || isRunningWorkflow}
                 onClick={() => void handleRunWorkflowNow()}
-                className="px-3 py-1 rounded-sm bg-emerald-500 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
+                className="px-3 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
               >
                 {isRunningWorkflow ? "Running…" : "▶ Run Workflow Now"}
               </button>
@@ -2008,13 +2008,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             rows={4}
             value={testWorkflowPayloadText}
             onChange={(e) => setTestWorkflowPayloadText(e.target.value)}
-            className="w-full px-2.5 py-2 rounded-sm bg-slate-950 border border-border-strong font-mono text-[11px] text-text-primary focus:outline-hidden focus:ring-2 focus:ring-emerald-400"
+            className="w-full px-2.5 py-2 rounded bg-slate-950 border border-border-strong font-mono text-[11px] text-text-primary focus:outline-hidden focus:ring-2 focus:ring-emerald-400"
           />
           {testWorkflowError && (
             <div
               role="alert"
               data-testid="test-workflow-error"
-              className="px-2.5 py-1.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200"
+              className="px-2.5 py-1.5 rounded bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200"
             >
               {testWorkflowError}
             </div>
@@ -2037,7 +2037,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 data-testid={`edge-item-count-${edgeId}`}
                 data-edge-id={edgeId}
                 data-item-count={String(info.count)}
-                className="px-2 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
+                className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
               >
                 {edgeObj ? `${edgeObj.source} → ${edgeObj.target}: ` : ""}
                 {info.label}
@@ -2055,22 +2055,22 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
               <span className="font-bold text-amber-300">
                 ⇄ Canvas Visual Diff: r{canvasVisualDiff.fromRev} → r{canvasVisualDiff.toRev}
               </span>
-              <span className="px-2 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[11px]">
                 +{workflowVisualDiff.addedNodes.size} Added Nodes
               </span>
-              <span className="px-2 py-0.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-300 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 font-mono text-[11px]">
                 -{workflowVisualDiff.removedNodes.size} Removed Nodes
               </span>
-              <span className="px-2 py-0.5 rounded-sm bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px]">
                 ~{workflowVisualDiff.changedNodeIds.size} Changed Nodes
               </span>
               {workflowVisualDiff.addedEdges.size > 0 && (
-                <span className="px-2 py-0.5 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
+                <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
                   +{workflowVisualDiff.addedEdges.size} Added Edges
                 </span>
               )}
               {workflowVisualDiff.removedEdges.size > 0 && (
-                <span className="px-2 py-0.5 rounded-sm bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono text-[10px]">
+                <span className="px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono text-[10px]">
                   -{workflowVisualDiff.removedEdges.size} Removed Edges
                 </span>
               )}
@@ -2079,7 +2079,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
               type="button"
               data-testid="exit-canvas-visual-diff-button"
               onClick={clearCanvasVisualDiff}
-              className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
+              className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
             >
               Exit Diff ✕
             </button>
@@ -2090,7 +2090,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 <span
                   key={`add-edge-${e.id}`}
                   data-testid={`diff-badge-added-edge-${e.id}`}
-                  className="px-1.5 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
+                  className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
                 >
                   + Edge {e.source} → {e.target}
                 </span>
@@ -2099,7 +2099,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 <span
                   key={`rem-edge-${e.id}`}
                   data-testid={`diff-badge-removed-edge-${e.id}`}
-                  className="px-1.5 py-0.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-300 font-mono text-[10px]"
+                  className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 font-mono text-[10px]"
                 >
                   - Edge {e.source} → {e.target}
                 </span>
@@ -2158,7 +2158,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                   nodeEl?.focus();
                 }, 0);
               }}
-              className="px-2 py-0.5 rounded-sm bg-surface-control border border-border-strong text-[11px] text-text-secondary hover:text-text-primary"
+              className="px-2 py-0.5 rounded bg-surface-control border border-border-strong text-[11px] text-text-secondary hover:text-text-primary"
             >
               Esc
             </button>
@@ -2194,7 +2194,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                       nodeEl?.focus();
                     }, 0);
                   }}
-                  className={`w-full px-2.5 py-1.5 rounded-sm border text-left font-mono text-[11px] flex items-center justify-between gap-2 transition ${
+                  className={`w-full px-2.5 py-1.5 rounded border text-left font-mono text-[11px] flex items-center justify-between gap-2 transition ${
                     opt.ok
                       ? "bg-surface-control hover:bg-accent/20 border-border-strong text-text-primary focus:outline-hidden focus:ring-2 focus:ring-accent"
                       : "bg-surface-base border-border text-text-muted opacity-65 cursor-not-allowed"
@@ -2229,7 +2229,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             disabled={isViewer || isMutating}
             value={wireSourceValue}
             onChange={(e) => setWireSourceValue(e.target.value)}
-            className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
           >
             <option value="">Select source output…</option>
             {sourcePortOptions.map((opt) => (
@@ -2245,7 +2245,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             disabled={isViewer || isMutating}
             value={wireTargetValue}
             onChange={(e) => setWireTargetValue(e.target.value)}
-            className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
           >
             <option value="">Select target input…</option>
             {targetPortOptions.map((opt) => (
@@ -2259,7 +2259,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
             data-testid="wire-connect-button"
             disabled={isViewer || isMutating || !wireSourceValue || !wireTargetValue || Boolean(wirePreviewCheck && !wirePreviewCheck.ok)}
             onClick={() => void handleWireBarConnect()}
-            className="px-2.5 py-1 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-2.5 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Connect Wire
           </button>
@@ -2293,7 +2293,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
               type="button"
               data-testid="canvas-undo-toast-button"
               onClick={() => void handleUndoDelete()}
-              className="px-2.5 py-1 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90"
+              className="px-2.5 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90"
             >
               Undo
             </button>
@@ -2391,7 +2391,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                   setDrawerSubTab("runs");
                   void loadProjectRuns();
                 }}
-                className={`px-2.5 py-1 rounded-sm border text-xs font-semibold transition ${
+                className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
                   drawerSubTab === "runs" ? "bg-accent/20 text-accent border-accent" : "bg-surface-control hover:bg-slate-700 border-border text-text-secondary"
                 }`}
               >
@@ -2403,7 +2403,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                 aria-selected={drawerSubTab === "logs"}
                 data-testid="runs-drawer-subtab-logs"
                 onClick={() => setDrawerSubTab("logs")}
-                className={`px-2.5 py-1 rounded-sm border text-xs font-semibold transition ${
+                className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
                   drawerSubTab === "logs" ? "bg-accent/20 text-accent border-accent" : "bg-surface-control hover:bg-slate-700 border-border text-text-secondary"
                 }`}
               >
@@ -2431,7 +2431,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                       setRunsFilters({ workflowId: val });
                       void loadProjectRuns({ workflowId: val });
                     }}
-                    className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
                   >
                     <option value="all">All workflows</option>
                     {(projectState?.workflows ?? []).map((wf) => (
@@ -2450,7 +2450,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                       setRunsFilters({ status: val });
                       void loadProjectRuns({ status: val });
                     }}
-                    className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
                   >
                     <option value="all">All statuses</option>
                     <option value="succeeded">succeeded</option>
@@ -2468,7 +2468,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                       setRunsFilters({ trigger: val });
                       void loadProjectRuns({ trigger: val });
                     }}
-                    className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
                   >
                     <option value="all">All triggers</option>
                     <option value="manual">manual</option>
@@ -2488,7 +2488,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                       const nextFilters = useStudioStore.getState().runsFilters;
                       void loadProjectRuns(nextFilters);
                     }}
-                    className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
                   >
                     <option value="all">All time (retention ≤ 14d)</option>
                     <option value="1h">Last 1 hour</option>
@@ -2501,7 +2501,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                     type="button"
                     data-testid="refresh-runs-button"
                     onClick={() => void loadProjectRuns()}
-                    className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
+                    className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
                   >
                     {isLoadingRuns ? "Loading…" : "↻ Refresh"}
                   </button>
@@ -2509,7 +2509,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
               </div>
 
               {filteredClientRuns.length === 0 ? (
-                <div data-testid="runs-empty-state" className="p-3 rounded-sm bg-surface-base border border-border text-text-muted text-center">
+                <div data-testid="runs-empty-state" className="p-3 rounded bg-surface-base border border-border text-text-muted text-center">
                   No matching workflow runs found for the current filters.
                 </div>
               ) : (
@@ -2521,14 +2521,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                         key={run.runId}
                         data-testid={`run-row-${run.runId}`}
                         onClick={() => void startRunReplay(run.runId, runsFilters.env)}
-                        className={`p-2.5 rounded-sm border flex flex-wrap items-center justify-between gap-2 cursor-pointer transition ${
+                        className={`p-2.5 rounded border flex flex-wrap items-center justify-between gap-2 cursor-pointer transition ${
                           isActiveReplay ? "bg-sky-950/40 border-sky-400/60" : "bg-surface-base hover:bg-surface-control border-border"
                         }`}
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span
                             data-testid={`run-row-status-${run.runId}`}
-                            className={`px-2 py-0.5 rounded-sm font-bold text-[10px] border ${
+                            className={`px-2 py-0.5 rounded font-bold text-[10px] border ${
                               run.status === "succeeded"
                                 ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
                                 : run.status === "failed"
@@ -2547,15 +2547,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                                   : "⏳ Queued"}
                           </span>
                           <span className="font-mono font-semibold text-text-primary">{run.runId}</span>
-                          <span className="px-1.5 py-0.5 rounded-sm bg-surface-control font-mono text-[10px] text-accent">r{run.revision}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-surface-control font-mono text-[10px] text-accent">r{run.revision}</span>
                           <span className="font-mono text-[11px] text-text-secondary">{run.workflowId}</span>
-                          <span className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border font-mono text-[10px] text-text-muted">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-text-muted">
                             trigger: {run.triggerType}
                           </span>
                           {run.failedNodeId && (
                             <span
                               data-testid={`run-row-failed-node-${run.runId}`}
-                              className="px-1.5 py-0.5 rounded-sm bg-rose-500/15 border border-rose-500/40 font-mono text-[10px] text-rose-300"
+                              className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 font-mono text-[10px] text-rose-300"
                             >
                               Failed node: {run.failedNodeId}
                             </span>
@@ -2563,7 +2563,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                           {run.retryOfRunId && (
                             <span
                               data-testid={`run-row-retry-of-${run.runId}`}
-                              className="px-1.5 py-0.5 rounded-sm bg-sky-500/15 border border-sky-400/40 font-mono text-[10px] text-sky-200"
+                              className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 font-mono text-[10px] text-sky-200"
                             >
                               ↻ Retry of {run.retryOfRunId}
                             </span>
@@ -2577,7 +2577,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                                 void startRunReplay(run.resolvedByRunId!, runsFilters.env);
                               }}
                               title={`Resolved by retry run ${run.resolvedByRunId}`}
-                              className="px-2 py-0.5 rounded-sm bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 font-semibold text-[10px] text-emerald-300"
+                              className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 font-semibold text-[10px] text-emerald-300"
                             >
                               ✓ Resolved by retry ({run.resolvedByRunId})
                             </button>
@@ -2595,7 +2595,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
                               e.stopPropagation();
                               void startRunReplay(run.runId, runsFilters.env);
                             }}
-                            className="px-2.5 py-1 rounded-sm bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-semibold text-[11px]"
+                            className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-semibold text-[11px]"
                           >
                             {isActiveReplay ? "Replaying…" : "⏮ Replay on canvas"}
                           </button>
@@ -3042,7 +3042,7 @@ export function WorkflowCanvasView() {
                   setActiveWorkflowId(e.target.value);
                   selectItem({ kind: "workflow", id: e.target.value });
                 }}
-                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs font-mono text-text-primary"
+                className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs font-mono text-text-primary"
               >
                 {workflows.map((wf) => (
                   <option key={wf.id} value={wf.id}>
@@ -3061,7 +3061,7 @@ export function WorkflowCanvasView() {
               setShowNewWorkflowForm(true);
               setNewWorkflowName(`Workflow ${workflows.length + 1}`);
             }}
-            className="px-3 py-1.5 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             + New Workflow
           </button>
@@ -3076,7 +3076,7 @@ export function WorkflowCanvasView() {
                   setShowRenameWorkflowForm(true);
                   setRenameWorkflowValue(activeWorkflow.name);
                 }}
-                className="px-2.5 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
+                className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
               >
                 Rename
               </button>
@@ -3085,7 +3085,7 @@ export function WorkflowCanvasView() {
                 data-testid={`delete-workflow-button-${activeWorkflow.id}`}
                 disabled={isViewer || isMutating}
                 onClick={() => setPendingDeleteWorkflow(activeWorkflow)}
-                className="px-2.5 py-1.5 rounded-sm bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
+                className="px-2.5 py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
               >
                 Delete Workflow
               </button>
@@ -3097,7 +3097,7 @@ export function WorkflowCanvasView() {
             data-testid="toggle-palette-button"
             aria-pressed={paletteOpen}
             onClick={() => setPaletteOpen((p) => !p)}
-            className={`px-3 py-1.5 rounded-sm border text-xs font-semibold transition ${
+            className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
               paletteOpen ? "bg-surface-control text-accent border-accent" : "bg-surface-control text-text-secondary border-border-strong"
             }`}
           >
@@ -3109,7 +3109,7 @@ export function WorkflowCanvasView() {
             data-testid="workflow-outline-toggle"
             aria-pressed={outlineMode}
             onClick={() => setOutlineMode(!outlineMode)}
-            className={`px-3 py-1.5 rounded-sm border text-xs font-semibold transition ${
+            className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
               outlineMode
                 ? "bg-accent text-text-on-accent border-accent"
                 : "bg-surface-control text-text-secondary border-border-strong hover:text-text-primary"
@@ -3133,21 +3133,21 @@ export function WorkflowCanvasView() {
             value={newWorkflowName}
             onChange={(e) => setNewWorkflowName(e.target.value)}
             placeholder="e.g. Invoice Processing DAG"
-            className="w-64 px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
+            className="w-64 px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
           />
           <button
             type="button"
             data-testid="create-workflow-confirm"
             disabled={isViewer || isMutating || !newWorkflowName.trim()}
             onClick={() => void handleCreateWorkflow()}
-            className="px-3 py-1 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
+            className="px-3 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
           >
             Create Workflow
           </button>
           <button
             type="button"
             onClick={() => setShowNewWorkflowForm(false)}
-            className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-text-muted"
+            className="px-2.5 py-1 rounded bg-surface-control border border-border text-text-muted"
           >
             Cancel
           </button>
@@ -3166,21 +3166,21 @@ export function WorkflowCanvasView() {
             data-testid="rename-workflow-input"
             value={renameWorkflowValue}
             onChange={(e) => setRenameWorkflowValue(e.target.value)}
-            className="w-64 px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
+            className="w-64 px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
           />
           <button
             type="button"
             data-testid="rename-workflow-save"
             disabled={isViewer || isMutating || !renameWorkflowValue.trim()}
             onClick={() => void handleRenameWorkflow()}
-            className="px-3 py-1 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
+            className="px-3 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
           >
             Save Name
           </button>
           <button
             type="button"
             onClick={() => setShowRenameWorkflowForm(false)}
-            className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-text-muted"
+            className="px-2.5 py-1 rounded bg-surface-control border border-border text-text-muted"
           >
             Cancel
           </button>
@@ -3213,7 +3213,7 @@ export function WorkflowCanvasView() {
                     {wf.id} · Trigger: {formatTriggerSummary(wf.trigger)}
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded-sm bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
+                <span className="px-2 py-0.5 rounded bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
                   {wf.nodes.length}n / {wf.edges.length}e
                 </span>
               </button>
@@ -3289,7 +3289,7 @@ export function WorkflowCanvasView() {
                           }
                         }
                       }}
-                      className="p-2.5 rounded-sm bg-surface-base border border-border focus:outline-hidden focus:ring-2 focus:ring-accent"
+                      className="p-2.5 rounded bg-surface-base border border-border focus:outline-hidden focus:ring-2 focus:ring-accent"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -3325,7 +3325,7 @@ export function WorkflowCanvasView() {
                               }),
                             );
                           }}
-                          className="px-2 py-0.5 rounded-sm bg-surface-control hover:bg-accent/20 border border-border-strong text-[11px] font-mono text-text-secondary hover:text-accent disabled:opacity-40"
+                          className="px-2 py-0.5 rounded bg-surface-control hover:bg-accent/20 border border-border-strong text-[11px] font-mono text-text-secondary hover:text-accent disabled:opacity-40"
                         >
                           Connect to… (C)
                         </button>
@@ -3370,14 +3370,14 @@ export function WorkflowCanvasView() {
                   placeholder="Search triggers, logic, bricks…"
                   aria-label="Search node palette"
                   data-testid="palette-search-input"
-                  className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
+                  className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
                 />
 
                 {(workflowHasTrigger || triggerLimitWarning) && (
                   <div
                     role="status"
                     data-testid="palette-trigger-limit-warning"
-                    className="p-2 rounded-sm bg-amber-500/15 border border-amber-500/40 text-[11px] text-amber-200"
+                    className="p-2 rounded bg-amber-500/15 border border-amber-500/40 text-[11px] text-amber-200"
                   >
                     {triggerLimitWarning ?? "Active workflow already has a trigger node (max 1 trigger per workflow)."}
                   </div>
@@ -3419,12 +3419,12 @@ export function WorkflowCanvasView() {
                               disabled={isViewer || isMutating || isTriggerBlocked}
                               data-testid={`palette-add-node-${item.type}`}
                               onClick={() => void handleAddPaletteNodeAt(item)}
-                              className="w-full p-2 rounded-sm bg-surface-base hover:bg-surface-control border border-border hover:border-border-strong text-left transition space-y-1 disabled:opacity-45 disabled:cursor-not-allowed"
+                              className="w-full p-2 rounded bg-surface-base hover:bg-surface-control border border-border hover:border-border-strong text-left transition space-y-1 disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <div className="flex items-center justify-between gap-1">
                                 <span className="font-bold text-xs text-text-primary truncate">{item.label}</span>
                                 <span
-                                  className="px-1.5 py-0.5 rounded-sm bg-surface-control text-[10px] font-mono text-text-secondary shrink-0"
+                                  className="px-1.5 py-0.5 rounded bg-surface-control text-[10px] font-mono text-text-secondary shrink-0"
                                   title={item.maturityReason ?? badge.label}
                                 >
                                   {badge.icon} {badge.label}
@@ -3451,11 +3451,11 @@ export function WorkflowCanvasView() {
                                 disabled={isViewer || isMutating}
                                 data-testid={`palette-disabled-brick-node-${item.type}`}
                                 onClick={() => void handleAddPaletteNodeAt(item)}
-                                className="w-full p-2 rounded-sm bg-surface-base/60 hover:bg-surface-control border border-dashed border-amber-500/40 text-left transition space-y-1 disabled:opacity-40"
+                                className="w-full p-2 rounded bg-surface-base/60 hover:bg-surface-control border border-dashed border-amber-500/40 text-left transition space-y-1 disabled:opacity-40"
                               >
                                 <div className="flex items-center justify-between gap-1">
                                   <span className="font-bold text-xs text-text-secondary truncate">{item.label}</span>
-                                  <span className="px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-300 text-[10px] font-semibold shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold shrink-0">
                                     Turn on {item.brickId}
                                   </span>
                                 </div>
@@ -3504,7 +3504,7 @@ export function WorkflowCanvasView() {
                 type="button"
                 data-testid="cancel-delete-workflow"
                 onClick={() => setPendingDeleteWorkflow(null)}
-                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-text-secondary"
+                className="px-3 py-1.5 rounded bg-surface-control border border-border text-text-secondary"
               >
                 Cancel
               </button>
@@ -3513,7 +3513,7 @@ export function WorkflowCanvasView() {
                 data-testid="confirm-delete-workflow"
                 disabled={isViewer || isMutating}
                 onClick={() => void handleConfirmDeleteWorkflow()}
-                className="px-3 py-1.5 rounded-sm bg-rose-600 text-white font-bold hover:bg-rose-500 disabled:opacity-40"
+                className="px-3 py-1.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-500 disabled:opacity-40"
               >
                 Delete Workflow
               </button>
@@ -3548,7 +3548,7 @@ export function WorkflowCanvasView() {
                 type="button"
                 data-testid="palette-cancel-enable-brick"
                 onClick={() => setPendingEnableBrickFromPalette(null)}
-                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-text-secondary"
+                className="px-3 py-1.5 rounded bg-surface-control border border-border text-text-secondary"
               >
                 Cancel
               </button>
@@ -3557,7 +3557,7 @@ export function WorkflowCanvasView() {
                 data-testid="palette-confirm-enable-brick"
                 disabled={isViewer || isMutating}
                 onClick={() => void handleConfirmEnableBrickAndAddNode()}
-                className="px-3 py-1.5 rounded-sm bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40"
+                className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40"
               >
                 Turn on Brick & Add Node
               </button>
@@ -3598,7 +3598,7 @@ export function WorkflowCanvasView() {
               <code className="font-mono text-amber-300">{pendingConnectAppModal.app}</code> connection. Seal your credential now to bind it to this node.
             </p>
             {inlineConnectError && (
-              <div role="alert" data-testid="inline-connect-error" className="p-2.5 rounded-sm bg-rose-950/80 border border-rose-700 text-rose-200">
+              <div role="alert" data-testid="inline-connect-error" className="p-2.5 rounded bg-rose-950/80 border border-rose-700 text-rose-200">
                 {inlineConnectError}
               </div>
             )}
@@ -3612,7 +3612,7 @@ export function WorkflowCanvasView() {
                 data-testid="inline-connect-ref-input"
                 value={inlineConnectRef}
                 onChange={(e) => setInlineConnectRef(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-amber-300"
+                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-amber-300"
               />
             </div>
             <div className="space-y-1">
@@ -3629,7 +3629,7 @@ export function WorkflowCanvasView() {
                 placeholder="Enter secret token (never returned after save)"
                 value={inlineConnectValue}
                 onChange={(e) => setInlineConnectValue(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
               />
             </div>
             <div className="flex items-center justify-end gap-2 pt-2">
@@ -3639,7 +3639,7 @@ export function WorkflowCanvasView() {
                   setPendingConnectAppModal(null);
                   setInlineConnectValue("");
                 }}
-                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-text-secondary"
+                className="px-3 py-1.5 rounded bg-surface-control border border-border text-text-secondary"
               >
                 Skip for now
               </button>
@@ -3647,7 +3647,7 @@ export function WorkflowCanvasView() {
                 type="submit"
                 data-testid="inline-connect-submit-button"
                 disabled={isMutating}
-                className="px-3.5 py-1.5 rounded-sm bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40"
+                className="px-3.5 py-1.5 rounded bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40"
               >
                 Connect &amp; Bind
               </button>

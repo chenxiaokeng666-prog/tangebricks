@@ -2,6 +2,9 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./apps/studio-web/e2e",
+  // e2e/ runs against the local servers global-setup starts; e2e-live/ (story 7.1) only against a deployed Studio named
+  // by STUDIO_LIVE_URL (`STUDIO_LIVE_URL=<url> npx playwright test apps/studio-web/e2e-live`), and skips itself otherwise.
+  projects: [{ name: "e2e" }, { name: "live", testDir: "./apps/studio-web/e2e-live" }],
   timeout: 60_000,
   fullyParallel: false,
   workers: 1,

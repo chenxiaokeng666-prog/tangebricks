@@ -11,7 +11,7 @@ export interface AuthorBadgeProps {
 
 export function AuthorBadge({ testId, authorLabel, isAgent }: AuthorBadgeProps) {
   return (
-    <span data-testid={testId} className="px-2 py-0.5 rounded-sm bg-sky-400/15 border border-sky-400/30 text-sky-300 font-mono text-[10px]">
+    <span data-testid={testId} className="px-2 py-0.5 rounded bg-sky-400/15 border border-sky-400/30 text-sky-300 font-mono text-[10px]">
       {isAgent ? "🤖 " : "👤 "}
       {authorLabel}
     </span>
@@ -82,7 +82,7 @@ export function MaturityBadge({ testId, tier, derivedTier, blockers = [], reason
           }
         }}
         title={reason ?? `${maturity.label} tier brick`}
-        className={`shrink-0 px-2 py-0.5 rounded-sm border text-[10px] font-bold cursor-pointer select-none ${badgeClasses}`}
+        className={`shrink-0 px-2 py-0.5 rounded border text-[10px] font-bold cursor-pointer select-none ${badgeClasses}`}
       >
         {maturity.textWithIcon}
       </span>
@@ -157,7 +157,7 @@ export function MigrationStateBadge({ testId, state }: MigrationStateBadgeProps)
           : "bg-amber-500/15 text-amber-300 border-amber-500/40";
   const label = state === "brick" ? "On bricks" : state === "shadow" ? "Shadow" : state === "app" ? "App" : "Unknown";
   return (
-    <span data-testid={testId} className={`px-2 py-0.5 rounded-sm border font-mono text-[10px] font-bold uppercase tracking-wider ${classes}`}>
+    <span data-testid={testId} className={`px-2 py-0.5 rounded border font-mono text-[10px] font-bold uppercase tracking-wider ${classes}`}>
       {label}
     </span>
   );
