@@ -38,7 +38,7 @@ Phase 1 (real proof) closes with release `v0.5.0`, the private beta. This page r
 | E2 | Work merged to `main` often; one branch per story | done | one pull request per story, merged daily |
 | E3 | Preview and production on a live account | done | `studio-deploy-result.json` |
 | E7 | Changelog, regular releases, honest README | done | `CHANGELOG.md`; `readme:check` |
-| E8 | Evidence integrity | partial, accepted for the beta | edits are detected (`proof:check`, `evidence:check`); live runs older than the release are labelled stale in the README rather than re-run |
+| E8 | Evidence integrity | done, one half stale | edits are detected (`proof:check`, `evidence:check`). Re-run live on 2026-12-03 after v0.5.0: H5 (hosted D1), H10, H11, H12 and the Studio deploy (S8, R1, E3) are current. H9's deployed MCP Worker half stays labelled stale: since proposals by default (AD-V8) the standalone MCP Worker has no reviewer surface to accept the wallet brick, so its measurement cannot run (a deferred item) |
 | M3 | Checkout "complete" bypass removed (G1 part) | done | `bricks/checkout-gateway/test`: forged webhook refused, duplicate issues no invoice |
 | L1 | Licence and DCO | done | `LICENSE`, `NOTICE`, `CONTRIBUTING.md`, DCO workflow |
 | L3 | Beta terms | moved to the product track | the README states the as-is, test-mode-only terms |

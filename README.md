@@ -53,16 +53,16 @@ Everything in this section is generated from the committed evidence by `pnpm rea
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | H0 | Infrastructure: tests run inside workerd | pass | 1/1 checks | — | — | 1 | local re-measure 2026-12-03 |
 | H1 | A graph validator is small and catches eight error classes | pass | 111 lines | ≤ 120 lines | ≥ 201 lines | 2 | local re-measure 2026-12-03 |
-| H2 | The runtime interprets graphs with no code generation and runs branches concurrently | pass | 0.501 ratio | < 1 ratio | — | 3 | local re-measure 2026-12-03 |
+| H2 | The runtime interprets graphs with no code generation and runs branches concurrently | pass | 0.518 ratio | < 1 ratio | — | 3 | local re-measure 2026-12-03 |
 | H3 | Executors cannot read secrets their manifest does not declare | pass | 4/4 checks | — | — | 4 | local re-measure 2026-12-03 |
-| H5 | The extracted wallet stays correct under concurrency | pass | 0 runs of 20 | ≤ 0 runs of 20 | ≥ 1 runs of 20 | 5 | local re-measure 2026-12-03; hosted D1 half: live run, **stale (run 2026-10-21)** |
+| H5 | The extracted wallet stays correct under concurrency | pass | 0 runs of 20 | ≤ 0 runs of 20 | ≥ 1 runs of 20 | 5 | local re-measure 2026-12-03; hosted D1 half: live run, current (run 2026-12-03) |
 | H6 | Bricks compose from a blueprint without hand edits | pass | 5/5 checks | — | — | 5 | local re-measure 2026-12-03 |
-| H7 | Assembly is deterministic, offline and fast | pass | 0.333 seconds | < 5 seconds | > 30 seconds | 2 | local re-measure 2026-12-03 |
+| H7 | Assembly is deterministic, offline and fast | pass | 0.429 seconds | < 5 seconds | > 30 seconds | 2 | local re-measure 2026-12-03 |
 | H8 | An entity declaration yields tenant-safe CRUD | pass | 7/7 checks | — | — | 7 | local re-measure 2026-12-03 |
 | H9 | An MCP session builds the project at a fraction of the source tokens | pass | 5 percent | ≤ 15 percent | > 40 percent | 3 | local re-measure 2026-12-03; deployed MCP Worker half: live run, **stale (run 2026-10-21)** |
-| H10 | The project deploys to the owner's Cloudflare account over REST, idempotently | pass | 27.863 seconds | ≤ 120 seconds | > 600 seconds | 7 | live run, **stale (run 2026-12-01)** |
-| H11 | One Workflow class runs any graph stored in D1; edits need no re-upload | pass | 9/9 checks | — | — | 9 | live run, **stale (run 2026-10-21)** |
-| H12 | A brick's client layer works against its deployed API | pass | 4/4 checks | — | — | 4 | live run, **stale (run 2026-12-01)** |
+| H10 | The project deploys to the owner's Cloudflare account over REST, idempotently | pass | 29.911 seconds | ≤ 120 seconds | > 600 seconds | 7 | live run, current (run 2026-12-03) |
+| H11 | One Workflow class runs any graph stored in D1; edits need no re-upload | pass | 9/9 checks | — | — | 9 | live run, current (run 2026-12-03) |
+| H12 | A brick's client layer works against its deployed API | pass | 4/4 checks | — | — | 4 | live run, current (run 2026-12-03) |
 
 ### Live evidence
 
@@ -70,11 +70,11 @@ A live run is labelled **stale** when it started before the newest released vers
 
 | Evidence | Backs | Run started | Status | Integrity |
 | :-- | :-- | :-- | :-- | :-- |
-| H5 (hosted) | H5, hosted D1 half | 2026-10-21T06:56:57.397Z | **stale (run 2026-10-21)** | recorded, sha256 `b8d6aee42138` |
+| H5 (hosted) | H5, hosted D1 half | 2026-12-03T10:16:08.739Z | current (run 2026-12-03) | recorded, sha256 `2c44b8fd3552` |
 | H9 (deployed) | H9, deployed MCP Worker half | 2026-10-21T09:40:14.207Z | **stale (run 2026-10-21)** | recorded, sha256 `fceaeee02da1` |
-| H10 | H10, whole hypothesis | 2026-12-01T05:22:46.440Z | **stale (run 2026-12-01)** | recorded, sha256 `4a09733543b0` |
-| H11 | H11, whole hypothesis | 2026-10-21T04:16:18.083Z | **stale (run 2026-10-21)** | recorded, sha256 `28e93f4dd870` |
-| H12 | H12, whole hypothesis | 2026-12-01T05:24:29.974Z | **stale (run 2026-12-01)** | recorded, sha256 `f010e58754c7` |
+| H10 | H10, whole hypothesis | 2026-12-03T10:13:34.220Z | current (run 2026-12-03) | recorded, sha256 `abed8cf02c2f` |
+| H11 | H11, whole hypothesis | 2026-12-03T10:15:16.207Z | current (run 2026-12-03) | recorded, sha256 `2771d2ef9f3e` |
+| H12 | H12, whole hypothesis | 2026-12-03T10:34:37.867Z | current (run 2026-12-03) | recorded, sha256 `8a21b0c22126` |
 
 ### Bricks
 
