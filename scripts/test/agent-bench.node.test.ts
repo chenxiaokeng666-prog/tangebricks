@@ -2384,9 +2384,10 @@ describe("story 1.22: the scripted owner behaves like a person", () => {
     expect(upgradeRunRecord({ ...raw, checks: null })).toMatchObject({ notApplicable: [] });
   });
 
-  test("the default brief set is our own three; change-live-app targets one of them, its latest deployed run by default", () => {
-    expect(DEFAULT_BRIEF_IDS).toHaveLength(3);
-    expect(new Set(DEFAULT_BRIEF_IDS).size).toBe(3);
+  test("the default brief set is our own four, one asking for agent access; change-live-app targets one of them, its latest deployed run by default", () => {
+    expect(DEFAULT_BRIEF_IDS).toHaveLength(4);
+    expect(new Set(DEFAULT_BRIEF_IDS).size).toBe(4);
+    expect(DEFAULT_BRIEF_IDS).toContain("invoice-intake");
     expect(DEFAULT_BRIEF_IDS).toContain(CHANGE_LIVE_APP_BRIEF);
     const run = (runId: string, briefId: string, startedAt: string, deployed: boolean, blueprint: unknown = {}) =>
       ({ runId, task: "brief", briefId, startedAt, deployed, blueprint }) as unknown as RunRecord;
