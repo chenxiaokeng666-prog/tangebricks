@@ -109,3 +109,88 @@ export function withoutCloudflareLogin(env: NodeJS.ProcessEnv, emptyHome: string
   for (const [key, value] of Object.entries(env)) if (!/^(CLOUDFLARE|CF|WRANGLER)_/i.test(key)) out[key] = value;
   return { ...out, HOME: emptyHome, USERPROFILE: emptyHome, XDG_CONFIG_HOME: join(emptyHome, ".config"), WRANGLER_SEND_METRICS: "false" };
 }
+
+/** `.dev.vars` text with `name=value` set: an existing line for `name` is replaced, else the line is appended. */
+export function withDevVar(text: string, name: string, value: string): string {
+  const line = `${name}=${value}`;
+  const pattern = new RegExp(`^${name}=.*$`, "m");
+  if (pattern.test(text)) return text.replace(pattern, line);
+  return `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+}
+
+/**
+ * Story 1.34: what the agent-access probe of a created app saw, step by step. A user signs in by emailed code, creates a
+ * workspace and mints an API key; an outside agent with nothing but that key creates a row through the app's MCP server
+ * (/mcp), lists the entity over REST with the key, and reads its own audit (`actor=self`) with the key. No key value is
+ * kept here: only whether one was minted.
+ */
+export interface AgentAccessSteps {
+  template: string;
+  signIn: { status: number; mailFound: boolean };
+  workspace: { status: number };
+  /** POST /api/api-keys: its status, whether the answer held an `sk_live_` key, and the key's id. */
+  key: { status: number; minted: boolean; keyId: string | null };
+  /** The agent over /mcp: whether it connected, why not, and the create tool it called with the route's status. */
+  mcp: { connected: boolean; error: string | null; tool: string | null; status: number | null; id: string | null };
+  /** GET <collection> with the key: its status and whether the created row is listed. */
+  rest: { path: string; status: number; listed: boolean } | null;
+  /** The key's own audit (scripts/app-audit.ts auditApiKey): the paired mcp.tool_call calls, or why it could not be read. */
+  audit:
+    | { ok: true; actor: string | null; calls: Array<{ tool: string; status: number | null; result: string }> }
+    | { ok: false; status: number | null; error: string }
+    | null;
+}
+
+/**
+ * Problems with the agent-access probe (empty when it passed): the key was minted, the agent created a row over /mcp with
+ * it, the row is listed over REST with the key, and the key's audit holds the `mcp.tool_call` outcome of that create, as
+ * actor `apikey:<keyId>`. A step that failed stops the judging (later steps depend on it). Every `secrets` value is cut
+ * out of the messages.
+ */
+export function agentAccessProblems(steps: AgentAccessSteps, secrets: string[] = []): string[] {
+  const t = steps.template;
+  const problems: string[] = [];
+  const out = () => problems.map((p) => secrets.filter((s) => s.length > 0).reduce((text, s) => text.split(s).join("[secret]"), p));
+  if (steps.signIn.status !== 200) {
+    problems.push(`${t}: signing in by emailed code answered ${steps.signIn.status}${steps.signIn.mailFound ? "" : " (no code mail in the outbox)"}`);
+    return out();
+  }
+  if (steps.workspace.status !== 201) {
+    problems.push(`${t}: creating a workspace (POST /api/workspaces) answered ${steps.workspace.status}, not 201`);
+    return out();
+  }
+  if (steps.key.status !== 201 || !steps.key.minted) {
+    problems.push(
+      `${t}: minting an API key (POST /api/api-keys) answered ${steps.key.status}${steps.key.status === 201 ? " with no sk_live_ key" : ", not 201"}`,
+    );
+    return out();
+  }
+  if (!steps.mcp.connected || !steps.mcp.tool) {
+    problems.push(`${t}: the agent over /mcp with the key: ${steps.mcp.error ?? "no entity create tool listed"}`);
+    return out();
+  }
+  const tool = steps.mcp.tool;
+  if (steps.mcp.status !== 201 || !steps.mcp.id) {
+    problems.push(`${t}: ${tool} over /mcp with the key answered ${steps.mcp.status ?? "nothing"}, not 201${steps.mcp.error ? ` (${steps.mcp.error})` : ""}`);
+    return out();
+  }
+  if (steps.mcp.error) {
+    problems.push(`${t}: the agent over /mcp with the key: ${tool} answered 201, then: ${steps.mcp.error}`);
+    return out();
+  }
+  if (!steps.rest) problems.push(`${t}: the entity route of ${tool} was not read over REST with the key`);
+  else if (steps.rest.status !== 200) problems.push(`${t}: GET ${steps.rest.path} with the key answered ${steps.rest.status}, not 200`);
+  else if (!steps.rest.listed) problems.push(`${t}: GET ${steps.rest.path} with the key does not list the row ${tool} created`);
+  const audit = steps.audit;
+  if (!audit) problems.push(`${t}: the key's audit was not read`);
+  else if (!audit.ok)
+    problems.push(`${t}: reading the key's audit (GET /api/audit/events?actor=self) failed${audit.status ? ` (${audit.status})` : ""}: ${audit.error}`);
+  else {
+    if (!audit.calls.some((c) => c.tool === tool && c.result === "answered" && c.status === 201))
+      problems.push(`${t}: no audit row for ${tool} (an mcp.tool_call outcome with status 201 in the key's own audit)`);
+    else if (!steps.key.keyId) problems.push(`${t}: the minted API key's answer has no key id, so the audit actor cannot be checked`);
+    else if (audit.actor !== `apikey:${steps.key.keyId}`)
+      problems.push(`${t}: the audit rows name the actor ${audit.actor ?? "(none)"}, not apikey:${steps.key.keyId}`);
+  }
+  return out();
+}

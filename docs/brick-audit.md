@@ -36,7 +36,7 @@ Eight bricks are unsafe or stubs. Each is now `ui.maturity: "experimental"` with
 To ensure only `production`-tier bricks remain in the 3 application presets:
 
 - **`presets/ai-credits-saas.blueprint.json`**: Removed `llm-gateway` (`beta`) and `agent-sandbox` (`beta`); added `core-auth` (`production`) and `subscription-plans` (`production`). Resulting 8 `production` bricks: `multi-workspace`, `core-auth`, `credit-wallet`, `subscription-plans`, `metered-usage`, `vector-memory`, `public-api-keys`, `edge-traffic-armor`.
-- **`presets/b2b-workspace-app.blueprint.json`**: Unchanged; all 8 bricks (`multi-workspace`, `core-auth`, `rbac-policy`, `audit-trail`, `dynamic-entities`, `outbound-webhooks`, `in-app-notifications`, `feature-flags`) are `production`.
+- **`presets/b2b-workspace-app.blueprint.json`**: Unchanged by this audit. It now has 10 bricks: `multi-workspace`, `core-auth`, `omnichannel-outbound`, `rbac-policy`, `audit-trail`, `public-api-keys` (added in story 1.34, so agents reach the app over `/mcp` with an API key), `dynamic-entities`, `outbound-webhooks`, `in-app-notifications`, `feature-flags`.
 - **`presets/marketplace.blueprint.json`**: Removed `checkout-gateway` (`beta`). Resulting 9 `production` bricks: `multi-workspace`, `core-auth`, `credit-wallet`, `subscription-plans`, `marketplace-splits`, `binary-assets`, `dynamic-entities`, `search-faceted`, `threaded-discussions`. (Story 0.11 later removed `marketplace-splits` as quarantined, leaving 8.)
 
 ## 40-Brick Evidence Table

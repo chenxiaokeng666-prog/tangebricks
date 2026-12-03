@@ -78,7 +78,7 @@ describe("Story 2.3: Project Overview and generated Backend Map", () => {
     expect(wsLink.textContent).toContain("workspace-context");
     expect(wsLink.textContent).toContain("rbac-policy");
 
-    // All 8 enabled bricks in b2b-workspace-app are rendered with maturity badges
+    // All 10 enabled bricks in b2b-workspace-app are rendered with maturity badges
     for (const brickEntry of b2bBlueprint.bricks) {
       const card = screen.getByTestId(`backend-map-brick-card-${brickEntry.id}`);
       expect(card).toBeDefined();
@@ -183,7 +183,7 @@ describe("Story 2.3: Project Overview and generated Backend Map", () => {
     const outlineRegion = screen.getByRole("region", { name: "Backend Map Outline" });
     expect(outlineRegion).toBeDefined();
     expect(outlineRegion.textContent).toContain("Identity Provider:");
-    expect(outlineRegion.textContent).toContain("Enabled Bricks (9)");
+    expect(outlineRegion.textContent).toContain("Enabled Bricks (10)");
     expect(outlineRegion.textContent).toContain("Capability Wiring");
   });
 

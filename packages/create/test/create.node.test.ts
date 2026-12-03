@@ -12,7 +12,7 @@ import { APP_NAME_PLACEHOLDER, DEFAULT_PRESET, USAGE, appName, createApp, devVar
 import type { TemplateIndex } from "../src/index.ts";
 import { main } from "../src/bin.ts";
 import type { Io } from "../src/bin.ts";
-import { OFFERED_PRESETS, bakeTemplate, storedPath } from "../scripts/build-templates.ts";
+import { OFFERED_PRESETS, agentAccessBrickProblems, bakeTemplate, storedPath } from "../scripts/build-templates.ts";
 
 /** What a wrangler run resolves to in deploy.mjs: `out` is stdout and stderr together; JSON is read from `stdout`. */
 interface WranglerRun {
@@ -454,6 +454,18 @@ describe("story 4.4: the baked templates", () => {
       expect(JSON.parse(files["openapi.json"]!).info.title).toBe(APP_NAME_PLACEHOLDER);
       expect(info.generatedSecrets).toContain("BETTER_AUTH_SECRET");
       expect(files[".gitignore"]!.split("\n")).toContain(".dev.vars");
+      // Story 1.34: agent-operable from day one: API keys and the audit trail, and the app's MCP server.
+      expect(Object.keys(info.packages)).toEqual(expect.arrayContaining(["@tangebricks/public-api-keys", "@tangebricks/audit-trail"]));
+      expect(files["mcp-tools.json"], preset.name).toBeDefined();
+      expect(files["src/index.ts"], preset.name).toContain('app.all("/mcp"');
     }
+  });
+
+  test("story 1.34: a preset without public-api-keys or audit-trail is not agent-operable", () => {
+    expect(agentAccessBrickProblems("ok", { bricks: ["core-auth", { id: "public-api-keys" }, "audit-trail"] })).toEqual([]);
+    expect(agentAccessBrickProblems("b2b", { bricks: ["core-auth", "audit-trail"] })).toEqual([
+      "b2b: the template is not agent-operable: its blueprint does not enable public-api-keys (every offered template needs public-api-keys and audit-trail)",
+    ]);
+    expect(agentAccessBrickProblems("none", {})).toHaveLength(2);
   });
 });

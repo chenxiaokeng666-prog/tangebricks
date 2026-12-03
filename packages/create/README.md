@@ -19,6 +19,11 @@ Options (after `--` when run through `npm create`):
 - `--no-install`: write the files only; run `npm install` yourself.
 - `--help`: the usage.
 
+Both presets include API keys and the audit trail, so the app serves its own MCP server at `/mcp`: an agent connects with
+`Authorization: Bearer sk_live_...` (a key a workspace owner or admin mints with `POST /api/api-keys`), and each tool
+call it makes is an `mcp.tool_call` row in the audit log, actor `apikey:<key id>`. The quick start in the Tangebricks
+repository (`docs/quick-start.md`) says how to turn this off.
+
 The folder must not exist or must be empty. Its name becomes the Worker's and the database's name (lowercased, with
 anything but letters, digits and dashes turned into dashes).
 
