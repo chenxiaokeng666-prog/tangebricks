@@ -66,7 +66,7 @@ Everything in this section is generated from the committed evidence by `pnpm rea
 
 ### Live evidence
 
-A live run is labelled **stale** when it started before the newest released version in [CHANGELOG.md](CHANGELOG.md) (0.4.0, 2026-12-02). Integrity is checked against `evidence/deployed/integrity.json` by `pnpm proof:check`.
+A live run is labelled **stale** when it started before the newest released version in [CHANGELOG.md](CHANGELOG.md) (0.5.0, 2026-12-03). Integrity is checked against `evidence/deployed/integrity.json` by `pnpm proof:check`.
 
 | Evidence | Backs | Run started | Status | Integrity |
 | :-- | :-- | :-- | :-- | :-- |
@@ -197,6 +197,15 @@ projectx-poc/
 ```
 
 The credit wallet keeps a **single-entry** ledger: one `credit_ledger` row per change, with the balance after it.
+
+## Beta terms and support
+
+Tangebricks is pre-1.0 beta software provided **as is**, without warranty of any kind, under the [Apache License 2.0](LICENSE) (see sections 7 and 8 of the licence). There is no hosted service and no SLA. It deploys into your own Cloudflare account, and you own your code and data. **Payments run in test mode only:** don't take real money or store real customers' data with it yet.
+
+- **Questions and ideas:** [GitHub Discussions](https://github.com/tangebricks/tangebricks/discussions)
+- **Bugs and feature requests:** [GitHub issues](https://github.com/tangebricks/tangebricks/issues/new/choose)
+- **Security problems:** report privately, as [SECURITY.md](SECURITY.md) describes
+- **Private beta:** a small group of builders tries bricks on real features. Ask in [Discussions](https://github.com/tangebricks/tangebricks/discussions) if you'd like to join.
 
 ## Security
 
