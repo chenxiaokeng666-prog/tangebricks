@@ -28,6 +28,11 @@ import { RightDock } from "./RightDock.tsx";
 import { WorkflowCanvasView } from "./WorkflowCanvasView.tsx";
 
 export interface StudioShellProps {
+  /**
+   * The page the route renders (story 7.8). Without it (the unit tests, the no-project landing) the shell renders the
+   * page the store's `activeNav` names.
+   */
+  children?: ReactNode;
   renderOverview?: () => ReactNode;
   renderBricks?: () => ReactNode;
   renderData?: () => ReactNode;
@@ -51,7 +56,31 @@ const NAV_ITEMS: Array<{
   { id: "connected", label: "Connected", subtitle: "Existing apps on bricks", icon: "⇄" },
 ];
 
-export function StudioShell({ renderOverview, renderBricks, renderData, renderWorkflows, renderConnections, renderHistory }: StudioShellProps = {}) {
+/** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
+export function StudioPageView({ nav }: { nav: StudioNavTab }) {
+  switch (nav) {
+    case "overview":
+      return (
+        <div data-testid="view-overview">
+          <OverviewBackendMap />
+        </div>
+      );
+    case "bricks":
+      return <BricksView />;
+    case "data":
+      return <EntitiesView />;
+    case "workflows":
+      return <WorkflowCanvasView />;
+    case "connections":
+      return <ConnectionsView />;
+    case "connected":
+      return <ConnectedProjectsView />;
+    case "history":
+      return <HistoryAndLedgerView />;
+  }
+}
+
+export function StudioShell({ children, renderOverview, renderBricks, renderData, renderWorkflows, renderConnections, renderHistory }: StudioShellProps = {}) {
   const user = useStudioStore((s) => s.user);
   const orgs = useStudioStore((s) => s.orgs);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
@@ -77,6 +106,7 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
   const selectOrg = useStudioStore((s) => s.selectOrg);
   const selectProject = useStudioStore((s) => s.selectProject);
   const setProjects = useStudioStore((s) => s.setProjects);
+  const setView = useStudioStore((s) => s.setView);
   const setProjectData = useStudioStore((s) => s.setProjectData);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const setCommandPaletteOpen = useStudioStore((s) => s.setCommandPaletteOpen);
@@ -191,27 +221,9 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
     };
   }, [displayProjectName, activeOrg?.id, currentRevision]);
 
-  useProjectLoad(displayProjectName);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && activeProjectId) {
-      try {
-        window.sessionStorage.setItem("studio:activeProjectId", activeProjectId);
-      } catch {
-        // Ignore storage errors
-      }
-    }
-  }, [activeProjectId]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && activeNav) {
-      try {
-        window.sessionStorage.setItem("studio:activeNav", activeNav);
-      } catch {
-        // Ignore storage errors
-      }
-    }
-  }, [activeNav]);
+  const projectLoad = useProjectLoad(displayProjectName);
+  // A routed page whose project could not be loaded says so, with a retry (story 7.1's frame did; 7.8 keeps it).
+  const projectLoadFailed = children !== undefined && projectLoad.status === "error" && projectState?.project !== activeProjectId;
 
   const validationIssues = useMemo(() => computeStudioValidationIssues(projectState, catalog, secrets, readiness), [projectState, catalog, secrets, readiness]);
   const totalIssueCount = Math.max(readiness.needs.length, validationIssues.length);
@@ -273,7 +285,8 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
 
   const handleCreateProject = async () => {
     if (isViewer || !activeOrg) return;
-    const urlNewProject = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("newProject")?.trim() : null;
+    // `?newProject=<slug>` names the slug the button uses (story 7.8: read from the route, through the store).
+    const urlNewProject = useStudioStore.getState().view.newProject.trim() || null;
     const canUseUrlSlug = Boolean(urlNewProject) && !orgProjects.some((p) => p.project === urlNewProject);
     let fallbackIndex = orgProjects.length + 1;
     while (orgProjects.some((p) => p.project === `project-${fallbackIndex}`)) {
@@ -299,6 +312,9 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
         readiness: created.readiness,
       });
       setNewProjectSlug("");
+      // The new project opens at its own URL; the slug hint has been used.
+      if (canUseUrlSlug) setView({ newProject: "" }, { replace: true });
+      selectProject(created.project);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to create project");
     } finally {
@@ -793,6 +809,17 @@ export function StudioShell({ renderOverview, renderBricks, renderData, renderWo
               </div>
               <div className="h-64 rounded-lg bg-surface-raised border border-border" />
             </div>
+          ) : projectLoadFailed ? (
+            <div role="alert" data-testid="project-load-error" className="space-y-2 text-sm text-text-primary">
+              <p>
+                Could not load <span className="font-mono">{activeProjectId}</span>.
+              </p>
+              <button type="button" data-testid="project-load-retry" onClick={projectLoad.retry} className="rounded px-3 py-1 underline">
+                Try again
+              </button>
+            </div>
+          ) : children !== undefined ? (
+            children
           ) : activeNav === "overview" ? (
             renderOverview ? (
               renderOverview()

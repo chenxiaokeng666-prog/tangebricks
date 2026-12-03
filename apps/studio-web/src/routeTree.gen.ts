@@ -12,7 +12,21 @@ import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
 import { Route as SplatRouteImport } from "./routes/$";
 import { Route as GalleryRouteImport } from "./routes/[_]gallery";
+import { Route as SignInRouteImport } from "./routes/sign-in";
+import { Route as OOrgRouteImport } from "./routes/o.$org";
+import { Route as PProjectRouteImport } from "./routes/p.$project";
+import { Route as OOrgConnectedRouteImport } from "./routes/o.$org.connected";
+import { Route as PProjectIndexRouteImport } from "./routes/p.$project.index";
+import { Route as PProjectBricksRouteImport } from "./routes/p.$project.bricks";
+import { Route as PProjectConnectionsRouteImport } from "./routes/p.$project.connections";
+import { Route as PProjectDataRouteImport } from "./routes/p.$project.data";
+import { Route as PProjectHistoryRouteImport } from "./routes/p.$project.history";
 import { Route as PProjectOverviewRouteImport } from "./routes/p.$project.overview";
+import { Route as PProjectWorkflowsRouteImport } from "./routes/p.$project.workflows";
+import { Route as PProjectBricksBrickIdRouteImport } from "./routes/p.$project.bricks.$brickId";
+import { Route as PProjectDataTableRouteImport } from "./routes/p.$project.data.$table";
+import { Route as PProjectHistoryRevisionRouteImport } from "./routes/p.$project.history.$revision";
+import { Route as PProjectWorkflowsWorkflowIdRouteImport } from "./routes/p.$project.workflows.$workflowId";
 
 const IndexRoute = IndexRouteImport.update({
   id: "/",
@@ -29,44 +43,212 @@ const GalleryRoute = GalleryRouteImport.update({
   path: "/_gallery",
   getParentRoute: () => rootRouteImport,
 } as any);
-const PProjectOverviewRoute = PProjectOverviewRouteImport.update({
-  id: "/p/$project/overview",
-  path: "/p/$project/overview",
+const SignInRoute = SignInRouteImport.update({
+  id: "/sign-in",
+  path: "/sign-in",
   getParentRoute: () => rootRouteImport,
 } as any);
+const OOrgRoute = OOrgRouteImport.update({
+  id: "/o/$org",
+  path: "/o/$org",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const PProjectRoute = PProjectRouteImport.update({
+  id: "/p/$project",
+  path: "/p/$project",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const OOrgConnectedRoute = OOrgConnectedRouteImport.update({
+  id: "/connected",
+  path: "/connected",
+  getParentRoute: () => OOrgRoute,
+} as any);
+const PProjectIndexRoute = PProjectIndexRouteImport.update({
+  id: "/",
+  path: "/",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectBricksRoute = PProjectBricksRouteImport.update({
+  id: "/bricks",
+  path: "/bricks",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectConnectionsRoute = PProjectConnectionsRouteImport.update({
+  id: "/connections",
+  path: "/connections",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectDataRoute = PProjectDataRouteImport.update({
+  id: "/data",
+  path: "/data",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectHistoryRoute = PProjectHistoryRouteImport.update({
+  id: "/history",
+  path: "/history",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectOverviewRoute = PProjectOverviewRouteImport.update({
+  id: "/overview",
+  path: "/overview",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectWorkflowsRoute = PProjectWorkflowsRouteImport.update({
+  id: "/workflows",
+  path: "/workflows",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectBricksBrickIdRoute = PProjectBricksBrickIdRouteImport.update({
+  id: "/$brickId",
+  path: "/$brickId",
+  getParentRoute: () => PProjectBricksRoute,
+} as any);
+const PProjectDataTableRoute = PProjectDataTableRouteImport.update({
+  id: "/$table",
+  path: "/$table",
+  getParentRoute: () => PProjectDataRoute,
+} as any);
+const PProjectHistoryRevisionRoute = PProjectHistoryRevisionRouteImport.update({
+  id: "/$revision",
+  path: "/$revision",
+  getParentRoute: () => PProjectHistoryRoute,
+} as any);
+const PProjectWorkflowsWorkflowIdRoute =
+  PProjectWorkflowsWorkflowIdRouteImport.update({
+    id: "/$workflowId",
+    path: "/$workflowId",
+    getParentRoute: () => PProjectWorkflowsRoute,
+  } as any);
 
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
   "/$": typeof SplatRoute;
   "/_gallery": typeof GalleryRoute;
+  "/sign-in": typeof SignInRoute;
+  "/o/$org": typeof OOrgRouteWithChildren;
+  "/p/$project": typeof PProjectRouteWithChildren;
+  "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
+  "/p/$project/connections": typeof PProjectConnectionsRoute;
+  "/p/$project/data": typeof PProjectDataRouteWithChildren;
+  "/p/$project/history": typeof PProjectHistoryRouteWithChildren;
   "/p/$project/overview": typeof PProjectOverviewRoute;
+  "/p/$project/workflows": typeof PProjectWorkflowsRouteWithChildren;
+  "/p/$project/": typeof PProjectIndexRoute;
+  "/p/$project/bricks/$brickId": typeof PProjectBricksBrickIdRoute;
+  "/p/$project/data/$table": typeof PProjectDataTableRoute;
+  "/p/$project/history/$revision": typeof PProjectHistoryRevisionRoute;
+  "/p/$project/workflows/$workflowId": typeof PProjectWorkflowsWorkflowIdRoute;
 }
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
   "/$": typeof SplatRoute;
   "/_gallery": typeof GalleryRoute;
+  "/sign-in": typeof SignInRoute;
+  "/o/$org": typeof OOrgRouteWithChildren;
+  "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
+  "/p/$project/connections": typeof PProjectConnectionsRoute;
+  "/p/$project/data": typeof PProjectDataRouteWithChildren;
+  "/p/$project/history": typeof PProjectHistoryRouteWithChildren;
   "/p/$project/overview": typeof PProjectOverviewRoute;
+  "/p/$project/workflows": typeof PProjectWorkflowsRouteWithChildren;
+  "/p/$project": typeof PProjectIndexRoute;
+  "/p/$project/bricks/$brickId": typeof PProjectBricksBrickIdRoute;
+  "/p/$project/data/$table": typeof PProjectDataTableRoute;
+  "/p/$project/history/$revision": typeof PProjectHistoryRevisionRoute;
+  "/p/$project/workflows/$workflowId": typeof PProjectWorkflowsWorkflowIdRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof IndexRoute;
   "/$": typeof SplatRoute;
   "/_gallery": typeof GalleryRoute;
+  "/sign-in": typeof SignInRoute;
+  "/o/$org": typeof OOrgRouteWithChildren;
+  "/p/$project": typeof PProjectRouteWithChildren;
+  "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
+  "/p/$project/connections": typeof PProjectConnectionsRoute;
+  "/p/$project/data": typeof PProjectDataRouteWithChildren;
+  "/p/$project/history": typeof PProjectHistoryRouteWithChildren;
   "/p/$project/overview": typeof PProjectOverviewRoute;
+  "/p/$project/workflows": typeof PProjectWorkflowsRouteWithChildren;
+  "/p/$project/": typeof PProjectIndexRoute;
+  "/p/$project/bricks/$brickId": typeof PProjectBricksBrickIdRoute;
+  "/p/$project/data/$table": typeof PProjectDataTableRoute;
+  "/p/$project/history/$revision": typeof PProjectHistoryRevisionRoute;
+  "/p/$project/workflows/$workflowId": typeof PProjectWorkflowsWorkflowIdRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
-  fullPaths: "/" | "/$" | "/_gallery" | "/p/$project/overview";
+  fullPaths:
+    | "/"
+    | "/$"
+    | "/_gallery"
+    | "/sign-in"
+    | "/o/$org"
+    | "/p/$project"
+    | "/o/$org/connected"
+    | "/p/$project/bricks"
+    | "/p/$project/connections"
+    | "/p/$project/data"
+    | "/p/$project/history"
+    | "/p/$project/overview"
+    | "/p/$project/workflows"
+    | "/p/$project/"
+    | "/p/$project/bricks/$brickId"
+    | "/p/$project/data/$table"
+    | "/p/$project/history/$revision"
+    | "/p/$project/workflows/$workflowId";
   fileRoutesByTo: FileRoutesByTo;
-  to: "/" | "/$" | "/_gallery" | "/p/$project/overview";
-  id: "__root__" | "/" | "/$" | "/_gallery" | "/p/$project/overview";
+  to:
+    | "/"
+    | "/$"
+    | "/_gallery"
+    | "/sign-in"
+    | "/o/$org"
+    | "/o/$org/connected"
+    | "/p/$project/bricks"
+    | "/p/$project/connections"
+    | "/p/$project/data"
+    | "/p/$project/history"
+    | "/p/$project/overview"
+    | "/p/$project/workflows"
+    | "/p/$project"
+    | "/p/$project/bricks/$brickId"
+    | "/p/$project/data/$table"
+    | "/p/$project/history/$revision"
+    | "/p/$project/workflows/$workflowId";
+  id:
+    | "__root__"
+    | "/"
+    | "/$"
+    | "/_gallery"
+    | "/sign-in"
+    | "/o/$org"
+    | "/p/$project"
+    | "/o/$org/connected"
+    | "/p/$project/bricks"
+    | "/p/$project/connections"
+    | "/p/$project/data"
+    | "/p/$project/history"
+    | "/p/$project/overview"
+    | "/p/$project/workflows"
+    | "/p/$project/"
+    | "/p/$project/bricks/$brickId"
+    | "/p/$project/data/$table"
+    | "/p/$project/history/$revision"
+    | "/p/$project/workflows/$workflowId";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   SplatRoute: typeof SplatRoute;
   GalleryRoute: typeof GalleryRoute;
-  PProjectOverviewRoute: typeof PProjectOverviewRoute;
+  SignInRoute: typeof SignInRoute;
+  OOrgRoute: typeof OOrgRouteWithChildren;
+  PProjectRoute: typeof PProjectRouteWithChildren;
 }
 
 declare module "@tanstack/react-router" {
@@ -92,21 +274,202 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof GalleryRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/sign-in": {
+      id: "/sign-in";
+      path: "/sign-in";
+      fullPath: "/sign-in";
+      preLoaderRoute: typeof SignInRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/o/$org": {
+      id: "/o/$org";
+      path: "/o/$org";
+      fullPath: "/o/$org";
+      preLoaderRoute: typeof OOrgRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/p/$project": {
+      id: "/p/$project";
+      path: "/p/$project";
+      fullPath: "/p/$project";
+      preLoaderRoute: typeof PProjectRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/o/$org/connected": {
+      id: "/o/$org/connected";
+      path: "/connected";
+      fullPath: "/o/$org/connected";
+      preLoaderRoute: typeof OOrgConnectedRouteImport;
+      parentRoute: typeof OOrgRoute;
+    };
+    "/p/$project/": {
+      id: "/p/$project/";
+      path: "/";
+      fullPath: "/p/$project/";
+      preLoaderRoute: typeof PProjectIndexRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/bricks": {
+      id: "/p/$project/bricks";
+      path: "/bricks";
+      fullPath: "/p/$project/bricks";
+      preLoaderRoute: typeof PProjectBricksRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/connections": {
+      id: "/p/$project/connections";
+      path: "/connections";
+      fullPath: "/p/$project/connections";
+      preLoaderRoute: typeof PProjectConnectionsRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/data": {
+      id: "/p/$project/data";
+      path: "/data";
+      fullPath: "/p/$project/data";
+      preLoaderRoute: typeof PProjectDataRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/history": {
+      id: "/p/$project/history";
+      path: "/history";
+      fullPath: "/p/$project/history";
+      preLoaderRoute: typeof PProjectHistoryRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
     "/p/$project/overview": {
       id: "/p/$project/overview";
-      path: "/p/$project/overview";
+      path: "/overview";
       fullPath: "/p/$project/overview";
       preLoaderRoute: typeof PProjectOverviewRouteImport;
-      parentRoute: typeof rootRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/workflows": {
+      id: "/p/$project/workflows";
+      path: "/workflows";
+      fullPath: "/p/$project/workflows";
+      preLoaderRoute: typeof PProjectWorkflowsRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/bricks/$brickId": {
+      id: "/p/$project/bricks/$brickId";
+      path: "/$brickId";
+      fullPath: "/p/$project/bricks/$brickId";
+      preLoaderRoute: typeof PProjectBricksBrickIdRouteImport;
+      parentRoute: typeof PProjectBricksRoute;
+    };
+    "/p/$project/data/$table": {
+      id: "/p/$project/data/$table";
+      path: "/$table";
+      fullPath: "/p/$project/data/$table";
+      preLoaderRoute: typeof PProjectDataTableRouteImport;
+      parentRoute: typeof PProjectDataRoute;
+    };
+    "/p/$project/history/$revision": {
+      id: "/p/$project/history/$revision";
+      path: "/$revision";
+      fullPath: "/p/$project/history/$revision";
+      preLoaderRoute: typeof PProjectHistoryRevisionRouteImport;
+      parentRoute: typeof PProjectHistoryRoute;
+    };
+    "/p/$project/workflows/$workflowId": {
+      id: "/p/$project/workflows/$workflowId";
+      path: "/$workflowId";
+      fullPath: "/p/$project/workflows/$workflowId";
+      preLoaderRoute: typeof PProjectWorkflowsWorkflowIdRouteImport;
+      parentRoute: typeof PProjectWorkflowsRoute;
     };
   }
 }
+
+interface OOrgRouteChildren {
+  OOrgConnectedRoute: typeof OOrgConnectedRoute;
+}
+
+const OOrgRouteChildren: OOrgRouteChildren = {
+  OOrgConnectedRoute: OOrgConnectedRoute,
+};
+
+const OOrgRouteWithChildren = OOrgRoute._addFileChildren(OOrgRouteChildren);
+
+interface PProjectBricksRouteChildren {
+  PProjectBricksBrickIdRoute: typeof PProjectBricksBrickIdRoute;
+}
+
+const PProjectBricksRouteChildren: PProjectBricksRouteChildren = {
+  PProjectBricksBrickIdRoute: PProjectBricksBrickIdRoute,
+};
+
+const PProjectBricksRouteWithChildren = PProjectBricksRoute._addFileChildren(
+  PProjectBricksRouteChildren,
+);
+
+interface PProjectDataRouteChildren {
+  PProjectDataTableRoute: typeof PProjectDataTableRoute;
+}
+
+const PProjectDataRouteChildren: PProjectDataRouteChildren = {
+  PProjectDataTableRoute: PProjectDataTableRoute,
+};
+
+const PProjectDataRouteWithChildren = PProjectDataRoute._addFileChildren(
+  PProjectDataRouteChildren,
+);
+
+interface PProjectHistoryRouteChildren {
+  PProjectHistoryRevisionRoute: typeof PProjectHistoryRevisionRoute;
+}
+
+const PProjectHistoryRouteChildren: PProjectHistoryRouteChildren = {
+  PProjectHistoryRevisionRoute: PProjectHistoryRevisionRoute,
+};
+
+const PProjectHistoryRouteWithChildren = PProjectHistoryRoute._addFileChildren(
+  PProjectHistoryRouteChildren,
+);
+
+interface PProjectWorkflowsRouteChildren {
+  PProjectWorkflowsWorkflowIdRoute: typeof PProjectWorkflowsWorkflowIdRoute;
+}
+
+const PProjectWorkflowsRouteChildren: PProjectWorkflowsRouteChildren = {
+  PProjectWorkflowsWorkflowIdRoute: PProjectWorkflowsWorkflowIdRoute,
+};
+
+const PProjectWorkflowsRouteWithChildren =
+  PProjectWorkflowsRoute._addFileChildren(PProjectWorkflowsRouteChildren);
+
+interface PProjectRouteChildren {
+  PProjectBricksRoute: typeof PProjectBricksRouteWithChildren;
+  PProjectConnectionsRoute: typeof PProjectConnectionsRoute;
+  PProjectDataRoute: typeof PProjectDataRouteWithChildren;
+  PProjectHistoryRoute: typeof PProjectHistoryRouteWithChildren;
+  PProjectOverviewRoute: typeof PProjectOverviewRoute;
+  PProjectWorkflowsRoute: typeof PProjectWorkflowsRouteWithChildren;
+  PProjectIndexRoute: typeof PProjectIndexRoute;
+}
+
+const PProjectRouteChildren: PProjectRouteChildren = {
+  PProjectBricksRoute: PProjectBricksRouteWithChildren,
+  PProjectConnectionsRoute: PProjectConnectionsRoute,
+  PProjectDataRoute: PProjectDataRouteWithChildren,
+  PProjectHistoryRoute: PProjectHistoryRouteWithChildren,
+  PProjectOverviewRoute: PProjectOverviewRoute,
+  PProjectWorkflowsRoute: PProjectWorkflowsRouteWithChildren,
+  PProjectIndexRoute: PProjectIndexRoute,
+};
+
+const PProjectRouteWithChildren = PProjectRoute._addFileChildren(
+  PProjectRouteChildren,
+);
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
   GalleryRoute: GalleryRoute,
-  PProjectOverviewRoute: PProjectOverviewRoute,
+  SignInRoute: SignInRoute,
+  OOrgRoute: OOrgRouteWithChildren,
+  PProjectRoute: PProjectRouteWithChildren,
 };
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

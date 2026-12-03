@@ -1,0 +1,398 @@
+import { z } from "zod";
+import type { StudioNavTab, StudioOrg, StudioProjectSummary, StudioSelection } from "./types.ts";
+
+// Story 7.8 (AD-1, AD-2): the URL is the state of navigation. A page, its selected object and how it is viewed live in
+// the route (path = where and what is selected, search = how it is viewed). The store mirrors the route: the routes
+// write it with `applyRoute`, and the store's navigation actions ask for a new URL through the one bridge below, which
+// the router registers. Neither the store nor a component reads or writes `window.location` or `window.history`.
+
+export type LogLevelFilter = "all" | "error" | "warn" | "info" | "debug";
+
+/** The structured logs drawer's facets (the workflows page's `log*` search params). */
+export interface StructuredLogsFilterState {
+  env: "preview" | "production";
+  level: LogLevelFilter;
+  workspaceId: string;
+  brickId: string;
+  workflowId: string;
+  runId: string;
+  nodeId: string;
+  q: string;
+  liveTail: boolean;
+}
+
+export const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
+  env: "preview",
+  level: "all",
+  workspaceId: "",
+  brickId: "",
+  workflowId: "",
+  runId: "",
+  nodeId: "",
+  q: "",
+  liveTail: true,
+};
+
+type DataSubTab = "schema" | "browser" | "ledger";
+type RunsDrawerTab = "runs" | "logs";
+type HealthWindow = "1h" | "24h" | "7d";
+
+/** How the current page is viewed: the search params of the routes, mirrored in the store. */
+export interface StudioView {
+  /** Data page: the sub-tab (`tab`). */
+  dataTab: DataSubTab;
+  /** Data page, data browser: environment (`env`), workspace (`ws`) and table (`browse`). */
+  browserEnv: "preview" | "production";
+  browserWorkspace: string;
+  browserTable: string;
+  /** Workflows page: which drawer tab shows when the run drawer is open (`drawer`). */
+  drawerTab: RunsDrawerTab;
+  /** Workflows page: the structured logs facets (`logEnv`, `logLevel`, ...). */
+  logFilters: StructuredLogsFilterState;
+  /** Overview page: the backend health panel (`healthEnv`, `healthWindow`). */
+  healthEnv: "preview" | "production";
+  healthWindow: HealthWindow;
+  /** Any page: the slug the "+ New Project" button uses (`newProject`). */
+  newProject: string;
+}
+
+export const DEFAULT_VIEW: StudioView = {
+  dataTab: "schema",
+  browserEnv: "preview",
+  browserWorkspace: "",
+  browserTable: "",
+  drawerTab: "runs",
+  logFilters: DEFAULT_LOG_FILTERS,
+  healthEnv: "preview",
+  healthWindow: "1h",
+  newProject: "",
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Search schemas (zod `validateSearch`). An invalid value falls back to the default, a default is omitted, and an
+// unknown param is dropped; the page then corrects the URL with a replace (useCanonicalSearch).
+
+/** A value from a fixed set; anything else (or the default) is omitted. */
+function choice<const T extends string>(values: readonly T[], fallback?: T) {
+  return z
+    .unknown()
+    .optional()
+    .transform((v): T | undefined => (typeof v === "string" && (values as readonly string[]).includes(v) && v !== fallback ? (v as T) : undefined));
+}
+
+/** Free text; an empty or non-string value is omitted. */
+const text = z
+  .unknown()
+  .optional()
+  .transform((v): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined));
+
+const commonSearch = {
+  proposal: text,
+  newProject: text,
+};
+
+export const pageSearchSchema = z.object(commonSearch);
+
+export const overviewSearchSchema = z.object({
+  ...commonSearch,
+  healthEnv: choice(["preview", "production"], "preview"),
+  healthWindow: choice(["1h", "24h", "7d"], "1h"),
+});
+
+export const dataSearchSchema = z.object({
+  ...commonSearch,
+  tab: choice(["schema", "browser", "ledger"], "schema"),
+  env: choice(["preview", "production"], "preview"),
+  ws: text,
+  browse: text,
+});
+
+export const workflowsSearchSchema = z.object({
+  ...commonSearch,
+  step: text,
+  drawer: choice(["runs", "logs"]),
+  logEnv: choice(["preview", "production"], "preview"),
+  logLevel: choice(["all", "error", "warn", "info", "debug"], "all"),
+  logWs: text,
+  logBrick: text,
+  logWf: text,
+  logRunId: text,
+  logNodeId: text,
+  logQ: text,
+  liveTail: choice(["0"]),
+});
+
+type OverviewSearch = z.output<typeof overviewSearchSchema>;
+type DataSearch = z.output<typeof dataSearchSchema>;
+type WorkflowsSearch = z.output<typeof workflowsSearchSchema>;
+/** Every page's search, as one bag of optional strings. */
+export type StudioSearch = Partial<Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch, string>>;
+
+const SIGN_IN_PATH = "/sign-in";
+
+export const signInSearchSchema = z.object({
+  redirect: z
+    .unknown()
+    .optional()
+    .transform((v): string | undefined => (typeof v === "string" && isSafeRedirect(v) ? v : undefined)),
+});
+
+/** A path inside Studio to return to after sign-in: same origin only, and never the sign-in page itself. */
+export function isSafeRedirect(path: string): boolean {
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") && !path.startsWith(SIGN_IN_PATH);
+}
+
+/**
+ * The search params of the paths that only redirect (`/` and every legacy `/?nav=...` link). Every param passes through:
+ * the redirect keeps the ones the target page knows and the target page drops the rest.
+ */
+export const legacySearchSchema = z.looseObject({
+  nav: z.string().optional(),
+  project: z.string().optional(),
+  drawer: z.string().optional(),
+  newProject: z.string().optional(),
+  benchmark: z.string().optional(),
+});
+
+/**
+ * One encoding for a path, whichever form it came in: the browser's (every reserved or non-ASCII character
+ * percent-encoded) or the router's parsed one (spaces and non-ASCII decoded, `%2F`, `%3F`, `%23`, `%25` kept). Each
+ * segment is decoded and encoded again with encodeURIComponent, so an id holding `/ ? # %` stays one segment.
+ */
+export function canonicalPath(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch {
+        return segment;
+      }
+    })
+    .join("/");
+}
+
+/** Same params and values, in any order. Used to tell a URL that needs correcting from one that is already canonical. */
+export function sameSearch(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const defined = (o: Record<string, unknown>) =>
+    Object.entries(o)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .sort()
+      .join("&");
+  return defined(a) === defined(b);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Route -> store.
+
+/**
+ * What a route says: the page, the project or org it is under, the selected object and the page's search. A layout
+ * route says only the project (`null`: none) or org, and leaves the page to its child.
+ */
+export type StudioRoute =
+  | { nav: StudioNavTab; project?: string; org?: string; selection: StudioSelection | null; search: StudioSearch }
+  | { nav?: undefined; project?: string | null; org?: string };
+
+/** The selection kinds a page shows in its path; a selection of another kind is not the page's and stays as it is. */
+const PAGE_SELECTION_KINDS: Partial<Record<StudioNavTab, ReadonlyArray<StudioSelection["kind"]>>> = {
+  bricks: ["brick"],
+  data: ["entity"],
+  workflows: ["workflow", "node"],
+  history: ["revision"],
+};
+
+export function isPageSelection(nav: StudioNavTab, selection: StudioSelection | null): boolean {
+  return Boolean(selection && PAGE_SELECTION_KINDS[nav]?.includes(selection.kind));
+}
+
+export function sameSelection(a: StudioSelection | null, b: StudioSelection | null): boolean {
+  if (!a || !b) return a === b;
+  return a.kind === b.kind && a.id === b.id && (a.kind !== "node" || a.workflowId === b.workflowId);
+}
+
+/** The view fields a page's search decides. A page decides only its own; the others keep their value. */
+export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current: StudioView): StudioView {
+  const view: StudioView = { ...current, newProject: search.newProject ?? "" };
+  if (nav === "overview") {
+    view.healthEnv = search.healthEnv === "production" ? "production" : "preview";
+    view.healthWindow = search.healthWindow === "24h" || search.healthWindow === "7d" ? search.healthWindow : "1h";
+  } else if (nav === "data") {
+    view.dataTab = search.tab === "browser" || search.tab === "ledger" ? search.tab : "schema";
+    view.browserEnv = search.env === "production" ? "production" : "preview";
+    view.browserWorkspace = search.ws ?? "";
+    view.browserTable = search.browse ?? "";
+  } else if (nav === "workflows") {
+    if (search.drawer === "runs" || search.drawer === "logs") view.drawerTab = search.drawer;
+    const level = search.logLevel;
+    view.logFilters = {
+      env: search.logEnv === "production" ? "production" : "preview",
+      level: level === "error" || level === "warn" || level === "info" || level === "debug" ? level : "all",
+      workspaceId: search.logWs ?? "",
+      brickId: search.logBrick ?? "",
+      workflowId: search.logWf ?? "",
+      runId: search.logRunId ?? "",
+      nodeId: search.logNodeId ?? "",
+      q: search.logQ ?? "",
+      liveTail: search.liveTail !== "0",
+    };
+  }
+  return view;
+}
+
+export function sameView(a: StudioView, b: StudioView): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Store -> URL.
+
+/** The store fields the URL is built from. */
+export interface StudioNavigationState {
+  activeOrgId: string | null;
+  orgs: StudioOrg[];
+  activeProjectId: string | null;
+  activeNav: StudioNavTab;
+  selection: StudioSelection | null;
+  activeWorkflowId: string | null;
+  runHistoryDrawerOpen: boolean;
+  activeProposalId: string | null;
+  requestedProposalId: string | null;
+  view: StudioView;
+}
+
+const enc = encodeURIComponent;
+
+/**
+ * The URL (path and search) of what the store shows, or null when it names no project (and, for an org page, no org).
+ * Search params are written in a fixed order and only when they differ from their default.
+ */
+export function hrefForState(state: StudioNavigationState): string | null {
+  const search = new URLSearchParams();
+  const put = (key: string, value: string | undefined | null) => {
+    if (value) search.set(key, value);
+  };
+  let path: string;
+  const nav = state.activeNav;
+  if (nav === "connected") {
+    const org = state.activeOrgId ?? state.orgs[0]?.id;
+    if (!org) return null;
+    path = `/o/${enc(org)}/connected`;
+  } else {
+    if (!state.activeProjectId) return null;
+    const base = `/p/${enc(state.activeProjectId)}`;
+    const selection = state.selection;
+    path = `${base}/${nav}`;
+    if (nav === "overview") {
+      put("healthEnv", state.view.healthEnv === "production" ? "production" : null);
+      put("healthWindow", state.view.healthWindow !== "1h" ? state.view.healthWindow : null);
+    } else if (nav === "bricks") {
+      if (selection?.kind === "brick") path = `${base}/bricks/${enc(selection.id)}`;
+    } else if (nav === "data") {
+      if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
+      put("tab", state.view.dataTab !== "schema" ? state.view.dataTab : null);
+      put("env", state.view.browserEnv === "production" ? "production" : null);
+      put("ws", state.view.browserWorkspace);
+      put("browse", state.view.browserTable);
+    } else if (nav === "workflows") {
+      if (selection?.kind === "workflow") path = `${base}/workflows/${enc(selection.id)}`;
+      if (selection?.kind === "node") {
+        const workflowId = selection.workflowId ?? state.activeWorkflowId;
+        if (workflowId) {
+          path = `${base}/workflows/${enc(workflowId)}`;
+          put("step", selection.id);
+        }
+      }
+      put("drawer", state.runHistoryDrawerOpen ? state.view.drawerTab : null);
+      const logs = state.view.logFilters;
+      put("logEnv", logs.env === "production" ? "production" : null);
+      put("logLevel", logs.level !== "all" ? logs.level : null);
+      put("logWs", logs.workspaceId);
+      put("logBrick", logs.brickId);
+      put("logWf", logs.workflowId);
+      put("logRunId", logs.runId);
+      put("logNodeId", logs.nodeId);
+      put("logQ", logs.q);
+      put("liveTail", logs.liveTail ? null : "0");
+    } else if (nav === "history") {
+      if (selection?.kind === "revision") path = `${base}/history/${enc(selection.id)}`;
+    }
+  }
+  put("proposal", state.activeProposalId ?? state.requestedProposalId);
+  put("newProject", state.view.newProject);
+  const query = search.toString();
+  return query ? `${path}?${query}` : path;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Old links (`/?nav=...&project=...`, `/?drawer=logs`): where they redirect to.
+
+const LEGACY_NAVS: readonly StudioNavTab[] = ["overview", "bricks", "data", "workflows", "connections", "history", "connected"];
+
+export interface LegacyRedirectContext {
+  projects: StudioProjectSummary[];
+  orgs: StudioOrg[];
+  activeProjectId: string | null;
+  activeOrgId: string | null;
+}
+
+/**
+ * The page an old link (or a bare `/`) opens: `?nav=` names the page (an unknown one opens the Overview), `?project=`
+ * the project (else the active one, else the first), `?drawer=logs` with no `nav` the workflows page's logs drawer.
+ * The other params are carried over; the target page keeps those it knows. Null when there is nothing to open: no
+ * project, and for `nav=connected` no org.
+ */
+export function legacyRedirectHref(search: Record<string, unknown>, ctx: LegacyRedirectContext): string | null {
+  const str = (key: string) => (typeof search[key] === "string" ? (search[key] as string) : undefined);
+  const navParam = str("nav");
+  const drawer = str("drawer");
+  let nav: StudioNavTab = navParam && (LEGACY_NAVS as readonly string[]).includes(navParam) ? (navParam as StudioNavTab) : "overview";
+  if (!navParam && drawer === "logs") nav = "workflows";
+  const project =
+    str("project") ??
+    (ctx.activeProjectId && ctx.projects.some((p) => p.project === ctx.activeProjectId) ? ctx.activeProjectId : undefined) ??
+    ctx.projects[0]?.project;
+
+  const rest = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) {
+    if (key === "nav" || key === "project" || key === "benchmark" || typeof value !== "string" || value === "") continue;
+    rest.set(key, value);
+  }
+  const query = rest.toString();
+  const withQuery = (path: string) => (query ? `${path}?${query}` : path);
+
+  if (nav === "connected") {
+    const projectOrg = project ? ctx.projects.find((p) => p.project === project)?.orgId : undefined;
+    const org = projectOrg ?? ctx.activeOrgId ?? ctx.orgs[0]?.id;
+    return org ? withQuery(`/o/${enc(org)}/connected`) : null;
+  }
+  if (!project) return null;
+  return withQuery(`/p/${enc(project)}/${nav}`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The bridge. The router registers how to navigate (router.tsx); the store's navigation actions call `navigateStudio`.
+// Until a router registers (unit tests that render a component alone), navigation changes the store only.
+
+export interface StudioNavigateOptions {
+  /** Replace the current history entry (a correction or an automatic selection) instead of adding one. */
+  replace?: boolean;
+}
+
+type Navigator = (href: string, options: StudioNavigateOptions) => void;
+
+let navigator: Navigator | null = null;
+
+/** Registers how the store navigates; returns the function that removes it. */
+export function registerStudioNavigator(next: Navigator): () => void {
+  navigator = next;
+  return () => {
+    if (navigator === next) navigator = null;
+  };
+}
+
+/** Asks the router for the URL of `state`. A state that names no project (or org) does not navigate. */
+export function navigateStudio(state: StudioNavigationState, options: StudioNavigateOptions = {}): void {
+  const href = hrefForState(state);
+  if (href && navigator) navigator(href, options);
+}

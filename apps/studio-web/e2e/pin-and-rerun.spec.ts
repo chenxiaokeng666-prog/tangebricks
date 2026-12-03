@@ -164,7 +164,7 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     await page.getByTestId("project-selector").selectOption(project);
     await page.getByTestId("nav-tab-workflows").click();
     await expect(page.getByTestId("node-pinned-badge-step_trigger")).toBeVisible();
-    await page.getByTestId("toggle-run-history-drawer").click();
+    // Story 7.8: the open drawer is in the URL (`?drawer=runs`), so the reload keeps it open.
     await expect(page.getByTestId("run-resolved-by-retry-badge-run_e2e_failed_1")).toBeVisible();
   });
 });

@@ -166,27 +166,11 @@ export function EntitiesView() {
   const hasWalletOrUsageLedger = useMemo(() => bricks.some((b) => b.id === "credit-wallet" || b.id === "usage-metering" || b.id === "metered-usage"), [bricks]);
 
   const [editorMode, setEditorMode] = useState<"edit" | "create">("edit");
-  const [activeDataSubTab, setActiveDataSubTab] = useState<"schema" | "browser" | "ledger">(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = window.sessionStorage.getItem("studio:dataSubTab");
-        if (saved === "browser" || saved === "ledger") return saved;
-      } catch {
-        // Ignore storage errors
-      }
-    }
-    return "schema";
-  });
-
+  // The sub-tab is the data page's `?tab=` (story 7.8), mirrored in the store.
+  const activeDataSubTab = useStudioStore((s) => s.view.dataTab);
+  const setView = useStudioStore((s) => s.setView);
   const handleSelectDataSubTab = (tab: "schema" | "browser" | "ledger") => {
-    setActiveDataSubTab(tab);
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem("studio:dataSubTab", tab);
-      } catch {
-        // Ignore storage errors
-      }
-    }
+    setView({ dataTab: tab });
   };
   const [draftEntity, setDraftEntity] = useState<EntityDefinition>({
     name: "",
@@ -206,7 +190,8 @@ export function EntitiesView() {
   // Automatically select first entity in Inspector if Schema Designer is opened and no entity is selected yet
   useEffect(() => {
     if (activeDataSubTab === "schema" && activeEntity && selection?.kind !== "entity" && editorMode === "edit") {
-      selectItem({ kind: "entity", id: activeEntity.name });
+      // An automatic selection: it replaces the URL rather than adding a step to go back through.
+      selectItem({ kind: "entity", id: activeEntity.name }, undefined, { replace: true });
     }
   }, [activeDataSubTab, activeEntity, selection?.kind, selectItem, editorMode]);
 

@@ -123,17 +123,14 @@ const KEY_PAGES: KeyPage[] = [
       await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
     },
   },
-  {
-    key: "/p/$project/overview",
-    async open(page, project) {
-      await page.goto(`/p/${project}/overview`);
-      await expect(page.getByTestId("tracer-frame").getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
-    },
-  },
+  // Story 7.8: each legacy page now has its own URL (`/p/<project>/<page>`, `/o/<org>/connected`). It is still measured
+  // under its `/?nav=` key, opened through that old link, which redirects to it. `/p/$project/overview` was the bare 7.1
+  // frame; that frame is retired and the Overview it showed is the `/?nav=overview` page.
   ...LEGACY_NAV.map((nav): KeyPage => ({
     key: `/?nav=${nav}`,
     async open(page, project) {
       await page.goto(`/?project=${project}&nav=${nav}`);
+      await expect.poll(() => new URL(page.url()).searchParams.get("nav"), { timeout: 15_000 }).toBeNull();
       await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId(`view-${nav}`)).toBeVisible({ timeout: 15_000 });
     },

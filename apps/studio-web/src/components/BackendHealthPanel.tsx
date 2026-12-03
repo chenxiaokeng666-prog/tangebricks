@@ -1,63 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { fetchEnvironmentHealth, type EnvironmentHealthSummaryPayload, type HealthWindowPayload } from "../api.ts";
+import { fetchEnvironmentHealth, type EnvironmentHealthSummaryPayload } from "../api.ts";
+import { DEFAULT_LOG_FILTERS } from "../navigation.ts";
 import { useStudioStore } from "../store.ts";
 
 export interface BackendHealthPanelProps {
   project: string;
   onHealthLoaded?: (summary: EnvironmentHealthSummaryPayload) => void;
-}
-
-interface PersistedHealthFilterState {
-  env: "preview" | "production";
-  window: HealthWindowPayload;
-}
-
-function getStorageKey(project: string): string {
-  return `px_studio_health_state:${project}`;
-}
-
-function loadInitialHealthState(project: string): PersistedHealthFilterState {
-  const defaults: PersistedHealthFilterState = {
-    env: "preview",
-    window: "1h",
-  };
-  if (typeof window === "undefined") return defaults;
-
-  let fromStorage: Partial<PersistedHealthFilterState> = {};
-  try {
-    const raw = window.sessionStorage.getItem(getStorageKey(project));
-    if (raw) {
-      fromStorage = JSON.parse(raw) as Partial<PersistedHealthFilterState>;
-    }
-  } catch {
-    fromStorage = {};
-  }
-
-  const params = new URLSearchParams(window.location.search);
-  const envParam = params.get("healthEnv") ?? fromStorage.env ?? defaults.env;
-  const winParam = params.get("healthWindow") ?? fromStorage.window ?? defaults.window;
-
-  return {
-    env: envParam === "production" ? "production" : "preview",
-    window: winParam === "24h" || winParam === "7d" || winParam === "1h" ? winParam : "1h",
-  };
-}
-
-function persistHealthState(project: string, state: PersistedHealthFilterState): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(getStorageKey(project), JSON.stringify(state));
-  } catch {
-    // ignore storage errors
-  }
-  try {
-    const url = new URL(window.location.href);
-    url.searchParams.set("healthEnv", state.env);
-    url.searchParams.set("healthWindow", state.window);
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  } catch {
-    // ignore history errors
-  }
 }
 
 export function drillDownToErrorLogs(options: {
@@ -67,41 +15,17 @@ export function drillDownToErrorLogs(options: {
   setActiveNav: (nav: "workflows") => void;
   setRunHistoryDrawerOpen: (open: boolean) => void;
 }): void {
-  const { project, env, brickId, setActiveNav, setRunHistoryDrawerOpen } = options;
-  if (typeof window !== "undefined") {
-    try {
-      const logState = {
-        env,
-        level: "error",
-        workspaceId: "",
-        brickId: brickId && brickId !== "all" ? brickId : "",
-        workflowId: "",
-        runId: "",
-        nodeId: "",
-        q: "",
-        liveTail: true,
-      };
-      window.sessionStorage.setItem(`px_studio_structured_logs_state:${project}`, JSON.stringify(logState));
-      window.sessionStorage.setItem("studio:runsDrawerSubTab", "logs");
-    } catch {
-      // ignore storage errors
-    }
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("nav", "workflows");
-      url.searchParams.set("drawer", "logs");
-      url.searchParams.set("logEnv", env);
-      url.searchParams.set("logLevel", "error");
-      if (brickId && brickId !== "all") {
-        url.searchParams.set("logBrick", brickId);
-      } else {
-        url.searchParams.delete("logBrick");
-      }
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    } catch {
-      // ignore history errors
-    }
-  }
+  const { env, brickId, setActiveNav, setRunHistoryDrawerOpen } = options;
+  // The logs drawer's facets live in the workflows page's URL (story 7.8); the store carries them there.
+  useStudioStore.getState().setView({
+    drawerTab: "logs",
+    logFilters: {
+      ...DEFAULT_LOG_FILTERS,
+      env,
+      level: "error",
+      brickId: brickId && brickId !== "all" ? brickId : "",
+    },
+  });
   setRunHistoryDrawerOpen(true);
   setActiveNav("workflows");
 }
@@ -117,28 +41,7 @@ export function drillDownToFailedWorkflowRuns(options: {
   startRunReplay?: (runId: string, env?: "preview" | "production") => Promise<unknown>;
 }): void {
   const { env, workflowId, lastFailedRunId, setActiveNav, setRunHistoryDrawerOpen, setRunsFilters, loadProjectRuns, startRunReplay } = options;
-  if (typeof window !== "undefined") {
-    try {
-      window.sessionStorage.setItem("studio:runsDrawerSubTab", "runs");
-    } catch {
-      // ignore
-    }
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("nav", "workflows");
-      url.searchParams.set("drawer", "runs");
-      url.searchParams.set("runsEnv", env);
-      url.searchParams.set("runsStatus", "failed");
-      if (workflowId && workflowId !== "all") {
-        url.searchParams.set("runsWf", workflowId);
-      } else {
-        url.searchParams.delete("runsWf");
-      }
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    } catch {
-      // ignore
-    }
-  }
+  useStudioStore.getState().setView({ drawerTab: "runs" });
   const targetWf = workflowId ?? "all";
   setRunsFilters({
     env,
@@ -164,14 +67,14 @@ export const BackendHealthPanel: React.FC<BackendHealthPanelProps> = ({ project,
   const loadProjectRuns = useStudioStore((s) => s.loadProjectRuns);
   const startRunReplay = useStudioStore((s) => s.startRunReplay);
 
-  const [filterState, setFilterState] = useState<PersistedHealthFilterState>(() => loadInitialHealthState(project));
+  // The environment and window are the Overview's `?healthEnv=` and `?healthWindow=` (story 7.8), in the store.
+  const healthEnv = useStudioStore((s) => s.view.healthEnv);
+  const healthWindow = useStudioStore((s) => s.view.healthWindow);
+  const setView = useStudioStore((s) => s.setView);
+  const filterState = { env: healthEnv, window: healthWindow };
   const [summary, setSummary] = useState<EnvironmentHealthSummaryPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    persistHealthState(project, filterState);
-  }, [project, filterState]);
 
   const loadHealth = useCallback(async () => {
     if (!project) return;
@@ -259,12 +162,7 @@ export const BackendHealthPanel: React.FC<BackendHealthPanelProps> = ({ project,
             data-testid="health-env-select"
             aria-label="Health environment"
             value={filterState.env}
-            onChange={(e) =>
-              setFilterState((prev) => ({
-                ...prev,
-                env: e.target.value === "production" ? "production" : "preview",
-              }))
-            }
+            onChange={(e) => setView({ healthEnv: e.target.value === "production" ? "production" : "preview" }, { replace: true })}
             style={{
               background: "#0b0d12",
               color: "#e2e8f0",
@@ -294,7 +192,7 @@ export const BackendHealthPanel: React.FC<BackendHealthPanelProps> = ({ project,
                   key={win}
                   type="button"
                   data-testid={`health-window-${win}`}
-                  onClick={() => setFilterState((prev) => ({ ...prev, window: win }))}
+                  onClick={() => setView({ healthWindow: win }, { replace: true })}
                   style={{
                     padding: "4px 10px",
                     fontSize: 11,

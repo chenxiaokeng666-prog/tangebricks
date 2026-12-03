@@ -706,51 +706,23 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
   const setUsePinnedData = useStudioStore((s) => s.setUsePinnedData);
   const loadWorkflowPins = useStudioStore((s) => s.loadWorkflowPins);
 
-  const [drawerSubTab, setDrawerSubTabState] = useState<"runs" | "logs">(() => {
-    if (typeof window === "undefined") return "runs";
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("drawer") === "logs") return "logs";
-    try {
-      const saved = window.sessionStorage.getItem("studio:runsDrawerSubTab");
-      if (saved === "logs") return "logs";
-    } catch {
-      // Ignore storage errors
-    }
-    return "runs";
-  });
+  // The open drawer and its tab are the workflows page's `?drawer=` (story 7.8), mirrored in the store.
+  const drawerSubTab = useStudioStore((s) => s.view.drawerTab);
+  const setView = useStudioStore((s) => s.setView);
+  const setDrawerSubTab = useCallback((tab: "runs" | "logs") => setView({ drawerTab: tab }), [setView]);
 
-  const setDrawerSubTab = useCallback((tab: "runs" | "logs") => {
-    setDrawerSubTabState(tab);
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem("studio:runsDrawerSubTab", tab);
-      } catch {
-        // Ignore storage errors
-      }
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set("drawer", tab);
-        window.history.replaceState({}, "", url.toString());
-      } catch {
-        // Ignore URL replace errors
-      }
-    }
-  }, []);
-
+  // A drawer the URL opens (`?drawer=runs`, kept across a reload) loads its runs, as the button does.
+  const runsDrawerOpen = runHistoryDrawerOpen && drawerSubTab === "runs";
+  const runsRequestedRef = useRef(false);
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const savedTab = (() => {
-      try {
-        return window.sessionStorage.getItem("studio:runsDrawerSubTab");
-      } catch {
-        return null;
-      }
-    })();
-    if ((params.get("drawer") === "logs" || savedTab === "logs") && !runHistoryDrawerOpen) {
-      setRunHistoryDrawerOpen(true);
+    if (!runsDrawerOpen) {
+      runsRequestedRef.current = false;
+      return;
     }
-  }, [runHistoryDrawerOpen, setRunHistoryDrawerOpen]);
+    if (runsRequestedRef.current || isLoadingRuns || runsList.length > 0) return;
+    runsRequestedRef.current = true;
+    void loadProjectRuns();
+  }, [runsDrawerOpen, isLoadingRuns, runsList.length, loadProjectRuns]);
 
   useEffect(() => {
     void loadWorkflowPins(workflow.id);
