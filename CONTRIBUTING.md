@@ -1,12 +1,50 @@
 # Contributing
 
-Thanks for your interest in projectx-poc.
+Thanks for your interest in Tangebricks. This page is for working on Tangebricks itself. To build an app with it, you
+need no checkout: see the [quick start](docs/quick-start.md).
+
+## Start here
+
+- **Questions and ideas** go to [GitHub Discussions](https://github.com/tangebricks/tangebricks/discussions): how
+  something works, whether a change would be welcome, an idea for a new brick. Open an issue for a bug or a concrete
+  feature request; the issue form offers both.
+- **A first change**: the issues labelled
+  [`good first issue`](https://github.com/tangebricks/tangebricks/labels/good%20first%20issue) are small, checked gaps,
+  each with the files to look at and what "done" means. Say in the issue that you are taking it.
+- **Vulnerabilities** never go in a public issue, pull request or discussion: see [Security issues](#security-issues).
+
+### Set up
+
+You need Node.js 24 or later (`engines` in `package.json`) and pnpm 10.18.0 (`packageManager`). Then, from a clone:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm check:changed
+```
+
+`pnpm install` also installs the git hooks (see [Git hooks](#git-hooks)). `pnpm test` runs the whole suite;
+`pnpm check:changed` typechecks and runs only the tests your change affects, and is what you run before a pull request.
+
+### Where things live
+
+- `bricks/<id>/`: the bricks, one package each (manifest, routes, D1 migrations, tests). Writing or changing one:
+  [brick authoring](docs/brick-authoring.md).
+- `packages/`: the platform. `sdk` (what bricks import), `assembler` (manifest schema, assembling an app from bricks),
+  `harness` (the conformance kit), `mcp-server`, `deploy`, `runtime`, `create` (`npm create @tangebricks`) and others.
+- `apps/`: Studio (`studio-api`, `studio-web`).
+- `scripts/`: the gates and generators behind the `pnpm` scripts in `package.json`, with their tests in `scripts/test/`.
+- `docs/`: the guides. `docs/bricks/` is generated; do not edit it by hand.
+- `evidence/`: measured results that scripts write. Never edit a file there by hand (see
+  [Tests and the working tree](#tests-and-the-working-tree)).
 
 ## Before you open a pull request
 
 1. Install dependencies: `pnpm install --frozen-lockfile` (Node 24, pnpm 10.18.0).
 2. Run the local gate: `pnpm check:changed`. It typechecks the workspace and runs the tests affected by your change. It must exit 0.
-3. Open the pull request against `main`. CI and the `Security` workflow run on every pull request into `main`.
+3. Sign off every commit (`git commit -s`; see [Sign your commits (DCO)](#sign-your-commits-dco)).
+4. Open the pull request against `main` and fill in the template. CI and the `Security` workflow run on every pull
+   request into `main`.
 
 ## Tests and the working tree
 

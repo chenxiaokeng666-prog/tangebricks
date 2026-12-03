@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/tangebricks/tangebricks/discussions
+    about: Ask how something works, or float an idea before you open an issue.
+  - name: Report a vulnerability
+    url: https://github.com/tangebricks/tangebricks/security/policy
+    about: Report security issues privately, as SECURITY.md describes. Never in a public issue.
