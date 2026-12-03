@@ -594,3 +594,20 @@ describe("the graph table in the local database is what the rehearsal edited", (
     expect(rows.map((r) => r.workspace_id)).toEqual([APP_WORKSPACE]);
   });
 });
+
+describe("the live proof stack", () => {
+  // Story 1.8 (v0.5.0 evidence refresh): story 1.1 took the proof bricks out of the default bundle, and the live H11 run then
+  // failed with "unknown brick: proof.add" because scripts/poc-deploy.ts still bundled without them. The rehearsal above
+  // passes them as fixtures; the live deploy must too.
+  test("scripts/poc-deploy.ts bundles the proof bricks the H11 graphs use", () => {
+    const source = readFileSync(join(root, "scripts", "poc-deploy.ts"), "utf8");
+    expect(source).toMatch(/bundleWorker\(\{[^}]*fixtureBricksModule: PROOF_FIXTURES[^}]*\}\)/);
+    expect(source).toContain('resolve(import.meta.dirname, "../packages/deploy/src/worker/proof-bricks.ts")');
+    const used = new Set(
+      Object.values(H11_GRAPHS)
+        .flatMap((g) => g.nodes.map((n) => n.type))
+        .filter((t) => t.startsWith("proof.")),
+    );
+    expect(used.size).toBeGreaterThan(0);
+  });
+});

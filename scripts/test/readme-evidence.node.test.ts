@@ -213,8 +213,10 @@ describe("live evidence integrity (evidence/deployed/integrity.json)", () => {
     const root = tempRoot();
     const p = join(root, "evidence/deployed/h11-result.json");
     const data = JSON.parse(readFileSync(p, "utf8"));
-    data.commandStartedAt = "2026-11-22T10:00:00.000Z";
-    data.finishedAt = "2026-11-22T10:01:00.000Z";
+    // a re-run one hour after the recorded one (a later timestamp than any refresh has written)
+    const rerunAt = new Date(Date.parse(data.commandStartedAt) + 3_600_000).toISOString();
+    data.commandStartedAt = rerunAt;
+    data.finishedAt = new Date(Date.parse(rerunAt) + 60_000).toISOString();
     writeFileSync(p, `${JSON.stringify(data, null, 2)}\n`, "utf8");
     expect(checkLiveIntegrity(root).join("\n")).toContain("LIVE_UNRECORDED_RUN");
 
@@ -225,7 +227,7 @@ describe("live evidence integrity (evidence/deployed/integrity.json)", () => {
     expect(res.status, res.stderr).toBe(0);
     expect(checkLiveIntegrity(root)).toEqual([]);
     const entry = readIntegrity(root)!.files["evidence/deployed/h11-result.json"]!;
-    expect(entry.runTimestamp).toBe("2026-11-22T10:00:00.000Z");
+    expect(entry.runTimestamp).toBe(rerunAt);
     expect(entry.status).toBe("recorded");
   });
 
@@ -300,16 +302,15 @@ describe("release:check", () => {
   it("looks only at the Live evidence table: removing the label there fails even though the hypotheses table keeps it", () => {
     const text = readme();
     const lines = text.split("\n");
-    // any whole-hypothesis run labelled stale in the Live evidence table (H11 at the time of writing)
-    const run = loadLiveRuns(repoRoot).find(
-      (r) =>
-        r.part === "whole hypothesis" &&
-        lines.some((l) => l.startsWith(`| ${r.key} | ${r.key}, whole hypothesis |`) && l.includes(`**stale (run ${r.runDate})**`)),
-    )!;
+    // any run labelled stale in the Live evidence table (H9's deployed half at the time of writing)
+    const run = loadLiveRuns(repoRoot).find((r) => lines.some((l) => l.startsWith(`| ${r.key} | `) && l.includes(`**stale (run ${r.runDate})**`)))!;
     expect(run).toBeDefined();
-    const liveRow = lines.find((l) => l.startsWith(`| ${run.key} | ${run.key}, whole hypothesis |`))!;
+    const liveRow = lines.find((l) => l.startsWith(`| ${run.key} | `) && l.includes(`**stale (run ${run.runDate})**`))!;
     const unlabelled = text.replace(liveRow, liveRow.replace(`**stale (run ${run.runDate})**`, `current (run ${run.runDate})`));
-    const hypRow = unlabelled.split("\n").find((l) => l.startsWith(`| ${run.key} |`) && !l.includes("whole hypothesis"))!;
+    const hypKey = run.key.split(" ")[0]!;
+    const hypRow = unlabelled
+      .split("\n")
+      .find((l) => l.startsWith(`| ${hypKey} | `) && l !== liveRow.replace(`**stale (run ${run.runDate})**`, `current (run ${run.runDate})`))!;
     expect(hypRow).toContain(`stale (run ${run.runDate})`);
     const problems = findUnlabelledLiveEvidence(unlabelled, loadLiveRuns(repoRoot), `${readLatestRelease(repoRoot, repoRoot)!.date}T00:00:00Z`);
     expect(problems).toHaveLength(1);

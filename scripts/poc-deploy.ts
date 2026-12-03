@@ -84,6 +84,7 @@ if (inside(stateDir, root) || inside(stateDir, planRepo)) {
   process.exit(2);
 }
 // ---- building the project
+const PROOF_FIXTURES = resolve(import.meta.dirname, "../packages/deploy/src/worker/proof-bricks.ts");
 const variantBlueprint = (variant: "base" | "changed") => ({
   ...INVOICE_FLOW_BLUEPRINT,
   bricks:
@@ -94,7 +95,9 @@ async function build(variant: "base" | "changed") {
   if (!assembled.ok) throw new Error(`assembly failed: ${assembled.errors.join("; ")}`);
   const projectDir = join(OUT_DIR, "deploy", `invoice-flow-${variant}`);
   await writeProject(projectDir, assembled.files);
-  const bundle = await bundleWorker({ projectDir, environment });
+  // The proof stack is a test fixture, not a shipped app: H11's graphs run the proof.add / proof.multiply bricks, which story 1.1
+  // took out of the default bundle, so they are added here as fixtures (bundleWorker's fixtureBricksModule).
+  const bundle = await bundleWorker({ projectDir, environment, fixtureBricksModule: PROOF_FIXTURES });
   return {
     bundle: { code: bundle.code, sha256: bundle.sha256, bytes: bundle.bytes },
     compatibilityFlags: bundle.compatibilityFlags,

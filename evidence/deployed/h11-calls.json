@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commandStartedAt": "2026-10-21T04:16:18.083Z",
+  "commandStartedAt": "2026-12-03T10:15:16.207Z",
   "clients": [
     {
       "label": "bracket-before",
@@ -10,9 +10,9 @@
           "n": 1,
           "atMs": 0,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-c56a65d4/versions",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 1127,
+          "ms": 1165,
           "outcome": "ok",
           "attempt": 1
         }
@@ -20,31 +20,59 @@
     },
     {
       "label": "workflows",
-      "startedAtMs": 1132,
+      "startedAtMs": 1168,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "GET",
-          "path": "/accounts/{account}/workflows",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
           "status": 200,
-          "ms": 250,
+          "ms": 277,
           "outcome": "ok",
           "attempt": 1
         }
       ]
     },
     {
-      "label": "owner-read-1",
-      "startedAtMs": 2823,
+      "label": "store-h11-sum-1",
+      "startedAtMs": 1446,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 389,
+          "ms": 203,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 204,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 177,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "owner-read-1",
+      "startedAtMs": 2045,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 191,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -53,7 +81,7 @@
     },
     {
       "label": "instance-sum-first",
-      "startedAtMs": 7364,
+      "startedAtMs": 9712,
       "calls": [
         {
           "n": 1,
@@ -61,7 +89,7 @@
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 424,
+          "ms": 642,
           "outcome": "ok",
           "attempt": 1
         }
@@ -69,26 +97,26 @@
     },
     {
       "label": "owner-edit-1",
-      "startedAtMs": 7790,
+      "startedAtMs": 10356,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 130,
+          "ms": 480,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 2,
-          "atMs": 130,
+          "atMs": 481,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 136,
+          "ms": 168,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -97,7 +125,7 @@
     },
     {
       "label": "instance-sum-edited",
-      "startedAtMs": 9739,
+      "startedAtMs": 15721,
       "calls": [
         {
           "n": 1,
@@ -105,7 +133,7 @@
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 333,
+          "ms": 567,
           "outcome": "ok",
           "attempt": 1
         }
@@ -113,31 +141,59 @@
     },
     {
       "label": "bracket-after",
-      "startedAtMs": 10075,
+      "startedAtMs": 16289,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-c56a65d4/versions",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 944,
+          "ms": 1065,
           "outcome": "ok",
           "attempt": 1
         }
       ]
     },
     {
-      "label": "owner-read-slow-1",
-      "startedAtMs": 11494,
+      "label": "store-h11-slow-1",
+      "startedAtMs": 17354,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 152,
+          "ms": 476,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 476,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 149,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "owner-read-slow-1",
+      "startedAtMs": 18119,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 184,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -146,7 +202,7 @@
     },
     {
       "label": "midrun-watch-1",
-      "startedAtMs": 12113,
+      "startedAtMs": 19479,
       "calls": [
         {
           "n": 1,
@@ -154,37 +210,17 @@
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 2111,
+          "ms": 615,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 2,
-          "atMs": 2520,
+          "atMs": 1016,
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 322,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 3,
-          "atMs": 3252,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
-          "status": 200,
-          "ms": 534,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 4,
-          "atMs": 4202,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
-          "status": 200,
-          "ms": 342,
+          "ms": 155,
           "outcome": "ok",
           "attempt": 1
         }
@@ -192,26 +228,26 @@
     },
     {
       "label": "owner-edit-mid",
-      "startedAtMs": 16657,
+      "startedAtMs": 20650,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 112,
+          "ms": 261,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 2,
-          "atMs": 112,
+          "atMs": 261,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 110,
+          "ms": 191,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -220,7 +256,7 @@
     },
     {
       "label": "instance-slow-midrun",
-      "startedAtMs": 20423,
+      "startedAtMs": 25021,
       "calls": [
         {
           "n": 1,
@@ -228,7 +264,7 @@
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 308,
+          "ms": 152,
           "outcome": "ok",
           "attempt": 1
         }
@@ -236,7 +272,7 @@
     },
     {
       "label": "instance-slow-after",
-      "startedAtMs": 27241,
+      "startedAtMs": 31886,
       "calls": [
         {
           "n": 1,
@@ -244,23 +280,51 @@
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 300,
+          "ms": 666,
           "outcome": "ok",
           "attempt": 1
         }
       ]
     },
     {
+      "label": "store-h11-diamond-1",
+      "startedAtMs": 32552,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 1,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 465,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 466,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 172,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
       "label": "owner-read-diamond",
-      "startedAtMs": 27904,
+      "startedAtMs": 33313,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 142,
+          "ms": 173,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -269,7 +333,7 @@
     },
     {
       "label": "instance-diamond",
-      "startedAtMs": 29496,
+      "startedAtMs": 38875,
       "calls": [
         {
           "n": 1,
@@ -277,7 +341,7 @@
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 323,
+          "ms": 650,
           "outcome": "ok",
           "attempt": 1
         }
@@ -285,26 +349,26 @@
     },
     {
       "label": "owner-edit-bad",
-      "startedAtMs": 29821,
+      "startedAtMs": 39526,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 131,
+          "ms": 451,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 2,
-          "atMs": 131,
+          "atMs": 451,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 212,
+          "ms": 193,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
@@ -313,7 +377,7 @@
     },
     {
       "label": "instance-bad",
-      "startedAtMs": 35456,
+      "startedAtMs": 42357,
       "calls": [
         {
           "n": 1,
@@ -321,7 +385,7 @@
           "method": "GET",
           "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
           "status": 200,
-          "ms": 379,
+          "ms": 426,
           "outcome": "ok",
           "attempt": 1
         }
@@ -329,114 +393,114 @@
     },
     {
       "label": "latency-rest",
-      "startedAtMs": 37759,
+      "startedAtMs": 43563,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 185,
+          "ms": 222,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 2,
-          "atMs": 186,
+          "atMs": 222,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 138,
+          "ms": 206,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 3,
-          "atMs": 323,
+          "atMs": 428,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 137,
+          "ms": 174,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 4,
-          "atMs": 460,
+          "atMs": 602,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 100,
+          "ms": 239,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 5,
-          "atMs": 560,
+          "atMs": 841,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 116,
+          "ms": 196,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 6,
-          "atMs": 676,
+          "atMs": 1037,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 134,
+          "ms": 215,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 7,
-          "atMs": 811,
+          "atMs": 1251,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 145,
+          "ms": 203,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 8,
-          "atMs": 955,
+          "atMs": 1454,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 118,
+          "ms": 186,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 9,
-          "atMs": 1074,
+          "atMs": 1640,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 145,
+          "ms": 509,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
         },
         {
           "n": 10,
-          "atMs": 1219,
+          "atMs": 2150,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/8cc2fe5f-5c56-4619-802b-2e00d2612a4e/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 187,
+          "ms": 160,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "write"
@@ -445,15 +509,15 @@
     },
     {
       "label": "bracket-final",
-      "startedAtMs": 39169,
+      "startedAtMs": 45872,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-c56a65d4/versions",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 1006,
+          "ms": 864,
           "outcome": "ok",
           "attempt": 1
         }
@@ -463,325 +527,445 @@
   "urlEvents": [
     {
       "n": 1,
-      "atMs": 1384,
-      "ms": 1439,
-      "phase": "store-graph",
-      "method": "PUT",
+      "atMs": 1828,
+      "ms": 216,
+      "phase": "check-stored",
+      "method": "GET",
       "path": "/poc/graphs/h11-sum",
       "status": 200
     },
     {
       "n": 2,
-      "atMs": 3213,
-      "ms": 1205,
+      "atMs": 2238,
+      "ms": 2215,
       "phase": "start-run",
       "note": "sum-first",
       "method": "POST",
-      "path": "/poc/runs",
+      "path": "/__px/workflow-runs",
       "status": 202
     },
     {
       "n": 3,
-      "atMs": 4419,
-      "ms": 1125,
+      "atMs": 4455,
+      "ms": 1852,
       "phase": "poll-run",
       "note": "sum-first",
       "method": "GET",
-      "path": "/poc/runs/cf_43db712866b51de67585f18b70448e7a4a912e70df199c1de4a69a390a013d1d",
+      "path": "/poc/runs/0d363ea5-e7ba-46ca-847b-e25cdea250be",
       "status": 200
     },
     {
       "n": 4,
-      "atMs": 5949,
-      "ms": 495,
+      "atMs": 6718,
+      "ms": 233,
       "phase": "poll-run",
       "note": "sum-first",
       "method": "GET",
-      "path": "/poc/runs/cf_43db712866b51de67585f18b70448e7a4a912e70df199c1de4a69a390a013d1d",
+      "path": "/poc/runs/0d363ea5-e7ba-46ca-847b-e25cdea250be",
       "status": 200
     },
     {
       "n": 5,
-      "atMs": 6852,
-      "ms": 511,
+      "atMs": 7374,
+      "ms": 241,
       "phase": "poll-run",
       "note": "sum-first",
       "method": "GET",
-      "path": "/poc/runs/cf_43db712866b51de67585f18b70448e7a4a912e70df199c1de4a69a390a013d1d",
+      "path": "/poc/runs/0d363ea5-e7ba-46ca-847b-e25cdea250be",
       "status": 200
     },
     {
       "n": 6,
-      "atMs": 8057,
-      "ms": 500,
-      "phase": "start-run",
-      "note": "sum-edited",
-      "method": "POST",
-      "path": "/poc/runs",
-      "status": 202
+      "atMs": 8029,
+      "ms": 225,
+      "phase": "poll-run",
+      "note": "sum-first",
+      "method": "GET",
+      "path": "/poc/runs/0d363ea5-e7ba-46ca-847b-e25cdea250be",
+      "status": 200
     },
     {
       "n": 7,
-      "atMs": 8558,
-      "ms": 414,
+      "atMs": 8671,
+      "ms": 203,
       "phase": "poll-run",
-      "note": "sum-edited",
+      "note": "sum-first",
       "method": "GET",
-      "path": "/poc/runs/cf_a48f329989c9d3ae496bebe833cb5d1aaea2c31f04f53aa237de70257272014c",
+      "path": "/poc/runs/0d363ea5-e7ba-46ca-847b-e25cdea250be",
       "status": 200
     },
     {
       "n": 8,
-      "atMs": 9382,
-      "ms": 356,
+      "atMs": 9280,
+      "ms": 431,
       "phase": "poll-run",
-      "note": "sum-edited",
+      "note": "sum-first",
       "method": "GET",
-      "path": "/poc/runs/cf_a48f329989c9d3ae496bebe833cb5d1aaea2c31f04f53aa237de70257272014c",
+      "path": "/poc/runs/0d363ea5-e7ba-46ca-847b-e25cdea250be",
       "status": 200
     },
     {
       "n": 9,
-      "atMs": 11021,
-      "ms": 473,
-      "phase": "store-graph",
-      "method": "PUT",
-      "path": "/poc/graphs/h11-slow",
-      "status": 200
-    },
-    {
-      "n": 10,
-      "atMs": 11647,
-      "ms": 466,
+      "atMs": 11005,
+      "ms": 1140,
       "phase": "start-run",
-      "note": "slow-midrun",
+      "note": "sum-edited",
       "method": "POST",
-      "path": "/poc/runs",
+      "path": "/__px/workflow-runs",
       "status": 202
     },
     {
-      "n": 11,
-      "atMs": 16881,
-      "ms": 771,
+      "n": 10,
+      "atMs": 12146,
+      "ms": 1016,
       "phase": "poll-run",
-      "note": "slow-midrun",
+      "note": "sum-edited",
       "method": "GET",
-      "path": "/poc/runs/cf_8e2f77885ca15ad0ed5d3db156c228d8d22b17fd5d4ea46d000a02703efafa73",
+      "path": "/poc/runs/9a6df8b8-b49e-4f4f-bd35-8658710070d1",
+      "status": 200
+    },
+    {
+      "n": 11,
+      "atMs": 13575,
+      "ms": 200,
+      "phase": "poll-run",
+      "note": "sum-edited",
+      "method": "GET",
+      "path": "/poc/runs/9a6df8b8-b49e-4f4f-bd35-8658710070d1",
       "status": 200
     },
     {
       "n": 12,
-      "atMs": 18061,
-      "ms": 271,
+      "atMs": 14186,
+      "ms": 238,
       "phase": "poll-run",
-      "note": "slow-midrun",
+      "note": "sum-edited",
       "method": "GET",
-      "path": "/poc/runs/cf_8e2f77885ca15ad0ed5d3db156c228d8d22b17fd5d4ea46d000a02703efafa73",
+      "path": "/poc/runs/9a6df8b8-b49e-4f4f-bd35-8658710070d1",
       "status": 200
     },
     {
       "n": 13,
-      "atMs": 18747,
-      "ms": 285,
+      "atMs": 14826,
+      "ms": 238,
       "phase": "poll-run",
-      "note": "slow-midrun",
+      "note": "sum-edited",
       "method": "GET",
-      "path": "/poc/runs/cf_8e2f77885ca15ad0ed5d3db156c228d8d22b17fd5d4ea46d000a02703efafa73",
+      "path": "/poc/runs/9a6df8b8-b49e-4f4f-bd35-8658710070d1",
       "status": 200
     },
     {
       "n": 14,
-      "atMs": 19447,
-      "ms": 271,
+      "atMs": 15496,
+      "ms": 223,
       "phase": "poll-run",
-      "note": "slow-midrun",
+      "note": "sum-edited",
       "method": "GET",
-      "path": "/poc/runs/cf_8e2f77885ca15ad0ed5d3db156c228d8d22b17fd5d4ea46d000a02703efafa73",
+      "path": "/poc/runs/9a6df8b8-b49e-4f4f-bd35-8658710070d1",
       "status": 200
     },
     {
       "n": 15,
-      "atMs": 20133,
-      "ms": 288,
-      "phase": "poll-run",
-      "note": "slow-midrun",
+      "atMs": 17980,
+      "ms": 137,
+      "phase": "check-stored",
       "method": "GET",
-      "path": "/poc/runs/cf_8e2f77885ca15ad0ed5d3db156c228d8d22b17fd5d4ea46d000a02703efafa73",
+      "path": "/poc/graphs/h11-slow",
       "status": 200
     },
     {
       "n": 16,
-      "atMs": 20733,
-      "ms": 670,
+      "atMs": 18304,
+      "ms": 1175,
       "phase": "start-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "POST",
-      "path": "/poc/runs",
+      "path": "/__px/workflow-runs",
       "status": 202
     },
     {
       "n": 17,
-      "atMs": 21404,
-      "ms": 1161,
+      "atMs": 21103,
+      "ms": 192,
       "phase": "poll-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+      "path": "/poc/runs/ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
       "status": 200
     },
     {
       "n": 18,
-      "atMs": 22973,
-      "ms": 274,
+      "atMs": 21699,
+      "ms": 216,
       "phase": "poll-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+      "path": "/poc/runs/ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
       "status": 200
     },
     {
       "n": 19,
-      "atMs": 23660,
-      "ms": 242,
+      "atMs": 22322,
+      "ms": 198,
       "phase": "poll-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+      "path": "/poc/runs/ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
       "status": 200
     },
     {
       "n": 20,
-      "atMs": 24314,
-      "ms": 260,
+      "atMs": 22932,
+      "ms": 190,
       "phase": "poll-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+      "path": "/poc/runs/ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
       "status": 200
     },
     {
       "n": 21,
-      "atMs": 24983,
-      "ms": 264,
+      "atMs": 23538,
+      "ms": 222,
       "phase": "poll-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+      "path": "/poc/runs/ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
       "status": 200
     },
     {
       "n": 22,
-      "atMs": 25652,
-      "ms": 257,
+      "atMs": 24166,
+      "ms": 201,
       "phase": "poll-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+      "path": "/poc/runs/ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
       "status": 200
     },
     {
       "n": 23,
-      "atMs": 26319,
-      "ms": 239,
+      "atMs": 24775,
+      "ms": 245,
       "phase": "poll-run",
-      "note": "slow-after",
+      "note": "slow-midrun",
       "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+      "path": "/poc/runs/ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
       "status": 200
     },
     {
       "n": 24,
-      "atMs": 26962,
-      "ms": 278,
-      "phase": "poll-run",
+      "atMs": 25173,
+      "ms": 1426,
+      "phase": "start-run",
       "note": "slow-after",
-      "method": "GET",
-      "path": "/poc/runs/cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
-      "status": 200
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
     },
     {
       "n": 25,
-      "atMs": 27543,
-      "ms": 361,
-      "phase": "store-graph",
-      "method": "PUT",
-      "path": "/poc/graphs/h11-diamond",
+      "atMs": 26600,
+      "ms": 405,
+      "phase": "poll-run",
+      "note": "slow-after",
+      "method": "GET",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
       "status": 200
     },
     {
       "n": 26,
-      "atMs": 28046,
-      "ms": 444,
-      "phase": "start-run",
-      "note": "diamond",
-      "method": "POST",
-      "path": "/poc/runs",
-      "status": 202
+      "atMs": 27417,
+      "ms": 192,
+      "phase": "poll-run",
+      "note": "slow-after",
+      "method": "GET",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
+      "status": 200
     },
     {
       "n": 27,
-      "atMs": 28490,
-      "ms": 1004,
+      "atMs": 28025,
+      "ms": 196,
       "phase": "poll-run",
-      "note": "diamond",
+      "note": "slow-after",
       "method": "GET",
-      "path": "/poc/runs/cf_5c585f35813c54f178dd7e52b465a491eb142774a20e5da7317862da23a894e1",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
       "status": 200
     },
     {
       "n": 28,
-      "atMs": 30164,
-      "ms": 413,
-      "phase": "start-run",
-      "note": "bad",
-      "method": "POST",
-      "path": "/poc/runs",
-      "status": 202
+      "atMs": 28632,
+      "ms": 202,
+      "phase": "poll-run",
+      "note": "slow-after",
+      "method": "GET",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
+      "status": 200
     },
     {
       "n": 29,
-      "atMs": 30577,
-      "ms": 2769,
+      "atMs": 29241,
+      "ms": 252,
       "phase": "poll-run",
-      "note": "bad",
+      "note": "slow-after",
       "method": "GET",
-      "path": "/poc/runs/cf_a9200b138323806846e440cd8d1e9e42e5aaba366abccc8dd79485db74a9ace1",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
       "status": 200
     },
     {
       "n": 30,
-      "atMs": 33759,
-      "ms": 278,
+      "atMs": 29900,
+      "ms": 189,
       "phase": "poll-run",
-      "note": "bad",
+      "note": "slow-after",
       "method": "GET",
-      "path": "/poc/runs/cf_a9200b138323806846e440cd8d1e9e42e5aaba366abccc8dd79485db74a9ace1",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
       "status": 200
     },
     {
       "n": 31,
-      "atMs": 34444,
-      "ms": 291,
+      "atMs": 30491,
+      "ms": 199,
       "phase": "poll-run",
-      "note": "bad",
+      "note": "slow-after",
       "method": "GET",
-      "path": "/poc/runs/cf_a9200b138323806846e440cd8d1e9e42e5aaba366abccc8dd79485db74a9ace1",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
       "status": 200
     },
     {
       "n": 32,
-      "atMs": 35142,
-      "ms": 314,
+      "atMs": 31100,
+      "ms": 203,
       "phase": "poll-run",
-      "note": "bad",
+      "note": "slow-after",
       "method": "GET",
-      "path": "/poc/runs/cf_a9200b138323806846e440cd8d1e9e42e5aaba366abccc8dd79485db74a9ace1",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
       "status": 200
     },
     {
       "n": 33,
-      "atMs": 35836,
-      "ms": 1922,
+      "atMs": 31707,
+      "ms": 178,
+      "phase": "poll-run",
+      "note": "slow-after",
+      "method": "GET",
+      "path": "/poc/runs/69ab4716-6844-45fe-b7a0-41f891b1fd02",
+      "status": 200
+    },
+    {
+      "n": 34,
+      "atMs": 33190,
+      "ms": 122,
+      "phase": "check-stored",
+      "method": "GET",
+      "path": "/poc/graphs/h11-diamond",
+      "status": 200
+    },
+    {
+      "n": 35,
+      "atMs": 33487,
+      "ms": 1369,
+      "phase": "start-run",
+      "note": "diamond",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 36,
+      "atMs": 34857,
+      "ms": 925,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/2d044a33-4f32-4344-a4b2-57bfaa81cab6",
+      "status": 200
+    },
+    {
+      "n": 37,
+      "atMs": 36194,
+      "ms": 247,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/2d044a33-4f32-4344-a4b2-57bfaa81cab6",
+      "status": 200
+    },
+    {
+      "n": 38,
+      "atMs": 36852,
+      "ms": 215,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/2d044a33-4f32-4344-a4b2-57bfaa81cab6",
+      "status": 200
+    },
+    {
+      "n": 39,
+      "atMs": 37475,
+      "ms": 190,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/2d044a33-4f32-4344-a4b2-57bfaa81cab6",
+      "status": 200
+    },
+    {
+      "n": 40,
+      "atMs": 38070,
+      "ms": 187,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/2d044a33-4f32-4344-a4b2-57bfaa81cab6",
+      "status": 200
+    },
+    {
+      "n": 41,
+      "atMs": 38663,
+      "ms": 210,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/2d044a33-4f32-4344-a4b2-57bfaa81cab6",
+      "status": 200
+    },
+    {
+      "n": 42,
+      "atMs": 40171,
+      "ms": 1093,
+      "phase": "start-run",
+      "note": "bad",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 43,
+      "atMs": 41267,
+      "ms": 443,
+      "phase": "poll-run",
+      "note": "bad",
+      "method": "GET",
+      "path": "/poc/runs/0a27d9c7-833e-4ab8-84ae-d26f8aa1d91a",
+      "status": 200
+    },
+    {
+      "n": 44,
+      "atMs": 42117,
+      "ms": 240,
+      "phase": "poll-run",
+      "note": "bad",
+      "method": "GET",
+      "path": "/poc/runs/0a27d9c7-833e-4ab8-84ae-d26f8aa1d91a",
+      "status": 200
+    },
+    {
+      "n": 45,
+      "atMs": 42784,
+      "ms": 779,
       "phase": "write-latency",
       "method": "POST",
       "path": "/poc/write-latency",
@@ -790,36 +974,36 @@
   ],
   "facts": {
     "names": {
-      "suffix": "c56a65d4",
-      "script": "projectx-poc-c56a65d4",
-      "database": "projectx-poc-c56a65d4-db",
-      "workflow": "projectx-poc-c56a65d4-graphs"
+      "suffix": "f7284faa",
+      "script": "projectx-poc-f7284faa",
+      "database": "projectx-poc-f7284faa-db",
+      "workflow": "projectx-poc-f7284faa-graphs"
     },
-    "url": "https://projectx-poc-c56a65d4.<account-subdomain>.workers.dev",
-    "databaseId": "8cc2fe5f-5c56-4619-802b-2e00d2612a4e",
+    "url": "https://projectx-poc-f7284faa.<account-subdomain>.workers.dev",
+    "databaseId": "cc7ae1f7-fa98-4ab6-bf60-81144504318e",
     "versions": {
       "before": [
-        "482a71cf-859f-4ee1-9dd2-aaf7b8ef34de",
-        "84838066-93fb-4c5b-92e0-64f0c2ddaa6a",
-        "928f3b4c-024c-426d-af31-a15a3d725360"
+        "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
+        "41080847-d552-4003-b329-c9f9dcf756a3",
+        "59dcd755-e786-4b80-9cb8-06456edc1433"
       ],
       "after": [
-        "482a71cf-859f-4ee1-9dd2-aaf7b8ef34de",
-        "84838066-93fb-4c5b-92e0-64f0c2ddaa6a",
-        "928f3b4c-024c-426d-af31-a15a3d725360"
+        "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
+        "41080847-d552-4003-b329-c9f9dcf756a3",
+        "59dcd755-e786-4b80-9cb8-06456edc1433"
       ],
       "final": [
-        "482a71cf-859f-4ee1-9dd2-aaf7b8ef34de",
-        "84838066-93fb-4c5b-92e0-64f0c2ddaa6a",
-        "928f3b4c-024c-426d-af31-a15a3d725360"
+        "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
+        "41080847-d552-4003-b329-c9f9dcf756a3",
+        "59dcd755-e786-4b80-9cb8-06456edc1433"
       ]
     },
-    "deployedVersionFromH10": "482a71cf-859f-4ee1-9dd2-aaf7b8ef34de",
+    "deployedVersionFromH10": "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
     "runs": [
       {
         "key": "sum-first",
         "graphId": "h11-sum",
-        "instanceId": "cf_43db712866b51de67585f18b70448e7a4a912e70df199c1de4a69a390a013d1d",
+        "instanceId": "0d363ea5-e7ba-46ca-847b-e25cdea250be",
         "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"pc\",\"type\":\"transform.pick\",\"data\":{\"path\":\"c\"}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}},{\"id\":\"mul\",\"type\":\"proof.multiply\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pc.in\",\"source\":\"t\",\"target\":\"pc\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-add.a\",\"source\":\"pa\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"},{\"id\":\"add.out-mul.a\",\"source\":\"add\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pc.out-mul.b\",\"source\":\"pc\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
         "workerStatus": {
           "status": "complete",
@@ -833,11 +1017,11 @@
                   "c": 4
                 }
               },
-              "pa": {
-                "out": 2
-              },
               "pb": {
                 "out": 3
+              },
+              "pa": {
+                "out": 2
               },
               "pc": {
                 "out": 4
@@ -867,11 +1051,11 @@
                   "c": 4
                 }
               },
-              "pa": {
-                "out": 2
-              },
               "pb": {
                 "out": 3
+              },
+              "pa": {
+                "out": 2
               },
               "pc": {
                 "out": 4
@@ -888,21 +1072,22 @@
           },
           "params": {
             "graphId": "h11-sum",
+            "workspaceId": "ws_h11",
             "payload": {
               "a": 2,
               "b": 3,
               "c": 4
             }
           },
-          "start": "2026-10-21T04:16:24.693Z",
-          "end": "2026-10-21T04:16:25.118Z",
+          "start": "2026-12-03T10:15:24.545Z",
+          "end": "2026-12-03T10:15:25.496Z",
           "steps": [
             {
               "type": "step",
               "name": "load graph-1",
               "success": true,
-              "start": "2026-10-21T04:16:24.861Z",
-              "end": "2026-10-21T04:16:25.041Z",
+              "start": "2026-12-03T10:15:24.776Z",
+              "end": "2026-12-03T10:15:24.798Z",
               "attempts": 1,
               "output": {
                 "nodes": [
@@ -1000,8 +1185,8 @@
               "type": "step",
               "name": "node:t-1",
               "success": true,
-              "start": "2026-10-21T04:16:25.051Z",
-              "end": "2026-10-21T04:16:25.060Z",
+              "start": "2026-12-03T10:15:25.248Z",
+              "end": "2026-12-03T10:15:25.251Z",
               "attempts": 1,
               "output": {
                 "out": {
@@ -1013,21 +1198,10 @@
             },
             {
               "type": "step",
-              "name": "node:pa-1",
-              "success": true,
-              "start": "2026-10-21T04:16:25.069Z",
-              "end": "2026-10-21T04:16:25.073Z",
-              "attempts": 1,
-              "output": {
-                "out": 2
-              }
-            },
-            {
-              "type": "step",
               "name": "node:pb-1",
               "success": true,
-              "start": "2026-10-21T04:16:25.069Z",
-              "end": "2026-10-21T04:16:25.074Z",
+              "start": "2026-12-03T10:15:25.307Z",
+              "end": "2026-12-03T10:15:25.310Z",
               "attempts": 1,
               "output": {
                 "out": 3
@@ -1035,10 +1209,21 @@
             },
             {
               "type": "step",
+              "name": "node:pa-1",
+              "success": true,
+              "start": "2026-12-03T10:15:25.307Z",
+              "end": "2026-12-03T10:15:25.311Z",
+              "attempts": 1,
+              "output": {
+                "out": 2
+              }
+            },
+            {
+              "type": "step",
               "name": "node:pc-1",
               "success": true,
-              "start": "2026-10-21T04:16:25.069Z",
-              "end": "2026-10-21T04:16:25.075Z",
+              "start": "2026-12-03T10:15:25.308Z",
+              "end": "2026-12-03T10:15:25.311Z",
               "attempts": 1,
               "output": {
                 "out": 4
@@ -1048,8 +1233,8 @@
               "type": "step",
               "name": "node:add-1",
               "success": true,
-              "start": "2026-10-21T04:16:25.082Z",
-              "end": "2026-10-21T04:16:25.090Z",
+              "start": "2026-12-03T10:15:25.380Z",
+              "end": "2026-12-03T10:15:25.383Z",
               "attempts": 1,
               "output": {
                 "out": 5
@@ -1059,8 +1244,8 @@
               "type": "step",
               "name": "node:mul-1",
               "success": true,
-              "start": "2026-10-21T04:16:25.099Z",
-              "end": "2026-10-21T04:16:25.109Z",
+              "start": "2026-12-03T10:15:25.448Z",
+              "end": "2026-12-03T10:15:25.451Z",
               "attempts": 1,
               "output": {
                 "out": 20
@@ -1072,7 +1257,7 @@
       {
         "key": "sum-edited",
         "graphId": "h11-sum",
-        "instanceId": "cf_a48f329989c9d3ae496bebe833cb5d1aaea2c31f04f53aa237de70257272014c",
+        "instanceId": "9a6df8b8-b49e-4f4f-bd35-8658710070d1",
         "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"pc\",\"type\":\"transform.pick\",\"data\":{\"path\":\"c\"}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}},{\"id\":\"mul\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pc.in\",\"source\":\"t\",\"target\":\"pc\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-add.a\",\"source\":\"pa\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"},{\"id\":\"add.out-mul.a\",\"source\":\"add\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pc.out-mul.b\",\"source\":\"pc\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
         "workerStatus": {
           "status": "complete",
@@ -1086,14 +1271,14 @@
                   "c": 4
                 }
               },
-              "pa": {
-                "out": 2
-              },
               "pb": {
                 "out": 3
               },
               "pc": {
                 "out": 4
+              },
+              "pa": {
+                "out": 2
               },
               "add": {
                 "out": 5
@@ -1120,14 +1305,14 @@
                   "c": 4
                 }
               },
-              "pa": {
-                "out": 2
-              },
               "pb": {
                 "out": 3
               },
               "pc": {
                 "out": 4
+              },
+              "pa": {
+                "out": 2
               },
               "add": {
                 "out": 5
@@ -1141,21 +1326,22 @@
           },
           "params": {
             "graphId": "h11-sum",
+            "workspaceId": "ws_h11",
             "payload": {
               "a": 2,
               "b": 3,
               "c": 4
             }
           },
-          "start": "2026-10-21T04:16:26.738Z",
-          "end": "2026-10-21T04:16:27.226Z",
+          "start": "2026-12-03T10:15:30.920Z",
+          "end": "2026-12-03T10:15:31.554Z",
           "steps": [
             {
               "type": "step",
               "name": "load graph-1",
               "success": true,
-              "start": "2026-10-21T04:16:26.985Z",
-              "end": "2026-10-21T04:16:27.155Z",
+              "start": "2026-12-03T10:15:31.105Z",
+              "end": "2026-12-03T10:15:31.122Z",
               "attempts": 1,
               "output": {
                 "nodes": [
@@ -1253,8 +1439,8 @@
               "type": "step",
               "name": "node:t-1",
               "success": true,
-              "start": "2026-10-21T04:16:27.164Z",
-              "end": "2026-10-21T04:16:27.172Z",
+              "start": "2026-12-03T10:15:31.343Z",
+              "end": "2026-12-03T10:15:31.346Z",
               "attempts": 1,
               "output": {
                 "out": {
@@ -1266,21 +1452,10 @@
             },
             {
               "type": "step",
-              "name": "node:pa-1",
-              "success": true,
-              "start": "2026-10-21T04:16:27.182Z",
-              "end": "2026-10-21T04:16:27.184Z",
-              "attempts": 1,
-              "output": {
-                "out": 2
-              }
-            },
-            {
-              "type": "step",
               "name": "node:pb-1",
               "success": true,
-              "start": "2026-10-21T04:16:27.182Z",
-              "end": "2026-10-21T04:16:27.186Z",
+              "start": "2026-12-03T10:15:31.403Z",
+              "end": "2026-12-03T10:15:31.404Z",
               "attempts": 1,
               "output": {
                 "out": 3
@@ -1290,8 +1465,8 @@
               "type": "step",
               "name": "node:pc-1",
               "success": true,
-              "start": "2026-10-21T04:16:27.182Z",
-              "end": "2026-10-21T04:16:27.187Z",
+              "start": "2026-12-03T10:15:31.403Z",
+              "end": "2026-12-03T10:15:31.407Z",
               "attempts": 1,
               "output": {
                 "out": 4
@@ -1299,10 +1474,21 @@
             },
             {
               "type": "step",
+              "name": "node:pa-1",
+              "success": true,
+              "start": "2026-12-03T10:15:31.405Z",
+              "end": "2026-12-03T10:15:31.408Z",
+              "attempts": 1,
+              "output": {
+                "out": 2
+              }
+            },
+            {
+              "type": "step",
               "name": "node:add-1",
               "success": true,
-              "start": "2026-10-21T04:16:27.192Z",
-              "end": "2026-10-21T04:16:27.200Z",
+              "start": "2026-12-03T10:15:31.454Z",
+              "end": "2026-12-03T10:15:31.456Z",
               "attempts": 1,
               "output": {
                 "out": 5
@@ -1312,8 +1498,8 @@
               "type": "step",
               "name": "node:mul-1",
               "success": true,
-              "start": "2026-10-21T04:16:27.209Z",
-              "end": "2026-10-21T04:16:27.217Z",
+              "start": "2026-12-03T10:15:31.510Z",
+              "end": "2026-12-03T10:15:31.512Z",
               "attempts": 1,
               "output": {
                 "out": 9
@@ -1325,7 +1511,7 @@
       {
         "key": "slow-midrun",
         "graphId": "h11-slow",
-        "instanceId": "cf_8e2f77885ca15ad0ed5d3db156c228d8d22b17fd5d4ea46d000a02703efafa73",
+        "instanceId": "ff5870a7-f54d-44d1-b5cb-56fcc675f6d2",
         "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"wait\",\"type\":\"util.delay\",\"data\":{\"ms\":4000}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-wait.in\",\"source\":\"pa\",\"target\":\"wait\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"wait.out-add.a\",\"source\":\"wait\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
         "workerStatus": {
           "status": "complete",
@@ -1388,21 +1574,22 @@
           },
           "params": {
             "graphId": "h11-slow",
+            "workspaceId": "ws_h11",
             "payload": {
               "a": 2,
               "b": 3,
               "c": 4
             }
           },
-          "start": "2026-10-21T04:16:33.644Z",
-          "end": "2026-10-21T04:16:38.141Z",
+          "start": "2026-12-03T10:15:36.182Z",
+          "end": "2026-12-03T10:15:40.890Z",
           "steps": [
             {
               "type": "step",
               "name": "load graph-1",
               "success": true,
-              "start": "2026-10-21T04:16:33.891Z",
-              "end": "2026-10-21T04:16:34.066Z",
+              "start": "2026-12-03T10:15:36.373Z",
+              "end": "2026-12-03T10:15:36.392Z",
               "attempts": 1,
               "output": {
                 "nodes": [
@@ -1481,8 +1668,8 @@
               "type": "step",
               "name": "node:t-1",
               "success": true,
-              "start": "2026-10-21T04:16:34.076Z",
-              "end": "2026-10-21T04:16:34.085Z",
+              "start": "2026-12-03T10:15:36.702Z",
+              "end": "2026-12-03T10:15:36.706Z",
               "attempts": 1,
               "output": {
                 "out": {
@@ -1496,8 +1683,8 @@
               "type": "step",
               "name": "node:pa-1",
               "success": true,
-              "start": "2026-10-21T04:16:34.093Z",
-              "end": "2026-10-21T04:16:34.100Z",
+              "start": "2026-12-03T10:15:36.752Z",
+              "end": "2026-12-03T10:15:36.755Z",
               "attempts": 1,
               "output": {
                 "out": 2
@@ -1507,8 +1694,8 @@
               "type": "step",
               "name": "node:pb-1",
               "success": true,
-              "start": "2026-10-21T04:16:34.093Z",
-              "end": "2026-10-21T04:16:34.100Z",
+              "start": "2026-12-03T10:15:36.752Z",
+              "end": "2026-12-03T10:15:36.757Z",
               "attempts": 1,
               "output": {
                 "out": 3
@@ -1518,8 +1705,8 @@
               "type": "step",
               "name": "node:wait-1",
               "success": true,
-              "start": "2026-10-21T04:16:34.107Z",
-              "end": "2026-10-21T04:16:38.115Z",
+              "start": "2026-12-03T10:15:36.805Z",
+              "end": "2026-12-03T10:15:40.796Z",
               "attempts": 1,
               "output": {
                 "out": 2
@@ -1529,8 +1716,8 @@
               "type": "step",
               "name": "node:add-1",
               "success": true,
-              "start": "2026-10-21T04:16:38.124Z",
-              "end": "2026-10-21T04:16:38.132Z",
+              "start": "2026-12-03T10:15:40.840Z",
+              "end": "2026-12-03T10:15:40.844Z",
               "attempts": 1,
               "output": {
                 "out": 5
@@ -1542,7 +1729,7 @@
       {
         "key": "slow-after",
         "graphId": "h11-slow",
-        "instanceId": "cf_5755ede6cfbeec3df192da9daa09f0222d2f25f5d08e9adccceda552baeb18ce",
+        "instanceId": "69ab4716-6844-45fe-b7a0-41f891b1fd02",
         "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"wait\",\"type\":\"util.delay\",\"data\":{\"ms\":4000}},{\"id\":\"add\",\"type\":\"proof.multiply\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-wait.in\",\"source\":\"pa\",\"target\":\"wait\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"wait.out-add.a\",\"source\":\"wait\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
         "workerStatus": {
           "status": "complete",
@@ -1605,21 +1792,22 @@
           },
           "params": {
             "graphId": "h11-slow",
+            "workspaceId": "ws_h11",
             "payload": {
               "a": 2,
               "b": 3,
               "c": 4
             }
           },
-          "start": "2026-10-21T04:16:40.102Z",
-          "end": "2026-10-21T04:16:44.746Z",
+          "start": "2026-12-03T10:15:42.929Z",
+          "end": "2026-12-03T10:15:47.468Z",
           "steps": [
             {
               "type": "step",
               "name": "load graph-1",
               "success": true,
-              "start": "2026-10-21T04:16:40.345Z",
-              "end": "2026-10-21T04:16:40.573Z",
+              "start": "2026-12-03T10:15:43.114Z",
+              "end": "2026-12-03T10:15:43.129Z",
               "attempts": 1,
               "output": {
                 "nodes": [
@@ -1698,8 +1886,8 @@
               "type": "step",
               "name": "node:t-1",
               "success": true,
-              "start": "2026-10-21T04:16:40.593Z",
-              "end": "2026-10-21T04:16:40.613Z",
+              "start": "2026-12-03T10:15:43.270Z",
+              "end": "2026-12-03T10:15:43.273Z",
               "attempts": 1,
               "output": {
                 "out": {
@@ -1713,8 +1901,8 @@
               "type": "step",
               "name": "node:pa-1",
               "success": true,
-              "start": "2026-10-21T04:16:40.633Z",
-              "end": "2026-10-21T04:16:40.649Z",
+              "start": "2026-12-03T10:15:43.321Z",
+              "end": "2026-12-03T10:15:43.323Z",
               "attempts": 1,
               "output": {
                 "out": 2
@@ -1724,8 +1912,8 @@
               "type": "step",
               "name": "node:pb-1",
               "success": true,
-              "start": "2026-10-21T04:16:40.633Z",
-              "end": "2026-10-21T04:16:40.649Z",
+              "start": "2026-12-03T10:15:43.321Z",
+              "end": "2026-12-03T10:15:43.323Z",
               "attempts": 1,
               "output": {
                 "out": 3
@@ -1735,8 +1923,8 @@
               "type": "step",
               "name": "node:wait-1",
               "success": true,
-              "start": "2026-10-21T04:16:40.667Z",
-              "end": "2026-10-21T04:16:44.686Z",
+              "start": "2026-12-03T10:15:43.375Z",
+              "end": "2026-12-03T10:15:47.373Z",
               "attempts": 1,
               "output": {
                 "out": 2
@@ -1746,8 +1934,8 @@
               "type": "step",
               "name": "node:add-1",
               "success": true,
-              "start": "2026-10-21T04:16:44.707Z",
-              "end": "2026-10-21T04:16:44.726Z",
+              "start": "2026-12-03T10:15:47.422Z",
+              "end": "2026-12-03T10:15:47.425Z",
               "attempts": 1,
               "output": {
                 "out": 6
@@ -1759,7 +1947,7 @@
       {
         "key": "diamond",
         "graphId": "h11-diamond",
-        "instanceId": "cf_5c585f35813c54f178dd7e52b465a491eb142774a20e5da7317862da23a894e1",
+        "instanceId": "2d044a33-4f32-4344-a4b2-57bfaa81cab6",
         "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"l\",\"type\":\"util.delay\",\"data\":{\"ms\":50}},{\"id\":\"r\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"j\",\"type\":\"util.join\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-l.in\",\"source\":\"t\",\"target\":\"l\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-r.in\",\"source\":\"t\",\"target\":\"r\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"l.out-j.a\",\"source\":\"l\",\"target\":\"j\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"r.out-j.b\",\"source\":\"r\",\"target\":\"j\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
         "workerStatus": {
           "status": "complete",
@@ -1838,21 +2026,22 @@
           },
           "params": {
             "graphId": "h11-diamond",
+            "workspaceId": "ws_h11",
             "payload": {
               "a": 2,
               "b": 3,
               "c": 4
             }
           },
-          "start": "2026-10-21T04:16:46.739Z",
-          "end": "2026-10-21T04:16:47.290Z",
+          "start": "2026-12-03T10:15:53.870Z",
+          "end": "2026-12-03T10:15:54.621Z",
           "steps": [
             {
               "type": "step",
               "name": "load graph-1",
               "success": true,
-              "start": "2026-10-21T04:16:46.984Z",
-              "end": "2026-10-21T04:16:47.174Z",
+              "start": "2026-12-03T10:15:54.108Z",
+              "end": "2026-12-03T10:15:54.133Z",
               "attempts": 1,
               "output": {
                 "nodes": [
@@ -1917,23 +2106,8 @@
               "type": "step",
               "name": "node:t-1",
               "success": true,
-              "start": "2026-10-21T04:16:47.185Z",
-              "end": "2026-10-21T04:16:47.194Z",
-              "attempts": 1,
-              "output": {
-                "out": {
-                  "a": 2,
-                  "b": 3,
-                  "c": 4
-                }
-              }
-            },
-            {
-              "type": "step",
-              "name": "node:l-1",
-              "success": true,
-              "start": "2026-10-21T04:16:47.204Z",
-              "end": "2026-10-21T04:16:47.261Z",
+              "start": "2026-12-03T10:15:54.408Z",
+              "end": "2026-12-03T10:15:54.411Z",
               "attempts": 1,
               "output": {
                 "out": {
@@ -1947,8 +2121,8 @@
               "type": "step",
               "name": "node:r-1",
               "success": true,
-              "start": "2026-10-21T04:16:47.204Z",
-              "end": "2026-10-21T04:16:47.213Z",
+              "start": "2026-12-03T10:15:54.461Z",
+              "end": "2026-12-03T10:15:54.464Z",
               "attempts": 1,
               "output": {
                 "out": 2
@@ -1956,10 +2130,25 @@
             },
             {
               "type": "step",
+              "name": "node:l-1",
+              "success": true,
+              "start": "2026-12-03T10:15:54.466Z",
+              "end": "2026-12-03T10:15:54.522Z",
+              "attempts": 1,
+              "output": {
+                "out": {
+                  "a": 2,
+                  "b": 3,
+                  "c": 4
+                }
+              }
+            },
+            {
+              "type": "step",
               "name": "node:j-1",
               "success": true,
-              "start": "2026-10-21T04:16:47.271Z",
-              "end": "2026-10-21T04:16:47.280Z",
+              "start": "2026-12-03T10:15:54.574Z",
+              "end": "2026-12-03T10:15:54.577Z",
               "attempts": 1,
               "output": {
                 "out": {
@@ -1978,7 +2167,7 @@
       {
         "key": "bad",
         "graphId": "h11-bad",
-        "instanceId": "cf_a9200b138323806846e440cd8d1e9e42e5aaba366abccc8dd79485db74a9ace1",
+        "instanceId": "0a27d9c7-833e-4ab8-84ae-d26f8aa1d91a",
         "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"x\",\"type\":\"proof.add\",\"data\":{}},{\"id\":\"y\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-x.a\",\"source\":\"t\",\"target\":\"x\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"x.out-y.a\",\"source\":\"x\",\"target\":\"y\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"y.out-x.b\",\"source\":\"y\",\"target\":\"x\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
         "workerStatus": {
           "status": "errored",
@@ -1997,21 +2186,22 @@
           },
           "params": {
             "graphId": "h11-bad",
+            "workspaceId": "ws_h11",
             "payload": {
               "a": 2,
               "b": 3,
               "c": 4
             }
           },
-          "start": "2026-10-21T04:16:52.540Z",
-          "end": "2026-10-21T04:16:52.997Z",
+          "start": "2026-12-03T10:15:57.614Z",
+          "end": "2026-12-03T10:15:57.843Z",
           "steps": [
             {
               "type": "step",
               "name": "load graph-1",
               "success": false,
-              "start": "2026-10-21T04:16:52.777Z",
-              "end": "2026-10-21T04:16:52.987Z",
+              "start": "2026-12-03T10:15:57.826Z",
+              "end": "2026-12-03T10:15:57.840Z",
               "attempts": 1,
               "output": null
             }
@@ -2024,35 +2214,25 @@
         "key": "sum-edit",
         "graphId": "h11-sum",
         "client": "owner-edit-1",
-        "updatedAt": "2026-10-21T04:16:26.094Z"
+        "updatedAt": "2026-12-03T10:15:26.975Z"
       },
       {
         "key": "mid-edit",
         "graphId": "h11-slow",
         "client": "owner-edit-mid",
-        "updatedAt": "2026-10-21T04:16:34.943Z"
+        "updatedAt": "2026-12-03T10:15:37.017Z"
       },
       {
         "key": "bad-edit",
         "graphId": "h11-bad",
         "client": "owner-edit-bad",
-        "updatedAt": "2026-10-21T04:16:48.125Z"
+        "updatedAt": "2026-12-03T10:15:56.123Z"
       }
     ],
     "midRun": {
       "polls": [
         {
           "status": "queued",
-          "loadDone": false,
-          "delayDone": false
-        },
-        {
-          "status": "queued",
-          "loadDone": false,
-          "delayDone": false
-        },
-        {
-          "status": "running",
           "loadDone": false,
           "delayDone": false
         },
@@ -2067,121 +2247,121 @@
     "latency": {
       "worker": {
         "timingsMs": [
-          336,
-          149,
-          149,
-          150,
-          150,
-          151,
-          147,
-          151,
-          159,
-          151
+          67,
+          68,
+          79,
+          68,
+          75,
+          82,
+          73,
+          89,
+          68,
+          66
         ],
-        "medianMs": 150.5,
-        "slowestMs": 336
+        "medianMs": 70.5,
+        "slowestMs": 89
       },
       "rest": {
         "timingsMs": [
-          185,
-          138,
-          137,
-          100,
-          116,
-          134,
-          145,
-          118,
-          145,
-          187
+          222,
+          206,
+          174,
+          239,
+          196,
+          215,
+          203,
+          186,
+          509,
+          160
         ],
-        "medianMs": 137.5,
-        "slowestMs": 187
+        "medianMs": 204.5,
+        "slowestMs": 509
       }
     },
     "workflows": [
       {
-        "name": "projectx-poc-c56a65d4-graphs",
+        "name": "projectx-poc-f7284faa-graphs",
         "className": "GraphRunner",
-        "scriptName": "projectx-poc-c56a65d4"
+        "scriptName": "projectx-poc-f7284faa"
       }
     ],
     "attempts": [
       {
         "n": 1,
         "phase": "version before the first run",
-        "atMs": 1129,
+        "atMs": 1168,
         "outcome": "ok",
-        "detail": "3 version(s), newest 482a71cf"
+        "detail": "3 version(s), newest 8695e3fc"
       },
       {
         "n": 2,
         "phase": "run sum-first",
-        "atMs": 7788,
+        "atMs": 10355,
         "outcome": "ok",
         "detail": "worker says complete, Cloudflare says complete, 7 step(s)"
       },
       {
         "n": 3,
         "phase": "run sum-edited",
-        "atMs": 10072,
+        "atMs": 16288,
         "outcome": "ok",
         "detail": "worker says complete, Cloudflare says complete, 7 step(s)"
       },
       {
         "n": 4,
         "phase": "version after the edited run",
-        "atMs": 11019,
+        "atMs": 17354,
         "outcome": "ok",
-        "detail": "3 version(s), newest 482a71cf"
+        "detail": "3 version(s), newest 8695e3fc"
       },
       {
         "n": 5,
         "phase": "edit the row under a run",
-        "atMs": 16879,
+        "atMs": 21102,
         "outcome": "ok",
         "detail": "try 1: edited while the run was waiting"
       },
       {
         "n": 6,
         "phase": "run slow-midrun",
-        "atMs": 20731,
+        "atMs": 25172,
         "outcome": "ok",
         "detail": "worker says complete, Cloudflare says complete, 6 step(s)"
       },
       {
         "n": 7,
         "phase": "run slow-after",
-        "atMs": 27541,
+        "atMs": 32552,
         "outcome": "ok",
         "detail": "worker says complete, Cloudflare says complete, 6 step(s)"
       },
       {
         "n": 8,
         "phase": "run diamond",
-        "atMs": 29820,
+        "atMs": 39526,
         "outcome": "ok",
         "detail": "worker says complete, Cloudflare says complete, 5 step(s)"
       },
       {
         "n": 9,
         "phase": "run bad",
-        "atMs": 35835,
+        "atMs": 42783,
         "outcome": "ok",
         "detail": "worker says errored, Cloudflare says errored, 1 step(s)"
       },
       {
         "n": 10,
         "phase": "ten timed writes",
-        "atMs": 39166,
+        "atMs": 45872,
         "outcome": "ok",
-        "detail": "inside the Worker: median 150.5 ms; over REST: median 137.5 ms"
+        "detail": "inside the Worker: median 70.5 ms; over REST: median 204.5 ms"
       },
       {
         "n": 11,
         "phase": "version at the end",
-        "atMs": 40175,
+        "atMs": 46737,
         "outcome": "ok",
-        "detail": "3 version(s), newest 482a71cf"
+        "detail": "3 version(s), newest 8695e3fc"
       }
     ]
   }

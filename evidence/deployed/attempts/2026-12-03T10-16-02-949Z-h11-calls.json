@@ -1,0 +1,1582 @@
+{
+  "schema": 1,
+  "commandStartedAt": "2026-12-03T10:12:10.470Z",
+  "clients": [
+    {
+      "label": "bracket-before",
+      "startedAtMs": 4,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 1,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-88a9620c/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 1085,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "workflows",
+      "startedAtMs": 1090,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 1,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "status": 200,
+          "ms": 172,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "store-h11-sum-1",
+      "startedAtMs": 1264,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 463,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 464,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 173,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "owner-read-1",
+      "startedAtMs": 2441,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 150,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "instance-sum-first",
+      "startedAtMs": 7120,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 569,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "owner-edit-1",
+      "startedAtMs": 7689,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 497,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 497,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 175,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "instance-sum-edited",
+      "startedAtMs": 13684,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 662,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "bracket-after",
+      "startedAtMs": 14346,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-88a9620c/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 875,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "store-h11-slow-1",
+      "startedAtMs": 15222,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 475,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 475,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 185,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "owner-read-slow-1",
+      "startedAtMs": 16019,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 165,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "midrun-watch-1",
+      "startedAtMs": 17467,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 499,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "instance-slow-missed-1",
+      "startedAtMs": 18177,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 152,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "store-h11-slow-2",
+      "startedAtMs": 18330,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 168,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 168,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 183,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "owner-read-slow-2",
+      "startedAtMs": 18780,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 179,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "midrun-watch-2",
+      "startedAtMs": 20225,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 667,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "instance-slow-missed-2",
+      "startedAtMs": 21095,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 161,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "store-h11-slow-3",
+      "startedAtMs": 21257,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 177,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 177,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 147,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "owner-read-slow-3",
+      "startedAtMs": 21686,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 164,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "midrun-watch-3",
+      "startedAtMs": 23239,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 551,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "instance-slow-missed-3",
+      "startedAtMs": 23987,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 158,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "store-h11-diamond-1",
+      "startedAtMs": 24145,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 179,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 179,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 173,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "owner-read-diamond",
+      "startedAtMs": 24605,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 195,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "instance-diamond",
+      "startedAtMs": 26896,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 517,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "owner-edit-bad",
+      "startedAtMs": 27413,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 170,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 171,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 155,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        }
+      ]
+    },
+    {
+      "label": "instance-bad",
+      "startedAtMs": 29402,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows/{workflow}/instances/{run}",
+          "status": 200,
+          "ms": 440,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "latency-rest",
+      "startedAtMs": 30515,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 160,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 2,
+          "atMs": 160,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 148,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 3,
+          "atMs": 309,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 169,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 4,
+          "atMs": 478,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 192,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 5,
+          "atMs": 670,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 169,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 6,
+          "atMs": 840,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 151,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 7,
+          "atMs": 991,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 150,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 8,
+          "atMs": 1141,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 162,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 9,
+          "atMs": 1303,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 176,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 10,
+          "atMs": 1479,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/8cfad30e-5c3b-434d-9282-8926bc014f9b/query",
+          "status": 200,
+          "ms": 168,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        }
+      ]
+    },
+    {
+      "label": "bracket-final",
+      "startedAtMs": 32163,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-88a9620c/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 889,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    }
+  ],
+  "urlEvents": [
+    {
+      "n": 1,
+      "atMs": 1901,
+      "ms": 252,
+      "phase": "check-stored",
+      "method": "GET",
+      "path": "/poc/graphs/h11-sum",
+      "status": 200
+    },
+    {
+      "n": 2,
+      "atMs": 2592,
+      "ms": 1855,
+      "phase": "start-run",
+      "note": "sum-first",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 3,
+      "atMs": 4449,
+      "ms": 787,
+      "phase": "poll-run",
+      "note": "sum-first",
+      "method": "GET",
+      "path": "/poc/runs/8e27e83a-d40d-44b6-b370-ca336b2cd14d",
+      "status": 200
+    },
+    {
+      "n": 4,
+      "atMs": 5652,
+      "ms": 209,
+      "phase": "poll-run",
+      "note": "sum-first",
+      "method": "GET",
+      "path": "/poc/runs/8e27e83a-d40d-44b6-b370-ca336b2cd14d",
+      "status": 200
+    },
+    {
+      "n": 5,
+      "atMs": 6276,
+      "ms": 206,
+      "phase": "poll-run",
+      "note": "sum-first",
+      "method": "GET",
+      "path": "/poc/runs/8e27e83a-d40d-44b6-b370-ca336b2cd14d",
+      "status": 200
+    },
+    {
+      "n": 6,
+      "atMs": 6888,
+      "ms": 232,
+      "phase": "poll-run",
+      "note": "sum-first",
+      "method": "GET",
+      "path": "/poc/runs/8e27e83a-d40d-44b6-b370-ca336b2cd14d",
+      "status": 200
+    },
+    {
+      "n": 7,
+      "atMs": 8362,
+      "ms": 1311,
+      "phase": "start-run",
+      "note": "sum-edited",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 8,
+      "atMs": 9675,
+      "ms": 1276,
+      "phase": "poll-run",
+      "note": "sum-edited",
+      "method": "GET",
+      "path": "/poc/runs/106aea16-fc2a-45f3-8855-a37253f64dab",
+      "status": 200
+    },
+    {
+      "n": 9,
+      "atMs": 11355,
+      "ms": 216,
+      "phase": "poll-run",
+      "note": "sum-edited",
+      "method": "GET",
+      "path": "/poc/runs/106aea16-fc2a-45f3-8855-a37253f64dab",
+      "status": 200
+    },
+    {
+      "n": 10,
+      "atMs": 11980,
+      "ms": 203,
+      "phase": "poll-run",
+      "note": "sum-edited",
+      "method": "GET",
+      "path": "/poc/runs/106aea16-fc2a-45f3-8855-a37253f64dab",
+      "status": 200
+    },
+    {
+      "n": 11,
+      "atMs": 12592,
+      "ms": 192,
+      "phase": "poll-run",
+      "note": "sum-edited",
+      "method": "GET",
+      "path": "/poc/runs/106aea16-fc2a-45f3-8855-a37253f64dab",
+      "status": 200
+    },
+    {
+      "n": 12,
+      "atMs": 13199,
+      "ms": 484,
+      "phase": "poll-run",
+      "note": "sum-edited",
+      "method": "GET",
+      "path": "/poc/runs/106aea16-fc2a-45f3-8855-a37253f64dab",
+      "status": 200
+    },
+    {
+      "n": 13,
+      "atMs": 15882,
+      "ms": 135,
+      "phase": "check-stored",
+      "method": "GET",
+      "path": "/poc/graphs/h11-slow",
+      "status": 200
+    },
+    {
+      "n": 14,
+      "atMs": 16185,
+      "ms": 1282,
+      "phase": "start-run",
+      "note": "slow-midrun",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 15,
+      "atMs": 17967,
+      "ms": 209,
+      "phase": "poll-run",
+      "note": "slow-missed-1",
+      "method": "GET",
+      "path": "/poc/runs/18d896fc-4b6e-4606-bb2e-af0a98a71754",
+      "status": 200
+    },
+    {
+      "n": 16,
+      "atMs": 18681,
+      "ms": 98,
+      "phase": "check-stored",
+      "method": "GET",
+      "path": "/poc/graphs/h11-slow",
+      "status": 200
+    },
+    {
+      "n": 17,
+      "atMs": 18960,
+      "ms": 1264,
+      "phase": "start-run",
+      "note": "slow-midrun",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 18,
+      "atMs": 20893,
+      "ms": 201,
+      "phase": "poll-run",
+      "note": "slow-missed-2",
+      "method": "GET",
+      "path": "/poc/runs/52986394-81fe-40db-a7af-854b3c28023b",
+      "status": 200
+    },
+    {
+      "n": 19,
+      "atMs": 21581,
+      "ms": 104,
+      "phase": "check-stored",
+      "method": "GET",
+      "path": "/poc/graphs/h11-slow",
+      "status": 200
+    },
+    {
+      "n": 20,
+      "atMs": 21851,
+      "ms": 1387,
+      "phase": "start-run",
+      "note": "slow-midrun",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 21,
+      "atMs": 23791,
+      "ms": 194,
+      "phase": "poll-run",
+      "note": "slow-missed-3",
+      "method": "GET",
+      "path": "/poc/runs/5dd47f68-b49a-447f-b5d2-41c169906e15",
+      "status": 200
+    },
+    {
+      "n": 22,
+      "atMs": 24497,
+      "ms": 107,
+      "phase": "check-stored",
+      "method": "GET",
+      "path": "/poc/graphs/h11-diamond",
+      "status": 200
+    },
+    {
+      "n": 23,
+      "atMs": 24802,
+      "ms": 1293,
+      "phase": "start-run",
+      "note": "diamond",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 24,
+      "atMs": 26095,
+      "ms": 202,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/5f853e24-92e9-4700-9533-1af40dc2b58b",
+      "status": 200
+    },
+    {
+      "n": 25,
+      "atMs": 26711,
+      "ms": 185,
+      "phase": "poll-run",
+      "note": "diamond",
+      "method": "GET",
+      "path": "/poc/runs/5f853e24-92e9-4700-9533-1af40dc2b58b",
+      "status": 200
+    },
+    {
+      "n": 26,
+      "atMs": 27740,
+      "ms": 1201,
+      "phase": "start-run",
+      "note": "bad",
+      "method": "POST",
+      "path": "/__px/workflow-runs",
+      "status": 202
+    },
+    {
+      "n": 27,
+      "atMs": 28942,
+      "ms": 459,
+      "phase": "poll-run",
+      "note": "bad",
+      "method": "GET",
+      "path": "/poc/runs/c89a7d64-46d7-4afe-9c7e-20a55ff63087",
+      "status": 200
+    },
+    {
+      "n": 28,
+      "atMs": 29842,
+      "ms": 673,
+      "phase": "write-latency",
+      "method": "POST",
+      "path": "/poc/write-latency",
+      "status": 200
+    }
+  ],
+  "facts": {
+    "names": {
+      "suffix": "88a9620c",
+      "script": "projectx-poc-88a9620c",
+      "database": "projectx-poc-88a9620c-db",
+      "workflow": "projectx-poc-88a9620c-graphs"
+    },
+    "url": "https://projectx-poc-88a9620c.<account-subdomain>.workers.dev",
+    "databaseId": "8cfad30e-5c3b-434d-9282-8926bc014f9b",
+    "versions": {
+      "before": [
+        "b604def2-a597-46de-bc92-04ad78eda33f",
+        "84545468-0f3f-46b2-890d-71227cc92608",
+        "c6a862e4-44d2-4030-8539-8dcabecce037"
+      ],
+      "after": [
+        "b604def2-a597-46de-bc92-04ad78eda33f",
+        "84545468-0f3f-46b2-890d-71227cc92608",
+        "c6a862e4-44d2-4030-8539-8dcabecce037"
+      ],
+      "final": [
+        "b604def2-a597-46de-bc92-04ad78eda33f",
+        "84545468-0f3f-46b2-890d-71227cc92608",
+        "c6a862e4-44d2-4030-8539-8dcabecce037"
+      ]
+    },
+    "deployedVersionFromH10": "b604def2-a597-46de-bc92-04ad78eda33f",
+    "runs": [
+      {
+        "key": "sum-first",
+        "graphId": "h11-sum",
+        "instanceId": "8e27e83a-d40d-44b6-b370-ca336b2cd14d",
+        "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"pc\",\"type\":\"transform.pick\",\"data\":{\"path\":\"c\"}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}},{\"id\":\"mul\",\"type\":\"proof.multiply\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pc.in\",\"source\":\"t\",\"target\":\"pc\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-add.a\",\"source\":\"pa\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"},{\"id\":\"add.out-mul.a\",\"source\":\"add\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pc.out-mul.b\",\"source\":\"pc\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
+        "workerStatus": {
+          "status": "errored",
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add); unknown_brick at mul (unknown brick: proof.multiply)"
+          },
+          "output": null
+        },
+        "details": {
+          "status": "errored",
+          "success": false,
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add); unknown_brick at mul (unknown brick: proof.multiply)"
+          },
+          "params": {
+            "graphId": "h11-sum",
+            "workspaceId": "ws_h11",
+            "payload": {
+              "a": 2,
+              "b": 3,
+              "c": 4
+            }
+          },
+          "start": "2026-12-03T10:12:16.930Z",
+          "end": "2026-12-03T10:12:17.064Z",
+          "steps": [
+            {
+              "type": "step",
+              "name": "load graph-1",
+              "success": false,
+              "start": "2026-12-03T10:12:17.046Z",
+              "end": "2026-12-03T10:12:17.061Z",
+              "attempts": 1,
+              "output": null
+            }
+          ]
+        }
+      },
+      {
+        "key": "sum-edited",
+        "graphId": "h11-sum",
+        "instanceId": "106aea16-fc2a-45f3-8855-a37253f64dab",
+        "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"pc\",\"type\":\"transform.pick\",\"data\":{\"path\":\"c\"}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}},{\"id\":\"mul\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pc.in\",\"source\":\"t\",\"target\":\"pc\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-add.a\",\"source\":\"pa\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"},{\"id\":\"add.out-mul.a\",\"source\":\"add\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pc.out-mul.b\",\"source\":\"pc\",\"target\":\"mul\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
+        "workerStatus": {
+          "status": "errored",
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add); unknown_brick at mul (unknown brick: proof.add)"
+          },
+          "output": null
+        },
+        "details": {
+          "status": "errored",
+          "success": false,
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add); unknown_brick at mul (unknown brick: proof.add)"
+          },
+          "params": {
+            "graphId": "h11-sum",
+            "workspaceId": "ws_h11",
+            "payload": {
+              "a": 2,
+              "b": 3,
+              "c": 4
+            }
+          },
+          "start": "2026-12-03T10:12:23.287Z",
+          "end": "2026-12-03T10:12:23.500Z",
+          "steps": [
+            {
+              "type": "step",
+              "name": "load graph-1",
+              "success": false,
+              "start": "2026-12-03T10:12:23.480Z",
+              "end": "2026-12-03T10:12:23.498Z",
+              "attempts": 1,
+              "output": null
+            }
+          ]
+        }
+      },
+      {
+        "key": "slow-missed-1",
+        "graphId": "h11-slow",
+        "instanceId": "18d896fc-4b6e-4606-bb2e-af0a98a71754",
+        "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"wait\",\"type\":\"util.delay\",\"data\":{\"ms\":4000}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-wait.in\",\"source\":\"pa\",\"target\":\"wait\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"wait.out-add.a\",\"source\":\"wait\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
+        "workerStatus": {
+          "status": "errored",
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add)"
+          },
+          "output": null
+        },
+        "details": {
+          "status": "errored",
+          "success": false,
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add)"
+          },
+          "params": {
+            "graphId": "h11-slow",
+            "workspaceId": "ws_h11",
+            "payload": {
+              "a": 2,
+              "b": 3,
+              "c": 4
+            }
+          },
+          "start": "2026-12-03T10:12:27.892Z",
+          "end": "2026-12-03T10:12:27.923Z",
+          "steps": [
+            {
+              "type": "step",
+              "name": "load graph-1",
+              "success": false,
+              "start": "2026-12-03T10:12:27.904Z",
+              "end": "2026-12-03T10:12:27.919Z",
+              "attempts": 1,
+              "output": null
+            }
+          ]
+        }
+      },
+      {
+        "key": "slow-missed-2",
+        "graphId": "h11-slow",
+        "instanceId": "52986394-81fe-40db-a7af-854b3c28023b",
+        "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"wait\",\"type\":\"util.delay\",\"data\":{\"ms\":4000}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-wait.in\",\"source\":\"pa\",\"target\":\"wait\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"wait.out-add.a\",\"source\":\"wait\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
+        "workerStatus": {
+          "status": "errored",
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add)"
+          },
+          "output": null
+        },
+        "details": {
+          "status": "errored",
+          "success": false,
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add)"
+          },
+          "params": {
+            "graphId": "h11-slow",
+            "workspaceId": "ws_h11",
+            "payload": {
+              "a": 2,
+              "b": 3,
+              "c": 4
+            }
+          },
+          "start": "2026-12-03T10:12:30.801Z",
+          "end": "2026-12-03T10:12:30.933Z",
+          "steps": [
+            {
+              "type": "step",
+              "name": "load graph-1",
+              "success": false,
+              "start": "2026-12-03T10:12:30.916Z",
+              "end": "2026-12-03T10:12:30.930Z",
+              "attempts": 1,
+              "output": null
+            }
+          ]
+        }
+      },
+      {
+        "key": "slow-missed-3",
+        "graphId": "h11-slow",
+        "instanceId": "5dd47f68-b49a-447f-b5d2-41c169906e15",
+        "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"pa\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"pb\",\"type\":\"transform.pick\",\"data\":{\"path\":\"b\"}},{\"id\":\"wait\",\"type\":\"util.delay\",\"data\":{\"ms\":4000}},{\"id\":\"add\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-pa.in\",\"source\":\"t\",\"target\":\"pa\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-pb.in\",\"source\":\"t\",\"target\":\"pb\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"pa.out-wait.in\",\"source\":\"pa\",\"target\":\"wait\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"wait.out-add.a\",\"source\":\"wait\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"pb.out-add.b\",\"source\":\"pb\",\"target\":\"add\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
+        "workerStatus": {
+          "status": "errored",
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add)"
+          },
+          "output": null
+        },
+        "details": {
+          "status": "errored",
+          "success": false,
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: unknown_brick at add (unknown brick: proof.add)"
+          },
+          "params": {
+            "graphId": "h11-slow",
+            "workspaceId": "ws_h11",
+            "payload": {
+              "a": 2,
+              "b": 3,
+              "c": 4
+            }
+          },
+          "start": "2026-12-03T10:12:33.649Z",
+          "end": "2026-12-03T10:12:33.680Z",
+          "steps": [
+            {
+              "type": "step",
+              "name": "load graph-1",
+              "success": false,
+              "start": "2026-12-03T10:12:33.658Z",
+              "end": "2026-12-03T10:12:33.676Z",
+              "attempts": 1,
+              "output": null
+            }
+          ]
+        }
+      },
+      {
+        "key": "diamond",
+        "graphId": "h11-diamond",
+        "instanceId": "5f853e24-92e9-4700-9533-1af40dc2b58b",
+        "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"l\",\"type\":\"util.delay\",\"data\":{\"ms\":50}},{\"id\":\"r\",\"type\":\"transform.pick\",\"data\":{\"path\":\"a\"}},{\"id\":\"j\",\"type\":\"util.join\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-l.in\",\"source\":\"t\",\"target\":\"l\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"t.out-r.in\",\"source\":\"t\",\"target\":\"r\",\"sourceHandle\":\"out\",\"targetHandle\":\"in\"},{\"id\":\"l.out-j.a\",\"source\":\"l\",\"target\":\"j\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"r.out-j.b\",\"source\":\"r\",\"target\":\"j\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
+        "workerStatus": {
+          "status": "complete",
+          "output": {
+            "ok": true,
+            "outputs": {
+              "t": {
+                "out": {
+                  "a": 2,
+                  "b": 3,
+                  "c": 4
+                }
+              },
+              "r": {
+                "out": 2
+              },
+              "l": {
+                "out": {
+                  "a": 2,
+                  "b": 3,
+                  "c": 4
+                }
+              },
+              "j": {
+                "out": {
+                  "a": {
+                    "a": 2,
+                    "b": 3,
+                    "c": 4
+                  },
+                  "b": 2
+                }
+              }
+            },
+            "failed": {},
+            "skipped": []
+          }
+        },
+        "details": {
+          "status": "complete",
+          "success": true,
+          "error": null,
+          "output": {
+            "ok": true,
+            "outputs": {
+              "t": {
+                "out": {
+                  "a": 2,
+                  "b": 3,
+                  "c": 4
+                }
+              },
+              "r": {
+                "out": 2
+              },
+              "l": {
+                "out": {
+                  "a": 2,
+                  "b": 3,
+                  "c": 4
+                }
+              },
+              "j": {
+                "out": {
+                  "a": {
+                    "a": 2,
+                    "b": 3,
+                    "c": 4
+                  },
+                  "b": 2
+                }
+              }
+            },
+            "failed": {},
+            "skipped": []
+          },
+          "params": {
+            "graphId": "h11-diamond",
+            "workspaceId": "ws_h11",
+            "payload": {
+              "a": 2,
+              "b": 3,
+              "c": 4
+            }
+          },
+          "start": "2026-12-03T10:12:36.516Z",
+          "end": "2026-12-03T10:12:37.083Z",
+          "steps": [
+            {
+              "type": "step",
+              "name": "load graph-1",
+              "success": true,
+              "start": "2026-12-03T10:12:36.525Z",
+              "end": "2026-12-03T10:12:36.546Z",
+              "attempts": 1,
+              "output": {
+                "nodes": [
+                  {
+                    "id": "t",
+                    "type": "trigger.manual",
+                    "data": {}
+                  },
+                  {
+                    "id": "l",
+                    "type": "util.delay",
+                    "data": {
+                      "ms": 50
+                    }
+                  },
+                  {
+                    "id": "r",
+                    "type": "transform.pick",
+                    "data": {
+                      "path": "a"
+                    }
+                  },
+                  {
+                    "id": "j",
+                    "type": "util.join",
+                    "data": {}
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "t.out-l.in",
+                    "source": "t",
+                    "target": "l",
+                    "sourceHandle": "out",
+                    "targetHandle": "in"
+                  },
+                  {
+                    "id": "t.out-r.in",
+                    "source": "t",
+                    "target": "r",
+                    "sourceHandle": "out",
+                    "targetHandle": "in"
+                  },
+                  {
+                    "id": "l.out-j.a",
+                    "source": "l",
+                    "target": "j",
+                    "sourceHandle": "out",
+                    "targetHandle": "a"
+                  },
+                  {
+                    "id": "r.out-j.b",
+                    "source": "r",
+                    "target": "j",
+                    "sourceHandle": "out",
+                    "targetHandle": "b"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "step",
+              "name": "node:t-1",
+              "success": true,
+              "start": "2026-12-03T10:12:36.883Z",
+              "end": "2026-12-03T10:12:36.886Z",
+              "attempts": 1,
+              "output": {
+                "out": {
+                  "a": 2,
+                  "b": 3,
+                  "c": 4
+                }
+              }
+            },
+            {
+              "type": "step",
+              "name": "node:l-1",
+              "success": true,
+              "start": "2026-12-03T10:12:36.935Z",
+              "end": "2026-12-03T10:12:36.988Z",
+              "attempts": 1,
+              "output": {
+                "out": {
+                  "a": 2,
+                  "b": 3,
+                  "c": 4
+                }
+              }
+            },
+            {
+              "type": "step",
+              "name": "node:r-1",
+              "success": true,
+              "start": "2026-12-03T10:12:36.939Z",
+              "end": "2026-12-03T10:12:36.941Z",
+              "attempts": 1,
+              "output": {
+                "out": 2
+              }
+            },
+            {
+              "type": "step",
+              "name": "node:j-1",
+              "success": true,
+              "start": "2026-12-03T10:12:37.043Z",
+              "end": "2026-12-03T10:12:37.046Z",
+              "attempts": 1,
+              "output": {
+                "out": {
+                  "a": {
+                    "a": 2,
+                    "b": 3,
+                    "c": 4
+                  },
+                  "b": 2
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "key": "bad",
+        "graphId": "h11-bad",
+        "instanceId": "c89a7d64-46d7-4afe-9c7e-20a55ff63087",
+        "rowText": "{\"nodes\":[{\"id\":\"t\",\"type\":\"trigger.manual\",\"data\":{}},{\"id\":\"x\",\"type\":\"proof.add\",\"data\":{}},{\"id\":\"y\",\"type\":\"proof.add\",\"data\":{}}],\"edges\":[{\"id\":\"t.out-x.a\",\"source\":\"t\",\"target\":\"x\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"x.out-y.a\",\"source\":\"x\",\"target\":\"y\",\"sourceHandle\":\"out\",\"targetHandle\":\"a\"},{\"id\":\"y.out-x.b\",\"source\":\"y\",\"target\":\"x\",\"sourceHandle\":\"out\",\"targetHandle\":\"b\"}]}",
+        "workerStatus": {
+          "status": "errored",
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: cycle at x (node is in or behind a loop); cycle at y (node is in or behind a loop); unknown_brick at x (unknown brick: proof.add); unknown_brick at y (unknown brick: proof.add)"
+          },
+          "output": null
+        },
+        "details": {
+          "status": "errored",
+          "success": false,
+          "error": {
+            "name": "Error",
+            "message": "NonRetryableError: graph is invalid: cycle at x (node is in or behind a loop); cycle at y (node is in or behind a loop); unknown_brick at x (unknown brick: proof.add); unknown_brick at y (unknown brick: proof.add)"
+          },
+          "params": {
+            "graphId": "h11-bad",
+            "workspaceId": "ws_h11",
+            "payload": {
+              "a": 2,
+              "b": 3,
+              "c": 4
+            }
+          },
+          "start": "2026-12-03T10:12:39.401Z",
+          "end": "2026-12-03T10:12:39.436Z",
+          "steps": [
+            {
+              "type": "step",
+              "name": "load graph-1",
+              "success": false,
+              "start": "2026-12-03T10:12:39.412Z",
+              "end": "2026-12-03T10:12:39.431Z",
+              "attempts": 1,
+              "output": null
+            }
+          ]
+        }
+      }
+    ],
+    "edits": [
+      {
+        "key": "sum-edit",
+        "graphId": "h11-sum",
+        "client": "owner-edit-1",
+        "updatedAt": "2026-12-03T10:12:18.594Z"
+      },
+      {
+        "key": "bad-edit",
+        "graphId": "h11-bad",
+        "client": "owner-edit-bad",
+        "updatedAt": "2026-12-03T10:12:37.979Z"
+      }
+    ],
+    "midRun": {
+      "polls": [
+        {
+          "status": "errored",
+          "loadDone": true,
+          "delayDone": false
+        }
+      ],
+      "tooLate": 3
+    },
+    "latency": {
+      "worker": {
+        "timingsMs": [
+          62,
+          62,
+          65,
+          60,
+          60,
+          57,
+          60,
+          62,
+          60,
+          59
+        ],
+        "medianMs": 60,
+        "slowestMs": 65
+      },
+      "rest": {
+        "timingsMs": [
+          160,
+          148,
+          169,
+          192,
+          169,
+          151,
+          150,
+          162,
+          176,
+          168
+        ],
+        "medianMs": 165,
+        "slowestMs": 192
+      }
+    },
+    "workflows": [
+      {
+        "name": "projectx-poc-88a9620c-graphs",
+        "className": "GraphRunner",
+        "scriptName": "projectx-poc-88a9620c"
+      }
+    ],
+    "attempts": [
+      {
+        "n": 1,
+        "phase": "version before the first run",
+        "atMs": 1090,
+        "outcome": "ok",
+        "detail": "3 version(s), newest b604def2"
+      },
+      {
+        "n": 2,
+        "phase": "run sum-first",
+        "atMs": 7689,
+        "outcome": "ok",
+        "detail": "worker says errored, Cloudflare says errored, 1 step(s)"
+      },
+      {
+        "n": 3,
+        "phase": "run sum-edited",
+        "atMs": 14346,
+        "outcome": "ok",
+        "detail": "worker says errored, Cloudflare says errored, 1 step(s)"
+      },
+      {
+        "n": 4,
+        "phase": "version after the edited run",
+        "atMs": 15221,
+        "outcome": "ok",
+        "detail": "3 version(s), newest b604def2"
+      },
+      {
+        "n": 5,
+        "phase": "catch the slow run under way",
+        "atMs": 17967,
+        "outcome": "failed",
+        "detail": "try 1: it had already passed the wait, or never started"
+      },
+      {
+        "n": 6,
+        "phase": "run slow-missed-1",
+        "atMs": 18329,
+        "outcome": "ok",
+        "detail": "worker says errored, Cloudflare says errored, 1 step(s)"
+      },
+      {
+        "n": 7,
+        "phase": "catch the slow run under way",
+        "atMs": 20892,
+        "outcome": "failed",
+        "detail": "try 2: it had already passed the wait, or never started"
+      },
+      {
+        "n": 8,
+        "phase": "run slow-missed-2",
+        "atMs": 21256,
+        "outcome": "ok",
+        "detail": "worker says errored, Cloudflare says errored, 1 step(s)"
+      },
+      {
+        "n": 9,
+        "phase": "catch the slow run under way",
+        "atMs": 23790,
+        "outcome": "failed",
+        "detail": "try 3: it had already passed the wait, or never started"
+      },
+      {
+        "n": 10,
+        "phase": "run slow-missed-3",
+        "atMs": 24145,
+        "outcome": "ok",
+        "detail": "worker says errored, Cloudflare says errored, 1 step(s)"
+      },
+      {
+        "n": 11,
+        "phase": "run diamond",
+        "atMs": 27413,
+        "outcome": "ok",
+        "detail": "worker says complete, Cloudflare says complete, 5 step(s)"
+      },
+      {
+        "n": 12,
+        "phase": "run bad",
+        "atMs": 29842,
+        "outcome": "ok",
+        "detail": "worker says errored, Cloudflare says errored, 1 step(s)"
+      },
+      {
+        "n": 13,
+        "phase": "ten timed writes",
+        "atMs": 32163,
+        "outcome": "ok",
+        "detail": "inside the Worker: median 60 ms; over REST: median 165 ms"
+      },
+      {
+        "n": 14,
+        "phase": "version at the end",
+        "atMs": 33052,
+        "outcome": "ok",
+        "detail": "3 version(s), newest b604def2"
+      }
+    ]
+  }
+}
