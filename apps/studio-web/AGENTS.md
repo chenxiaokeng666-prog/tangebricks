@@ -38,7 +38,7 @@ The values themselves live in this repo, in `src/design/tokens.json`.
 
 ### AD-6: Machine checks keep Studio on brand
 
-The lint (`scripts/lint-studio-ui.ts`) reads every `.ts` and `.tsx` file under `src/`. It bans:
+The lint (`scripts/lint-studio-ui.ts`) reads every `.ts` and `.tsx` file under `src/` except the generated `src/routeTree.gen.ts` and `.d.ts` files. It reads strings, imports and property access, so `.css` files are not checked at all, and inline `style={{…}}` objects are checked only for raw colour strings: their numeric sizes, radii and named colours are not. Keep visual values out of `style` and `.css` anyway. It bans:
 
 | Rule | What it catches | Do this instead |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ The lint (`scripts/lint-studio-ui.ts`) reads every `.ts` and `.tsx` file under `
 | `off-scale-height` | `h-`, `min-h-`, `max-h-` and `size-` values that are not spacing tokens in tokens.json, such as `h-7` or `max-h-72` | `h-control-height`, `h-row-height`, `h-8`, or `full`, `screen`, `auto` and similar keywords |
 | `off-scale-radius` | `rounded-*` values that are not radius tiers in tokens.json, such as `rounded-lg` or `rounded-xl` | `rounded` (4px, controls), `rounded-md` (6px, panels), `rounded-sm` (3px, chips), `rounded-xs`, `rounded-full` |
 | `banned-import` | `@radix-ui/*`, `lucide-react`, `@tanstack/react-start`, `@tanstack/start*` | Base UI through `src/ui`, Phosphor, TanStack Router |
-| `url-access` | `window.location`, `window.history` (also through `globalThis`, `self`, `document.location`) | the router's params, search and navigation |
+| `url-access` | `window.location`, `window.history` (also through `globalThis`, `self`, `document.location`), a bare global `location.x` or `history.x`, and `const { location, history } = window` | the router's params, search and navigation |
 
 The allowed heights and radii come from `tokens.json`, so adding a token there is how a new size becomes legal.
 
@@ -91,7 +91,9 @@ pnpm --filter @tangebricks/studio-web routes:check      # routeTree.gen.ts is cu
 `apps/studio-web/ui-baseline.json` records the violations the legacy app already had when the checks arrived: lint counts per file and rule, and tells counts per page and tell. A tells count is the number of distinct offending elements (tag and classes), so repeated rows of the same component count once.
 
 - The checks pass while every count is at or below its baseline. They fail when a count grows or a new file/rule or page/tell pair appears, and the failure names the file and line, or the page and element.
-- The file may only shrink. `pnpm lint:studio-ui` compares it with the baseline at the base revision (the merge base with the pull request's target, or `UI_BASELINE_BASE` when set), and an added entry or a raised count fails.
+- The file may only shrink. `pnpm lint:studio-ui` compares it with the baseline at the base revision, and an added entry or a raised count fails. The base is `--base <rev>` (or `--base=<rev>`, or `UI_BASELINE_BASE`) when given; a named base that does not resolve, has no `ui-baseline.json` or holds one that does not parse fails the lint. Otherwise the base is the merge base with the pull request's target, then with `origin/main`, and the check is skipped with a message when neither has the file.
+- Until `ui-baseline.json` is on main, the default bases do not have it, so the shrink-only guard only runs when you set `UI_BASELINE_BASE=ui/studio-redesign`.
 - New code starts with none. Files under `src/ui/`, `src/design/`, `src/routes/` (except the legacy fallback routes `index.tsx` and `$.tsx`) and `src/pages/` may not have lint entries. Only the legacy pages (`/?nav=...` and the Overview route, which still renders the legacy Overview) may have tells entries.
 - When you fix a legacy violation, lower the baseline in the same change: run `pnpm lint:studio-ui --update` for the lint, and `UI_BASELINE_UPDATE=1 npx playwright test apps/studio-web/e2e/tells.spec.ts` for the tells. Both only lower counts. They never add or raise one.
+- `UI_BASELINE_UPDATE=init` is different: it lowers counts and also adds today's counts for any legacy page that has no tells entry yet. It created the baseline. Do not use it to make a check pass. The tells spec fails on any other value of `UI_BASELINE_UPDATE`.
 - Never edit the file by hand to make a check pass. If you think a check is wrong, say so in the pull request.

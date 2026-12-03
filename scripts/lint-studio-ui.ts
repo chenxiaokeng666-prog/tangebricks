@@ -4,16 +4,15 @@ import ts from "typescript";
 import {
   STUDIO_WEB_DIR,
   UI_BASELINE_PATH,
-  baselineAtRevision,
   baselineGrowth,
   compareWithBaseline,
   countBy,
   formatChange,
   isLegacyTellsPage,
   isNewCodeFile,
+  loadBaseBaseline,
   lowerBaseline,
   readUiBaseline,
-  resolveBaseRevision,
   writeUiBaseline,
 } from "./lib/ui-baseline.ts";
 import type { BaselineComparison, Counts, UiBaseline } from "./lib/ui-baseline.ts";
@@ -38,7 +37,9 @@ import type { BaselineComparison, Counts, UiBaseline } from "./lib/ui-baseline.t
 //
 //   pnpm lint:studio-ui                lint and check the baseline
 //   pnpm lint:studio-ui --update       also lower the lint counts to what the tree has now (never adds or raises one)
-//   pnpm lint:studio-ui --base <rev>   compare the baseline file with <rev>'s (default: merge base with the PR target)
+//   pnpm lint:studio-ui --base <rev>   compare the baseline file with <rev>'s (also --base=<rev> or UI_BASELINE_BASE); a named
+//                                      base that does not resolve, lacks the file or does not parse fails the lint
+//                                      (default: merge base with the PR target, then origin/main; skipped if neither has it)
 
 export const STUDIO_UI_RULES = ["arbitrary-value", "raw-color", "off-scale-height", "off-scale-radius", "banned-import", "url-access"] as const;
 export type StudioUiRule = (typeof STUDIO_UI_RULES)[number];
@@ -156,7 +157,13 @@ function isCheckedString(node: ts.Node): boolean {
   if ((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) && parent.moduleSpecifier === node) return false;
   if (ts.isExternalModuleReference(parent)) return false;
   if (ts.isLiteralTypeNode(parent)) return false;
-  if ((ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent) || ts.isMethodDeclaration(parent)) && parent.name === node) return false;
+  if ((ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent) || ts.isMethodDeclaration(parent)) && parent.name === node) {
+    // A key of an object passed to a call is a class list: `cn({ "rounded-md bg-surface-2": active })`.
+    const object = parent.parent;
+    return (
+      ts.isPropertyAssignment(parent) && ts.isObjectLiteralExpression(object) && ts.isCallExpression(object.parent) && object.parent.arguments.includes(object)
+    );
+  }
   if (
     ts.isCallExpression(parent) &&
     (parent.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(parent.expression) && parent.expression.text === "require"))
@@ -181,8 +188,46 @@ function moduleSpecifierOf(node: ts.Node): ts.StringLiteralLike | undefined {
   return undefined;
 }
 
-/** `window.location`, `globalThis.history`, `window["location"]`, `document.location`. */
-function urlAccess(node: ts.Node): string | undefined {
+const URL_NAMES = new Set(["location", "history"]);
+
+/** Names the file declares itself (variables, parameters, imports, functions, classes): a local `location` is not the global. */
+function declaredNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isImportSpecifier(node) ||
+        ts.isImportClause(node) ||
+        ts.isNamespaceImport(node) ||
+        ts.isImportEqualsDeclaration(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node)) &&
+      node.name &&
+      ts.isIdentifier(node.name)
+    ) {
+      names.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return names;
+}
+
+/**
+ * `window.location`, `globalThis.history`, `window["location"]`, `document.location`, a bare global `location.x` or
+ * `history.x` (when the file declares no such name), and `const { location } = window`.
+ */
+function urlAccess(node: ts.Node, declared: Set<string>): string | undefined {
+  if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer && ts.isIdentifier(node.initializer)) {
+    if (!URL_OBJECTS.has(node.initializer.text)) return undefined;
+    for (const element of node.name.elements) {
+      const key = element.propertyName ?? element.name;
+      if ((ts.isIdentifier(key) || ts.isStringLiteral(key)) && URL_NAMES.has(key.text)) return `{ ${key.text} } = ${node.initializer.text}`;
+    }
+    return undefined;
+  }
   let object: ts.Expression | undefined;
   let name: string | undefined;
   if (ts.isPropertyAccessExpression(node)) {
@@ -193,8 +238,9 @@ function urlAccess(node: ts.Node): string | undefined {
     name = node.argumentExpression.text;
   }
   if (!object || !ts.isIdentifier(object) || !name) return undefined;
-  if (URL_OBJECTS.has(object.text) && (name === "location" || name === "history")) return `${object.text}.${name}`;
+  if (URL_OBJECTS.has(object.text) && URL_NAMES.has(name)) return `${object.text}.${name}`;
   if (object.text === "document" && name === "location") return "document.location";
+  if (URL_NAMES.has(object.text) && !declared.has(object.text)) return `${object.text}.${name}`;
   return undefined;
 }
 
@@ -230,13 +276,14 @@ export function lintStudioUiSource(file: string, text: string, scale: StudioUiSc
     }
   };
 
+  const declared = declaredNames(sf);
   const visit = (node: ts.Node) => {
     const specifier = moduleSpecifierOf(node);
     if (specifier) {
       const banned = BANNED_IMPORTS.find((b) => b.test.test(specifier.text));
       if (banned) report(lineOf(sf, specifier.getStart(sf)), "banned-import", `import of \`${specifier.text}\` is banned (${banned.why})`);
     }
-    const url = urlAccess(node);
+    const url = urlAccess(node, declared);
     if (url) report(lineOf(sf, node.getStart(sf)), "url-access", `\`${url}\` is banned; read and change the URL through TanStack Router (AD-1)`);
 
     if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && isCheckedString(node)) {
@@ -343,7 +390,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const update = args.includes("--update");
   const baseIndex = args.indexOf("--base");
-  const baseArg = baseIndex >= 0 ? args[baseIndex + 1] : undefined;
+  const baseArg = baseIndex >= 0 ? args[baseIndex + 1] : args.find((a) => a.startsWith("--base="))?.slice("--base=".length);
 
   const read = readUiBaseline();
   if (read.errors.length > 0) {
@@ -355,9 +402,13 @@ if (import.meta.main) {
     process.exit(1);
   }
 
-  const base = resolveBaseRevision(baseArg);
-  const previous = base.rev ? baselineAtRevision(base.rev) : undefined;
-  if (!previous) console.log(`[studio-ui-lint] No baseline at the base revision (${base.label}); the shrink-only check of the file is skipped.`);
+  const base = loadBaseBaseline(baseArg);
+  if (base.error) {
+    console.error(`[studio-ui-lint] ${base.error}`);
+    process.exit(1);
+  }
+  if (base.note) console.log(`[studio-ui-lint] ${base.note}`);
+  const previous = base.previous;
 
   const result = checkStudioUi({ baseline: read.baseline, previous });
 

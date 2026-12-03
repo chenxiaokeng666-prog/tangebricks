@@ -212,32 +212,50 @@ function git(args: string[]): string | undefined {
   }
 }
 
-/**
- * The revision whose baseline this one must not exceed: `UI_BASELINE_BASE` (or `--base`) if set; otherwise the merge
- * base with the pull request's target (`origin/$GITHUB_BASE_REF` in CI), or with `origin/main`. When HEAD is already on
- * that branch (a push to main), it is HEAD's first parent.
- */
-export function resolveBaseRevision(explicit?: string): { rev?: string; label: string } {
-  const named = explicit ?? process.env.UI_BASELINE_BASE;
-  if (named) {
-    const rev = git(["rev-parse", "--verify", `${named}^{commit}`]);
-    return { rev, label: named };
-  }
-  const target = process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : "origin/main";
+/** The merge base of HEAD with `target`, or HEAD's first parent when HEAD is already on it (a push to main). */
+function baseOf(target: string): string | undefined {
   const head = git(["rev-parse", "HEAD"]);
   const mergeBase = git(["merge-base", "HEAD", target]);
-  if (!head || !mergeBase) return { label: target };
-  if (mergeBase === head) {
-    const parent = git(["rev-parse", "--verify", "HEAD^1"]);
-    return { rev: parent, label: "HEAD^1" };
-  }
-  return { rev: mergeBase, label: `merge-base with ${target}` };
+  if (!head || !mergeBase) return undefined;
+  return mergeBase === head ? git(["rev-parse", "--verify", "HEAD^1"]) : mergeBase;
 }
 
-/** The baseline at a revision, or undefined when that revision has none (the first baseline). */
-export function baselineAtRevision(rev: string): UiBaseline | undefined {
-  const text = git(["show", `${rev}:${UI_BASELINE_GIT_PATH}`]);
-  if (text === undefined) return undefined;
-  const { baseline, errors } = parseUiBaseline(text);
-  return errors.length > 0 ? undefined : baseline;
+export interface BaseBaseline {
+  /** The base revision's baseline, when there is one to compare with. */
+  previous?: UiBaseline;
+  /** Set when the check must fail: a named base that does not resolve or lacks the file, or a base file that does not parse. */
+  error?: string;
+  /** Set when the check is skipped: no base was named and no default base has the file. */
+  note?: string;
+}
+
+/**
+ * The baseline this one must not exceed. A base named with `--base` or `UI_BASELINE_BASE` must resolve and hold a
+ * valid ui-baseline.json, or the check fails. Otherwise the defaults are tried in order: the merge base with
+ * `origin/$GITHUB_BASE_REF` (the pull request's target in CI), then with `origin/main`; when none has the file (it is
+ * not on main yet), the check is skipped with a note.
+ */
+export function loadBaseBaseline(explicit?: string): BaseBaseline {
+  const read = (rev: string, label: string): BaseBaseline | undefined => {
+    const text = git(["show", `${rev}:${UI_BASELINE_GIT_PATH}`]);
+    if (text === undefined) return undefined;
+    const { baseline, errors } = parseUiBaseline(text);
+    if (errors.length > 0) return { error: `The baseline at the base revision (${label}) does not parse: ${errors.join("; ")}` };
+    return { previous: baseline };
+  };
+  const named = explicit ?? process.env.UI_BASELINE_BASE;
+  if (named) {
+    const rev = git(["rev-parse", "--verify", "--quiet", `${named}^{commit}`]);
+    if (!rev) return { error: `The base revision ${named} (--base or UI_BASELINE_BASE) does not resolve.` };
+    return read(rev, named) ?? { error: `The base revision ${named} has no ${UI_BASELINE_GIT_PATH}.` };
+  }
+  const targets = [...(process.env.GITHUB_BASE_REF ? [`origin/${process.env.GITHUB_BASE_REF}`] : []), "origin/main"];
+  for (const target of targets) {
+    const rev = baseOf(target);
+    const found = rev ? read(rev, `merge base with ${target}`) : undefined;
+    if (found) return found;
+  }
+  return {
+    note: `No baseline at the base revision (${targets.join(", ")}); the shrink-only check of the file is skipped. Set UI_BASELINE_BASE (for example ui/studio-redesign) to compare with a branch that has it.`,
+  };
 }

@@ -6,7 +6,15 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import { checkStudioUi, lintStudioUiSource, loadStudioUiScale } from "../lint-studio-ui.ts";
 import type { StudioUiRule } from "../lint-studio-ui.ts";
-import { baselineGrowth, compareWithBaseline, lowerBaseline, parseUiBaseline, readUiBaseline, serializeUiBaseline } from "../lib/ui-baseline.ts";
+import {
+  baselineGrowth,
+  compareWithBaseline,
+  loadBaseBaseline,
+  lowerBaseline,
+  parseUiBaseline,
+  readUiBaseline,
+  serializeUiBaseline,
+} from "../lib/ui-baseline.ts";
 import type { UiBaseline } from "../lib/ui-baseline.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -55,6 +63,22 @@ describe("lint-studio-ui rules", () => {
     ["banned-import", "src/routes/x.tsx", `export const load = () => import("@tanstack/start-client-core");`],
     ["url-access", "src/pages/x/index.tsx", `export const q = () => new URLSearchParams(window.location.search);`],
     ["url-access", "src/pages/x/index.tsx", `export const r = () => window.history.replaceState({}, "", "/");`],
+    ["url-access", "src/pages/x/index.tsx", `export const q = () => location.search;`],
+    ["url-access", "src/pages/x/index.tsx", `export const b = () => history.back();`],
+    [
+      "url-access",
+      "src/pages/x/index.tsx",
+      `export const q = () => {
+  const { location } = window;
+  return location;
+};`,
+    ],
+    [
+      "url-access",
+      "src/pages/x/index.tsx",
+      `const { history: h } = globalThis;
+export { h };`,
+    ],
   ];
   test.each(seeded)("flags %s in %s: %s", (rule, file, text) => {
     expect(rulesOf(file, text)).toContain(rule);
@@ -85,6 +109,14 @@ describe("lint-studio-ui rules", () => {
     expect(rulesOf("src/data/colours.ts", `export const c = "#ffffff";`)).toEqual([]);
     expect(rulesOf("src/ui/x.tsx", "export const c = (n: number) => `h-${n} rounded-${'md'}`;")).toEqual([]);
     expect(rulesOf("src/ui/x.tsx", `export const m = { "rounded-lg": 1 };`)).toEqual([]);
+  });
+
+  test("keys of an object passed to a call are class lists: cn({ ... }) does not escape", () => {
+    expect(rulesOf("src/ui/x.tsx", `export const c = (active: boolean) => cn({ "rounded-lg bg-[#123]": active });`).sort()).toEqual([
+      "arbitrary-value",
+      "off-scale-radius",
+      "raw-color",
+    ]);
   });
 
   test("the scale comes from tokens.json: a new spacing token makes its height on scale", () => {
@@ -193,6 +225,18 @@ describe("lint-studio-ui baseline", () => {
     expect(parseUiBaseline(text).errors).toEqual([]);
     expect(parseUiBaseline(`{"lint":{"src/a.tsx":{"x":0}}}`).errors[0]).toMatch(/positive integer/);
     expect(compareWithBaseline({ p: { t: 1 } }, {}, ["p"]).added).toHaveLength(1);
+  });
+});
+
+describe("lint-studio-ui base revision", () => {
+  test("a named base that does not resolve, or lacks the file, fails; one that has it is compared with", () => {
+    expect(loadBaseBaseline("no-such-revision-7-2").error).toMatch(/does not resolve/);
+    // The repository's first commit long predates the baseline.
+    const orphan = execFileSync("git", ["rev-list", "--max-parents=0", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim().split(/\s+/)[0]!;
+    expect(loadBaseBaseline(orphan).error).toMatch(/has no apps\/studio-web\/ui-baseline.json/);
+    const atHead = loadBaseBaseline("HEAD");
+    expect(atHead.error).toBeUndefined();
+    expect(atHead.previous?.lint).toBeDefined();
   });
 });
 

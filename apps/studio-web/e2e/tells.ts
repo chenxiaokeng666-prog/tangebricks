@@ -237,7 +237,14 @@ function measureInPage({ gradients, scope }: { gradients: string[]; scope: strin
     (el): el is HTMLElement =>
       el instanceof HTMLElement && el.matches(FOCUSABLE) && el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") && visible(el),
   );
+  // Each element's unfocused look is read while focus rests on a neutral probe (not on the element itself, which the
+  // Tab or the previous step may have focused), and moving focus between elements keeps keyboard modality.
+  const neutral = document.createElement("div");
+  neutral.tabIndex = -1;
+  neutral.style.cssText = "position: fixed; top: 0; left: 0; width: 1px; height: 1px; outline: none; opacity: 0;";
+  document.body.append(neutral);
   for (const el of focusables) {
+    neutral.focus({ preventScroll: true });
     const before = snapshot(el);
     const parentBefore = snapshot(el.parentElement);
     const parentOutlinedBefore = el.parentElement !== null && outlined(el.parentElement);
@@ -248,6 +255,7 @@ function measureInPage({ gradients, scope }: { gradients: string[]; scope: strin
     if (!ring) add("no-focus-ring", signatureOf(el), el.textContent || el.getAttribute("aria-label") || el.tagName);
   }
   (document.activeElement as HTMLElement | null)?.blur?.();
+  neutral.remove();
 
   return findings;
 }

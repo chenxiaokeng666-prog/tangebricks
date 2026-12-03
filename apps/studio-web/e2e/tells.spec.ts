@@ -4,8 +4,8 @@
 // proves each tell is caught.
 //
 // Lower the baseline after fixing a tell: `UI_BASELINE_UPDATE=1 npx playwright test apps/studio-web/e2e/tells.spec.ts`
-// (it never adds or raises a count). `UI_BASELINE_UPDATE=init` also writes legacy pages that have no entry yet; it was
-// used once to create the baseline.
+// (it never adds or raises a count). `UI_BASELINE_UPDATE=init` also lowers, and adds today's counts for any legacy page
+// that has no entry yet; it was used once to create the baseline. Any other value fails the test.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Op } from "@tangebricks/blueprint";
@@ -166,7 +166,10 @@ test.describe("tells check", () => {
     expect(read.errors).toEqual([]);
     let baseline = read.baseline;
     const mode = process.env.UI_BASELINE_UPDATE;
-    if (mode) {
+    if (mode !== undefined && mode !== "" && mode !== "1" && mode !== "init") {
+      throw new Error(`UI_BASELINE_UPDATE must be 1 (lower counts) or init (also add legacy pages with no entry), got ${JSON.stringify(mode)}`);
+    }
+    if (mode === "1" || mode === "init") {
       const tells = lowerBaseline(baseline.tells, actual, measured);
       if (mode === "init") {
         for (const key of measured) {
@@ -204,7 +207,8 @@ test.describe("tells check", () => {
 
     await page.evaluate(() => {
       const style = document.createElement("style");
-      style.textContent = ".tells-ok:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }";
+      style.textContent =
+        ".tells-ok:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; } .tells-ring:focus-visible { outline: none; box-shadow: 0 0 0 2px currentColor; }";
       document.head.append(style);
 
       const bad = document.createElement("section");
@@ -225,6 +229,7 @@ test.describe("tells check", () => {
       const good = document.createElement("section");
       good.id = "tells-good";
       good.innerHTML = `
+        <button type="button" class="tells-ring rounded" style="background: rgb(26 28 32)">Ring from a shadow</button>
         <p class="type-body">The agent proposed a new data table.</p>
         <span class="type-micro">Preview</span>
         <p class="type-caption">Changes not live</p>
@@ -236,8 +241,13 @@ test.describe("tells check", () => {
         <button type="button" class="platinum rounded" disabled aria-describedby="tells-good-reason">Deploy</button>
         <p id="tells-good-reason" class="type-caption">Connect Cloudflare before you deploy.</p>
         <span class="rounded-full bg-surface-3 px-2 type-micro">Live</span>`;
-      document.body.append(good);
+      // First in the page, so the Tab that measureTells presses focuses it before its own snapshot is taken.
+      document.body.prepend(good);
     });
+
+    // Measured first: its Tab lands on the shadow-ring button, which must still count as having a ring.
+    const good = await measureTells(page, "#tells-good");
+    expect(good).toEqual([]);
 
     const bad = await measureTells(page, "#tells-bad");
     const caught = new Set(bad.map((f) => f.tell));
@@ -246,9 +256,6 @@ test.describe("tells check", () => {
     expect(bad.find((f) => f.tell === "no-focus-ring")?.signature).toBe("button.tf-no-focus-ring");
     expect(bad.find((f) => f.tell === "disabled-primary-without-reason")?.signature).toBe("button.platinum.tf-disabled-primary");
     expect(bad.filter((f) => f.tell === "mixed-radius")).toHaveLength(1);
-
-    const good = await measureTells(page, "#tells-good");
-    expect(good).toEqual([]);
 
     // A new page, or a new tell on a measured page, fails the comparison with the tell named.
     const { added } = compareWithBaseline({ "/_gallery": countTells(bad) }, readUiBaseline().baseline.tells);
