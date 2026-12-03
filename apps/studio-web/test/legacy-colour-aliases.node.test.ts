@@ -122,6 +122,17 @@ describe("legacy colour aliases in styles.css", () => {
     expect(themeValue("spacing-legacy-topbar-height")).toBe("56px");
   });
 
+  // Story 7.3: the Fontsource families are the tokens' alone. Legacy text keeps its `Inter` / `JetBrains Mono` stacks,
+  // which name no Fontsource family, so loading Studio's fonts changes no legacy page.
+  it("keeps the legacy font stacks apart from the self-hosted token fonts", () => {
+    for (const name of ["font-sans", "font-mono"]) {
+      expect(themeValue(name)).not.toMatch(/Inter Variable|Geist Mono/);
+    }
+    expect(themeValue("font-ui", tokenTheme)).toMatch(/^"Inter Variable",/);
+    expect(themeValue("font-code", tokenTheme)).toMatch(/^"Geist Mono Variable",/);
+    expect(css).not.toMatch(/@font-face|https?:\/\//);
+  });
+
   it("is the only Tailwind configuration: tailwind.config.ts is gone", () => {
     expect(() => readFileSync(resolve(studioWebRoot, "tailwind.config.ts"))).toThrow();
   });

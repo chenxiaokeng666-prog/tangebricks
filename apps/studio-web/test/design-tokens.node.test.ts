@@ -82,6 +82,78 @@ describe("design tokens", () => {
     expect(css).toContain("--duration-fast: 110ms;");
   });
 
+  // Story 7.3: each ramp role carries its family (Tailwind's --text-* sub-properties cannot), Inter Display is Inter's
+  // optical size axis, and platinum is a material utility.
+  it("gives every type role a utility with its family, size, line height and weight", () => {
+    const css = committed();
+    expect(css).toContain('--font-ui: "Inter Variable", system-ui, -apple-system, sans-serif;');
+    expect(css).toContain('--font-display: "Inter Variable", system-ui, -apple-system, sans-serif;');
+    expect(css).toContain('--font-display--font-variation-settings: "opsz" 32;');
+    expect(css).toContain('--font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;');
+    const families: Record<string, string> = {
+      display: "display",
+      h1: "display",
+      h2: "ui",
+      lead: "ui",
+      body: "ui",
+      label: "ui",
+      caption: "ui",
+      micro: "ui",
+      mono: "code",
+      "mono-stat": "code",
+    };
+    for (const [role, family] of Object.entries(families)) {
+      const rule = css.match(new RegExp(String.raw`@utility type-${role} \{\n([^}]*)\}`))?.[1] ?? "";
+      expect(rule, role).toContain(`  font-family: var(--font-${family});\n`);
+      expect(rule, role).toContain(`  font-size: var(--text-${role});\n`);
+      expect(rule, role).toContain(`  line-height: var(--text-${role}--line-height);\n`);
+      expect(rule, role).toContain(`  font-weight: var(--text-${role}--font-weight);\n`);
+      const opsz = "  font-variation-settings: var(--font-display--font-variation-settings);\n";
+      if (family === "display") expect(rule, role).toContain(opsz);
+      else expect(rule, role).not.toContain(opsz);
+    }
+  });
+
+  it("has the platinum material: a vertical gradient platinum-high, platinum, platinum-low", () => {
+    expect(committed()).toContain("@utility platinum {\n  background: linear-gradient(180deg, #eef0f3 0%, #d3d7dc 50%, #b7bcc2 100%);\n}");
+  });
+
+  it("changing a font family or a platinum colour in tokens.json changes tokens.css", () => {
+    const tokens = readTokens() as {
+      font: Record<string, { $value: string[] }>;
+      colors: Record<string, { $value: { components: number[]; hex: string } }>;
+    };
+    tokens.font.code!.$value = ["Other Mono", "monospace"];
+    tokens.colors["platinum-high"]!.$value = { ...tokens.colors["platinum-high"]!.$value, components: [1, 1, 1], hex: "#ffffff" };
+    const css = buildTokensCss(tokens);
+    expect(css).toContain('--font-code: "Other Mono", monospace;');
+    expect(css).toContain("background: linear-gradient(180deg, #ffffff 0%, #d3d7dc 50%, #b7bcc2 100%);");
+    expect(css).not.toBe(committed());
+  });
+
+  it("the check fails on a tokens.css whose font family was hand-edited", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tokens-check-"));
+    try {
+      const edited = join(dir, "tokens.css");
+      writeFileSync(edited, committed().replace('--font-ui: "Inter Variable"', "--font-ui: Arial"));
+      expect(runCheck("--css", edited).status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a type role whose font family names a font token that does not exist", () => {
+    const tokens = readTokens() as { typography: Record<string, { $value: { fontFamily: string } }> };
+    tokens.typography.h1!.$value.fontFamily = "{font.no-such-font}";
+    expect(() => buildTokensCss(tokens)).toThrow(/unresolved token reference/);
+  });
+
+  it("refuses a font optical size that is not a number", () => {
+    const tokens = readTokens() as { font: Record<string, { $extensions: Record<string, { opticalSize: unknown }> }> };
+    tokens.font.display!.$extensions["com.tangebricks.studio"]!.opticalSize = "32";
+    expect(() => buildTokensCss(tokens)).toThrow(/opticalSize must be a number/);
+  });
+
   it("refuses a colour whose hex disagrees with its components", () => {
     const tokens = readTokens() as { colors: Record<string, { $value: { hex: string } }> };
     tokens.colors["surface-1"]!.$value.hex = "#123456";

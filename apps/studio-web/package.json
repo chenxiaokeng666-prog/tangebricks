@@ -14,6 +14,9 @@
     "test:e2e": "playwright test -c ../../playwright.config.ts"
   },
   "dependencies": {
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource-variable/inter": "5.3.0",
+    "@phosphor-icons/react": "2.1.10",
     "@tangebricks/assembler": "workspace:*",
     "@tangebricks/blueprint": "workspace:*",
     "@tanstack/react-query": "5.108.2",

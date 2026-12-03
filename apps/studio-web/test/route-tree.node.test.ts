@@ -12,7 +12,7 @@ const runCheck = (...extra: string[]) => spawnSync(process.execPath, [script, ..
 
 describe("route tree", () => {
   it("serves the Overview at /p/$project/overview and keeps a splat for the legacy app", () => {
-    expect(readCommittedRouteTree()).toContain('fullPaths: "/" | "/$" | "/p/$project/overview";');
+    expect(readCommittedRouteTree()).toContain('fullPaths: "/" | "/$" | "/_gallery" | "/p/$project/overview";');
   });
 
   it("the check passes on the committed tree", () => {
