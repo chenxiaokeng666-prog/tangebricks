@@ -242,7 +242,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
             type="button"
             data-testid="close-rollback-modal"
             onClick={onClose}
-            className="px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 text-xs text-text-secondary"
+            className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 text-xs text-text-secondary"
           >
             ✕
           </button>
@@ -251,7 +251,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         {/* Version transition summary */}
         <div
           data-testid="rollback-diff-summary"
-          className="p-3 rounded-sm bg-surface-base border border-border flex items-center justify-between gap-3 flex-wrap text-xs"
+          className="p-3 rounded bg-surface-base border border-border flex items-center justify-between gap-3 flex-wrap text-xs"
         >
           <div className="space-y-0.5">
             <div className="text-text-muted">Currently Deployed</div>
@@ -271,13 +271,13 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         </div>
 
         {loadingPlan && (
-          <div data-testid="rollback-plan-loading" className="p-4 rounded-sm bg-surface-base border border-border text-xs text-text-secondary">
+          <div data-testid="rollback-plan-loading" className="p-4 rounded bg-surface-base border border-border text-xs text-text-secondary">
             Computing rollback diff against current {envName} state…
           </div>
         )}
 
         {errorMessage && (
-          <div role="alert" data-testid="rollback-error-banner" className="p-3 rounded-sm bg-rose-950/80 border border-rose-700 text-rose-200 text-xs">
+          <div role="alert" data-testid="rollback-error-banner" className="p-3 rounded bg-rose-950/80 border border-rose-700 text-rose-200 text-xs">
             ✕ {errorMessage}
           </div>
         )}
@@ -299,7 +299,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
             ref={ackBannerRef}
             tabIndex={-1}
             data-testid="rollback-acknowledged-upgrades"
-            className="p-2.5 rounded-sm bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
+            className="p-2.5 rounded bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
           >
             Major upgrades acknowledged for this rollback: {acknowledged.join(", ")}
           </div>
@@ -308,10 +308,10 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         {plan && (
           <div className="space-y-3 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div data-testid="rollback-worker-diff-card" className="p-3 rounded-sm bg-surface-base border border-border space-y-1">
+              <div data-testid="rollback-worker-diff-card" className="p-3 rounded bg-surface-base border border-border space-y-1">
                 <div className="font-semibold text-text-primary flex items-center justify-between">
                   <span>Worker Bundle ({plan.worker.scriptName})</span>
-                  <span className="px-1.5 py-0.5 rounded-sm bg-emerald-500/15 text-emerald-300 font-mono text-[10px]">Cached Build Reused</span>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px]">Cached Build Reused</span>
                 </div>
                 <div className="font-mono text-[11px] text-text-secondary">
                   Code: {(plan.worker.currentCodeHash ?? "none").slice(0, 10)} → {(plan.worker.nextCodeHash ?? targetDeployment.codeHash).slice(0, 10)}
@@ -321,7 +321,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
                 </div>
               </div>
 
-              <div data-testid="rollback-workflows-diff-card" className="p-3 rounded-sm bg-surface-base border border-border space-y-1">
+              <div data-testid="rollback-workflows-diff-card" className="p-3 rounded bg-surface-base border border-border space-y-1">
                 <div className="font-semibold text-text-primary">Workflows &amp; Schedules ({plan.d1.databaseName})</div>
                 <div className="text-text-secondary">
                   Workflows: {plan.workflows.length === 0 ? "0 workflows" : plan.workflows.map((w) => `${w.workflowName} (${w.action})`).join(", ")}
@@ -350,7 +350,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
         )}
 
         {rolledBackSuccess && (
-          <div data-testid="rollback-success-banner" className="p-3 rounded-sm bg-emerald-950/80 border border-emerald-600 text-emerald-200 text-xs space-y-1">
+          <div data-testid="rollback-success-banner" className="p-3 rounded bg-emerald-950/80 border border-emerald-600 text-emerald-200 text-xs space-y-1">
             <div className="font-bold">
               ✓ {rolledBackSuccess.statusMessage} (Cached artifact <code className="font-mono">{rolledBackSuccess.buildHash?.slice(0, 12)}</code>)
             </div>
@@ -377,7 +377,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
             ref={cancelButtonRef}
             data-testid="cancel-rollback-button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-xs text-text-secondary"
+            className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs text-text-secondary"
           >
             {rolledBackSuccess ? "Close" : "Cancel"}
           </button>
@@ -388,7 +388,7 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
               disabled={!canConfirm}
               aria-describedby={confirmBlockedReason ? confirmReasonId : undefined}
               onClick={() => void handleConfirmRollback()}
-              className="px-3.5 py-1.5 rounded-sm bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-3.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {executing
                 ? "Rolling back…"
@@ -443,7 +443,7 @@ function RollbackDataPanel({
       <section
         aria-labelledby={`rollback-code-heading-${envName}`}
         data-testid="rollback-code-only-card"
-        className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5"
+        className="p-3 rounded bg-surface-base border border-border space-y-1.5"
       >
         <h3 id={`rollback-code-heading-${envName}`} className="font-semibold text-text-primary">
           Code rollback {schema?.codeOnlyAllowed === false ? "(refused on its own)" : "(default): the data is kept"}
@@ -465,7 +465,7 @@ function RollbackDataPanel({
       <section
         aria-labelledby={`rollback-data-heading-${envName}`}
         data-testid="rollback-data-restore"
-        className="p-3 rounded-sm bg-surface-base border border-border space-y-2"
+        className="p-3 rounded bg-surface-base border border-border space-y-2"
       >
         <h3 id={`rollback-data-heading-${envName}`} className="font-semibold text-text-primary">
           Restore the data too (opt-in)
@@ -488,13 +488,13 @@ function RollbackDataPanel({
                 disabled={busy}
                 onChange={(e) => onRestoreData(e.target.checked)}
                 aria-describedby={lossId}
-                className="mt-0.5 rounded-sm border-amber-500"
+                className="mt-0.5 rounded border-amber-500"
               />
               <span>
                 Also restore the data to the snapshot taken at {restoreWindow?.when} ({restoreWindow?.ago})
               </span>
             </label>
-            <p id={lossId} data-testid="rollback-data-loss-window" className="p-2 rounded-sm bg-amber-950/70 border border-amber-600/70 text-amber-100">
+            <p id={lossId} data-testid="rollback-data-loss-window" className="p-2 rounded bg-amber-950/70 border border-amber-600/70 text-amber-100">
               {restoreWindow?.sentence}
             </p>
             {dataRestore.retentionWarning && (
@@ -518,7 +518,7 @@ function RollbackDataPanel({
                   disabled={busy}
                   onChange={(e) => onTyped(e.target.value)}
                   aria-describedby={lossId}
-                  className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-text-primary"
+                  className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-text-primary"
                 />
               </div>
             )}

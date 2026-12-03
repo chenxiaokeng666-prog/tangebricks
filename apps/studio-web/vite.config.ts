@@ -1,9 +1,12 @@
 import tailwindcss from "@tailwindcss/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { defineConfig } from "vite";
+import { routerPluginOptions } from "./scripts/route-tree.ts";
 
 export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
-  plugins: [tailwindcss()],
+  // The router plugin generates src/routeTree.gen.ts from src/routes (AD-1); it runs before Tailwind.
+  plugins: [tanstackRouter(routerPluginOptions), tailwindcss()],
   server: {
     port: 5173,
     proxy: {

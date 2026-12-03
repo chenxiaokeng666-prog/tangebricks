@@ -158,7 +158,7 @@ function ProjectOverview({ orgId, project, canConnect }: { orgId: string; projec
           Migration timeline: {project.name}
         </h3>
         <div className="flex items-center gap-2">
-          <div role="group" aria-label="Traffic window" className="flex rounded-sm border border-border overflow-hidden">
+          <div role="group" aria-label="Traffic window" className="flex rounded border border-border overflow-hidden">
             {WINDOWS.map((w) => (
               <button
                 key={w}
@@ -177,7 +177,7 @@ function ProjectOverview({ orgId, project, canConnect }: { orgId: string; projec
             data-testid="connected-refresh"
             onClick={() => void query.refetch()}
             disabled={query.isFetching}
-            className="px-2.5 py-1 rounded-sm border border-border-strong text-xs text-text-primary hover:bg-surface-control disabled:opacity-60"
+            className="px-2.5 py-1 rounded border border-border-strong text-xs text-text-primary hover:bg-surface-control disabled:opacity-60"
           >
             {query.isFetching ? "Refreshing…" : "Refresh"}
           </button>
@@ -185,7 +185,7 @@ function ProjectOverview({ orgId, project, canConnect }: { orgId: string; projec
       </div>
 
       {query.isError ? (
-        <div role="alert" data-testid="connected-overview-error" className="p-3 rounded-sm border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
+        <div role="alert" data-testid="connected-overview-error" className="p-3 rounded border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
           {query.error instanceof Error ? query.error.message : "Failed to load the overview"}
         </div>
       ) : null}
@@ -226,16 +226,12 @@ function ProjectOverview({ orgId, project, canConnect }: { orgId: string; projec
               )}
             </div>
           ) : (
-            <div role="alert" data-testid="connected-status-error" className="p-3 rounded-sm border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200">
+            <div role="alert" data-testid="connected-status-error" className="p-3 rounded border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200">
               {STATUS_ERROR_TEXT[data.status.error] ?? `The status endpoint could not be read (${data.status.error}).`}
             </div>
           )}
           {"error" in data.traffic ? (
-            <div
-              role="alert"
-              data-testid="connected-traffic-error"
-              className="p-3 rounded-sm border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200"
-            >
+            <div role="alert" data-testid="connected-traffic-error" className="p-3 rounded border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200">
               {TRAFFIC_ERROR_TEXT[data.traffic.error] ?? `Traffic could not be read (${data.traffic.error}).`}
             </div>
           ) : null}
@@ -296,7 +292,7 @@ function AnalyticsTokenForm({ orgId, onSaved }: { orgId: string; onSaved: (token
       onSaved(saved.tokenRef);
     },
   });
-  const inputClass = "w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary";
+  const inputClass = "w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-xs text-text-primary";
   return (
     <form
       data-testid="connected-token-form"
@@ -305,7 +301,7 @@ function AnalyticsTokenForm({ orgId, onSaved }: { orgId: string; onSaved: (token
         e.preventDefault();
         mutation.mutate();
       }}
-      className="grid grid-cols-2 gap-3 p-3 rounded-sm border border-border bg-surface-base"
+      className="grid grid-cols-2 gap-3 p-3 rounded border border-border bg-surface-base"
     >
       <p className="col-span-2 text-[11px] text-text-muted">
         Make a Cloudflare API token with only <span className="font-semibold">Account Analytics: Read</span> on the account that holds the app's dataset. It is
@@ -356,11 +352,7 @@ function AnalyticsTokenForm({ orgId, onSaved }: { orgId: string; onSaved: (token
         />
       </div>
       {mutation.isError ? (
-        <div
-          role="alert"
-          data-testid="connected-token-error"
-          className="col-span-2 p-3 rounded-sm border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200"
-        >
+        <div role="alert" data-testid="connected-token-error" className="col-span-2 p-3 rounded border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
           {mutation.error instanceof Error ? mutation.error.message : "Failed to save the token"}
         </div>
       ) : null}
@@ -369,7 +361,7 @@ function AnalyticsTokenForm({ orgId, onSaved }: { orgId: string; onSaved: (token
           type="submit"
           data-testid="connected-token-submit"
           disabled={mutation.isPending}
-          className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary disabled:opacity-60"
+          className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary disabled:opacity-60"
         >
           {mutation.isPending ? "Saving…" : "Save analytics token"}
         </button>
@@ -413,7 +405,7 @@ function AddConnectedProjectForm({ orgId, onAdded }: { orgId: string; onAdded: (
     mutation.mutate();
   };
 
-  const inputClass = "w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary";
+  const inputClass = "w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-xs text-text-primary";
   return (
     <section aria-labelledby={ids.heading} data-testid="connected-add" className="p-4 rounded-lg bg-surface-raised border border-border space-y-3">
       <h3 id={ids.heading} className="text-sm font-bold text-text-primary">
@@ -424,7 +416,7 @@ function AddConnectedProjectForm({ orgId, onAdded }: { orgId: string; onAdded: (
         organization's vault. Neither the key nor the token is ever sent to your browser.
       </p>
       {tokensQuery.isSuccess && activeTokens.length === 0 ? (
-        <div data-testid="connected-no-tokens" className="p-3 rounded-sm border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200">
+        <div data-testid="connected-no-tokens" className="p-3 rounded border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200">
           Save an analytics token first. It needs only Account Analytics: Read on the account that holds the app's dataset.
         </div>
       ) : null}
@@ -433,7 +425,7 @@ function AddConnectedProjectForm({ orgId, onAdded }: { orgId: string; onAdded: (
         data-testid="connected-token-toggle"
         aria-expanded={tokenFormOpen || (tokensQuery.isSuccess && activeTokens.length === 0)}
         onClick={() => setTokenFormOpen((v) => !v)}
-        className="px-3 py-1.5 rounded-sm border border-border-strong text-xs text-text-primary hover:bg-surface-control"
+        className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-primary hover:bg-surface-control"
       >
         Add an analytics token
       </button>
@@ -529,11 +521,7 @@ function AddConnectedProjectForm({ orgId, onAdded }: { orgId: string; onAdded: (
           </select>
         </div>
         {mutation.isError ? (
-          <div
-            role="alert"
-            data-testid="connected-add-error"
-            className="col-span-2 p-3 rounded-sm border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200"
-          >
+          <div role="alert" data-testid="connected-add-error" className="col-span-2 p-3 rounded border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
             {mutation.error instanceof Error ? mutation.error.message : "Failed to connect the project"}
           </div>
         ) : null}
@@ -542,7 +530,7 @@ function AddConnectedProjectForm({ orgId, onAdded }: { orgId: string; onAdded: (
             type="submit"
             data-testid="connected-add-submit"
             disabled={mutation.isPending || !tokenRef}
-            className="px-4 py-2 rounded-sm bg-accent text-surface-base text-xs font-bold disabled:opacity-60"
+            className="px-4 py-2 rounded bg-accent text-surface-base text-xs font-bold disabled:opacity-60"
           >
             {mutation.isPending ? "Connecting…" : "Connect app"}
           </button>
@@ -601,13 +589,13 @@ function ReplaceSecretsForm({ orgId, project, onClose }: { orgId: string; projec
     mutation.mutate(body);
   };
 
-  const inputClass = "w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary";
+  const inputClass = "w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-xs text-text-primary";
   return (
     <form
       data-testid={`connected-replace-form-${project.id}`}
       aria-label={`Replace key or token for ${project.name}`}
       onSubmit={onSubmit}
-      className="w-full grid grid-cols-2 gap-3 p-3 rounded-sm border border-border bg-surface-base"
+      className="w-full grid grid-cols-2 gap-3 p-3 rounded border border-border bg-surface-base"
     >
       <p className="col-span-2 text-[11px] text-text-muted">
         Replace the status key, the analytics token, or both. A field left empty keeps what is on file. The project and its flip dates stay.
@@ -667,7 +655,7 @@ function ReplaceSecretsForm({ orgId, project, onClose }: { orgId: string; projec
         <div
           role="alert"
           data-testid={`connected-replace-empty-${project.id}`}
-          className="col-span-2 p-3 rounded-sm border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200"
+          className="col-span-2 p-3 rounded border border-amber-500/40 bg-amber-950/30 text-xs text-amber-200"
         >
           Enter a new status key, choose another token, or both.
         </div>
@@ -676,7 +664,7 @@ function ReplaceSecretsForm({ orgId, project, onClose }: { orgId: string; projec
         <div
           role="alert"
           data-testid={`connected-replace-error-${project.id}`}
-          className="col-span-2 p-3 rounded-sm border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200"
+          className="col-span-2 p-3 rounded border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200"
         >
           {mutation.error instanceof Error ? mutation.error.message : "Failed to replace the key or token"}
         </div>
@@ -689,11 +677,11 @@ function ReplaceSecretsForm({ orgId, project, onClose }: { orgId: string; projec
           type="submit"
           data-testid={`connected-replace-submit-${project.id}`}
           disabled={mutation.isPending}
-          className="px-3 py-1.5 rounded-sm bg-accent text-surface-base text-xs font-bold disabled:opacity-60"
+          className="px-3 py-1.5 rounded bg-accent text-surface-base text-xs font-bold disabled:opacity-60"
         >
           {mutation.isPending ? "Replacing…" : "Replace"}
         </button>
-        <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-sm border border-border-strong text-xs text-text-secondary">
+        <button type="button" onClick={onClose} className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-secondary">
           Close
         </button>
       </div>
@@ -747,7 +735,7 @@ export function ConnectedProjectsView() {
 
       <section aria-label="Connected projects list" data-testid="connected-list" className="space-y-2">
         {listQuery.isError ? (
-          <div role="alert" data-testid="connected-list-error" className="p-3 rounded-sm border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
+          <div role="alert" data-testid="connected-list-error" className="p-3 rounded border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
             {listQuery.error instanceof Error ? listQuery.error.message : "Failed to load connected projects"}
           </div>
         ) : null}
@@ -777,7 +765,7 @@ export function ConnectedProjectsView() {
                   data-testid={`connected-open-${p.id}`}
                   aria-pressed={p.id === selectedId}
                   onClick={() => setSelectedId(p.id === selectedId ? null : p.id)}
-                  className="px-3 py-1.5 rounded-sm border border-border-strong text-xs text-text-primary hover:bg-surface-control"
+                  className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-primary hover:bg-surface-control"
                 >
                   {p.id === selectedId ? "Hide timeline" : "Show timeline"}
                   <span className="sr-only"> for {p.name}</span>
@@ -788,7 +776,7 @@ export function ConnectedProjectsView() {
                     data-testid={`connected-replace-${p.id}`}
                     aria-expanded={replaceId === p.id}
                     onClick={() => setReplaceId(replaceId === p.id ? null : p.id)}
-                    className="px-3 py-1.5 rounded-sm border border-border-strong text-xs text-text-primary hover:bg-surface-control"
+                    className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-primary hover:bg-surface-control"
                   >
                     Replace key or token<span className="sr-only"> for {p.name}</span>
                   </button>
@@ -801,14 +789,14 @@ export function ConnectedProjectsView() {
                         data-testid={`connected-remove-confirm-${p.id}`}
                         onClick={() => removeMutation.mutate(p.id)}
                         disabled={removeMutation.isPending}
-                        className="px-3 py-1.5 rounded-sm border border-rose-500/60 text-xs text-rose-200 hover:bg-rose-950/40"
+                        className="px-3 py-1.5 rounded border border-rose-500/60 text-xs text-rose-200 hover:bg-rose-950/40"
                       >
                         Confirm remove<span className="sr-only"> {p.name}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmRemoveId(null)}
-                        className="px-3 py-1.5 rounded-sm border border-border-strong text-xs text-text-secondary"
+                        className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-secondary"
                       >
                         Cancel
                       </button>
@@ -818,7 +806,7 @@ export function ConnectedProjectsView() {
                       type="button"
                       data-testid={`connected-remove-${p.id}`}
                       onClick={() => setConfirmRemoveId(p.id)}
-                      className="px-3 py-1.5 rounded-sm border border-border-strong text-xs text-text-secondary hover:bg-surface-control"
+                      className="px-3 py-1.5 rounded border border-border-strong text-xs text-text-secondary hover:bg-surface-control"
                     >
                       Remove<span className="sr-only"> {p.name}</span>
                     </button>
@@ -830,7 +818,7 @@ export function ConnectedProjectsView() {
           ))}
         </ul>
         {removeMutation.isError ? (
-          <div role="alert" data-testid="connected-remove-error" className="p-3 rounded-sm border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
+          <div role="alert" data-testid="connected-remove-error" className="p-3 rounded border border-rose-500/40 bg-rose-950/30 text-xs text-rose-200">
             {removeMutation.error instanceof Error ? removeMutation.error.message : "Failed to remove the project"}
           </div>
         ) : null}

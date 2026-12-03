@@ -143,7 +143,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
             type="button"
             onClick={onClose}
             data-testid="import-api-close"
-            className="px-2 py-1 rounded-sm bg-surface-control border border-border text-text-secondary"
+            className="px-2 py-1 rounded bg-surface-control border border-border text-text-secondary"
           >
             Close
           </button>
@@ -170,7 +170,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
                 onChange={(e) => setUrl(e.target.value)}
                 data-testid="import-api-url"
                 placeholder="https://api.example.com/openapi.json"
-                className="mt-1 w-full px-2 py-1.5 rounded-sm bg-surface-base border border-border text-text-primary font-mono"
+                className="mt-1 w-full px-2 py-1.5 rounded bg-surface-base border border-border text-text-primary font-mono"
               />
             </label>
           ) : (
@@ -196,7 +196,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
                 onChange={(e) => setApp(e.target.value)}
                 data-testid="import-api-app"
                 placeholder="my-api"
-                className="mt-1 w-full px-2 py-1.5 rounded-sm bg-surface-base border border-border text-text-primary font-mono"
+                className="mt-1 w-full px-2 py-1.5 rounded bg-surface-base border border-border text-text-primary font-mono"
               />
             </label>
             <label className="block text-text-secondary">
@@ -206,7 +206,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
                 onChange={(e) => setBaseUrl(e.target.value)}
                 data-testid="import-api-base-url"
                 placeholder="https://api.example.com/v1"
-                className="mt-1 w-full px-2 py-1.5 rounded-sm bg-surface-base border border-border text-text-primary font-mono"
+                className="mt-1 w-full px-2 py-1.5 rounded bg-surface-base border border-border text-text-primary font-mono"
               />
             </label>
           </div>
@@ -215,19 +215,19 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
             disabled={busy}
             onClick={() => void runPreview(preview ? selected : undefined)}
             data-testid="import-api-preview"
-            className="px-3 py-1.5 rounded-sm bg-sky-700 hover:bg-sky-600 text-white font-semibold disabled:opacity-50"
+            className="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold disabled:opacity-50"
           >
             {preview ? "Preview again" : "Preview"}
           </button>
         </fieldset>
 
         {error && (
-          <div role="alert" data-testid="import-api-error" className="p-2 rounded-sm bg-red-500/10 border border-red-500/40 text-red-300">
+          <div role="alert" data-testid="import-api-error" className="p-2 rounded bg-red-500/10 border border-red-500/40 text-red-300">
             {error}
           </div>
         )}
         {done && (
-          <div role="status" data-testid="import-api-done" className="p-2 rounded-sm bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
+          <div role="status" data-testid="import-api-done" className="p-2 rounded bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
             {done}
           </div>
         )}
@@ -240,14 +240,14 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
             </div>
             <ul className="flex flex-wrap gap-2" aria-label="Report summary">
               {STATUSES.map((status) => (
-                <li key={status} data-testid={`import-api-summary-${status}`} className="px-2 py-0.5 rounded-sm bg-surface-control text-text-secondary">
+                <li key={status} data-testid={`import-api-summary-${status}`} className="px-2 py-0.5 rounded bg-surface-control text-text-secondary">
                   {status}: {preview.report.summary[status] ?? 0}
                 </li>
               ))}
             </ul>
 
             {preview.cap.reason && (
-              <div data-testid="import-api-cap" className="p-2 rounded-sm bg-surface-base border border-border text-amber-200">
+              <div data-testid="import-api-cap" className="p-2 rounded bg-surface-base border border-border text-amber-200">
                 {preview.cap.reason}
               </div>
             )}
@@ -275,7 +275,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
                         </span>
                         <span>{op.operationId}</span>
                         {op.blocking && (
-                          <span data-testid={`import-api-blocking-${op.operationId}`} className="px-1 rounded-sm bg-red-500/20 font-semibold">
+                          <span data-testid={`import-api-blocking-${op.operationId}`} className="px-1 rounded bg-red-500/20 font-semibold">
                             blocking: cannot run faithfully
                           </span>
                         )}
@@ -300,7 +300,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
             </details>
 
             {needsAck && (
-              <div className="p-2 rounded-sm bg-amber-500/10 border border-amber-400/40 space-y-1">
+              <div className="p-2 rounded bg-amber-500/10 border border-amber-400/40 space-y-1">
                 <div className="font-semibold text-amber-200">Approximated or unsupported ({preview.acknowledgements.length})</div>
                 <ul data-testid="import-api-acknowledgements" className="font-mono text-[11px] text-amber-100 space-y-0.5 max-h-40 overflow-auto">
                   {preview.acknowledgements.map((a, i) => (
@@ -317,7 +317,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
             )}
 
             {blockingSelected.length > 0 && (
-              <div role="alert" data-testid="import-api-blocking-selected" className="p-2 rounded-sm bg-red-500/10 border border-red-500/40 text-red-300">
+              <div role="alert" data-testid="import-api-blocking-selected" className="p-2 rounded bg-red-500/10 border border-red-500/40 text-red-300">
                 Deselect {blockingSelected.join(", ")}: these operations cannot run faithfully, so the import cannot be approved.
               </div>
             )}
@@ -337,7 +337,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
               disabled={!canApprove}
               onClick={() => void approve()}
               data-testid="import-api-approve"
-              className="px-3 py-1.5 rounded-sm bg-emerald-700 hover:bg-emerald-600 text-white font-semibold disabled:opacity-50"
+              className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold disabled:opacity-50"
             >
               Approve import
             </button>

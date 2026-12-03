@@ -177,7 +177,7 @@ export function WalletLedgerView() {
               borderColor: "rgba(16, 185, 129, 0.45)",
               color: "rgb(110, 231, 183)",
             }}
-            className="px-2.5 py-1 rounded-sm border text-xs font-bold inline-flex items-center gap-1.5"
+            className="px-2.5 py-1 rounded border text-xs font-bold inline-flex items-center gap-1.5"
           >
             🔒 Immutable Ledger (Read-only)
           </span>
@@ -198,7 +198,7 @@ export function WalletLedgerView() {
               backgroundColor: "rgb(30, 41, 59)",
               borderColor: "rgb(71, 85, 105)",
             }}
-            className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary font-semibold"
+            className="px-3 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary font-semibold"
           >
             {workspaces.map((ws) => (
               <option key={ws} value={ws}>
@@ -357,7 +357,7 @@ export function WalletLedgerView() {
                             data-run-id={entry.runId}
                             data-node-id={entry.nodeId ?? ""}
                             onClick={() => void startRunReplay(entry.runId!, envName, entry.nodeId ?? null)}
-                            className="px-2 py-0.5 rounded-sm bg-sky-500/15 border border-sky-500/40 text-sky-300 hover:bg-sky-500/25 text-[11px] font-mono inline-flex items-center gap-1"
+                            className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-sky-300 hover:bg-sky-500/25 text-[11px] font-mono inline-flex items-center gap-1"
                           >
                             <span>↪ {entry.runId}</span>
                             {entry.nodeId && <span className="text-text-muted">/ {entry.nodeId}</span>}

@@ -64,7 +64,7 @@ function AuthorFilterPills({
             type="button"
             data-testid={`${testIdPrefix}-${pill.id}`}
             onClick={() => onSelectFilter(pill.id)}
-            className={`px-2 py-1 rounded-sm text-[11px] font-semibold transition border ${
+            className={`px-2 py-1 rounded text-[11px] font-semibold transition border ${
               active ? "bg-surface-control text-accent border-amber-500/40" : "bg-surface-base text-text-secondary border-border hover:border-border-strong"
             }`}
           >
@@ -81,7 +81,7 @@ function AuthorFilterPills({
             type="button"
             data-testid={`${testIdPrefix}-${agentTag}`}
             onClick={() => onSelectFilter(agentTag)}
-            className={`px-2 py-1 rounded-sm text-[11px] font-mono transition border ${
+            className={`px-2 py-1 rounded text-[11px] font-mono transition border ${
               active ? "bg-sky-400/20 text-sky-200 border-sky-400/50 font-semibold" : "bg-sky-400/10 text-sky-300 border-sky-400/25 hover:border-sky-400/50"
             }`}
           >
@@ -159,7 +159,7 @@ function SemanticDiffPanel({
       <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
         <div className="flex items-center gap-2">
           <span className="font-bold text-sm text-text-primary">Semantic Diff</span>
-          <span data-testid="semantic-diff-range" className="px-2 py-0.5 rounded-sm bg-surface-control border border-border font-mono text-[11px] text-accent">
+          <span data-testid="semantic-diff-range" className="px-2 py-0.5 rounded bg-surface-control border border-border font-mono text-[11px] text-accent">
             r{fromRev} → r{toRev}
           </span>
         </div>
@@ -168,7 +168,7 @@ function SemanticDiffPanel({
             type="button"
             data-testid="semantic-diff-close"
             onClick={onClose}
-            className="px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 text-text-secondary text-[11px]"
+            className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 text-text-secondary text-[11px]"
           >
             Close diff
           </button>
@@ -180,7 +180,7 @@ function SemanticDiffPanel({
           Computing semantic diff r{fromRev} → r{toRev}…
         </div>
       ) : !diff || diff.isEmpty ? (
-        <div data-testid="semantic-diff-empty" className="p-3 rounded-sm bg-surface-base border border-border text-text-muted text-center">
+        <div data-testid="semantic-diff-empty" className="p-3 rounded bg-surface-base border border-border text-text-muted text-center">
           No semantic changes between r{fromRev} and r{toRev} (layout-only or identical state).
         </div>
       ) : (
@@ -189,7 +189,7 @@ function SemanticDiffPanel({
           {diff.identity && (
             <div data-testid="diff-section-identity" className="space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Identity Provider</div>
-              <div className="p-2.5 rounded-sm bg-amber-500/10 border border-amber-500/30 font-mono text-[11px] text-amber-200">
+              <div className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 font-mono text-[11px] text-amber-200">
                 ~ Identity: <span className="line-through opacity-75">{diff.identity.from}</span> → <span className="font-bold">{diff.identity.to}</span>
               </div>
             </div>
@@ -203,7 +203,7 @@ function SemanticDiffPanel({
                 <div
                   key={`brick-add-${brick.id}`}
                   data-testid={`diff-brick-added-${brick.id}`}
-                  className="p-2.5 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] flex items-center justify-between"
+                  className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] flex items-center justify-between"
                 >
                   <span>+ Brick enabled: {brick.id}</span>
                   <span>{JSON.stringify(brick.config)}</span>
@@ -213,7 +213,7 @@ function SemanticDiffPanel({
                 <div
                   key={`brick-rem-${brick.id}`}
                   data-testid={`diff-brick-removed-${brick.id}`}
-                  className="p-2.5 rounded-sm bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
+                  className="p-2.5 rounded bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
                 >
                   - Brick removed: {brick.id}
                 </div>
@@ -222,7 +222,7 @@ function SemanticDiffPanel({
                 <div
                   key={`brick-upd-${upd.id}`}
                   data-testid={`diff-brick-updated-${upd.id}`}
-                  className="p-2.5 rounded-sm bg-amber-500/10 border border-amber-500/30 space-y-2"
+                  className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 space-y-2"
                 >
                   <div className="font-mono text-[11px] text-amber-300 font-semibold">~ Brick modified: {upd.id}</div>
                   <table className="w-full text-[11px] font-mono border-collapse">
@@ -256,7 +256,7 @@ function SemanticDiffPanel({
                 <div
                   key={`ent-add-${ent.name}`}
                   data-testid={`diff-entity-added-${ent.name}`}
-                  className="p-2.5 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px]"
+                  className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px]"
                 >
                   + Entity added: {ent.name} ({ent.fields.map((f) => f.name).join(", ")})
                 </div>
@@ -265,7 +265,7 @@ function SemanticDiffPanel({
                 <div
                   key={`ent-rem-${ent.name}`}
                   data-testid={`diff-entity-removed-${ent.name}`}
-                  className="p-2.5 rounded-sm bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
+                  className="p-2.5 rounded bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
                 >
                   - Entity removed: {ent.name}
                 </div>
@@ -274,7 +274,7 @@ function SemanticDiffPanel({
                 <div
                   key={`ent-upd-${upd.name}`}
                   data-testid={`diff-entity-updated-${upd.name}`}
-                  className="p-2.5 rounded-sm bg-amber-500/10 border border-amber-500/30 space-y-2"
+                  className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 space-y-2"
                 >
                   <div className="font-mono text-[11px] text-amber-300 font-semibold">~ Entity modified: {upd.name}</div>
                   <div className="space-y-1 font-mono text-[11px]">
@@ -307,7 +307,7 @@ function SemanticDiffPanel({
                 <div
                   key={`wf-add-${wf.id}`}
                   data-testid={`diff-workflow-added-${wf.id}`}
-                  className="p-2.5 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px]"
+                  className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px]"
                 >
                   + Workflow added: {wf.id} ({wf.nodes.length} nodes, {wf.edges.length} edges)
                 </div>
@@ -316,7 +316,7 @@ function SemanticDiffPanel({
                 <div
                   key={`wf-rem-${wf.id}`}
                   data-testid={`diff-workflow-removed-${wf.id}`}
-                  className="p-2.5 rounded-sm bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
+                  className="p-2.5 rounded bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]"
                 >
                   - Workflow removed: {wf.id}
                 </div>
@@ -325,7 +325,7 @@ function SemanticDiffPanel({
                 <div
                   key={`wf-upd-${upd.id}`}
                   data-testid={`diff-workflow-updated-${upd.id}`}
-                  className="p-2.5 rounded-sm bg-amber-500/10 border border-amber-500/30 space-y-1.5 font-mono text-[11px]"
+                  className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 space-y-1.5 font-mono text-[11px]"
                 >
                   <div className="text-amber-300 font-semibold">
                     ~ Workflow modified: {upd.id} ({upd.name})
@@ -365,17 +365,17 @@ function SemanticDiffPanel({
             <div data-testid="diff-section-secrets" className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Secret References</div>
               {diff.secretRefs.added.map((s) => (
-                <div key={`sec-add-${s.ref}`} className="p-2 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px]">
+                <div key={`sec-add-${s.ref}`} className="p-2 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[11px]">
                   + Secret ref {s.ref} ({s.targetKind}:{s.targetId}.{s.secretName})
                 </div>
               ))}
               {diff.secretRefs.removed.map((s) => (
-                <div key={`sec-rem-${s.ref}`} className="p-2 rounded-sm bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]">
+                <div key={`sec-rem-${s.ref}`} className="p-2 rounded bg-red-500/10 border border-red-500/30 text-red-300 font-mono text-[11px]">
                   - Secret ref {s.ref}
                 </div>
               ))}
               {diff.secretRefs.updated.map((u) => (
-                <div key={`sec-upd-${u.ref}`} className="p-2 rounded-sm bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[11px]">
+                <div key={`sec-upd-${u.ref}`} className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[11px]">
                   ~ Secret ref {u.ref}: {u.before.secretName} → {u.after.secretName}
                 </div>
               ))}
@@ -431,7 +431,7 @@ export function SameObjectConflictCard() {
         <div>
           <div className="font-bold text-amber-300 flex items-center gap-1.5">
             <span>⚠ Same-Object Conflict on</span>
-            <span className="font-mono px-1.5 py-0.5 rounded-sm bg-surface-control border border-amber-500/40 text-accent">
+            <span className="font-mono px-1.5 py-0.5 rounded bg-surface-control border border-amber-500/40 text-accent">
               {pendingConflict.targetKind}:{pendingConflict.targetId}
             </span>
           </div>
@@ -443,7 +443,7 @@ export function SameObjectConflictCard() {
       </div>
 
       {allFieldKeys.length > 0 && (
-        <div className="overflow-x-auto rounded-sm border border-border bg-surface-base p-2">
+        <div className="overflow-x-auto rounded border border-border bg-surface-base p-2">
           <table className="w-full text-[11px] font-mono border-collapse">
             <thead>
               <tr className="text-left text-text-muted border-b border-border">
@@ -475,7 +475,7 @@ export function SameObjectConflictCard() {
                               [fieldKey]: "mine",
                             }))
                           }
-                          className={`px-1.5 py-0.5 rounded-sm border text-[10px] ${
+                          className={`px-1.5 py-0.5 rounded border text-[10px] ${
                             selectedSide === "mine"
                               ? "bg-amber-500/30 border-amber-400 text-amber-100 font-bold"
                               : "bg-surface-control border-border text-text-muted"
@@ -493,7 +493,7 @@ export function SameObjectConflictCard() {
                               [fieldKey]: "ai",
                             }))
                           }
-                          className={`px-1.5 py-0.5 rounded-sm border text-[10px] ${
+                          className={`px-1.5 py-0.5 rounded border text-[10px] ${
                             selectedSide === "ai" ? "bg-sky-500/30 border-sky-400 text-sky-100 font-bold" : "bg-surface-control border-border text-text-muted"
                           }`}
                         >
@@ -515,7 +515,7 @@ export function SameObjectConflictCard() {
           data-testid="conflict-keep-mine-button"
           disabled={isViewer || isMutating}
           onClick={() => void resolvePendingConflict("mine")}
-          className="px-2.5 py-1 rounded-sm bg-amber-400 text-slate-950 font-bold text-[11px] hover:opacity-90 disabled:opacity-40"
+          className="px-2.5 py-1 rounded bg-amber-400 text-slate-950 font-bold text-[11px] hover:opacity-90 disabled:opacity-40"
         >
           Keep mine
         </button>
@@ -524,7 +524,7 @@ export function SameObjectConflictCard() {
           data-testid="conflict-take-ai-button"
           disabled={isViewer || isMutating}
           onClick={() => void resolvePendingConflict("ai")}
-          className="px-2.5 py-1 rounded-sm bg-sky-400/20 border border-sky-400/50 text-sky-200 font-bold text-[11px] hover:bg-sky-400/30 disabled:opacity-40"
+          className="px-2.5 py-1 rounded bg-sky-400/20 border border-sky-400/50 text-sky-200 font-bold text-[11px] hover:bg-sky-400/30 disabled:opacity-40"
         >
           Take AI's
         </button>
@@ -534,7 +534,7 @@ export function SameObjectConflictCard() {
             data-testid="conflict-apply-merged-button"
             disabled={isViewer || isMutating}
             onClick={() => void resolvePendingConflict("merged", fieldChoices)}
-            className="px-2.5 py-1 rounded-sm bg-emerald-500/20 border border-emerald-500/50 text-emerald-200 font-bold text-[11px] hover:bg-emerald-500/30 disabled:opacity-40"
+            className="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-200 font-bold text-[11px] hover:bg-emerald-500/30 disabled:opacity-40"
           >
             Apply field selection
           </button>
@@ -643,7 +643,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
                 setPendingUndoRev(null);
                 await undoHistoricalRevision(target, "inverse");
               }}
-              className="px-2.5 py-1 rounded-sm bg-accent text-slate-950 font-bold text-[11px]"
+              className="px-2.5 py-1 rounded bg-accent text-slate-950 font-bold text-[11px]"
             >
               Undo r{pendingUndoRev.revision} changes
             </button>
@@ -656,7 +656,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
                 setPendingUndoRev(null);
                 await undoHistoricalRevision(target, "revert-to-parent");
               }}
-              className="px-2.5 py-1 rounded-sm bg-amber-500/20 border border-amber-500/50 text-amber-200 font-semibold text-[11px]"
+              className="px-2.5 py-1 rounded bg-amber-500/20 border border-amber-500/50 text-amber-200 font-semibold text-[11px]"
             >
               Revert project to r{Math.max(0, pendingUndoRev.parentRevision ?? pendingUndoRev.revision - 1)}
             </button>
@@ -664,7 +664,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
               type="button"
               data-testid="ledger-undo-cancel-button"
               onClick={() => setPendingUndoRev(null)}
-              className="px-2 py-1 rounded-sm bg-surface-control border border-border text-text-muted text-[11px]"
+              className="px-2 py-1 rounded bg-surface-control border border-border text-text-muted text-[11px]"
             >
               Cancel
             </button>
@@ -680,7 +680,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
       />
 
       {filteredRevisions.length === 0 ? (
-        <div data-testid="ledger-empty-state" className="p-4 rounded-sm bg-surface-base border border-border text-text-muted text-xs text-center">
+        <div data-testid="ledger-empty-state" className="p-4 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
           No revisions match the selected author filter.
         </div>
       ) : (
@@ -701,13 +701,13 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
                   <div className="flex items-center gap-2">
                     <span
                       data-testid={`ledger-rev-badge-${rev.revision}`}
-                      className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border font-mono font-bold text-[11px] text-accent"
+                      className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono font-bold text-[11px] text-accent"
                     >
                       r{rev.revision}
                     </span>
                     <span
                       data-testid={`ledger-author-badge-${rev.revision}`}
-                      className={`px-2 py-0.5 rounded-sm text-[11px] font-mono ${
+                      className={`px-2 py-0.5 rounded text-[11px] font-mono ${
                         authorInfo.isAgent
                           ? "bg-sky-400/15 text-sky-300 border border-sky-400/30"
                           : "bg-surface-control text-text-secondary border border-border"
@@ -725,7 +725,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
                       type="button"
                       data-testid={`view-diff-rev-${rev.revision}`}
                       onClick={(e) => handleOpenDiff(e, rev)}
-                      className="px-2 py-0.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-accent"
+                      className="px-2 py-0.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-accent"
                     >
                       View diff
                     </button>
@@ -735,7 +735,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
                       disabled={isViewer || isMutating}
                       onClick={(e) => handleUndoClick(e, rev)}
                       title={`Undo revision r${rev.revision}`}
-                      className="px-2 py-0.5 rounded-sm bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-semibold text-amber-200 disabled:opacity-40"
+                      className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-semibold text-amber-200 disabled:opacity-40"
                     >
                       ↶ Undo
                     </button>
@@ -754,7 +754,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
                           type="button"
                           data-testid={`ledger-target-${target.kind}-${target.id}`}
                           onClick={(e) => handleTargetClick(e, target)}
-                          className="px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-control border border-border hover:border-amber-500/40 font-mono text-[10px] text-text-secondary hover:text-text-primary transition"
+                          className="px-2 py-0.5 rounded bg-surface-raised hover:bg-surface-control border border-border hover:border-amber-500/40 font-mono text-[10px] text-text-secondary hover:text-text-primary transition"
                         >
                           {chipIcon} {target.kind}:{target.label}
                         </button>
@@ -945,7 +945,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
             data-testid="diff-from-select"
             value={fromSelect}
             onChange={(e) => setFromSelect(Number(e.target.value))}
-            className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
           >
             {revisionNumbers.map((num) => (
               <option key={`from-${num}`} value={num}>
@@ -962,7 +962,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
             data-testid="diff-to-select"
             value={toSelect}
             onChange={(e) => setToSelect(Number(e.target.value))}
-            className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
           >
             {revisionNumbers.map((num) => (
               <option key={`to-${num}`} value={num}>
@@ -978,7 +978,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
               setDiffComparison({ fromRev: fromSelect, toRev: toSelect });
               onViewDiff?.(fromSelect, toSelect);
             }}
-            className="px-3 py-1 rounded-sm bg-accent text-text-on-accent font-bold text-xs"
+            className="px-3 py-1 rounded bg-accent text-text-on-accent font-bold text-xs"
           >
             Compare revisions
           </button>
@@ -987,7 +987,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
             type="button"
             data-testid="compare-on-canvas-button"
             onClick={() => void startCanvasVisualDiff(fromSelect, toSelect)}
-            className="px-3 py-1 rounded-sm bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold text-xs"
+            className="px-3 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold text-xs"
           >
             ⇄ Compare on Canvas
           </button>
@@ -1016,7 +1016,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
         </div>
 
         {proposals.length === 0 ? (
-          <div data-testid="proposals-empty-state" className="p-3 rounded-sm bg-surface-base border border-border text-text-muted text-xs text-center">
+          <div data-testid="proposals-empty-state" className="p-3 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
             No draft proposals recorded for this project.
           </div>
         ) : (
@@ -1043,21 +1043,21 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
                         data-testid={`proposal-status-badge-${prop.proposalId}`}
-                        className={`px-2 py-0.5 rounded-sm border font-mono font-bold text-[10px] uppercase ${statusStyle}`}
+                        className={`px-2 py-0.5 rounded border font-mono font-bold text-[10px] uppercase ${statusStyle}`}
                       >
                         {prop.status.replace("_", " ")}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border font-mono text-[11px] text-text-secondary">
+                      <span className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[11px] text-text-secondary">
                         base r{prop.baseRev}
                       </span>
                       {prop.acceptedRev !== null && prop.acceptedRev !== undefined && (
-                        <span className="px-1.5 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/30 font-mono text-[11px] text-emerald-300">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 font-mono text-[11px] text-emerald-300">
                           → r{prop.acceptedRev}
                         </span>
                       )}
                       <span
                         data-testid={`proposal-actor-badge-${prop.proposalId}`}
-                        className={`px-2 py-0.5 rounded-sm text-[11px] font-mono ${
+                        className={`px-2 py-0.5 rounded text-[11px] font-mono ${
                           isAgent ? "bg-sky-400/15 text-sky-300 border border-sky-400/30" : "bg-surface-control text-text-secondary border border-border"
                         }`}
                       >
@@ -1075,7 +1075,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                       type="button"
                       data-testid={`review-proposal-${prop.proposalId}`}
                       onClick={() => startProposalReview(prop.proposalId)}
-                      className={`px-2.5 py-1 rounded-sm font-bold text-xs border transition ${
+                      className={`px-2.5 py-1 rounded font-bold text-xs border transition ${
                         activeProposalId === prop.proposalId
                           ? "bg-amber-500 text-slate-950 border-amber-400"
                           : "bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-500/50"
@@ -1110,7 +1110,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
               data-testid="activity-type-filter"
               value={activityTypeFilter}
               onChange={(e) => setActivityTypeFilter(e.target.value)}
-              className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+              className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
             >
               <option value="all">All events</option>
               <option value="revision">Revisions</option>
@@ -1129,7 +1129,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
               data-testid="activity-window-filter"
               value={activityWindowFilter}
               onChange={(e) => setActivityWindowFilter(e.target.value)}
-              className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+              className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
             >
               <option value="all">All time</option>
               <option value="1h">Last 1h</option>
@@ -1156,7 +1156,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                 type="button"
                 data-testid={`activity-author-filter-${pill.value}`}
                 onClick={() => setActivityAuthorFilter(pill.value)}
-                className={`px-2 py-0.5 rounded-sm font-mono transition ${
+                className={`px-2 py-0.5 rounded font-mono transition ${
                   active ? "bg-accent text-slate-950 font-bold" : "bg-surface-control text-text-secondary hover:text-text-primary border border-border"
                 }`}
               >
@@ -1167,7 +1167,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
         </div>
 
         {activityEvents.length === 0 ? (
-          <div data-testid="activity-empty-state" className="p-3 rounded-sm bg-surface-base border border-border text-text-muted text-xs text-center">
+          <div data-testid="activity-empty-state" className="p-3 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
             No activity events match the active filters.
           </div>
         ) : (
@@ -1197,12 +1197,12 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                   className="p-2.5 rounded-lg bg-surface-base border border-border flex items-center justify-between gap-3 flex-wrap text-xs"
                 >
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`px-1.5 py-0.5 rounded-sm border font-mono font-bold text-[10px] uppercase ${typeBadgeColor}`}>
+                    <span className={`px-1.5 py-0.5 rounded border font-mono font-bold text-[10px] uppercase ${typeBadgeColor}`}>
                       {ev.type}:{ev.action}
                     </span>
                     <span
                       data-testid={`activity-actor-${ev.id}`}
-                      className={`px-2 py-0.5 rounded-sm font-mono text-[11px] ${
+                      className={`px-2 py-0.5 rounded font-mono text-[11px] ${
                         isAgent ? "bg-sky-400/15 text-sky-300 border border-sky-400/30" : "bg-surface-control text-text-secondary border border-border"
                       }`}
                     >
@@ -1222,7 +1222,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                         type="button"
                         data-testid={`activity-review-proposal-${ev.proposalId}`}
                         onClick={() => startProposalReview(String(ev.proposalId))}
-                        className="px-2 py-0.5 rounded-sm bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-[11px]"
+                        className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-[11px]"
                       >
                         Review
                       </button>
@@ -1256,7 +1256,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
           {retentionSaveMessage && (
             <span
               data-testid="retention-save-status"
-              className="px-2 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/30 font-mono text-[11px] text-emerald-300"
+              className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 font-mono text-[11px] text-emerald-300"
             >
               {retentionSaveMessage}
             </span>
@@ -1264,7 +1264,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <div className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
+          <div className="p-3 rounded bg-surface-base border border-border space-y-1.5">
             <label htmlFor="retention-run-days-input" className="block font-semibold text-text-primary">
               Run History Retention (1–90 days, default 14d): <span className="font-mono text-accent">{retentionSettings.runRetentionDays}d</span>
             </label>
@@ -1283,11 +1283,11 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                   runRetentionDays: val,
                 }));
               }}
-              className="w-full px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+              className="w-full px-2.5 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
             />
           </div>
 
-          <div className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
+          <div className="p-3 rounded bg-surface-base border border-border space-y-1.5">
             <label htmlFor="retention-telemetry-days-input" className="block font-semibold text-text-primary">
               Telemetry &amp; Structured Log Retention (1–30 days, default 7d):{" "}
               <span className="font-mono text-accent">{retentionSettings.telemetryRetentionDays}d</span>
@@ -1307,11 +1307,11 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                   telemetryRetentionDays: val,
                 }));
               }}
-              className="w-full px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+              className="w-full px-2.5 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
             />
           </div>
 
-          <div className="p-3 rounded-sm bg-surface-base border border-border flex items-center justify-between gap-3">
+          <div className="p-3 rounded bg-surface-base border border-border flex items-center justify-between gap-3">
             <div>
               <label htmlFor="retention-capture-step-io-toggle" className="font-semibold text-text-primary block">
                 Capture Step I/O in Production
@@ -1337,7 +1337,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
             />
           </div>
 
-          <div className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
+          <div className="p-3 rounded bg-surface-base border border-border space-y-1.5">
             <label htmlFor="retention-redact-keys-input" className="block font-semibold text-text-primary">
               Custom Redaction Keys (comma-separated)
             </label>
@@ -1349,7 +1349,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
               placeholder="e.g. ssn, customer_pin, internal_token"
               value={redactKeysText}
               onChange={(e) => setRedactKeysText(e.target.value)}
-              className="w-full px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+              className="w-full px-2.5 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
             />
           </div>
         </div>
@@ -1360,7 +1360,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
             data-testid="retention-settings-save-button"
             disabled={isViewer || retentionSaving}
             onClick={() => void handleSaveRetentionSettings()}
-            className="px-3 py-1.5 rounded-sm bg-accent text-text-on-accent font-bold text-xs disabled:opacity-40"
+            className="px-3 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs disabled:opacity-40"
           >
             {retentionSaving ? "Saving…" : "Save Retention Settings"}
           </button>
@@ -1384,7 +1384,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
               data-testid="audit-action-filter"
               value={auditActionFilter}
               onChange={(e) => setAuditActionFilter(e.target.value)}
-              className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+              className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
             >
               <option value="all">All privileged actions</option>
               <option value="project.ops">Blueprint ops</option>
@@ -1400,7 +1400,7 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
         </div>
 
         {filteredAuditLogs.length === 0 ? (
-          <div data-testid="audit-log-empty-state" className="p-3 rounded-sm bg-surface-base border border-border text-text-muted text-xs text-center">
+          <div data-testid="audit-log-empty-state" className="p-3 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
             No immutable audit log entries recorded yet for this filter.
           </div>
         ) : (
@@ -1411,18 +1411,18 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
                 <div
                   key={entry.id}
                   data-testid={`audit-log-entry-${entry.id}`}
-                  className="p-2.5 rounded-sm bg-surface-base border border-border flex items-center justify-between gap-3 flex-wrap text-xs"
+                  className="p-2.5 rounded bg-surface-base border border-border flex items-center justify-between gap-3 flex-wrap text-xs"
                 >
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
                       data-testid={`audit-log-action-${entry.id}`}
-                      className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border font-mono font-bold text-[10px] text-amber-300"
+                      className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono font-bold text-[10px] text-amber-300"
                     >
                       {entry.action}
                     </span>
                     <span
                       data-testid={`audit-log-actor-${entry.id}`}
-                      className={`px-2 py-0.5 rounded-sm font-mono text-[11px] ${
+                      className={`px-2 py-0.5 rounded font-mono text-[11px] ${
                         isAgent ? "bg-sky-400/15 text-sky-300 border border-sky-400/30" : "bg-surface-control text-text-secondary border border-border"
                       }`}
                     >

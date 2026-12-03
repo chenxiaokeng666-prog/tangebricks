@@ -15,7 +15,7 @@ function IntegrationCard({ entry, kind }: { entry: IntegrationDiffSummary; kind:
   return (
     <div
       data-testid={`integration-${kind}-${entry.app}`}
-      className={`p-2 rounded-sm text-[11px] space-y-1 border ${added ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-red-500/10 border-red-500/30 text-red-300"}`}
+      className={`p-2 rounded text-[11px] space-y-1 border ${added ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-red-500/10 border-red-500/30 text-red-300"}`}
     >
       <div className="font-mono font-bold">
         {added ? "+" : "-"} {entry.displayName} ({entry.app})
@@ -66,7 +66,7 @@ export function IntegrationsDiffSection({ integrations }: { integrations: Integr
         <div
           role="alert"
           data-testid="integrations-review-banner"
-          className="p-2 rounded-sm bg-amber-500/15 border border-amber-400/60 text-amber-200 text-[11px] font-semibold"
+          className="p-2 rounded bg-amber-500/15 border border-amber-400/60 text-amber-200 text-[11px] font-semibold"
         >
           Imported API changes require human approval: the app may call the hosts listed below. Only a Studio session can accept this.
         </div>

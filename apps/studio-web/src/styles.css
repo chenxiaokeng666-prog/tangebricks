@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Studio's design tokens (AD-4), generated from src/design/tokens.json. The legacy aliases below use other names. */
+@import "./design/tokens.css";
+
 /* Dark mode follows the `dark` class on <html> (Tailwind 3's darkMode: "class"). */
 @custom-variant dark (&:is(.dark *));
 
@@ -9,6 +12,11 @@
 /*
  * Legacy colour aliases (AD-3). Tailwind 3's tailwind.config.ts held these names; they render exactly as before.
  * Each page epic deletes the aliases its pages used, and the last one deletes the rest.
+ *
+ * Names tokens.css also defines are not repeated here, so each name has one value (story 7.1): text-primary,
+ * text-secondary and text-muted take the token values; radius-sm, radius-md and radius-full come from the token radius
+ * tiers (legacy `rounded`, 4px, became bare `rounded`, the 4px control radius); the old 56px top bar keeps its height
+ * as legacy-topbar-height until the new shell replaces it (7.7).
  */
 @theme {
   --color-surface-base: #020617;
@@ -17,9 +25,6 @@
   --color-surface-control: #1e293b;
   --color-border: #1e293b;
   --color-border-strong: #334155;
-  --color-text-primary: #f1f5f9;
-  --color-text-secondary: #cbd5e1;
-  --color-text-muted: #94a3b8;
   --color-text-on-accent: #020617;
   --color-accent: #f59e0b;
   --color-accent-hover: #fbbf24;
@@ -28,15 +33,12 @@
   --color-info: #38bdf8;
 
   --spacing-base: 4px;
-  --spacing-topbar-height: 56px;
+  --spacing-legacy-topbar-height: 56px;
   --spacing-left-panel-width: 256px;
   --spacing-canvas-grid: 22px;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 12px;
-  --radius-full: 9999px;
 
   --font-sans: Inter, system-ui, -apple-system, sans-serif;
   --font-mono: JetBrains Mono, ui-monospace, SFMono-Regular, monospace;
@@ -194,23 +196,20 @@
   --surface-control: #1e293b;
   --border: #1e293b;
   --border-strong: #334155;
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #a3b3c6;
   --text-on-accent: #020617;
   --accent: #f59e0b;
   --accent-hover: #fbbf24;
   --success: #10b981;
   --success-text: #34d399;
   --info: #38bdf8;
-  --topbar-height: 56px;
+  --legacy-topbar-height: 56px;
   --left-panel-width: 256px;
   --canvas-grid: 22px;
 }
 
 body {
   background-color: var(--surface-base);
-  color: var(--text-primary);
+  color: var(--color-text-primary);
   font-family:
     Inter,
     system-ui,
