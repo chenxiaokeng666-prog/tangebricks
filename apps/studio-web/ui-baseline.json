@@ -1,0 +1,182 @@
+{
+  "$comment": "Known Studio UI violations, generated (AD-6). lint: file -> rule -> count (pnpm lint:studio-ui). tells: page -> tell -> count (apps/studio-web/e2e/tells.spec.ts). Counts may only shrink: fix a violation, then lower the count with `pnpm lint:studio-ui --update` or `UI_BASELINE_UPDATE=1 npx playwright test apps/studio-web/e2e/tells.spec.ts`. Never add an entry by hand.",
+  "lint": {
+    "src/App.tsx": {
+      "url-access": 1
+    },
+    "src/components/AssetsDiffSection.tsx": {
+      "arbitrary-value": 6,
+      "off-scale-height": 1
+    },
+    "src/components/AuthScreen.tsx": {
+      "off-scale-radius": 1
+    },
+    "src/components/BackendHealthPanel.tsx": {
+      "raw-color": 103,
+      "url-access": 10
+    },
+    "src/components/Badges.tsx": {
+      "arbitrary-value": 9,
+      "off-scale-radius": 1
+    },
+    "src/components/BricksView.tsx": {
+      "arbitrary-value": 34,
+      "off-scale-radius": 10
+    },
+    "src/components/CommandPalette.tsx": {
+      "arbitrary-value": 3,
+      "off-scale-height": 1,
+      "off-scale-radius": 1
+    },
+    "src/components/ConnectCloudflareModal.tsx": {
+      "arbitrary-value": 8,
+      "off-scale-radius": 1
+    },
+    "src/components/ConnectedProjectsView.tsx": {
+      "arbitrary-value": 9,
+      "off-scale-radius": 3
+    },
+    "src/components/ConnectionsView.tsx": {
+      "arbitrary-value": 33,
+      "off-scale-height": 1,
+      "off-scale-radius": 7
+    },
+    "src/components/DataBrowserView.tsx": {
+      "arbitrary-value": 21,
+      "off-scale-height": 1,
+      "off-scale-radius": 13,
+      "raw-color": 8
+    },
+    "src/components/DeployPlanModal.tsx": {
+      "arbitrary-value": 31,
+      "off-scale-radius": 1
+    },
+    "src/components/EntitiesView.tsx": {
+      "arbitrary-value": 45,
+      "off-scale-radius": 15
+    },
+    "src/components/HistoryAndLedgerView.tsx": {
+      "arbitrary-value": 63,
+      "off-scale-radius": 12
+    },
+    "src/components/ImportApiDialog.tsx": {
+      "arbitrary-value": 3,
+      "off-scale-height": 3,
+      "off-scale-radius": 1
+    },
+    "src/components/IntegrationsDiffSection.tsx": {
+      "arbitrary-value": 4
+    },
+    "src/components/OverviewBackendMap.tsx": {
+      "arbitrary-value": 20,
+      "off-scale-radius": 11
+    },
+    "src/components/PendingApprovals.tsx": {
+      "arbitrary-value": 4
+    },
+    "src/components/ProposalReviewBar.tsx": {
+      "arbitrary-value": 12,
+      "off-scale-height": 1
+    },
+    "src/components/RightDock.tsx": {
+      "arbitrary-value": 118,
+      "off-scale-height": 1,
+      "off-scale-radius": 5,
+      "raw-color": 5
+    },
+    "src/components/RollbackModal.tsx": {
+      "arbitrary-value": 6,
+      "off-scale-radius": 1
+    },
+    "src/components/StructuredLogsPanel.tsx": {
+      "arbitrary-value": 31,
+      "off-scale-height": 1,
+      "raw-color": 12,
+      "url-access": 3
+    },
+    "src/components/StudioShell.tsx": {
+      "arbitrary-value": 33,
+      "off-scale-height": 7,
+      "off-scale-radius": 8,
+      "url-access": 1
+    },
+    "src/components/UpgradeAcknowledgement.tsx": {
+      "arbitrary-value": 2
+    },
+    "src/components/UpgradeReview.tsx": {
+      "arbitrary-value": 12,
+      "off-scale-height": 1,
+      "off-scale-radius": 1
+    },
+    "src/components/WalletLedgerView.tsx": {
+      "arbitrary-value": 8,
+      "off-scale-radius": 8,
+      "raw-color": 15
+    },
+    "src/components/WorkflowCanvasView.tsx": {
+      "arbitrary-value": 72,
+      "off-scale-height": 1,
+      "off-scale-radius": 22,
+      "raw-color": 11,
+      "url-access": 4
+    },
+    "src/store.ts": {
+      "url-access": 9
+    },
+    "src/useLiveProjectSync.ts": {
+      "url-access": 6
+    }
+  },
+  "tells": {
+    "/?nav=bricks": {
+      "emoji": 6,
+      "mixed-radius": 1,
+      "small-text": 24,
+      "tracked-caps": 3
+    },
+    "/?nav=connected": {
+      "disabled-primary-without-reason": 1,
+      "emoji": 4,
+      "mixed-radius": 1,
+      "small-text": 15,
+      "tracked-caps": 1
+    },
+    "/?nav=connections": {
+      "emoji": 6,
+      "mixed-radius": 1,
+      "small-text": 19,
+      "tracked-caps": 1
+    },
+    "/?nav=data": {
+      "emoji": 5,
+      "mixed-radius": 2,
+      "small-text": 41,
+      "tracked-caps": 8
+    },
+    "/?nav=history": {
+      "emoji": 7,
+      "mixed-radius": 1,
+      "small-text": 30,
+      "tracked-caps": 2
+    },
+    "/?nav=overview": {
+      "emoji": 8,
+      "mixed-radius": 3,
+      "small-text": 27,
+      "tracked-caps": 3
+    },
+    "/?nav=workflows": {
+      "disabled-primary-without-reason": 1,
+      "emoji": 9,
+      "mixed-radius": 2,
+      "small-text": 30,
+      "tracked-caps": 4
+    },
+    "/p/$project/overview": {
+      "emoji": 5,
+      "mixed-radius": 3,
+      "small-text": 17,
+      "tracked-caps": 2
+    }
+  }
+}
