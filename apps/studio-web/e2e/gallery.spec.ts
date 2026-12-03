@@ -1,11 +1,11 @@
 // Story 7.3: the dev-only gallery at /_gallery shows the type ramp, Phosphor icons, every elevation level and the
 // platinum material, all from tokens. The fonts are self-hosted, so no request leaves Studio's origin. Story 7.4 adds
-// the form controls and popups of src/ui, each in every state.
+// the form controls and popups of src/ui, each in every state, and story 7.5 the display components.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 const tokensCss = readFileSync(resolve(import.meta.dirname, "../src/design/tokens.css"), "utf8");
 
@@ -75,6 +75,22 @@ const ERROR_CELLS: Record<string, string> = {
   switch: "Live sync needs a webhook URL. Add one above.",
   radio: "Choose what happens when a run fails.",
   slider: "A timeout of 0 stops every run. Use 1 or more.",
+};
+
+// Every state the gallery shows for each display component of story 7.5 (component-specs 5, 8, 9, 10, 14, 15, 21, 22).
+const DISPLAY_STATES: Record<string, string[]> = {
+  tag: ["ok", "warn", "danger", "info", "neutral", "long"],
+  "count-badge": ["hidden", "zero", "count", "capped"],
+  card: ["default", "action", "static", "long-title", "loading"],
+  "list-row": ["compact", "two-line", "long"],
+  "page-header": ["default", "tabs", "title-only"],
+  table: ["default", "loading", "loading-slow", "empty", "error", "read-only"],
+  callout: ["info", "warn", "danger", "success"],
+  "empty-state": ["default", "learn", "disabled"],
+  skeleton: ["shapes", "loading", "slow"],
+  "progress-steps": ["running", "failed", "done"],
+  "error-state": ["default", "details", "retrying"],
+  "fix-it": ["default"],
 };
 
 const LEVELS = ["sunk", "1", "2", "3", "4"];
@@ -212,6 +228,9 @@ test.describe("design gallery", () => {
       await expect(cell.locator('[aria-invalid="true"]').first(), control).toBeVisible();
     }
 
+    // A select's or combobox's popup list (the display section's lists are listboxes too, so they are left out).
+    const popupList = page.getByRole("listbox").and(page.locator(':not([data-slot="list"])'));
+
     // Loading: busy, a spinner, the label kept, and the list does not open.
     const loadingSelect = page.getByTestId("gallery-state-select-loading").getByRole("combobox", { name: "Environment" });
     await expect(loadingSelect).toHaveAttribute("aria-busy", "true");
@@ -219,12 +238,12 @@ test.describe("design gallery", () => {
     await loadingSelect.focus();
     await page.keyboard.press("Enter");
     await loadingSelect.click();
-    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(popupList).toHaveCount(0);
     const loadingCombobox = page.getByTestId("gallery-state-combobox-loading").getByRole("combobox", { name: "Data table" });
     await expect(loadingCombobox).toHaveAttribute("aria-busy", "true");
     await loadingCombobox.click();
     await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(popupList).toHaveCount(0);
     const loadingPicker = page.getByTestId("gallery-state-expression-loading").getByRole("button", { name: "Data from earlier steps" });
     await expect(loadingPicker).toHaveAttribute("aria-busy", "true");
     await loadingPicker.click();
@@ -317,9 +336,9 @@ test.describe("design gallery", () => {
     const environment = page.getByTestId("gallery-state-select-chosen").getByRole("combobox", { name: "Environment" });
     await environment.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("listbox")).toBeVisible();
+    await expect(popupList).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(popupList).toHaveCount(0);
     await expect(environment).toBeFocused();
 
     const copy = page.getByRole("button", { name: "Copy revision" });
@@ -370,6 +389,231 @@ test.describe("design gallery", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await spinner.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
+
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+
+  // Story 7.5: the display components of src/ui, each in every state (component-specs 5, 8, 9, 10, 14, 15, 21, 22).
+  test("shows every display component in every state, with the table's sorting, filters, pages and keyboard, and passes axe", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
+    await page.evaluate(() => document.fonts.ready);
+
+    for (const [component, states] of Object.entries(DISPLAY_STATES)) {
+      for (const state of states) await expect(page.getByTestId(`gallery-display-${component}-${state}`), `${component} ${state}`).toBeVisible();
+    }
+    const cells = await page.locator("[data-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(cells.sort()).toEqual(
+      Object.entries(DISPLAY_STATES)
+        .flatMap(([c, ss]) => ss.map((s) => `gallery-display-${c}-${s}`))
+        .sort(),
+    );
+
+    const box = (locator: Locator) => locator.evaluate((el) => el.getBoundingClientRect().height);
+
+    // Tag: 20px, a dot with its halo and a word; a long word is one line with the full text in a tooltip.
+    const okTag = page.getByTestId("gallery-display-tag-ok").locator("[data-slot=tag]");
+    expect(await box(okTag)).toBe(20);
+    await expect(okTag).toHaveText("On");
+    expect(await okTag.locator("[data-slot=status-dot]").evaluate((el) => getComputedStyle(el).boxShadow)).toContain("0px 0px 0px 3px");
+    const longTag = page.getByTestId("gallery-display-tag-long").locator("[data-slot=truncated-text]");
+    expect(await longTag.evaluate((el) => ({ overflow: getComputedStyle(el).textOverflow, cut: el.scrollWidth > el.clientWidth }))).toEqual({
+      overflow: "ellipsis",
+      cut: true,
+    });
+    await longTag.hover();
+    await expect(page.locator("[data-slot=tooltip]", { hasText: "Waiting for the owner to approve" })).toBeVisible();
+    await page.mouse.move(0, 0);
+
+    // Count badge: 18px platinum, tabular, hidden at zero unless asked, capped at 99+.
+    await expect(page.getByTestId("gallery-display-count-badge-hidden").locator("[data-slot=count-badge]")).toHaveCount(0);
+    await expect(page.getByTestId("gallery-display-count-badge-zero").locator("[data-slot=count-badge]")).toHaveText("0 waiting");
+    const seven = page.getByTestId("gallery-display-count-badge-count").locator("[data-slot=count-badge]");
+    await expect(seven).toHaveText("7 items to review");
+    expect(await box(seven)).toBe(18);
+    await expect(seven).toHaveCSS("font-variant-numeric", "tabular-nums");
+    await expect(page.getByTestId("gallery-display-count-badge-capped").locator("[data-slot=count-badge]")).toHaveText("99+ items to review");
+
+    // List rows: 36px compact and 56px two-line. Up and Down move the selection; it is one tab stop.
+    const compactRows = page.getByTestId("gallery-display-list-row-compact").getByRole("option");
+    expect(await box(compactRows.first())).toBe(36);
+    expect(await box(page.getByTestId("gallery-display-list-row-two-line").getByRole("option").first())).toBe(56);
+    await compactRows.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(compactRows.nth(1)).toBeFocused();
+    await expect(compactRows.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(compactRows.first()).toHaveAttribute("aria-selected", "false");
+    await page.keyboard.press("End");
+    await expect(compactRows.last()).toHaveAttribute("aria-selected", "true");
+
+    // Card: the whole card is one button named by its title; its explicit action is a separate button above it.
+    const card = page.getByTestId("gallery-display-card-action");
+    await expect(card.getByRole("button", { name: "Invoice to email" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Use template" })).toBeVisible();
+
+    // Page header: the title is Inter Display; the tabs move with the arrow keys.
+    const header = page.getByTestId("gallery-display-page-header-tabs");
+    await expect(header.getByRole("heading", { level: 1, name: "invoices" })).toHaveCSS("font-variation-settings", '"opsz" 32');
+    const records = header.getByRole("tab", { name: /Records/ });
+    await expect(records).toHaveAttribute("aria-selected", "true");
+    await records.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(header.getByRole("tab", { name: /Fields/ })).toHaveAttribute("aria-selected", "true");
+
+    // Table: 25 rows a page at 36px, ids in mono, numbers right-aligned.
+    const table = page.getByTestId("gallery-display-table-default");
+    const rows = table.locator("[data-slot=table-row]");
+    await expect(rows).toHaveCount(25);
+    expect(await box(rows.first())).toBe(36);
+    await expect(table.getByText("1–25 of 60")).toBeVisible();
+    await expect(rows.first().locator("td").first()).toHaveText("inv_0001");
+    const geist = await computedFor(page, { "font-family": themeVar("font-code") }, ["font-family"]);
+    expect(
+      await rows
+        .first()
+        .locator("td")
+        .first()
+        .locator("span")
+        .first()
+        .evaluate((el) => getComputedStyle(el).fontFamily),
+    ).toBe(geist["font-family"]);
+    await expect(rows.first().locator("td").nth(3)).toHaveCSS("text-align", "right");
+
+    // Pages: Next and Previous; on the first page Previous is disabled with its reason.
+    const previous = table.getByRole("button", { name: "Previous page" });
+    const next = table.getByRole("button", { name: "Next page" });
+    await expect(previous).toHaveAttribute("aria-disabled", "true");
+    await expect(previous).toHaveAccessibleDescription("This is the first page.");
+    await next.click();
+    await expect(table.getByText("26–50 of 60")).toBeVisible();
+    await expect(rows.first().locator("td").first()).toHaveText("inv_0026");
+    await next.click();
+    await expect(rows).toHaveCount(10);
+    await expect(next).toHaveAttribute("aria-disabled", "true");
+    await previous.click();
+    await previous.click();
+    await expect(table.getByText("1–25 of 60")).toBeVisible();
+
+    // Sorting: the header button cycles ascending, descending and back; aria-sort says which.
+    const amountHeader = table.getByRole("columnheader", { name: "Amount" });
+    const amounts = async () =>
+      (await rows.evaluateAll((trs) => trs.map((tr) => tr.querySelectorAll("td")[3]?.textContent ?? ""))).map((t) => Number(t.replace(/[^0-9.]/g, "")));
+    await amountHeader.getByRole("button").click();
+    await expect(amountHeader).toHaveAttribute("aria-sort", "ascending");
+    const ascending = await amounts();
+    expect(ascending).toEqual([...ascending].sort((a, b) => a - b));
+    await amountHeader.getByRole("button").click();
+    await expect(amountHeader).toHaveAttribute("aria-sort", "descending");
+    const descending = await amounts();
+    expect(descending).toEqual([...descending].sort((a, b) => b - a));
+    await amountHeader.getByRole("button").click();
+    await expect(amountHeader).toHaveAttribute("aria-sort", "none");
+
+    // Filtering: a text filter on the columns that allow it, and none on the others.
+    const customerFilter = table.getByRole("textbox", { name: "Filter Customer" });
+    await customerFilter.fill("cobalt");
+    await expect(table.getByText("10 of 60 rows")).toBeVisible();
+    for (const text of await rows.locator("td:nth-child(2)").allTextContents()) expect(text).toBe("Cobalt Labs");
+    await customerFilter.fill("no such customer");
+    await expect(table.getByText("No rows match these filters.")).toBeVisible();
+    await table.getByRole("button", { name: "Clear filters" }).click();
+    await expect(rows).toHaveCount(25);
+    await expect(table.getByRole("textbox", { name: "Filter Amount" })).toHaveCount(0);
+
+    // A long cell stays on one line in a 36px row.
+    const longCell = rows.nth(3).locator("td").nth(1).locator("[data-slot=truncated-text]");
+    expect(await longCell.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    expect(await box(rows.nth(3))).toBe(36);
+
+    // Keyboard: the rows are one tab stop; Up, Down, Home and End move; Enter opens. A click opens too.
+    await rows.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(rows.nth(1)).toBeFocused();
+    await expect(rows.nth(1)).toHaveAttribute("tabindex", "0");
+    await expect(rows.first()).toHaveAttribute("tabindex", "-1");
+    await page.keyboard.press("End");
+    await expect(rows.last()).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(rows.first()).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("gallery-table-opened")).toHaveText("Opened inv_0001");
+    await rows.nth(2).locator("td").nth(2).click();
+    await expect(page.getByTestId("gallery-table-opened")).toHaveText("Opened inv_0003");
+
+    // The row menu opens without opening the row.
+    await table.getByRole("button", { name: "More actions for invoice inv_0005" }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByTestId("gallery-table-opened")).toHaveText("Opened inv_0003");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    // The header is sticky: scrolled past, it stays at the top of the window.
+    await rows.nth(20).scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 200));
+    const tableTop = await table.locator("table").evaluate((el) => el.getBoundingClientRect().top);
+    const thTop = await table.getByRole("columnheader", { name: "Invoice" }).evaluate((el) => el.getBoundingClientRect().top);
+    expect(tableTop).toBeLessThan(0);
+    expect(Math.abs(thTop)).toBeLessThan(1);
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    // Table states: skeleton rows at row height (busy), a plain message after 10s, the teaching empty state, an error with
+    // Retry and Details, and read-only with a lock and the reason, its editing actions disabled with that reason.
+    const loading = page.getByTestId("gallery-display-table-loading");
+    await expect(loading.locator("table")).toHaveAttribute("aria-busy", "true");
+    await expect(loading.locator("[data-slot=table-skeleton-row]")).toHaveCount(5);
+    expect(await box(loading.locator("[data-slot=table-skeleton-row]").first())).toBe(36);
+    await expect(loading.locator("[data-slot=loading-slow]")).toHaveCount(0);
+    await expect(page.getByTestId("gallery-display-table-loading-slow").locator("[data-slot=loading-slow]")).toBeVisible();
+    const empty = page.getByTestId("gallery-display-table-empty");
+    await expect(empty.getByText("Invoices are the records your billing workflow writes.")).toBeVisible();
+    await expect(empty.getByRole("button", { name: "Add invoice" })).toHaveAttribute("data-variant", "primary");
+    await expect(empty.getByRole("link", { name: /Learn how/ })).toHaveAttribute("target", "_blank");
+    const tableError = page.getByTestId("gallery-display-table-error");
+    await expect(tableError.getByText("The invoices didn't load because the project is offline.")).toBeVisible();
+    await expect(tableError.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(tableError.getByText("PROJECT_OFFLINE")).toBeHidden();
+    await tableError.getByText("Details").click();
+    await expect(tableError.getByText("PROJECT_OFFLINE")).toBeVisible();
+    const readOnly = page.getByTestId("gallery-display-table-read-only");
+    const reason = "Production is read-only. Switch to preview to edit.";
+    await expect(readOnly.locator("[data-slot=table-read-only]")).toContainText(reason);
+    const addInvoice = readOnly.getByRole("button", { name: "Add invoice" });
+    await expect(addInvoice).toHaveAttribute("aria-disabled", "true");
+    await expect(addInvoice).toHaveAccessibleDescription(reason);
+    await expect(readOnly.getByRole("button", { name: "Export CSV" })).not.toHaveAttribute("aria-disabled", "true");
+    await readOnly.getByRole("button", { name: "More actions for invoice inv_0001" }).click();
+    const deleteItem = page.getByRole("menuitem", { name: "Delete invoice", exact: true });
+    await expect(deleteItem).toHaveAttribute("aria-disabled", "true");
+    await expect(deleteItem).toHaveAccessibleDescription(reason);
+    await page.keyboard.press("Escape");
+
+    // Skeleton: a plain message once loading is slow, and not before.
+    await expect(page.getByTestId("gallery-display-skeleton-slow").getByText("This is taking longer than usual.", { exact: false })).toBeVisible();
+    await expect(page.getByTestId("gallery-display-skeleton-loading").getByText("This is taking longer than usual.", { exact: false })).toHaveCount(0);
+
+    // Progress steps: tabular elapsed time; a failed step says what, why, and offers a fix; success shows the URL and a
+    // request to copy.
+    const running = page.getByTestId("gallery-display-progress-steps-running");
+    await expect(running.locator("[data-slot=elapsed]").last()).toHaveText("Elapsed 0:07");
+    await expect(running.locator('li[aria-current="step"]')).toContainText("Deploy to preview");
+    const failed = page.getByTestId("gallery-display-progress-steps-failed");
+    await expect(failed.locator("[data-slot=progress-failure]")).toContainText("The API token can't edit Workers on this account.");
+    await expect(failed.getByRole("button", { name: "Update the API token" })).toBeVisible();
+    const done = page.getByTestId("gallery-display-progress-steps-done");
+    await expect(done.getByRole("link", { name: /invoice-app\.example\.workers\.dev/ })).toBeVisible();
+    await expect(done.locator("[data-slot=sample-request]")).toContainText("curl -X POST");
+    await expect(done.getByRole("button", { name: "Copy request" })).toBeVisible();
+
+    // Fix-it: Fix jumps to the field, focuses it and highlights it for 2s.
+    const fixCell = page.getByTestId("gallery-display-fix-it-default");
+    const recipient = fixCell.getByRole("textbox", { name: "Recipient" });
+    await fixCell.getByRole("button", { name: "Fix" }).click();
+    await expect(recipient).toBeFocused();
+    await expect(recipient).toHaveAttribute("data-fix-highlight", "");
+    expect(await recipient.evaluate((el) => getComputedStyle(el).boxShadow)).toContain("0px 0px 0px 2px");
+    await expect(recipient).not.toHaveAttribute("data-fix-highlight", "", { timeout: 4_000 });
 
     await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

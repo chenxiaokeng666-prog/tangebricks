@@ -1,0 +1,146 @@
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
+import { Tag } from "./tag.tsx";
+import type { Status } from "./tag.tsx";
+import { TruncatedText } from "./truncated-text.tsx";
+
+// List and list row (component-specs 9; EXPERIENCE.md List + detail): the rows of Inbox, History and the Bricks list
+// mode, in a sunk well. A row is 36px compact or 56px two-line: a leading status, the title, a secondary line, and
+// trailing meta (an age, in tabular numbers). The selected row is a surface step. Keyboard: the list is one tab stop;
+// Up and Down move through it and the selection follows, so the detail follows too; Home and End jump to the ends;
+// Enter opens the row and Space selects it. Text never wraps: it is cut off with the full text in a tooltip.
+
+export interface ListRowItem {
+  id: string;
+  title: string;
+  /** The second line (two-line rows), or muted text after the title (compact rows). */
+  secondary?: string;
+  /** The leading status: a tag with its word. */
+  status?: { status: Status; word: string };
+  /** Trailing meta, such as an age ("5 min ago"). */
+  meta?: string;
+}
+
+export interface ListProps {
+  /** What the list holds, for screen readers ("Suggested changes"). */
+  label: string;
+  items: ListRowItem[];
+  /** 36px compact rows, or 56px rows with a second line. */
+  density?: "compact" | "two-line";
+  /** The selected row's id (the URL holds it on list + detail pages). */
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
+  /** Enter on a row (and double click): open it. Without it, Enter selects. */
+  onOpen?: (id: string) => void;
+  /** Layout classes only. */
+  className?: string;
+}
+
+const ROW_HEIGHT = { compact: "h-row-height", "two-line": "h-row-height-two-line" } as const;
+
+export function List({ label, items, density = "compact", selectedId = null, onSelect, onOpen, className }: ListProps) {
+  // The row that holds the list's one tab stop: the selected row, else the last one focused, else the first.
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const rows = useRef(new Map<string, HTMLLIElement>());
+  const current = items.find((item) => item.id === activeId)?.id ?? items.find((item) => item.id === selectedId)?.id ?? items[0]?.id ?? null;
+
+  useEffect(() => {
+    if (selectedId !== null && items.some((item) => item.id === selectedId)) setActiveId(selectedId);
+  }, [selectedId, items]);
+
+  const moveTo = (index: number) => {
+    const item = items[Math.max(0, Math.min(items.length - 1, index))];
+    if (!item) return;
+    setActiveId(item.id);
+    rows.current.get(item.id)?.focus();
+    if (item.id !== selectedId) onSelect?.(item.id);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLLIElement>, index: number, id: string) => {
+    switch (event.key) {
+      case "ArrowDown":
+        moveTo(index + 1);
+        break;
+      case "ArrowUp":
+        moveTo(index - 1);
+        break;
+      case "Home":
+        moveTo(0);
+        break;
+      case "End":
+        moveTo(items.length - 1);
+        break;
+      case "Enter":
+        if (onOpen) onOpen(id);
+        else onSelect?.(id);
+        break;
+      case " ":
+        onSelect?.(id);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
+
+  return (
+    <ul
+      role="listbox"
+      aria-label={label}
+      data-slot="list"
+      data-density={density}
+      className={cn("flex min-w-0 flex-col gap-px rounded-md elev-sunk p-1", className)}
+    >
+      {items.map((item, index) => {
+        const selected = item.id === selectedId;
+        return (
+          <li
+            key={item.id}
+            ref={(el) => {
+              if (el) rows.current.set(item.id, el);
+              else rows.current.delete(item.id);
+            }}
+            role="option"
+            aria-selected={selected}
+            tabIndex={item.id === current ? 0 : -1}
+            data-slot="list-row"
+            onClick={() => {
+              setActiveId(item.id);
+              onSelect?.(item.id);
+            }}
+            onDoubleClick={onOpen ? () => onOpen(item.id) : undefined}
+            onFocus={() => setActiveId(item.id)}
+            onKeyDown={(event) => onKeyDown(event, index, item.id)}
+            className={cn(
+              "flex min-w-0 cursor-default items-center gap-3 rounded px-3 select-none",
+              "hover:bg-surface-2 aria-selected:bg-surface-3",
+              ROW_HEIGHT[density],
+              HOVER_MOTION,
+              FOCUS_RING,
+            )}
+          >
+            {item.status ? (
+              // A long status word gives way before the title does.
+              <span className="flex max-w-1/3 min-w-0 shrink-0">
+                <Tag status={item.status.status}>{item.status.word}</Tag>
+              </span>
+            ) : null}
+            {density === "two-line" ? (
+              <span className="flex min-w-0 flex-1 flex-col">
+                <TruncatedText className="type-body text-text-primary">{item.title}</TruncatedText>
+                {item.secondary ? <TruncatedText className="type-caption text-text-secondary">{item.secondary}</TruncatedText> : null}
+              </span>
+            ) : (
+              <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                <TruncatedText className="shrink type-body text-text-primary">{item.title}</TruncatedText>
+                {item.secondary ? <TruncatedText className="flex-1 type-caption text-text-secondary">{item.secondary}</TruncatedText> : null}
+              </span>
+            )}
+            {item.meta ? <span className="shrink-0 type-caption text-text-secondary tabular-nums">{item.meta}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

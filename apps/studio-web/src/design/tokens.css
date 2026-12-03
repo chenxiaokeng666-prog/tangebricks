@@ -91,6 +91,10 @@
   --spacing-control-height: 32px;
   --spacing-control-height-dense: 28px;
   --spacing-row-height: 36px;
+  --spacing-row-height-two-line: 56px;
+  --spacing-tag-height: 20px;
+  --spacing-badge-height: 18px;
+  --spacing-status-dot: 6px;
   --spacing-topbar-height: 52px;
   --spacing-sidebar-width: 236px;
   --spacing-inspector-width: 384px;
@@ -107,6 +111,7 @@
   --duration-fast: 110ms;
   --duration-base: 150ms;
   --duration-slow: 240ms;
+  --duration-highlight: 2000ms;
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --press-depth: 0.5px;
 
@@ -232,6 +237,27 @@
   box-shadow: inset 0px 1px 2px 0px rgb(0 0 0 / 0.7), 0px 0px 0px 1px rgb(255 255 255 / 0.07), inset 0px -1px 0px 0px rgb(255 255 255 / 0.04);
 }
 
+/* Status halos (DESIGN.md Components, Status dot): a hard ring in the dot's own colour. */
+@utility halo-ok {
+  box-shadow: 0 0 0 3px rgb(76 207 138 / 0.22);
+}
+
+@utility halo-warn {
+  box-shadow: 0 0 0 3px rgb(240 192 74 / 0.22);
+}
+
+@utility halo-danger {
+  box-shadow: 0 0 0 3px rgb(240 106 91 / 0.22);
+}
+
+@utility halo-info {
+  box-shadow: 0 0 0 3px rgb(120 168 232 / 0.22);
+}
+
+@utility halo-neutral {
+  box-shadow: 0 0 0 3px rgb(147 151 157 / 0.22);
+}
+
 /* Materials (DESIGN.md Colors): platinum, a vertical gradient only on actions and checked states; raised, the secondary control fill. */
 @utility platinum {
   background: linear-gradient(180deg, #eef0f3 0%, #d3d7dc 50%, #b7bcc2 100%);
@@ -256,6 +282,10 @@
 
 @utility duration-slow {
   transition-duration: var(--duration-slow);
+}
+
+@utility duration-highlight {
+  transition-duration: var(--duration-highlight);
 }
 
 @utility press {

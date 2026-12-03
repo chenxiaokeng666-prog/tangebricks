@@ -16,8 +16,9 @@ const radii = keys(tokens.rounded).filter((k) => k !== "DEFAULT");
 const elevations = keys(tokens.elevation);
 const materials = keys(tokens.material);
 const durations = keys(tokens.motion.duration);
+const halos = keys(tokens.halo.colors);
 
-const twMerge = extendTailwindMerge<"type-role" | "elevation" | "motion-duration" | "focus-ring" | "press">({
+const twMerge = extendTailwindMerge<"type-role" | "elevation" | "halo" | "motion-duration" | "focus-ring" | "press">({
   extend: {
     theme: {
       color: colors,
@@ -29,6 +30,7 @@ const twMerge = extendTailwindMerge<"type-role" | "elevation" | "motion-duration
       "type-role": [{ type: typeRoles }],
       // An elevation level and a material both set the background and the shadow: the last one wins.
       elevation: [{ elev: elevations }, ...materials],
+      halo: [{ halo: halos }],
       "motion-duration": [{ duration: durations }],
       "focus-ring": ["focus-ring"],
       press: ["press"],
@@ -55,6 +57,9 @@ export const POPUP_MOTION =
   "motion-safe:data-[side=bottom]:data-starting-style:-translate-y-1.5 motion-safe:data-[side=top]:data-starting-style:translate-y-1.5 " +
   "motion-safe:data-[side=left]:data-starting-style:translate-x-1.5 motion-safe:data-[side=right]:data-starting-style:-translate-x-1.5 " +
   "motion-reduce:transition-opacity";
+
+/** How long a fix-it jump highlights its field, in ms (tokens.json motion.duration.highlight). */
+export const HIGHLIGHT_MS = tokens.motion.duration.highlight.$value.value;
 
 /** Hover changes light only (ring and surface), over the fast duration; nothing moves under reduced motion. */
 export const HOVER_MOTION = "transition duration-fast ease-out motion-reduce:transition-none";
