@@ -1,57 +1,64 @@
 {
-  "inputsHash": "96cbe1380dc9abb751480d39d72e1ec1c7f3bec48d934c372eff41b13939d59f",
+  "inputsHash": "92b4d6d4380d123d55f0cc42faf5378d29219add9a804a04582d05b0a1993fc3",
   "generatedBy": "node scripts/verify.ts",
   "verdicts": {
     "H0": {
       "verdict": "pass",
       "measured": "1/1 checks",
       "reasons": [],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H1": {
       "verdict": "pass",
       "measured": "111 lines",
       "reasons": [],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H2": {
       "verdict": "pass",
       "measured": "0.501 ratio",
       "reasons": [],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H3": {
       "verdict": "pass",
       "measured": "4/4 checks",
       "reasons": [],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H5": {
       "verdict": "pass",
       "measured": "0 runs of 20",
       "reasons": [
-        "from the run that started 2026-10-21T06:56:57.397Z",
+        "from the run that started 2026-12-03T10:16:08.739Z",
         "20 runs, 1000 operations, 0 with an unknown outcome (0.0%), 0 violating runs"
       ],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T10:37:38.916Z"
     },
     "H6": {
       "verdict": "pass",
       "measured": "5/5 checks",
       "reasons": [],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H7": {
       "verdict": "pass",
       "measured": "0.333 seconds",
       "reasons": [],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H8": {
       "verdict": "pass",
       "measured": "7/7 checks",
       "reasons": [],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H9": {
       "verdict": "pass",
@@ -69,13 +76,14 @@
         "calls to Cloudflare's API: 15, of which 0 could write (none); none of them touched another Worker or any Workflow",
         "not shown: the CPU time itself (no analytics permission), whether an error 1102 was the CPU or the memory limit, any plan but the free one"
       ],
-      "recordedAt": "2026-12-03T02:05:15.108Z"
+      "recordedAt": "2026-12-03T02:05:15.108Z",
+      "stale": true
     },
     "H10": {
       "verdict": "pass",
-      "measured": "27.863 seconds",
+      "measured": "29.911 seconds",
       "reasons": [
-        "from the run that started 2026-12-01T05:22:46.440Z",
+        "from the run that started 2026-12-03T10:13:34.220Z",
         "the project bundles to the same bytes on a rebuild",
         "the fourth run uploaded the same bundle as the first"
       ],
@@ -85,10 +93,10 @@
       "verdict": "pass",
       "measured": "9/9 checks",
       "reasons": [
-        "from the run that started 2026-10-21T04:16:18.083Z",
+        "from the run that started 2026-12-03T10:15:16.207Z",
         "the refused run's error, as Cloudflare records it: {\"name\":\"Error\",\"message\":\"NonRetryableError: graph is invalid: cycle at x (node is in or behind a loop); cycle at y (node is in or behind a loop)\"}",
-        "ten writes: inside the Worker median 150.5 ms, slowest 336 ms; over the D1 REST endpoint median 137.5 ms, slowest 187 ms",
-        "the Worker's newest version before the first run and after the edited run: 482a71cf-859f-4ee1-9dd2-aaf7b8ef34de and 482a71cf-859f-4ee1-9dd2-aaf7b8ef34de (3 version(s) both times)"
+        "ten writes: inside the Worker median 70.5 ms, slowest 89 ms; over the D1 REST endpoint median 204.5 ms, slowest 509 ms",
+        "the Worker's newest version before the first run and after the edited run: 8695e3fc-0f5e-4b66-8d77-60420cff93d0 and 8695e3fc-0f5e-4b66-8d77-60420cff93d0 (3 version(s) both times)"
       ],
       "recordedAt": "2026-10-21T09:42:02.972Z"
     },
@@ -96,7 +104,7 @@
       "verdict": "pass",
       "measured": "4/4 checks",
       "reasons": [
-        "from the run that started 2026-12-01T05:24:29.974Z",
+        "from the run that started 2026-12-03T10:34:37.867Z",
         "the deployed project has no payment provider configured, so creating an order was refused (503 NOT_CONFIGURED) and no order exists; the credit was added over the D1 REST endpoint",
         "the deployed page, run in jsdom with the key in its address fragment, shows 1,534 (D1 holds 1534)",
         "the owner's look at the page in a browser is recorded with their words and is not a check",
@@ -107,9 +115,9 @@
     }
   },
   "provenance": {
-    "generatedAt": "2026-12-03T02:02:39.028Z",
-    "gitSha": "39a44b8d231f5d6d1f99997f0d1d705135d22ac5",
-    "gitDirty": false,
+    "generatedAt": "2026-12-03T10:38:58.564Z",
+    "gitSha": "a464e17ccb691f333e6b27d1529cf1016ba64c9a",
+    "gitDirty": true,
     "generator": "scripts/verify.ts",
     "inputKind": "measured"
   }

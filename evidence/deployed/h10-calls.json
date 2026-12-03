@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "commandStartedAt": "2026-12-01T05:22:46.440Z",
+  "commandStartedAt": "2026-12-03T10:13:34.220Z",
   "clients": [
     {
       "label": "first-deploy",
-      "startedAtMs": 716,
+      "startedAtMs": 730,
       "calls": [
         {
           "n": 1,
@@ -12,249 +12,76 @@
           "method": "GET",
           "path": "/accounts/{account}/workers/subdomain",
           "status": 200,
-          "ms": 840,
+          "ms": 889,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 2,
-          "atMs": 841,
+          "atMs": 890,
           "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 338,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 3,
+          "atMs": 1229,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 404,
+          "ms": 866,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 4,
+          "atMs": 2098,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "status": 200,
+          "ms": 164,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 5,
+          "atMs": 2261,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
           "status": 200,
           "ms": 355,
           "outcome": "ok",
           "attempt": 1
         },
         {
-          "n": 3,
-          "atMs": 1196,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 404,
-          "ms": 802,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 4,
-          "atMs": 2001,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows?page=1&per_page=100",
-          "status": 200,
-          "ms": 292,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 5,
-          "atMs": 2293,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 376,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
           "n": 6,
-          "atMs": 2674,
+          "atMs": 2623,
           "method": "POST",
           "path": "/accounts/{account}/d1/database",
           "status": 200,
-          "ms": 843,
+          "ms": 853,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 7,
-          "atMs": 3518,
+          "atMs": 3479,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 484,
+          "ms": 459,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 8,
-          "atMs": 4003,
+          "atMs": 3938,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 191,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 9,
-          "atMs": 4193,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 188,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 10,
-          "atMs": 4383,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 218,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 11,
-          "atMs": 4601,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 210,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 12,
-          "atMs": 4811,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 187,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 13,
-          "atMs": 4998,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 195,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 14,
-          "atMs": 5193,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 199,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 15,
-          "atMs": 5392,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 196,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 16,
-          "atMs": 5589,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 194,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 17,
-          "atMs": 5783,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 179,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 18,
-          "atMs": 5962,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 154,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 19,
-          "atMs": 6116,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 191,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 20,
-          "atMs": 6308,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 404,
-          "ms": 836,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 21,
-          "atMs": 7145,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 177,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 22,
-          "atMs": 7334,
-          "method": "PUT",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340",
-          "status": 200,
-          "ms": 2655,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 23,
-          "atMs": 9991,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 885,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 24,
-          "atMs": 10876,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 175,
           "outcome": "ok",
@@ -262,8 +89,1207 @@
           "sqlKind": "write"
         },
         {
+          "n": 9,
+          "atMs": 4113,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 164,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 10,
+          "atMs": 4278,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 151,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 11,
+          "atMs": 4428,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 166,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 12,
+          "atMs": 4595,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 157,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 13,
+          "atMs": 4752,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 163,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 14,
+          "atMs": 4915,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 167,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 15,
+          "atMs": 5083,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 192,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 16,
+          "atMs": 5275,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 156,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 17,
+          "atMs": 5431,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 184,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 18,
+          "atMs": 5616,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 177,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 19,
+          "atMs": 5793,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 168,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 20,
+          "atMs": 5961,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 159,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 21,
+          "atMs": 6121,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 404,
+          "ms": 893,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 22,
+          "atMs": 7014,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 165,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 23,
+          "atMs": 7186,
+          "method": "PUT",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa",
+          "status": 200,
+          "ms": 3023,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 24,
+          "atMs": 10211,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 954,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
           "n": 25,
-          "atMs": 11051,
+          "atMs": 11165,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 150,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 26,
+          "atMs": 11315,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "status": 200,
+          "ms": 137,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 27,
+          "atMs": 11454,
+          "method": "PUT",
+          "path": "/accounts/{account}/workflows/projectx-poc-f7284faa-graphs",
+          "status": 200,
+          "ms": 2251,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 28,
+          "atMs": 13707,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 176,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 29,
+          "atMs": 13884,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 177,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 30,
+          "atMs": 14061,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 162,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 31,
+          "atMs": 14223,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 153,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 32,
+          "atMs": 14376,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 143,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 33,
+          "atMs": 14519,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 144,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 34,
+          "atMs": 14663,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 166,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 35,
+          "atMs": 14829,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 1062,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 36,
+          "atMs": 15891,
+          "method": "POST",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 875,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 37,
+          "atMs": 16766,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 361,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 38,
+          "atMs": 17128,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 183,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 39,
+          "atMs": 17311,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 164,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 40,
+          "atMs": 17475,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 817,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 41,
+          "atMs": 18293,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 868,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "read-back",
+      "startedAtMs": 29912,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/settings",
+          "status": 200,
+          "ms": 1343,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 2,
+          "atMs": 1343,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "status": 200,
+          "ms": 161,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "reader-before-second",
+      "startedAtMs": 31771,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 326,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 2,
+          "atMs": 327,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 140,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 3,
+          "atMs": 466,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 144,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 4,
+          "atMs": 611,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 817,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 5,
+          "atMs": 1428,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 845,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "second-deploy",
+      "startedAtMs": 34044,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/subdomain",
+          "status": 200,
+          "ms": 899,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 2,
+          "atMs": 899,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 348,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 3,
+          "atMs": 1247,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 146,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 4,
+          "atMs": 1393,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 173,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 5,
+          "atMs": 1566,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 849,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 6,
+          "atMs": 2415,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 840,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 7,
+          "atMs": 3255,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 147,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 8,
+          "atMs": 3403,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 155,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 9,
+          "atMs": 3558,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 145,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 10,
+          "atMs": 3703,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 162,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 11,
+          "atMs": 3866,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 152,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 12,
+          "atMs": 4017,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 152,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 13,
+          "atMs": 4170,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "status": 200,
+          "ms": 135,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 14,
+          "atMs": 4305,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 329,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 15,
+          "atMs": 4634,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 155,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 16,
+          "atMs": 4789,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 144,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 17,
+          "atMs": 4933,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 180,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 18,
+          "atMs": 5113,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 157,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 19,
+          "atMs": 5270,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 151,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 20,
+          "atMs": 5422,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 863,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 21,
+          "atMs": 6284,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 151,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 22,
+          "atMs": 6435,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "status": 200,
+          "ms": 145,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 23,
+          "atMs": 6581,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 151,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 24,
+          "atMs": 6732,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 144,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 25,
+          "atMs": 6876,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 153,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 26,
+          "atMs": 7029,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 807,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 27,
+          "atMs": 7836,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 359,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 28,
+          "atMs": 8196,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 141,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 29,
+          "atMs": 8336,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 140,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 30,
+          "atMs": 8476,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 830,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 31,
+          "atMs": 9306,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 837,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "reader-after-second",
+      "startedAtMs": 44188,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 357,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 2,
+          "atMs": 358,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 168,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 3,
+          "atMs": 526,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 168,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 4,
+          "atMs": 694,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 896,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 5,
+          "atMs": 1590,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 887,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "reader-before-third",
+      "startedAtMs": 47051,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 371,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 2,
+          "atMs": 371,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 164,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 3,
+          "atMs": 535,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 148,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 4,
+          "atMs": 683,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 813,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 5,
+          "atMs": 1496,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 951,
+          "outcome": "ok",
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "label": "third-deploy",
+      "startedAtMs": 49499,
+      "calls": [
+        {
+          "n": 1,
+          "atMs": 0,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/subdomain",
+          "status": 200,
+          "ms": 822,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 2,
+          "atMs": 822,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 369,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 3,
+          "atMs": 1191,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 187,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 4,
+          "atMs": 1379,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 163,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 5,
+          "atMs": 1541,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 848,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 6,
+          "atMs": 2389,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 859,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 7,
+          "atMs": 3249,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 186,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 8,
+          "atMs": 3435,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 159,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 9,
+          "atMs": 3594,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 194,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 10,
+          "atMs": 3788,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 150,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 11,
+          "atMs": 3937,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 181,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 12,
+          "atMs": 4118,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 208,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 13,
+          "atMs": 4326,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 1008,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 14,
+          "atMs": 5352,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/settings",
+          "status": 200,
+          "ms": 938,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 15,
+          "atMs": 6291,
+          "method": "GET",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "status": 200,
+          "ms": 199,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 16,
+          "atMs": 6490,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 333,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 17,
+          "atMs": 6822,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 167,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 18,
+          "atMs": 6989,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 170,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 19,
+          "atMs": 7159,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 166,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 20,
+          "atMs": 7326,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 143,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 21,
+          "atMs": 7470,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 167,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 22,
+          "atMs": 7637,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 800,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 23,
+          "atMs": 8438,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 174,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 24,
+          "atMs": 8612,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 161,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 25,
+          "atMs": 8773,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/deployments",
+          "status": 200,
+          "ms": 867,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 26,
+          "atMs": 9653,
+          "method": "POST",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions",
+          "status": 200,
+          "ms": 2939,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 27,
+          "atMs": 12594,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/smoke/healthz",
+          "status": 200,
+          "ms": 158,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 28,
+          "atMs": 12753,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/smoke/readyz",
+          "status": 200,
+          "ms": 181,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 29,
+          "atMs": 12936,
+          "method": "POST",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/deployments",
+          "status": 200,
+          "ms": 1038,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 30,
+          "atMs": 13974,
           "method": "GET",
           "path": "/accounts/{account}/workflows?page=1&per_page=100",
           "status": 200,
@@ -272,20 +1298,31 @@
           "attempt": 1
         },
         {
-          "n": 26,
-          "atMs": 11213,
+          "n": 31,
+          "atMs": 14135,
           "method": "PUT",
-          "path": "/accounts/{account}/workflows/projectx-poc-a75f9340-graphs",
+          "path": "/accounts/{account}/workflows/projectx-poc-f7284faa-graphs",
           "status": 200,
-          "ms": 2266,
+          "ms": 1184,
           "outcome": "ok",
           "attempt": 1
         },
         {
-          "n": 27,
-          "atMs": 13480,
+          "n": 32,
+          "atMs": 15320,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 149,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 33,
+          "atMs": 15470,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 147,
           "outcome": "ok",
@@ -293,169 +1330,111 @@
           "sqlKind": "write"
         },
         {
-          "n": 28,
-          "atMs": 13628,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 177,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 29,
-          "atMs": 13805,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 150,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 30,
-          "atMs": 13955,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 214,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 31,
-          "atMs": 14169,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 190,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 32,
-          "atMs": 14360,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 185,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 33,
-          "atMs": 14545,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 917,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
           "n": 34,
-          "atMs": 15462,
+          "atMs": 15617,
           "method": "POST",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 963,
+          "ms": 157,
           "outcome": "ok",
-          "attempt": 1
+          "attempt": 1,
+          "sqlKind": "select"
         },
         {
           "n": 35,
-          "atMs": 16425,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
+          "atMs": 15774,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 351,
+          "ms": 159,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 36,
+          "atMs": 15933,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 164,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 37,
+          "atMs": 16097,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 837,
           "outcome": "ok",
           "attempt": 1
         },
         {
-          "n": 36,
-          "atMs": 16776,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 185,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 37,
-          "atMs": 16961,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 177,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
           "n": 38,
-          "atMs": 17139,
+          "atMs": 16934,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
           "status": 200,
-          "ms": 938,
+          "ms": 333,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 39,
-          "atMs": 18077,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
+          "atMs": 17267,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 859,
+          "ms": 142,
           "outcome": "ok",
-          "attempt": 1
-        }
-      ]
-    },
-    {
-      "label": "read-back",
-      "startedAtMs": 27863,
-      "calls": [
+          "attempt": 1,
+          "sqlKind": "select"
+        },
         {
-          "n": 1,
-          "atMs": 0,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/settings",
+          "n": 40,
+          "atMs": 17409,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 1028,
+          "ms": 170,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 41,
+          "atMs": 17579,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 901,
           "outcome": "ok",
           "attempt": 1
         },
         {
-          "n": 2,
-          "atMs": 1029,
+          "n": 42,
+          "atMs": 18481,
           "method": "GET",
-          "path": "/accounts/{account}/workflows?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
           "status": 200,
-          "ms": 174,
+          "ms": 908,
           "outcome": "ok",
           "attempt": 1
         }
       ]
     },
     {
-      "label": "reader-before-second",
-      "startedAtMs": 29380,
+      "label": "reader-after-third",
+      "startedAtMs": 68888,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
           "status": 200,
           "ms": 365,
           "outcome": "ok",
@@ -465,86 +1444,7 @@
           "n": 2,
           "atMs": 365,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 493,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 3,
-          "atMs": 859,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 164,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 4,
-          "atMs": 1023,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 853,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 5,
-          "atMs": 1875,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 868,
-          "outcome": "ok",
-          "attempt": 1
-        }
-      ]
-    },
-    {
-      "label": "second-deploy",
-      "startedAtMs": 32123,
-      "calls": [
-        {
-          "n": 1,
-          "atMs": 0,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/subdomain",
-          "status": 200,
-          "ms": 856,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 2,
-          "atMs": 856,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 366,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 3,
-          "atMs": 1223,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 175,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 4,
-          "atMs": 1398,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 165,
           "outcome": "ok",
@@ -552,30 +1452,10 @@
           "sqlKind": "select"
         },
         {
-          "n": 5,
-          "atMs": 1563,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 837,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 6,
-          "atMs": 2400,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 1077,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 7,
-          "atMs": 3477,
+          "n": 3,
+          "atMs": 530,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 155,
           "outcome": "ok",
@@ -583,880 +1463,22 @@
           "sqlKind": "select"
         },
         {
-          "n": 8,
-          "atMs": 3632,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 157,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 9,
-          "atMs": 3789,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 148,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 10,
-          "atMs": 3937,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 164,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 11,
-          "atMs": 4101,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 179,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 12,
-          "atMs": 4279,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 143,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 13,
-          "atMs": 4423,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows?page=1&per_page=100",
-          "status": 200,
-          "ms": 165,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 14,
-          "atMs": 4588,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 355,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 15,
-          "atMs": 4944,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 178,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 16,
-          "atMs": 5122,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 152,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 17,
-          "atMs": 5275,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 162,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 18,
-          "atMs": 5437,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 162,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 19,
-          "atMs": 5599,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 172,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 20,
-          "atMs": 5772,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 865,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 21,
-          "atMs": 6637,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 158,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 22,
-          "atMs": 6795,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows?page=1&per_page=100",
-          "status": 200,
-          "ms": 169,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 23,
-          "atMs": 6964,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 158,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 24,
-          "atMs": 7122,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 195,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 25,
-          "atMs": 7317,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 145,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 26,
-          "atMs": 7462,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 872,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 27,
-          "atMs": 8334,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 373,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 28,
-          "atMs": 8707,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 170,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 29,
-          "atMs": 8877,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 151,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 30,
-          "atMs": 9028,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 832,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 31,
-          "atMs": 9860,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 817,
-          "outcome": "ok",
-          "attempt": 1
-        }
-      ]
-    },
-    {
-      "label": "reader-after-second",
-      "startedAtMs": 42800,
-      "calls": [
-        {
-          "n": 1,
-          "atMs": 0,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 386,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 2,
-          "atMs": 386,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 153,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 3,
-          "atMs": 539,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 149,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
           "n": 4,
-          "atMs": 687,
+          "atMs": 685,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 896,
+          "ms": 818,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 5,
-          "atMs": 1583,
+          "atMs": 1503,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
           "status": 200,
-          "ms": 858,
-          "outcome": "ok",
-          "attempt": 1
-        }
-      ]
-    },
-    {
-      "label": "reader-before-third",
-      "startedAtMs": 45568,
-      "calls": [
-        {
-          "n": 1,
-          "atMs": 0,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 339,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 2,
-          "atMs": 340,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 172,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 3,
-          "atMs": 512,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 154,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 4,
-          "atMs": 666,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 852,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 5,
-          "atMs": 1518,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 893,
-          "outcome": "ok",
-          "attempt": 1
-        }
-      ]
-    },
-    {
-      "label": "third-deploy",
-      "startedAtMs": 47979,
-      "calls": [
-        {
-          "n": 1,
-          "atMs": 0,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/subdomain",
-          "status": 200,
-          "ms": 827,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 2,
-          "atMs": 827,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 354,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 3,
-          "atMs": 1182,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 151,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 4,
-          "atMs": 1333,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 158,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 5,
-          "atMs": 1491,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 910,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 6,
-          "atMs": 2401,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 892,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 7,
-          "atMs": 3293,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 146,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 8,
-          "atMs": 3440,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 136,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 9,
-          "atMs": 3576,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 154,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 10,
-          "atMs": 3730,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 145,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 11,
-          "atMs": 3875,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 161,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 12,
-          "atMs": 4036,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 149,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 13,
-          "atMs": 4185,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 890,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 14,
-          "atMs": 5091,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/settings",
-          "status": 200,
-          "ms": 852,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 15,
-          "atMs": 5944,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows?page=1&per_page=100",
-          "status": 200,
-          "ms": 164,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 16,
-          "atMs": 6108,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 364,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 17,
-          "atMs": 6472,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 148,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 18,
-          "atMs": 6619,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 176,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 19,
-          "atMs": 6795,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 143,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 20,
-          "atMs": 6938,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 140,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 21,
-          "atMs": 7078,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 152,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 22,
-          "atMs": 7231,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 985,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 23,
-          "atMs": 8216,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 147,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 24,
-          "atMs": 8363,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 149,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 25,
-          "atMs": 8513,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/deployments",
-          "status": 200,
-          "ms": 860,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 26,
-          "atMs": 9385,
-          "method": "POST",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions",
-          "status": 200,
-          "ms": 2857,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 27,
-          "atMs": 12245,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/smoke/healthz",
-          "status": 200,
-          "ms": 173,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 28,
-          "atMs": 12418,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/smoke/readyz",
-          "status": 200,
-          "ms": 194,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 29,
-          "atMs": 12613,
-          "method": "POST",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/deployments",
-          "status": 200,
-          "ms": 1154,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 30,
-          "atMs": 13767,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows?page=1&per_page=100",
-          "status": 200,
-          "ms": 165,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 31,
-          "atMs": 13932,
-          "method": "PUT",
-          "path": "/accounts/{account}/workflows/projectx-poc-a75f9340-graphs",
-          "status": 200,
-          "ms": 2139,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 32,
-          "atMs": 16073,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 148,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 33,
-          "atMs": 16221,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 161,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 34,
-          "atMs": 16382,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 157,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 35,
-          "atMs": 16539,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 156,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 36,
-          "atMs": 16695,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 151,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 37,
-          "atMs": 16846,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 856,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 38,
-          "atMs": 17702,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 349,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 39,
-          "atMs": 18051,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 152,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 40,
-          "atMs": 18203,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 149,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 41,
-          "atMs": 18353,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 874,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 42,
-          "atMs": 19226,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 787,
-          "outcome": "ok",
-          "attempt": 1
-        }
-      ]
-    },
-    {
-      "label": "reader-after-third",
-      "startedAtMs": 67993,
-      "calls": [
-        {
-          "n": 1,
-          "atMs": 0,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 349,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 2,
-          "atMs": 349,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 143,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 3,
-          "atMs": 493,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 154,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 4,
-          "atMs": 647,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 825,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 5,
-          "atMs": 1472,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 829,
+          "ms": 1000,
           "outcome": "ok",
           "attempt": 1
         }
@@ -1464,7 +1486,7 @@
     },
     {
       "label": "fourth-deploy",
-      "startedAtMs": 72867,
+      "startedAtMs": 74282,
       "calls": [
         {
           "n": 1,
@@ -1472,25 +1494,25 @@
           "method": "GET",
           "path": "/accounts/{account}/workers/subdomain",
           "status": 200,
-          "ms": 912,
+          "ms": 878,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 2,
-          "atMs": 912,
+          "atMs": 878,
           "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
           "status": 200,
-          "ms": 358,
+          "ms": 353,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 3,
-          "atMs": 1270,
+          "atMs": 1231,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 160,
           "outcome": "ok",
@@ -1499,95 +1521,95 @@
         },
         {
           "n": 4,
-          "atMs": 1430,
+          "atMs": 1391,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 157,
+          "ms": 190,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 5,
-          "atMs": 1586,
+          "atMs": 1581,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 866,
+          "ms": 825,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 6,
-          "atMs": 2453,
+          "atMs": 2406,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
           "status": 200,
-          "ms": 853,
+          "ms": 959,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 7,
-          "atMs": 3306,
+          "atMs": 3365,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 155,
+          "ms": 173,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 8,
-          "atMs": 3461,
+          "atMs": 3539,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 268,
+          "ms": 182,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 9,
-          "atMs": 3729,
+          "atMs": 3721,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 138,
+          "ms": 206,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 10,
-          "atMs": 3867,
+          "atMs": 3927,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 200,
+          "ms": 192,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 11,
-          "atMs": 4068,
+          "atMs": 4119,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 161,
+          "ms": 175,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 12,
-          "atMs": 4229,
+          "atMs": 4294,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 168,
           "outcome": "ok",
@@ -1596,27 +1618,184 @@
         },
         {
           "n": 13,
-          "atMs": 4397,
+          "atMs": 4463,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 882,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 14,
+          "atMs": 5345,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/settings",
           "status": 200,
           "ms": 834,
           "outcome": "ok",
           "attempt": 1
         },
         {
-          "n": 14,
-          "atMs": 5231,
+          "n": 15,
+          "atMs": 6180,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/settings",
+          "path": "/accounts/{account}/workflows?page=1&per_page=100",
           "status": 200,
-          "ms": 838,
+          "ms": 155,
           "outcome": "ok",
           "attempt": 1
         },
         {
-          "n": 15,
-          "atMs": 6069,
+          "n": 16,
+          "atMs": 6335,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 360,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 17,
+          "atMs": 6695,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 181,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 18,
+          "atMs": 6877,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 180,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 19,
+          "atMs": 7057,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 169,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 20,
+          "atMs": 7227,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 166,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 21,
+          "atMs": 7393,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 154,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 22,
+          "atMs": 7547,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
+          "status": 200,
+          "ms": 863,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 23,
+          "atMs": 8410,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 206,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "select"
+        },
+        {
+          "n": 24,
+          "atMs": 8616,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 168,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 25,
+          "atMs": 8785,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/deployments",
+          "status": 200,
+          "ms": 795,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 26,
+          "atMs": 9591,
+          "method": "POST",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions",
+          "status": 200,
+          "ms": 2704,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 27,
+          "atMs": 12298,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/smoke/healthz",
+          "status": 200,
+          "ms": 147,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 28,
+          "atMs": 12446,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/smoke/readyz",
+          "status": 200,
+          "ms": 206,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 29,
+          "atMs": 12653,
+          "method": "POST",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/deployments",
+          "status": 200,
+          "ms": 1416,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 30,
+          "atMs": 14069,
           "method": "GET",
           "path": "/accounts/{account}/workflows?page=1&per_page=100",
           "status": 200,
@@ -1625,53 +1804,95 @@
           "attempt": 1
         },
         {
-          "n": 16,
-          "atMs": 6226,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
+          "n": 31,
+          "atMs": 14227,
+          "method": "PUT",
+          "path": "/accounts/{account}/workflows/projectx-poc-f7284faa-graphs",
           "status": 200,
-          "ms": 346,
+          "ms": 2022,
           "outcome": "ok",
           "attempt": 1
         },
         {
-          "n": 17,
-          "atMs": 6572,
+          "n": 32,
+          "atMs": 16251,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 165,
+          "ms": 150,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 33,
+          "atMs": 16402,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 152,
+          "outcome": "ok",
+          "attempt": 1,
+          "sqlKind": "write"
+        },
+        {
+          "n": 34,
+          "atMs": 16554,
+          "method": "POST",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
+          "status": 200,
+          "ms": 158,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
-          "n": 18,
-          "atMs": 6737,
+          "n": 35,
+          "atMs": 16712,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 147,
+          "ms": 170,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
-          "n": 19,
-          "atMs": 6884,
+          "n": 36,
+          "atMs": 16883,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 146,
+          "ms": 151,
           "outcome": "ok",
           "attempt": 1,
-          "sqlKind": "select"
+          "sqlKind": "write"
         },
         {
-          "n": 20,
-          "atMs": 7030,
+          "n": 37,
+          "atMs": 17034,
+          "method": "GET",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
+          "status": 200,
+          "ms": 1158,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 38,
+          "atMs": 18192,
+          "method": "GET",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
+          "status": 200,
+          "ms": 361,
+          "outcome": "ok",
+          "attempt": 1
+        },
+        {
+          "n": 39,
+          "atMs": 18553,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
           "ms": 144,
           "outcome": "ok",
@@ -1679,232 +1900,33 @@
           "sqlKind": "select"
         },
         {
-          "n": 21,
-          "atMs": 7174,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 151,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 22,
-          "atMs": 7325,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
-          "status": 200,
-          "ms": 851,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 23,
-          "atMs": 8176,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 153,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 24,
-          "atMs": 8329,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 145,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 25,
-          "atMs": 8474,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/deployments",
-          "status": 200,
-          "ms": 1017,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 26,
-          "atMs": 9500,
-          "method": "POST",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions",
-          "status": 200,
-          "ms": 2567,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 27,
-          "atMs": 12069,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/smoke/healthz",
-          "status": 200,
-          "ms": 322,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 28,
-          "atMs": 12392,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/smoke/readyz",
-          "status": 200,
-          "ms": 222,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 29,
-          "atMs": 12615,
-          "method": "POST",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/deployments",
-          "status": 200,
-          "ms": 996,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 30,
-          "atMs": 13612,
-          "method": "GET",
-          "path": "/accounts/{account}/workflows?page=1&per_page=100",
-          "status": 200,
-          "ms": 168,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 31,
-          "atMs": 13780,
-          "method": "PUT",
-          "path": "/accounts/{account}/workflows/projectx-poc-a75f9340-graphs",
-          "status": 200,
-          "ms": 1271,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 32,
-          "atMs": 15052,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 154,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 33,
-          "atMs": 15207,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 157,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 34,
-          "atMs": 15364,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 148,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 35,
-          "atMs": 15512,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 152,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
-          "n": 36,
-          "atMs": 15664,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 153,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "write"
-        },
-        {
-          "n": 37,
-          "atMs": 15817,
-          "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
-          "status": 200,
-          "ms": 862,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 38,
-          "atMs": 16679,
-          "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
-          "status": 200,
-          "ms": 354,
-          "outcome": "ok",
-          "attempt": 1
-        },
-        {
-          "n": 39,
-          "atMs": 17033,
-          "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
-          "status": 200,
-          "ms": 156,
-          "outcome": "ok",
-          "attempt": 1,
-          "sqlKind": "select"
-        },
-        {
           "n": 40,
-          "atMs": 17189,
+          "atMs": 18697,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 150,
+          "ms": 159,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 41,
-          "atMs": 17339,
+          "atMs": 18857,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 826,
+          "ms": 1041,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 42,
-          "atMs": 18165,
+          "atMs": 19897,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
           "status": 200,
-          "ms": 886,
+          "ms": 963,
           "outcome": "ok",
           "attempt": 1
         }
@@ -1912,57 +1934,57 @@
     },
     {
       "label": "reader-after-fourth",
-      "startedAtMs": 91918,
+      "startedAtMs": 95142,
       "calls": [
         {
           "n": 1,
           "atMs": 0,
           "method": "GET",
-          "path": "/accounts/{account}/d1/database?name=projectx-poc-a75f9340-db&page=1&per_page=100",
+          "path": "/accounts/{account}/d1/database?name=projectx-poc-f7284faa-db&page=1&per_page=100",
           "status": 200,
-          "ms": 345,
+          "ms": 350,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 2,
-          "atMs": 345,
+          "atMs": 350,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 144,
+          "ms": 178,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 3,
-          "atMs": 489,
+          "atMs": 528,
           "method": "POST",
-          "path": "/accounts/{account}/d1/database/16cda635-8961-4179-a76c-1960882d56f6/query",
+          "path": "/accounts/{account}/d1/database/cc7ae1f7-fa98-4ab6-bf60-81144504318e/query",
           "status": 200,
-          "ms": 150,
+          "ms": 160,
           "outcome": "ok",
           "attempt": 1,
           "sqlKind": "select"
         },
         {
           "n": 4,
-          "atMs": 639,
+          "atMs": 688,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/versions?page=1&per_page=100",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/versions?page=1&per_page=100",
           "status": 200,
-          "ms": 822,
+          "ms": 871,
           "outcome": "ok",
           "attempt": 1
         },
         {
           "n": 5,
-          "atMs": 1461,
+          "atMs": 1559,
           "method": "GET",
-          "path": "/accounts/{account}/workers/scripts/projectx-poc-a75f9340/subdomain",
+          "path": "/accounts/{account}/workers/scripts/projectx-poc-f7284faa/subdomain",
           "status": 200,
-          "ms": 853,
+          "ms": 904,
           "outcome": "ok",
           "attempt": 1
         }
@@ -1972,515 +1994,497 @@
   "urlEvents": [
     {
       "n": 1,
-      "atMs": 19653,
-      "ms": 253,
-      "phase": "wait-for-address",
-      "method": "GET",
-      "path": "/demo",
-      "status": 404
-    },
-    {
-      "n": 2,
-      "atMs": 20915,
-      "ms": 67,
-      "phase": "wait-for-address",
-      "method": "GET",
-      "path": "/demo",
-      "status": 404
-    },
-    {
-      "n": 3,
-      "atMs": 21991,
-      "ms": 67,
+      "atMs": 19892,
+      "ms": 392,
       "phase": "wait-for-address",
       "method": "GET",
       "path": "/demo",
       "status": 200
     },
     {
+      "n": 2,
+      "atMs": 20348,
+      "ms": 152,
+      "phase": "first-check-1",
+      "method": "POST",
+      "path": "/api/workspaces",
+      "status": 201
+    },
+    {
+      "n": 3,
+      "atMs": 20501,
+      "ms": 904,
+      "phase": "first-check-1",
+      "method": "POST",
+      "path": "/api/workspaces",
+      "status": 201
+    },
+    {
       "n": 4,
-      "atMs": 22129,
-      "ms": 74,
-      "phase": "first-check-1",
-      "method": "POST",
-      "path": "/api/workspaces",
-      "status": 404
-    },
-    {
-      "n": 5,
-      "atMs": 22204,
-      "ms": 68,
-      "phase": "first-check-1",
-      "method": "POST",
-      "path": "/api/workspaces",
-      "status": 404
-    },
-    {
-      "n": 6,
-      "atMs": 22272,
-      "ms": 47,
+      "atMs": 21405,
+      "ms": 385,
       "phase": "first-check-1",
       "method": "GET",
       "path": "/api/wallet",
+      "status": 200
+    },
+    {
+      "n": 5,
+      "atMs": 21792,
+      "ms": 337,
+      "phase": "first-check-1",
+      "method": "POST",
+      "path": "/api/invoices",
+      "status": 201
+    },
+    {
+      "n": 6,
+      "atMs": 22129,
+      "ms": 38,
+      "phase": "first-check-1",
+      "method": "GET",
+      "path": "/api/invoices/6b198c29-c853-400d-986e-47e99defbf6a",
       "status": 404
     },
     {
       "n": 7,
-      "atMs": 22320,
-      "ms": 47,
+      "atMs": 22168,
+      "ms": 341,
       "phase": "first-check-1",
-      "method": "POST",
+      "method": "GET",
       "path": "/api/invoices",
-      "status": 404
+      "status": 200
     },
     {
       "n": 8,
-      "atMs": 22368,
-      "ms": 59,
+      "atMs": 22509,
+      "ms": 293,
       "phase": "first-check-1",
       "method": "GET",
-      "path": "/api/invoices/none",
-      "status": 404
+      "path": "/api/invoices",
+      "status": 200
     },
     {
       "n": 9,
-      "atMs": 22428,
-      "ms": 178,
+      "atMs": 22802,
+      "ms": 277,
       "phase": "first-check-1",
       "method": "GET",
-      "path": "/api/invoices",
-      "status": 400
+      "path": "/api/invoices/6b198c29-c853-400d-986e-47e99defbf6a",
+      "status": 404
     },
     {
       "n": 10,
-      "atMs": 22606,
-      "ms": 182,
+      "atMs": 23081,
+      "ms": 117,
+      "phase": "first-check-1",
+      "method": "GET",
+      "path": "/api/invoices",
+      "status": 403
+    },
+    {
+      "n": 11,
+      "atMs": 23198,
+      "ms": 41,
       "phase": "first-check-1",
       "method": "GET",
       "path": "/api/invoices",
       "status": 404
     },
     {
-      "n": 11,
-      "atMs": 22790,
-      "ms": 50,
-      "phase": "first-check-1",
-      "method": "GET",
-      "path": "/api/invoices/none",
-      "status": 400
-    },
-    {
       "n": 12,
-      "atMs": 22841,
-      "ms": 83,
-      "phase": "first-check-1",
-      "method": "GET",
-      "path": "/api/invoices",
-      "status": 400
+      "atMs": 24254,
+      "ms": 132,
+      "phase": "first-check-2",
+      "method": "POST",
+      "path": "/api/workspaces",
+      "status": 201
     },
     {
       "n": 13,
-      "atMs": 22924,
-      "ms": 66,
-      "phase": "first-check-1",
-      "method": "GET",
-      "path": "/api/invoices",
+      "atMs": 24387,
+      "ms": 51,
+      "phase": "first-check-2",
+      "method": "POST",
+      "path": "/api/workspaces",
       "status": 404
     },
     {
       "n": 14,
-      "atMs": 23992,
-      "ms": 52,
-      "phase": "first-check-2",
-      "method": "POST",
-      "path": "/api/workspaces",
-      "status": 404
-    },
-    {
-      "n": 15,
-      "atMs": 24046,
-      "ms": 62,
-      "phase": "first-check-2",
-      "method": "POST",
-      "path": "/api/workspaces",
-      "status": 404
-    },
-    {
-      "n": 16,
-      "atMs": 24110,
-      "ms": 46,
+      "atMs": 24441,
+      "ms": 303,
       "phase": "first-check-2",
       "method": "GET",
       "path": "/api/wallet",
-      "status": 404
+      "status": 200
     },
     {
-      "n": 17,
-      "atMs": 24157,
-      "ms": 48,
+      "n": 15,
+      "atMs": 24745,
+      "ms": 355,
       "phase": "first-check-2",
       "method": "POST",
       "path": "/api/invoices",
-      "status": 404
+      "status": 201
     },
     {
-      "n": 18,
-      "atMs": 24207,
-      "ms": 61,
+      "n": 16,
+      "atMs": 25100,
+      "ms": 411,
       "phase": "first-check-2",
       "method": "GET",
-      "path": "/api/invoices/none",
-      "status": 404
+      "path": "/api/invoices/0f67456e-bcbb-4925-b0e4-de0430e1e907",
+      "status": 200
     },
     {
-      "n": 19,
-      "atMs": 24269,
-      "ms": 164,
+      "n": 17,
+      "atMs": 25512,
+      "ms": 336,
       "phase": "first-check-2",
       "method": "GET",
       "path": "/api/invoices",
+      "status": 200
+    },
+    {
+      "n": 18,
+      "atMs": 25849,
+      "ms": 40,
+      "phase": "first-check-2",
+      "method": "GET",
+      "path": "/api/invoices",
+      "status": 400
+    },
+    {
+      "n": 19,
+      "atMs": 25889,
+      "ms": 561,
+      "phase": "first-check-2",
+      "method": "GET",
+      "path": "/api/invoices/0f67456e-bcbb-4925-b0e4-de0430e1e907",
       "status": 400
     },
     {
       "n": 20,
-      "atMs": 24433,
-      "ms": 97,
+      "atMs": 26450,
+      "ms": 118,
       "phase": "first-check-2",
       "method": "GET",
       "path": "/api/invoices",
-      "status": 400
+      "status": 403
     },
     {
       "n": 21,
-      "atMs": 24530,
-      "ms": 61,
+      "atMs": 26569,
+      "ms": 41,
       "phase": "first-check-2",
       "method": "GET",
-      "path": "/api/invoices/none",
+      "path": "/api/invoices",
       "status": 404
     },
     {
       "n": 22,
-      "atMs": 24593,
-      "ms": 46,
-      "phase": "first-check-2",
-      "method": "GET",
-      "path": "/api/invoices",
-      "status": 400
-    },
-    {
-      "n": 23,
-      "atMs": 24640,
-      "ms": 82,
-      "phase": "first-check-2",
-      "method": "GET",
-      "path": "/api/invoices",
-      "status": 401
-    },
-    {
-      "n": 24,
-      "atMs": 25724,
-      "ms": 120,
+      "atMs": 27624,
+      "ms": 134,
       "phase": "first-check-3",
       "method": "POST",
       "path": "/api/workspaces",
       "status": 201
     },
     {
-      "n": 25,
-      "atMs": 25844,
-      "ms": 125,
+      "n": 23,
+      "atMs": 27758,
+      "ms": 141,
       "phase": "first-check-3",
       "method": "POST",
       "path": "/api/workspaces",
+      "status": 201
+    },
+    {
+      "n": 24,
+      "atMs": 27900,
+      "ms": 317,
+      "phase": "first-check-3",
+      "method": "GET",
+      "path": "/api/wallet",
+      "status": 200
+    },
+    {
+      "n": 25,
+      "atMs": 28217,
+      "ms": 358,
+      "phase": "first-check-3",
+      "method": "POST",
+      "path": "/api/invoices",
       "status": 201
     },
     {
       "n": 26,
-      "atMs": 25970,
-      "ms": 349,
+      "atMs": 28576,
+      "ms": 300,
       "phase": "first-check-3",
       "method": "GET",
-      "path": "/api/wallet",
+      "path": "/api/invoices/74ede862-88f2-42c6-ba37-1c77755363e1",
       "status": 200
     },
     {
       "n": 27,
-      "atMs": 26320,
-      "ms": 301,
+      "atMs": 28876,
+      "ms": 313,
       "phase": "first-check-3",
-      "method": "POST",
+      "method": "GET",
       "path": "/api/invoices",
-      "status": 201
+      "status": 200
     },
     {
       "n": 28,
-      "atMs": 26622,
-      "ms": 204,
+      "atMs": 29191,
+      "ms": 322,
       "phase": "first-check-3",
       "method": "GET",
-      "path": "/api/invoices/4f2d527a-937e-4a2e-9bf4-4ff0b3deaa4b",
+      "path": "/api/invoices",
       "status": 200
     },
     {
       "n": 29,
-      "atMs": 26829,
-      "ms": 318,
+      "atMs": 29513,
+      "ms": 177,
       "phase": "first-check-3",
       "method": "GET",
-      "path": "/api/invoices",
-      "status": 200
-    },
-    {
-      "n": 30,
-      "atMs": 27147,
-      "ms": 309,
-      "phase": "first-check-3",
-      "method": "GET",
-      "path": "/api/invoices",
-      "status": 200
-    },
-    {
-      "n": 31,
-      "atMs": 27457,
-      "ms": 207,
-      "phase": "first-check-3",
-      "method": "GET",
-      "path": "/api/invoices/4f2d527a-937e-4a2e-9bf4-4ff0b3deaa4b",
+      "path": "/api/invoices/74ede862-88f2-42c6-ba37-1c77755363e1",
       "status": 404
     },
     {
-      "n": 32,
-      "atMs": 27664,
-      "ms": 114,
+      "n": 30,
+      "atMs": 29692,
+      "ms": 130,
       "phase": "first-check-3",
       "method": "GET",
       "path": "/api/invoices",
       "status": 403
     },
     {
-      "n": 33,
-      "atMs": 27779,
-      "ms": 84,
+      "n": 31,
+      "atMs": 29822,
+      "ms": 89,
       "phase": "first-check-3",
       "method": "GET",
       "path": "/api/invoices",
       "status": 401
     },
     {
-      "n": 34,
-      "atMs": 70294,
-      "ms": 377,
+      "n": 32,
+      "atMs": 71392,
+      "ms": 675,
       "phase": "third-check",
       "method": "POST",
       "path": "/api/workspaces",
       "status": 201
     },
     {
-      "n": 35,
-      "atMs": 70671,
-      "ms": 359,
+      "n": 33,
+      "atMs": 72067,
+      "ms": 360,
       "phase": "third-check",
       "method": "POST",
       "path": "/api/workspaces",
+      "status": 201
+    },
+    {
+      "n": 34,
+      "atMs": 72428,
+      "ms": 388,
+      "phase": "third-check",
+      "method": "GET",
+      "path": "/api/wallet",
+      "status": 200
+    },
+    {
+      "n": 35,
+      "atMs": 72816,
+      "ms": 306,
+      "phase": "third-check",
+      "method": "POST",
+      "path": "/api/invoices",
       "status": 201
     },
     {
       "n": 36,
-      "atMs": 71031,
-      "ms": 333,
+      "atMs": 73123,
+      "ms": 232,
       "phase": "third-check",
       "method": "GET",
-      "path": "/api/wallet",
+      "path": "/api/invoices/6bcb2449-4586-44fd-98bf-e5c45c0dc0a1",
       "status": 200
     },
     {
       "n": 37,
-      "atMs": 71365,
-      "ms": 324,
+      "atMs": 73356,
+      "ms": 309,
       "phase": "third-check",
-      "method": "POST",
+      "method": "GET",
       "path": "/api/invoices",
-      "status": 201
+      "status": 200
     },
     {
       "n": 38,
-      "atMs": 71689,
-      "ms": 182,
+      "atMs": 73666,
+      "ms": 285,
       "phase": "third-check",
       "method": "GET",
-      "path": "/api/invoices/19e7d163-e457-4f0d-b87b-8895b9fc6e72",
+      "path": "/api/invoices",
       "status": 200
     },
     {
       "n": 39,
-      "atMs": 71871,
-      "ms": 328,
+      "atMs": 73952,
+      "ms": 168,
       "phase": "third-check",
       "method": "GET",
-      "path": "/api/invoices",
-      "status": 200
-    },
-    {
-      "n": 40,
-      "atMs": 72200,
-      "ms": 317,
-      "phase": "third-check",
-      "method": "GET",
-      "path": "/api/invoices",
-      "status": 200
-    },
-    {
-      "n": 41,
-      "atMs": 72517,
-      "ms": 186,
-      "phase": "third-check",
-      "method": "GET",
-      "path": "/api/invoices/19e7d163-e457-4f0d-b87b-8895b9fc6e72",
+      "path": "/api/invoices/6bcb2449-4586-44fd-98bf-e5c45c0dc0a1",
       "status": 404
     },
     {
-      "n": 42,
-      "atMs": 72705,
-      "ms": 113,
+      "n": 40,
+      "atMs": 74122,
+      "ms": 116,
       "phase": "third-check",
       "method": "GET",
       "path": "/api/invoices",
       "status": 403
     },
     {
-      "n": 43,
-      "atMs": 72818,
-      "ms": 48,
+      "n": 41,
+      "atMs": 74238,
+      "ms": 44,
       "phase": "third-check",
       "method": "GET",
       "path": "/api/invoices",
       "status": 401
     },
     {
-      "n": 44,
-      "atMs": 94232,
-      "ms": 381,
+      "n": 42,
+      "atMs": 97606,
+      "ms": 400,
       "phase": "fourth-check",
       "method": "POST",
       "path": "/api/workspaces",
       "status": 201
     },
     {
-      "n": 45,
-      "atMs": 94613,
-      "ms": 501,
+      "n": 43,
+      "atMs": 98007,
+      "ms": 291,
       "phase": "fourth-check",
       "method": "POST",
       "path": "/api/workspaces",
+      "status": 201
+    },
+    {
+      "n": 44,
+      "atMs": 98298,
+      "ms": 397,
+      "phase": "fourth-check",
+      "method": "GET",
+      "path": "/api/wallet",
+      "status": 200
+    },
+    {
+      "n": 45,
+      "atMs": 98696,
+      "ms": 340,
+      "phase": "fourth-check",
+      "method": "POST",
+      "path": "/api/invoices",
       "status": 201
     },
     {
       "n": 46,
-      "atMs": 95115,
-      "ms": 342,
+      "atMs": 99037,
+      "ms": 217,
       "phase": "fourth-check",
       "method": "GET",
-      "path": "/api/wallet",
+      "path": "/api/invoices/b84c10ca-fbb7-4624-80f2-06a0169a44bd",
       "status": 200
     },
     {
       "n": 47,
-      "atMs": 95457,
-      "ms": 337,
+      "atMs": 99255,
+      "ms": 351,
       "phase": "fourth-check",
-      "method": "POST",
+      "method": "GET",
       "path": "/api/invoices",
-      "status": 201
+      "status": 200
     },
     {
       "n": 48,
-      "atMs": 95794,
-      "ms": 198,
+      "atMs": 99607,
+      "ms": 339,
       "phase": "fourth-check",
       "method": "GET",
-      "path": "/api/invoices/09adad43-2637-4924-925f-2305f7a64d31",
+      "path": "/api/invoices",
       "status": 200
     },
     {
       "n": 49,
-      "atMs": 95994,
-      "ms": 328,
+      "atMs": 99946,
+      "ms": 179,
       "phase": "fourth-check",
       "method": "GET",
-      "path": "/api/invoices",
-      "status": 200
-    },
-    {
-      "n": 50,
-      "atMs": 96323,
-      "ms": 299,
-      "phase": "fourth-check",
-      "method": "GET",
-      "path": "/api/invoices",
-      "status": 200
-    },
-    {
-      "n": 51,
-      "atMs": 96623,
-      "ms": 201,
-      "phase": "fourth-check",
-      "method": "GET",
-      "path": "/api/invoices/09adad43-2637-4924-925f-2305f7a64d31",
+      "path": "/api/invoices/b84c10ca-fbb7-4624-80f2-06a0169a44bd",
       "status": 404
     },
     {
-      "n": 52,
-      "atMs": 96824,
-      "ms": 127,
+      "n": 50,
+      "atMs": 100126,
+      "ms": 123,
       "phase": "fourth-check",
       "method": "GET",
       "path": "/api/invoices",
       "status": 403
     },
     {
-      "n": 53,
-      "atMs": 96952,
-      "ms": 56,
+      "n": 51,
+      "atMs": 100249,
+      "ms": 57,
       "phase": "fourth-check",
       "method": "GET",
       "path": "/api/invoices",
       "status": 401
     },
     {
-      "n": 54,
-      "atMs": 97008,
-      "ms": 72,
+      "n": 52,
+      "atMs": 100306,
+      "ms": 50,
       "phase": "gate",
       "note": "no-key",
       "method": "GET",
       "path": "/api/invoices",
+      "status": 401
+    },
+    {
+      "n": 53,
+      "atMs": 100357,
+      "ms": 62,
+      "phase": "gate",
+      "note": "no-key",
+      "method": "GET",
+      "path": "/api/wallet",
+      "status": 401
+    },
+    {
+      "n": 54,
+      "atMs": 100419,
+      "ms": 46,
+      "phase": "gate",
+      "note": "no-key",
+      "method": "GET",
+      "path": "/poc/graphs/x",
       "status": 401
     },
     {
       "n": 55,
-      "atMs": 97080,
-      "ms": 52,
-      "phase": "gate",
-      "note": "no-key",
-      "method": "GET",
-      "path": "/api/wallet",
-      "status": 401
-    },
-    {
-      "n": 56,
-      "atMs": 97132,
-      "ms": 109,
-      "phase": "gate",
-      "note": "no-key",
-      "method": "GET",
-      "path": "/poc/graphs/x",
-      "status": 401
-    },
-    {
-      "n": 57,
-      "atMs": 97241,
-      "ms": 66,
+      "atMs": 100465,
+      "ms": 62,
       "phase": "gate",
       "note": "no-key",
       "method": "POST",
@@ -2488,9 +2492,9 @@
       "status": 401
     },
     {
-      "n": 58,
-      "atMs": 97307,
-      "ms": 80,
+      "n": 56,
+      "atMs": 100528,
+      "ms": 74,
       "phase": "gate",
       "note": "no-key",
       "method": "GET",
@@ -2498,9 +2502,9 @@
       "status": 401
     },
     {
-      "n": 59,
-      "atMs": 97387,
-      "ms": 52,
+      "n": 57,
+      "atMs": 100602,
+      "ms": 44,
       "phase": "gate",
       "note": "wrong-key",
       "method": "GET",
@@ -2508,9 +2512,9 @@
       "status": 401
     },
     {
-      "n": 60,
-      "atMs": 97439,
-      "ms": 77,
+      "n": 58,
+      "atMs": 100646,
+      "ms": 42,
       "phase": "gate",
       "note": "wrong-key",
       "method": "GET",
@@ -2518,9 +2522,9 @@
       "status": 401
     },
     {
-      "n": 61,
-      "atMs": 97516,
-      "ms": 54,
+      "n": 59,
+      "atMs": 100689,
+      "ms": 58,
       "phase": "gate",
       "note": "wrong-key",
       "method": "GET",
@@ -2528,9 +2532,9 @@
       "status": 401
     },
     {
-      "n": 62,
-      "atMs": 97570,
-      "ms": 88,
+      "n": 60,
+      "atMs": 100748,
+      "ms": 47,
       "phase": "gate",
       "note": "wrong-key",
       "method": "POST",
@@ -2538,9 +2542,9 @@
       "status": 401
     },
     {
-      "n": 63,
-      "atMs": 97658,
-      "ms": 68,
+      "n": 61,
+      "atMs": 100795,
+      "ms": 57,
       "phase": "gate",
       "note": "wrong-key",
       "method": "GET",
@@ -2548,9 +2552,9 @@
       "status": 401
     },
     {
-      "n": 64,
-      "atMs": 97727,
-      "ms": 55,
+      "n": 62,
+      "atMs": 100853,
+      "ms": 57,
       "phase": "gate",
       "note": "demo-open",
       "method": "GET",
@@ -2558,9 +2562,9 @@
       "status": 200
     },
     {
-      "n": 65,
-      "atMs": 97876,
-      "ms": 80,
+      "n": 63,
+      "atMs": 101021,
+      "ms": 74,
       "phase": "gate",
       "note": "demo-post-refused",
       "method": "POST",
@@ -2570,22 +2574,22 @@
   ],
   "facts": {
     "names": {
-      "suffix": "a75f9340",
-      "script": "projectx-poc-a75f9340",
-      "database": "projectx-poc-a75f9340-db",
-      "workflow": "projectx-poc-a75f9340-graphs"
+      "suffix": "f7284faa",
+      "script": "projectx-poc-f7284faa",
+      "database": "projectx-poc-f7284faa-db",
+      "workflow": "projectx-poc-f7284faa-graphs"
     },
-    "url": "https://projectx-poc-a75f9340.<account-subdomain>.workers.dev",
+    "url": "https://projectx-poc-f7284faa.<account-subdomain>.workers.dev",
     "builds": {
       "base": {
-        "sha256": "767e2e605b4c3f8f39869c1ab07a79e220fc39efac3058939e196a5c0b6b02e5",
-        "bytes": 2665024
+        "sha256": "548ac652c33cb6202edd8269f82b8349837fa2e9a147b941bf425ea27de8b670",
+        "bytes": 2721788
       },
       "rebuilt": {
-        "sha256": "767e2e605b4c3f8f39869c1ab07a79e220fc39efac3058939e196a5c0b6b02e5"
+        "sha256": "548ac652c33cb6202edd8269f82b8349837fa2e9a147b941bf425ea27de8b670"
       },
       "changed": {
-        "sha256": "af1ea123865af57d28b4c8997ffc52db01b5d6db8022e20c958eb0fd2e87edba"
+        "sha256": "178169fee8ab82a05e1df5538fdf97fe2b99cdd772118d70b1ad1c8a18be83d5"
       }
     },
     "runs": {
@@ -2604,18 +2608,19 @@
           "migration_applied",
           "migration_applied",
           "migration_applied",
+          "migration_applied",
           "script_uploaded",
           "workflow_registered",
           "address_enabled"
         ],
-        "uploadFingerprint": "c49e4725a288f1ec544ae053b724c5d33632a760970fc5511123d926d45c9f31",
-        "bundleSha256": "767e2e605b4c3f8f39869c1ab07a79e220fc39efac3058939e196a5c0b6b02e5"
+        "uploadFingerprint": "6bdaf02a402a2d8875683fa7c6a60ccb2d0ebc331b488956ccd79c9b49a5070f",
+        "bundleSha256": "548ac652c33cb6202edd8269f82b8349837fa2e9a147b941bf425ea27de8b670"
       },
       "second": {
         "client": "second-deploy",
         "changes": [],
-        "uploadFingerprint": "c49e4725a288f1ec544ae053b724c5d33632a760970fc5511123d926d45c9f31",
-        "bundleSha256": "767e2e605b4c3f8f39869c1ab07a79e220fc39efac3058939e196a5c0b6b02e5"
+        "uploadFingerprint": "6bdaf02a402a2d8875683fa7c6a60ccb2d0ebc331b488956ccd79c9b49a5070f",
+        "bundleSha256": "548ac652c33cb6202edd8269f82b8349837fa2e9a147b941bf425ea27de8b670"
       },
       "third": {
         "client": "third-deploy",
@@ -2623,8 +2628,8 @@
           "script_uploaded",
           "workflow_registered"
         ],
-        "uploadFingerprint": "b6fb33a741a658621624f721c7bd78185123b44441a28d8aac4b7aa5705bbcaa",
-        "bundleSha256": "af1ea123865af57d28b4c8997ffc52db01b5d6db8022e20c958eb0fd2e87edba"
+        "uploadFingerprint": "52720ea68d84a47b896f2ad2d55ec648b5574941a8f3d78b395efac9537e98fd",
+        "bundleSha256": "178169fee8ab82a05e1df5538fdf97fe2b99cdd772118d70b1ad1c8a18be83d5"
       },
       "fourth": {
         "client": "fourth-deploy",
@@ -2632,8 +2637,8 @@
           "script_uploaded",
           "workflow_registered"
         ],
-        "uploadFingerprint": "c49e4725a288f1ec544ae053b724c5d33632a760970fc5511123d926d45c9f31",
-        "bundleSha256": "767e2e605b4c3f8f39869c1ab07a79e220fc39efac3058939e196a5c0b6b02e5"
+        "uploadFingerprint": "6bdaf02a402a2d8875683fa7c6a60ccb2d0ebc331b488956ccd79c9b49a5070f",
+        "bundleSha256": "548ac652c33cb6202edd8269f82b8349837fa2e9a147b941bf425ea27de8b670"
       }
     },
     "upload": {
@@ -2648,7 +2653,7 @@
         {
           "type": "workflow",
           "name": "GRAPH_RUNNER",
-          "workflowName": "projectx-poc-a75f9340-graphs",
+          "workflowName": "projectx-poc-f7284faa-graphs",
           "className": "GraphRunner"
         },
         {
@@ -2673,12 +2678,12 @@
         }
       ],
       "workflowsListed": [
-        "projectx-poc-a75f9340-graphs"
+        "projectx-poc-f7284faa-graphs"
       ]
     },
     "readings": {
       "beforeSecond": {
-        "databaseId": "16cda635-8961-4179-a76c-1960882d56f6",
+        "databaseId": "cc7ae1f7-fa98-4ab6-bf60-81144504318e",
         "appliedMigrations": [
           "0001_multi-workspace__0001_multi_workspace.sql",
           "0002_multi-workspace__0002_invite_email_expiry.sql",
@@ -2686,17 +2691,18 @@
           "0004_credit-wallet__0002_workspace_scoped_idempotency.sql",
           "0005_credit-wallet__0003_order_currency.sql",
           "0006_credit-wallet__0004_milli_credits.sql",
-          "0007_entity__invoices.sql",
-          "0008_shell__px_rate_limits.sql",
+          "0007_credit-wallet__0005_paid_credits.sql",
+          "0008_entity__invoices.sql",
+          "0009_shell__px_rate_limits.sql",
           "9000_poc_graphs.sql",
           "9002_poc_graphs_workspace.sql"
         ],
-        "latestVersionId": "e6643aec-fbd4-4235-a937-e418dbaf3486",
+        "latestVersionId": "59dcd755-e786-4b80-9cb8-06456edc1433",
         "versionCount": 1,
         "addressEnabled": true
       },
       "afterSecond": {
-        "databaseId": "16cda635-8961-4179-a76c-1960882d56f6",
+        "databaseId": "cc7ae1f7-fa98-4ab6-bf60-81144504318e",
         "appliedMigrations": [
           "0001_multi-workspace__0001_multi_workspace.sql",
           "0002_multi-workspace__0002_invite_email_expiry.sql",
@@ -2704,17 +2710,18 @@
           "0004_credit-wallet__0002_workspace_scoped_idempotency.sql",
           "0005_credit-wallet__0003_order_currency.sql",
           "0006_credit-wallet__0004_milli_credits.sql",
-          "0007_entity__invoices.sql",
-          "0008_shell__px_rate_limits.sql",
+          "0007_credit-wallet__0005_paid_credits.sql",
+          "0008_entity__invoices.sql",
+          "0009_shell__px_rate_limits.sql",
           "9000_poc_graphs.sql",
           "9002_poc_graphs_workspace.sql"
         ],
-        "latestVersionId": "e6643aec-fbd4-4235-a937-e418dbaf3486",
+        "latestVersionId": "59dcd755-e786-4b80-9cb8-06456edc1433",
         "versionCount": 1,
         "addressEnabled": true
       },
       "beforeThird": {
-        "databaseId": "16cda635-8961-4179-a76c-1960882d56f6",
+        "databaseId": "cc7ae1f7-fa98-4ab6-bf60-81144504318e",
         "appliedMigrations": [
           "0001_multi-workspace__0001_multi_workspace.sql",
           "0002_multi-workspace__0002_invite_email_expiry.sql",
@@ -2722,17 +2729,18 @@
           "0004_credit-wallet__0002_workspace_scoped_idempotency.sql",
           "0005_credit-wallet__0003_order_currency.sql",
           "0006_credit-wallet__0004_milli_credits.sql",
-          "0007_entity__invoices.sql",
-          "0008_shell__px_rate_limits.sql",
+          "0007_credit-wallet__0005_paid_credits.sql",
+          "0008_entity__invoices.sql",
+          "0009_shell__px_rate_limits.sql",
           "9000_poc_graphs.sql",
           "9002_poc_graphs_workspace.sql"
         ],
-        "latestVersionId": "e6643aec-fbd4-4235-a937-e418dbaf3486",
+        "latestVersionId": "59dcd755-e786-4b80-9cb8-06456edc1433",
         "versionCount": 1,
         "addressEnabled": true
       },
       "afterThird": {
-        "databaseId": "16cda635-8961-4179-a76c-1960882d56f6",
+        "databaseId": "cc7ae1f7-fa98-4ab6-bf60-81144504318e",
         "appliedMigrations": [
           "0001_multi-workspace__0001_multi_workspace.sql",
           "0002_multi-workspace__0002_invite_email_expiry.sql",
@@ -2740,17 +2748,18 @@
           "0004_credit-wallet__0002_workspace_scoped_idempotency.sql",
           "0005_credit-wallet__0003_order_currency.sql",
           "0006_credit-wallet__0004_milli_credits.sql",
-          "0007_entity__invoices.sql",
-          "0008_shell__px_rate_limits.sql",
+          "0007_credit-wallet__0005_paid_credits.sql",
+          "0008_entity__invoices.sql",
+          "0009_shell__px_rate_limits.sql",
           "9000_poc_graphs.sql",
           "9002_poc_graphs_workspace.sql"
         ],
-        "latestVersionId": "536243bd-91a9-4347-a51f-7a1acea2455e",
+        "latestVersionId": "41080847-d552-4003-b329-c9f9dcf756a3",
         "versionCount": 2,
         "addressEnabled": true
       },
       "afterFourth": {
-        "databaseId": "16cda635-8961-4179-a76c-1960882d56f6",
+        "databaseId": "cc7ae1f7-fa98-4ab6-bf60-81144504318e",
         "appliedMigrations": [
           "0001_multi-workspace__0001_multi_workspace.sql",
           "0002_multi-workspace__0002_invite_email_expiry.sql",
@@ -2758,12 +2767,13 @@
           "0004_credit-wallet__0002_workspace_scoped_idempotency.sql",
           "0005_credit-wallet__0003_order_currency.sql",
           "0006_credit-wallet__0004_milli_credits.sql",
-          "0007_entity__invoices.sql",
-          "0008_shell__px_rate_limits.sql",
+          "0007_credit-wallet__0005_paid_credits.sql",
+          "0008_entity__invoices.sql",
+          "0009_shell__px_rate_limits.sql",
           "9000_poc_graphs.sql",
           "9002_poc_graphs_workspace.sql"
         ],
-        "latestVersionId": "7d8f42e2-d697-42d0-a29f-f469f055d770",
+        "latestVersionId": "8695e3fc-0f5e-4b66-8d77-60420cff93d0",
         "versionCount": 3,
         "addressEnabled": true
       }
@@ -2997,70 +3007,70 @@
       {
         "n": 1,
         "phase": "build",
-        "atMs": 716,
+        "atMs": 730,
         "outcome": "ok",
-        "detail": "bundle 767e2e605b4c, 2665024 bytes"
+        "detail": "bundle 548ac652c33c, 2721788 bytes"
       },
       {
         "n": 2,
         "phase": "first deploy",
-        "atMs": 19653,
+        "atMs": 19892,
         "outcome": "ok",
-        "detail": "database_created, bookkeeping_created, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, script_uploaded, workflow_registered, address_enabled"
+        "detail": "database_created, bookkeeping_created, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, migration_applied, script_uploaded, workflow_registered, address_enabled"
       },
       {
         "n": 3,
         "phase": "address answers",
-        "atMs": 22128,
+        "atMs": 20348,
         "outcome": "ok",
-        "detail": "GET /demo after 3 request(s)"
+        "detail": "GET /demo after 1 request(s)"
       },
       {
         "n": 4,
         "phase": "scripted check",
-        "atMs": 22991,
+        "atMs": 23242,
         "outcome": "failed",
         "detail": "try 1: answers differ from the expected ones"
       },
       {
         "n": 5,
         "phase": "scripted check",
-        "atMs": 24722,
+        "atMs": 26612,
         "outcome": "failed",
         "detail": "try 2: answers differ from the expected ones"
       },
       {
         "n": 6,
         "phase": "scripted check",
-        "atMs": 27863,
+        "atMs": 29912,
         "outcome": "ok",
         "detail": "answered correctly on try 3"
       },
       {
         "n": 7,
         "phase": "second run",
-        "atMs": 45242,
+        "atMs": 46665,
         "outcome": "ok",
         "detail": "0 change(s) reported"
       },
       {
         "n": 8,
         "phase": "third run (one setting changed)",
-        "atMs": 70294,
+        "atMs": 71391,
         "outcome": "ok",
         "detail": "script_uploaded, workflow_registered"
       },
       {
         "n": 9,
         "phase": "fourth run (setting restored)",
-        "atMs": 94232,
+        "atMs": 97606,
         "outcome": "ok",
         "detail": "script_uploaded, workflow_registered"
       },
       {
         "n": 10,
         "phase": "gate probes",
-        "atMs": 97956,
+        "atMs": 101095,
         "outcome": "ok",
         "detail": "12 requests made without the key or with a wrong one"
       }

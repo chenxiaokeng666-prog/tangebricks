@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "commandStartedAt": "2026-12-01T05:24:29.974Z",
-  "finishedAt": "2026-12-01T05:24:38.484Z",
+  "commandStartedAt": "2026-12-03T10:34:37.867Z",
+  "finishedAt": "2026-12-03T10:34:46.149Z",
   "completed": true,
-  "callsSha256": "abbdfd9c8f86ff23a918209b5c6c84110dfde47714b5f0fcabb35f76400e835f",
+  "callsSha256": "268150bf9416bf7efa689302c4744d088cb8da78648e66575fd94023bfadd184",
   "scanned": {
     "packages/deploy/client/demo-entry.tsx": "59de092fb96d4727640ef9ccc5d9491fab6d56aee2b2604f382c86023452d50e",
     "bricks/credit-wallet/client/CreditWidget.tsx": "581de07a149782b94551c314e5691ba924d28b77b0ee1cf1d701473d9c217d8a",
@@ -12,7 +12,7 @@
     "packages/deploy/client/test/H12.rehearsal.test.tsx": "4636f747656ddd7d2f044844545e9e151250fa1823cca949f6827a9bc302b576"
   },
   "leakScan": {
-    "filesScanned": 4569,
+    "filesScanned": 6040,
     "found": [],
     "scannedFor": [
       "token",

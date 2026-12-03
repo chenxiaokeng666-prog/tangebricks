@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "commandStartedAt": "2026-10-21T06:56:57.397Z",
-  "finishedAt": "2026-10-21T07:12:03.326Z",
+  "commandStartedAt": "2026-12-03T10:16:08.739Z",
+  "finishedAt": "2026-12-03T10:34:16.905Z",
   "completed": true,
-  "callsSha256": "376d18e12575d6ea73b0cb059a1caf6e42a4d6e1be813499be3af88d07fdea47",
+  "callsSha256": "f2b98ac4f9de439e2e4151ca24a2ea9bedd746c5474dffbff58eedae0b235588",
   "leakScan": {
-    "filesScanned": 939,
+    "filesScanned": 6038,
     "found": [],
     "scannedFor": [
       "token",
