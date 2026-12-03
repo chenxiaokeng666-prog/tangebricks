@@ -447,7 +447,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
               type="button"
               data-testid="data-browser-env-preview"
               onClick={() => handleSelectEnv("preview")}
-              className={`px-3 py-1 rounded text-xs font-bold transition ${
+              className={`px-3 py-1 rounded-sm text-xs font-bold transition ${
                 envName === "preview" ? "bg-sky-400 text-slate-950" : "text-text-secondary hover:text-text-primary"
               }`}
             >
@@ -457,7 +457,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
               type="button"
               data-testid="data-browser-env-production"
               onClick={() => handleSelectEnv("production")}
-              className={`px-3 py-1 rounded text-xs font-bold transition ${
+              className={`px-3 py-1 rounded-sm text-xs font-bold transition ${
                 envName === "production" ? "bg-amber-400 text-slate-950" : "text-text-secondary hover:text-text-primary"
               }`}
             >
@@ -473,7 +473,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 borderColor: "rgba(245, 158, 11, 0.45)",
                 color: "rgb(253, 230, 138)",
               }}
-              className="px-2.5 py-1 rounded border text-xs font-bold inline-flex items-center gap-1.5"
+              className="px-2.5 py-1 rounded-sm border text-xs font-bold inline-flex items-center gap-1.5"
             >
               🔒 Read-only in production
             </span>
@@ -485,7 +485,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 borderColor: "rgba(16, 185, 129, 0.45)",
                 color: "rgb(110, 231, 183)",
               }}
-              className="px-2.5 py-1 rounded border text-xs font-bold inline-flex items-center gap-1.5"
+              className="px-2.5 py-1 rounded-sm border text-xs font-bold inline-flex items-center gap-1.5"
             >
               ✎ Preview · Audited entity writes
             </span>
@@ -507,7 +507,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
               backgroundColor: "rgb(30, 41, 59)",
               borderColor: "rgb(71, 85, 105)",
             }}
-            className="px-3 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary font-semibold"
+            className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary font-semibold"
           >
             {workspaces.map((ws) => (
               <option key={ws} value={ws}>
@@ -517,7 +517,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
           </select>
           <span
             data-testid="data-browser-sql-isolation-badge"
-            className="px-2 py-1 rounded bg-surface-base border border-border font-mono text-[11px] text-emerald-400"
+            className="px-2 py-1 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-emerald-400"
           >
             WHERE workspace_id = ?1
           </span>
@@ -549,7 +549,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
           <button
             type="button"
             onClick={() => setErrorBanner(null)}
-            className="px-2 py-0.5 rounded bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
+            className="px-2 py-0.5 rounded-sm bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
           >
             Dismiss
           </button>
@@ -566,7 +566,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
           <button
             type="button"
             onClick={() => setStatusNotice(null)}
-            className="px-2 py-0.5 rounded bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
+            className="px-2 py-0.5 rounded-sm bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
           >
             Dismiss
           </button>
@@ -599,7 +599,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                       <div className="font-mono">{tbl.name}</div>
                       <div className="text-[10px] text-text-muted font-mono">{tbl.tableName}</div>
                     </div>
-                    <span className="px-1.5 py-0.5 rounded bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
+                    <span className="px-1.5 py-0.5 rounded-sm bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
                       {tbl.rowCount ?? "—"}
                     </span>
                   </button>
@@ -631,7 +631,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                       <div className="font-mono">{tbl.name}</div>
                       <div className="text-[10px] text-amber-300/90 font-sans">Read-only</div>
                     </div>
-                    <span className="px-1.5 py-0.5 rounded bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
+                    <span className="px-1.5 py-0.5 rounded-sm bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
                       {tbl.rowCount ?? "—"}
                     </span>
                   </button>
@@ -653,7 +653,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 {activeTable && (
                   <span
                     data-testid="data-browser-table-mode-badge"
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                    className={`px-2 py-0.5 rounded-sm text-[11px] font-semibold border ${
                       canWriteActiveTable ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300"
                     }`}
                   >
@@ -667,7 +667,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                   type="button"
                   data-testid="data-browser-add-row-button"
                   onClick={handleStartAddRow}
-                  className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90"
+                  className="px-3 py-1.5 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90"
                 >
                   + Add Row
                 </button>
@@ -685,7 +685,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 data-testid="data-browser-filter-column"
                 value={filterCol || effectiveColumns[0]?.name || ""}
                 onChange={(e) => setFilterCol(e.target.value)}
-                className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+                className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
               >
                 {effectiveColumns.map((col) => (
                   <option key={col.name} value={col.name}>
@@ -699,7 +699,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 data-testid="data-browser-filter-op"
                 value={filterOp}
                 onChange={(e) => setFilterOp(e.target.value as "eq" | "contains" | "gt" | "lt")}
-                className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-sky-300"
+                className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-sky-300"
               >
                 <option value="eq">= (eq)</option>
                 <option value="contains">contains</option>
@@ -714,14 +714,14 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 placeholder="Value..."
                 value={filterVal}
                 onChange={(e) => setFilterVal(e.target.value)}
-                className="px-2.5 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary min-w-[160px]"
+                className="px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary min-w-[160px]"
               />
 
               <button
                 type="button"
                 data-testid="data-browser-filter-apply"
                 onClick={handleApplyFilter}
-                className="px-2.5 py-1 rounded bg-sky-400 text-slate-950 font-bold text-xs hover:opacity-90"
+                className="px-2.5 py-1 rounded-sm bg-sky-400 text-slate-950 font-bold text-xs hover:opacity-90"
               >
                 Apply
               </button>
@@ -731,7 +731,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                   type="button"
                   data-testid="data-browser-filter-clear"
                   onClick={handleClearFilter}
-                  className="px-2 py-1 rounded bg-surface-control border border-border text-text-secondary hover:text-text-primary text-xs"
+                  className="px-2 py-1 rounded-sm bg-surface-control border border-border text-text-secondary hover:text-text-primary text-xs"
                 >
                   Clear
                 </button>
@@ -761,7 +761,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                             [col.name]: e.target.value,
                           }))
                         }
-                        className="w-full px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+                        className="w-full px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
                       />
                     </label>
                   ))}
@@ -771,7 +771,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                     type="button"
                     data-testid="data-browser-add-row-cancel"
                     onClick={() => setAddingRow(false)}
-                    className="px-2.5 py-1 rounded bg-surface-control border border-border text-xs text-text-secondary"
+                    className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-xs text-text-secondary"
                   >
                     Cancel
                   </button>
@@ -779,7 +779,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                     type="button"
                     data-testid="data-browser-add-row-review"
                     onClick={handleQueueInsertRow}
-                    className="px-3 py-1 rounded bg-emerald-400 text-slate-950 font-bold text-xs"
+                    className="px-3 py-1 rounded-sm bg-emerald-400 text-slate-950 font-bold text-xs"
                   >
                     Review &amp; Confirm Insert
                   </button>
@@ -844,7 +844,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                                         [col.name]: e.target.value,
                                       }))
                                     }
-                                    className="px-2 py-0.5 rounded bg-surface-control border border-accent font-mono text-xs text-text-primary w-28"
+                                    className="px-2 py-0.5 rounded-sm bg-surface-control border border-accent font-mono text-xs text-text-primary w-28"
                                   />
                                 ) : (
                                   <span>
@@ -866,7 +866,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                                     type="button"
                                     data-testid={`data-browser-save-edit-${rowId}`}
                                     onClick={() => handleQueueUpdateRow(rowId)}
-                                    className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-bold text-[11px]"
+                                    className="px-2 py-0.5 rounded-sm bg-emerald-400 text-slate-950 font-bold text-[11px]"
                                   >
                                     Save
                                   </button>
@@ -874,7 +874,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                                     type="button"
                                     data-testid={`data-browser-cancel-edit-${rowId}`}
                                     onClick={() => setEditingRowId(null)}
-                                    className="px-2 py-0.5 rounded bg-surface-control border border-border text-text-secondary text-[11px]"
+                                    className="px-2 py-0.5 rounded-sm bg-surface-control border border-border text-text-secondary text-[11px]"
                                   >
                                     Cancel
                                   </button>
@@ -885,7 +885,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                                     type="button"
                                     data-testid={`data-browser-edit-row-${rowId}`}
                                     onClick={() => handleStartEditRow(row)}
-                                    className="px-2 py-0.5 rounded bg-surface-control border border-border-strong text-text-primary hover:bg-slate-700 text-[11px]"
+                                    className="px-2 py-0.5 rounded-sm bg-surface-control border border-border-strong text-text-primary hover:bg-slate-700 text-[11px]"
                                   >
                                     Edit
                                   </button>
@@ -893,7 +893,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                                     type="button"
                                     data-testid={`data-browser-delete-row-${rowId}`}
                                     onClick={() => handleQueueDeleteRow(rowId)}
-                                    className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25 text-[11px]"
+                                    className="px-2 py-0.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25 text-[11px]"
                                   >
                                     Delete
                                   </button>
@@ -921,7 +921,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                   data-testid="data-browser-prev-page"
                   disabled={offset <= 0}
                   onClick={() => setOffset((prev) => Math.max(0, prev - limit))}
-                  className="px-2.5 py-1 rounded bg-surface-control border border-border text-text-primary disabled:opacity-40"
+                  className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-text-primary disabled:opacity-40"
                 >
                   ← Prev
                 </button>
@@ -930,7 +930,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                   data-testid="data-browser-next-page"
                   disabled={offset + rows.length >= totalCount}
                   onClick={() => setOffset((prev) => prev + limit)}
-                  className="px-2.5 py-1 rounded bg-surface-control border border-border text-text-primary disabled:opacity-40"
+                  className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-text-primary disabled:opacity-40"
                 >
                   Next →
                 </button>
@@ -955,7 +955,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                     <div
                       key={entry.auditId}
                       data-testid={`data-browser-audit-entry-${entry.auditId}`}
-                      className="p-2 rounded bg-surface-base border border-border text-[11px] font-mono flex flex-wrap items-center justify-between gap-2"
+                      className="p-2 rounded-sm bg-surface-base border border-border text-[11px] font-mono flex flex-wrap items-center justify-between gap-2"
                     >
                       <div>
                         <span className="font-bold uppercase text-emerald-400">{entry.operation}</span>{" "}
@@ -995,7 +995,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
               </p>
             </div>
 
-            <div className="p-2.5 rounded bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto">
+            <div className="p-2.5 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto">
               {JSON.stringify(
                 {
                   operation: pendingWrite.operation,
@@ -1017,7 +1017,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 data-testid="data-browser-confirm-cancel"
                 disabled={submittingWrite}
                 onClick={() => setPendingWrite(null)}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs font-semibold text-text-secondary hover:text-text-primary"
+                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-xs font-semibold text-text-secondary hover:text-text-primary"
               >
                 Cancel
               </button>
@@ -1026,7 +1026,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 data-testid="data-browser-confirm-submit"
                 disabled={submittingWrite}
                 onClick={() => void handleConfirmPendingWrite()}
-                className="px-3.5 py-1.5 rounded bg-emerald-400 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
+                className="px-3.5 py-1.5 rounded-sm bg-emerald-400 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
               >
                 {submittingWrite ? "Committing…" : "Confirm & Write"}
               </button>

@@ -10,7 +10,6 @@
     "./test/**/*.ts",
     "./test/**/*.tsx",
     "./e2e/**/*.ts",
-    "./tailwind.config.ts",
     "./vite.config.ts",
     "./vitest.config.ts",
     "../studio-api/src/cloudflare-env.d.ts",

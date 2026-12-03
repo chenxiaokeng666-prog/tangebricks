@@ -471,14 +471,14 @@ export function DeployPlanModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <div role="tablist" aria-label="Target Environment" className="inline-flex rounded bg-surface-base border border-border p-0.5">
+            <div role="tablist" aria-label="Target Environment" className="inline-flex rounded-sm bg-surface-base border border-border p-0.5">
               <button
                 type="button"
                 role="tab"
                 aria-selected={envName === "preview"}
                 data-testid="deploy-plan-env-tab-preview"
                 onClick={() => handleSelectEnvTab("preview")}
-                className={`px-3 py-1 rounded text-xs font-mono font-semibold transition ${
+                className={`px-3 py-1 rounded-sm text-xs font-mono font-semibold transition ${
                   envName === "preview" ? "bg-accent text-text-on-accent" : "text-text-secondary hover:text-text-primary"
                 }`}
               >
@@ -490,7 +490,7 @@ export function DeployPlanModal({
                 aria-selected={envName === "production"}
                 data-testid="deploy-plan-env-tab-production"
                 onClick={() => handleSelectEnvTab("production")}
-                className={`px-3 py-1 rounded text-xs font-mono font-semibold transition ${
+                className={`px-3 py-1 rounded-sm text-xs font-mono font-semibold transition ${
                   envName === "production" ? "bg-accent text-text-on-accent" : "text-text-secondary hover:text-text-primary"
                 }`}
               >
@@ -503,7 +503,7 @@ export function DeployPlanModal({
               ref={closeButtonRef}
               data-testid="close-deploy-plan-modal"
               onClick={onClose}
-              className="px-2.5 py-1 rounded bg-surface-control border border-border text-xs text-text-secondary hover:text-text-primary"
+              className="px-2.5 py-1 rounded-sm bg-surface-control border border-border text-xs text-text-secondary hover:text-text-primary"
             >
               ✕
             </button>
@@ -537,7 +537,7 @@ export function DeployPlanModal({
                   setReviewOpen(next);
                   if (next) requestAnimationFrame(() => reviewHeadingRef.current?.focus());
                 }}
-                className="px-3 py-1 rounded bg-accent text-text-on-accent font-bold text-[11px] hover:opacity-90"
+                className="px-3 py-1 rounded-sm bg-accent text-text-on-accent font-bold text-[11px] hover:opacity-90"
               >
                 {reviewOpen ? "Hide upgrade review" : "Review upgrade"}
               </button>
@@ -570,7 +570,7 @@ export function DeployPlanModal({
                   Production Blocked — Stub Identity Forbidden (<code className="font-mono">PRODUCTION_IDENTITY_STUB_FORBIDDEN</code>)
                 </span>
               </div>
-              <span className="px-2 py-0.5 rounded bg-rose-900 border border-rose-500 text-[10px] font-mono">identity: &quot;stub&quot;</span>
+              <span className="px-2 py-0.5 rounded-sm bg-rose-900 border border-rose-500 text-[10px] font-mono">identity: &quot;stub&quot;</span>
             </div>
             <p className="text-xs text-rose-200/90">{stubIdentityBlocker.message}</p>
             <div className="flex items-center justify-between gap-3 pt-1">
@@ -580,7 +580,7 @@ export function DeployPlanModal({
                 data-testid="switch-to-core-auth-button"
                 disabled={switchingIdentity}
                 onClick={() => void handleSwitchToCoreAuth()}
-                className="px-3 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shrink-0 disabled:opacity-50"
+                className="px-3 py-1.5 rounded-sm bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shrink-0 disabled:opacity-50"
               >
                 {switchingIdentity ? "Switching…" : "Switch to Better Auth (core-auth)"}
               </button>
@@ -599,7 +599,7 @@ export function DeployPlanModal({
                 No changes — environment is already at revision r{effectiveRevision} (build {shortBuildHash})
               </strong>
             </div>
-            <span className="px-2 py-0.5 rounded bg-emerald-900/80 border border-emerald-500/40 font-mono text-[11px] text-emerald-300">noop</span>
+            <span className="px-2 py-0.5 rounded-sm bg-emerald-900/80 border border-emerald-500/40 font-mono text-[11px] text-emerald-300">noop</span>
           </div>
         )}
 
@@ -628,7 +628,7 @@ export function DeployPlanModal({
             </div>
             <span
               data-testid="deploy-live-without-redeploy-badge"
-              className="px-2 py-0.5 rounded bg-sky-900/80 border border-sky-400/50 font-mono text-[11px] text-sky-200 shrink-0"
+              className="px-2 py-0.5 rounded-sm bg-sky-900/80 border border-sky-400/50 font-mono text-[11px] text-sky-200 shrink-0"
             >
               Live without redeploy
             </span>
@@ -644,14 +644,14 @@ export function DeployPlanModal({
                 {(plan.reusedCachedBuild || lastDeployResult?.reusedCachedBuild) && (
                   <span
                     data-testid="deploy-reused-cached-build-badge"
-                    className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[11px] text-emerald-300"
+                    className="px-2 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 font-mono text-[11px] text-emerald-300"
                   >
                     Reuses cached build ({shortBuildHash})
                   </span>
                 )}
                 <span
                   data-testid="deploy-plan-action-badge"
-                  className="px-2 py-0.5 rounded bg-surface-base border border-border-strong font-mono text-[11px] text-amber-300"
+                  className="px-2 py-0.5 rounded-sm bg-surface-base border border-border-strong font-mono text-[11px] text-amber-300"
                 >
                   Action: {plan.action}
                 </span>
@@ -661,7 +661,7 @@ export function DeployPlanModal({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               <div
                 data-testid="preflight-token-permissions"
-                className="p-2 rounded bg-surface-base border border-emerald-500/30 flex items-center justify-between"
+                className="p-2 rounded-sm bg-surface-base border border-emerald-500/30 flex items-center justify-between"
               >
                 <span className="text-text-secondary">Cloudflare Token Permissions</span>
                 <span className="font-mono text-emerald-400 font-bold">✓ 4/4 Verified</span>
@@ -669,7 +669,7 @@ export function DeployPlanModal({
 
               <div
                 data-testid="preflight-readiness"
-                className={`p-2 rounded bg-surface-base border flex items-center justify-between ${
+                className={`p-2 rounded-sm bg-surface-base border flex items-center justify-between ${
                   plan.blockers.some((b) => b.code === "READINESS_NOT_READY") ? "border-rose-500/40 text-rose-300" : "border-emerald-500/30 text-emerald-400"
                 }`}
               >
@@ -689,7 +689,7 @@ export function DeployPlanModal({
                     <div
                       key={sec.name}
                       data-testid={`preflight-secret-row-${sec.name}`}
-                      className={`p-2 rounded border flex items-center justify-between gap-3 flex-wrap ${
+                      className={`p-2 rounded-sm border flex items-center justify-between gap-3 flex-wrap ${
                         sec.status === "optional_missing"
                           ? "bg-surface-raised border-border"
                           : sec.status === "present" || sec.status === "will_generate"
@@ -735,14 +735,14 @@ export function DeployPlanModal({
                             }
                             placeholder={`Enter ${sec.name}…`}
                             aria-label={`Add secret ${sec.name}`}
-                            className="px-2 py-1 rounded bg-surface-base border border-border-strong font-mono text-xs text-text-primary w-48"
+                            className="px-2 py-1 rounded-sm bg-surface-base border border-border-strong font-mono text-xs text-text-primary w-48"
                           />
                           <button
                             type="button"
                             data-testid={`inline-secret-save-${sec.name}`}
                             disabled={savingSecretName === sec.name || !(secretInputs[sec.name] ?? "").trim()}
                             onClick={() => void handleInlineSaveSecret(sec.name, sec.requiredByBrick)}
-                            className="px-2.5 py-1 rounded bg-accent text-text-on-accent font-bold text-[11px] disabled:opacity-50"
+                            className="px-2.5 py-1 rounded-sm bg-accent text-text-on-accent font-bold text-[11px] disabled:opacity-50"
                           >
                             {savingSecretName === sec.name ? "Saving…" : "Add secret"}
                           </button>
@@ -767,7 +767,7 @@ export function DeployPlanModal({
                 </div>
                 <span
                   data-testid="deploy-plan-worker-status"
-                  className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
+                  className={`px-2 py-0.5 rounded-sm font-mono text-[11px] border ${
                     plan.worker.changed ? "bg-amber-500/15 border-amber-500/40 text-amber-300" : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
                   }`}
                 >
@@ -790,7 +790,7 @@ export function DeployPlanModal({
                 <div className="font-semibold text-text-primary">
                   2. D1 SQLite Database &amp; Migrations (<code className="font-mono text-amber-300">{plan.d1.databaseName}</code>)
                 </div>
-                <span className="px-2 py-0.5 rounded font-mono text-[11px] bg-surface-base border border-border text-text-secondary">
+                <span className="px-2 py-0.5 rounded-sm font-mono text-[11px] bg-surface-base border border-border text-text-secondary">
                   {plan.d1.createDatabase ? "create DB" : "existing DB"} · {plan.d1.pendingMigrations.length} pending migration(s)
                 </span>
               </div>
@@ -806,7 +806,7 @@ export function DeployPlanModal({
                       <div
                         key={migName}
                         data-testid={`deploy-plan-migration-row-${migName}`}
-                        className="p-2 rounded bg-surface-base border border-border space-y-1.5"
+                        className="p-2 rounded-sm bg-surface-base border border-border space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <code className="font-mono text-[11px] text-text-primary">{migName}</code>
@@ -820,7 +820,7 @@ export function DeployPlanModal({
                                   [migName]: !prev[migName],
                                 }))
                               }
-                              className="px-2 py-0.5 rounded bg-surface-control border border-border text-[11px] text-amber-300 hover:opacity-90"
+                              className="px-2 py-0.5 rounded-sm bg-surface-control border border-border text-[11px] text-amber-300 hover:opacity-90"
                             >
                               {isExpanded ? "Hide SQL" : "Preview SQL"}
                             </button>
@@ -829,7 +829,7 @@ export function DeployPlanModal({
                         {sqlText && isExpanded && (
                           <pre
                             data-testid={`deploy-plan-migration-sql-${migName}`}
-                            className="p-2 rounded bg-slate-950 border border-border font-mono text-[11px] text-slate-200 overflow-x-auto whitespace-pre-wrap"
+                            className="p-2 rounded-sm bg-slate-950 border border-border font-mono text-[11px] text-slate-200 overflow-x-auto whitespace-pre-wrap"
                           >
                             {sqlText}
                           </pre>
@@ -905,7 +905,7 @@ export function DeployPlanModal({
                 <li
                   key={`${w.migrationName}-${w.affectedTable}-${w.affectedColumn ?? idx}`}
                   data-testid={`destructive-warning-item-${idx}`}
-                  className="p-2 rounded bg-rose-900/60 border border-rose-700 font-mono text-[11px]"
+                  className="p-2 rounded-sm bg-rose-900/60 border border-rose-700 font-mono text-[11px]"
                 >
                   <div>
                     <strong className="text-amber-300">{w.kind}</strong> in <code>{w.migrationName}</code> → table{" "}
@@ -927,7 +927,7 @@ export function DeployPlanModal({
                 data-testid="destructive-migration-confirm-checkbox"
                 checked={confirmDestructiveChecked}
                 onChange={(e) => setConfirmDestructiveChecked(e.target.checked)}
-                className="h-4 w-4 rounded border-rose-400"
+                className="h-4 w-4 rounded-sm border-rose-400"
               />
               <span>
                 I understand this migration permanently drops data in <code className="font-mono text-amber-300">{envName}</code>
@@ -937,7 +937,7 @@ export function DeployPlanModal({
         )}
 
         {planError && (
-          <div data-testid="deploy-plan-error-banner" role="alert" className="p-3 rounded bg-rose-950/80 border border-rose-700 text-xs text-rose-100">
+          <div data-testid="deploy-plan-error-banner" role="alert" className="p-3 rounded-sm bg-rose-950/80 border border-rose-700 text-xs text-rose-100">
             {planError}
           </div>
         )}
@@ -965,7 +965,7 @@ export function DeployPlanModal({
             ref={ackBannerRef}
             tabIndex={-1}
             data-testid="deploy-plan-acknowledged-upgrades"
-            className="p-2.5 rounded bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
+            className="p-2.5 rounded-sm bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 font-mono"
           >
             Major upgrades acknowledged for this deploy: {acknowledged.join(", ")}
           </div>
@@ -974,7 +974,7 @@ export function DeployPlanModal({
         {deploySuccessMessage && (
           <div
             data-testid="deploy-execution-success"
-            className="p-3 rounded bg-emerald-950/80 border border-emerald-600 text-xs text-emerald-100 font-semibold space-y-2"
+            className="p-3 rounded-sm bg-emerald-950/80 border border-emerald-600 text-xs text-emerald-100 font-semibold space-y-2"
           >
             <div>{deploySuccessMessage}</div>
             {lastDeployResult?.steps && lastDeployResult.steps.length > 0 && (
@@ -1004,7 +1004,7 @@ export function DeployPlanModal({
               data-testid="refresh-deploy-plan-button"
               disabled={loadingPlan || deploying}
               onClick={() => void loadPlan(envName, acknowledged)}
-              className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-secondary hover:text-text-primary disabled:opacity-50"
+              className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-secondary hover:text-text-primary disabled:opacity-50"
             >
               {loadingPlan ? "Computing plan…" : "↻ Re-compute Plan"}
             </button>
@@ -1013,14 +1013,14 @@ export function DeployPlanModal({
               data-testid="download-openapi-btn"
               data-openapi-url={getProjectOpenApiUrl(projectSlug, effectiveRevision)}
               onClick={() => void downloadProjectOpenApiSpec(projectSlug, effectiveRevision)}
-              className="px-3 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary"
+              className="px-3 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary"
             >
               ⬇ Download OpenAPI 3.1 Spec
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs text-text-secondary">
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-xs text-text-secondary">
               Close
             </button>
             {envName === "production" && (
@@ -1029,7 +1029,7 @@ export function DeployPlanModal({
                 data-testid="promote-to-production-button"
                 disabled={!canConfirmDeploy}
                 onClick={() => void handleConfirmAndDeploy(true)}
-                className="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3.5 py-1.5 rounded-sm bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {deploying ? "Promoting…" : `Promote Cached Build (${shortBuildHash})`}
               </button>
@@ -1039,7 +1039,7 @@ export function DeployPlanModal({
               data-testid="confirm-and-deploy-button"
               disabled={!canConfirmDeploy}
               onClick={() => void handleConfirmAndDeploy()}
-              className="px-4 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-4 py-1.5 rounded-sm bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {deploying
                 ? `Deploying to ${envName}…`

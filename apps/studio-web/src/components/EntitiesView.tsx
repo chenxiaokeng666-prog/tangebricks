@@ -563,7 +563,7 @@ export function EntitiesView() {
                 type="button"
                 data-testid="mutation-error-dismiss"
                 onClick={() => setMutationError(null)}
-                className="px-2 py-0.5 rounded bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
+                className="px-2 py-0.5 rounded-sm bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
               >
                 Dismiss
               </button>
@@ -587,7 +587,7 @@ export function EntitiesView() {
                 data-testid="turn-on-dynamic-entities-button"
                 disabled={isViewer || isMutating}
                 onClick={() => void handleTurnOnDynamicEntities()}
-                className="px-3 py-1.5 rounded bg-amber-400 text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-sm bg-amber-400 text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Turn on dynamic-entities
               </button>
@@ -606,7 +606,7 @@ export function EntitiesView() {
               data-testid="new-entity-button"
               disabled={isViewer || isMutating}
               onClick={handleStartNewEntity}
-              className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-3 py-1.5 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               + New Entity
             </button>
@@ -664,7 +664,7 @@ export function EntitiesView() {
                           {entDiffStatus === "added" && (
                             <span
                               data-testid={`diff-badge-entity-added-${ent.name}`}
-                              className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold"
+                              className="px-1.5 py-0.5 rounded-sm bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold"
                             >
                               + Added
                             </span>
@@ -672,7 +672,7 @@ export function EntitiesView() {
                           {entDiffStatus === "changed" && (
                             <span
                               data-testid={`diff-badge-entity-changed-${ent.name}`}
-                              className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold"
+                              className="px-1.5 py-0.5 rounded-sm bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold"
                             >
                               ~ Modified
                             </span>
@@ -680,7 +680,7 @@ export function EntitiesView() {
                           {entDiffStatus === "removed" && (
                             <span
                               data-testid={`diff-badge-entity-removed-${ent.name}`}
-                              className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold"
+                              className="px-1.5 py-0.5 rounded-sm bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold"
                             >
                               - Removed
                             </span>
@@ -688,7 +688,7 @@ export function EntitiesView() {
                           {highlight && (
                             <AuthorBadge testId={`entity-author-badge-${ent.name}`} authorLabel={highlight.authorLabel} isAgent={highlight.isAgent} />
                           )}
-                          <span className="px-2 py-0.5 rounded bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
+                          <span className="px-2 py-0.5 rounded-sm bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
                             {ent.fields.length} {ent.fields.length === 1 ? "field" : "fields"}
                           </span>
                         </div>
@@ -696,7 +696,7 @@ export function EntitiesView() {
                       {entIssues.length > 0 && (
                         <div
                           data-testid={`inline-issue-badge-${ent.name}`}
-                          className="p-1.5 rounded bg-rose-500/15 border border-rose-500/40 text-[10px] text-rose-200 space-y-0.5"
+                          className="p-1.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-[10px] text-rose-200 space-y-0.5"
                         >
                           {entIssues.map((iss) => (
                             <div key={iss.id}>✕ {iss.message}</div>
@@ -736,7 +736,7 @@ export function EntitiesView() {
                                   name: e.target.value,
                                 }));
                               }}
-                              className="px-2.5 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-70"
+                              className="px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary disabled:opacity-70"
                             />
                             <h3 className="text-sm font-bold text-text-primary font-mono">ent_{draftEntity.name || "unnamed"}</h3>
                           </div>
@@ -754,7 +754,7 @@ export function EntitiesView() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold">
+                          <span className="px-2.5 py-1 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold">
                             ✓ Workspace Scoped
                           </span>
                           {editorMode === "edit" && activeEntity && (
@@ -763,7 +763,7 @@ export function EntitiesView() {
                               data-testid={`delete-entity-button-${activeEntity.name}`}
                               disabled={isViewer || isMutating}
                               onClick={() => handleDeleteEntityClick(activeEntity.name)}
-                              className="px-2.5 py-1 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25 text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="px-2.5 py-1 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25 text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               Delete Entity
                             </button>
@@ -847,12 +847,12 @@ export function EntitiesView() {
                                             name: e.target.value,
                                           }))
                                         }
-                                        className="w-32 px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-accent font-semibold disabled:opacity-50"
+                                        className="w-32 px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-accent font-semibold disabled:opacity-50"
                                       />
                                       {fieldDiffStatus === "added" && (
                                         <span
                                           data-testid={`diff-badge-field-added-${field.name}`}
-                                          className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold"
+                                          className="px-1.5 py-0.5 rounded-sm bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold"
                                         >
                                           + Added
                                         </span>
@@ -860,7 +860,7 @@ export function EntitiesView() {
                                       {fieldDiffStatus === "changed" && (
                                         <span
                                           data-testid={`diff-badge-field-changed-${field.name}`}
-                                          className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold"
+                                          className="px-1.5 py-0.5 rounded-sm bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold"
                                         >
                                           ~ Modified
                                         </span>
@@ -885,7 +885,7 @@ export function EntitiesView() {
                                       disabled={isViewer || isMutating}
                                       value={field.type}
                                       onChange={(e) => handleChangeFieldType(idx, e.target.value as EntityFieldType)}
-                                      className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-sky-400 disabled:opacity-50"
+                                      className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-sky-400 disabled:opacity-50"
                                     >
                                       {FIELD_TYPES.map((ft) => (
                                         <option key={ft.value} value={ft.value}>
@@ -909,7 +909,7 @@ export function EntitiesView() {
                                             required: e.target.checked,
                                           }))
                                         }
-                                        className="rounded accent-sky-400"
+                                        className="rounded-sm accent-sky-400"
                                       />
                                       <span>{field.required ? "✓ Required" : "Optional"}</span>
                                     </label>
@@ -928,7 +928,7 @@ export function EntitiesView() {
                                             unique: e.target.checked,
                                           }))
                                         }
-                                        className="rounded accent-sky-400"
+                                        className="rounded-sm accent-sky-400"
                                       />
                                       <span>{field.unique ? "✓ Unique" : "Unique"}</span>
                                     </label>
@@ -944,7 +944,7 @@ export function EntitiesView() {
                                             indexed: e.target.checked,
                                           }))
                                         }
-                                        className="rounded accent-sky-400"
+                                        className="rounded-sm accent-sky-400"
                                       />
                                       <span>Indexed</span>
                                     </label>
@@ -973,7 +973,7 @@ export function EntitiesView() {
                                             .filter(Boolean);
                                           handleUpdateField(idx, (prev) => (prev.type === "enum" ? { ...prev, values: parsedVals } : prev));
                                         }}
-                                        className="w-44 px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
+                                        className="w-44 px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
                                       />
                                     )}
 
@@ -991,7 +991,7 @@ export function EntitiesView() {
                                             relation: e.target.value,
                                           }))
                                         }
-                                        className="w-40 px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
+                                        className="w-40 px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary disabled:opacity-50"
                                       />
                                     )}
 
@@ -1018,7 +1018,7 @@ export function EntitiesView() {
                                                     : raw,
                                           }));
                                         }}
-                                        className="w-28 px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-text-primary disabled:opacity-50"
+                                        className="w-28 px-1.5 py-0.5 rounded-sm bg-surface-control border border-border font-mono text-[10px] text-text-primary disabled:opacity-50"
                                       />
                                     </div>
                                   </td>
@@ -1031,7 +1031,7 @@ export function EntitiesView() {
                                         data-testid={`field-move-up-${idx}`}
                                         disabled={isViewer || isMutating || idx === 0}
                                         onClick={() => handleMoveField(idx, -1)}
-                                        className="px-1.5 py-0.5 rounded bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary disabled:opacity-30"
+                                        className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary disabled:opacity-30"
                                       >
                                         ↑
                                       </button>
@@ -1041,7 +1041,7 @@ export function EntitiesView() {
                                         data-testid={`field-move-down-${idx}`}
                                         disabled={isViewer || isMutating || idx === draftEntity.fields.length - 1}
                                         onClick={() => handleMoveField(idx, 1)}
-                                        className="px-1.5 py-0.5 rounded bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary disabled:opacity-30"
+                                        className="px-1.5 py-0.5 rounded-sm bg-surface-control border border-border text-[10px] text-text-secondary hover:text-text-primary disabled:opacity-30"
                                       >
                                         ↓
                                       </button>
@@ -1051,7 +1051,7 @@ export function EntitiesView() {
                                         data-testid={`field-remove-button-${idx}`}
                                         disabled={isViewer || isMutating || draftEntity.fields.length <= 1}
                                         onClick={() => handleRemoveField(idx)}
-                                        className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-[10px] text-rose-300 hover:bg-rose-500/25 disabled:opacity-30"
+                                        className="px-1.5 py-0.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-[10px] text-rose-300 hover:bg-rose-500/25 disabled:opacity-30"
                                       >
                                         ✕
                                       </button>
@@ -1071,7 +1071,7 @@ export function EntitiesView() {
                           data-testid="add-field-button"
                           disabled={isViewer || isMutating || draftEntity.fields.length >= 30}
                           onClick={handleAddField}
-                          className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs font-semibold text-text-primary hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs font-semibold text-text-primary hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           + Add Field
                         </button>
@@ -1087,7 +1087,7 @@ export function EntitiesView() {
                               type="button"
                               data-testid="cancel-new-entity-button"
                               onClick={() => setEditorMode("edit")}
-                              className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary"
+                              className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary"
                             >
                               Cancel
                             </button>
@@ -1097,7 +1097,7 @@ export function EntitiesView() {
                             data-testid="save-entity-button"
                             disabled={!validation.ok || isViewer || isMutating}
                             onClick={handleSaveClick}
-                            className="px-3.5 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="px-3.5 py-1.5 rounded-sm bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             {isMutating ? "Saving…" : editorMode === "create" ? "Create Entity Table" : "Save Entity Changes"}
                           </button>
@@ -1115,7 +1115,7 @@ export function EntitiesView() {
                             type="button"
                             data-testid={`entity-used-by-brick-${brickId}`}
                             onClick={() => selectItem({ kind: "brick", id: brickId }, "bricks")}
-                            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong font-mono text-emerald-400"
+                            className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong font-mono text-emerald-400"
                           >
                             ▣ Brick: {brickId}
                           </button>
@@ -1126,7 +1126,7 @@ export function EntitiesView() {
                             type="button"
                             data-testid={`entity-used-by-workflow-${wf.id}`}
                             onClick={() => selectItem({ kind: "workflow", id: wf.id }, "workflows")}
-                            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong font-mono text-sky-300"
+                            className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong font-mono text-sky-300"
                           >
                             ☍ Workflow: {wf.name} ({wf.id})
                           </button>
@@ -1145,7 +1145,7 @@ export function EntitiesView() {
                       </div>
                       <pre
                         data-testid="entity-sql-ddl-code"
-                        className="p-3 rounded bg-surface-base border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap"
+                        className="p-3 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap"
                       >
                         {ddlPreview}
                       </pre>
@@ -1171,7 +1171,7 @@ export function EntitiesView() {
                             tabIndex={0}
                             role="region"
                             aria-label="POST / PATCH body schema"
-                            className="p-2.5 rounded bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto"
+                            className="p-2.5 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto"
                           >
                             {JSON.stringify(crudPreview.requestBodySchema, null, 2)}
                           </pre>
@@ -1184,7 +1184,7 @@ export function EntitiesView() {
                             tabIndex={0}
                             role="region"
                             aria-label="Response item schema"
-                            className="p-2.5 rounded bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto"
+                            className="p-2.5 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-text-secondary overflow-x-auto"
                           >
                             {JSON.stringify(crudPreview.responseItemSchema, null, 2)}
                           </pre>
@@ -1200,7 +1200,7 @@ export function EntitiesView() {
                       </div>
                       <pre
                         data-testid="entity-isolation-sql-code"
-                        className="p-3 rounded bg-surface-base border border-border font-mono text-[11px] text-amber-200 overflow-x-auto whitespace-pre-wrap"
+                        className="p-3 rounded-sm bg-surface-base border border-border font-mono text-[11px] text-amber-200 overflow-x-auto whitespace-pre-wrap"
                       >
                         {isolationPreview}
                       </pre>
@@ -1228,7 +1228,7 @@ export function EntitiesView() {
                   </p>
                 </div>
 
-                <div data-testid="destructive-entity-reasons" className="p-3 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200 space-y-1.5">
+                <div data-testid="destructive-entity-reasons" className="p-3 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-200 space-y-1.5">
                   <div className="font-bold uppercase tracking-wider text-[10px] text-rose-300">Data-Loss Impact</div>
                   <ul className="space-y-1 font-mono text-[11px]">
                     {pendingDestructive.reasons.map((r, i) => (
@@ -1237,7 +1237,7 @@ export function EntitiesView() {
                   </ul>
                 </div>
 
-                <div data-testid="destructive-entity-workflows" className="p-3 rounded bg-surface-base border border-border space-y-1.5">
+                <div data-testid="destructive-entity-workflows" className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
                   <div className="font-bold uppercase tracking-wider text-[10px] text-text-muted">Referencing Workflows & Dynamic Ports Impact</div>
                   {pendingDestructive.affectedWorkflows.length === 0 ? (
                     <div className="text-emerald-400">✓ No workflows currently reference ent_{pendingDestructive.entityName}.</div>
@@ -1257,7 +1257,7 @@ export function EntitiesView() {
                     type="button"
                     data-testid="destructive-entity-cancel"
                     onClick={() => setPendingDestructive(null)}
-                    className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary font-semibold"
+                    className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary font-semibold"
                   >
                     Cancel
                   </button>
@@ -1266,7 +1266,7 @@ export function EntitiesView() {
                     data-testid="destructive-entity-confirm"
                     disabled={isMutating}
                     onClick={() => void handleConfirmDestructive()}
-                    className="px-3 py-1.5 rounded bg-rose-500 text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-3 py-1.5 rounded-sm bg-rose-500 text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {isMutating ? "Applying…" : "Confirm Destructive Migration"}
                   </button>

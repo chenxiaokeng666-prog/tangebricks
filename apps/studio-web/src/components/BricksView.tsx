@@ -272,14 +272,17 @@ export function BricksView() {
           {manifest.ui?.summary && <p className="text-xs text-text-secondary">{manifest.ui.summary}</p>}
 
           {manifest.ui?.maturityReason && manifest.ui?.derivedTier !== "production" && (
-            <div data-testid={`integration-reason-${manifest.app}`} className="p-2 rounded bg-surface-base border border-border text-[11px] text-amber-200/90">
+            <div
+              data-testid={`integration-reason-${manifest.app}`}
+              className="p-2 rounded-sm bg-surface-base border border-border text-[11px] text-amber-200/90"
+            >
               ⚠ {manifest.ui.maturityReason}
             </div>
           )}
         </div>
 
         <div className="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
-          <span className="px-2 py-0.5 rounded bg-surface-control text-text-secondary uppercase tracking-wider text-[10px] font-bold">
+          <span className="px-2 py-0.5 rounded-sm bg-surface-control text-text-secondary uppercase tracking-wider text-[10px] font-bold">
             {manifest.ui?.category ?? "communication"}
           </span>
           <span className="text-text-muted">Integration Pack</span>
@@ -343,7 +346,7 @@ export function BricksView() {
               {diffStatus === "added" && (
                 <span
                   data-testid={`diff-badge-brick-added-${manifest.id}`}
-                  className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold"
+                  className="px-1.5 py-0.5 rounded-sm bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold"
                 >
                   + Added
                 </span>
@@ -351,7 +354,7 @@ export function BricksView() {
               {diffStatus === "changed" && (
                 <span
                   data-testid={`diff-badge-brick-changed-${manifest.id}`}
-                  className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold"
+                  className="px-1.5 py-0.5 rounded-sm bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold"
                 >
                   ~ Modified
                 </span>
@@ -359,7 +362,7 @@ export function BricksView() {
               {diffStatus === "removed" && (
                 <span
                   data-testid={`diff-badge-brick-removed-${manifest.id}`}
-                  className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold"
+                  className="px-1.5 py-0.5 rounded-sm bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold"
                 >
                   - Removed
                 </span>
@@ -381,7 +384,7 @@ export function BricksView() {
           {maturityReason && maturity.tier !== "production" && (
             <div
               data-testid={`${sectionPrefix}-brick-reason-${manifest.id}`}
-              className="p-2 rounded bg-surface-base border border-border text-[11px] text-amber-200/90"
+              className="p-2 rounded-sm bg-surface-base border border-border text-[11px] text-amber-200/90"
             >
               {maturity.icon} {maturityReason}
             </div>
@@ -390,7 +393,7 @@ export function BricksView() {
           {needsScheduling && (
             <div
               data-testid={`${sectionPrefix}-brick-scheduling-${manifest.id}`}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-sky-400/10 border border-sky-400/30 text-sky-300 text-[10px] font-semibold"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-sky-400/10 border border-sky-400/30 text-sky-300 text-[10px] font-semibold"
             >
               <span>⏱</span>
               <span>Needs scheduling / queues</span>
@@ -400,7 +403,7 @@ export function BricksView() {
           {brickIssues.length > 0 && (
             <div
               data-testid={`inline-issue-badge-${manifest.id}`}
-              className="p-2 rounded bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200 space-y-1"
+              className="p-2 rounded-sm bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200 space-y-1"
             >
               {brickIssues.map((iss) => (
                 <div key={iss.id} className="flex items-start gap-1.5">
@@ -415,7 +418,7 @@ export function BricksView() {
         <div className="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
           <span
             data-testid={`${sectionPrefix}-brick-category-${manifest.id}`}
-            className="px-2 py-0.5 rounded bg-surface-control text-text-secondary uppercase tracking-wider text-[10px] font-bold"
+            className="px-2 py-0.5 rounded-sm bg-surface-control text-text-secondary uppercase tracking-wider text-[10px] font-bold"
           >
             {manifest.ui?.category ?? "developer"}
           </span>
@@ -434,7 +437,7 @@ export function BricksView() {
                   e.stopPropagation();
                   openDisableModal(manifest.id);
                 }}
-                className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25 font-semibold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-2 py-0.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25 font-semibold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Turn off
               </button>
@@ -447,7 +450,7 @@ export function BricksView() {
                   e.stopPropagation();
                   openEnableModal(manifest.id);
                 }}
-                className="px-2 py-0.5 rounded bg-accent/20 border border-accent/50 text-accent hover:bg-accent/30 font-semibold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-2 py-0.5 rounded-sm bg-accent/20 border border-accent/50 text-accent hover:bg-accent/30 font-semibold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Turn on
               </button>
@@ -471,7 +474,7 @@ export function BricksView() {
             type="button"
             data-testid="mutation-error-dismiss"
             onClick={() => setMutationError(null)}
-            className="px-2 py-0.5 rounded bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
+            className="px-2 py-0.5 rounded-sm bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
           >
             Dismiss
           </button>
@@ -497,7 +500,7 @@ export function BricksView() {
             placeholder="Search bricks by name, id, or capability…"
             aria-label="Search bricks"
             data-testid="bricks-search-input"
-            className="w-64 px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent"
+            className="w-64 px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
           />
 
           {/* Category Filter */}
@@ -506,7 +509,7 @@ export function BricksView() {
             onChange={(e) => setCategoryFilter(e.target.value)}
             aria-label="Filter bricks by category"
             data-testid="bricks-category-filter"
-            className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
+            className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
           >
             {CATEGORIES.map((c) => (
               <option key={c.value} value={c.value}>
@@ -518,14 +521,14 @@ export function BricksView() {
           {/* Include Experimental Toggle (off by default per AD-S8) */}
           <label
             data-testid="bricks-experimental-toggle-label"
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-secondary cursor-pointer select-none"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-secondary cursor-pointer select-none"
           >
             <input
               type="checkbox"
               checked={showExperimental}
               onChange={(e) => setShowExperimental(e.target.checked)}
               data-testid="bricks-experimental-toggle"
-              className="rounded accent-amber-500"
+              className="rounded-sm accent-amber-500"
             />
             <span>Include experimental</span>
           </label>
@@ -584,7 +587,7 @@ export function BricksView() {
             title={isViewer ? "Viewers cannot import APIs" : undefined}
             onClick={() => setImportApiOpen(true)}
             data-testid="import-api-open"
-            className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-semibold disabled:opacity-50"
+            className="px-2.5 py-1 rounded-sm bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-semibold disabled:opacity-50"
           >
             Import API
           </button>
@@ -614,7 +617,7 @@ export function BricksView() {
                       <div className="font-bold text-xs text-text-primary">{m.ui.displayName}</div>
                       <div className="font-mono text-[11px] text-text-muted mt-0.5">{app}</div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-bold uppercase">Imported</span>
+                    <span className="px-2 py-0.5 rounded-sm bg-sky-500/20 text-sky-200 text-[10px] font-bold uppercase">Imported</span>
                   </div>
                   <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-[11px] text-text-secondary">
                     <dt className="text-text-muted">Host</dt>
@@ -667,7 +670,7 @@ export function BricksView() {
             {enablePreview.manifest.ui?.summary && <p className="text-text-secondary">{enablePreview.manifest.ui.summary}</p>}
 
             {/* Transitive Required Providers */}
-            <div data-testid="brick-enable-requires" className="p-3 rounded bg-surface-base border border-border space-y-1.5">
+            <div data-testid="brick-enable-requires" className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Dependency Preview</div>
               {enablePreview.missingProviders.length === 0 ? (
                 <div className="text-emerald-400">✓ All required capabilities are already satisfied.</div>
@@ -689,7 +692,11 @@ export function BricksView() {
 
             {/* Conflicts */}
             {enablePreview.conflicts.length > 0 && (
-              <div role="alert" data-testid="brick-enable-conflicts" className="p-3 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200 space-y-1.5">
+              <div
+                role="alert"
+                data-testid="brick-enable-conflicts"
+                className="p-3 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-200 space-y-1.5"
+              >
                 <div className="font-bold text-rose-300">✕ Conflict with enabled brick — cannot turn on:</div>
                 <ul className="space-y-1 font-mono text-[11px]">
                   {enablePreview.conflicts.map((c, idx) => (
@@ -702,7 +709,7 @@ export function BricksView() {
             )}
 
             {/* What this brick adds */}
-            <div data-testid="brick-enable-adds" className="p-3 rounded bg-surface-base border border-border space-y-1.5">
+            <div data-testid="brick-enable-adds" className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">What This Brick Adds</div>
               <div>
                 <span className="text-text-muted">Migrations: </span>
@@ -726,14 +733,14 @@ export function BricksView() {
             {enablePreview.isExperimental && (
               <label
                 data-testid="experimental-confirm-box"
-                className="flex items-start gap-2.5 p-3 rounded bg-amber-500/10 border border-amber-500/40 text-amber-200 cursor-pointer select-none"
+                className="flex items-start gap-2.5 p-3 rounded-sm bg-amber-500/10 border border-amber-500/40 text-amber-200 cursor-pointer select-none"
               >
                 <input
                   type="checkbox"
                   data-testid="experimental-confirm-checkbox"
                   checked={experimentalConfirmed}
                   onChange={(e) => setExperimentalConfirmed(e.target.checked)}
-                  className="mt-0.5 rounded accent-amber-500"
+                  className="mt-0.5 rounded-sm accent-amber-500"
                 />
                 <span>I understand this brick is experimental: {enablePreview.maturityReason ?? "Experimental maturity tier"}</span>
               </label>
@@ -747,7 +754,7 @@ export function BricksView() {
                   setEnableModalBrickId(null);
                   setExperimentalConfirmed(false);
                 }}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary font-semibold"
+                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary font-semibold"
               >
                 Cancel
               </button>
@@ -756,7 +763,7 @@ export function BricksView() {
                 data-testid="brick-enable-confirm"
                 disabled={isMutating || enablePreview.conflicts.length > 0 || (enablePreview.isExperimental && !experimentalConfirmed)}
                 onClick={() => void handleConfirmEnable()}
-                className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-sm bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {isMutating ? "Turning on…" : "Confirm & Turn on"}
               </button>
@@ -780,7 +787,7 @@ export function BricksView() {
               <div className="font-mono text-[11px] text-text-muted mt-0.5">{disableImpact.brickId}</div>
             </div>
 
-            <div data-testid="brick-disable-dependents" className="p-3 rounded bg-surface-base border border-border space-y-1.5">
+            <div data-testid="brick-disable-dependents" className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Dependent Bricks Impact</div>
               {disableImpact.dependentBricks.length === 0 ? (
                 <div className="text-emerald-400">✓ No other enabled bricks depend exclusively on this brick.</div>
@@ -798,7 +805,7 @@ export function BricksView() {
               )}
             </div>
 
-            <div data-testid="brick-disable-workflows" className="p-3 rounded bg-surface-base border border-border space-y-1.5">
+            <div data-testid="brick-disable-workflows" className="p-3 rounded-sm bg-surface-base border border-border space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Workflow Impact</div>
               {disableImpact.dependentWorkflows.length === 0 ? (
                 <div className="text-emerald-400">✓ No workflows currently use {disableImpact.brickId} nodes.</div>
@@ -821,7 +828,7 @@ export function BricksView() {
                 type="button"
                 data-testid="brick-disable-cancel"
                 onClick={() => setDisableModalBrickId(null)}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary font-semibold"
+                className="px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-text-secondary hover:text-text-primary font-semibold"
               >
                 Cancel
               </button>
@@ -830,7 +837,7 @@ export function BricksView() {
                 data-testid="brick-disable-confirm"
                 disabled={isMutating}
                 onClick={() => void handleConfirmDisable()}
-                className="px-3 py-1.5 rounded bg-rose-500 text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-sm bg-rose-500 text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {isMutating ? "Turning off…" : "Confirm & Turn off"}
               </button>

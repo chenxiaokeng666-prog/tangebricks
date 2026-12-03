@@ -174,7 +174,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
             type="button"
             data-testid="cf-wizard-close-button"
             onClick={onClose}
-            className="px-2 py-1 rounded bg-surface-control text-xs text-text-secondary hover:text-text-primary"
+            className="px-2 py-1 rounded-sm bg-surface-control text-xs text-text-secondary hover:text-text-primary"
           >
             ✕
           </button>
@@ -219,7 +219,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
               placeholder="cf_..."
-              className="w-full px-3 py-2 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+              className="w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
             />
             <p className="text-[11px] text-text-muted mt-1">Encrypted at rest with AES-256-GCM envelope encryption. Never exposed to AI agents or logs.</p>
           </div>
@@ -239,7 +239,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                   const found = availableAccounts.find((a) => a.id === nextId);
                   if (found) setAccountNameInput(found.name);
                 }}
-                className="w-full px-3 py-2 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
+                className="w-full px-3 py-2 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
               >
                 {availableAccounts.map((acct) => (
                   <option key={acct.id} value={acct.id}>
@@ -261,7 +261,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                   value={accountIdInput}
                   onChange={(e) => setAccountIdInput(e.target.value)}
                   placeholder="32-character hex account ID"
-                  className="w-full px-3 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
+                  className="w-full px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
                 />
               </div>
               <div>
@@ -275,7 +275,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                   value={accountNameInput}
                   onChange={(e) => setAccountNameInput(e.target.value)}
                   placeholder="Acme Production Cloudflare"
-                  className="w-full px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
+                  className="w-full px-3 py-1.5 rounded-sm bg-surface-control border border-border-strong text-xs text-text-primary"
                 />
               </div>
             </div>
@@ -291,7 +291,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                   data-testid="cf-recheck-button"
                   disabled={isVerifying}
                   onClick={() => void runVerification()}
-                  className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-primary"
+                  className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-primary"
                 >
                   ↻ Re-check
                 </button>
@@ -313,7 +313,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                   <div
                     key={perm.id}
                     data-testid={`cf-perm-row-${perm.id}`}
-                    className={`p-2 rounded border text-xs flex flex-col gap-1 ${
+                    className={`p-2 rounded-sm border text-xs flex flex-col gap-1 ${
                       !hasChecked
                         ? "bg-surface-control/40 border-border text-text-secondary"
                         : perm.granted
@@ -348,7 +348,11 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
           </div>
 
           {errorBanner && (
-            <div role="alert" data-testid="cf-verification-error" className="p-3 rounded bg-rose-950/80 border border-rose-700 text-rose-200 text-xs space-y-2">
+            <div
+              role="alert"
+              data-testid="cf-verification-error"
+              className="p-3 rounded-sm bg-rose-950/80 border border-rose-700 text-rose-200 text-xs space-y-2"
+            >
               <div className="font-semibold">✕ {errorBanner}</div>
               <div className="flex items-center gap-3">
                 <a
@@ -357,7 +361,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                   rel="noreferrer"
                   data-testid="cf-fix-in-cloudflare-link"
                   onClick={handleTemplateClick}
-                  className="px-2.5 py-1 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 font-semibold text-[11px]"
+                  className="px-2.5 py-1 rounded-sm bg-amber-500/20 border border-amber-500/40 text-amber-200 font-semibold text-[11px]"
                 >
                   Fix in Cloudflare ↗
                 </a>
@@ -366,7 +370,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                   data-testid="cf-error-recheck-button"
                   disabled={isVerifying}
                   onClick={() => void runVerification()}
-                  className="px-2.5 py-1 rounded bg-surface-control border border-border-strong text-text-primary font-semibold text-[11px]"
+                  className="px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong text-text-primary font-semibold text-[11px]"
                 >
                   Re-check
                 </button>
@@ -379,7 +383,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
               type="button"
               data-testid="cf-cancel-button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded bg-surface-control border border-border text-xs text-text-secondary"
+              className="px-3 py-1.5 rounded-sm bg-surface-control border border-border text-xs text-text-secondary"
             >
               Cancel
             </button>
@@ -387,7 +391,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
               type="submit"
               data-testid="cf-verify-submit-button"
               disabled={isVerifying}
-              className="px-4 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40"
+              className="px-4 py-1.5 rounded-sm bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40"
             >
               {isVerifying ? "Verifying permissions…" : "Verify & Connect Account"}
             </button>

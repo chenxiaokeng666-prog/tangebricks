@@ -184,7 +184,7 @@ export function PendingApprovals() {
           <li
             key={approval.approvalId}
             data-testid={`approval-${approval.approvalId}`}
-            className="flex flex-wrap items-center justify-between gap-3 rounded border border-rose-400/30 bg-slate-950/60 px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-rose-400/30 bg-slate-950/60 px-3 py-2"
           >
             <div className="flex flex-wrap items-center gap-2">
               <span data-testid="approval-action" className="font-bold text-text-primary">
@@ -193,7 +193,7 @@ export function PendingApprovals() {
               </span>
               <span
                 data-testid="approval-requested-by"
-                className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-violet-200 font-mono text-[11px]"
+                className="px-2 py-0.5 rounded-sm bg-violet-500/20 border border-violet-400/50 text-violet-200 font-mono text-[11px]"
               >
                 agent: {approval.requestedBy.clientName ?? approval.requestedBy.tokenId}
               </span>
@@ -201,7 +201,7 @@ export function PendingApprovals() {
               {acknowledgedMajorLines(approval).length > 0 && (
                 <div
                   data-testid="approval-acknowledged-majors"
-                  className="w-full rounded border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
+                  className="w-full rounded-sm border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
                 >
                   <div className="font-bold">Approving also acknowledges these major brick upgrades:</div>
                   <ul className="font-mono text-[11px] list-disc list-inside">
@@ -220,7 +220,7 @@ export function PendingApprovals() {
                     role="group"
                     aria-labelledby={headingId}
                     data-testid="approval-data-restore"
-                    className="w-full rounded border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
+                    className="w-full rounded-sm border-2 border-amber-400 bg-amber-950/80 px-2.5 py-1.5 text-amber-50 space-y-1"
                   >
                     <h3 id={headingId} className="font-bold">
                       Approving also restores the data to a snapshot
@@ -242,7 +242,7 @@ export function PendingApprovals() {
                   type="button"
                   data-testid="approval-approve"
                   onClick={() => void decideApproval(approval.approvalId, "approve")}
-                  className="px-3 py-1 rounded bg-emerald-400 text-slate-950 font-bold hover:bg-emerald-300 transition"
+                  className="px-3 py-1 rounded-sm bg-emerald-400 text-slate-950 font-bold hover:bg-emerald-300 transition"
                 >
                   Approve
                 </button>
@@ -250,7 +250,7 @@ export function PendingApprovals() {
                   type="button"
                   data-testid="approval-reject"
                   onClick={() => void decideApproval(approval.approvalId, "reject")}
-                  className="px-3 py-1 rounded bg-surface-base border border-rose-400/60 text-rose-200 font-bold hover:bg-rose-900/60 transition"
+                  className="px-3 py-1 rounded-sm bg-surface-base border border-rose-400/60 text-rose-200 font-bold hover:bg-rose-900/60 transition"
                 >
                   Reject
                 </button>

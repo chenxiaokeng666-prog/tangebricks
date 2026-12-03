@@ -354,7 +354,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-text-primary">▤ Structured Logs &amp; Errors ({filteredLogs.length})</span>
-          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] text-emerald-300">
+          <span className="px-2 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] text-emerald-300">
             Redaction: active ([REDACTED])
           </span>
         </div>
@@ -370,7 +370,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                 env: e.target.value === "production" ? "production" : "preview",
               })
             }
-            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+            className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
           >
             <option value="preview">env: preview</option>
             <option value="production">env: production</option>
@@ -389,7 +389,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                 updateFilter({ liveTail: !filters.liveTail });
               }
             }}
-            className={`px-2.5 py-1 rounded border font-mono text-[11px] font-semibold transition flex items-center gap-1.5 ${
+            className={`px-2.5 py-1 rounded-sm border font-mono text-[11px] font-semibold transition flex items-center gap-1.5 ${
               filters.liveTail && !pausedByScroll
                 ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
                 : "bg-surface-control border-border-strong text-text-secondary"
@@ -410,7 +410,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                   el.scrollTop = el.scrollHeight;
                 }
               }}
-              className="px-2 py-1 rounded bg-amber-500/20 border border-amber-400 text-amber-200 font-semibold text-[11px]"
+              className="px-2 py-1 rounded-sm bg-amber-500/20 border border-amber-400 text-amber-200 font-semibold text-[11px]"
             >
               ↓ Resume Live Tail
             </button>
@@ -420,7 +420,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
             type="button"
             data-testid="logs-refresh-button"
             onClick={() => void loadLogs(filters)}
-            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
+            className="px-2.5 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
           >
             {loading ? "Loading…" : "↻ Refresh"}
           </button>
@@ -428,7 +428,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
       </div>
 
       {/* Filter Bar: Level Pills + Facet Controls */}
-      <div className="flex flex-wrap items-center gap-2 p-2.5 rounded bg-surface-base border border-border">
+      <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-sm bg-surface-base border border-border">
         {/* Level Pills */}
         <div role="group" aria-label="Filter logs by level" className="flex items-center gap-1">
           {(["all", "error", "warn", "info", "debug"] as const).map((lvl) => {
@@ -440,7 +440,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                 data-testid={`logs-level-pill-${lvl}`}
                 aria-pressed={active}
                 onClick={() => updateFilter({ level: lvl })}
-                className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase border transition ${
+                className={`px-2 py-0.5 rounded-sm font-mono text-[10px] font-bold uppercase border transition ${
                   active ? "bg-accent/20 border-accent text-accent" : "bg-surface-control border-border text-text-muted hover:text-text-primary"
                 }`}
               >
@@ -456,7 +456,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
           data-testid="logs-filter-level"
           value={filters.level}
           onChange={(e) => updateFilter({ level: e.target.value as LogLevelFilter })}
-          className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+          className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
         >
           <option value="all">All levels</option>
           <option value="error">error</option>
@@ -473,7 +473,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
           placeholder="workspaceId (e.g. ws_alpha)"
           value={filters.workspaceId}
           onChange={(e) => updateFilter({ workspaceId: e.target.value })}
-          className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
+          className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
         />
 
         {/* Brick filter */}
@@ -485,7 +485,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
           placeholder="brickId (e.g. credit-wallet)"
           value={filters.brickId}
           onChange={(e) => updateFilter({ brickId: e.target.value })}
-          className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
+          className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
         />
         <datalist id="logs-brick-options">
           {enabledBricks.map((b) => (
@@ -502,7 +502,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
           placeholder="workflowId"
           value={filters.workflowId}
           onChange={(e) => updateFilter({ workflowId: e.target.value })}
-          className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-32"
+          className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-32"
         />
         <datalist id="logs-workflow-options">
           {workflows.map((wf) => (
@@ -518,7 +518,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
           placeholder="runId"
           value={filters.runId}
           onChange={(e) => updateFilter({ runId: e.target.value })}
-          className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
+          className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
         />
 
         {/* Node ID filter */}
@@ -529,7 +529,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
           placeholder="nodeId"
           value={filters.nodeId}
           onChange={(e) => updateFilter({ nodeId: e.target.value })}
-          className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
+          className="px-2 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary w-36"
         />
 
         {/* Free-text search */}
@@ -540,7 +540,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
           placeholder="Search message, fields, stack…"
           value={filters.q}
           onChange={(e) => updateFilter({ q: e.target.value })}
-          className="px-2.5 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary flex-1 min-w-[160px]"
+          className="px-2.5 py-1 rounded-sm bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary flex-1 min-w-[160px]"
         />
 
         {(filters.level !== "all" || filters.workspaceId || filters.brickId || filters.workflowId || filters.runId || filters.nodeId || filters.q) && (
@@ -558,7 +558,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                 q: "",
               })
             }
-            className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border text-[10px] font-semibold text-text-muted hover:text-text-primary"
+            className="px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 border border-border text-[10px] font-semibold text-text-muted hover:text-text-primary"
           >
             Clear Filters ✕
           </button>
@@ -569,7 +569,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
         <div
           role="alert"
           data-testid="logs-error-banner"
-          className="p-2.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200 font-mono text-[11px]"
+          className="p-2.5 rounded-sm bg-rose-500/15 border border-rose-500/40 text-rose-200 font-mono text-[11px]"
         >
           {error}
         </div>
@@ -577,7 +577,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
 
       {/* Monospace Structured Log Rows */}
       {filteredLogs.length === 0 ? (
-        <div data-testid="logs-empty-state" className="p-4 rounded bg-surface-base border border-border text-text-muted text-center font-mono text-[11px]">
+        <div data-testid="logs-empty-state" className="p-4 rounded-sm bg-surface-base border border-border text-text-muted text-center font-mono text-[11px]">
           {loading ? "Loading structured logs…" : "No structured log entries match the active filters."}
         </div>
       ) : (
@@ -594,7 +594,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                 data-testid={`log-row-${entry.logId}`}
                 data-log-id={entry.logId}
                 data-level={entry.level}
-                className="p-2 rounded bg-slate-950/90 border border-border hover:border-border-strong transition space-y-1.5"
+                className="p-2 rounded-sm bg-slate-950/90 border border-border hover:border-border-strong transition space-y-1.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -608,7 +608,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                       data-testid={`log-level-badge-${entry.logId}`}
                       data-level={entry.level}
                       style={badge.style}
-                      className={`px-1.5 py-0.5 rounded border font-bold text-[10px] inline-flex items-center gap-1 shrink-0 ${badge.className}`}
+                      className={`px-1.5 py-0.5 rounded-sm border font-bold text-[10px] inline-flex items-center gap-1 shrink-0 ${badge.className}`}
                     >
                       <span aria-hidden="true">{badge.icon}</span>
                       <span>{badge.label}</span>
@@ -621,7 +621,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                         data-testid={`log-chip-run-${entry.logId}`}
                         title={`Jump to Run Replay for ${entry.runId}`}
                         onClick={() => void handleJumpToReplay(entry)}
-                        className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[10px] font-semibold cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-sm bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[10px] font-semibold cursor-pointer"
                       >
                         run:{entry.runId.slice(0, 14)}
                       </button>
@@ -639,7 +639,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                             updateFilter({ nodeId: entry.nodeId ?? "" });
                           }
                         }}
-                        className="px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[10px] font-semibold cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-sm bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[10px] font-semibold cursor-pointer"
                       >
                         node:{entry.nodeId}
                       </button>
@@ -650,7 +650,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                         type="button"
                         data-testid={`log-chip-brick-${entry.logId}`}
                         onClick={() => updateFilter({ brickId: entry.brickId ?? "" })}
-                        className="px-1.5 py-0.5 rounded bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/40 text-purple-200 text-[10px]"
+                        className="px-1.5 py-0.5 rounded-sm bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/40 text-purple-200 text-[10px]"
                       >
                         brick:{entry.brickId}
                       </button>
@@ -661,7 +661,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                         type="button"
                         data-testid={`log-chip-workspace-${entry.logId}`}
                         onClick={() => updateFilter({ workspaceId: entry.workspaceId ?? "" })}
-                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px]"
+                        className="px-1.5 py-0.5 rounded-sm bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px]"
                       >
                         ws:{entry.workspaceId}
                       </button>
@@ -680,7 +680,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                         type="button"
                         data-testid={`log-open-replay-${entry.logId}`}
                         onClick={() => void handleJumpToReplay(entry)}
-                        className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-sans font-semibold text-[10px]"
+                        className="px-2 py-0.5 rounded-sm bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-sans font-semibold text-[10px]"
                       >
                         ⏮ Open in Replay
                       </button>
@@ -692,7 +692,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                         data-testid={`log-expand-button-${entry.logId}`}
                         aria-expanded={isExpanded}
                         onClick={() => toggleExpandRow(entry.logId)}
-                        className="px-2 py-0.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[10px] text-text-secondary"
+                        className="px-2 py-0.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-[10px] text-text-secondary"
                       >
                         {isExpanded ? "▾ Hide Details" : "▸ Details"}
                       </button>
@@ -701,13 +701,13 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                 </div>
 
                 {isExpanded && hasDetails && (
-                  <div data-testid={`log-details-${entry.logId}`} className="p-2 rounded bg-slate-900/90 border border-border space-y-1.5 text-[11px]">
+                  <div data-testid={`log-details-${entry.logId}`} className="p-2 rounded-sm bg-slate-900/90 border border-border space-y-1.5 text-[11px]">
                     {entry.fields && Object.keys(entry.fields).length > 0 && (
                       <div>
                         <div className="text-[10px] text-text-muted mb-0.5">Structured Fields (JSON):</div>
                         <pre
                           data-testid={`log-fields-json-${entry.logId}`}
-                          className="p-1.5 rounded bg-slate-950 border border-border overflow-x-auto text-[10px] text-emerald-200"
+                          className="p-1.5 rounded-sm bg-slate-950 border border-border overflow-x-auto text-[10px] text-emerald-200"
                         >
                           {JSON.stringify(entry.fields, null, 2)}
                         </pre>
@@ -718,7 +718,7 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
                         <div className="text-[10px] text-rose-300 mb-0.5">Error Stack Trace:</div>
                         <pre
                           data-testid={`log-error-stack-${entry.logId}`}
-                          className="p-1.5 rounded bg-rose-950/40 border border-rose-500/40 overflow-x-auto text-[10px] text-rose-200 whitespace-pre-wrap"
+                          className="p-1.5 rounded-sm bg-rose-950/40 border border-rose-500/40 overflow-x-auto text-[10px] text-rose-200 whitespace-pre-wrap"
                         >
                           {entry.errorStack}
                         </pre>

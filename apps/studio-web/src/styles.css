@@ -1,6 +1,191 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* Dark mode follows the `dark` class on <html> (Tailwind 3's darkMode: "class"). */
+@custom-variant dark (&:is(.dark *));
+
+/* hover: applies on every device, as in Tailwind 3; Tailwind 4 limits it to @media (hover: hover). */
+@custom-variant hover (&:hover);
+
+/*
+ * Legacy colour aliases (AD-3). Tailwind 3's tailwind.config.ts held these names; they render exactly as before.
+ * Each page epic deletes the aliases its pages used, and the last one deletes the rest.
+ */
+@theme {
+  --color-surface-base: #020617;
+  --color-surface-canvas: #090d16;
+  --color-surface-raised: #0f172a;
+  --color-surface-control: #1e293b;
+  --color-border: #1e293b;
+  --color-border-strong: #334155;
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-text-on-accent: #020617;
+  --color-accent: #f59e0b;
+  --color-accent-hover: #fbbf24;
+  --color-success: #10b981;
+  --color-success-text: #34d399;
+  --color-info: #38bdf8;
+
+  --spacing-base: 4px;
+  --spacing-topbar-height: 56px;
+  --spacing-left-panel-width: 256px;
+  --spacing-canvas-grid: 22px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  --font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: JetBrains Mono, ui-monospace, SFMono-Regular, monospace;
+
+  /*
+   * Tailwind 4's default palette is OKLCH. The shades Studio uses keep their Tailwind 3 hex values, so computed colours
+   * stay the same rgb() as before.
+   */
+  --color-amber-50: #fffbeb;
+  --color-amber-100: #fef3c7;
+  --color-amber-200: #fde68a;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #fbbf24;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-950: #451a03;
+  --color-cyan-300: #67e8f9;
+  --color-cyan-500: #06b6d4;
+  --color-emerald-100: #d1fae5;
+  --color-emerald-200: #a7f3d0;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-emerald-700: #047857;
+  --color-emerald-800: #065f46;
+  --color-emerald-900: #064e3b;
+  --color-emerald-950: #022c22;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-500: #6366f1;
+  --color-purple-200: #e9d5ff;
+  --color-purple-300: #d8b4fe;
+  --color-purple-400: #c084fc;
+  --color-purple-500: #a855f7;
+  --color-red-100: #fee2e2;
+  --color-red-200: #fecaca;
+  --color-red-300: #fca5a5;
+  --color-red-500: #ef4444;
+  --color-red-700: #b91c1c;
+  --color-red-800: #991b1b;
+  --color-red-900: #7f1d1d;
+  --color-red-950: #450a0a;
+  --color-rose-100: #ffe4e6;
+  --color-rose-200: #fecdd3;
+  --color-rose-300: #fda4af;
+  --color-rose-400: #fb7185;
+  --color-rose-500: #f43f5e;
+  --color-rose-600: #e11d48;
+  --color-rose-700: #be123c;
+  --color-rose-900: #881337;
+  --color-rose-950: #4c0519;
+  --color-sky-100: #e0f2fe;
+  --color-sky-200: #bae6fd;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+  --color-sky-700: #0369a1;
+  --color-sky-900: #0c4a6e;
+  --color-sky-950: #082f49;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+  --color-violet-200: #ddd6fe;
+  --color-violet-400: #a78bfa;
+  --color-violet-500: #8b5cf6;
+  --color-white: #fff;
+  --color-black: #000;
+
+  /*
+   * Tailwind 3 gave text sizes a fixed line height (text-xs: 1rem), which children with their own font size inherited
+   * as that length; Tailwind 4's are ratios. The sizes Studio uses keep Tailwind 3's lengths.
+   */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+
+  /* Tailwind 3 drew a ring with no colour class in semi-transparent blue-500; Tailwind 4 uses currentcolor. */
+  --default-ring-color: rgb(59 130 246 / 0.5);
+}
+
+/*
+ * Tailwind 3 preflight defaults that Tailwind 4 changed. Kept so nothing renders differently; remove each one when the
+ * pages that rely on it are redesigned.
+ */
+@layer base {
+  /* A bare `border` was gray-200 in Tailwind 3; Tailwind 4 uses currentcolor. */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb;
+  }
+
+  /*
+   * Tailwind 3 left the file input's "Choose file" button with the browser's look; Tailwind 4 strips it to plain text.
+   * After the border-color rule above, so the browser's border colour comes back too.
+   */
+  ::file-selector-button {
+    all: revert;
+    font: inherit;
+  }
+
+  /* Placeholders were gray-400 in Tailwind 3; Tailwind 4 uses the text colour at 50%. */
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+
+  /* Tailwind 4's preflight zeroes every element's padding; Tailwind 3 left <option> with the browser's. */
+  option {
+    padding: revert;
+  }
+
+  /* Tailwind 4's preflight zeroes table cell padding; Tailwind 3 left the browser's 1px. Utilities still override it. */
+  td,
+  th {
+    padding: revert;
+  }
+
+  /* Tailwind 3 drew a search field's outline 2px inside it. */
+  [type="search"] {
+    outline-offset: -2px;
+  }
+
+  /*
+   * React Flow's stylesheet (@layer xyflow) gives its panels (controls, minimap) a 15px margin, which Tailwind 3's
+   * preflight left alone. Tailwind 4's preflight zeroes every margin in a later layer, so it is set again here.
+   */
+  .react-flow__panel {
+    margin: 15px;
+  }
+
+  /* Buttons had a pointer cursor in Tailwind 3; Tailwind 4 uses the browser default. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 :root {
   --surface-base: #020617;

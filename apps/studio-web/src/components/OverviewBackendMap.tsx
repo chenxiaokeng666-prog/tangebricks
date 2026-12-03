@@ -258,7 +258,7 @@ export function OverviewBackendMap() {
       <div data-testid="overview-empty-state" className="space-y-6">
         <div className="p-6 rounded-lg bg-surface-raised border border-border">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-surface-control text-accent text-xs font-bold uppercase tracking-wider">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-sm bg-surface-control text-accent text-xs font-bold uppercase tracking-wider">
               <span>◈</span>
               <span>Empty Project</span>
             </div>
@@ -267,7 +267,7 @@ export function OverviewBackendMap() {
               data-testid="download-openapi-btn"
               data-openapi-url={getProjectOpenApiUrl(projectSlug)}
               onClick={() => void downloadProjectOpenApiSpec(projectSlug)}
-              className="px-3 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary"
+              className="px-3 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary"
             >
               ⬇ Download OpenAPI 3.1 Spec
             </button>
@@ -287,7 +287,7 @@ export function OverviewBackendMap() {
                 </p>
                 <pre
                   data-testid="mcp-connection-snippet"
-                  className="mt-3 p-2.5 rounded bg-surface-raised border border-border font-mono text-[10px] text-emerald-300 overflow-x-auto"
+                  className="mt-3 p-2.5 rounded-sm bg-surface-raised border border-border font-mono text-[10px] text-emerald-300 overflow-x-auto"
                 >
                   {mcpSnippet}
                 </pre>
@@ -310,14 +310,14 @@ export function OverviewBackendMap() {
                     disabled={loadingPreset !== null}
                     data-testid={`load-preset-${presetKey}`}
                     onClick={() => handleLoadPreset(presetKey)}
-                    className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-mono text-text-primary disabled:opacity-50"
+                    className="px-2.5 py-1.5 rounded-sm bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-mono text-text-primary disabled:opacity-50"
                   >
                     {presetKey}
                   </button>
                 ))}
               </div>
               {presetError && (
-                <div role="alert" data-testid="preset-error-banner" className="mt-3 p-2.5 rounded bg-red-950/70 border border-red-700 text-red-200 text-xs">
+                <div role="alert" data-testid="preset-error-banner" className="mt-3 p-2.5 rounded-sm bg-red-950/70 border border-red-700 text-red-200 text-xs">
                   ✕ {presetError}
                 </div>
               )}
@@ -336,7 +336,7 @@ export function OverviewBackendMap() {
                   type="button"
                   data-testid="empty-browse-bricks-button"
                   onClick={() => setActiveNav("bricks")}
-                  className="px-3 py-1.5 rounded bg-accent hover:bg-accent-hover text-text-on-accent font-bold text-xs"
+                  className="px-3 py-1.5 rounded-sm bg-accent hover:bg-accent-hover text-text-on-accent font-bold text-xs"
                 >
                   Browse Bricks →
                 </button>
@@ -370,7 +370,7 @@ export function OverviewBackendMap() {
             data-testid="download-openapi-btn"
             data-openapi-url={getProjectOpenApiUrl(projectSlug)}
             onClick={() => void downloadProjectOpenApiSpec(projectSlug)}
-            className="px-3 py-1.5 rounded bg-surface-raised hover:bg-surface-control border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary transition"
+            className="px-3 py-1.5 rounded-sm bg-surface-raised hover:bg-surface-control border border-border-strong text-xs font-semibold text-text-secondary hover:text-text-primary transition"
           >
             ⬇ Download OpenAPI 3.1 Spec
           </button>
@@ -379,7 +379,7 @@ export function OverviewBackendMap() {
             data-testid="backend-map-outline-toggle"
             aria-pressed={outlineMode}
             onClick={() => setOutlineMode(!outlineMode)}
-            className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
+            className={`px-3 py-1.5 rounded-sm border text-xs font-semibold transition ${
               outlineMode ? "bg-accent text-text-on-accent border-accent" : "bg-surface-raised text-text-secondary border-border-strong hover:text-text-primary"
             }`}
           >
@@ -488,7 +488,7 @@ export function OverviewBackendMap() {
           </div>
           <span
             data-testid="backend-map-identity-provider"
-            className="px-2.5 py-0.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-emerald-400"
+            className="px-2.5 py-0.5 rounded-sm bg-surface-control border border-border-strong font-mono text-xs text-emerald-400"
           >
             Identity: {identityMode}
             {identityManifest?.ui?.displayName ? ` (${identityManifest.ui.displayName})` : ""}
@@ -500,12 +500,12 @@ export function OverviewBackendMap() {
             <div
               key={`${link.providerBrickId}:${link.capability}`}
               data-testid={`capability-link-${link.capability}`}
-              className="p-2.5 rounded bg-surface-base border border-border flex items-center justify-between gap-2 text-xs font-mono"
+              className="p-2.5 rounded-sm bg-surface-base border border-border flex items-center justify-between gap-2 text-xs font-mono"
             >
               <div>
                 <span className="text-emerald-400 font-semibold">{link.providerBrickId}</span>
                 <span className="text-text-muted"> provides </span>
-                <span className="px-1.5 py-0.5 rounded bg-surface-control text-accent">{link.capability}</span>
+                <span className="px-1.5 py-0.5 rounded-sm bg-surface-control text-accent">{link.capability}</span>
               </div>
               <div className="text-right text-[11px] text-text-secondary">
                 {link.consumerBrickIds.length > 0 ? `→ ${link.consumerBrickIds.join(", ")}` : "→ foundation"}
@@ -545,7 +545,7 @@ export function OverviewBackendMap() {
                     <div className="font-bold text-xs text-text-primary">{displayName}</div>
                     <span
                       data-testid={`backend-map-brick-maturity-${b.id}`}
-                      className="shrink-0 px-1.5 py-0.5 rounded bg-surface-control border border-border-strong text-[10px] font-semibold text-text-secondary"
+                      className="shrink-0 px-1.5 py-0.5 rounded-sm bg-surface-control border border-border-strong text-[10px] font-semibold text-text-secondary"
                     >
                       {maturity.textWithIcon}
                     </span>
@@ -555,7 +555,7 @@ export function OverviewBackendMap() {
                   <div className="mt-2 flex flex-wrap gap-1">
                     {routes.length > 0 ? (
                       routes.map((route) => (
-                        <span key={route} className="px-1.5 py-0.5 rounded bg-surface-base border border-border font-mono text-[10px] text-sky-400">
+                        <span key={route} className="px-1.5 py-0.5 rounded-sm bg-surface-base border border-border font-mono text-[10px] text-sky-400">
                           {route}
                         </span>
                       ))
@@ -577,7 +577,7 @@ export function OverviewBackendMap() {
                         setRunHistoryDrawerOpen,
                       });
                     }}
-                    className={`mt-2 px-2 py-0.5 rounded text-[10px] font-mono border ${
+                    className={`mt-2 px-2 py-0.5 rounded-sm text-[10px] font-mono border ${
                       (brickRollup?.error5xxCount ?? 0) > 0
                         ? "bg-red-950/60 border-red-500/40 text-red-300"
                         : "bg-emerald-950/40 border-emerald-500/30 text-emerald-300"
@@ -640,7 +640,7 @@ export function OverviewBackendMap() {
           </div>
 
           {entities.length === 0 ? (
-            <div className="p-3 rounded bg-surface-base border border-border text-xs text-text-muted">No entities declared yet.</div>
+            <div className="p-3 rounded-sm bg-surface-base border border-border text-xs text-text-muted">No entities declared yet.</div>
           ) : (
             <div className="space-y-2">
               {entities.map((ent) => (
@@ -648,7 +648,7 @@ export function OverviewBackendMap() {
                   key={ent.name}
                   data-testid={`backend-map-entity-card-${ent.name}`}
                   onClick={() => selectItem({ kind: "entity", id: ent.name })}
-                  className="p-3 rounded bg-surface-base border border-border hover:border-accent cursor-pointer flex items-center justify-between"
+                  className="p-3 rounded-sm bg-surface-base border border-border hover:border-accent cursor-pointer flex items-center justify-between"
                 >
                   <div>
                     <div className="font-bold text-xs text-text-primary font-mono">
@@ -688,7 +688,7 @@ export function OverviewBackendMap() {
           </div>
 
           {workflows.length === 0 ? (
-            <div className="p-3 rounded bg-surface-base border border-border text-xs text-text-muted">No workflows defined in this blueprint yet.</div>
+            <div className="p-3 rounded-sm bg-surface-base border border-border text-xs text-text-muted">No workflows defined in this blueprint yet.</div>
           ) : (
             <div className="space-y-2">
               {workflows.map((wf) => {
@@ -700,14 +700,14 @@ export function OverviewBackendMap() {
                     key={wf.id}
                     data-testid={`backend-map-workflow-card-${wf.id}`}
                     onClick={() => selectItem({ kind: "workflow", id: wf.id })}
-                    className="p-3 rounded bg-surface-base border border-border hover:border-accent cursor-pointer flex items-center justify-between gap-2"
+                    className="p-3 rounded-sm bg-surface-base border border-border hover:border-accent cursor-pointer flex items-center justify-between gap-2"
                   >
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-xs text-text-primary">{wf.name}</span>
                         <span
                           data-testid={`backend-map-workflow-trigger-${wf.id}`}
-                          className="px-1.5 py-0.5 rounded bg-surface-control text-[10px] font-mono text-sky-300"
+                          className="px-1.5 py-0.5 rounded-sm bg-surface-control text-[10px] font-mono text-sky-300"
                         >
                           {trig.icon} {trig.label}
                         </span>
@@ -727,7 +727,7 @@ export function OverviewBackendMap() {
                               startRunReplay,
                             });
                           }}
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                          className={`px-1.5 py-0.5 rounded-sm text-[10px] font-mono border ${
                             (wfFailure?.failedCount ?? 0) > 0
                               ? "bg-red-950/60 border-red-500/40 text-red-300"
                               : "bg-emerald-950/40 border-emerald-500/30 text-emerald-300"
@@ -770,7 +770,7 @@ export function OverviewBackendMap() {
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Readiness Checklist</h3>
             <span
-              className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+              className={`px-2 py-0.5 rounded-sm text-[11px] font-bold ${
                 readiness.ready ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-300"
               }`}
             >
@@ -779,7 +779,7 @@ export function OverviewBackendMap() {
           </div>
 
           {readiness.needs.length === 0 ? (
-            <div data-testid="readiness-all-clear" className="p-3 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
+            <div data-testid="readiness-all-clear" className="p-3 rounded-sm bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
               ✓ All brick dependencies, identity providers, entity handlers, and secrets are satisfied.
             </div>
           ) : (
@@ -790,7 +790,7 @@ export function OverviewBackendMap() {
                   <li
                     key={`${need.code}:${need.path}:${index}`}
                     data-testid={`readiness-need-${need.code}`}
-                    className="p-2.5 rounded bg-surface-base border border-amber-500/30 flex items-start justify-between gap-3 text-xs"
+                    className="p-2.5 rounded-sm bg-surface-base border border-amber-500/30 flex items-start justify-between gap-3 text-xs"
                   >
                     <div>
                       <div className="font-mono text-[11px] text-amber-300 font-semibold">
@@ -803,7 +803,7 @@ export function OverviewBackendMap() {
                       type="button"
                       data-testid={`readiness-need-link-${need.code}`}
                       onClick={() => selectItem(target.selection, target.nav)}
-                      className="shrink-0 px-2 py-1 rounded bg-surface-control hover:bg-slate-700 text-accent font-semibold text-[11px]"
+                      className="shrink-0 px-2 py-1 rounded-sm bg-surface-control hover:bg-slate-700 text-accent font-semibold text-[11px]"
                     >
                       Inspect →
                     </button>
@@ -828,7 +828,7 @@ export function OverviewBackendMap() {
           </div>
 
           {revisions.length === 0 ? (
-            <div className="p-3 rounded bg-surface-base border border-border text-xs text-text-muted">No revisions recorded yet.</div>
+            <div className="p-3 rounded-sm bg-surface-base border border-border text-xs text-text-muted">No revisions recorded yet.</div>
           ) : (
             <ul className="space-y-2 text-xs">
               {revisions.slice(0, 5).map((rev) => {
@@ -837,7 +837,7 @@ export function OverviewBackendMap() {
                   <li
                     key={rev.revision}
                     onClick={() => selectItem({ kind: "revision", id: String(rev.revision) }, "history")}
-                    className="p-2.5 rounded bg-surface-base border border-border hover:border-accent cursor-pointer flex items-center justify-between"
+                    className="p-2.5 rounded-sm bg-surface-base border border-border hover:border-accent cursor-pointer flex items-center justify-between"
                   >
                     <div>
                       <span className="font-mono font-bold text-text-primary">v{rev.revision}</span>{" "}
