@@ -21,10 +21,12 @@ import { ProgressSteps, formatElapsed } from "../../src/ui/progress-steps.tsx";
 import type { ProgressStep } from "../../src/ui/progress-steps.tsx";
 import { Loading, SLOW_LOADING_MS, Skeleton } from "../../src/ui/skeleton.tsx";
 import { Tag } from "../../src/ui/tag.tsx";
+import { TruncatedText } from "../../src/ui/truncated-text.tsx";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("Tag", () => {
@@ -96,6 +98,38 @@ describe("Card", () => {
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.querySelectorAll("[data-slot=skeleton]").length).toBeGreaterThan(0);
   });
+
+  it("loading adds the plain message after 10s, like the table", () => {
+    vi.useFakeTimers();
+    render(<Card title="Production" loading />);
+    const busy = screen.getByRole("status", { name: "Loading Production" });
+    expect(busy.querySelector("[data-slot=loading-slow]")).toBeNull();
+    act(() => vi.advanceTimersByTime(SLOW_LOADING_MS));
+    expect(busy.querySelector("[data-slot=loading-slow]")?.textContent).toMatch(/taking longer than usual/);
+  });
+
+  it("the heading level follows headingLevel, 3 by default", () => {
+    const { rerender } = render(<Card title="Production" />);
+    expect(screen.getByRole("heading", { level: 3, name: "Production" })).toBeTruthy();
+    rerender(<Card title="Production" headingLevel={2} />);
+    expect(screen.getByRole("heading", { level: 2, name: "Production" })).toBeTruthy();
+  });
+
+  it("meta sits above the click target: a cut-off tag shows its tooltip on hover, and a click on it opens the card", async () => {
+    mockTruncation();
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    render(<Card title="Production" onOpen={onOpen} meta={<Tag status="warn">Waiting for the owner to approve</Tag>} />);
+    const meta = document.querySelector<HTMLElement>("[data-slot=card-meta]")!;
+    expect(meta.className).toContain("relative");
+    expect(meta.className).toContain("z-10");
+    expect(meta.getAttribute("role")).toBeNull();
+    expect(meta.hasAttribute("tabindex")).toBe(false);
+    await user.hover(within(meta).getByText("Waiting for the owner to approve"));
+    await waitFor(() => expect(document.querySelector("[data-slot=tooltip]")?.textContent).toBe("Waiting for the owner to approve"));
+    await user.click(meta);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
 });
 
 const ITEMS: ListRowItem[] = [
@@ -106,7 +140,19 @@ const ITEMS: ListRowItem[] = [
 
 function ControlledList({ onOpen, density }: { onOpen?: (id: string) => void; density?: "compact" | "two-line" }) {
   const [selected, setSelected] = useState<string | null>("a");
-  return <List label="Suggested changes" items={ITEMS} selectedId={selected} onSelect={setSelected} onOpen={onOpen} density={density} />;
+  return <List label="Suggested changes" items={ITEMS} selectedId={selected} onSelect={setSelected} onOpen={onOpen} density={density} empty={LIST_EMPTY} />;
+}
+
+const LIST_EMPTY = {
+  title: "Suggested changes wait here.",
+  body: "Ask your agent for a change.",
+  action: { label: "Connect an agent", onClick: () => undefined },
+};
+
+/** jsdom has no layout: every element reports its text as wider than its box, so TruncatedText sees it cut off. */
+function mockTruncation() {
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
 }
 
 describe("List", () => {
@@ -148,6 +194,64 @@ describe("List", () => {
     options[1]!.focus();
     await user.keyboard("{Enter}");
     expect(options[1]!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("keyboard focus on a row shows the full text of its cut-off title, with no extra tab stop", async () => {
+    mockTruncation();
+    const user = userEvent.setup();
+    render(<ControlledList />);
+    const options = screen.getAllByRole("option");
+    expect(options[0]!.querySelector("[data-slot=truncated-text]")!.hasAttribute("tabindex")).toBe(false);
+    await user.tab();
+    expect(document.activeElement).toBe(options[0]);
+    const tooltips = () => [...document.querySelectorAll("[data-slot=tooltip]")].map((t) => t.textContent);
+    await waitFor(() => expect(tooltips()).toEqual(expect.arrayContaining(["Add an invoices table"])));
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(tooltips()).toEqual(expect.arrayContaining(["Send a receipt"])));
+    await waitFor(() => expect(tooltips()).not.toContain("Add an invoices table"));
+  });
+
+  it("never renders an empty listbox: the empty state, skeleton rows with the 10s message, or a sentence and Retry", () => {
+    vi.useFakeTimers();
+    const props = { label: "Suggested changes", items: [], empty: LIST_EMPTY };
+    const { rerender } = render(<List {...props} />);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Connect an agent" }).getAttribute("data-variant")).toBe("primary");
+
+    rerender(<List {...props} loading density="two-line" />);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const busy = screen.getByRole("status", { name: "Loading Suggested changes" });
+    const skeletons = busy.querySelectorAll("[data-slot=skeleton]");
+    expect(skeletons.length).toBeGreaterThan(0);
+    expect(skeletons[0]!.className).toContain("h-row-height-two-line");
+    expect(busy.querySelector("[data-slot=loading-slow]")).toBeNull();
+    act(() => vi.advanceTimersByTime(SLOW_LOADING_MS));
+    expect(busy.querySelector("[data-slot=loading-slow]")).not.toBeNull();
+
+    const onRetry = vi.fn();
+    rerender(<List {...props} items={ITEMS} error={{ sentence: "The changes didn't load because the project is offline.", onRetry }} />);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByText("The changes didn't load because the project is offline.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TruncatedText", () => {
+  it("outside a focusable row, cut-off text is a tab stop of its own and shows the full text on focus", async () => {
+    mockTruncation();
+    const user = userEvent.setup();
+    render(<TruncatedText>A long name that is cut off</TruncatedText>);
+    const text = screen.getByText("A long name that is cut off");
+    await waitFor(() => expect(text.tabIndex).toBe(0));
+    await user.tab();
+    expect(document.activeElement).toBe(text);
+    await waitFor(() => expect(document.querySelector("[data-slot=tooltip]")?.textContent).toBe("A long name that is cut off"));
+  });
+
+  it("text that fits is not a tab stop", () => {
+    render(<TruncatedText>Short</TruncatedText>);
+    expect(screen.getByText("Short").hasAttribute("tabindex")).toBe(false);
   });
 });
 

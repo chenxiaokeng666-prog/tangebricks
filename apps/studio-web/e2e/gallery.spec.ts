@@ -82,7 +82,7 @@ const DISPLAY_STATES: Record<string, string[]> = {
   tag: ["ok", "warn", "danger", "info", "neutral", "long"],
   "count-badge": ["hidden", "zero", "count", "capped"],
   card: ["default", "action", "static", "long-title", "loading"],
-  "list-row": ["compact", "two-line", "long"],
+  "list-row": ["compact", "two-line", "long", "empty", "loading", "loading-slow", "error"],
   "page-header": ["default", "tabs", "title-only"],
   table: ["default", "loading", "loading-slow", "empty", "error", "read-only"],
   callout: ["info", "warn", "danger", "success"],
@@ -447,6 +447,17 @@ test.describe("design gallery", () => {
     await expect(compactRows.first()).toHaveAttribute("aria-selected", "false");
     await page.keyboard.press("End");
     await expect(compactRows.last()).toHaveAttribute("aria-selected", "true");
+    // Keyboard focus on a row with cut-off text shows the full text.
+    await page.getByTestId("gallery-display-list-row-long").getByRole("option").focus();
+    await expect(page.locator("[data-slot=tooltip]", { hasText: "with a copy to finance" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // No rows: never an empty listbox, but the empty state, skeleton rows at row height, or a sentence and Retry.
+    const listEmpty = page.getByTestId("gallery-display-list-row-empty");
+    await expect(listEmpty.getByRole("listbox")).toHaveCount(0);
+    await expect(listEmpty.getByRole("button", { name: "Connect an agent" })).toBeVisible();
+    expect(await box(page.getByTestId("gallery-display-list-row-loading").locator("[data-slot=skeleton]").first())).toBe(56);
+    await expect(page.getByTestId("gallery-display-list-row-loading-slow").locator("[data-slot=loading-slow]")).toBeVisible();
+    await expect(page.getByTestId("gallery-display-list-row-error").getByRole("button", { name: "Try again" })).toBeVisible();
 
     // Card: the whole card is one button named by its title; its explicit action is a separate button above it.
     const card = page.getByTestId("gallery-display-card-action");
@@ -480,6 +491,13 @@ test.describe("design gallery", () => {
         .evaluate((el) => getComputedStyle(el).fontFamily),
     ).toBe(geist["font-family"]);
     await expect(rows.first().locator("td").nth(3)).toHaveCSS("text-align", "right");
+    // The column type follows the header name, in mono.
+    expect(
+      await table
+        .getByRole("columnheader", { name: "Amount" })
+        .getByText("number", { exact: false })
+        .evaluate((el) => getComputedStyle(el).fontFamily),
+    ).toBe(geist["font-family"]);
 
     // Pages: Next and Previous; on the first page Previous is disabled with its reason.
     const previous = table.getByRole("button", { name: "Previous page" });

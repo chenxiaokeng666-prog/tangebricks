@@ -23,8 +23,8 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import type { Row, RowData } from "@tanstack/react-table";
-import { useId, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Button } from "./button.tsx";
 import { EmptyState } from "./empty-state.tsx";
 import type { EmptyStateProps } from "./empty-state.tsx";
@@ -34,7 +34,7 @@ import { Input } from "./input.tsx";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 import { Menu } from "./menu.tsx";
 import { SLOW_LOADING_MESSAGE, Skeleton, useSlowLoading } from "./skeleton.tsx";
-import { TruncatedText } from "./truncated-text.tsx";
+import { REVEALS_TRUNCATED, TruncatedText } from "./truncated-text.tsx";
 
 // Table (component-specs 10; DESIGN.md Components: Table), on TanStack Table v9 (headless). An e1 panel: a toolbar,
 // then a sticky header on surface-1 with sortable columns and, where a column allows it, a text filter; 36px rows with
@@ -61,6 +61,8 @@ export interface TableColumn<T> {
   cell?: (row: T) => ReactNode;
   /** number: right-aligned, tabular. mono: Geist Mono, for ids, revisions and JSON. text by default. */
   kind?: ColumnKind;
+  /** The column's data type ("number", "date"), shown in mono after the header name (DESIGN.md Components: Table). */
+  type?: string;
   /** Sortable from its header; true by default. */
   sortable?: boolean;
   /** Shows a text filter under the header; false by default (only where the API allows it). */
@@ -116,6 +118,15 @@ const features = tableFeatures({
 
 const SKELETON_ROWS = 5;
 
+// Controls inside a cell (a link, a button) do their own thing; a click on one never opens the row.
+const INTERACTIVE =
+  'a[href], button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="checkbox"], [role="switch"], [contenteditable="true"]';
+
+function fromInteractive(event: MouseEvent<HTMLTableRowElement>): boolean {
+  const target = event.target instanceof Element ? event.target.closest(INTERACTIVE) : null;
+  return target !== null && event.currentTarget.contains(target);
+}
+
 const ALIGN: Record<ColumnKind, string> = {
   text: "text-left",
   number: "text-right",
@@ -162,6 +173,7 @@ export function Table<T extends RowData>(props: TableProps<T>) {
     className,
   } = props;
   const labelId = useId();
+  const openHintId = useId();
 
   const columnDefs = useMemo(() => {
     const helper = createColumnHelper<typeof features, T>();
@@ -189,6 +201,8 @@ export function Table<T extends RowData>(props: TableProps<T>) {
       data: rows,
       getRowId: (row: T) => rowId(row),
       initialState: { pagination: { pageIndex: 0, pageSize: PAGE_SIZE } },
+      // A new rows array (a refetch, or rows not memoised by the page) keeps the page; the effect below clamps it.
+      autoResetPageIndex: false,
     },
     (state) => ({ pagination: state.pagination, columnFilters: state.columnFilters, sorting: state.sorting }),
   );
@@ -201,6 +215,13 @@ export function Table<T extends RowData>(props: TableProps<T>) {
   const hasFilters = columns.some((column) => column.filterable);
   const hasActions = Boolean(rowActions);
   const columnCount = columns.length + (hasActions ? 1 : 0);
+  const pageCount = table.getPageCount();
+
+  // When the rows shrink (a refetch, a filter) past the current page, move to the last page that exists.
+  // Before paint, so the table never shows an empty page.
+  useLayoutEffect(() => {
+    if (pageCount > 0 && pageIndex >= pageCount) table.setPageIndex(pageCount - 1);
+  }, [table, pageCount, pageIndex]);
 
   // The row that holds the rows' one tab stop: the last one focused on this page, else the first.
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
@@ -292,7 +313,16 @@ export function Table<T extends RowData>(props: TableProps<T>) {
           }}
           data-slot="table-row"
           tabIndex={onRowClick ? (row.id === activeId ? 0 : -1) : undefined}
-          onClick={onRowClick ? () => onRowClick(original) : undefined}
+          aria-describedby={onRowClick ? openHintId : undefined}
+          aria-keyshortcuts={onRowClick ? "Enter" : undefined}
+          {...(onRowClick ? { [REVEALS_TRUNCATED]: "" } : {})}
+          onClick={
+            onRowClick
+              ? (event) => {
+                  if (!fromInteractive(event)) onRowClick(original);
+                }
+              : undefined
+          }
           onFocus={(event) => {
             if (event.target === event.currentTarget) setActiveRowId(row.id);
           }}
@@ -335,7 +365,6 @@ export function Table<T extends RowData>(props: TableProps<T>) {
   }
 
   const showRows = !error && !loading && filteredCount > 0;
-  const pageCount = table.getPageCount();
   const first = pageIndex * PAGE_SIZE + 1;
   const last = Math.min(filteredCount, (pageIndex + 1) * PAGE_SIZE);
 
@@ -365,6 +394,11 @@ export function Table<T extends RowData>(props: TableProps<T>) {
           </div>
         ) : null}
       </div>
+      {onRowClick ? (
+        <span id={openHintId} hidden>
+          Press Enter to open.
+        </span>
+      ) : null}
       <table aria-labelledby={labelId} aria-busy={loading || undefined} className="w-full table-fixed border-collapse">
         <thead>
           <tr>
@@ -392,11 +426,17 @@ export function Table<T extends RowData>(props: TableProps<T>) {
                         FOCUS_RING,
                       )}
                     >
-                      <span className="min-w-0 truncate">{column.header}</span>
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="min-w-0 truncate">{column.header}</span>
+                        {column.type ? <ColumnType type={column.type} /> : null}
+                      </span>
                       <SortIcon size={14} aria-hidden="true" className={cn("shrink-0", sorted ? "text-text-primary" : "text-text-muted")} />
                     </button>
                   ) : (
-                    <span className="block truncate type-label text-text-secondary">{column.header}</span>
+                    <span className={cn("flex min-w-0 items-center gap-1 type-label text-text-secondary", kind === "number" && "justify-end")}>
+                      <span className="min-w-0 truncate">{column.header}</span>
+                      {column.type ? <ColumnType type={column.type} /> : null}
+                    </span>
                   )}
                 </th>
               );
@@ -412,7 +452,7 @@ export function Table<T extends RowData>(props: TableProps<T>) {
               {columns.map((column) => {
                 const tc = table.getColumn(column.id);
                 return (
-                  <th key={column.id} scope="col" className="sticky top-row-height z-10 bg-surface-1 px-2 pb-2 font-normal">
+                  <td key={column.id} className="sticky top-row-height z-10 bg-surface-1 px-2 pb-2">
                     {column.filterable && tc ? (
                       <Input
                         size="dense"
@@ -420,13 +460,16 @@ export function Table<T extends RowData>(props: TableProps<T>) {
                         aria-label={`Filter ${column.header}`}
                         placeholder="Filter"
                         value={String(tc.getFilterValue() ?? "")}
-                        onChange={(event) => tc.setFilterValue(event.target.value === "" ? undefined : event.target.value)}
+                        onChange={(event) => {
+                          tc.setFilterValue(event.target.value === "" ? undefined : event.target.value);
+                          table.setPageIndex(0);
+                        }}
                       />
                     ) : null}
-                  </th>
+                  </td>
                 );
               })}
-              {hasActions ? <th scope="col" className="sticky top-row-height z-10 bg-surface-1" /> : null}
+              {hasActions ? <td className="sticky top-row-height z-10 bg-surface-1" /> : null}
             </tr>
           ) : null}
         </thead>
@@ -459,6 +502,16 @@ export function Table<T extends RowData>(props: TableProps<T>) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The column's type in mono after its name; a hidden comma keeps the two words apart in the header's name. */
+function ColumnType({ type }: { type: string }) {
+  return (
+    <span className="shrink-0 type-mono text-text-muted">
+      <span className="sr-only">, </span>
+      {type}
+    </span>
   );
 }
 

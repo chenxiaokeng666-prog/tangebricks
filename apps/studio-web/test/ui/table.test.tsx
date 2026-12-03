@@ -10,6 +10,7 @@ import type { TableColumn, TableProps } from "../../src/ui/table.tsx";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 interface Invoice extends Record<string, unknown> {
@@ -214,5 +215,94 @@ describe("Table", () => {
     setup({ rows: [], readOnlyReason: "Viewers can't add invoices." });
     const add = screen.getAllByRole("button", { name: "Add invoice" }).find((b) => b.getAttribute("data-variant") === "primary")!;
     await waitFor(() => expect(add.getAttribute("aria-disabled")).toBe("true"));
+  });
+
+  it("keeps its page when the page passes a new rows array every render, and clamps when the rows shrink", async () => {
+    const user = userEvent.setup();
+    const props = { label: "Invoices", columns: COLUMNS, rowId: (r: Invoice) => r.id, rowLabel: (r: Invoice) => r.id, empty: EMPTY };
+    const { rerender } = render(<Table {...props} rows={[...ROWS]} />);
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("51–60 of 60")).toBeTruthy();
+    rerender(<Table {...props} rows={[...ROWS]} />);
+    rerender(<Table {...props} rows={ROWS.map((r) => ({ ...r }))} />);
+    expect(screen.getByText("51–60 of 60")).toBeTruthy();
+    rerender(<Table {...props} rows={ROWS.slice(0, 30)} />);
+    expect(screen.getByText("26–30 of 30")).toBeTruthy();
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy();
+  });
+
+  it("a filter goes back to the first page", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("26–50 of 60")).toBeTruthy();
+    await user.type(screen.getByRole("textbox", { name: "Filter Customer" }), "a");
+    expect(screen.getByText(/^1–25 of/)).toBeTruthy();
+  });
+
+  it("shows a column's type in mono after its name", () => {
+    setup({ columns: [COLUMNS[0]!, COLUMNS[1]!, { ...COLUMNS[2]!, type: "number" }] });
+    const header = screen.getByRole("columnheader", { name: /^Amount,\s?number$/ });
+    const type = within(header).getByText("number", { exact: false });
+    expect(type.className).toContain("type-mono");
+    expect(within(header).getByText("Amount").compareDocumentPosition(type) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("the filter row uses data cells, not column headers", () => {
+    const { table } = setup();
+    expect(table.querySelector("[data-slot=table-filters]")!.querySelectorAll("th")).toHaveLength(0);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
+  });
+
+  it("a click on a control inside a cell does not open the row", async () => {
+    const user = userEvent.setup();
+    const onCopy = vi.fn();
+    const { onRowClick, bodyRows } = setup({
+      columns: [
+        ...COLUMNS,
+        {
+          id: "copy",
+          header: "Copy",
+          value: (r) => r.id,
+          cell: (r) => (
+            <button type="button" onClick={onCopy}>
+              Copy {r.id}
+            </button>
+          ),
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Copy inv_0001" }));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onRowClick).not.toHaveBeenCalled();
+    await user.click(bodyRows()[0]!.querySelector("td")!);
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("a focusable row says that Enter opens it", () => {
+    const { bodyRows } = setup();
+    const row = bodyRows()[0]!;
+    expect(row.getAttribute("aria-keyshortcuts")).toBe("Enter");
+    expect(document.getElementById(row.getAttribute("aria-describedby")!)?.textContent).toBe("Press Enter to open.");
+  });
+
+  it("keyboard focus on a row shows the full text of a cut-off cell, with no extra tab stop", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    const user = userEvent.setup();
+    const { bodyRows } = setup({
+      rowActions: undefined,
+      toolbarActions: undefined,
+      columns: COLUMNS.map((c) => ({ ...c, filterable: false, sortable: false })),
+    });
+    const row = bodyRows()[0]!;
+    expect(row.querySelector("[data-slot=truncated-text]")!.hasAttribute("tabindex")).toBe(false);
+    await user.tab();
+    expect(document.activeElement).toBe(row);
+    // Every cut-off cell in the focused row shows its full text.
+    await waitFor(() =>
+      expect([...document.querySelectorAll("[data-slot=tooltip]")].map((t) => t.textContent)).toEqual(expect.arrayContaining(["inv_0001", "Acme"])),
+    );
   });
 });

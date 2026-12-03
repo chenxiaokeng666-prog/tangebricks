@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "./button.tsx";
 import { useTruncated } from "./lib/hooks.ts";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
-import { Skeleton } from "./skeleton.tsx";
+import { Loading, Skeleton } from "./skeleton.tsx";
 import { Tooltip } from "./tooltip.tsx";
 
 // Card (component-specs 9; DESIGN.md Components: Panel / card, Elevation): a summary that leads somewhere (template
@@ -24,13 +24,17 @@ export interface CardProps {
   onOpen?: () => void;
   /** The one explicit action ("Use template"), placed above the card's click target. */
   action?: { label: string; icon?: Icon; onClick: () => void };
-  /** Skeletons in the card's own layout while its data loads. */
+  /** Skeletons in the card's own layout while its data loads; a plain message is added after 10s. */
   loading?: boolean;
+  /** When the slow-loading message appears; 10s by default. */
+  slowAfterMs?: number;
+  /** The title's heading level, to fit the page's outline; 3 by default. */
+  headingLevel?: 2 | 3 | 4;
   /** Layout classes only. */
   className?: string;
 }
 
-export function Card({ title, description, meta, children, onOpen, action, loading = false, className }: CardProps) {
+export function Card({ title, description, meta, children, onOpen, action, loading = false, slowAfterMs, headingLevel = 3, className }: CardProps) {
   const titleId = useId();
   const descriptionId = useId();
   const [titleElement, setTitleElement] = useState<HTMLSpanElement | null>(null);
@@ -38,21 +42,17 @@ export function Card({ title, description, meta, children, onOpen, action, loadi
 
   if (loading) {
     return (
-      <div
-        role="status"
-        aria-busy="true"
-        aria-label={`Loading ${title}`}
-        data-slot="card"
-        data-loading
-        className={cn("flex min-w-0 flex-col gap-3 rounded-md p-4 elev-1", className)}
-      >
-        <Skeleton shape="title" className="w-1/2" />
-        <Skeleton className="w-3/4" />
-        <Skeleton shape="control" className="w-full" />
+      <div data-slot="card" data-loading className={cn("min-w-0 rounded-md p-4 elev-1", className)}>
+        <Loading label={`Loading ${title}`} slowAfterMs={slowAfterMs}>
+          <Skeleton shape="title" className="w-1/2" />
+          <Skeleton className="w-3/4" />
+          <Skeleton shape="control" className="w-full" />
+        </Loading>
       </div>
     );
   }
 
+  const Heading = `h${headingLevel}` as const;
   return (
     <div
       data-slot="card"
@@ -73,19 +73,25 @@ export function Card({ title, description, meta, children, onOpen, action, loadi
       ) : null}
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 id={titleId} className="min-w-0 type-h2 text-text-primary">
+          <Heading id={titleId} className="min-w-0 type-h2 text-text-primary">
             {/* The span holds the single line: a heading's balanced wrap would otherwise undo the ellipsis. */}
             <span ref={setTitleElement} className="block truncate">
               {title}
             </span>
-          </h3>
+          </Heading>
           {description ? (
             <p id={descriptionId} className="type-body text-text-secondary">
               {description}
             </p>
           ) : null}
         </div>
-        {meta ? <div className="flex shrink-0 items-center">{meta}</div> : null}
+        {meta ? (
+          // Above the card's click target, like the action, so a cut-off tag still shows its tooltip on hover. A click
+          // on it still opens the card; it is not a second target (no role, no tab stop).
+          <div data-slot="card-meta" onClick={onOpen} className={cn("relative z-10 flex shrink-0 items-center", onOpen && "cursor-pointer")}>
+            {meta}
+          </div>
+        ) : null}
       </div>
       {children ? <div className="min-w-0 rounded elev-sunk p-2">{children}</div> : null}
       {action ? (

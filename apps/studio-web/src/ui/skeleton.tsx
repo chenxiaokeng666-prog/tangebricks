@@ -10,7 +10,7 @@ import { cn } from "./lib/utils.ts";
 /** How long loading may take before the plain message appears (EXPERIENCE.md: after 10s). */
 export const SLOW_LOADING_MS = 10_000;
 
-type SkeletonShape = "text" | "title" | "tag" | "control" | "row";
+type SkeletonShape = "text" | "title" | "tag" | "control" | "row" | "row-two-line";
 
 // Each shape is the height of what it stands in for. Class names are written out in full so Tailwind finds them.
 const SHAPE: Record<SkeletonShape, string> = {
@@ -19,6 +19,7 @@ const SHAPE: Record<SkeletonShape, string> = {
   tag: "h-tag-height rounded-full",
   control: "h-control-height rounded",
   row: "h-row-height rounded-xs",
+  "row-two-line": "h-row-height-two-line rounded-xs",
 };
 
 export interface SkeletonProps {

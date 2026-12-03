@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { EmptyState } from "./empty-state.tsx";
+import type { EmptyStateProps } from "./empty-state.tsx";
+import { ErrorState } from "./error-state.tsx";
+import type { ErrorStateProps } from "./error-state.tsx";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
+import { Loading, Skeleton } from "./skeleton.tsx";
 import { Tag } from "./tag.tsx";
 import type { Status } from "./tag.tsx";
-import { TruncatedText } from "./truncated-text.tsx";
+import { REVEALS_TRUNCATED, TruncatedText } from "./truncated-text.tsx";
 
 // List and list row (component-specs 9; EXPERIENCE.md List + detail): the rows of Inbox, History and the Bricks list
 // mode, in a sunk well. A row is 36px compact or 56px two-line: a leading status, the title, a secondary line, and
 // trailing meta (an age, in tabular numbers). The selected row is a surface step. Keyboard: the list is one tab stop;
 // Up and Down move through it and the selection follows, so the detail follows too; Home and End jump to the ends;
-// Enter opens the row and Space selects it. Text never wraps: it is cut off with the full text in a tooltip.
+// Enter opens the row and Space selects it. Text never wraps: it is cut off with the full text in a tooltip, which
+// also opens while the row has keyboard focus. With no rows to show, the well holds a state instead of an empty
+// listbox: skeleton rows while loading (and a plain message after 10s), a sentence and Retry on error, or the teaching
+// empty state.
 
 export interface ListRowItem {
   id: string;
@@ -33,13 +41,35 @@ export interface ListProps {
   onSelect?: (id: string) => void;
   /** Enter on a row (and double click): open it. Without it, Enter selects. */
   onOpen?: (id: string) => void;
+  /** Skeleton rows at the row height while the items load. */
+  loading?: boolean;
+  /** When the slow-loading message appears; 10s by default. */
+  slowAfterMs?: number;
+  /** Replaces the rows with a sentence and Retry. */
+  error?: ErrorStateProps;
+  /** The teaching empty state, shown when there are no items. */
+  empty: EmptyStateProps;
   /** Layout classes only. */
   className?: string;
 }
 
+const SKELETON_ROWS = 4;
+
 const ROW_HEIGHT = { compact: "h-row-height", "two-line": "h-row-height-two-line" } as const;
 
-export function List({ label, items, density = "compact", selectedId = null, onSelect, onOpen, className }: ListProps) {
+export function List({
+  label,
+  items,
+  density = "compact",
+  selectedId = null,
+  onSelect,
+  onOpen,
+  loading = false,
+  slowAfterMs,
+  error,
+  empty,
+  className,
+}: ListProps) {
   // The row that holds the list's one tab stop: the selected row, else the last one focused, else the first.
   const [activeId, setActiveId] = useState<string | null>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
@@ -84,6 +114,33 @@ export function List({ label, items, density = "compact", selectedId = null, onS
     event.preventDefault();
   };
 
+  const well = cn("flex min-w-0 flex-col rounded-md elev-sunk", className);
+  if (error) {
+    return (
+      <div data-slot="list" data-state="error" className={cn(well, "px-4 py-6")}>
+        <ErrorState {...error} />
+      </div>
+    );
+  }
+  if (loading) {
+    return (
+      <div data-slot="list" data-state="loading" className={cn(well, "p-1")}>
+        <Loading label={`Loading ${label}`} slowAfterMs={slowAfterMs} className="gap-px">
+          {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+            <Skeleton key={index} shape={density === "two-line" ? "row-two-line" : "row"} className="w-full" />
+          ))}
+        </Loading>
+      </div>
+    );
+  }
+  if (items.length === 0) {
+    return (
+      <div data-slot="list" data-state="empty" className={well}>
+        <EmptyState {...empty} />
+      </div>
+    );
+  }
+
   return (
     <ul
       role="listbox"
@@ -105,6 +162,7 @@ export function List({ label, items, density = "compact", selectedId = null, onS
             aria-selected={selected}
             tabIndex={item.id === current ? 0 : -1}
             data-slot="list-row"
+            {...{ [REVEALS_TRUNCATED]: "" }}
             onClick={() => {
               setActiveId(item.id);
               onSelect?.(item.id);

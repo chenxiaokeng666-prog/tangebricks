@@ -7,6 +7,7 @@ import { Card } from "../../ui/card.tsx";
 import { CountBadge } from "../../ui/count-badge.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorState } from "../../ui/error-state.tsx";
+import type { ErrorStateProps } from "../../ui/error-state.tsx";
 import { Field } from "../../ui/field.tsx";
 import { FixIt } from "../../ui/fix-it.tsx";
 import { Input } from "../../ui/input.tsx";
@@ -93,11 +94,11 @@ INVOICES[3] = { ...INVOICES[3]!, customer: "Northwind Traders International Hold
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
-  { id: "id", header: "Invoice", kind: "mono", value: (row) => row.id, filterable: true },
-  { id: "customer", header: "Customer", value: (row) => row.customer, filterable: true },
-  { id: "status", header: "Status", value: (row) => row.status.word, cell: (row) => <Tag status={row.status.status}>{row.status.word}</Tag> },
-  { id: "amount", header: "Amount", kind: "number", value: (row) => row.amount / 100, cell: (row) => money.format(row.amount / 100) },
-  { id: "revision", header: "Revision", kind: "mono", value: (row) => row.revision, sortable: false },
+  { id: "id", header: "Invoice", type: "text", kind: "mono", value: (row) => row.id, filterable: true },
+  { id: "customer", header: "Customer", type: "text", value: (row) => row.customer, filterable: true },
+  { id: "status", header: "Status", type: "enum", value: (row) => row.status.word, cell: (row) => <Tag status={row.status.status}>{row.status.word}</Tag> },
+  { id: "amount", header: "Amount", type: "number", kind: "number", value: (row) => row.amount / 100, cell: (row) => money.format(row.amount / 100) },
+  { id: "revision", header: "Revision", type: "int", kind: "mono", value: (row) => row.revision, sortable: false },
 ];
 
 const INVOICE_EMPTY = {
@@ -162,9 +163,40 @@ const DONE: ProgressStep[] = [
   { id: "try", title: "Send a test request", state: "done", sentence: "Your app answered in 84 ms.", elapsedMs: 1_000 },
 ];
 
-function ListDemo({ items, density }: { items: ListRowItem[]; density: "compact" | "two-line" }) {
+const INBOX_EMPTY = {
+  title: "Suggested changes from your coding agent wait here for your review.",
+  body: "Connect a coding agent, then ask it for a change.",
+  action: { label: "Connect an agent", icon: PlusIcon, onClick: () => undefined },
+};
+
+function ListDemo({
+  items,
+  density,
+  loading,
+  slowAfterMs,
+  error,
+}: {
+  items: ListRowItem[];
+  density: "compact" | "two-line";
+  loading?: boolean;
+  slowAfterMs?: number;
+  error?: ErrorStateProps;
+}) {
   const [selected, setSelected] = useState<string | null>(items[0]?.id ?? null);
-  return <List label="Suggested changes" items={items} density={density} selectedId={selected} onSelect={setSelected} className="w-full" />;
+  return (
+    <List
+      label="Suggested changes"
+      items={items}
+      density={density}
+      selectedId={selected}
+      onSelect={setSelected}
+      loading={loading}
+      slowAfterMs={slowAfterMs}
+      error={error}
+      empty={INBOX_EMPTY}
+      className="w-full"
+    />
+  );
 }
 
 function TableDemo() {
@@ -316,6 +348,22 @@ export function DisplayGallery() {
         </State>
         <State component="list-row" state="long" label="Long text: one line, full text in a tooltip">
           <ListDemo items={LONG_ITEMS} density="two-line" />
+        </State>
+        <State component="list-row" state="empty" label="Empty: the teaching empty state">
+          <ListDemo items={[]} density="two-line" />
+        </State>
+        <State component="list-row" state="loading" label="Loading: skeleton rows at row height">
+          <ListDemo items={[]} density="two-line" loading />
+        </State>
+        <State component="list-row" state="loading-slow" label="Loading for over 10s: a plain message">
+          <ListDemo items={[]} density="compact" loading slowAfterMs={0} />
+        </State>
+        <State component="list-row" state="error" label="Error: a sentence and Retry">
+          <ListDemo
+            items={[]}
+            density="compact"
+            error={{ sentence: "The suggested changes didn't load because the project is offline.", onRetry: () => undefined }}
+          />
         </State>
       </Section>
 

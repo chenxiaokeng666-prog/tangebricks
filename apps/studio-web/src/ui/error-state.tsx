@@ -1,7 +1,7 @@
 import { ArrowClockwiseIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useId } from "react";
 import { Button } from "./button.tsx";
-import { FOCUS_RING, cn } from "./lib/utils.ts";
+import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 
 // Error state (EXPERIENCE.md State Patterns; component-specs Cross-cutting rules; AD-10): a sentence, a Retry button and
 // an optional collapsed "Details" holding the code. It never shows a raw code alone and never apologises. The sentence
@@ -41,7 +41,7 @@ export function ErrorState({ sentence, onRetry, retryLabel = "Try again", retryi
       </Button>
       {details ? (
         <details data-slot="error-details" className="min-w-0 type-caption text-text-secondary">
-          <summary className={cn("w-fit cursor-pointer rounded-xs select-none hover:text-text-primary", FOCUS_RING)}>Details</summary>
+          <summary className={cn("w-fit cursor-pointer rounded-xs select-none hover:text-text-primary", HOVER_MOTION, FOCUS_RING)}>Details</summary>
           <code className="mt-2 block rounded elev-sunk px-2 py-1 type-mono break-all text-text-secondary">{details}</code>
         </details>
       ) : null}
