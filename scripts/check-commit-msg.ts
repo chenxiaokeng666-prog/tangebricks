@@ -99,7 +99,8 @@ function commentChar(cwd: string, env: NodeJS.ProcessEnv): string {
 }
 
 export function main(argv: readonly string[], env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): number {
-  const [file] = argv;
+  // lefthook passes {1} unquoted, so a message path with spaces (a git worktree under such a folder) arrives split.
+  const file = argv.join(" ");
   if (!file) {
     console.error("usage: node scripts/check-commit-msg.ts <message-file>");
     return 2;
