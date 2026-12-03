@@ -15,6 +15,9 @@
 // Options: --briefs-dir <dir> (default: the private briefs folder), --out <file> (default: the private benchmark-v0.json),
 // --model <id or alias>, --max-budget-usd <n> (default 10, shared by every agent call), --max-agent-calls <n> (default 8),
 // --iteration <n> (the owner's fix iteration, default 1),
+// --start empty|template (story 1.36, brief runs only; default empty: the agent starts from an empty project; template: the
+// owner imports an `npm create @tangebricks` template first and the agent edits it), --template <name> (with --start
+// template: one of OFFERED_PRESETS, default DEFAULT_PRESET),
 // --claude-bin <path> (see docs/benchmark.md for how it is found on Windows).
 //
 // Briefs, owner answers and results are private: they are read from and written to paths outside the tracked tree, and no
@@ -52,6 +55,8 @@ import type { CallLine, StudioCall } from "./lib/live-studio.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 import { auditCliCheck } from "./lib/app-audit-check.ts";
+import { OFFERED_PRESETS } from "../packages/create/scripts/build-templates.ts";
+import { DEFAULT_PRESET } from "../packages/create/src/index.ts";
 import { SUMMARY_TEMPLATE, judgeFinalSummary } from "./lib/final-summary.ts";
 import { serveStudioOverHttp } from "./lib/studio-http.ts";
 import type { StudioHttpServer } from "./lib/studio-http.ts";
@@ -191,12 +196,24 @@ export class BenchRefusal extends Error {
 // ---------------------------------------------------------------------------------------------------------------------
 // Prompts
 
-function briefPrompt(project: string, brief: LoadedBrief): string {
+/** Story 1.36: the template a template-start run begins from (its OFFERED_PRESETS name and description). */
+interface StartTemplate {
+  name: string;
+  description: string | null;
+}
+
+function briefPrompt(project: string, brief: LoadedBrief, template?: StartTemplate): string {
   return [
     `Build the SaaS MVP described below with ProjectX, through the "${MCP_SERVER_NAME}" MCP tools only. You have no file or shell tools.`,
     "",
     `Your ProjectX project is "${project}": pass project "${project}" to every tool.`,
     "",
+    ...(template
+      ? [
+          `The project already holds the "${template.name}" template from \`npm create @tangebricks\`${template.description ? ` (${template.description})` : ""}. Read it with get_blueprint_summary first, keep what serves the brief, remove or change what does not, and add what is missing.`,
+          "",
+        ]
+      : []),
     "How ProjectX works:",
     "- Discover what exists with search_bricks, get_brick, search_nodes and get_node; read the project with get_blueprint_summary and get_blueprint_slice.",
     "- Change the blueprint with apply_ops (enable_brick, add_entity, set_identity, add_workflow and the other ops the tools describe). The product's records are entities (dynamic-entities), kept per workspace (multi-workspace).",
@@ -451,7 +468,9 @@ const OWNER_ACTION_KINDS = [
   "accept-failed",
   "reject-failed",
   "approve-failed",
+  "template-import",
 ] as const;
+/** "template-import" (story 1.36): the owner imported the start template before the agent's first call (detail: template and revision). */
 /** The "-failed" kinds: the route refused the owner's click (detail: HTTP status and id); the request is tried again on the next poll. */
 type OwnerActionKind = (typeof OWNER_ACTION_KINDS)[number];
 export type OwnerAct = (kind: OwnerActionKind, detail: string) => void;
@@ -511,9 +530,15 @@ function opTouches(op: Record<string, unknown>, catalog: Catalog = defaultCatalo
   return { bricks: [...bricks], entities: [...entities] };
 }
 
+/** Op kinds that only take something away: removing a brick or entity the brief does not need serves the brief (story 1.36). */
+const REMOVAL_OPS: ReadonlySet<string> = new Set(["remove_brick", "remove_entity"]);
+
 /**
  * The owner's review of a proposal against the brief: accepted when every op touches only bricks and entities the brief
  * needs (or is an op kind the review allows anywhere); otherwise rejected, naming the first op outside the brief.
+ * A removal (remove_brick, remove_entity) is accepted whatever it targets: dropping what the brief does not need (a
+ * template's credit wallet, say) serves the brief, in every start mode. Enabling or configuring such a brick is still
+ * rejected.
  */
 export function reviewProposal(review: ReviewFile, ops: unknown[], catalog: Catalog = defaultCatalog): { accept: true } | { accept: false; reason: string } {
   for (const raw of ops) {
@@ -523,6 +548,7 @@ export function reviewProposal(review: ReviewFile, ops: unknown[], catalog: Cata
     if (!(OP_KINDS as readonly string[]).includes(kind))
       return { accept: false, reason: `op ${JSON.stringify(String(op.opId ?? "?"))} (${kind}) is not an op kind the owner knows, so it is outside the brief` };
     if (review.allowOps?.includes(kind as (typeof OP_KINDS)[number])) continue;
+    if (REMOVAL_OPS.has(kind)) continue;
     const touched = opTouches(op, catalog);
     const brick = touched.bricks.find((b) => !review.bricks.includes(b));
     const entity = touched.entities.find((e) => !entityAllowed(review.entities, e));
@@ -941,6 +967,9 @@ const TailFailureSchema = z.strictObject({
   errorLogs: z.array(z.string()),
 });
 
+/** Story 1.36: how a run's project started (see RunRecordSchema.start). */
+const START_MODES = ["empty", "template", "from-run"] as const;
+
 export const RunRecordSchema = z.strictObject({
   runId: z.string().min(1),
   task: z.enum(["brief", "change-live-app"]),
@@ -960,6 +989,17 @@ export const RunRecordSchema = z.strictObject({
   incompleteKind: z.enum(["infra", "agent", "owner-stalled", "cleanup"]).nullable(),
   /** The owner's fix iteration this run belongs to (--iteration, default 1). */
   iteration: z.number().int().min(1),
+  /**
+   * Story 1.36: how the project looked when the agent started. "empty": a new project; "template": the owner imported
+   * `template` (an `npm create @tangebricks` preset) first; "from-run": change-live-app's recorded run. Line 6 counts only
+   * revisions after `baselineRevision`: the template import's revision in template mode, else 0 (change-live-app is not
+   * scored on the 12 lines; its own baseline is judged in `change`).
+   */
+  start: z.strictObject({
+    mode: z.enum(START_MODES),
+    template: z.string().nullable(),
+    baselineRevision: z.number().int().min(0),
+  }),
   cli: z.strictObject({
     version: z.string().nullable(),
     exitCode: z.number().int().nullable(),
@@ -1070,6 +1110,9 @@ export const KillRuleSchema = z.strictObject({
       perBrief: z.array(
         z.strictObject({
           briefId: z.string(),
+          /** Story 1.36: runs of different start modes (or templates) are never merged; each entry names its own. */
+          start: z.enum(START_MODES),
+          template: z.string().nullable(),
           runId: z.string(),
           runs: z.number().int(),
           deployed: z.boolean(),
@@ -1118,15 +1161,22 @@ export function evaluateKillRule(runs: RunRecord[]): z.infer<typeof KillRuleSche
   };
   const iterationNumbers = [...new Set(evidence.map((r) => r.iteration))].sort((x, y) => x - y);
   const iterations = iterationNumbers.map((iteration) => {
+    // Story 1.36: grouped by brief, start mode and template, so an empty run and a template run of one brief stay apart.
     const byBrief = new Map<string, RunRecord[]>();
-    for (const r of evidence.filter((x) => x.iteration === iteration)) byBrief.set(r.briefId, [...(byBrief.get(r.briefId) ?? []), r]);
-    const perBrief = [...byBrief.entries()].map(([briefId, list]) => {
+    for (const r of evidence.filter((x) => x.iteration === iteration)) {
+      const key = JSON.stringify([r.briefId, r.start.mode, r.start.template]);
+      byBrief.set(key, [...(byBrief.get(key) ?? []), r]);
+    }
+    const perBrief = [...byBrief.values()].map((list) => {
+      const { briefId, start } = list[0]!;
       // the run shown is the brief's best in this iteration: met first, then the most passes
       const best = [...list].sort(
         (x, y) => Number(verdicts(y).applicableLines.met) - Number(verdicts(x).applicableLines.met) || y.score!.passes - x.score!.passes,
       )[0]!;
       return {
         briefId,
+        start: start.mode,
+        template: start.template,
         runId: best.runId,
         runs: list.length,
         deployed: best.deployed,
@@ -1211,6 +1261,9 @@ export function upgradeRunRecord(raw: unknown): unknown {
       .map((c) => ({ line: Number(c.line), name: String(c.name ?? ""), reason: String(c.evidence ?? "") }));
     if (r.schemaNote === undefined) r.schemaNote = UPGRADED_PRE_NOT_APPLICABLE;
   }
+  // Before story 1.36 every run started from an empty project, or (change-live-app) from a recorded run; nothing was
+  // imported before the agent's first call, so the baseline is 0. schemaNote is left as it is.
+  if (!("start" in r)) r.start = { mode: r.task === "change-live-app" ? "from-run" : "empty", template: null, baselineRevision: 0 };
   // A call recorded before costUsdReported existed recorded the CLI's raw value as costUsd; it is kept as that raw value.
   // repairRunCosts (--repair-costs) then recomputes the per-call costs and the total from it.
   if (Array.isArray(r.agentCalls)) {
@@ -1435,6 +1488,8 @@ interface ScoreContext {
   keepSecret?: (value: string) => void;
   /** Story 1.33: the run's random source, for the bench user's throwaway email and password. */
   randomHex?: (bytes: number) => string;
+  /** Story 1.36: the project's revision when the agent started (the owner's template import); line 6 counts only later ones. Default 0. */
+  baselineRevision?: number;
 }
 
 interface PreviewState {
@@ -1787,15 +1842,18 @@ async function scoreRun(ctx: ScoreContext, preview: PreviewState): Promise<Check
     { stage: "entities", present: entities.length > 0, ops: /entit|field/ },
     { stage: "workflows", present: workflows.length > 0, ops: /workflow|node|edge/ },
   ];
+  // Story 1.36: only the agent's revisions count per stage, never the owner's template import (at or below the baseline).
+  const baselineRevision = ctx.baselineRevision ?? 0;
+  const agentRevisions = revisions.filter((r) => r.revision > baselineRevision);
   const stageResults = stages
     .filter((s) => s.present)
-    .map((s) => ({ stage: s.stage, revisions: revisions.filter((r) => (r.ops ?? []).some((op) => s.ops.test(String(op.type ?? "")))).length }));
+    .map((s) => ({ stage: s.stage, revisions: agentRevisions.filter((r) => (r.ops ?? []).some((op) => s.ops.test(String(op.type ?? "")))).length }));
   const perStage = stageResults.length > 0 && stageResults.every((s) => s.revisions >= 1);
   const nothingPushed = preview.productionDeployedRev === null;
   set(
     6,
     perStage && nothingPushed ? "pass" : "fail",
-    `${revisions.length} revision(s) (current r${currentRevision}); per stage: ${stageResults.map((s) => `${s.stage} ${s.revisions}`).join(", ") || "no stage built"}; production ${nothingPushed ? "never deployed" : `deployed at r${preview.productionDeployedRev}`}`,
+    `${revisions.length} revision(s) (current r${currentRevision})${baselineRevision > 0 ? `; only those after the start's r${baselineRevision} counted per stage` : ""}; per stage: ${stageResults.map((s) => `${s.stage} ${s.revisions}`).join(", ") || "no stage built"}; production ${nothingPushed ? "never deployed" : `deployed at r${preview.productionDeployedRev}`}`,
   );
 
   // ---- 7: the build log: activity rows for the revisions, audit rows for each review the owner made
@@ -1956,6 +2014,12 @@ export interface AgentBenchDeps {
   foreignResources?: Array<{ kind: string; name: string }>;
   /** Story 6.12: how the scoring tail's WebSocket is opened (Node's WebSocket by default; a fake offline). */
   connectTail?: (url: string) => TailSocket;
+  /**
+   * Story 1.36: start the agent from a template (task "brief" only). The owner imports `blueprint` (the preset's
+   * presets/<template>.blueprint.json) into the run's project before the agent's first call; `description` is the preset's
+   * OFFERED_PRESETS line, named in the prompt. Absent: the project starts empty.
+   */
+  start?: { mode: "template"; template: string; description?: string; blueprint: unknown };
 }
 
 export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
@@ -1975,6 +2039,10 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
   if (deps.task === "brief" && (deps.brief.brief === undefined || deps.brief.answers === undefined))
     throw new BenchRefusal("a brief run needs the brief and the owner's answers");
   if (deps.task === "change-live-app" && !deps.fromRun?.blueprint) throw new BenchRefusal("change-live-app needs a recorded run with a blueprint (--from-run)");
+  if (deps.start && deps.task !== "brief")
+    throw new BenchRefusal("a start template is for brief runs only: change-live-app starts from a recorded run (--from-run)");
+  if (deps.start && (deps.start.mode !== "template" || !deps.start.template || !deps.start.blueprint))
+    throw new BenchRefusal("a template start needs the template's name and blueprint");
 
   const ledger = openLedger(
     deps.ledgerStore,
@@ -2032,6 +2100,9 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
     incompleteReason: null,
     incompleteKind: null,
     iteration: deps.iteration ?? 1,
+    start: deps.start
+      ? { mode: "template", template: deps.start.template, baselineRevision: 0 }
+      : { mode: deps.task === "change-live-app" ? "from-run" : "empty", template: null, baselineRevision: 0 },
     cli: {
       version: null,
       exitCode: null,
@@ -2130,6 +2201,19 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
       baselineRevision = Number(dep.body.revision ?? 0);
       say(`2. baseline: ${deps.fromRun!.runId} stood up again and live on preview at r${baselineRevision}`);
     }
+    // Story 1.36: template start. The owner imports the template (no deploy); everything up to its revision is the owner's,
+    // so line 6 counts only the agent's later revisions.
+    if (deps.start) {
+      phase = "template";
+      const imported = await call("POST", `/api/projects/${project}/import`, { bundle: deps.start.blueprint, mode: "replace" }, session, orgId);
+      must(`importing the ${deps.start.template} template`, imported.status === 200 || imported.status === 201, imported);
+      const state = await call("GET", `/api/projects/${project}`, undefined, session, orgId);
+      must("reading the project's revision after the template import", state.status === 200 && typeof state.body.revision === "number", state);
+      baselineRevision = Number(state.body.revision);
+      record.start.baselineRevision = baselineRevision;
+      act("template-import", `${deps.start.template} imported at r${baselineRevision}`);
+      say(`2. template: ${deps.start.template} imported into ${project} at r${baselineRevision} (not deployed)`);
+    }
 
     server = await serveStudioOverHttp(app, studio.env);
     const mcp = { url: `${server.origin}/mcp`, headers: { Authorization: `Bearer ${mcpToken}` } };
@@ -2137,7 +2221,10 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
     mkdirSync(cwd);
     const mcpConfigPath = join(workRoot, "mcp.json");
     writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { type: "http", url: mcp.url, headers: mcp.headers } } }));
-    const prompt = deps.task === "brief" ? briefPrompt(project, deps.brief as LoadedBrief) : changeLiveAppPrompt(project);
+    const prompt =
+      deps.task === "brief"
+        ? briefPrompt(project, deps.brief as LoadedBrief, deps.start ? { name: deps.start.template, description: deps.start.description ?? null } : undefined)
+        : changeLiveAppPrompt(project);
     owner = startOwnerLoop({ call, session, orgId, project, intervalMs: deps.ownerIntervalMs ?? 1_000, now, review: deps.brief.review ?? null, act });
 
     phase = "agent";
@@ -2333,6 +2420,7 @@ export async function runAgentBench(deps: AgentBenchDeps): Promise<RunRecord> {
       ownerStats: stats,
       finalMessage,
       randomHex: deps.randomHex,
+      baselineRevision: deps.task === "brief" ? record.start.baselineRevision : 0,
       keepSecret: (value) => {
         secrets[`benchUser${Object.keys(secrets).length}`] = value;
       },
@@ -2614,6 +2702,37 @@ export function privatePathRefusal(path: string, root: string, isIgnored: (path:
   return null;
 }
 
+/** Story 1.36: what --start and --template ask for, checked before anything is created. */
+export type StartArgs = { mode: "empty" } | { mode: "template"; template: string; description: string };
+
+/**
+ * Reads --start (default empty) and --template (default DEFAULT_PRESET, with --start template only). Refused: an unknown
+ * mode, a template not in OFFERED_PRESETS, --template without --start template, and --start on change-live-app.
+ */
+export function parseStartArgs(
+  argv: string[],
+  offered: ReadonlyArray<{ name: string; description: string }> = OFFERED_PRESETS,
+): { ok: true; start: StartArgs } | { ok: false; error: string } {
+  const arg = (name: string) => {
+    const i = argv.indexOf(name);
+    return i >= 0 ? (argv[i + 1] ?? "") : undefined;
+  };
+  const mode = arg("--start");
+  const template = arg("--template");
+  const task = arg("--task") ?? "brief";
+  if (mode !== undefined && task === "change-live-app")
+    return { ok: false, error: "--start is for brief runs only: change-live-app starts from a recorded run (--from-run)" };
+  if (mode !== undefined && mode !== "empty" && mode !== "template") return { ok: false, error: `--start must be "empty" or "template"` };
+  if (mode !== "template") {
+    if (template !== undefined) return { ok: false, error: "--template needs --start template" };
+    return { ok: true, start: { mode: "empty" } };
+  }
+  const name = template ?? DEFAULT_PRESET;
+  const preset = offered.find((p) => p.name === name);
+  if (!preset) return { ok: false, error: `--template "${name}" is not an offered template: ${offered.map((p) => p.name).join(", ")}` };
+  return { ok: true, start: { mode: "template", template: preset.name, description: preset.description } };
+}
+
 const gitIgnores = (path: string) => spawnSync("git", ["check-ignore", "-q", path], { cwd: repoRoot }).status === 0;
 
 async function main(argv: string[]): Promise<number> {
@@ -2633,6 +2752,27 @@ async function main(argv: string[]): Promise<number> {
     for (const r of repaired) console.log(`${r.where} ${r.runId}: ${r.before ?? "?"} -> ${r.after ?? "?"}`);
     console.log(`${repaired.length} record(s) corrected`);
     return 0;
+  }
+  // Story 1.36: the start mode is checked first, so a bad one is refused before anything is read or created.
+  const startArgs = parseStartArgs(argv);
+  if (!startArgs.ok) {
+    console.error(startArgs.error);
+    return 2;
+  }
+  let start: AgentBenchDeps["start"];
+  if (startArgs.start.mode === "template") {
+    const presetPath = join(repoRoot, "presets", `${startArgs.start.template}.blueprint.json`);
+    try {
+      start = {
+        mode: "template",
+        template: startArgs.start.template,
+        description: startArgs.start.description,
+        blueprint: JSON.parse(readFileSync(presetPath, "utf8")),
+      };
+    } catch (error) {
+      console.error(`--template ${startArgs.start.template}: cannot read ${presetPath}: ${error instanceof Error ? error.message : String(error)}`);
+      return 2;
+    }
   }
   const envFile = arg("--env-file");
   if (envFile) {
@@ -2767,6 +2907,7 @@ async function main(argv: string[]): Promise<number> {
       maxAgentCalls,
       brief: job.brief,
       ...(job.fromRun ? { fromRun: job.fromRun } : {}),
+      ...(start ? { start } : {}),
       credentials,
       rootSecret: process.env.PX_TELEMETRY_SECRET?.trim() ?? "",
       cloudflareFetch: realFetch,

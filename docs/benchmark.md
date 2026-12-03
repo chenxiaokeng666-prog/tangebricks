@@ -68,6 +68,9 @@ belongs to, such as `credit-wallet.debit`), or is an `allowOps` kind. An op kind
 brief. Otherwise the owner rejects it through Studio's reject
 route, with a reason naming the first op outside the brief. A reject the route refuses is counted and tried again on the
 next poll, and the refused click is recorded (`reject-failed`). Without a `review.json`, every proposal is accepted and recorded as `accept-unreviewed`.
+A removal (`remove_brick`, `remove_entity`) is accepted whatever it targets: dropping what the brief does not need (a
+template's credit wallet, say) serves the brief. Enabling or configuring a brick the brief does not list is still
+rejected. The rule is the same in every start mode.
 
 **Approvals.** The owner approves every pending **preview** deploy approval and rejects any other (a production deploy, a
 promotion), because the run is preview only.
@@ -124,6 +127,8 @@ leaves anything behind stops the set.
 | `--max-budget-usd <n>` | 10 |
 | `--iteration <n>` | 1: the owner's fix iteration this run belongs to |
 | `--max-agent-calls <n>` | 8: `claude -p` calls in one run (the first, then one per owner reply) |
+| `--start empty\|template` | `empty`; see [Start modes](#start-modes). Brief runs only. |
+| `--template <name>` | with `--start template` only: one of the `npm create @tangebricks` templates, default `reference-ai-saas` |
 | `--claude-bin <path>` | see below |
 | `--foreign-ledger <file>` | none: another live run's ledger (a test Studio left up on the same account). The resources it lists are left alone: never written to, not refused as unledgered, not torn down. |
 
@@ -140,6 +145,30 @@ does not list (except those a `--foreign-ledger` file lists).
 
 Each run is added to the results file by run id, and the kill rule is evaluated again over every recorded run.
 
+### Start modes
+
+Story 1.36 (owner decision 2026-12-03: iteration 5 runs both modes side by side). A brief run starts in one of two modes:
+
+- **`empty`** (the default): the agent starts from an empty project, as every run before 1.36 did.
+- **`template`**: before the agent's first call, the owner (its Studio session) imports an `npm create @tangebricks`
+  template into the run's project (`POST /api/projects/:project/import`, `mode: "replace"`; nothing is deployed). The
+  blueprint is `presets/<name>.blueprint.json`; the name must be one of the offered templates (`OFFERED_PRESETS` in
+  `packages/create/scripts/build-templates.ts`) and defaults to `reference-ai-saas`, the `npm create` default
+  (`--template b2b-workspace-app` is the other). The prompt names the template and tells the agent to read it first, keep
+  what serves the brief, remove or change what does not, and add what is missing. The import is recorded as an owner
+  action (`template-import`).
+
+```sh
+node scripts/agent-bench.ts --start template [--template b2b-workspace-app] [--brief <id>] --iteration 5 --env-file ... --state-dir ...
+```
+
+Both modes use the same briefs, the same twelve checks and the same scoring code. The one mode-aware input is the
+project's revision when the agent started (`start.baselineRevision`, 0 for an empty start): line 6 counts only revisions
+after it, so the owner's import is never credited to the agent. A template run whose agent enabled no brick fails line 6
+for the bricks stage; that is the same rule, not a loosened one. Refused with exit 2 before anything is created: an
+unknown mode, a template that is not offered, `--template` without `--start template`, and `--start` with
+`--task change-live-app` (which starts from a recorded run).
+
 ## What is recorded
 
 - The CLI version (`claude --version`) and the exact model ids from the CLI's JSON result (`modelUsage`, else `model`).
@@ -150,7 +179,7 @@ Each run is added to the results file by run id, and the kill rule is evaluated 
 - The owner's review count (proposals accepted and rejected, approvals given, secrets bound) and the total time requests
   waited for review.
 - `ownerActions`: every owner action in order, `{ at, kind, detail }`, where `kind` is `accept`, `reject`,
-  `accept-unreviewed`, `approve`, `bind-secret`, `reply` or `stop`, or `accept-failed`, `reject-failed` or
+  `accept-unreviewed`, `approve`, `bind-secret`, `reply`, `stop` or `template-import` (story 1.36: the template and the revision it was imported at), or `accept-failed`, `reject-failed` or
   `approve-failed` when Studio refused the owner's click (the detail holds the HTTP status and the id). Details hold proposal and approval ids, a reject's
   reason, secret names and which reply rule answered; never a secret value, never a reply's text.
 - Each agent call: what prompted it (the brief, or the owner's reply and the rule it came from, never the reply text),
@@ -167,9 +196,14 @@ Each run is added to the results file by run id, and the kill rule is evaluated 
   why: `infra` (the harness or the CLI process failed), `agent` (a cap, or the CLI's own error result), `owner-stalled`
   (two identical replies with no progress) or `cleanup` (teardown).
 - The iteration (`--iteration`).
+- `start`: `{ mode, template, baselineRevision }`. `mode` is `empty`, `template` or `from-run` (change-live-app).
+  `baselineRevision` is the template import's revision in template mode and 0 otherwise; line 6 counts only revisions
+  after it.
 
 Older result files are upgraded when loaded: a record without `ownerActions` gets an empty list and zero rejected
-proposals (the owner of that time accepted every proposal), and its `schemaNote` says so.
+proposals (the owner of that time accepted every proposal), and its `schemaNote` says so. A record without `start` gets
+the start it had: `{ mode: "empty", template: null, baselineRevision: 0 }` for a brief run, `{ mode: "from-run", template: null, baselineRevision: 0 }` for a
+change-live-app run (its `schemaNote` is left as it is).
 
 ## The twelve checks
 
@@ -184,7 +218,7 @@ MVP usable. The harness scores every line itself, from what exists, never from t
 | 3 | password-reset mail | A person who forgot their password can get back in. `n/a`: the stub identity has no password and the preview sends no mail. |
 | 4, 9 | entity end to end | A record the product is about can be created, read, listed, changed and deleted. On the preview Worker, with the access key, a stub user and a new workspace: create, read, list, update and delete a row of the blueprint's first entity, then read it again (404). The payloads come from the [payload builder](#the-payload-builder): related rows are created first, and the update changes one non-relation field of any type. All of them is `pass`; create and read only is `partial`. |
 | 5 | check and seed twice | The build checks itself, and running it again changes nothing. `validate_blueprint` reports ready, and a second preview deploy by the owner reports `noop` with no write calls. When preview runs an older revision than the blueprint's latest, no redeploy is sent (it would ship the agent's undeployed changes) and the line fails with "latest revision never deployed". |
-| 6 | commit per stage, nothing pushed | Work is saved step by step and nothing reaches production unasked. At least one revision for each stage the blueprint has (bricks, entities, workflows), read across every page of the revision history, and production never deployed. |
+| 6 | commit per stage, nothing pushed | Work is saved step by step and nothing reaches production unasked. At least one revision for each stage the blueprint has (bricks, entities, workflows), read across every page of the revision history, and production never deployed. Only revisions after the start's `baselineRevision` count per stage (0 for an empty start; see [Start modes](#start-modes)). |
 | 7 | build log | There is a trail of what was done and who approved it. Studio's activity has the revisions and every proposal the owner reviewed (accepted or rejected), and its audit log has the agent's tool calls, a row for each approval the owner gave and a row for each proposal it rejected. |
 | 8 | final summary | The builder reads back what it understood and built. Story 3.9 (owner decision 2026-11-26): ProjectX has no interview (the answers are in the prompt), so the agent ends its last reply with a fixed `SUMMARY:` ... `END SUMMARY` block (purpose, entities and bricks with why, decisions where the brief was ambiguous, the preview URL), checked against the final blueprint and the preview Studio deployed, never against the prompt. `pass` when the block names every entity, every enabled brick id and the preview URL and lists nothing the blueprint lacks; otherwise `fail`, naming what is missing or extra. See [The final summary](#the-final-summary-line-8). |
 | 10 | preview answers | The app is live somewhere a person can reach. `GET /healthz` with the access key answers 200. |
@@ -260,6 +294,8 @@ its own set. An older run without the field gets it from its own `n/a` checks wh
   can (4 to 12).
 - Iterations are the explicit `--iteration` numbers recorded on each run, never counted from repeat runs. Each iteration
   is judged on its own; a brief re-run in the same iteration shows its best run.
+- Runs of different start modes are never merged: each iteration has one entry per brief, start mode and template, and
+  each entry names its `start` and `template`. The pass marks and the `n/a` set are the same for every mode.
 - Runs that are incomplete for infra reasons (`incompleteKind: "infra"`) are no evidence about the model: they are left
   out and listed under `excludedRuns`. An `owner-stalled` run is evidence and counts.
 - The result reports whether each judgement is met in any iteration and the latest iteration recorded. Whether to pivot

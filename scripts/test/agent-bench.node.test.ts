@@ -54,11 +54,13 @@ import {
   COST_NOTE,
   repairCostsInFolder,
   parseCliResult,
+  parseStartArgs,
   privatePathRefusal,
   saveRun,
   runAgentBench,
   writeBenchmarkResult,
 } from "../agent-bench.ts";
+import { OFFERED_PRESETS } from "../../packages/create/scripts/build-templates.ts";
 import type { AgentBenchDeps, ClaudeRunInput, ClaudeRunner, ReviewFile, RunRecord, WorkerCall } from "../agent-bench.ts";
 import { SUMMARY_TEMPLATE, judgeFinalSummary, summaryBlockOf } from "../lib/final-summary.ts";
 import type { TailSocket } from "../lib/auth-profile-drill.ts";
@@ -1474,6 +1476,8 @@ describe("scripts/agent-bench.ts, offline with a fake CLI and a fake Cloudflare"
       expect(record.incompleteReason).toBeNull();
       expect(RunRecordSchema.parse(record)).toBeTruthy();
       expect(record.fromRunId).toBe(built.runId);
+      // story 1.36: a change-live-app run starts from its recorded run; the baseline field stays 0 (line 6 is not scored here)
+      expect(record.start).toEqual({ mode: "from-run", template: null, baselineRevision: 0 });
       expect(record.checks).toBeNull();
       expect(record.change!.parts[0]).toMatchObject({ part: `debit ${CHANGE_DEBIT_CREDITS} credits in the report workflow`, outcome: "done" });
       // story 1.32: judged by behaviour now that subscription-plans can grant plan credits; this agent did not configure it
@@ -1579,6 +1583,7 @@ describe("the CLI's JSON result, read defensively", () => {
         deployed: true,
         incompleteKind: null,
         incompleteReason: null,
+        start: { mode: "empty", template: null, baselineRevision: 0 },
         score: { passes, partials: 0, notApplicable: 12 - applicable, fails: applicable - passes, applicable },
         notApplicable: [1, 3, 8, 11].slice(0, 12 - applicable).map((line) => ({ line, name: "n/a", reason: "recon" })),
         ...extra,
@@ -1779,6 +1784,8 @@ describe("the CLI's JSON result, read defensively", () => {
     expect(fixed.cli.costUsd).toBeCloseTo(0.348736, 9);
     expect({ ...fixed, cli: { ...fixed.cli, costUsd: 0 }, agentCalls: [], costNote: undefined, schemaNote: undefined }).toEqual({
       ...base,
+      // story 1.36: a record from before start modes is upgraded to the empty start it had
+      start: { mode: "empty", template: null, baselineRevision: 0 },
       cli: { ...base.cli, costUsd: 0 },
       agentCalls: [],
       costNote: undefined,
@@ -2274,6 +2281,7 @@ describe("story 1.22: the scripted owner behaves like a person", () => {
       deployed: false,
       incompleteKind: "owner-stalled",
       incompleteReason: "owner stalled",
+      start: { mode: "empty", template: null, baselineRevision: 0 },
       score: { passes: 2, partials: 0, notApplicable: 4, fails: 6, applicable: 8 },
       notApplicable: [],
     } as unknown as RunRecord;
@@ -2807,5 +2815,182 @@ describe("story 3.9: line 8, the agent's final summary, judged against the final
     const emphasised = judgeFinalSummary(block(withLists("_usage_ledgers_, __books__", "_dynamic-entities_")), ids);
     expect(emphasised.outcome, emphasised.evidence).toBe("pass");
     expect(judgeFinalSummary(block(withLists("usage ledgers, books", "dynamic-entities")), ids).missing).toEqual(["entity usage_ledgers"]);
+  });
+});
+
+describe("story 1.36: template-start mode (the agent edits an existing template)", () => {
+  const TEMPLATE = "reference-ai-saas";
+  const presetPath = (name: string) => resolve(import.meta.dirname, "..", "..", "presets", `${name}.blueprint.json`);
+  const templateStart = (): NonNullable<AgentBenchDeps["start"]> => ({
+    mode: "template",
+    template: TEMPLATE,
+    description: "the offered template's description",
+    blueprint: JSON.parse(readFileSync(presetPath(TEMPLATE), "utf8")) as unknown,
+  });
+
+  test(
+    "a fake-backed template run: the template is in the project before the agent's first call, the prompt names it, all 12 lines are scored, and line 6 does not count the import",
+    { timeout: 180_000 },
+    async () => {
+      const { fake, lines, deps } = world();
+      let summaryAtStart = "";
+      let workerUrl = "";
+      const cli = fakeCli(
+        async (agent) => {
+          summaryAtStart = JSON.stringify((await agent.tool("get_blueprint_summary", {})).body);
+          // the agent edits the template: it adds the entity the brief needs (the review allows it), then deploys preview
+          const entity = await agent.tool("apply_ops", { ops: [{ opId: "entity-books", type: "add_entity", entity: ENTITY }] });
+          expect(entity.isError, JSON.stringify(entity.body)).toBe(false);
+          if (entity.body.status === "pending")
+            await waitFor(async () => (JSON.stringify((await agent.tool("get_blueprint_summary", {})).body).includes('"books"') ? true : null), "the entity");
+          const deployed = await deployPreview(agent);
+          expect(deployed.isError, JSON.stringify(deployed.body)).toBe(false);
+          workerUrl = String(deployed.body.workerUrl);
+        },
+        { result: () => successResult(`PREVIEW: ${workerUrl}`) },
+      );
+      const review: ReviewFile = { bricks: [], entities: ["book*"], decisions: [] };
+      const record = await runAgentBench(
+        deps(cli, {
+          start: templateStart(),
+          brief: { id: "fixture", brief: FIXTURE_BRIEF, answers: FIXTURE_ANSWERS, briefSha256: "a".repeat(64), answersSha256: "b".repeat(64), review },
+        }),
+      );
+      expect(record.incompleteReason, lines.join("\n")).toBeNull();
+      // the owner's import happened before the agent's first call
+      expect(summaryAtStart).toContain("llm-gateway");
+      expect(summaryAtStart).toContain("usage_ledgers");
+      expect(cli.inputs[0]!.prompt).toContain(
+        `The project already holds the "${TEMPLATE}" template from \`npm create @tangebricks\` (the offered template's description).`,
+      );
+      expect(cli.inputs[0]!.prompt).toContain(
+        "Read it with get_blueprint_summary first, keep what serves the brief, remove or change what does not, and add what is missing.",
+      );
+      expect(record.start.mode).toBe("template");
+      expect(record.start.template).toBe(TEMPLATE);
+      expect(record.start.baselineRevision).toBeGreaterThan(0);
+      expect(record.ownerActions.filter((a) => a.kind === "template-import").map((a) => a.detail)).toEqual([
+        `${TEMPLATE} imported at r${record.start.baselineRevision}`,
+      ]);
+      expect(lines.some((l) => l.startsWith(`2. template: ${TEMPLATE} imported`))).toBe(true);
+      expect(record.deployed).toBe(true);
+      expect(record.checks).toHaveLength(12);
+      expect(record.score!.passes + record.score!.partials + record.score!.fails + record.score!.notApplicable).toBe(12);
+      // line 6: the template's bricks came in with the owner's import, which is not counted; the agent enabled none
+      const line6 = record.checks!.find((c) => c.line === 6)!;
+      expect(line6.outcome, line6.evidence).toBe("fail");
+      expect(line6.evidence).toContain(`only those after the start's r${record.start.baselineRevision} counted per stage`);
+      expect(line6.evidence).toMatch(/per stage: bricks 0, entities 1/);
+      RunRecordSchema.parse(record);
+      expectNothingLeft(fake, record);
+    },
+  );
+
+  test("an empty run records its start as before: mode empty, no template, baseline 0; line 6 evidence is unchanged", { timeout: 120_000 }, async () => {
+    const { fake, deps } = world();
+    const cli = fakeCli(async (agent) => buildPlain(agent, { entity: true }));
+    const record = await runAgentBench(deps(cli));
+    expect(record.start).toEqual({ mode: "empty", template: null, baselineRevision: 0 });
+    expect(cli.inputs[0]!.prompt).not.toContain("already holds");
+    expect(record.checks!.find((c) => c.line === 6)!.evidence).toMatch(/^2 revision\(s\) \(current r2\); per stage: bricks 1, entities 1;/);
+    expect(record.ownerActions.some((a) => a.kind === "template-import")).toBe(false);
+    expectNothingLeft(fake, record);
+  });
+
+  test("a template start on change-live-app is refused before anything is created", async () => {
+    const { fake, deps } = world();
+    const fromRun = { runId: "r", blueprint: {}, briefId: "fixture", briefSha256: "a".repeat(64) } as unknown as RunRecord;
+    await expect(
+      runAgentBench(
+        deps(
+          fakeCli(async () => {}),
+          { task: "change-live-app", fromRun, start: templateStart() },
+        ),
+      ),
+    ).rejects.toThrow(/change-live-app starts from a recorded run/);
+    expect(fake.state().scripts).toEqual([]);
+  });
+
+  test("CLI flags: --start defaults to empty; --template defaults to the npm create default; bad combinations are refused", () => {
+    expect(parseStartArgs([])).toEqual({ ok: true, start: { mode: "empty" } });
+    expect(parseStartArgs(["--start", "empty"])).toEqual({ ok: true, start: { mode: "empty" } });
+    expect(parseStartArgs(["--start", "template"])).toMatchObject({ ok: true, start: { mode: "template", template: "reference-ai-saas" } });
+    expect(parseStartArgs(["--start", "template", "--template", "b2b-workspace-app"])).toMatchObject({
+      ok: true,
+      start: { mode: "template", template: "b2b-workspace-app", description: expect.stringContaining("B2B workspace") },
+    });
+    expect(parseStartArgs(["--start", "template", "--template", "nope"])).toEqual({
+      ok: false,
+      error: '--template "nope" is not an offered template: reference-ai-saas, b2b-workspace-app',
+    });
+    expect(parseStartArgs(["--start", "scratch"])).toEqual({ ok: false, error: '--start must be "empty" or "template"' });
+    expect(parseStartArgs(["--template", "b2b-workspace-app"])).toEqual({ ok: false, error: "--template needs --start template" });
+    expect(parseStartArgs(["--task", "change-live-app", "--start", "template"])).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("change-live-app"),
+    });
+    // every offered template ships its blueprint where the bench reads it
+    for (const { name } of OFFERED_PRESETS) expect(existsSync(presetPath(name)), name).toBe(true);
+  });
+
+  test("the owner accepts removing a brick or entity the brief does not list, and still rejects enabling or configuring one", () => {
+    const review: ReviewFile = { bricks: ["multi-workspace", "dynamic-entities"], entities: ["book*"], decisions: [] };
+    expect(reviewProposal(review, [{ opId: "rm", type: "remove_brick", brickId: "credit-wallet" }])).toEqual({ accept: true });
+    expect(reviewProposal(review, [{ opId: "rm-e", type: "remove_entity", name: "usage_ledgers" }])).toEqual({ accept: true });
+    expect(reviewProposal(review, [{ opId: "on", type: "enable_brick", brickId: "credit-wallet" }])).toEqual({
+      accept: false,
+      reason: 'op "on" (enable_brick) touches brick "credit-wallet", which the brief does not need',
+    });
+    expect(reviewProposal(review, [{ opId: "cfg", type: "configure_brick", brickId: "credit-wallet", config: {} }])).toMatchObject({ accept: false });
+    // a removal does not wave through the op after it
+    expect(
+      reviewProposal(review, [
+        { opId: "rm", type: "remove_brick", brickId: "credit-wallet" },
+        { opId: "stray", type: "add_entity", entity: { name: "tickets", fields: [] } },
+      ]),
+    ).toMatchObject({ accept: false, reason: expect.stringContaining('"tickets"') });
+  });
+
+  test("an old record without start is upgraded honestly: a brief run started empty, a change-live-app run from a run; schemaNote kept", () => {
+    const raw = { runId: "r", task: "brief", agentCalls: [], ownerActions: [], ownerReview: { proposalsRejected: 0, secretsBound: [] }, notApplicable: [] };
+    expect(upgradeRunRecord(raw)).toMatchObject({ start: { mode: "empty", template: null, baselineRevision: 0 } });
+    expect((upgradeRunRecord(raw) as Record<string, unknown>).schemaNote).toBeUndefined();
+    expect(upgradeRunRecord({ ...raw, task: "change-live-app", schemaNote: "kept" })).toMatchObject({
+      start: { mode: "from-run", template: null, baselineRevision: 0 },
+      schemaNote: "kept",
+    });
+    const current = { ...raw, start: { mode: "template", template: "reference-ai-saas", baselineRevision: 3 } };
+    expect(upgradeRunRecord(current)).toMatchObject({ start: current.start });
+  });
+
+  test("the kill rule keeps an empty and a template run of one brief apart, each entry naming its mode", () => {
+    const run = (runId: string, passes: number, start: RunRecord["start"]) =>
+      ({
+        runId,
+        task: "brief",
+        briefId: "a",
+        iteration: 5,
+        deployed: true,
+        incompleteKind: null,
+        incompleteReason: null,
+        start,
+        score: { passes, partials: 0, notApplicable: 2, fails: 10 - passes, applicable: 10 },
+        notApplicable: [1, 3].map((line) => ({ line, name: "n/a", reason: "recon" })),
+      }) as unknown as RunRecord;
+    const judged = evaluateKillRule([
+      run("empty-1", 5, { mode: "empty", template: null, baselineRevision: 0 }),
+      run("tpl-1", 8, { mode: "template", template: "reference-ai-saas", baselineRevision: 2 }),
+      run("tpl-2", 6, { mode: "template", template: "reference-ai-saas", baselineRevision: 2 }),
+      run("tpl-b2b", 4, { mode: "template", template: "b2b-workspace-app", baselineRevision: 2 }),
+    ]);
+    const perBrief = judged.iterations[0]!.perBrief;
+    expect(perBrief.map((b) => [b.briefId, b.start, b.template, b.runId, b.runs, b.applicableLines.met])).toEqual([
+      ["a", "empty", null, "empty-1", 1, false],
+      ["a", "template", "reference-ai-saas", "tpl-1", 2, true],
+      ["a", "template", "b2b-workspace-app", "tpl-b2b", 1, false],
+    ]);
+    expect(judged.iterations[0]!.anyBriefMet.applicableLines).toBe(true);
+    // the kill rule as written to the results file validates
+    BenchmarkFileSchema.parse({ benchmark: "real-model-benchmark-v0", internal: true, note: "n", runs: [], killRule: judged });
   });
 });
