@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { z } from "zod";
 import { useStudioBootstrap } from "../App.tsx";
@@ -51,15 +51,52 @@ function ProjectOverview({ project }: { project: string }) {
 }
 
 function LoadedOverview({ project }: { project: string }) {
-  useProjectLoad(project);
+  // Live sync only: no proposals here, so no proposal review is restored and nothing writes the URL behind the router.
+  const { status, retry } = useProjectLoad(project, { proposals: false });
   const loaded = useStudioStore((s) => s.projectState?.project === project);
-  return loaded ? (
-    <div data-testid="view-overview">
-      <OverviewBackendMap />
-    </div>
-  ) : (
+  useLegacyHandOff(project);
+
+  if (loaded) {
+    return (
+      <div data-testid="view-overview">
+        <OverviewBackendMap />
+      </div>
+    );
+  }
+  if (status === "error") {
+    return (
+      <div role="alert" data-testid="tracer-load-error">
+        <p>
+          Could not load <span className="font-mono">{project}</span>.
+        </p>
+        <button type="button" data-testid="tracer-load-retry" onClick={retry} className="mt-2 rounded px-3 py-1 underline">
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return (
     <p data-testid="tracer-loading" aria-busy="true">
       Loading {project}…
     </p>
   );
+}
+
+/**
+ * The Overview's links and cards set the store's page (`activeNav`) or a selection, which only the legacy shell shows.
+ * Until those pages have routes (7.8), such a click opens the legacy app on this project, where the shell shows it.
+ */
+function useLegacyHandOff(project: string) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const store = useStudioStore.getState();
+    if (store.activeNav !== "overview") store.setActiveNav("overview");
+    if (store.selection) store.selectItem(null);
+    let handedOff = false;
+    return useStudioStore.subscribe((state) => {
+      if (handedOff || (state.activeNav === "overview" && !state.selection)) return;
+      handedOff = true;
+      void navigate({ to: "/", search: { project } });
+    });
+  }, [navigate, project]);
 }

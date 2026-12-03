@@ -13,12 +13,12 @@ import { expect, test } from "@playwright/test";
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
 const tokens = JSON.parse(readFileSync(resolve(import.meta.dirname, "../src/design/tokens.json"), "utf8")) as {
-  colors: Record<string, { $value: { hex: string } }>;
+  colors: Record<string, { $value: { components: number[] } }>;
 };
 
+// The same field scripts/build-tokens.ts generates the colour from.
 function tokenRgb(role: string): string {
-  const hex = tokens.colors[role]!.$value.hex;
-  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const [r, g, b] = tokens.colors[role]!.$value.components.map((c) => Math.round(c * 255));
   return `rgb(${r}, ${g}, ${b})`;
 }
 

@@ -10,6 +10,8 @@ export default defineConfig({
     name: "dom",
     environment: "jsdom",
     include: ["packages/*/client/test/**/*.test.{ts,tsx}", "bricks/*/client/test/**/*.test.{ts,tsx}", "apps/studio-web/test/**/*.test.{ts,tsx}"],
+    // *.node.test.ts files need Node itself (file system, child processes); the node projects run them.
+    exclude: ["**/node_modules/**", "**/*.node.test.ts"],
     globalSetup: ["./test/support/dom-global-setup.ts"],
     setupFiles: ["./test/support/dom-setup.ts", "./test/support/assertion-counter.ts"],
     testTimeout: 60_000,

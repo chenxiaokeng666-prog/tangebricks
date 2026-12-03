@@ -7,12 +7,12 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 const tokens = JSON.parse(readFileSync(resolve(import.meta.dirname, "../src/design/tokens.json"), "utf8")) as {
-  colors: Record<string, { $value: { hex: string } }>;
+  colors: Record<string, { $value: { components: number[] } }>;
 };
 
+// The same field scripts/build-tokens.ts generates the colour from.
 function tokenRgb(role: string): string {
-  const hex = tokens.colors[role]!.$value.hex;
-  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const [r, g, b] = tokens.colors[role]!.$value.components.map((c) => Math.round(c * 255));
   return `rgb(${r}, ${g}, ${b})`;
 }
 
@@ -81,6 +81,48 @@ test.describe("Overview tracer route", () => {
     await page.waitForTimeout(2_000);
     expect(requests.length).toBe(settled);
     expect(requests.filter((url) => url.includes("/api/projects/nope"))).toEqual([]);
+  });
+
+  test("an Overview link that opens another page hands off to the legacy app on that project", async ({ page }) => {
+    await signInAsAlice(page);
+    await page.goto("/p/acme-saas/overview");
+    const frame = page.getByTestId("tracer-frame");
+    await expect(frame.getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
+
+    await frame.locator('[data-testid^="backend-map-nav-brick-"]').first().click();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("tracer-frame")).toHaveCount(0);
+    const url = new URL(page.url());
+    expect(url.pathname).toBe("/");
+    expect(url.searchParams.get("project")).toBe("acme-saas");
+    await expect(page.getByTestId("nav-tab-bricks")).toHaveAttribute("aria-current", "page");
+  });
+
+  test("a failed project load shows a plain error with a retry that loads it", async ({ page }) => {
+    await signInAsAlice(page);
+    let failing = true;
+    await page.route(
+      (url) => url.pathname === "/api/projects/acme-saas",
+      async (route) => {
+        if (failing && route.request().method() === "GET") {
+          await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "BOOM", message: "boom" } }) });
+        } else {
+          await route.continue();
+        }
+      },
+    );
+    // The project WebSocket's catch-up also rebuilds the state; keep it silent so only the HTTP load decides.
+    await page.routeWebSocket(/\/api\/projects\/acme-saas\/ws/, () => {});
+    await page.goto("/p/acme-saas/overview");
+
+    const error = page.getByTestId("tracer-load-error");
+    await expect(error).toBeVisible({ timeout: 15_000 });
+    await expect(error).toContainText("Could not load acme-saas");
+    await expect(page.getByTestId("tracer-loading")).toHaveCount(0);
+
+    failing = false;
+    await page.getByTestId("tracer-load-retry").click();
+    await expect(page.getByTestId("tracer-frame").getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
   });
 
   test("the legacy app still serves / and /?nav=data as before", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
@@ -44,9 +44,22 @@ type WsFrame =
       message: string;
     };
 
-export function useLiveProjectSync(enabled = true) {
+export interface LiveProjectSyncOptions {
+  /** Load the project's proposals and activity with its state (default true). The routed Overview frame turns it off. */
+  proposals?: boolean;
+  /** Changing it reconnects and loads the project again (a retry after a failed load). */
+  reloadKey?: number;
+  /** Called after each HTTP load of the project: `ok` is false when its state could not be loaded. */
+  onLoad?: (result: { ok: boolean }) => void;
+}
+
+export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptions = {}) {
   const user = useStudioStore((s) => s.user);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
+  const loadProposals = options.proposals ?? true;
+  const reloadKey = options.reloadKey ?? 0;
+  const onLoadRef = useRef(options.onLoad);
+  onLoadRef.current = options.onLoad;
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -86,6 +99,8 @@ export function useLiveProjectSync(enabled = true) {
         if (disposed) return;
         const store = useStudioStore.getState();
         if (store.activeProjectId !== activeProjectId) return;
+        const loaded = Boolean(detail && detail.state && Array.isArray(detail.state.bricks));
+        onLoadRef.current?.({ ok: loaded || useStudioStore.getState().projectState?.project === activeProjectId });
         if (detail && detail.state && Array.isArray(detail.state.bricks)) {
           if (detail.revision >= wsRevisionSeen) {
             store.setProjectData({
@@ -99,8 +114,10 @@ export function useLiveProjectSync(enabled = true) {
         } else if (Array.isArray(revs) && revs.length > 0 && wsRevisionSeen < 0) {
           store.setRevisions(revs);
         }
-        void store.loadProjectProposals();
-        void store.loadProjectActivity();
+        if (loadProposals) {
+          void store.loadProjectProposals();
+          void store.loadProjectActivity();
+        }
       });
     };
 
@@ -189,5 +206,5 @@ export function useLiveProjectSync(enabled = true) {
         }
       }
     };
-  }, [enabled, user, activeProjectId]);
+  }, [enabled, user, activeProjectId, loadProposals, reloadKey]);
 }

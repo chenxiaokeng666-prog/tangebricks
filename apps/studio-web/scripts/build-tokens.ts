@@ -4,6 +4,7 @@
 //
 //   node apps/studio-web/scripts/build-tokens.ts           writes tokens.css
 //   node apps/studio-web/scripts/build-tokens.ts --check   exits 1 when tokens.css is not what tokens.json generates
+//   node apps/studio-web/scripts/build-tokens.ts --check --css <path>   checks that file instead of src/design/tokens.css
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,10 +58,14 @@ function color(root: TokenGroup, value: unknown): string {
   if (!isRecord(c) || !Array.isArray(c.components)) throw new Error(`not a colour: ${JSON.stringify(value)}`);
   const col = c as unknown as DtcgColor;
   if (col.colorSpace !== "srgb") throw new Error(`only srgb colours are supported, got ${col.colorSpace}`);
+  // `components` is the one source of a colour's value. `hex` is kept for readers of tokens.json and must agree.
+  const [r, g, b] = col.components.map((x) => Math.round(x * 255)) as [number, number, number];
+  const hex = `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  if (typeof col.hex === "string" && col.hex.toLowerCase() !== hex) {
+    throw new Error(`colour hex ${col.hex} disagrees with its components (${hex}): ${JSON.stringify(value)}`);
+  }
   const alpha = col.alpha ?? 1;
-  if (alpha === 1 && typeof col.hex === "string") return col.hex.toLowerCase();
-  const [r, g, b] = col.components.map((x) => Math.round(x * 255));
-  return alpha === 1 ? `rgb(${r} ${g} ${b})` : `rgb(${r} ${g} ${b} / ${round(alpha)})`;
+  return alpha === 1 ? hex : `rgb(${r} ${g} ${b} / ${round(alpha)})`;
 }
 
 function dimension(root: TokenGroup, value: unknown): string {
@@ -177,9 +182,12 @@ export function readTokens(): TokenGroup {
 function main(argv: string[]): number {
   const expected = buildTokensCss(readTokens());
   if (argv.includes("--check")) {
+    // `--css <path>` checks another copy of tokens.css (the tests check a hand-edited copy this way).
+    const cssIndex = argv.indexOf("--css");
+    const cssPath = cssIndex >= 0 && argv[cssIndex + 1] ? resolve(argv[cssIndex + 1]!) : TOKENS_CSS_PATH;
     let actual = "";
     try {
-      actual = readFileSync(TOKENS_CSS_PATH, "utf8");
+      actual = readFileSync(cssPath, "utf8");
     } catch {
       actual = "";
     }

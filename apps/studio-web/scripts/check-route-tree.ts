@@ -1,7 +1,8 @@
 // Fails when src/routeTree.gen.ts is not what the router generator makes from src/routes (AD-1: the route tree is
 // generated only; a hand edit or a route file added without regenerating is caught here and in the unit suite).
 //
-//   node apps/studio-web/scripts/check-route-tree.ts
+//   node apps/studio-web/scripts/check-route-tree.ts                  checks src/routeTree.gen.ts
+//   node apps/studio-web/scripts/check-route-tree.ts --tree <path>    checks that file instead (the tests' edited copy)
 import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -27,13 +28,15 @@ export async function generateRouteTree(): Promise<string> {
   }
 }
 
-export function readCommittedRouteTree(): string {
-  return readFileSync(GENERATED_ROUTE_TREE, "utf8").replace(/\r\n/g, "\n");
+export function readCommittedRouteTree(path: string = GENERATED_ROUTE_TREE): string {
+  return readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 }
 
-async function main(): Promise<number> {
+async function main(argv: string[]): Promise<number> {
+  const treeIndex = argv.indexOf("--tree");
+  const treePath = treeIndex >= 0 && argv[treeIndex + 1] ? resolve(argv[treeIndex + 1]!) : GENERATED_ROUTE_TREE;
   const expected = await generateRouteTree();
-  if (readCommittedRouteTree() !== expected) {
+  if (readCommittedRouteTree(treePath) !== expected) {
     console.error("check-route-tree: src/routeTree.gen.ts is stale or hand-edited. Run `pnpm --filter @tangebricks/studio-web build` to regenerate it.");
     return 1;
   }
@@ -42,5 +45,5 @@ async function main(): Promise<number> {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = await main();
+  process.exitCode = await main(process.argv.slice(2));
 }
