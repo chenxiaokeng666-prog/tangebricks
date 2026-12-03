@@ -2,6 +2,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BackendHealthPanel } from "../src/components/BackendHealthPanel.tsx";
+import { DEFAULT_VIEW, registerStudioNavigator } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
 import type { EnvironmentHealthSummaryPayload } from "../src/api.ts";
 
@@ -94,12 +95,20 @@ describe("Story 6.4 — BackendHealthPanel UI & Drill-down Navigation", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    unregister();
   });
 
+  // Story 7.8: the panel's state lives in the URL; the store asks the router for it through the navigation bridge.
+  let navigations: Array<{ href: string; replace: boolean }> = [];
+  let unregister: () => void = () => {};
+  const lastHref = () => new URL(navigations[navigations.length - 1]?.href ?? "/", "http://localhost");
+
   beforeEach(() => {
-    window.sessionStorage.clear();
-    window.history.replaceState({}, "", "/?nav=overview");
+    navigations = [];
+    unregister = registerStudioNavigator((href, { replace }) => navigations.push({ href, replace: Boolean(replace) }));
     useStudioStore.setState({
+      activeProjectId: "proj-health-ui",
+      view: DEFAULT_VIEW,
       activeNav: "overview",
       runHistoryDrawerOpen: false,
       runsFilters: {
@@ -150,14 +159,18 @@ describe("Story 6.4 — BackendHealthPanel UI & Drill-down Navigation", () => {
     await waitFor(() => {
       expect(screen.getByTestId("health-metric-request-count").textContent).toBe("100");
     });
-    expect(window.location.search).toContain("healthWindow=24h");
+    expect(lastHref().pathname).toBe("/p/proj-health-ui/overview");
+    expect(lastHref().searchParams.get("healthWindow")).toBe("24h");
+    // A filter change replaces the history entry.
+    expect(navigations[navigations.length - 1]?.replace).toBe(true);
 
     // Switch to 7d window
     fireEvent.click(screen.getByTestId("health-window-7d"));
     await waitFor(() => {
       expect(screen.getByTestId("health-metric-request-count").textContent).toBe("200");
     });
-    expect(window.location.search).toContain("healthWindow=7d");
+    expect(lastHref().searchParams.get("healthWindow")).toBe("7d");
+    expect(useStudioStore.getState().view.healthWindow).toBe("7d");
   });
 
   test("clicking 5xx Error Rate card or brick 5xx badge drills down to Structured Logs filtered to level=error", async () => {
@@ -172,10 +185,11 @@ describe("Story 6.4 — BackendHealthPanel UI & Drill-down Navigation", () => {
     const store = useStudioStore.getState();
     expect(store.activeNav).toBe("workflows");
     expect(store.runHistoryDrawerOpen).toBe(true);
-    expect(window.sessionStorage.getItem("studio:runsDrawerSubTab")).toBe("logs");
-    expect(window.location.search).toContain("drawer=logs");
-    expect(window.location.search).toContain("logLevel=error");
-    expect(window.location.search).toContain("logBrick=credit-wallet");
+    expect(store.view.drawerTab).toBe("logs");
+    expect(lastHref().pathname).toBe("/p/proj-health-ui/workflows");
+    expect(lastHref().searchParams.get("drawer")).toBe("logs");
+    expect(lastHref().searchParams.get("logLevel")).toBe("error");
+    expect(lastHref().searchParams.get("logBrick")).toBe("credit-wallet");
   });
 
   test("clicking Workflow Failures or top failing workflow drills down to Run History filtered to status=failed", async () => {

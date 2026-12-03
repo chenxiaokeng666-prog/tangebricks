@@ -75,6 +75,8 @@ import type {
   SyncStatus,
   WorkflowDefinition,
 } from "./types.ts";
+import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
+import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
 
 export const MAX_UNDO_STACK_DEPTH = 60;
 
@@ -267,11 +269,23 @@ export interface StudioState {
   activityAuthorFilter: string;
   activityTypeFilter: string;
   activityWindowFilter: string;
+  /** How the current page is viewed (tab, drawer, filters): mirrored from the route's search (story 7.8). */
+  view: StudioView;
+  /** A proposal the URL names (`?proposal=`) that is not under review yet: it opens once the proposals have loaded. */
+  requestedProposalId: string | null;
+  /** True once the session check on load has answered (signed in or not). */
+  authChecked: boolean;
+
+  /** Mirrors a route (page, project or org, selection, search) into the store. It never navigates. */
+  applyRoute: (route: StudioRoute) => void;
+  /** Changes how the page is viewed and puts it in the URL (a replace when `replace` is set). */
+  setView: (patch: Partial<StudioView>, options?: StudioNavigateOptions) => void;
+  setAuthChecked: (checked: boolean) => void;
 
   loadProjectProposals: (status?: ProposalStatus) => Promise<ProposalRecord[]>;
   loadProjectApprovals: () => Promise<ApprovalRequestRecord[]>;
   decideApproval: (approvalId: string, decision: "approve" | "reject") => Promise<void>;
-  startProposalReview: (proposalId: string, navigateTo?: StudioNavTab) => void;
+  startProposalReview: (proposalId: string, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   toggleProposalOp: (opId: string) => void;
   setAllProposalOpsSelected: (selected: boolean) => void;
   exitProposalReview: () => void;
@@ -339,7 +353,8 @@ export interface StudioState {
   setRightDockOpen: (open: boolean) => void;
   toggleRightDock: () => void;
   setRightDockTab: (tab: StudioRightDockTab) => void;
-  selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab) => void;
+  /** Selects an object (and opens it in the inspector); `replace` for an automatic selection the user did not make. */
+  selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setCommandPaletteQuery: (query: string) => void;
   setSyncStatus: (status: SyncStatus) => void;
@@ -521,6 +536,9 @@ const BASE_STATE = {
   activityAuthorFilter: "all",
   activityTypeFilter: "all",
   activityWindowFilter: "all",
+  view: DEFAULT_VIEW,
+  requestedProposalId: null as string | null,
+  authChecked: false,
 };
 
 function computeProposalReviewPreview(
@@ -579,8 +597,80 @@ function computeProposalReviewPreview(
   };
 }
 
+/** Story 7.8: asks the router (through the bridge in navigation.ts) for the URL of what the store now shows. */
+function navigate(options?: StudioNavigateOptions): void {
+  navigateStudio(useStudioStore.getState(), options);
+}
+
+/**
+ * Opens the review the URL names (`?proposal=`) once both the project's state and its proposals are loaded: the
+ * review's diff is computed against that state. It opens on the page the URL names.
+ */
+function openRequestedProposal(): void {
+  const state = useStudioStore.getState();
+  const requested = state.requestedProposalId;
+  if (!requested || requested === state.activeProposalId || !state.activeProjectId) return;
+  if (state.projectState?.project !== state.activeProjectId) return;
+  if (state.proposals.some((p) => p.proposalId === requested && p.status === "pending")) {
+    state.startProposalReview(requested, state.activeNav, { replace: true });
+  }
+}
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   ...BASE_STATE,
+
+  applyRoute: (route) => {
+    const state = get();
+    const patch: Partial<StudioState> = {};
+    if (route.org && route.org !== state.activeOrgId) patch.activeOrgId = route.org;
+    const projectChanged = route.project !== undefined && route.project !== state.activeProjectId;
+    if (projectChanged) {
+      patch.activeProjectId = route.project ?? null;
+      if (state.selection) patch.selection = null;
+    }
+    if (!route.nav) {
+      if (Object.keys(patch).length > 0) set(patch);
+      return;
+    }
+    if (route.nav !== state.activeNav) patch.activeNav = route.nav;
+    const currentSelection = projectChanged ? null : state.selection;
+    if (route.selection) {
+      if (!sameSelection(currentSelection, route.selection)) {
+        patch.selection = route.selection;
+        patch.rightDockOpen = true;
+        patch.rightDockTab = "inspector";
+      }
+      const workflowId = route.selection.kind === "workflow" ? route.selection.id : route.selection.kind === "node" ? route.selection.workflowId : undefined;
+      if (workflowId && workflowId !== state.activeWorkflowId) patch.activeWorkflowId = workflowId;
+    } else if (projectChanged || isPageSelection(route.nav, currentSelection)) {
+      if (state.selection) patch.selection = null;
+    }
+    const view = viewFromSearch(route.nav, route.search, state.view);
+    if (!sameView(view, state.view)) patch.view = view;
+    if (route.nav === "workflows") {
+      const drawerOpen = route.search.drawer === "runs" || route.search.drawer === "logs";
+      if (drawerOpen !== state.runHistoryDrawerOpen) patch.runHistoryDrawerOpen = drawerOpen;
+    }
+    const proposal = route.search.proposal ?? null;
+    if (proposal !== state.activeProposalId) {
+      if (proposal !== state.requestedProposalId) patch.requestedProposalId = proposal;
+      if (state.activeProposalId && !proposal) {
+        Object.assign(patch, { activeProposalId: null, selectedProposalOpIds: [], proposalValidationError: null, canvasVisualDiff: null });
+      }
+    } else if (state.requestedProposalId !== null) {
+      patch.requestedProposalId = null;
+    }
+    if (Object.keys(patch).length > 0) set(patch);
+    // A proposal the URL names opens as soon as it is known; opened from the URL, it keeps the page the URL names.
+    if (proposal) openRequestedProposal();
+  },
+
+  setView: (patch, options) => {
+    set((state) => ({ view: { ...state.view, ...patch } }));
+    navigate(options);
+  },
+
+  setAuthChecked: (authChecked) => set({ authChecked }),
 
   setAuth: (user, orgs, activeOrgId) =>
     set((state) => {
@@ -600,6 +690,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   signOut: () =>
     set({
       ...BASE_STATE,
+      authChecked: true,
     }),
 
   setOrgs: (orgs, activeOrgId) =>
@@ -608,15 +699,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeOrgId: activeOrgId !== undefined ? activeOrgId : (state.activeOrgId ?? orgs[0]?.id ?? null),
     })),
 
-  selectOrg: (orgId) =>
+  selectOrg: (orgId) => {
     set((state) => {
       const orgProjects = state.projects.filter((p) => p.orgId === orgId);
       const nextProjectId = orgProjects[0]?.project ?? null;
       return {
         activeOrgId: orgId,
         activeProjectId: nextProjectId,
+        // An org with no project opens its org-level page.
+        ...(nextProjectId ? {} : { activeNav: "connected" as StudioNavTab }),
       };
-    }),
+    });
+    navigate();
+  },
 
   setProjects: (projects, activeProjectId) =>
     set((state) => {
@@ -629,13 +724,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       };
     }),
 
-  selectProject: (projectId) =>
-    set({
+  selectProject: (projectId) => {
+    set((state) => ({
       activeProjectId: projectId,
       selection: null,
-    }),
+      // The connected page is the org's; a project opens on its own page.
+      ...(state.activeNav === "connected" ? { activeNav: "overview" as StudioNavTab } : {}),
+    }));
+    navigate();
+  },
 
-  setProjectData: ({ project, revision, state: blueprintState, readiness, revisions }) =>
+  setProjectData: ({ project, revision, state: blueprintState, readiness, revisions }) => {
     set((prev) => {
       const computedReadiness = readiness ?? computeStudioReadiness(blueprintState, prev.catalog);
       const nextWorkflowId =
@@ -651,7 +750,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         activeWorkflowId: nextWorkflowId,
         secrets: reconcileSecretsWithBlueprint(prev.secrets, blueprintState),
       };
-    }),
+    });
+    openRequestedProposal();
+  },
 
   setRevisions: (revisions) => set({ revisions }),
 
@@ -663,7 +764,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setIntegrations: (integrations) => set({ integrations }),
 
-  setActiveNav: (activeNav) => set({ activeNav }),
+  setActiveNav: (activeNav) => {
+    set({ activeNav });
+    navigate();
+  },
 
   setRightDockOpen: (rightDockOpen) => set({ rightDockOpen }),
 
@@ -675,7 +779,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       rightDockOpen: true,
     }),
 
-  selectItem: (selection, navigateTo) =>
+  selectItem: (selection, navigateTo, options) => {
     set((state) => ({
       selection,
       rightDockOpen: selection ? true : state.rightDockOpen,
@@ -683,7 +787,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeNav: navigateTo ?? state.activeNav,
       activeWorkflowId:
         selection?.kind === "workflow" ? selection.id : selection?.kind === "node" && selection.workflowId ? selection.workflowId : state.activeWorkflowId,
-    })),
+    }));
+    navigate(options);
+  },
 
   setCommandPaletteOpen: (commandPaletteOpen) =>
     set({
@@ -736,7 +842,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setHighlightedInspectorField: (highlightedInspectorField) => set({ highlightedInspectorField }),
 
-  jumpToValidationIssue: (issue) =>
+  jumpToValidationIssue: (issue) => {
     set((state) => ({
       issuesDrawerOpen: false,
       activeNav: issue.nav,
@@ -747,7 +853,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       highlightedInspectorField: issue.fieldKey ?? null,
       workflowNodeSearch: issue.nodeId ?? "",
       liveAnnouncement: `Jumped to validation issue: ${issue.message}`,
-    })),
+    }));
+    navigate();
+  },
 
   setDirtyTarget: (dirtyTarget) => set({ dirtyTarget }),
 
@@ -1096,9 +1204,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setPrefersReducedMotion: (reduced) => set({ prefersReducedMotion: reduced }),
 
-  setRunHistoryDrawerOpen: (open) => set({ runHistoryDrawerOpen: open }),
+  setRunHistoryDrawerOpen: (open) => {
+    set({ runHistoryDrawerOpen: open });
+    navigate();
+  },
 
-  toggleRunHistoryDrawer: () => set((prev) => ({ runHistoryDrawerOpen: !prev.runHistoryDrawerOpen })),
+  toggleRunHistoryDrawer: () => {
+    set((prev) => ({ runHistoryDrawerOpen: !prev.runHistoryDrawerOpen }));
+    navigate();
+  },
 
   setRunsFilters: (patch) =>
     set((prev) => {
@@ -1212,6 +1326,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           : {}),
         liveAnnouncement: `Entered Run Replay for ${runId} at r${detail.run.revision}`,
       });
+      navigate();
       return { ok: true, detail: activeReplayRun };
     } catch {
       const fallbackWf =
@@ -1280,6 +1395,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           : {}),
         liveAnnouncement: `Entered Run Replay for ${runId} at r${state.currentRevision}`,
       });
+      navigate();
       return { ok: true, detail: activeReplayRun };
     }
   },
@@ -1508,16 +1624,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeWorkflowId: state.activeWorkflowId ?? toState.workflows[0]?.id ?? fromState.workflows[0]?.id ?? null,
       liveAnnouncement: `Comparing revision r${lo} → r${hi} on Workflow Canvas`,
     }));
+    navigate();
   },
 
-  clearCanvasVisualDiff: () =>
+  clearCanvasVisualDiff: () => {
     set({
       canvasVisualDiff: null,
       activeProposalId: null,
       selectedProposalOpIds: [],
       proposalValidationError: null,
       liveAnnouncement: "Exited Canvas Visual Diff mode",
-    }),
+    });
+    navigate();
+  },
 
   loadProjectApprovals: async () => {
     const current = get();
@@ -1558,25 +1677,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (proposalFrameSeq !== seqAtStart) return get().loadProjectProposals(status);
     set({ proposals: list });
 
-    // Restore active proposal review if persisted in URL or sessionStorage (survives F5 reload)
-    if (typeof window !== "undefined") {
-      try {
-        const urlParams = new URLSearchParams(window.location.search);
-        const savedId = urlParams.get("proposal") ?? window.sessionStorage.getItem(`studio:activeProposalId:${project}`);
-        if (savedId) {
-          const found = list.find((p) => p.proposalId === savedId && p.status === "pending");
-          if (found) {
-            get().startProposalReview(savedId);
-          }
-        }
-      } catch {
-        // Ignore storage errors
+    // A review the URL names (`?proposal=`, so it survives a reload) opens on the page the URL names; an id that is not
+    // a pending proposal of this project is dropped from the URL.
+    const requested = get().requestedProposalId;
+    if (requested && requested !== get().activeProposalId) {
+      if (list.some((p) => p.proposalId === requested && p.status === "pending")) {
+        openRequestedProposal();
+      } else {
+        set({ requestedProposalId: null });
+        navigate({ replace: true });
       }
     }
     return list;
   },
 
-  startProposalReview: (proposalId, navigateTo) => {
+  startProposalReview: (proposalId, navigateTo, options) => {
     const state = get();
     const proposal = state.proposals.find((p) => p.proposalId === proposalId);
     if (!proposal) return;
@@ -1586,7 +1701,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     let initialOpIds = proposal.ops.map((op) => op.opId);
     if (typeof window !== "undefined") {
       try {
-        window.sessionStorage.setItem(`studio:activeProposalId:${project}`, proposalId);
+        // The op choices of a review in progress are a draft, kept for this tab (not navigation).
         const savedOpsRaw = window.sessionStorage.getItem(`studio:proposalOps:${project}:${proposalId}`);
         if (savedOpsRaw) {
           const parsed = JSON.parse(savedOpsRaw) as unknown;
@@ -1597,11 +1712,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             }
           }
         }
-        const url = new URL(window.location.href);
-        url.searchParams.set("proposal", proposalId);
-        window.history.replaceState({}, "", url.toString());
       } catch {
-        // Ignore storage/history errors
+        // Ignore storage errors
       }
     }
 
@@ -1630,6 +1742,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     set({
       activeProposalId: proposalId,
+      requestedProposalId: null,
       selectedProposalOpIds: initialOpIds,
       proposalValidationError: validationError,
       canvasVisualDiff,
@@ -1639,6 +1752,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...(firstUpdatedNode ? { rightDockOpen: true, rightDockTab: "inspector" } : {}),
       liveAnnouncement: `Reviewing draft proposal ${proposalId}: ${proposal.summary}`,
     });
+    navigate(options);
   },
 
   toggleProposalOp: (opId) => {
@@ -1698,27 +1812,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   exitProposalReview: () => {
-    const state = get();
-    const project = state.activeProjectId ?? state.projectState?.project;
-    if (typeof window !== "undefined") {
-      try {
-        if (project) {
-          window.sessionStorage.removeItem(`studio:activeProposalId:${project}`);
-        }
-        const url = new URL(window.location.href);
-        url.searchParams.delete("proposal");
-        window.history.replaceState({}, "", url.toString());
-      } catch {
-        // Ignore storage errors
-      }
-    }
     set({
       activeProposalId: null,
+      requestedProposalId: null,
       selectedProposalOpIds: [],
       proposalValidationError: null,
       canvasVisualDiff: null,
       liveAnnouncement: "Exited Proposal Review mode",
     });
+    navigate();
   },
 
   acceptActiveProposal: async (explicitOpIds) => {
@@ -1744,11 +1846,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     if (typeof window !== "undefined") {
       try {
-        window.sessionStorage.removeItem(`studio:activeProposalId:${project}`);
         window.sessionStorage.removeItem(`studio:proposalOps:${project}:${proposalId}`);
-        const url = new URL(window.location.href);
-        url.searchParams.delete("proposal");
-        window.history.replaceState({}, "", url.toString());
       } catch {
         // Ignore
       }
@@ -1786,6 +1884,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         liveAnnouncement: `Accepted proposal ${proposalId} into revision r${res.revision}`,
       };
     });
+    navigate();
 
     void get().loadProjectActivity();
     return { ok: true, revision: res.revision };
@@ -1804,11 +1903,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const res = await rejectProjectProposal(project, proposalId, reason);
       if (typeof window !== "undefined") {
         try {
-          window.sessionStorage.removeItem(`studio:activeProposalId:${project}`);
           window.sessionStorage.removeItem(`studio:proposalOps:${project}:${proposalId}`);
-          const url = new URL(window.location.href);
-          url.searchParams.delete("proposal");
-          window.history.replaceState({}, "", url.toString());
         } catch {
           // Ignore
         }
@@ -1824,6 +1919,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         proposals: prev.proposals.map((p) => (p.proposalId === proposalId ? res.proposal : p)),
         liveAnnouncement: `Rejected proposal ${proposalId}`,
       }));
+      navigate();
 
       void get().loadProjectActivity();
       return { ok: true };
@@ -2296,6 +2392,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   applyIncomingRevision: (envelope) => {
+    const before = get();
     const expiresAt = Date.now() + 4_000;
     set((state) => {
       if (envelope.revision <= state.currentRevision && state.revisions.some((r) => r.revision === envelope.revision)) {
@@ -2455,6 +2552,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         pendingConflict: nextPendingConflict,
       };
     });
+    // Follow AI moves to what the agent changed: the URL follows.
+    const after = get();
+    if (after.activeNav !== before.activeNav || after.selection !== before.selection) navigate();
 
     setTimeout(() => {
       const now = Date.now();

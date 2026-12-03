@@ -7,7 +7,7 @@ import "@xyflow/react/dist/style.css";
 import "@fontsource-variable/inter/opsz.css";
 import "@fontsource-variable/geist-mono";
 import "./styles.css";
-import { createStudioRouter } from "./router.ts";
+import { createStudioRouter } from "./router.tsx";
 
 const router = createStudioRouter();
 

@@ -14,6 +14,8 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
 
     // 1. Sign in as Alice (Owner) against real Better Auth + STUDIO_DB
     const emailInput = page.getByTestId("auth-email-input");
+    // Story 7.8: a signed-out `/` goes to /sign-in first; wait for the sign-in form or the shell.
+    await expect(emailInput.or(page.getByTestId("studio-shell"))).toBeVisible({ timeout: 15_000 });
     if (await emailInput.isVisible()) {
       await emailInput.fill("alice@example.com");
       await page.getByTestId("auth-password-input").fill("password12345");
@@ -218,7 +220,6 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
           assembleCount: number;
         };
 
-        window.sessionStorage.setItem("studio:activeProjectId", slug);
         return { orgId, dep1, dep2 };
       },
       { slug: projectSlug, token: VALID_TOKEN },
@@ -227,8 +228,8 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     const { orgId, dep1, dep2 } = setupData;
     expect(dep2.buildHash).not.toBe(dep1.buildHash);
 
-    // 3. Reload Studio so activeProjectId is our new project and navigate to Connections
-    await page.reload();
+    // 3. Open Studio on the new project's URL (story 7.8: the project lives in the path) and navigate to Connections
+    await page.goto(`/p/${projectSlug}/overview`);
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-selector")).toHaveValue(projectSlug);
 

@@ -1,9 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { StudioApp } from "../App.tsx";
-import { legacySearchSchema } from "../legacy-search.ts";
+import { NotFoundPage } from "../pages/not-found/index.tsx";
 
-// Every path without a route of its own still renders the legacy app. The not-found page replaces this in 7.13.
+// Every path without a route of its own (AD-1): the not-found page, never another page.
 export const Route = createFileRoute("/$")({
-  validateSearch: legacySearchSchema,
-  component: StudioApp,
+  component: () => <NotFoundPage />,
 });

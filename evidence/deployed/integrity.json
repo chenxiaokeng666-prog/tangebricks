@@ -274,6 +274,11 @@
       "runTimestamp": "2026-12-03T15:09:54.858Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-real-urls-result.json": {
+      "sha256": "c028c0b6cddf3114f6fb7f9e2969e2170671c7918e86f99d52182130d8d7c93d",
+      "runTimestamp": "2026-12-03T20:52:17.687Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-reference-app-result.json": {
       "sha256": "71d8f1e825f31fbbd6752d0047c860bf842f607f18eb3dcb49970fd1d8cbaefa",
       "runTimestamp": "2026-12-01T15:54:50.377Z",

@@ -1,0 +1,23 @@
+import { createFileRoute, useParams } from "@tanstack/react-router";
+import { workflowsSearchSchema } from "../navigation.ts";
+import { StudioRoutePage } from "../pages/_shared/studio-route.tsx";
+import type { StudioSelection } from "../types.ts";
+
+// `/p/$project/workflows` and `/p/$project/workflows/$workflowId?step=<nodeId>` (the selected workflow and step,
+// AD-2). Search: `drawer` (runs, logs) and the structured logs facets (`logLevel`, `logBrick`, ...).
+export const Route = createFileRoute("/p/$project/workflows")({
+  validateSearch: workflowsSearchSchema,
+  component: WorkflowsRoute,
+});
+
+function WorkflowsRoute() {
+  const { project } = Route.useParams();
+  const { workflowId } = useParams({ strict: false });
+  const search = Route.useSearch();
+  const selection: StudioSelection | null = workflowId
+    ? search.step
+      ? { kind: "node", id: search.step, workflowId }
+      : { kind: "workflow", id: workflowId }
+    : null;
+  return <StudioRoutePage nav="workflows" project={project} selection={selection} search={search} />;
+}

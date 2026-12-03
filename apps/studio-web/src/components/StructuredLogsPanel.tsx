@@ -1,138 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchEnvironmentLogs } from "../api.ts";
 import type { StructuredLogEntryPayload } from "../api.ts";
+import type { LogLevelFilter, StructuredLogsFilterState } from "../navigation.ts";
 import { useStudioStore } from "../store.ts";
 
-type LogLevelFilter = "all" | "error" | "warn" | "info" | "debug";
-
-export interface StructuredLogsFilterState {
-  env: "preview" | "production";
-  level: LogLevelFilter;
-  workspaceId: string;
-  brickId: string;
-  workflowId: string;
-  runId: string;
-  nodeId: string;
-  q: string;
-  liveTail: boolean;
-}
-
-const STORAGE_PREFIX = "px_studio_structured_logs_state:";
-
-function readInitialLogsState(project: string): StructuredLogsFilterState {
-  const defaults: StructuredLogsFilterState = {
-    env: "preview",
-    level: "all",
-    workspaceId: "",
-    brickId: "",
-    workflowId: "",
-    runId: "",
-    nodeId: "",
-    q: "",
-    liveTail: true,
-  };
-
-  if (typeof window === "undefined") {
-    return defaults;
-  }
-
-  let stored: Partial<StructuredLogsFilterState> = {};
-  try {
-    const raw = window.sessionStorage.getItem(`${STORAGE_PREFIX}${project}`);
-    if (raw) {
-      stored = JSON.parse(raw) as Partial<StructuredLogsFilterState>;
-    }
-  } catch {
-    // Ignore storage parse errors
-  }
-
-  const params = new URLSearchParams(window.location.search);
-  const urlEnv = params.get("logEnv");
-  const urlLevel = params.get("logLevel");
-  const urlWs = params.get("logWs");
-  const urlBrick = params.get("logBrick");
-  const urlWf = params.get("logWf");
-  const urlRun = params.get("logRunId");
-  const urlNode = params.get("logNodeId");
-  const urlQ = params.get("logQ");
-  const urlLiveTail = params.get("liveTail");
-
-  const resolvedEnv = urlEnv === "production" || urlEnv === "preview" ? urlEnv : stored.env === "production" ? "production" : "preview";
-
-  const validLevels: LogLevelFilter[] = ["all", "error", "warn", "info", "debug"];
-  const resolvedLevel: LogLevelFilter =
-    urlLevel && validLevels.includes(urlLevel as LogLevelFilter)
-      ? (urlLevel as LogLevelFilter)
-      : stored.level && validLevels.includes(stored.level)
-        ? stored.level
-        : "all";
-
-  return {
-    env: resolvedEnv,
-    level: resolvedLevel,
-    workspaceId: urlWs !== null ? urlWs : (stored.workspaceId ?? ""),
-    brickId: urlBrick !== null ? urlBrick : (stored.brickId ?? ""),
-    workflowId: urlWf !== null ? urlWf : (stored.workflowId ?? ""),
-    runId: urlRun !== null ? urlRun : (stored.runId ?? ""),
-    nodeId: urlNode !== null ? urlNode : (stored.nodeId ?? ""),
-    q: urlQ !== null ? urlQ : (stored.q ?? ""),
-    liveTail: urlLiveTail !== null ? urlLiveTail !== "0" && urlLiveTail !== "false" : (stored.liveTail ?? true),
-  };
-}
-
-function persistLogsState(project: string, state: StructuredLogsFilterState): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(`${STORAGE_PREFIX}${project}`, JSON.stringify(state));
-  } catch {
-    // Ignore storage write errors
-  }
-
-  try {
-    const url = new URL(window.location.href);
-    url.searchParams.set("drawer", "logs");
-    url.searchParams.set("logEnv", state.env);
-    if (state.level !== "all") {
-      url.searchParams.set("logLevel", state.level);
-    } else {
-      url.searchParams.delete("logLevel");
-    }
-    if (state.workspaceId.trim()) {
-      url.searchParams.set("logWs", state.workspaceId.trim());
-    } else {
-      url.searchParams.delete("logWs");
-    }
-    if (state.brickId.trim()) {
-      url.searchParams.set("logBrick", state.brickId.trim());
-    } else {
-      url.searchParams.delete("logBrick");
-    }
-    if (state.workflowId.trim()) {
-      url.searchParams.set("logWf", state.workflowId.trim());
-    } else {
-      url.searchParams.delete("logWf");
-    }
-    if (state.runId.trim()) {
-      url.searchParams.set("logRunId", state.runId.trim());
-    } else {
-      url.searchParams.delete("logRunId");
-    }
-    if (state.nodeId.trim()) {
-      url.searchParams.set("logNodeId", state.nodeId.trim());
-    } else {
-      url.searchParams.delete("logNodeId");
-    }
-    if (state.q.trim()) {
-      url.searchParams.set("logQ", state.q.trim());
-    } else {
-      url.searchParams.delete("logQ");
-    }
-    url.searchParams.set("liveTail", state.liveTail ? "1" : "0");
-    window.history.replaceState({}, "", url.toString());
-  } catch {
-    // Ignore URL replaceState errors
-  }
-}
+export type { StructuredLogsFilterState } from "../navigation.ts";
 
 function getLevelBadgeMeta(level: StructuredLogEntryPayload["level"]): {
   icon: string;
@@ -231,7 +103,10 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
 
   const project = propProject ?? projectState?.project ?? activeProjectId ?? "default";
 
-  const [filters, setFilters] = useState<StructuredLogsFilterState>(() => readInitialLogsState(project));
+  // The facets are the workflows page's `log*` search params (story 7.8), mirrored in the store. A filter change
+  // replaces the URL rather than adding a step to go back through.
+  const filters = useStudioStore((s) => s.view.logFilters);
+  const setView = useStudioStore((s) => s.setView);
   const [logs, setLogs] = useState<StructuredLogEntryPayload[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -241,13 +116,12 @@ export function StructuredLogsPanel({ project: propProject }: StructuredLogsPane
   const nextCursorRef = useRef<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    persistLogsState(project, filters);
-  }, [project, filters]);
-
-  const updateFilter = useCallback((patch: Partial<StructuredLogsFilterState>) => {
-    setFilters((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const updateFilter = useCallback(
+    (patch: Partial<StructuredLogsFilterState>) => {
+      setView({ logFilters: { ...useStudioStore.getState().view.logFilters, ...patch } }, { replace: true });
+    },
+    [setView],
+  );
 
   const loadLogs = useCallback(
     async (currentFilters: StructuredLogsFilterState) => {

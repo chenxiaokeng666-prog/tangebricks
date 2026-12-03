@@ -1,0 +1,164 @@
+import { Outlet, useLocation, useRouter, useRouterState } from "@tanstack/react-router";
+import type { ParsedLocation } from "@tanstack/react-router";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { StudioPageView, StudioShell } from "../../components/StudioShell.tsx";
+import { sameSearch } from "../../navigation.ts";
+import type { StudioRoute, StudioSearch } from "../../navigation.ts";
+import { useStudioStore } from "../../store.ts";
+import type { StudioNavTab, StudioSelection } from "../../types.ts";
+import { NotFoundPage } from "../not-found/index.tsx";
+
+// Story 7.8 (AD-1, AD-2): the routed frame around today's pages. A layout route checks the session and the project (or
+// org), then renders the legacy shell; a page route mirrors its params and search into the store and renders its page
+// in the shell's main area. The store navigates back through the bridge in navigation.ts.
+
+/**
+ * True when the browser's URL is still the one this render is for. The store can ask for a newer URL (each keystroke
+ * in a filter does) before the router has rendered the last one; mirroring the older URL then would undo the newer.
+ */
+function useIsCurrentLocation(): (location: ParsedLocation) => boolean {
+  const router = useRouter();
+  return (location) => {
+    const current = router.history.location;
+    const decode = (path: string) => {
+      try {
+        return decodeURI(path);
+      } catch {
+        return path;
+      }
+    };
+    if (decode(current.pathname) !== decode(location.pathname)) return false;
+    const params = Object.fromEntries(new URLSearchParams(current.search));
+    return sameSearch(params, location.search as Record<string, unknown>);
+  };
+}
+
+/**
+ * The location the rendered matches belong to. The router's `location` moves to a new URL before that URL's matches
+ * (and so the params and search a route reads) render; `resolvedLocation` moves only once they have.
+ */
+function useRenderedLocation(): ParsedLocation {
+  return useRouterState({ select: (s) => s.resolvedLocation ?? s.location });
+}
+
+/** Signed out: the sign-in page, which brings the visitor back to this URL. Not yet known: nothing. */
+export function RequireUser({ children }: { children: ReactNode }) {
+  const user = useStudioStore((s) => s.user);
+  const authChecked = useStudioStore((s) => s.authChecked);
+  const router = useRouter();
+  const href = useLocation({ select: (l) => l.href });
+  // The URL to come back to is the one this page opened on; once the sign-in navigation starts, the router's
+  // location is already the sign-in page's, so it is read once.
+  const sentRef = useRef(false);
+  const signedOut = !user && authChecked;
+  useLayoutEffect(() => {
+    if (!signedOut) {
+      sentRef.current = false;
+      return;
+    }
+    if (sentRef.current) return;
+    sentRef.current = true;
+    void router.navigate({ to: "/sign-in", search: { redirect: href }, replace: true });
+  }, [signedOut, href, router]);
+  return user ? <>{children}</> : null;
+}
+
+/**
+ * Mirrors a layout route's project or org into the store before anything under it renders, so the shell loads the
+ * project the URL names and no other. Returns true once it has: from then on the frame stays up, even while the store
+ * already shows the next URL the router has yet to render (a project picked in the shell).
+ */
+function useLayoutRoute(route: StudioRoute, inStore: boolean): boolean {
+  const location = useRenderedLocation();
+  const isCurrent = useIsCurrentLocation();
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const key = JSON.stringify(route);
+  const [appliedKey, setAppliedKey] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (appliedKey === key && (inStore || !isCurrent(location))) return;
+    if (appliedKey !== null && !isCurrent(location)) return;
+    if (!inStore) useStudioStore.getState().applyRoute(routeRef.current);
+    setAppliedKey(key);
+    // `appliedKey` is this effect's own output.
+  }, [key, inStore, location.href]);
+  return appliedKey === key;
+}
+
+/** `/p/$project`: the legacy shell for a project the signed-in user has; "Project not found" for any other. */
+export function ProjectFrame({ project }: { project: string }) {
+  const known = useStudioStore((s) => s.projects.find((p) => p.project === project));
+  const activeProjectId = useStudioStore((s) => s.activeProjectId);
+  const activeOrgId = useStudioStore((s) => s.activeOrgId);
+  const route: StudioRoute = { project, org: known?.orgId };
+  const ready = useLayoutRoute(route, !known || (activeProjectId === project && activeOrgId === known.orgId));
+  if (!known) return <NotFoundPage kind="project" name={project} />;
+  if (!ready) return null;
+  return (
+    <StudioShell>
+      <Outlet />
+    </StudioShell>
+  );
+}
+
+/** `/o/$org`: the legacy shell for an org the signed-in user belongs to, on one of its projects (if it has any). */
+export function OrgFrame({ org }: { org: string }) {
+  const known = useStudioStore((s) => s.orgs.some((o) => o.id === org));
+  const projects = useStudioStore((s) => s.projects);
+  const activeOrgId = useStudioStore((s) => s.activeOrgId);
+  const activeProjectId = useStudioStore((s) => s.activeProjectId);
+  const orgProjects = projects.filter((p) => p.orgId === org);
+  const project = orgProjects.some((p) => p.project === activeProjectId) ? activeProjectId : (orgProjects[0]?.project ?? null);
+  const ready = useLayoutRoute({ org, project }, !known || (activeOrgId === org && activeProjectId === project));
+  if (!known) return <NotFoundPage kind="org" name={org} />;
+  if (!ready) return null;
+  return (
+    <StudioShell>
+      <Outlet />
+    </StudioShell>
+  );
+}
+
+export interface StudioRoutePageProps {
+  nav: StudioNavTab;
+  project?: string;
+  org?: string;
+  selection: StudioSelection | null;
+  /** The route's validated search (invalid values already back at their defaults, unknown params dropped). */
+  search: StudioSearch;
+}
+
+/**
+ * A page route: corrects the URL when its search had an invalid or unknown param (a replace), mirrors the route into
+ * the store, and renders the page once the store shows it, so the page never mounts on another page's state.
+ */
+export function StudioRoutePage({ nav, project, org, selection, search }: StudioRoutePageProps) {
+  const router = useRouter();
+  const location = useRenderedLocation();
+  const isCurrent = useIsCurrentLocation();
+  const route: StudioRoute = { nav, project, org, selection, search };
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const key = JSON.stringify(route);
+  const [applied, setApplied] = useState(false);
+
+  useLayoutEffect(() => {
+    const loc = locationRef.current;
+    const stale = !isCurrent(loc);
+    if (stale && applied) return;
+    useStudioStore.getState().applyRoute(routeRef.current);
+    setApplied(true);
+    if (!stale && !sameSearch(loc.search as Record<string, unknown>, routeRef.current.search)) {
+      const query = new URLSearchParams();
+      for (const [k, v] of Object.entries(routeRef.current.search)) if (v) query.set(k, v);
+      const text = query.toString();
+      void router.navigate({ href: text ? `${loc.pathname}?${text}` : loc.pathname, replace: true });
+    }
+    // `key` stands for the route; `applied` is read only to skip a stale URL after the first mirror.
+  }, [key, location.href]);
+
+  return applied ? <StudioPageView nav={nav} /> : null;
+}

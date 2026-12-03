@@ -19,28 +19,9 @@ interface PendingWriteAction {
   patch?: Record<string, unknown>;
 }
 
-function readSessionValue(key: string, fallback: string): string {
-  if (typeof window === "undefined") return fallback;
-  try {
-    return window.sessionStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeSessionValue(key: string, value: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(key, value);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
 export interface DataBrowserViewProps {
   project?: string;
   orgId?: string;
-  initialEnv?: "preview" | "production";
 }
 
 export function DataBrowserView(props: DataBrowserViewProps = {}) {
@@ -56,17 +37,15 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   const project = props.project ?? projectState?.project ?? activeProjectId ?? "default-project";
   const orgId = props.orgId ?? activeOrg?.id;
 
-  const [envName, setEnvName] = useState<"preview" | "production">(() => {
-    if (props.initialEnv) return props.initialEnv;
-    const saved = readSessionValue("studio:dataBrowser:env", "preview");
-    return saved === "production" ? "production" : "preview";
-  });
+  // Environment, workspace and table are the data page's `?env=`, `?ws=` and `?browse=` (story 7.8), in the store.
+  const envName = useStudioStore((s) => s.view.browserEnv);
+  const selectedWorkspace = useStudioStore((s) => s.view.browserWorkspace);
+  const selectedTableName = useStudioStore((s) => s.view.browserTable);
+  const setView = useStudioStore((s) => s.setView);
 
   const [workspaces, setWorkspaces] = useState<string[]>([]);
-  const [selectedWorkspace, setSelectedWorkspace] = useState<string>(() => readSessionValue("studio:dataBrowser:workspace", ""));
 
   const [tables, setTables] = useState<DataBrowserTablePayload[]>([]);
-  const [selectedTableName, setSelectedTableName] = useState<string>(() => readSessionValue("studio:dataBrowser:table", ""));
 
   const [columns, setColumns] = useState<DataBrowserColumnPayload[]>([]);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
@@ -113,8 +92,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   const rowsReqIdRef = useRef(0);
 
   const handleSelectEnv = (nextEnv: "preview" | "production") => {
-    setEnvName(nextEnv);
-    writeSessionValue("studio:dataBrowser:env", nextEnv);
+    setView({ browserEnv: nextEnv });
     setAddingRow(false);
     setEditingRowId(null);
     setPendingWrite(null);
@@ -122,8 +100,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   };
 
   const handleSelectWorkspace = (ws: string) => {
-    setSelectedWorkspace(ws);
-    writeSessionValue("studio:dataBrowser:workspace", ws);
+    setView({ browserWorkspace: ws });
     setOffset(0);
     setAddingRow(false);
     setEditingRowId(null);
@@ -131,8 +108,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   };
 
   const handleSelectTable = (tbl: string) => {
-    setSelectedTableName(tbl);
-    writeSessionValue("studio:dataBrowser:table", tbl);
+    setView({ browserTable: tbl });
     setOffset(0);
     setFilterCol("");
     setFilterVal("");
@@ -160,33 +136,20 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
       const wsList = wsRes.workspaces ?? [];
       setWorkspaces(wsList);
 
-      const savedWs = readSessionValue("studio:dataBrowser:workspace", "");
-      const effectiveWs =
-        selectedWorkspace && wsList.includes(selectedWorkspace)
-          ? selectedWorkspace
-          : savedWs && wsList.includes(savedWs)
-            ? savedWs
-            : (wsList[0] ?? "ws_default");
+      const effectiveWs = selectedWorkspace && wsList.includes(selectedWorkspace) ? selectedWorkspace : (wsList[0] ?? "ws_default");
 
+      // A workspace or table the URL names that this environment lacks falls back to the first one (a replace).
       if (effectiveWs !== selectedWorkspace) {
-        setSelectedWorkspace(effectiveWs);
-        writeSessionValue("studio:dataBrowser:workspace", effectiveWs);
+        setView({ browserWorkspace: effectiveWs }, { replace: true });
       }
 
       const tblList = tblRes.tables ?? [];
       setTables(tblList);
 
-      const savedTbl = readSessionValue("studio:dataBrowser:table", "");
-      const effectiveTbl =
-        selectedTableName && tblList.some((t) => t.name === selectedTableName)
-          ? selectedTableName
-          : savedTbl && tblList.some((t) => t.name === savedTbl)
-            ? savedTbl
-            : (tblList[0]?.name ?? "");
+      const effectiveTbl = selectedTableName && tblList.some((t) => t.name === selectedTableName) ? selectedTableName : (tblList[0]?.name ?? "");
 
       if (effectiveTbl && effectiveTbl !== selectedTableName) {
-        setSelectedTableName(effectiveTbl);
-        writeSessionValue("studio:dataBrowser:table", effectiveTbl);
+        setView({ browserTable: effectiveTbl }, { replace: true });
       }
     } catch (err) {
       if (reqId === catalogReqIdRef.current && isDataStoreNotConfiguredError(err)) {

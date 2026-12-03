@@ -204,7 +204,7 @@ test.describe("Run History drawer, filtering, historical revision replay, and Ru
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await page.getByTestId("project-selector").selectOption(project);
     await page.getByTestId("nav-tab-workflows").click();
-    await page.getByTestId("toggle-run-history-drawer").click();
+    // Story 7.8: the open drawer is in the URL (`?drawer=runs`), so the reload keeps it open.
     await expect(page.getByTestId("run-row-run_e2e_r1")).toBeVisible();
     await expect(page.getByTestId("run-row-run_e2e_r1_fail")).toBeVisible();
   });

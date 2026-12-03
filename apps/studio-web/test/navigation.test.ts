@@ -1,0 +1,265 @@
+// Story 7.8 (AD-1, AD-2): real URLs. The search schemas (invalid -> default, default omitted, unknown dropped), the URL
+// the store's state maps to, where old `?nav=` links redirect, and the bridge the store navigates through.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  DEFAULT_VIEW,
+  dataSearchSchema,
+  hrefForState,
+  isSafeRedirect,
+  legacyRedirectHref,
+  overviewSearchSchema,
+  pageSearchSchema,
+  registerStudioNavigator,
+  sameSearch,
+  signInSearchSchema,
+  viewFromSearch,
+  workflowsSearchSchema,
+} from "../src/navigation.ts";
+import type { StudioNavigationState } from "../src/navigation.ts";
+import { useStudioStore } from "../src/store.ts";
+import type { StudioOrg, StudioProjectSummary } from "../src/types.ts";
+
+const ORGS: StudioOrg[] = [
+  { id: "org_a", slug: "a", name: "A", role: "owner" },
+  { id: "org_b", slug: "b", name: "B", role: "owner" },
+];
+const PROJECTS: StudioProjectSummary[] = [
+  { project: "acme-saas", orgId: "org_a", revision: 2, semanticHash: "h", updatedAt: "2026-12-04T00:00:00.000Z" },
+  { project: "beta-app", orgId: "org_b", revision: 1, semanticHash: "h", updatedAt: "2026-12-04T00:00:00.000Z" },
+];
+
+function navState(patch: Partial<StudioNavigationState> = {}): StudioNavigationState {
+  return {
+    activeOrgId: "org_a",
+    orgs: ORGS,
+    activeProjectId: "acme-saas",
+    activeNav: "overview",
+    selection: null,
+    activeWorkflowId: null,
+    runHistoryDrawerOpen: false,
+    activeProposalId: null,
+    requestedProposalId: null,
+    view: DEFAULT_VIEW,
+    ...patch,
+  };
+}
+
+describe("search schemas", () => {
+  it("drops an invalid value, a default value and an unknown param", () => {
+    expect(overviewSearchSchema.parse({ healthEnv: "staging", healthWindow: "1h", nav: "data", project: "x" })).toEqual({
+      proposal: undefined,
+      newProject: undefined,
+      healthEnv: undefined,
+      healthWindow: undefined,
+    });
+    expect(overviewSearchSchema.parse({ healthEnv: "production", healthWindow: "24h" })).toMatchObject({ healthEnv: "production", healthWindow: "24h" });
+    expect(dataSearchSchema.parse({ tab: "records", env: "preview", ws: "", browse: "invoices" })).toMatchObject({
+      tab: undefined,
+      env: undefined,
+      ws: undefined,
+      browse: "invoices",
+    });
+    expect(dataSearchSchema.parse({ tab: "browser", env: "production" })).toMatchObject({ tab: "browser", env: "production" });
+    expect(workflowsSearchSchema.parse({ drawer: "sideways", logLevel: "loud", liveTail: "1", step: "node-1" })).toMatchObject({
+      drawer: undefined,
+      logLevel: undefined,
+      liveTail: undefined,
+      step: "node-1",
+    });
+    expect(workflowsSearchSchema.parse({ drawer: "logs", logLevel: "error", liveTail: "0" })).toMatchObject({
+      drawer: "logs",
+      logLevel: "error",
+      liveTail: "0",
+    });
+    expect(pageSearchSchema.parse({ proposal: "prop_1", tab: "browser" })).toEqual({ proposal: "prop_1", newProject: undefined });
+  });
+
+  it("keeps free text exactly as typed (no trimming that would fight the input)", () => {
+    expect(workflowsSearchSchema.parse({ logQ: "charge " }).logQ).toBe("charge ");
+  });
+
+  it("only returns to a path inside Studio after sign-in", () => {
+    expect(isSafeRedirect("/p/acme-saas/data/invoices?tab=browser")).toBe(true);
+    expect(isSafeRedirect("//evil.example")).toBe(false);
+    expect(isSafeRedirect("/\\evil.example")).toBe(false);
+    expect(isSafeRedirect("https://evil.example/")).toBe(false);
+    expect(isSafeRedirect("/sign-in?redirect=/")).toBe(false);
+    expect(signInSearchSchema.parse({ redirect: "https://evil.example" })).toEqual({ redirect: undefined });
+  });
+
+  it("compares search params in any order and ignores empty ones", () => {
+    expect(sameSearch({ a: "1", b: "2" }, { b: "2", a: "1", c: undefined })).toBe(true);
+    expect(sameSearch({ a: "1" }, { a: "2" })).toBe(false);
+  });
+});
+
+describe("the URL of the store's state", () => {
+  it("puts the page and the selected object in the path", () => {
+    expect(hrefForState(navState())).toBe("/p/acme-saas/overview");
+    expect(hrefForState(navState({ activeNav: "bricks", selection: { kind: "brick", id: "credit-wallet" } }))).toBe("/p/acme-saas/bricks/credit-wallet");
+    expect(hrefForState(navState({ activeNav: "data", selection: { kind: "entity", id: "invoices" } }))).toBe("/p/acme-saas/data/invoices");
+    expect(hrefForState(navState({ activeNav: "workflows", selection: { kind: "workflow", id: "wf-billing" } }))).toBe("/p/acme-saas/workflows/wf-billing");
+    expect(hrefForState(navState({ activeNav: "workflows", selection: { kind: "node", id: "node-pick", workflowId: "wf-billing" } }))).toBe(
+      "/p/acme-saas/workflows/wf-billing?step=node-pick",
+    );
+    expect(hrefForState(navState({ activeNav: "history", selection: { kind: "revision", id: "2" } }))).toBe("/p/acme-saas/history/2");
+    expect(hrefForState(navState({ activeNav: "connections" }))).toBe("/p/acme-saas/connections");
+    expect(hrefForState(navState({ activeNav: "connected" }))).toBe("/o/org_a/connected");
+  });
+
+  it("leaves a selection of another page's kind out of the path", () => {
+    expect(hrefForState(navState({ activeNav: "overview", selection: { kind: "brick", id: "credit-wallet" } }))).toBe("/p/acme-saas/overview");
+    expect(hrefForState(navState({ activeNav: "data", selection: { kind: "brick", id: "credit-wallet" } }))).toBe("/p/acme-saas/data");
+  });
+
+  it("puts how the page is viewed in the search, omitting defaults", () => {
+    const view = {
+      ...DEFAULT_VIEW,
+      dataTab: "browser" as const,
+      browserEnv: "production" as const,
+      browserWorkspace: "ws_1",
+      browserTable: "invoices",
+      healthWindow: "7d" as const,
+      logFilters: { ...DEFAULT_VIEW.logFilters, level: "error" as const, brickId: "credit-wallet", liveTail: false },
+      drawerTab: "logs" as const,
+    };
+    expect(hrefForState(navState({ activeNav: "data", view }))).toBe("/p/acme-saas/data?tab=browser&env=production&ws=ws_1&browse=invoices");
+    expect(hrefForState(navState({ activeNav: "overview", view }))).toBe("/p/acme-saas/overview?healthWindow=7d");
+    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
+      "/p/acme-saas/workflows?drawer=logs&logLevel=error&logBrick=credit-wallet&liveTail=0",
+    );
+    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: false }))).toBe(
+      "/p/acme-saas/workflows?logLevel=error&logBrick=credit-wallet&liveTail=0",
+    );
+  });
+
+  it("keeps a proposal review on the current page", () => {
+    expect(hrefForState(navState({ activeNav: "bricks", activeProposalId: "prop_1" }))).toBe("/p/acme-saas/bricks?proposal=prop_1");
+    expect(hrefForState(navState({ activeNav: "bricks", requestedProposalId: "prop_2" }))).toBe("/p/acme-saas/bricks?proposal=prop_2");
+  });
+
+  it("has no URL without a project (or, for an org page, an org)", () => {
+    expect(hrefForState(navState({ activeProjectId: null }))).toBeNull();
+    expect(hrefForState(navState({ activeNav: "connected", activeOrgId: null, orgs: [] }))).toBeNull();
+  });
+
+  it("round-trips: a page's search mirrored into the view gives back the same URL", () => {
+    const search = workflowsSearchSchema.parse({ drawer: "logs", logLevel: "warn", logQ: "timeout", logEnv: "production" });
+    const view = viewFromSearch("workflows", search, DEFAULT_VIEW);
+    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
+      "/p/acme-saas/workflows?drawer=logs&logEnv=production&logLevel=warn&logQ=timeout",
+    );
+  });
+});
+
+describe("old links", () => {
+  const ctx = { projects: PROJECTS, orgs: ORGS, activeProjectId: null, activeOrgId: "org_a" };
+
+  it("redirects ?nav= and ?project= to the page's own URL", () => {
+    expect(legacyRedirectHref({ nav: "data", project: "acme-saas" }, ctx)).toBe("/p/acme-saas/data");
+    expect(legacyRedirectHref({ nav: "workflows", project: "beta-app" }, ctx)).toBe("/p/beta-app/workflows");
+    expect(legacyRedirectHref({ nav: "connected", project: "beta-app" }, ctx)).toBe("/o/org_b/connected");
+  });
+
+  it("opens the Overview for an unknown nav, and the first project when none is named", () => {
+    expect(legacyRedirectHref({ nav: "settings", project: "acme-saas" }, ctx)).toBe("/p/acme-saas/overview");
+    expect(legacyRedirectHref({}, ctx)).toBe("/p/acme-saas/overview");
+    expect(legacyRedirectHref({}, { ...ctx, activeProjectId: "beta-app" })).toBe("/p/beta-app/overview");
+  });
+
+  it("sends ?drawer=logs to the workflows page's logs drawer and carries the other params", () => {
+    expect(legacyRedirectHref({ drawer: "logs" }, ctx)).toBe("/p/acme-saas/workflows?drawer=logs");
+    expect(legacyRedirectHref({ nav: "workflows", drawer: "logs", logLevel: "error", proposal: "prop_1" }, ctx)).toBe(
+      "/p/acme-saas/workflows?drawer=logs&logLevel=error&proposal=prop_1",
+    );
+    expect(legacyRedirectHref({ newProject: "invoice-ui", benchmark: "" }, ctx)).toBe("/p/acme-saas/overview?newProject=invoice-ui");
+  });
+
+  it("has nowhere to go without a project", () => {
+    expect(legacyRedirectHref({ nav: "data" }, { ...ctx, projects: [] })).toBeNull();
+  });
+});
+
+describe("the store navigates through the bridge", () => {
+  let navigations: Array<{ href: string; replace: boolean }> = [];
+  let unregister: () => void = () => {};
+
+  beforeEach(() => {
+    useStudioStore.getState().resetStore({ orgs: ORGS, activeOrgId: "org_a", projects: PROJECTS, activeProjectId: "acme-saas" });
+    navigations = [];
+    unregister = registerStudioNavigator((href, { replace }) => navigations.push({ href, replace: Boolean(replace) }));
+  });
+
+  afterEach(() => unregister());
+
+  it("asks for the URL when the page, the selection or the view changes", () => {
+    const store = useStudioStore.getState();
+    store.setActiveNav("data");
+    store.selectItem({ kind: "entity", id: "invoices" });
+    store.setView({ dataTab: "browser" });
+    store.selectItem({ kind: "brick", id: "credit-wallet" }, "bricks");
+    store.selectProject("beta-app");
+    expect(navigations).toEqual([
+      { href: "/p/acme-saas/data", replace: false },
+      { href: "/p/acme-saas/data/invoices", replace: false },
+      { href: "/p/acme-saas/data/invoices?tab=browser", replace: false },
+      { href: "/p/acme-saas/bricks/credit-wallet", replace: false },
+      { href: "/p/beta-app/bricks", replace: false },
+    ]);
+  });
+
+  it("replaces the entry for an automatic selection", () => {
+    useStudioStore.getState().setActiveNav("data");
+    useStudioStore.getState().selectItem({ kind: "entity", id: "invoices" }, undefined, { replace: true });
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices", replace: true });
+  });
+
+  it("does not navigate while mirroring a route", () => {
+    useStudioStore.getState().applyRoute({
+      nav: "workflows",
+      project: "acme-saas",
+      selection: { kind: "node", id: "node-pick", workflowId: "wf-billing" },
+      search: { drawer: "logs", logLevel: "error" },
+    });
+    expect(navigations).toEqual([]);
+    const state = useStudioStore.getState();
+    expect(state.activeNav).toBe("workflows");
+    expect(state.selection).toEqual({ kind: "node", id: "node-pick", workflowId: "wf-billing" });
+    expect(state.activeWorkflowId).toBe("wf-billing");
+    expect(state.runHistoryDrawerOpen).toBe(true);
+    expect(state.view.drawerTab).toBe("logs");
+    expect(state.view.logFilters.level).toBe("error");
+  });
+
+  it("clears the page's own selection when the route has none, and keeps another page's", () => {
+    const store = useStudioStore.getState();
+    store.applyRoute({ nav: "bricks", project: "acme-saas", selection: { kind: "brick", id: "credit-wallet" }, search: {} });
+    store.applyRoute({ nav: "bricks", project: "acme-saas", selection: null, search: {} });
+    expect(useStudioStore.getState().selection).toBeNull();
+
+    store.applyRoute({ nav: "bricks", project: "acme-saas", selection: { kind: "brick", id: "credit-wallet" }, search: {} });
+    store.applyRoute({ nav: "overview", project: "acme-saas", selection: null, search: {} });
+    expect(useStudioStore.getState().selection).toEqual({ kind: "brick", id: "credit-wallet" });
+
+    store.applyRoute({ project: "beta-app", org: "org_b" });
+    expect(useStudioStore.getState().selection).toBeNull();
+    expect(useStudioStore.getState().activeOrgId).toBe("org_b");
+  });
+
+  it("drops a ?proposal= that is not a pending proposal once the proposals have loaded", async () => {
+    useStudioStore.getState().applyRoute({ nav: "overview", project: "acme-saas", selection: null, search: { proposal: "prop_missing" } });
+    expect(useStudioStore.getState().requestedProposalId).toBe("prop_missing");
+    expect(hrefForState(useStudioStore.getState())).toBe("/p/acme-saas/overview?proposal=prop_missing");
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ proposals: [] }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+    try {
+      await useStudioStore.getState().loadProjectProposals();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(useStudioStore.getState().requestedProposalId).toBeNull();
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/overview", replace: true });
+  });
+});

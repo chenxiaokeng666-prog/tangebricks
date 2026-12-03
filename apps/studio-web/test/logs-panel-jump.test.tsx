@@ -13,6 +13,7 @@ import {
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
 import { readProjectLogs } from "../../studio-api/src/telemetry-reads.ts";
 import { StructuredLogsPanel } from "../src/components/StructuredLogsPanel.tsx";
+import { registerStudioNavigator } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
 
 /** The project every seeded row is stamped with, as Studio's ingest stamps them (story 1.4). */
@@ -23,10 +24,12 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
   const TELEMETRY_SECRET = "test_logs_panel_hmac_secret_0123456789";
   const CANARY_SECRET = "sk_live_canary_secret_987654";
   let world: ReturnType<typeof sqliteD1>;
+  let navigations: string[] = [];
+  let unregister: () => void = () => {};
 
   beforeEach(async () => {
-    window.sessionStorage.clear();
-    window.history.replaceState({}, "", "/?nav=workflows");
+    navigations = [];
+    unregister = registerStudioNavigator((href) => navigations.push(href));
     world = sqliteD1();
     await ensureTelemetryTables(world.d1);
 
@@ -284,6 +287,7 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
   });
 
   afterEach(() => {
+    unregister();
     cleanup();
     globalThis.fetch = originalFetch;
     world.db.close();
@@ -339,10 +343,9 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
       expect(screen.queryByTestId("log-row-log_warn_01")).toBeNull();
     });
 
-    // Verify URL & sessionStorage persisted the level filter
-    expect(window.location.search).toContain("logLevel=error");
-    const savedSession = JSON.parse(window.sessionStorage.getItem("px_studio_structured_logs_state:proj-logs-ui") ?? "{}");
-    expect(savedSession.level).toBe("error");
+    // Story 7.8: the level filter is in the store and in the URL the store asked the router for.
+    expect(useStudioStore.getState().view.logFilters.level).toBe("error");
+    expect(new URL(navigations[navigations.length - 1] ?? "/", "http://localhost").searchParams.get("logLevel")).toBe("error");
 
     // Click the node correlation chip (`node:node_charge_wallet`) to jump to CP4 Run Replay
     fireEvent.click(screen.getByTestId("log-chip-node-log_error_01"));

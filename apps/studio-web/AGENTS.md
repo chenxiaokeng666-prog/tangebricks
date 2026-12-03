@@ -21,6 +21,7 @@ The values themselves live in this repo, in `src/design/tokens.json`.
 - Routes are files in `src/routes/`. Never edit `src/routeTree.gen.ts`; it is generated, and `routes:check` fails when it is stale.
 - Every route declares `validateSearch` with a zod schema. Navigate only with typed `<Link>` and `useNavigate`.
 - Never read or write `window.location` or `window.history`, in components or in `store.ts`.
+- Path = where you are and what is selected (`/p/$project/data/$table`); search = how it is viewed (`?tab=browser`), validated by the route's zod schema in `src/navigation.ts`, defaults omitted. The store mirrors the route (`applyRoute`); a store action that changes the page, the selection or the view asks for the new URL through the one bridge in `src/navigation.ts`, which the router registers. Never keep navigation in sessionStorage.
 
 ### AD-4: Tokens have one source
 
@@ -56,7 +57,7 @@ The lint (`scripts/lint-studio-ui.ts`) reads every `.ts` and `.tsx` file under `
 
 The allowed heights and radii come from `tokens.json`, so adding a token there is how a new size becomes legal.
 
-The tells check (`e2e/tells.spec.ts`) renders `/_gallery`, `/p/<project>/overview` and each legacy `/?nav=` page, and fails on:
+The tells check (`e2e/tells.spec.ts`) renders `/_gallery` and each legacy page (its baseline key is still the old `/?nav=<page>` link, which now redirects to the page's own URL), and fails on:
 
 | Tell | What it measures |
 | --- | --- |
