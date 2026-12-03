@@ -289,6 +289,14 @@ describe("Outbound Webhooks HTTP API: permissions (story 4.10)", () => {
   function appFor(): Hono<OutboundWebhookEnv> {
     const app = new Hono<OutboundWebhookEnv>();
     app.use("/api/*", stubWorkspaceContext);
+    // Offline: no DNS lookup and no real delivery when the admin's dispatch and replay run.
+    const offline = new OutboundWebhookService(db, async () => new Response(null, { status: 204 }), {
+      resolveHost: async () => ["93.184.216.34"],
+    });
+    app.use("/api/*", async (c, next) => {
+      c.set("outboundWebhooks", offline);
+      await next();
+    });
     app.route("/api", createOutboundWebhookRoutes());
     return app;
   }
