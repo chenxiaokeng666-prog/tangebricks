@@ -15,7 +15,7 @@ with anything but letters, digits and dashes turned into dashes (the name it use
 ## What you get
 
 The default app is `reference-ai-saas`: an AI SaaS on credits, with sign-in, workspaces, an LLM gateway billed in
-credits, plans, usage metering and API keys, plus a landing page. Pick another with `--preset` (after `--`, so npm
+credits, plans, usage metering, API keys and an audit trail, plus a landing page. Pick another with `--preset` (after `--`, so npm
 passes it on):
 
 ```sh
@@ -24,8 +24,27 @@ npm create @tangebricks@latest my-app -- --preset b2b-workspace-app
 
 | Preset | What it is |
 |---|---|
-| `reference-ai-saas` (default) | AI SaaS on credits: sign-in, workspaces, LLM gateway billed in credits, plans, usage metering, API keys |
-| `b2b-workspace-app` | B2B workspace app: sign-in, workspaces, roles, feature flags, in-app notifications, outbound webhooks |
+| `reference-ai-saas` (default) | AI SaaS on credits: sign-in, workspaces, LLM gateway billed in credits, plans, usage metering, API keys, audit trail |
+| `b2b-workspace-app` | B2B workspace app: sign-in, workspaces, roles, API keys, audit trail, feature flags, in-app notifications, outbound webhooks |
+
+### Agents can use it from day one
+
+Both presets include API keys (`public-api-keys`) and the audit trail (`audit-trail`), so the app serves its own MCP
+server at `/mcp`. A signed-in workspace owner or admin mints a key with `POST /api/api-keys`
+(`{"name": "my agent", "scopes": ["*"]}`, or `["read"]` for a read-only key). An agent then connects to
+`http://localhost:8787/mcp` (or your deployed address) with `Authorization: Bearer sk_live_...`. Each MCP tool is one of
+the app's routes, called with the key, so the key's workspace and scopes apply. Every tool call is written to the audit
+log as an `mcp.tool_call` row whose actor is `apikey:<key id>`. Read the key's own rows back with
+`GET /api/audit/events?actor=self` and the same key, or with `APP_API_KEY=sk_live_... pnpm app:audit <app address>`
+from this repository.
+
+To turn agent access off in an app you already created, delete the `app.all("/mcp", ...)` line in `src/index.ts`. To
+drop API keys entirely, also delete the `public-api-keys` import, its `app.use(..., apiKeyIdentity)` lines and its
+`createApiKeyRoutes()` block, and remove `@tangebricks/public-api-keys` from `package.json` (the `key_api_keys` table
+stays in the database until you drop it with a migration of your own). To start without them instead, copy the preset's blueprint from this repository
+(`presets/<preset>.blueprint.json`), take `public-api-keys` (and, if you want, `audit-trail`) out of its `bricks`, and
+run `pnpm projectx eject <your blueprint> --out <dir>` (see [eject.md](eject.md)). `/mcp` is only mounted when both
+bricks are there.
 
 With a terminal, `npm create` asks for the folder and the preset when you leave them out. With no terminal, or with
 `--yes`, it uses the defaults (and a folder must be named). `--no-install` writes the files and skips `npm install`.
@@ -97,5 +116,9 @@ credit-wallet and subscription-plans package READMEs before taking real money.
 
 `pnpm create:check` (CI's `create` job) publishes every package to a local registry, runs
 `npm create @tangebricks@latest` for each preset outside the repository with no terminal, and checks that the app
-installs from that registry, type-checks, builds, and answers `/readyz` under `npm run dev`. `scripts/create-live.ts`
+installs from that registry, type-checks, builds, and answers `/readyz` under `npm run dev`. On that same local app it
+then checks agent access: a user signs in by emailed code, creates a workspace and mints an API key; an outside agent
+with only the key creates a row of the preset's entity through `/mcp`; the row is listed over REST with the key
+(`GET /api/<entity>`); and the key's own audit (`GET /api/audit/events?actor=self`) has the `mcp.tool_call` row of
+that create. `scripts/create-live.ts`
 runs the same app's `npm run deploy` (twice) on a test account and tears it down.

@@ -17,6 +17,11 @@
  *    `npm run typecheck` and `npm run build` pass (every bundled @tangebricks file from node_modules/<name>/dist/), and
  *    `npm run dev` (local migrations, then wrangler dev) answers GET /readyz 200 and serves the landing page. All of
  *    step 2 runs with no Cloudflare login (empty home and wrangler config, no CLOUDFLARE_* or WRANGLER_*), as on CI.
+ *    Story 1.34: each app is then agent-operable on that local `npm run dev` (a random POC_ACCESS_KEY in .dev.vars opens
+ *    its dev outbox to this check only, and is never printed): a user signs in by emailed code, creates a workspace and
+ *    mints an API key; an outside agent with only that key creates a row of the template's entity through the app's own
+ *    MCP server (/mcp), the row is listed over REST with the key (GET /api/<entity>), and the key's own audit
+ *    (GET /api/audit/events?actor=self) holds the `mcp.tool_call` row of that create.
  * 3. `npm create` into the now non-empty default folder exits 1 and changes nothing.
  *
  * Usage: node scripts/create-check.ts [--keep]
@@ -24,23 +29,30 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { registryEnv, runNpm } from "../packages/cli/src/index.ts";
+import { auditApiKey } from "./app-audit.ts";
 import { registryInstallProblems, registryLeaks } from "./eject-build-check.ts";
+import { signInByEmailCode } from "./lib/auth-profile-drill.ts";
+import { createCookieClient } from "./lib/cookie-client.ts";
 import {
   CREATE_PACKAGE,
+  agentAccessProblems,
   createTarballProblems,
   createdAppProblems,
   stepsProblems,
   templateVersionProblems,
   waitFor200,
+  withDevVar,
   withoutCloudflareLogin,
 } from "./lib/create-check.ts";
-import type { TemplateList } from "./lib/create-check.ts";
+import type { AgentAccessSteps, TemplateList } from "./lib/create-check.ts";
+import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 import { isInside, metafileProblems, readTarball } from "./lib/registry-tracer.ts";
 import { NPM_CACHE_DIR, npmEnv, publishLocally } from "./registry-check.ts";
 
@@ -101,8 +113,104 @@ async function stopTree(child: ChildProcess): Promise<void> {
   await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))]);
 }
 
-/** `npm run dev` on a free port: GET /readyz must answer 200 and GET / the landing page, then it is stopped. */
-async function devCheck(folder: string, env: NodeJS.ProcessEnv): Promise<string> {
+/** The header the dev outbox reads the access key from (bricks/omnichannel-outbound ACCESS_KEY_HEADER). */
+const ACCESS_KEY_HEADER = "x-poc-key";
+
+/**
+ * Story 1.34: the agent-access probe of a created app running on `base`. A user signs in by emailed code (read from the
+ * dev outbox with `accessKey`), creates a workspace and mints an API key there; an outside agent with only the key (the
+ * official MCP client, scripts/lib/mcp-second-agent.ts) creates a row of an entity through /mcp and reads it back; the
+ * entity's collection is then listed over REST with the key, and the key's own audit is read with the key. Throws with
+ * agentAccessProblems' findings (no secret in them); returns the summary line.
+ */
+async function agentAccessCheck(folder: string, base: string, template: string, accessKey: string): Promise<string> {
+  const appFetch = (request: Request) => fetch(request);
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const client = createCookieClient(appFetch, base);
+  const signed = await signInByEmailCode({
+    workerFetch: appFetch,
+    origin: base,
+    accessKey,
+    keyHeader: ACCESS_KEY_HEADER,
+    sleep,
+    pollTimeoutMs: 30_000,
+    pollIntervalMs: 500,
+    client,
+    email: `agent-owner-${randomBytes(4).toString("hex")}@tangebricks.test`,
+    name: "Create Check Owner",
+  });
+  const steps: AgentAccessSteps = {
+    template,
+    signIn: { status: signed.signIn.status, mailFound: signed.mailFound },
+    workspace: { status: 0 },
+    key: { status: 0, minted: false, keyId: null },
+    mcp: { connected: false, error: null, tool: null, status: null, id: null },
+    rest: null,
+    audit: null,
+  };
+  let key = "";
+  const judge = () => {
+    const problems = agentAccessProblems(steps, [accessKey, key, signed.code]);
+    if (problems.length > 0) throw new Error(`agent access (${template}):\n  ${problems.join("\n  ")}`);
+  };
+  if (steps.signIn.status === 200) {
+    const workspace = await client.request("POST", "/api/workspaces", { name: `Agent access ${randomBytes(2).toString("hex")}` });
+    steps.workspace.status = workspace.status;
+    const workspaceId = (workspace.json.workspace as { id?: unknown } | undefined)?.id;
+    if (workspace.status === 201 && typeof workspaceId === "string") {
+      const minted = await client.request("POST", "/api/api-keys", { name: "create-check agent", scopes: ["*"] }, { "x-workspace-id": workspaceId });
+      const raw = minted.json.rawKey;
+      key = typeof raw === "string" && raw.startsWith("sk_live_") ? raw : "";
+      const keyId = (minted.json.key as { id?: unknown } | undefined)?.id;
+      steps.key = { status: minted.status, minted: key !== "", keyId: typeof keyId === "string" ? keyId : null };
+    }
+  }
+  if (steps.key.status !== 201 || !steps.key.minted) {
+    judge();
+    throw new Error(`agent access (${template}): no API key`);
+  }
+
+  // The outside agent: nothing but the key, over the app's own MCP server.
+  const report = await secondAgentViaMcp({ origin: base, key, fetch: appFetch, clientName: "tangebricks-create-check-agent" });
+  const created = report.detail.create;
+  steps.mcp = {
+    connected: report.detail.protocolVersion !== null || report.detail.toolCount > 0,
+    error: report.outcome === "fail" ? report.evidence : null,
+    tool: created?.tool ?? null,
+    status: created?.status ?? null,
+    id: created?.id ?? null,
+  };
+  if (created && created.status === 201 && created.id) {
+    // The entity route itself holds the row: its collection, as the app's mcp-tools.json names it, read with the key.
+    const tools = (JSON.parse(readFileSync(join(folder, "mcp-tools.json"), "utf8")) as { tools?: Array<{ name?: string; path?: string }> }).tools ?? [];
+    const path = tools.find((t) => t.name === created.tool)?.path;
+    if (path) {
+      const listed = await appFetch(new Request(`${base}${path}?limit=100`, { headers: { accept: "application/json", authorization: `Bearer ${key}` } }));
+      const body = (await listed.json().catch(() => ({}))) as { items?: Array<{ id?: unknown }> };
+      steps.rest = { path, status: listed.status, listed: (body.items ?? []).some((item) => item.id === created.id) };
+    }
+    const audit = await auditApiKey({ baseUrl: base, key, fetch: appFetch });
+    steps.audit = audit.ok
+      ? { ok: true, actor: audit.actor, calls: audit.calls.map((c) => ({ tool: c.tool, status: c.status, result: c.result })) }
+      : { ok: false, status: audit.status, error: audit.error };
+  }
+  judge();
+  return (
+    `agent access: signed in, a workspace and an API key minted (201); with only the key, ${steps.mcp.tool} over /mcp ${steps.mcp.status}, ` +
+    `GET ${steps.rest?.path} lists the row, and the key's own audit holds its mcp.tool_call row (actor apikey:<keyId>)`
+  );
+}
+
+/**
+ * `npm run dev` on a free port: GET /readyz must answer 200 and GET / the landing page; then the agent-access probe
+ * (story 1.34). It is stopped at the end.
+ */
+async function devCheck(folder: string, env: NodeJS.ProcessEnv, template: string): Promise<string> {
+  // Story 1.34: a random access key opens the app's dev outbox (the sign-in code mails) to this check only. Never printed.
+  const accessKey = randomBytes(32).toString("hex");
+  const varsPath = join(folder, ".dev.vars");
+  writeFileSync(varsPath, withDevVar(existsSync(varsPath) ? readFileSync(varsPath, "utf8") : "", "POC_ACCESS_KEY", accessKey));
+  const hide = (text: string) => text.split(accessKey).join("[access key]");
   const port = await freePort();
   const args = ["run", "dev", "--", "--port", String(port), "--ip", "127.0.0.1"];
   console.log(`$ npm ${args.join(" ")}`);
@@ -124,7 +232,7 @@ async function devCheck(folder: string, env: NodeJS.ProcessEnv): Promise<string>
     });
     if (ready !== 200)
       throw new Error(
-        `npm run dev: GET /readyz answered ${ready}, not 200${child.exitCode !== null ? ` (it exited ${child.exitCode})` : ""}:\n${out.slice(-3000)}`,
+        `npm run dev: GET /readyz answered ${ready}, not 200${child.exitCode !== null ? ` (it exited ${child.exitCode})` : ""}:\n${hide(out.slice(-3000))}`,
       );
     const body = (await (await fetch(`${base}/readyz`)).json()) as { ok?: boolean };
     if (body.ok !== true) throw new Error(`npm run dev: /readyz is not ok: ${JSON.stringify(body)}`);
@@ -136,8 +244,14 @@ async function devCheck(folder: string, env: NodeJS.ProcessEnv): Promise<string>
       if (landing.status !== 200 || !/<html/i.test(html)) throw new Error(`npm run dev: GET / answered ${landing.status}, not the landing page`);
     }
     if (!out.includes("Migrations to be applied") && !out.includes("No migrations to apply") && !/applied|✅/i.test(out))
-      throw new Error(`npm run dev did not apply the local migrations first:\n${out.slice(-2000)}`);
-    return `npm run dev: local migrations applied, GET /readyz 200${hasLanding ? " and GET / the landing page" : ""} on port ${port}`;
+      throw new Error(`npm run dev did not apply the local migrations first:\n${hide(out.slice(-2000))}`);
+    let agent: string;
+    try {
+      agent = await agentAccessCheck(folder, base, template, accessKey);
+    } catch (error) {
+      throw new Error(`${hide((error as Error).message)}\nwrangler dev's output:\n${hide(out.slice(-3000))}`);
+    }
+    return `npm run dev: local migrations applied, GET /readyz 200${hasLanding ? " and GET / the landing page" : ""} on port ${port}; ${agent}`;
   } finally {
     await stopTree(child);
   }
@@ -198,7 +312,7 @@ export async function main(argv: string[]): Promise<number> {
         run("npm", ["run", "build", "--", "--metafile", "dist/meta.json"], folder, env);
         const meta = JSON.parse(readFileSync(join(folder, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> };
         fail(metafileProblems(meta, folder, repoRoot, direct), `the build (${c.dir})`);
-        const dev = await devCheck(folder, env);
+        const dev = await devCheck(folder, env, c.preset);
         passed.push(
           `${c.dir} (${c.preset}): written and installed by npm create, ${direct.length} @tangebricks packages from the registry, type-checked, built; ${dev}`,
         );

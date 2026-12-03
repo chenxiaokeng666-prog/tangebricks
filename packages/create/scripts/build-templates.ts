@@ -31,13 +31,30 @@ const repoRoot = resolve(packageRoot, "..", "..");
 export const OFFERED_PRESETS: ReadonlyArray<{ name: string; description: string }> = [
   {
     name: DEFAULT_PRESET,
-    description: "AI SaaS on credits: sign-in, workspaces, an LLM gateway billed in credits, plans, usage metering, API keys",
+    description: "AI SaaS on credits: sign-in, workspaces, an LLM gateway billed in credits, plans, usage metering, API keys, audit trail",
   },
   {
     name: "b2b-workspace-app",
-    description: "B2B workspace app: sign-in, workspaces, roles, feature flags, in-app notifications, outbound webhooks",
+    description: "B2B workspace app: sign-in, workspaces, roles, API keys, audit trail, feature flags, in-app notifications, outbound webhooks",
   },
 ];
+
+/**
+ * Story 1.34: every offered template is agent-operable from day one. An outside agent reaches the app's MCP server (/mcp)
+ * with an API key (public-api-keys), and each of its tool calls lands in the audit log (audit-trail).
+ */
+export const AGENT_ACCESS_BRICKS = ["public-api-keys", "audit-trail"] as const;
+
+/** Problems when a preset's blueprint lacks a brick an agent needs (`AGENT_ACCESS_BRICKS`); empty when it is agent-operable. */
+export function agentAccessBrickProblems(preset: string, blueprint: unknown): string[] {
+  const bricks = ((blueprint as { bricks?: unknown[] } | null)?.bricks ?? []).map((b) =>
+    typeof b === "string" ? b : b && typeof b === "object" ? (b as { id?: unknown }).id : undefined,
+  );
+  return AGENT_ACCESS_BRICKS.filter((id) => !bricks.includes(id)).map(
+    (id) =>
+      `${preset}: the template is not agent-operable: its blueprint does not enable ${id} (every offered template needs ${AGENT_ACCESS_BRICKS.join(" and ")})`,
+  );
+}
 
 const DEPLOY_SCRIPT = "scripts/deploy.mjs";
 const ESCAPED_DOT = "_dot_";
@@ -116,12 +133,15 @@ export function bakeTemplate(
   date: string,
 ): { files: Record<string, string>; info: Omit<PresetInfo, "files"> } {
   const blueprint = JSON.parse(readFileSync(join(repoRoot, "presets", `${preset.name}.blueprint.json`), "utf8")) as unknown;
+  const notAgentOperable = agentAccessBrickProblems(preset.name, blueprint);
+  if (notAgentOperable.length > 0) throw new Error(notAgentOperable.join("\n"));
   const plan = planEject({ blueprint, catalog, repoRoot, date, mode: "registry", lockfile: true });
   if (!plan.ok) throw new Error(`eject of ${preset.name} (registry mode) refused:\n  ${plan.errors.join("\n  ")}`);
   const project = plan.project;
   const files: Record<string, string> = { ...plan.files };
   delete files[EJECT_MARKER];
   if (Object.keys(files).some((p) => p.startsWith("vendor/"))) throw new Error(`${preset.name}: the registry-mode eject wrote vendor/`);
+  if (!files["mcp-tools.json"]) throw new Error(`${preset.name}: the template is not agent-operable: the app mounts no /mcp (no mcp-tools.json)`);
 
   // wrangler.jsonc: the Worker and its database take the app's name; the deploy fills in the database id.
   let wrangler = files["wrangler.jsonc"]!;

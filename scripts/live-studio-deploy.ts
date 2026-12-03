@@ -168,6 +168,7 @@ import type { CallLine, StudioCall, TeardownRecord } from "./lib/live-studio.ts"
 import { recordLiveIntegrity } from "./lib/live-evidence.ts";
 import { redactWorkersDevSubdomains } from "./lib/redact-subdomain.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
+import { createCookieClient } from "./lib/cookie-client.ts";
 import { auditCliCheck } from "./lib/app-audit-check.ts";
 import { prepareUpgradeReleases, releaseBundleSources, releaseBundler, rollbackDrillMigration } from "./lib/upgrade-drill.ts";
 import type { UpgradeReleases } from "./lib/upgrade-drill.ts";
@@ -202,6 +203,8 @@ import type { OutboxAccess, TailRecord, TailSocket, WorkerTail } from "./lib/aut
 
 // Shared with scripts/agent-bench.ts (story R55); re-exported for the callers and tests that import them from here.
 export { LiveProofRefusal, createGuardedFetch, nodeBundler, runTeardownOnly } from "./lib/live-studio.ts";
+// Story 1.34: the cookie client lives in a small module so `pnpm create:check` can use it without this one.
+export { createCookieClient } from "./lib/cookie-client.ts";
 export type { CallLine } from "./lib/live-studio.ts";
 
 export const RESULT_FILE = "studio-deploy-result.json";
@@ -1665,50 +1668,6 @@ async function runCoreAuthPreviewProof(p: {
   steps.secretScan = { studioAnswersScanned: p.studioAnswers.length, answersHoldingASecret: leaking };
   must("no Studio answer (HTTP or MCP) holds the generated secret", leaking === 0, steps.secretScan);
   say(`5. secret scan: ${p.studioAnswers.length} Studio answers, none holds the generated value`);
-}
-
-/**
- * A browser stand-in for the reference app proof: it holds cookies (name=value, from every set-cookie it is answered with),
- * sends them back with each request to the same origin, and sends an Origin header on writes, as a browser's fetch does.
- * It never sends the access key.
- */
-export function createCookieClient(workerFetch: (request: Request) => Promise<Response>, origin: string) {
-  const jar = new Map<string, string>();
-  return {
-    jar,
-    async request(
-      method: string,
-      path: string,
-      body?: unknown,
-      extraHeaders: Record<string, string> = {},
-    ): Promise<{ status: number; text: string; json: Record<string, unknown>; contentType: string; headers: Headers }> {
-      const headers: Record<string, string> = { accept: "application/json, text/html;q=0.9", ...extraHeaders };
-      if (jar.size > 0) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
-      if (method !== "GET") headers.origin = origin;
-      if (body !== undefined) headers["content-type"] = "application/json";
-      const res = await workerFetch(
-        new Request(`${origin}${path}`, { method, headers, redirect: "manual", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }),
-      );
-      for (const line of res.headers.getSetCookie?.() ?? []) {
-        const [pair] = line.split(";");
-        const eq = (pair ?? "").indexOf("=");
-        if (eq > 0) {
-          const name = pair!.slice(0, eq).trim();
-          const value = pair!.slice(eq + 1).trim();
-          if (value === "" || /max-age=0/i.test(line)) jar.delete(name);
-          else jar.set(name, value);
-        }
-      }
-      const text = await res.text();
-      let json: Record<string, unknown> = {};
-      try {
-        json = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        json = {};
-      }
-      return { status: res.status, text, json, contentType: res.headers.get("content-type") ?? "", headers: res.headers };
-    },
-  };
 }
 
 /** The marker the proof writes into the landing page to show a changed page is redeployed and served. */

@@ -11,7 +11,16 @@ import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, test } from "vitest";
 import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import { STUDIO_TEST_NAME_POLICY, memoryStore, openLedger } from "../../packages/deploy/src/provisioner/index.ts";
-import { createTarballProblems, createdAppProblems, stepsProblems, templateVersionProblems, waitFor200 } from "../lib/create-check.ts";
+import {
+  agentAccessProblems,
+  createTarballProblems,
+  createdAppProblems,
+  stepsProblems,
+  templateVersionProblems,
+  waitFor200,
+  withDevVar,
+} from "../lib/create-check.ts";
+import type { AgentAccessSteps } from "../lib/create-check.ts";
 import { runCreateLive } from "../lib/create-live.ts";
 import { createGuardedFetch } from "../lib/live-studio.ts";
 import type { CreateLiveDeps } from "../lib/create-live.ts";
@@ -440,5 +449,124 @@ describe("story 4.4: the guard lets wrangler deploy set its own Worker's service
     await expect(g.patch(own, { tags: [1] })).rejects.toThrow(/tags must be a list of strings/);
     await expect(g.patch(own, { tail_consumers: [{ service: "spy" }] })).rejects.toThrow(/tail consumer "spy" is not this run's/);
     expect(g.sent).toEqual([]);
+  });
+});
+
+describe("story 1.34: the agent-access probe's judge", () => {
+  // Built at runtime so secret scanners do not read a fake key literal as a real one.
+  const KEY = ["sk", "live", "0123456789abcdef".repeat(2)].join("_");
+  const ACCESS = "a".repeat(64);
+  const passing = (): AgentAccessSteps => ({
+    template: "b2b-workspace-app",
+    signIn: { status: 200, mailFound: true },
+    workspace: { status: 201 },
+    key: { status: 201, minted: true, keyId: "key_1" },
+    mcp: { connected: true, error: null, tool: "create_projects", status: 201, id: "row-1" },
+    rest: { path: "/api/projects", status: 200, listed: true },
+    audit: {
+      ok: true,
+      actor: "apikey:key_1",
+      calls: [
+        { tool: "create_projects", status: 201, result: "answered" },
+        { tool: "get_projects", status: 200, result: "answered" },
+      ],
+    },
+  });
+
+  test("passes when the key is minted, the agent creates over /mcp, REST lists the row and the audit holds the create", () => {
+    expect(agentAccessProblems(passing(), [KEY, ACCESS])).toEqual([]);
+  });
+
+  test("no audit row for the create fails, naming the template and the tool", () => {
+    const steps = passing();
+    steps.audit = { ok: true, actor: "apikey:key_1", calls: [{ tool: "get_projects", status: 200, result: "answered" }] };
+    expect(agentAccessProblems(steps)).toEqual([
+      "b2b-workspace-app: no audit row for create_projects (an mcp.tool_call outcome with status 201 in the key's own audit)",
+    ]);
+    // An attempt with no outcome is not the row either.
+    steps.audit = { ok: true, actor: "apikey:key_1", calls: [{ tool: "create_projects", status: null, result: "no-outcome" }] };
+    expect(agentAccessProblems(steps)).toEqual([expect.stringContaining("no audit row for create_projects")]);
+  });
+
+  test("audit rows of another actor fail", () => {
+    const steps = passing();
+    steps.audit = { ok: true, actor: "apikey:key_2", calls: [{ tool: "create_projects", status: 201, result: "answered" }] };
+    expect(agentAccessProblems(steps)).toEqual(["b2b-workspace-app: the audit rows name the actor apikey:key_2, not apikey:key_1"]);
+  });
+
+  test("a refused mint or a refused /mcp fails naming the step and status, with no secret in the message", () => {
+    const refusedMint = passing();
+    refusedMint.key = { status: 403, minted: false, keyId: null };
+    expect(agentAccessProblems(refusedMint, [KEY, ACCESS])).toEqual(["b2b-workspace-app: minting an API key (POST /api/api-keys) answered 403, not 201"]);
+
+    const refusedMcp = passing();
+    refusedMcp.mcp = {
+      connected: false,
+      error: `second agent over /mcp: could not connect (Error POSTing to endpoint (HTTP 401): bad key ${KEY}, access ${ACCESS})`,
+      tool: null,
+      status: null,
+      id: null,
+    };
+    const problems = agentAccessProblems(refusedMcp, [KEY, ACCESS]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("the agent over /mcp with the key");
+    expect(problems[0]).toContain("HTTP 401");
+    expect(problems[0]).not.toContain(KEY);
+    expect(problems[0]).not.toContain(ACCESS);
+
+    const notFound = passing();
+    notFound.mcp = { connected: true, error: null, tool: "create_projects", status: 404, id: null };
+    expect(agentAccessProblems(notFound)).toEqual(["b2b-workspace-app: create_projects over /mcp with the key answered 404, not 201"]);
+  });
+
+  test("a 201 create whose read-back (or a later agent step) failed still fails, with no secret in the message", () => {
+    const steps = passing();
+    steps.mcp = {
+      connected: true,
+      error: `second agent over /mcp: get_projects answered 500 (key ${KEY})`,
+      tool: "create_projects",
+      status: 201,
+      id: "row-1",
+    };
+    const problems = agentAccessProblems(steps, [KEY, ACCESS]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("create_projects answered 201, then: second agent over /mcp: get_projects answered 500");
+    expect(problems[0]).not.toContain(KEY);
+  });
+
+  test("a minted key with no id fails (the audit actor cannot be checked)", () => {
+    const steps = passing();
+    steps.key = { status: 201, minted: true, keyId: null };
+    expect(agentAccessProblems(steps)).toEqual(["b2b-workspace-app: the minted API key's answer has no key id, so the audit actor cannot be checked"]);
+  });
+
+  test("an earlier failed step stops the judging", () => {
+    const steps = passing();
+    steps.signIn = { status: 401, mailFound: false };
+    expect(agentAccessProblems(steps)).toEqual(["b2b-workspace-app: signing in by emailed code answered 401 (no code mail in the outbox)"]);
+    const ws = passing();
+    ws.workspace = { status: 403 };
+    expect(agentAccessProblems(ws)).toEqual(["b2b-workspace-app: creating a workspace (POST /api/workspaces) answered 403, not 201"]);
+  });
+
+  test("the row must be listed over REST with the key", () => {
+    const steps = passing();
+    steps.rest = { path: "/api/projects", status: 200, listed: false };
+    expect(agentAccessProblems(steps)).toEqual(["b2b-workspace-app: GET /api/projects with the key does not list the row create_projects created"]);
+    steps.rest = { path: "/api/projects", status: 401, listed: false };
+    expect(agentAccessProblems(steps)).toEqual(["b2b-workspace-app: GET /api/projects with the key answered 401, not 200"]);
+  });
+
+  test("an audit that cannot be read fails", () => {
+    const steps = passing();
+    steps.audit = { ok: false, status: 403, error: "forbidden" };
+    expect(agentAccessProblems(steps)).toEqual(["b2b-workspace-app: reading the key's audit (GET /api/audit/events?actor=self) failed (403): forbidden"]);
+  });
+
+  test("withDevVar replaces an existing line or appends one", () => {
+    expect(withDevVar("A=1\nPOC_ACCESS_KEY=\nB=2\n", "POC_ACCESS_KEY", "x")).toBe("A=1\nPOC_ACCESS_KEY=x\nB=2\n");
+    expect(withDevVar("A=1", "POC_ACCESS_KEY", "x")).toBe("A=1\nPOC_ACCESS_KEY=x\n");
+    expect(withDevVar("A=1\n", "POC_ACCESS_KEY", "x")).toBe("A=1\nPOC_ACCESS_KEY=x\n");
+    expect(withDevVar("", "POC_ACCESS_KEY", "x")).toBe("POC_ACCESS_KEY=x\n");
   });
 });

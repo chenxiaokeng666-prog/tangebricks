@@ -7,6 +7,7 @@
     "omnichannel-outbound",
     "rbac-policy",
     "audit-trail",
+    "public-api-keys",
     "dynamic-entities",
     "outbound-webhooks",
     "in-app-notifications",
@@ -75,7 +76,7 @@
   ],
   "metadata": {
     "displayName": "B2B Workspace App",
-    "description": "Multi-workspace B2B SaaS with Better Auth, RBAC policy, audit trail, dynamic entities, outbound webhooks, notifications, and feature flags.",
+    "description": "Multi-workspace B2B SaaS with Better Auth, RBAC policy, audit trail, API keys for agents (MCP), dynamic entities, outbound webhooks, notifications, and feature flags.",
     "layout": {
       "n_notify_team": { "x": 440, "y": 180 },
       "n_record_created": { "x": 120, "y": 180 }
