@@ -194,3 +194,119 @@ export function agentAccessProblems(steps: AgentAccessSteps, secrets: string[] =
   }
   return out();
 }
+
+/**
+ * Story 4.7: what a command line of docs/quick-start.md is. `create` lines are run by `pnpm create:check` against the
+ * local registry, and so is `dev` (`npm run dev`, in each installed app); `cd` is where those run. `deploy`
+ * (`npm run deploy`) and `account` (`npx wrangler login`) need a Cloudflare account and a person: `scripts/create-live.ts`
+ * proves `npm run deploy` live, and neither runs here. `unknown` is a line nothing checks: create:check fails on it.
+ */
+type QuickStartKind = "create" | "cd" | "dev" | "deploy" | "account" | "unknown";
+
+export interface QuickStartCommand {
+  /** The line's number in the file (1-based). */
+  line: number;
+  /** The command, with any trailing `# comment` and surrounding space removed. */
+  text: string;
+  kind: QuickStartKind;
+}
+
+/** The command that starts every `create` line. */
+export const QUICK_START_CREATE = "npm create @tangebricks@latest";
+
+function quickStartKind(text: string): QuickStartKind {
+  if (text === QUICK_START_CREATE || text.startsWith(`${QUICK_START_CREATE} `)) return "create";
+  if (/^cd \S+$/.test(text)) return "cd";
+  if (text === "npm run dev") return "dev";
+  if (text === "npm run deploy") return "deploy";
+  if (text === "npx wrangler login") return "account";
+  return "unknown";
+}
+
+/** Every non-blank line of the fenced `sh` blocks of `markdown`, comment stripped, classified. */
+export function quickStartCommands(markdown: string): QuickStartCommand[] {
+  const out: QuickStartCommand[] = [];
+  let inSh = false;
+  let inOther = false;
+  markdown
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .forEach((raw, i) => {
+      const fence = /^\s*```\s*(\S*)\s*$/.exec(raw);
+      if (fence) {
+        if (inSh || inOther) inSh = inOther = false;
+        else if (fence[1] === "sh") inSh = true;
+        else inOther = true;
+        return;
+      }
+      if (!inSh) return;
+      const text = raw
+        .replace(/\s+#.*$/, "")
+        .replace(/^#.*$/, "")
+        .trim();
+      if (text !== "") out.push({ line: i + 1, text, kind: quickStartKind(text) });
+    });
+  return out;
+}
+
+/** One `create` line as create:check runs it: the folder it names, what follows it, the preset and whether it installs. */
+export interface QuickStartCase {
+  line: number;
+  text: string;
+  /** The folder the line names. */
+  dir: string;
+  /** The words after the folder, passed on as they are. */
+  rest: string[];
+  preset: string;
+  install: boolean;
+}
+
+/** The `create` lines as cases; a line that names no folder is left out (quickStartProblems reports it). */
+export function quickStartCases(commands: readonly QuickStartCommand[], defaultPreset: string): QuickStartCase[] {
+  const out: QuickStartCase[] = [];
+  for (const c of commands) {
+    if (c.kind !== "create") continue;
+    const words = c.text.slice(QUICK_START_CREATE.length).trim().split(/\s+/).filter(Boolean);
+    const dir = words[0];
+    if (!dir || dir.startsWith("-")) continue;
+    const rest = words.slice(1);
+    // npm keeps every option before `--` for itself: only what follows `--` reaches the create package.
+    const sep = rest.indexOf("--");
+    const passed = sep < 0 ? [] : rest.slice(sep + 1);
+    const at = passed.findIndex((w) => w === "--preset" || w.startsWith("--preset="));
+    const preset = at < 0 ? defaultPreset : passed[at] === "--preset" ? (passed[at + 1] ?? "") : passed[at]!.slice("--preset=".length);
+    out.push({ line: c.line, text: c.text, dir, rest, preset, install: !passed.includes("--no-install") });
+  }
+  return out;
+}
+
+/**
+ * Problems with the quick start's commands: a line no check runs or accounts for, a `create` line that names no folder,
+ * a preset no offered template has, and an offered preset that no documented line creates and installs (the full
+ * install, type-check, build and `npm run dev` checks run only on installed apps). Each names its line.
+ */
+export function quickStartProblems(
+  commands: readonly QuickStartCommand[],
+  offered: readonly string[],
+  defaultPreset: string,
+  file = "docs/quick-start.md",
+): string[] {
+  const problems: string[] = [];
+  for (const c of commands) if (c.kind === "unknown") problems.push(`${file}:${c.line}: \`${c.text}\` is not run or accounted for by create:check`);
+  const cases = quickStartCases(commands, defaultPreset);
+  for (const c of commands) if (c.kind === "create" && !cases.some((k) => k.line === c.line)) problems.push(`${file}:${c.line}: \`${c.text}\` names no folder`);
+  for (const k of cases) if (!offered.includes(k.preset)) problems.push(`${file}:${k.line}: \`${k.text}\` asks for preset "${k.preset}", which is not offered`);
+  for (const name of offered)
+    if (!cases.some((k) => k.install && k.preset === name)) problems.push(`${file}: no \`npm create\` line creates and installs the offered preset ${name}`);
+  return problems;
+}
+
+/** The folders the cases are created in: the documented one, made unique with the line number when it repeats. */
+export function quickStartFolders(cases: readonly QuickStartCase[]): string[] {
+  const used = new Set<string>();
+  return cases.map((k) => {
+    const dir = used.has(k.dir) ? `${k.dir}-${k.line}` : k.dir;
+    used.add(dir);
+    return dir;
+  });
+}

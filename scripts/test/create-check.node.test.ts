@@ -11,10 +11,16 @@ import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, test } from "vitest";
 import { createFakeCloudflare } from "../../packages/deploy/test/support/fake-cloudflare.ts";
 import { STUDIO_TEST_NAME_POLICY, memoryStore, openLedger } from "../../packages/deploy/src/provisioner/index.ts";
+import { OFFERED_PRESETS } from "../../packages/create/scripts/build-templates.ts";
+import { DEFAULT_PRESET } from "../../packages/create/src/index.ts";
 import {
   agentAccessProblems,
   createTarballProblems,
   createdAppProblems,
+  quickStartCases,
+  quickStartCommands,
+  quickStartFolders,
+  quickStartProblems,
   stepsProblems,
   templateVersionProblems,
   waitFor200,
@@ -568,5 +574,97 @@ describe("story 1.34: the agent-access probe's judge", () => {
     expect(withDevVar("A=1", "POC_ACCESS_KEY", "x")).toBe("A=1\nPOC_ACCESS_KEY=x\n");
     expect(withDevVar("A=1\n", "POC_ACCESS_KEY", "x")).toBe("A=1\nPOC_ACCESS_KEY=x\n");
     expect(withDevVar("", "POC_ACCESS_KEY", "x")).toBe("POC_ACCESS_KEY=x\n");
+  });
+});
+
+describe("story 4.7: the quick start's commands, as create:check reads them", () => {
+  const doc = [
+    "# Quick start",
+    "",
+    "```sh",
+    "npm create @tangebricks@latest my-app",
+    "cd my-app",
+    "npm run dev",
+    "```",
+    "",
+    "```sh",
+    "npm create @tangebricks@latest my-app -- --preset b2b-workspace-app --yes --no-install",
+    "```",
+    "",
+    "```ts",
+    "not a command: only sh blocks are read",
+    "```",
+    "",
+    "```sh",
+    "# a comment line is not a command",
+    "npx wrangler login   # once",
+    "npm run deploy",
+    "```",
+  ].join("\n");
+  const offered = ["reference-ai-saas", "b2b-workspace-app"];
+
+  test("every line of every sh block, trailing comment stripped, classified", () => {
+    expect(quickStartCommands(doc)).toEqual([
+      { line: 4, text: "npm create @tangebricks@latest my-app", kind: "create" },
+      { line: 5, text: "cd my-app", kind: "cd" },
+      { line: 6, text: "npm run dev", kind: "dev" },
+      { line: 10, text: "npm create @tangebricks@latest my-app -- --preset b2b-workspace-app --yes --no-install", kind: "create" },
+      { line: 19, text: "npx wrangler login", kind: "account" },
+      { line: 20, text: "npm run deploy", kind: "deploy" },
+    ]);
+  });
+
+  test("create lines become cases: folder, the words after it, preset (default when none) and whether they install", () => {
+    const cases = quickStartCases(quickStartCommands(doc), "reference-ai-saas");
+    expect(cases.map(({ line, dir, rest, preset, install }) => ({ line, dir, rest, preset, install }))).toEqual([
+      { line: 4, dir: "my-app", rest: [], preset: "reference-ai-saas", install: true },
+      { line: 10, dir: "my-app", rest: ["--", "--preset", "b2b-workspace-app", "--yes", "--no-install"], preset: "b2b-workspace-app", install: false },
+    ]);
+    // A repeated folder is made unique with its line number, so each line gets an empty folder.
+    expect(quickStartFolders(cases)).toEqual(["my-app", "my-app-10"]);
+  });
+
+  test("options before `--` stay with npm: they do not pick the preset or skip the install", () => {
+    const [k] = quickStartCases(
+      [{ line: 1, text: "npm create @tangebricks@latest my-app --preset b2b-workspace-app --no-install", kind: "create" }],
+      "reference-ai-saas",
+    );
+    expect({ preset: k!.preset, install: k!.install }).toEqual({ preset: "reference-ai-saas", install: true });
+  });
+
+  test("an unknown line fails, naming its line; so does a create line with no folder or an unoffered preset", () => {
+    const drifted = doc.replace(
+      "npm run dev\n",
+      "npm run dev\npnpm dlx create-tangebricks my-app\nnpm create @tangebricks@latest\nnpm create @tangebricks@latest x -- --preset nope\n",
+    );
+    expect(quickStartProblems(quickStartCommands(drifted), offered, "reference-ai-saas")).toEqual([
+      "docs/quick-start.md:7: `pnpm dlx create-tangebricks my-app` is not run or accounted for by create:check",
+      "docs/quick-start.md:8: `npm create @tangebricks@latest` names no folder",
+      'docs/quick-start.md:9: `npm create @tangebricks@latest x -- --preset nope` asks for preset "nope", which is not offered',
+      "docs/quick-start.md: no `npm create` line creates and installs the offered preset b2b-workspace-app",
+    ]);
+  });
+
+  test("every offered preset must be created and installed by a documented line (a --no-install line does not count)", () => {
+    expect(quickStartProblems(quickStartCommands(doc), offered, "reference-ai-saas")).toEqual([
+      "docs/quick-start.md: no `npm create` line creates and installs the offered preset b2b-workspace-app",
+    ]);
+    const both = doc.replace("```\n\n```ts", "npm create @tangebricks@latest my-app -- --preset b2b-workspace-app\n```\n\n```ts");
+    expect(quickStartProblems(quickStartCommands(both), offered, "reference-ai-saas")).toEqual([]);
+  });
+
+  test("the real docs/quick-start.md: no unknown line, and its create lines install every offered preset", () => {
+    const commands = quickStartCommands(readFileSync(new URL("../../docs/quick-start.md", import.meta.url), "utf8"));
+    expect(commands.filter((c) => c.kind === "unknown")).toEqual([]);
+    expect(commands.some((c) => c.kind === "create")).toBe(true);
+    expect(
+      quickStartProblems(
+        commands,
+        OFFERED_PRESETS.map((p) => p.name),
+        DEFAULT_PRESET,
+      ),
+    ).toEqual([]);
+    const covered = new Set(quickStartCases(commands, DEFAULT_PRESET).map((k) => k.preset));
+    for (const preset of OFFERED_PRESETS) expect(covered.has(preset.name), preset.name).toBe(true);
   });
 });

@@ -32,7 +32,7 @@ jobs:
   #   gates             - `pnpm lint` (oxlint correctness), `pnpm lint:types` (type-aware oxlint on the money, auth
   #                       and deploy paths), `pnpm format:check` (Prettier), `pnpm lint:deps` (import boundaries,
   #                       dependency-cruiser), `pnpm lint:unused` (unused files, exports and dependencies,
-  #                       knip), then `pnpm ci:gates`: lints, typecheck,
+  #                       knip), then `pnpm ci:gates`: lints, docs links (`pnpm docs:links`), typecheck,
   #                       catalog, evidence, story and MCP gates.
   #                       Then the live-canary fetch (continue-on-error) and `pnpm ci:tiers`
   #                       (catalog:tiers), so evidence:check sees only committed evidence.
@@ -57,11 +57,11 @@ jobs:
   #   create            - `pnpm create:check` (story 4.4): publishes the publish list (with @tangebricks/create, whose
   #                       prepack bakes its templates from `projectx eject`) to a local Verdaccio, checks the create
   #                       tarball (dist/ and the papers only) and that each template names the published versions, then
-  #                       outside the checkout, with no terminal, runs `npm create @tangebricks@latest <dir>` for each
-  #                       offered preset (reference-ai-saas, b2b-workspace-app): the app is written and installed, named
+  #                       outside the checkout, with no terminal, runs every `npm create` line of docs/quick-start.md
+  #                       (story 4.7; together they cover each offered preset): the app is written and installed, named
   #                       after its folder, every @tangebricks package a built registry copy, `npm run typecheck` and
-  #                       `npm run build` pass, and `npm run dev` answers /readyz 200 and serves the landing page. Nothing
-  #                       deploys.
+  #                       `npm run build` pass, and `npm run dev` answers /readyz 200 and serves the landing page (a
+  #                       `--no-install` line: files written, nothing installed). Nothing deploys.
   # `cp0` aggregates them. Branch protection requires a check named `cp0`; this job fails unless
   # every job above succeeded (cancelled or skipped counts as failure), so the required check
   # keeps blocking merges without a branch-protection change.

@@ -1,0 +1,93 @@
+# Workers Free vs Paid
+
+A Tangebricks app runs on your own Cloudflare account, on the Workers Free plan or on Workers Paid. This page says what
+an app uses there, which Free limits it meets first, and why an app with real sign-ups belongs on Paid.
+
+Cloudflare's numbers below were checked on 2026-12-03 against the pages named under [Sources](#sources). They change:
+check them there before you rely on them.
+
+## What an app uses
+
+| Cloudflare product | Used by |
+|---|---|
+| Workers | every app: the app is one Worker |
+| Static assets | the landing page of `reference-ai-saas` (`public/`) |
+| D1 | every app: one database, named after the app |
+| Cron Triggers | `reference-ai-saas` runs a scheduled handler every minute |
+| Workers AI | the LLM gateway of `reference-ai-saas` (the `AI` binding) |
+| Workflows | apps deployed by Studio: one Workflow class runs the app's stored workflow graphs |
+| Durable Objects | Studio itself, not the apps it builds |
+
+Look at your app's `wrangler.jsonc` for exactly what it binds.
+
+## The Free limits that matter
+
+| Limit | Workers Free | Workers Paid |
+|---|---|---|
+| CPU time per HTTP request | 10 ms | 30 seconds by default, up to 5 minutes |
+| Requests | 100,000 a day | no daily limit (10 million a month included) |
+| Subrequests per request | 50 | 10,000 |
+| D1 databases per account | 10 | 1,000,000 (100,000 included) |
+| D1 database size | 500 MB | 10 GB |
+| D1 storage per account | 5 GB | 1 TB |
+| D1 rows read | 5 million a day | 25 billion a month included |
+| D1 rows written | 100,000 a day | 50 million a month included |
+| Workflows: CPU per step | 10 ms | 30 seconds by default, up to 5 minutes |
+| Workflows: concurrent instances | 100 | 50,000 |
+| Durable Objects | SQLite-backed only, 5 GB in all | available |
+
+What happens at a limit on Free:
+
+- **Requests.** Past 100,000 a day, Cloudflare answers error 1027 (or skips the Worker, if the route fails open) until
+  midnight UTC.
+- **D1.** Past the daily reads or writes, queries fail until 00:00 UTC. Every route of the app that uses the database
+  fails with them, sign-in included.
+- **CPU.** A Worker that keeps going over its CPU time is stopped with error 1102.
+
+Paid has a minimum charge of $5 a month per account. Usage over what it includes is billed.
+
+## Why apps with sign-up belong on Paid
+
+Sign-in is the most CPU-hungry thing an app does.
+
+- **Passwords.** A password hash strong enough for OWASP's minimum takes about 155 ms of CPU (core-auth's scrypt). That
+  is far over Free's 10 ms. So passwords are off by default: core-auth's `authProfile` is `"free"`, and every password
+  route answers 403 `PASSWORDS_DISABLED`. To allow passwords, set `authProfile: "paid"` and use Workers Paid. Its 30
+  seconds of CPU per request cover the hash, and its 30 million included CPU-ms a month are about 190,000 password
+  sign-ins.
+- **Passwordless.** Both templates start with the `free` profile: an emailed code, a sign-in link, passkeys, or GitHub
+  and Google. These measured 3 to 5 ms of CPU each on one developer machine (the GitHub callback once reached 7.3 ms).
+  That is under Free's 10 ms, but not far under it.
+
+So a demo or a trial runs on Free. An app with real users signing up belongs on Paid, with room to spare per request
+and no daily request cap. The measurements are in the core-auth README (`bricks/core-auth/README.md`, "Auth profiles").
+
+When you deploy through Studio, its deploy plan reads the account's plan with the deploy token. On Workers Paid it
+suggests `authProfile: paid`; it never changes the setting for you.
+
+## Workers AI
+
+`reference-ai-saas` calls Workers AI through its LLM gateway, and the calls are billed to your Cloudflare account. The
+app's own credits are separate: they are what the app charges its users, not what Cloudflare charges you.
+
+- Every account gets 10,000 Neurons a day free, on Free and on Paid. They reset at 00:00 UTC.
+- On Free, calls past that fail until the reset. On Paid, usage past it costs $0.011 per 1,000 Neurons.
+- Workers AI has no local version. Under `npm run dev` the AI calls fail. With `npx wrangler login` and
+  `npx wrangler dev`, they run on your account and are billed to it, even in local development.
+
+## Sources
+
+Checked 2026-12-03:
+
+- Workers limits: <https://developers.cloudflare.com/workers/platform/limits/> (CPU time, requests, subrequests, error
+  1027).
+- Workers pricing: <https://developers.cloudflare.com/workers/platform/pricing/> ($5 minimum, included requests and
+  CPU-ms).
+- D1 limits: <https://developers.cloudflare.com/d1/platform/limits/>; D1 pricing:
+  <https://developers.cloudflare.com/d1/platform/pricing/> (rows read and written, what happens at the daily limit).
+- Workflows limits: <https://developers.cloudflare.com/workflows/reference/limits/>.
+- Durable Objects limits: <https://developers.cloudflare.com/durable-objects/platform/limits/>.
+- Workers AI pricing: <https://developers.cloudflare.com/workers-ai/platform/pricing/>; Workers AI in local development:
+  <https://developers.cloudflare.com/workers-ai/get-started/workers-wrangler/>.
+- In this repository: `bricks/core-auth/README.md` (auth profiles, measured CPU, error 1102), the templates'
+  `wrangler.jsonc`, and [live-deploy.md](live-deploy.md).

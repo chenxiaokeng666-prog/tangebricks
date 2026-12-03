@@ -2,12 +2,41 @@
 
 > **Status:** pre-1.0 beta. **Not production-ready.** Do not put real customers' data or money on it yet. Payments run in test mode only.
 
-Tangebricks is an open-source platform for building multi-tenant SaaS backends on the Cloudflare edge (Workers, D1, Workflows, Durable Objects) from reusable **bricks**: wallet, auth, workspaces, webhooks, audit trail and more. A blueprint names the bricks and entities you want; the assembler turns it into a Worker project, and the deploy tooling publishes it into **your own Cloudflare account**. A visual studio and an MCP endpoint let people and AI agents edit the same blueprint.
+Tangebricks is an open-source platform for building multi-tenant SaaS backends on the Cloudflare edge (Workers, D1, Workflows, Durable Objects) from reusable **bricks**: wallet, auth, workspaces, webhooks, audit trail and more. A blueprint names the bricks and entities you want; the assembler turns it into a Worker project, and the deploy tooling publishes it into **your own Cloudflare account**.
+
+You can start an app from a template with `npm create`, and own its code from then on. Or you can build one in the visual studio, where people and AI agents edit the same blueprint through an MCP endpoint. Every app can also serve its own MCP server, so other agents can use it with an API key.
 
 - **Licence:** [Apache-2.0](LICENSE).
-- **Name:** the project is being renamed to Tangebricks. The repository is `tangebricks/tangebricks`; the code and the packages still use the old names (`projectx`, `@tangebricks/*`), and that rename is planned and has not happened yet.
+- **Name:** the project was renamed to Tangebricks. The repository is `tangebricks/tangebricks` and the packages are published as `@tangebricks/*`; the command line tool is still `projectx`, and some code and older docs still say ProjectX.
 - **Where it runs:** your own Cloudflare account. There is no hosted service.
-- **Payments:** test mode only (beta). The wallet has no default payment gateway: until one is configured its payment routes answer 503 `NOT_CONFIGURED`. A Stripe adapter exists in `packages/gateway-adapters`; no live payment has been taken.
+- **Payments:** test mode only (beta). The wallet has no default payment gateway: until one is configured its payment routes answer 503 `NOT_CONFIGURED`. A Stripe adapter exists in `packages/gateway-adapters`; no live payment has been taken. See [docs/payments-beta.md](docs/payments-beta.md).
+
+## Start here
+
+You need Node.js 22.12 or later and a Cloudflare account. No checkout of this repository is needed:
+
+```sh
+npm create @tangebricks@latest my-app
+cd my-app
+npm run dev
+```
+
+Then `npx wrangler login` once, and `npm run deploy`. The [quick start](docs/quick-start.md) explains each step, the two
+templates, and how agents use the app from day one.
+
+## Guides
+
+- [Quick start](docs/quick-start.md): a new app with `npm create @tangebricks`, run locally and deployed.
+- [How changes go live](docs/how-changes-go-live.md): from an edit to the deployed app, for an app made with `npm create`
+  and for one built in Studio.
+- [MCP setup for Claude Code and Cursor](docs/mcp-setup.md): connect an agent to your app's `/mcp`, or to Studio's.
+- [Troubleshooting](docs/troubleshooting.md): what an error means and what to do about it.
+- [Workers Free vs Paid](docs/workers-free-vs-paid.md): what an app uses on Cloudflare, and which limits matter.
+- [Payments (beta)](docs/payments-beta.md): what works without a provider, and test mode.
+- [Eject](docs/eject.md): take an app with you as a plain npm and wrangler project.
+- [Brick reference](docs/bricks/README.md): what each published brick does, how mature it is, and how it fared in
+  conformance and attack testing.
+- [MCP on your app](docs/mcp-on-your-app.md): the app's own MCP server, its tools and rules.
 
 ## What works today
 
@@ -75,7 +104,7 @@ Test counts are not part of the committed evidence, so none is shown here; run `
 ## What does not work yet
 
 - **Quarantined bricks** (listed above) are unsafe or stubs. They are hidden from the default catalog and from the MCP `list_bricks` answer (story 0.11) and must not be used.
-- **Studio deploys** use an in-memory mock of the Cloudflare API. Only the scripted provisioner (`pnpm poc:deploy`) has deployed for real, in the live runs listed above.
+- **Studio deploys** go through the real Cloudflare REST client ([docs/live-deploy.md](docs/live-deploy.md)), but they have been proved only by scripted live runs on a test account. There is no hosted Studio.
 - **Restore** of a D1 database has only been drilled against a fake Cloudflare.
 - **The MCP endpoint and the self-correction evaluation** have been measured with scripted sessions, not with a language model.
 - **Live evidence** comes from single runs on one day; see the live-evidence table for dates and staleness.
@@ -93,46 +122,10 @@ The project started as a measured proof of concept. Each architectural claim is 
 - **Releases.** `pnpm release:check --ref <commit>` fails when live evidence started before the day of the newest release in that commit's CHANGELOG.md and the README does not label it stale. `pnpm release:prepare` writes a release's notes and evidence snapshot before `pnpm release` cuts it (see "Cutting a release" in [CONTRIBUTING.md](CONTRIBUTING.md)). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **Refreshing evidence.** `pnpm evidence:refresh` regenerates the local evidence, `PROOF.md` and the section above in one pass on a clean tree, then runs the checks. It never touches `evidence/deployed/`. On pull requests from this repository, CI runs it for you and commits the result ([evidence provenance](docs/evidence-provenance.md#refreshed-by-ci-on-pull-requests)).
 
-## Repository layout
+## Working on this repository
 
-```text
-projectx-poc/
-├── bricks/          # the bricks: one folder per brick (manifest, src, migrations, tests); e.g. bricks/credit-wallet
-├── packages/
-│   ├── assembler/   # blueprint -> Worker project (deterministic, offline)
-│   ├── blueprint/   # blueprint operations, revisions, revert
-│   ├── runtime/     # graph interpreter (no code generation)
-│   ├── sdk/         # tenant context, route contracts, graph validator
-│   ├── mcp-server/  # MCP endpoint (Streamable HTTP) over the blueprint
-│   ├── deploy/      # Cloudflare REST provisioner, bundler, Workflow runner
-│   ├── integrations/# OpenAPI importer and integration packs
-│   ├── telemetry/   # events and redaction
-│   ├── core-nodes/  # first-party workflow nodes: triggers, logic, transforms, batch, HTTP
-│   ├── gateway-adapters/ # payment gateway adapters (Stripe) for the credit wallet
-│   ├── dafthunk/    # not in the repository: the vendored Dafthunk code was removed (H4 retired); a local folder may remain
-│   └── harness/     # hypothesis register, verdict rules, evidence recorder
-├── apps/
-│   ├── studio-api/  # studio backend
-│   └── studio-web/  # studio frontend (React Flow)
-├── scripts/         # verification, evidence, deploy and check scripts
-├── evidence/        # measured evidence; evidence/deployed holds recorded live runs
-├── hypotheses.json  # the hypothesis register
-└── PROOF.md         # generated from evidence/verdicts.json
-```
-
-The credit wallet keeps a **single-entry** ledger: one `credit_ledger` row per change, with the balance after it.
-
-## Quickstart
-
-To start your own app, no checkout needed:
-
-```sh
-npm create @tangebricks@latest my-app
-cd my-app && npm run dev        # then: npx wrangler login && npm run deploy
-```
-
-See [docs/quick-start.md](docs/quick-start.md). What each published brick does, how mature it is and how it fared in
-conformance and attack testing: the [brick reference](docs/bricks/README.md). To work on Tangebricks itself, from a checkout:
+This part is for working on Tangebricks itself, from a checkout. To build an app with it, you need none of this: see
+[Start here](#start-here).
 
 Prerequisites: Node.js 24 or later, pnpm 10.18.
 
@@ -175,6 +168,35 @@ node "--env-file=path/to/.env" scripts/poc-teardown.ts --state-dir path/to/poc-s
 # Remove every resource listed in the ledger
 node "--env-file=path/to/.env" scripts/poc-teardown.ts --state-dir path/to/poc-state --yes
 ```
+
+### Repository layout
+
+```text
+projectx-poc/
+├── bricks/          # the bricks: one folder per brick (manifest, src, migrations, tests); e.g. bricks/credit-wallet
+├── packages/
+│   ├── assembler/   # blueprint -> Worker project (deterministic, offline)
+│   ├── blueprint/   # blueprint operations, revisions, revert
+│   ├── runtime/     # graph interpreter (no code generation)
+│   ├── sdk/         # tenant context, route contracts, graph validator
+│   ├── mcp-server/  # MCP endpoint (Streamable HTTP) over the blueprint
+│   ├── deploy/      # Cloudflare REST provisioner, bundler, Workflow runner
+│   ├── integrations/# OpenAPI importer and integration packs
+│   ├── telemetry/   # events and redaction
+│   ├── core-nodes/  # first-party workflow nodes: triggers, logic, transforms, batch, HTTP
+│   ├── gateway-adapters/ # payment gateway adapters (Stripe) for the credit wallet
+│   ├── dafthunk/    # not in the repository: the vendored Dafthunk code was removed (H4 retired); a local folder may remain
+│   └── harness/     # hypothesis register, verdict rules, evidence recorder
+├── apps/
+│   ├── studio-api/  # studio backend
+│   └── studio-web/  # studio frontend (React Flow)
+├── scripts/         # verification, evidence, deploy and check scripts
+├── evidence/        # measured evidence; evidence/deployed holds recorded live runs
+├── hypotheses.json  # the hypothesis register
+└── PROOF.md         # generated from evidence/verdicts.json
+```
+
+The credit wallet keeps a **single-entry** ledger: one `credit_ledger` row per change, with the balance after it.
 
 ## Security
 

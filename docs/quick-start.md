@@ -54,7 +54,7 @@ Like `--preset`, both go after `--`, or npm keeps them for itself:
 npm create @tangebricks@latest my-app -- --preset b2b-workspace-app --yes --no-install
 ```
 
-The app is an ordinary Cloudflare Workers project: `src/` (a Hono app), `migrations/` (D1), `public/` (the landing page),
+The app is an ordinary Cloudflare Workers project: `src/` (a Hono app), `migrations/` (D1), `public/` (the landing page, in `reference-ai-saas`),
 `wrangler.jsonc`, and a `package.json` that depends on the published `@tangebricks/*` packages at exact versions. It is
 what [`projectx eject`](eject.md) writes for the preset, with `npm run dev` and `npm run deploy` added; the app's own
 `README.md` covers the rest (upgrades, settings, the GitHub Actions deploy workflow).
@@ -99,7 +99,8 @@ Run it again to deploy changes: it reuses the database, applies only new migrati
 `npx wrangler secret put <NAME>`; the printed next steps name the ones an app needs.
 
 Real apps with sign-up belong on Workers Paid: password hashing takes more CPU per sign-up and sign-in than the free
-plan's limit allows under load.
+plan's limit allows, and the passwordless sign-in the templates start with runs close to that limit. See
+[Workers Free vs Paid](workers-free-vs-paid.md).
 
 ## The bricks in it
 
@@ -109,16 +110,28 @@ conformance and attack testing. Start at the [brick reference](bricks/README.md)
 ## Payments are in beta
 
 The credit wallet and plans are in the app, and they work without a payment provider: purchases answer that payments
-are not configured. Connecting a provider (the `PX_PAYMENT_*` settings in `.dev.vars.example`) is in beta; read the
-credit-wallet and subscription-plans package READMEs before taking real money.
+are not configured. Connecting a provider (the `PX_PAYMENT_*` settings in `.dev.vars.example`) is in beta and tested in
+test mode only: see [Payments (beta)](payments-beta.md).
 
 ## How it is checked
 
-`pnpm create:check` (CI's `create` job) publishes every package to a local registry, runs
-`npm create @tangebricks@latest` for each preset outside the repository with no terminal, and checks that the app
-installs from that registry, type-checks, builds, and answers `/readyz` under `npm run dev`. On that same local app it
+`pnpm create:check` (CI's `create` job) publishes every package to a local registry and, outside the repository with no
+terminal, runs each `npm create` line of this page as written (only the folder differs). It fails on any line in the
+command blocks here that it neither runs nor accounts for. It checks that each app installs from that registry,
+type-checks, builds, and answers `/readyz` under `npm run dev`; the `--no-install` line must write the app and install
+nothing. `npx wrangler login` and `npm run deploy` need an account and a person, so they are not run there. On that same local app it
 then checks agent access: a user signs in by emailed code, creates a workspace and mints an API key; an outside agent
 with only the key creates a row of the preset's entity through `/mcp`; the row is listed over REST with the key
 (`GET /api/<entity>`); and the key's own audit (`GET /api/audit/events?actor=self`) has the `mcp.tool_call` row of
 that create. `scripts/create-live.ts`
 runs the same app's `npm run deploy` (twice) on a test account and tears it down.
+
+## Next
+
+- [How changes go live](how-changes-go-live.md): edit, run, migrate and redeploy, for an app made here and for one built
+  in Studio.
+- [MCP setup for Claude Code and Cursor](mcp-setup.md): point an agent at your app's `/mcp`, or at Studio's.
+- [Troubleshooting](troubleshooting.md): what an error means and what to do about it.
+- [Workers Free vs Paid](workers-free-vs-paid.md): what the app uses on Cloudflare and which limits matter.
+- [Payments (beta)](payments-beta.md): what works without a provider, and test mode.
+- [Eject](eject.md) and the [brick reference](bricks/README.md).

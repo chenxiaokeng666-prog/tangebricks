@@ -10,8 +10,11 @@
  *    create tarball holds only dist/, README, LICENSE, NOTICE, CHANGELOG and package.json, and every @tangebricks
  *    version a template names is the published one.
  * 2. In a folder outside the repository, with the local registry and a throwaway npm cache in the environment only (no
- *    .npmrc) and no terminal, for each offered preset: `npm create @tangebricks@latest <dir>` (the default
- *    reference-ai-saas, then `-- --preset b2b-workspace-app`). The app is written and installed (npm install ran), the
+ *    .npmrc) and no terminal, every `npm create @tangebricks@latest ...` line of docs/quick-start.md, exactly as written
+ *    but for the folder (story 4.7: the doc is read here, so the two cannot drift; every other line of its `sh` blocks
+ *    must be one create:check accounts for, and the lines together must create and install every offered preset). A line
+ *    with `--no-install` must write the app (the checks below that need no install) and install nothing. For every other
+ *    line the app is written and installed (npm install ran), the
  *    printed steps name `npm run dev` and `npm run deploy`, it is named after its folder, every @tangebricks package is
  *    a built registry copy (no vendor/, nothing from the repository), no file but package-lock.json names the registry,
  *    `npm run typecheck` and `npm run build` pass (every bundled @tangebricks file from node_modules/<name>/dist/), and
@@ -36,15 +39,21 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { registryEnv, runNpm } from "../packages/cli/src/index.ts";
+import { DEFAULT_PRESET } from "../packages/create/src/index.ts";
 import { auditApiKey } from "./app-audit.ts";
 import { registryInstallProblems, registryLeaks } from "./eject-build-check.ts";
 import { signInByEmailCode } from "./lib/auth-profile-drill.ts";
 import { createCookieClient } from "./lib/cookie-client.ts";
 import {
   CREATE_PACKAGE,
+  QUICK_START_CREATE,
   agentAccessProblems,
   createTarballProblems,
   createdAppProblems,
+  quickStartCases,
+  quickStartCommands,
+  quickStartFolders,
+  quickStartProblems,
   stepsProblems,
   templateVersionProblems,
   waitFor200,
@@ -58,11 +67,8 @@ import { NPM_CACHE_DIR, npmEnv, publishLocally } from "./registry-check.ts";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-/** The apps created, each with the arguments after `npm create @tangebricks@latest`. */
-const CASES = [
-  { dir: "my-app", preset: "reference-ai-saas", args: [] as string[] },
-  { dir: "b2b-app", preset: "b2b-workspace-app", args: ["--", "--preset", "b2b-workspace-app"] },
-];
+/** Story 4.7: the guide whose `npm create` lines are the apps created. */
+const QUICK_START = "docs/quick-start.md";
 
 function fail(problems: string[], what: string): void {
   if (problems.length === 0) return;
@@ -263,6 +269,12 @@ export async function main(argv: string[]): Promise<number> {
   const passed: string[] = [];
   try {
     if (isInside(work, repoRoot) || isInside(repoRoot, work)) throw new Error(`${work} must be outside the repository (${repoRoot})`);
+    // 0. The quick start's commands (story 4.7): each line is run below or accounted for, before anything is published.
+    const commands = quickStartCommands(readFileSync(join(repoRoot, QUICK_START), "utf8"));
+    fail(
+      commands.filter((c) => c.kind === "unknown").map((c) => `${QUICK_START}:${c.line}: \`${c.text}\` is not run or accounted for by create:check`),
+      `the commands of ${QUICK_START}`,
+    );
     // 1. The publish list, with @tangebricks/create, on a local registry.
     const { registry, packages } = await publishLocally(join(work, "registry-work"), repoRoot);
     try {
@@ -273,10 +285,19 @@ export async function main(argv: string[]): Promise<number> {
       const published = Object.fromEntries(packages.map((p) => [p.name, p.version]));
       const templates = JSON.parse(readFileSync(join(create.stage, "dist", "templates", "presets.json"), "utf8")) as TemplateList;
       fail(templateVersionProblems(templates, published), "the templates' versions");
+      // The preset a bare `npm create` writes: createApp's own default.
+      const defaultPreset = DEFAULT_PRESET;
       fail(
-        CASES.filter((c) => !templates.presets.some((p) => p.name === c.preset)).map((c) => `${c.preset} is not offered`),
-        "the offered presets",
+        quickStartProblems(
+          commands,
+          templates.presets.map((p) => p.name),
+          defaultPreset,
+          QUICK_START,
+        ),
+        `the commands of ${QUICK_START} against the offered presets`,
       );
+      const cases = quickStartCases(commands, defaultPreset);
+      const folders = quickStartFolders(cases);
       passed.push(
         `${CREATE_PACKAGE}@${create.version}: ${tarball.size} files, dist/ and the papers only; ${templates.presets.length} templates on the published versions`,
       );
@@ -288,16 +309,35 @@ export async function main(argv: string[]): Promise<number> {
       const env = withoutCloudflareLogin({ ...npmEnv(work, registryEnv(registry.url)), npm_config_yes: "true" }, home);
       const apps = join(work, "apps");
       mkdirSync(apps, { recursive: true });
-      for (const c of CASES) {
-        const created = npmCreate(apps, [c.dir, ...c.args], env);
-        if (created.status !== 0) throw new Error(`npm create @tangebricks@latest ${c.dir} exited ${created.status}`);
-        fail(stepsProblems(created.out), `npm create ${c.dir}`);
+      let firstInstalled: string | undefined;
+      for (const [i, k] of cases.entries()) {
+        const c = { dir: folders[i]!, preset: k.preset };
+        const where = `${QUICK_START}:${k.line} (\`${k.text}\`, run as \`${QUICK_START_CREATE} ${[c.dir, ...k.rest].join(" ")}\`)`;
+        const created = npmCreate(apps, [c.dir, ...k.rest], env);
+        if (created.status !== 0) throw new Error(`${where} exited ${created.status}`);
+        fail(stepsProblems(created.out), where);
         const folder = join(apps, c.dir);
-        if (!existsSync(join(folder, "node_modules")) || !existsSync(join(folder, "package-lock.json")))
-          throw new Error(`npm create ${c.dir} did not run npm install`);
         const preset = templates.presets.find((p) => p.name === c.preset)!;
+        if (!k.install) {
+          // --no-install: the files are written, nothing is installed, and the printed steps say to install first.
+          const problems = createdAppProblems(folder, { name: c.dir, published, generatedSecrets: preset.generatedSecrets });
+          if (existsSync(join(folder, "node_modules")) || existsSync(join(folder, "package-lock.json")))
+            problems.push("--no-install, but node_modules/ or package-lock.json was written");
+          if (!created.out.includes("npm install")) problems.push("--no-install, but the printed next steps do not name npm install");
+          // The written app is the preset the line names: its package.json depends on exactly that preset's packages.
+          const written = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+          const deps = Object.keys(written.dependencies ?? {}).filter((d) => d.startsWith("@tangebricks/"));
+          const expected = Object.keys(preset.packages).filter((d) => d.startsWith("@tangebricks/"));
+          if (deps.sort().join(",") !== expected.sort().join(","))
+            problems.push(`--no-install: package.json's @tangebricks packages are not those of preset ${c.preset}`);
+          fail(problems, `the app ${where} wrote`);
+          passed.push(`${QUICK_START}:${k.line} ${c.dir} (${c.preset}, --no-install): written, nothing installed`);
+          continue;
+        }
+        if (!existsSync(join(folder, "node_modules")) || !existsSync(join(folder, "package-lock.json"))) throw new Error(`${where} did not run npm install`);
+        firstInstalled ??= c.dir;
         const direct = Object.keys(preset.packages);
-        fail(createdAppProblems(folder, { name: c.dir, published, generatedSecrets: preset.generatedSecrets }), `the app npm create wrote (${c.dir})`);
+        fail(createdAppProblems(folder, { name: c.dir, published, generatedSecrets: preset.generatedSecrets }), `the app ${where} wrote`);
         fail(
           registryInstallProblems(
             folder,
@@ -314,16 +354,22 @@ export async function main(argv: string[]): Promise<number> {
         fail(metafileProblems(meta, folder, repoRoot, direct), `the build (${c.dir})`);
         const dev = await devCheck(folder, env, c.preset);
         passed.push(
-          `${c.dir} (${c.preset}): written and installed by npm create, ${direct.length} @tangebricks packages from the registry, type-checked, built; ${dev}`,
+          `${QUICK_START}:${k.line} ${c.dir} (${c.preset}): written and installed by npm create, ${direct.length} @tangebricks packages from the registry, type-checked, built; ${dev}`,
         );
       }
 
       // 3. A folder that is not empty is refused, and nothing in it changes.
-      const before = readFileSync(join(apps, CASES[0]!.dir, "package.json"), "utf8");
-      const again = npmCreate(apps, [CASES[0]!.dir], env);
+      if (!firstInstalled) throw new Error(`${QUICK_START} has no npm create line that installs`);
+      const before = readFileSync(join(apps, firstInstalled, "package.json"), "utf8");
+      const again = npmCreate(apps, [firstInstalled], env);
       if (again.status !== 1 || !again.out.includes("is not empty")) throw new Error(`npm create into a non-empty folder exited ${again.status}`);
-      if (readFileSync(join(apps, CASES[0]!.dir, "package.json"), "utf8") !== before) throw new Error("npm create changed a non-empty folder");
+      if (readFileSync(join(apps, firstInstalled, "package.json"), "utf8") !== before) throw new Error("npm create changed a non-empty folder");
       passed.push("npm create into a non-empty folder: exit 1, nothing written");
+      const manual = commands.filter((c) => c.kind === "deploy" || c.kind === "account");
+      if (manual.length > 0)
+        passed.push(
+          `not run here (a Cloudflare account and a person): ${manual.map((c) => `${QUICK_START}:${c.line} \`${c.text}\``).join(", ")}; scripts/create-live.ts proves npm run deploy live`,
+        );
     } finally {
       await registry.stop();
     }
