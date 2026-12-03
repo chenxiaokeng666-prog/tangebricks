@@ -1,26 +1,35 @@
 import { createContext, useSyncExternalStore } from "react";
 
-// The open sheets (component-specs 12: a dialog never opens on top of a sheet). Each open Sheet registers here, and a
-// Dialog asked to open while one is open refuses: in dev it logs why, and the sheet's inline confirm step is the way.
+// The open modal layers: sheets, dialogs and the command palette. Each registers here while it is open.
+// - A Dialog asked to open while a sheet is open refuses (component-specs 12: a dialog never opens on top of a sheet):
+//   in dev it logs why, and the sheet's inline confirm step is the way.
+// - The command palette's Ctrl+K does nothing while another modal layer is open.
 
-let openSheets = 0;
+type LayerKind = "sheet" | "dialog" | "palette";
+
+const open: Record<LayerKind, number> = { sheet: 0, dialog: 0, palette: 0 };
 const listeners = new Set<() => void>();
 
 function emit() {
   for (const listener of listeners) listener();
 }
 
-/** Marks one sheet open; the returned function marks it closed again. */
-export function registerOpenSheet(): () => void {
-  openSheets += 1;
+/** Marks one layer of `kind` open; the returned function marks it closed again. */
+export function registerOpenLayer(kind: LayerKind): () => void {
+  open[kind] += 1;
   emit();
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    openSheets -= 1;
+    open[kind] -= 1;
     emit();
   };
+}
+
+/** Whether a modal layer other than `except` is open now. */
+export function isModalLayerOpen(except?: LayerKind): boolean {
+  return (Object.keys(open) as LayerKind[]).some((kind) => kind !== except && open[kind] > 0);
 }
 
 function subscribe(listener: () => void) {
@@ -32,7 +41,7 @@ function subscribe(listener: () => void) {
 export function useSheetOpen(): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => openSheets > 0,
+    () => open.sheet > 0,
     () => false,
   );
 }

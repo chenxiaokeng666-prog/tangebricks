@@ -5,9 +5,11 @@ import { ENTER_MOTION, cn } from "./lib/utils.ts";
 
 // Inbox pop-up (component-specs 13; DESIGN.md Elevation e3): a card at the top right for agent activity, apart from
 // toasts (which answer the user's own actions). Each card names the agent and the change, with Review and Dismiss. It
-// stays until one of them is pressed: there is no timer. At most 3 show, the newest on top; later arrivals wait in a
-// queue and move up as cards are acted on, and a line under the stack says how many are waiting. The cards never take
-// focus: the stack is a polite live region, so a new card is announced without moving the user.
+// stays until one of them is pressed: there is no timer. The 3 newest show, the newest on top: a new arrival takes the
+// top and pushes the oldest shown card out of the stack. Cards pushed out are not lost: as shown cards are acted on,
+// the next newest comes back in, and the "n more waiting in Inbox" line under the stack counts the older arrivals not
+// shown. The cards never take focus: the stack is a polite live region, so a new card is announced without moving the
+// user.
 //
 // The page owns the list (props and callbacks only): Review and Dismiss call back, and the page removes the item.
 

@@ -3,10 +3,10 @@ import { XIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { Button } from "./button.tsx";
-import { ConfirmActions } from "./dialog.tsx";
+import { ConfirmActions, confirmKey } from "./dialog.tsx";
 import type { ConfirmRequest } from "./dialog.tsx";
 import { tabbablesIn } from "./lib/hooks.ts";
-import { InsideSheetContext, registerOpenSheet } from "./lib/layers.ts";
+import { InsideSheetContext, registerOpenLayer } from "./lib/layers.ts";
 import { SCRIM_MOTION, SHEET_MOTION, cn } from "./lib/utils.ts";
 
 // Sheet, a side panel (component-specs 12; DESIGN.md Elevation e4, Components: Sheet): full height from the right,
@@ -61,7 +61,7 @@ export function Sheet({
   const confirmTitleId = useId();
 
   // While open, dialogs refuse to open anywhere (component-specs 12: no nesting).
-  useEffect(() => (isOpen ? registerOpenSheet() : undefined), [isOpen]);
+  useEffect(() => (isOpen ? registerOpenLayer("sheet") : undefined), [isOpen]);
 
   // The confirm step takes focus when it appears and gives it back to the button that asked when it goes.
   const confirming = Boolean(confirm);
@@ -100,7 +100,6 @@ export function Sheet({
           className={cn(
             "fixed inset-y-0 right-0 z-50 flex max-w-full flex-col rounded-l-md elev-4 outline-hidden",
             width === "wide" ? "w-sheet-max" : "w-sheet-width",
-            "min-w-sheet-min",
             SHEET_MOTION,
           )}
         >
@@ -130,7 +129,7 @@ export function Sheet({
                   </p>
                   <p className="type-body text-text-secondary">{confirm.consequence}</p>
                 </div>
-                <ConfirmActions request={confirm} onCancel={confirm.onCancel} />
+                <ConfirmActions key={confirmKey(confirm)} request={confirm} onCancel={confirm.onCancel} />
               </div>
             ) : null}
             {footer ? (

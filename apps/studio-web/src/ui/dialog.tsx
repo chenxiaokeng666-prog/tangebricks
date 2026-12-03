@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { Button } from "./button.tsx";
 import { Field } from "./field.tsx";
 import { Input } from "./input.tsx";
-import { DIALOG_ON_SHEET_ERROR, InsideSheetContext, useSheetOpen } from "./lib/layers.ts";
+import { DIALOG_ON_SHEET_ERROR, InsideSheetContext, registerOpenLayer, useSheetOpen } from "./lib/layers.ts";
 import { DIALOG_MOTION, SCRIM_MOTION, cn } from "./lib/utils.ts";
 
 // Dialog (component-specs 12; DESIGN.md Elevation e4): centred, at most 480px, only for short confirms. It traps focus,
@@ -37,6 +37,9 @@ export function Dialog({ open, defaultOpen = false, onOpenChange, trigger, title
   const [ownOpen, setOwnOpen] = useState(defaultOpen);
   const wanted = open ?? ownOpen;
   const refused = wanted && blocked;
+  // An open dialog is a modal layer (the command palette's Ctrl+K waits for it to close).
+  const shown = wanted && !blocked;
+  useEffect(() => (shown ? registerOpenLayer("dialog") : undefined), [shown]);
 
   useEffect(() => {
     if (!refused) return;
@@ -56,7 +59,7 @@ export function Dialog({ open, defaultOpen = false, onOpenChange, trigger, title
   };
 
   return (
-    <DialogPrimitive.Root open={wanted && !blocked} onOpenChange={(next) => change(next)}>
+    <DialogPrimitive.Root open={shown} onOpenChange={(next) => change(next)}>
       {trigger ? <DialogPrimitive.Trigger render={trigger} /> : null}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop data-slot="scrim" className={cn("fixed inset-0 z-50 scrim", SCRIM_MOTION)} />
@@ -108,15 +111,23 @@ export function typedNameReason(objectName: string, typed: string): string | und
   return `That doesn't match. Type ${objectName} exactly to confirm.`;
 }
 
+/** Identifies a confirm request, so a new request gets fresh actions (an empty typed-name field). */
+export function confirmKey(request: ConfirmRequest): string {
+  return [request.title, request.confirmLabel, request.tone === "danger" ? request.objectName : ""].join("|");
+}
+
 /** The typed-name field (data-loss confirms) and the Cancel and confirm buttons. */
 export function ConfirmActions({ request, onCancel }: { request: ConfirmRequest; onCancel: () => void }) {
   const [typed, setTyped] = useState("");
   const typeName = request.tone === "danger" && request.typeToConfirm ? request.objectName : undefined;
   const reason = typeName !== undefined ? typedNameReason(typeName, typed) : undefined;
-  if (import.meta.env.DEV && request.tone === "danger") {
+  // Warned once per request, not on every render.
+  const key = confirmKey(request);
+  useEffect(() => {
+    if (!import.meta.env.DEV || request.tone !== "danger") return;
     const named = request.title.includes(request.objectName) || (typeof request.consequence === "string" && request.consequence.includes(request.objectName));
     if (!named) console.warn(`Confirm: a destructive confirm names its object; neither the title nor the consequence mentions "${request.objectName}".`);
-  }
+  }, [key]);
   return (
     <div data-slot="confirm-actions" className="flex min-w-0 flex-col gap-4">
       {typeName !== undefined ? (
@@ -172,7 +183,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
   };
   return (
     <Dialog open={isOpen} onOpenChange={change} trigger={trigger} title={request.title} description={request.consequence}>
-      <ConfirmActions request={{ ...request, onConfirm: confirm } as ConfirmRequest} onCancel={() => change(false)} />
+      <ConfirmActions key={confirmKey(request)} request={{ ...request, onConfirm: confirm } as ConfirmRequest} onCancel={() => change(false)} />
     </Dialog>
   );
 }

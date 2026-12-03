@@ -89,6 +89,7 @@ test.describe("overlays", () => {
       .toEqual([640, 1440, 900]);
     await expect(page.locator("[data-slot=scrim]")).toHaveCSS("backdrop-filter", "blur(2px)");
     await expectTrapped(page, sheet);
+    await expectAxeClean(page);
     const removeBrick = sheet.getByRole("button", { name: "Remove a brick" });
     await removeBrick.click();
     const step = sheet.getByRole("group", { name: "Remove the refunds brick from this deploy?" });
@@ -117,6 +118,7 @@ test.describe("overlays", () => {
       await expect(dialog).toBeVisible();
       expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(480);
       await expectTrapped(page, dialog, 5);
+      if (state !== "data-loss") await expectAxeClean(page);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(opener).toBeFocused();
@@ -202,6 +204,7 @@ test.describe("overlays", () => {
     await inspector.getByRole("textbox", { name: "Model" }).fill("Workers AI, small");
     await inspector.getByRole("textbox", { name: "Output table" }).fill("parsed_invoices");
     await expect(inspector.getByRole("status")).toHaveText("2 unsaved fields");
+    await expectAxeClean(page);
     await page.keyboard.press("Escape");
     const ask = page.getByRole("dialog", { name: "Discard changes?" });
     await expect(ask).toContainText("2 unsaved fields on Parse the invoice will be lost.");
@@ -248,6 +251,14 @@ test.describe("overlays", () => {
     await expect.poll(() => inspectorWidth(page)).toBe(500);
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), WIDTH_KEY)).toBe("500");
 
+    // Closing and selecting another step keeps the resized width.
+    await page.locator("[data-slot=inspector]").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-slot=inspector]")).toHaveCount(0);
+    await stage.getByRole("button", { name: "Parse the invoice" }).click();
+    await expect(page.locator("[data-slot=inspector]")).toBeVisible();
+    expect(await inspectorWidth(page)).toBe(500);
+
     await page.reload();
     await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
     await open();
@@ -285,6 +296,24 @@ test.describe("overlays", () => {
     const deleted = toasts.locator("[data-slot=toast]", { hasText: "Step deleted" });
     await expect(deleted).toBeVisible();
     await expect(deleteStep).toBeFocused();
+    // Enter starts from 6px below (not Sonner's full-height slide); under reduced motion it only fades.
+    const enterStart = () =>
+      page
+        .locator("[data-sonner-toast]")
+        .first()
+        .evaluate((el) => {
+          const li = el as HTMLElement;
+          li.style.setProperty("transition", "none", "important");
+          li.setAttribute("data-mounted", "false");
+          const { transform, translate } = getComputedStyle(li);
+          li.setAttribute("data-mounted", "true");
+          li.style.removeProperty("transition");
+          return [transform, translate];
+        });
+    expect(await enterStart()).toEqual(["none", "0px 6px"]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await enterStart()).toEqual(["none", "none"]);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     const card = (await deleted.boundingBox())!;
     expect(card.x + card.width).toBeGreaterThan(1440 - 40);
     expect(card.y + card.height).toBeGreaterThan(900 - 40);

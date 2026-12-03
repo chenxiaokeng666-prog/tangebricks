@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Button } from "../../src/ui/button.tsx";
-import { diffLines } from "../../src/ui/code-block.tsx";
+import { CodeBlock, diffLines } from "../../src/ui/code-block.tsx";
 import { CommandPalette } from "../../src/ui/command-palette.tsx";
 import type { PaletteGroup, PaletteItem } from "../../src/ui/command-palette.tsx";
 import { ConfirmDialog, Dialog, typedNameReason } from "../../src/ui/dialog.tsx";
@@ -16,11 +16,12 @@ import type { DiffChange } from "../../src/ui/diff-row.tsx";
 import { InboxPopups } from "../../src/ui/inbox-popup.tsx";
 import type { InboxArrival } from "../../src/ui/inbox-popup.tsx";
 import { INSPECTOR_DEFAULT, INSPECTOR_MAX, INSPECTOR_MIN, Inspector, inspectorWidthKey, parseInspectorWidth } from "../../src/ui/inspector.tsx";
+import type { InspectorHandle } from "../../src/ui/inspector.tsx";
 import { DIALOG_ON_SHEET_ERROR } from "../../src/ui/lib/layers.ts";
 import { DIALOG_MOTION, ENTER_MOTION, SCRIM_MOTION, SHEET_MOTION } from "../../src/ui/lib/utils.ts";
 import { Sheet } from "../../src/ui/sheet.tsx";
 import type { SheetConfirm } from "../../src/ui/sheet.tsx";
-import { TOAST_DURATION, Toaster, dismissToast, toast } from "../../src/ui/toast.tsx";
+import { TOAST_DURATION, TOAST_MOTION, Toaster, dismissToast, toast } from "../../src/ui/toast.tsx";
 
 beforeAll(() => {
   // jsdom has no layout observers or scrolling; cmdk expects them.
@@ -240,6 +241,36 @@ describe("Sheet", () => {
   });
 });
 
+describe("Confirm requests", () => {
+  it("a new confirm request starts with an empty typed-name field", async () => {
+    const user = userEvent.setup();
+    const request = (name: string): SheetConfirm => ({
+      title: `Delete the ${name} table?`,
+      consequence: "Its records are deleted.",
+      confirmLabel: "Delete table",
+      tone: "danger",
+      objectName: name,
+      typeToConfirm: true,
+      onConfirm: () => undefined,
+      onCancel: () => undefined,
+    });
+    function Page() {
+      const [confirm, setConfirm] = useState<SheetConfirm>(request("invoices"));
+      return (
+        <Sheet defaultOpen title="Clean up tables" confirm={confirm}>
+          <Button onClick={() => setConfirm(request("refunds"))}>Ask about refunds</Button>
+        </Sheet>
+      );
+    }
+    render(<Page />);
+    const first = await screen.findByRole("textbox", { name: "Type invoices to confirm" });
+    await user.type(first, "invo");
+    await user.click(screen.getByRole("button", { name: "Ask about refunds" }));
+    const second = await screen.findByRole("textbox", { name: "Type refunds to confirm" });
+    expect((second as HTMLInputElement).value).toBe("");
+  });
+});
+
 describe("Inspector", () => {
   function Stage({ initialEdits = 0, onClose, onDiscard }: { initialEdits?: number; onClose?: () => void; onDiscard?: () => void }) {
     const [open, setOpen] = useState(false);
@@ -338,6 +369,78 @@ describe("Inspector", () => {
     await user.click(within(panel).getByRole("button", { name: "Close the inspector" }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("renders the body as the active tab's panel", async () => {
+    const user = userEvent.setup();
+    render(<Stage />);
+    await user.click(screen.getByRole("button", { name: "Parse the invoice" }));
+    const panel = await screen.findByRole("complementary");
+    const tab = within(panel).getByRole("tab", { name: "Settings" });
+    const tabpanel = within(panel).getByRole("tabpanel");
+    expect(tab.getAttribute("aria-controls")).toBe(tabpanel.id);
+    expect(tabpanel.contains(within(panel).getByRole("button", { name: "Edit a field" }))).toBe(true);
+  });
+
+  it("after Save removes the footer, focus stays in the panel, so Esc still closes it", async () => {
+    const user = userEvent.setup();
+    render(<Stage initialEdits={2} />);
+    const item = screen.getByRole("button", { name: "Parse the invoice" });
+    await user.click(item);
+    const panel = await screen.findByRole("complementary");
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+    expect(within(panel).queryByRole("button", { name: "Save" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(item));
+  });
+
+  it("guards a change of selection: with unsaved edits it asks first, and Keep editing keeps the selection", async () => {
+    const user = userEvent.setup();
+    function Picker() {
+      const [selected, setSelected] = useState<string | null>(null);
+      const [edits, setEdits] = useState(0);
+      const handle = useRef<InspectorHandle>(null);
+      const choose = (name: string) => {
+        const show = () => {
+          setSelected(name);
+          setEdits(0);
+        };
+        if (handle.current) handle.current.requestLeave(show);
+        else show();
+      };
+      return (
+        <>
+          <Button onClick={() => choose("Parse the invoice")}>Pick parse</Button>
+          <Button onClick={() => choose("Send the receipt")}>Pick receipt</Button>
+          {selected ? (
+            <Inspector key={selected} handleRef={handle} type="Step" name={selected} unsavedCount={edits} onClose={() => setSelected(null)}>
+              <Button onClick={() => setEdits((n) => n + 1)}>Edit a field</Button>
+            </Inspector>
+          ) : null}
+        </>
+      );
+    }
+    render(<Picker />);
+    await user.click(screen.getByRole("button", { name: "Pick parse" }));
+    // Without edits, switching is immediate.
+    await user.click(screen.getByRole("button", { name: "Pick receipt" }));
+    expect(screen.getByRole("complementary", { name: "Send the receipt" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Edit a field" }));
+    await user.click(screen.getByRole("button", { name: "Pick parse" }));
+    const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await user.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("complementary", { name: "Send the receipt" }).textContent).toContain("1 unsaved field");
+
+    await user.click(screen.getByRole("button", { name: "Pick parse" }));
+    const again = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await user.click(within(again).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "Parse the invoice" })).toBeTruthy());
+    expect(screen.queryByRole("complementary", { name: "Send the receipt" })).toBeNull();
   });
 
   it("keeps the width clamped to 320-560px, under a namespaced key, and falls back to 384px", () => {
@@ -496,6 +599,54 @@ describe("Command palette", () => {
   });
 });
 
+describe("Command palette search and layers", () => {
+  const item = (id: string, label: string): PaletteItem => ({ id, label, onSelect: () => undefined });
+  const groups: PaletteGroup[] = [{ heading: "Pages", items: [item("page-overview", "Overview")] }];
+
+  it("matches only labels and keywords: a group name or an id finds nothing", async () => {
+    const user = userEvent.setup();
+    render(<CommandPalette recent={[]} groups={groups} />);
+    await user.keyboard("{Control>}k{/Control}");
+    const combobox = await screen.findByRole("combobox");
+    await user.type(combobox, "pages");
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    await user.clear(combobox);
+    await user.type(combobox, "page-over");
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    await user.clear(combobox);
+    await user.type(combobox, "overv");
+    await waitFor(() => expect(screen.getByRole("option", { name: "Overview" })).toBeTruthy());
+  });
+
+  it("Ctrl+K does not open it over an open sheet or dialog", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <>
+        <Sheet defaultOpen title="Deploy to production">
+          <Button>Inside</Button>
+        </Sheet>
+        <CommandPalette recent={[]} groups={groups} />
+      </>,
+    );
+    await screen.findByRole("dialog", { name: "Deploy to production" });
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    unmount();
+
+    render(
+      <>
+        <Dialog defaultOpen title="Turn off live sync?" />
+        <CommandPalette recent={[]} groups={groups} />
+      </>,
+    );
+    await screen.findByRole("dialog", { name: "Turn off live sync?" });
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    vi.restoreAllMocks();
+  });
+});
+
 describe("Diff row", () => {
   const changes: DiffChange[] = [
     { id: "c1", kind: "added", object: { type: "Data table", name: "invoices" }, type: "Column", name: "due_date", after: "date" },
@@ -573,6 +724,13 @@ describe("Diff row", () => {
     expect(screen.getByRole("button", { name: "Hide diff" }).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("keeps a pre's content to phrasing elements", () => {
+    const { container } = render(<CodeBlock mode="diff" label="Schema" before={"a\nb"} after={"a\nc"} />);
+    const pre = container.querySelector("pre")!;
+    expect(pre.querySelectorAll("div")).toHaveLength(0);
+    expect(pre.querySelectorAll("[data-line]")).toHaveLength(3);
+  });
+
   it("diffs lines with the longest common subsequence", () => {
     expect(diffLines("a\nb\nc", "a\nc\nd")).toEqual([
       { kind: "same", text: "a" },
@@ -596,5 +754,9 @@ describe("Motion", () => {
     expect(ENTER_MOTION).toContain("motion-safe:starting:-translate-y-1.5");
     expect(ENTER_MOTION).toContain("motion-reduce:transition-opacity");
     expect(SCRIM_MOTION).toContain("transition-opacity");
+    // Toasts: Sonner's full-height slide is replaced by 6px (motion-safe only) and its opacity fade.
+    expect(TOAST_MOTION).toContain("data-[mounted=false]:transform-none!");
+    expect(TOAST_MOTION).toContain("motion-safe:data-[mounted=false]:translate-y-1.5!");
+    expect(TOAST_MOTION).toContain("duration-slow!");
   });
 });

@@ -69,8 +69,9 @@ export function CodeBlock(props: CodeBlockProps) {
       className={cn("max-h-code-block-height min-w-0 overflow-auto rounded elev-sunk py-2", FOCUS_RING, props.className)}
     >
       <pre className="min-w-fit type-mono">
+        {/* Each line is a span shown as a block (a pre holds phrasing content only). */}
         {lines.map((line, index) => (
-          <div key={index} data-line={line.kind} className={cn("flex px-3", props.mode === "diff" && LINE[line.kind])}>
+          <span key={index} data-line={line.kind} className={cn("flex px-3", props.mode === "diff" && LINE[line.kind])}>
             {props.mode === "diff" ? (
               <span aria-hidden="true" className="w-4 shrink-0 select-none">
                 {MARKER[line.kind]}
@@ -78,7 +79,7 @@ export function CodeBlock(props: CodeBlockProps) {
             ) : null}
             {SPOKEN[line.kind] && props.mode === "diff" ? <span className="sr-only">{SPOKEN[line.kind]}: </span> : null}
             <span className="whitespace-pre">{line.text === "" ? " " : line.text}</span>
-          </div>
+          </span>
         ))}
       </pre>
     </div>

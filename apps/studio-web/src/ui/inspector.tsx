@@ -1,7 +1,7 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { DotsThreeIcon, XIcon } from "@phosphor-icons/react";
-import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import tokens from "../design/tokens.json";
 import { Button } from "./button.tsx";
@@ -68,7 +68,9 @@ export interface InspectorLayoutProps {
 
 /** The content and, when something is selected, the inspector at its right with a resize handle between them. */
 export function InspectorLayout({ children, inspector, storageKey, className }: InspectorLayoutProps) {
-  const [width] = useState(() => readWidth(storageKey));
+  // The width the panel opens at: read from storage, and kept current as the user resizes, so closing and reopening
+  // the inspector keeps the last width.
+  const [width, setWidth] = useState(() => readWidth(storageKey));
   const panel = usePanelRef();
   const open = Boolean(inspector);
   return (
@@ -78,7 +80,9 @@ export function InspectorLayout({ children, inspector, storageKey, className }: 
       className={cn("flex min-h-0 min-w-0", className)}
       onLayoutChanged={(_layout, meta) => {
         if (!meta.isUserInteraction || !panel.current) return;
-        writeWidth(storageKey, panel.current.getSize().inPixels);
+        const next = parseInspectorWidth(String(panel.current.getSize().inPixels));
+        setWidth(next);
+        writeWidth(storageKey, next);
       }}
     >
       <Panel id="content" minSize={0} className="flex min-h-0 min-w-0 flex-col">
@@ -121,6 +125,18 @@ interface InspectorTab {
   label: string;
 }
 
+/** With tabs, the header's tab list and the body's tab panel share one Tabs.Root (so each tab controls its panel). */
+function TabsFrame({ tabs, children }: { tabs: InspectorProps["tabs"]; children: ReactNode }) {
+  if (!tabs) return <>{children}</>;
+  return (
+    <Tabs.Root value={tabs.value} onValueChange={(value) => tabs.onValueChange(String(value))} className="flex min-h-0 flex-1 flex-col">
+      {children}
+    </Tabs.Root>
+  );
+}
+
+const BODY_CLASS = "flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4";
+
 export interface InspectorProps {
   /** The object's type, on the kind line ("Step", "Data table"). */
   type: string;
@@ -147,6 +163,16 @@ export interface InspectorProps {
   onDiscard?: () => void;
   /** The selected item: focus returns to it when the inspector closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
+  /**
+   * Lets the page guard a change of selection: `handleRef.current.requestLeave(select)` runs `select` at once without
+   * unsaved edits, and otherwise asks "Discard changes?" first (Keep editing cancels the change).
+   */
+  handleRef?: Ref<InspectorHandle>;
+}
+
+export interface InspectorHandle {
+  /** Runs `then` now, or after the user discards the unsaved edits. */
+  requestLeave: (then: () => void) => void;
 }
 
 export function Inspector({
@@ -163,11 +189,13 @@ export function Inspector({
   onClose,
   onDiscard,
   returnFocusRef,
+  handleRef,
 }: InspectorProps) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
   const nameId = useId();
-  const footerId = useId();
+  // What discarding leads to: closing (null), or the page's change of selection.
+  const leaveTo = useRef<(() => void) | null>(null);
 
   // Opening moves focus in: to the panel, which reads the object's name. Tab then stays inside while it is open.
   useEffect(() => {
@@ -181,9 +209,31 @@ export function Inspector({
     setTimeout(() => returnFocusRef?.current?.focus(), 0);
   };
   const requestClose = () => {
+    leaveTo.current = null;
     if (unsavedCount > 0) setAsking(true);
     else close();
   };
+  useImperativeHandle(handleRef, () => ({
+    requestLeave: (then) => {
+      if (unsavedCount === 0) {
+        then();
+        return;
+      }
+      leaveTo.current = then;
+      setAsking(true);
+    },
+  }));
+
+  // Save removes the footer; if it held focus, focus would fall to the page and the trap and Esc would stop. It moves
+  // to the panel instead. (Removing a focused element fires no blur in browsers, so the flag survives the removal.)
+  const footerHadFocus = useRef(false);
+  const hasFooter = unsavedCount > 0;
+  useEffect(() => {
+    if (hasFooter || !footerHadFocus.current) return;
+    footerHadFocus.current = false;
+    const active = root?.ownerDocument.activeElement;
+    if (root && (!active || active === root.ownerDocument.body || !root.contains(active))) root.focus({ preventScroll: true });
+  }, [hasFooter, root]);
   const requestCloseRef = useRef(requestClose);
   requestCloseRef.current = requestClose;
 
@@ -212,28 +262,28 @@ export function Inspector({
       data-slot="inspector"
       className="flex h-full min-h-0 min-w-0 flex-col rounded-md elev-1 outline-hidden"
     >
-      <header className="flex flex-col gap-3 px-4 pt-4 pb-3">
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="type-caption text-text-muted">{type}</span>
-            <h2 id={nameId} className="truncate type-h2 text-text-primary" title={name}>
-              {name}
-            </h2>
-            {status ? <Tag status={status.status}>{status.word}</Tag> : null}
+      <TabsFrame tabs={tabs}>
+        <header className="flex flex-col gap-3 px-4 pt-4 pb-3">
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="type-caption text-text-muted">{type}</span>
+              <h2 id={nameId} className="truncate type-h2 text-text-primary" title={name}>
+                {name}
+              </h2>
+              {status ? <Tag status={status.status}>{status.word}</Tag> : null}
+            </div>
+            <div className="-mt-1 -mr-2 flex shrink-0 items-center">
+              {actions && actions.length > 0 ? (
+                <Menu
+                  align="end"
+                  trigger={<Button variant="ghost" size="dense" iconOnly icon={DotsThreeIcon} aria-label={`More actions for ${name}`} />}
+                  items={actions}
+                />
+              ) : null}
+              <Button variant="ghost" size="dense" iconOnly icon={XIcon} aria-label="Close the inspector" onClick={requestClose} />
+            </div>
           </div>
-          <div className="-mt-1 -mr-2 flex shrink-0 items-center">
-            {actions && actions.length > 0 ? (
-              <Menu
-                align="end"
-                trigger={<Button variant="ghost" size="dense" iconOnly icon={DotsThreeIcon} aria-label={`More actions for ${name}`} />}
-                items={actions}
-              />
-            ) : null}
-            <Button variant="ghost" size="dense" iconOnly icon={XIcon} aria-label="Close the inspector" onClick={requestClose} />
-          </div>
-        </div>
-        {tabs ? (
-          <Tabs.Root value={tabs.value} onValueChange={(value) => tabs.onValueChange(String(value))}>
+          {tabs ? (
             <Tabs.List aria-label={`${name} sections`} activateOnFocus className="flex min-w-0 gap-0.5 rounded elev-sunk p-0.5">
               {tabs.items.map((tab) => (
                 <Tabs.Tab
@@ -250,15 +300,29 @@ export function Inspector({
                 </Tabs.Tab>
               ))}
             </Tabs.List>
-          </Tabs.Root>
-        ) : null}
-      </header>
-      <div data-slot="inspector-body" className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
-        {children}
-      </div>
+          ) : null}
+        </header>
+        {tabs ? (
+          <Tabs.Panel value={tabs.value} data-slot="inspector-body" className={cn(BODY_CLASS, "rounded", FOCUS_RING)}>
+            {children}
+          </Tabs.Panel>
+        ) : (
+          <div data-slot="inspector-body" className={BODY_CLASS}>
+            {children}
+          </div>
+        )}
+      </TabsFrame>
       {unsavedCount > 0 ? (
-        <footer aria-labelledby={footerId} className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-border-1 bg-surface-1 px-4 py-3">
-          <span id={footerId} role="status" className="min-w-0 truncate type-caption text-text-secondary tabular-nums">
+        <footer
+          onFocus={() => {
+            footerHadFocus.current = true;
+          }}
+          onBlur={(event) => {
+            if (event.relatedTarget) footerHadFocus.current = false;
+          }}
+          className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-border-1 bg-surface-1 px-4 py-3"
+        >
+          <span role="status" className="min-w-0 truncate type-caption text-text-secondary tabular-nums">
             {fields}
           </span>
           <Button
@@ -274,7 +338,10 @@ export function Inspector({
       ) : null}
       <ConfirmDialog
         open={asking}
-        onOpenChange={setAsking}
+        onOpenChange={(next) => {
+          if (!next) leaveTo.current = null;
+          setAsking(next);
+        }}
         title="Discard changes?"
         consequence={`${fields[0]!.toUpperCase()}${fields.slice(1)} on ${name} will be lost.`}
         confirmLabel="Discard changes"
@@ -283,7 +350,10 @@ export function Inspector({
         objectName={name}
         onConfirm={() => {
           onDiscard?.();
-          close();
+          const then = leaveTo.current;
+          leaveTo.current = null;
+          if (then) then();
+          else close();
         }}
       />
     </aside>

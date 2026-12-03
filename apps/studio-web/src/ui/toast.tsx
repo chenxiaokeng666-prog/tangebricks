@@ -1,7 +1,7 @@
 import { ArrowCounterClockwiseIcon, CheckCircleIcon, WarningOctagonIcon, XIcon } from "@phosphor-icons/react";
 import { Toaster as SonnerToaster, toast as sonnerToast } from "sonner";
 import { Button } from "./button.tsx";
-import { ENTER_MOTION, cn } from "./lib/utils.ts";
+import { cn } from "./lib/utils.ts";
 
 // Toast (component-specs 13; Sonner): bottom right, for the results of the user's own actions. A reversible action
 // offers Undo in the toast ("Step deleted · Undo"); Undo calls the action's undo and closes the toast. A toast lasts 5s
@@ -9,7 +9,19 @@ import { ENTER_MOTION, cn } from "./lib/utils.ts";
 // announced politely, and Alt+T reaches them from the keyboard. Agent activity is not a toast: it is the Inbox pop-up.
 //
 // Sonner positions and stacks the toasts; the card is ours, an e3 surface. Its own styles are off (`unstyled`), and its
-// slide is kept within Studio's motion: the slow duration, and only the card's fade under reduced motion.
+// enter and exit follow Studio's depth motion (TOAST_MOTION): a fade plus 6px from below over the slow duration, in
+// place of Sonner's full-height slide; under reduced motion, the fade only.
+
+/**
+ * Classes on Sonner's toast element. Sonner's rules are unlayered, so these win with !important: the platinum focus
+ * ring; one transition (slow, ease-out); and, while a toast is entering (`data-mounted=false`) or the front toast is
+ * leaving (`data-removed=true`), no Sonner transform, only 6px down (motion-safe) and Sonner's opacity 0.
+ */
+export const TOAST_MOTION = [
+  "focus-visible:focus-ring! transition! duration-slow! ease-out!",
+  "data-[mounted=false]:transform-none! motion-safe:data-[mounted=false]:translate-y-1.5!",
+  "data-[removed=true]:data-[front=true]:transform-none! motion-safe:data-[removed=true]:data-[front=true]:translate-y-1.5!",
+].join(" ");
 
 /** How long a toast stays, in ms (component-specs 13). */
 export const TOAST_DURATION = 5000;
@@ -37,9 +49,7 @@ export function Toaster() {
       containerAriaLabel="Notifications"
       toastOptions={{
         unstyled: true,
-        // Sonner's own rules are unlayered, so these override them with !important: the platinum focus ring on a focused
-        // toast, and the slow duration for its slide.
-        className: "focus-visible:focus-ring! duration-slow!",
+        className: TOAST_MOTION,
       }}
     />
   );
@@ -49,7 +59,7 @@ function ToastCard({ id, message, description, undo, undoLabel = "Undo", tone = 
   const Icon = tone === "error" ? WarningOctagonIcon : CheckCircleIcon;
   return (
     <div className="w-full">
-      <div data-slot="toast" className={cn("flex w-full min-w-0 items-start gap-3 rounded-md py-3 pr-2 pl-3 elev-3", ENTER_MOTION)}>
+      <div data-slot="toast" className="flex w-full min-w-0 items-start gap-3 rounded-md py-3 pr-2 pl-3 elev-3">
         <Icon size={16} aria-hidden="true" className={cn("mt-0.5 shrink-0", tone === "error" ? "text-status-danger" : "text-status-ok")} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="type-body text-text-primary">{message}</p>

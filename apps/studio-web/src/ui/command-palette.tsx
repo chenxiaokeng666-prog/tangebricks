@@ -1,9 +1,10 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
-import { Command } from "cmdk";
+import { Command, defaultFilter } from "cmdk";
 import { useEffect, useRef, useState } from "react";
 import { WELL_CLASS } from "./input.tsx";
+import { isModalLayerOpen, registerOpenLayer } from "./lib/layers.ts";
 import { DIALOG_MOTION, SCRIM_MOTION, cn } from "./lib/utils.ts";
 
 // Command palette (component-specs 19; cmdk): Ctrl+K (Cmd+K on a Mac) opens it from anywhere. Empty, it shows recent
@@ -41,6 +42,14 @@ export interface CommandPaletteProps {
   /** Ctrl+K and Cmd+K open and close it; on by default. */
   hotkey?: boolean;
   placeholder?: string;
+}
+
+/**
+ * Only an item's label and the caller's keywords are searched: its cmdk value (group and id, for uniqueness) is not,
+ * so "pages" finds nothing just because Overview sits in the Pages group.
+ */
+function matchLabel(_value: string, search: string, keywords?: string[]): number {
+  return defaultFilter((keywords ?? []).join(" "), search, []);
 }
 
 const ITEM_CLASS = cn(
@@ -93,12 +102,16 @@ export function CommandPalette({
     if (!hotkey) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      // Ctrl+K does not open the palette over a sheet or a dialog; Esc closes those first.
+      if (!openRef.current && isModalLayerOpen("palette")) return;
       event.preventDefault();
       changeRef.current(!openRef.current);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hotkey]);
+
+  useEffect(() => (isOpen ? registerOpenLayer("palette") : undefined), [isOpen]);
 
   const run = (item: PaletteItem) => {
     change(false);
@@ -118,7 +131,7 @@ export function CommandPalette({
             className={cn("flex w-palette-width max-w-full flex-col rounded-md elev-4 outline-hidden", DIALOG_MOTION)}
           >
             <DialogPrimitive.Title className="sr-only">Command palette</DialogPrimitive.Title>
-            <Command label="Search Studio" shouldFilter={searching} vimBindings={false} loop className="flex min-h-0 flex-col">
+            <Command label="Search Studio" shouldFilter={searching} filter={matchLabel} vimBindings={false} loop className="flex min-h-0 flex-col">
               <div className="relative flex items-center p-2">
                 <MagnifyingGlassIcon size={16} aria-hidden="true" className="pointer-events-none absolute left-4.5 text-text-muted" />
                 <Command.Input

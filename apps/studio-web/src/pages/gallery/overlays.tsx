@@ -24,6 +24,7 @@ import { InboxPopups } from "../../ui/inbox-popup.tsx";
 import type { InboxArrival } from "../../ui/inbox-popup.tsx";
 import { Input } from "../../ui/input.tsx";
 import { Inspector, InspectorLayout } from "../../ui/inspector.tsx";
+import type { InspectorHandle } from "../../ui/inspector.tsx";
 import { Sheet, SheetSection } from "../../ui/sheet.tsx";
 import type { SheetConfirm } from "../../ui/sheet.tsx";
 import { Tag } from "../../ui/tag.tsx";
@@ -129,11 +130,19 @@ function InspectorStage() {
   const unsaved = draft.filter((value, index) => value !== values[index]).length;
   const recipientMissing = step?.id === "receipt" && (draft[0] ?? "").trim() === "";
 
-  const select = (id: string) => {
+  const inspectorHandle = useRef<InspectorHandle>(null);
+
+  const show = (id: string) => {
     setSelectedId(id);
     setDraft([...saved[id]!]);
     setTab("settings");
     returnRef.current = itemRefs.current[id] ?? null;
+  };
+  // Choosing another step with unsaved edits asks "Discard changes?" first, through the inspector.
+  const select = (id: string) => {
+    if (id === selectedId) return;
+    if (inspectorHandle.current) inspectorHandle.current.requestLeave(() => show(id));
+    else show(id);
   };
 
   return (
@@ -145,6 +154,7 @@ function InspectorStage() {
           step ? (
             <Inspector
               key={step.id}
+              handleRef={inspectorHandle}
               type={step.kind}
               name={step.name}
               status={step.status}
@@ -405,7 +415,12 @@ export function OverlaysGallery() {
         note="Select a step. Resize from its left edge (320-560px, remembered); Esc or close returns to the step."
         surface="page"
       >
-        <State component="inspector" state="default" label="Beside the content, with unsaved edits, a blocked save and the Discard changes confirm" wide>
+        <State
+          component="inspector"
+          state="default"
+          label="Beside the content, with unsaved edits, a blocked save, and Discard changes? before closing or switching steps"
+          wide
+        >
           <InspectorStage />
         </State>
       </Section>
