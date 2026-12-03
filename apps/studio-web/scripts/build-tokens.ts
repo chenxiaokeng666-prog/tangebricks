@@ -213,12 +213,31 @@ export function buildTokensCss(tokens: TokenGroup): string {
   section("Motion");
   const motion = tokens.motion;
   if (!isRecord(motion)) throw new Error("motion group is missing");
-  for (const [name, token] of tokensOf(motion.duration)) decl(`duration-${name}`, dimension(tokens, token.$value));
+  // Tailwind has no theme namespace for durations, so each one also becomes a `duration-<name>` utility.
+  const motionUtilities: string[] = [];
+  for (const [name, token] of tokensOf(motion.duration)) {
+    decl(`duration-${name}`, dimension(tokens, token.$value));
+    motionUtilities.push(`@utility duration-${name} {\n  transition-duration: var(--duration-${name});\n}`);
+  }
   for (const [name, token] of tokensOf(motion.ease)) {
     const v = resolveRef(tokens, token.$value);
     if (!Array.isArray(v) || v.length !== 4) throw new Error(`motion.ease.${name} must be four numbers`);
     decl(`ease-${name}`, `cubic-bezier(${v.map((n) => round(Number(n))).join(", ")})`);
   }
+  if (!isRecord(motion.press)) throw new Error("motion.press is missing");
+  decl("press-depth", dimension(tokens, motion.press.$value));
+  motionUtilities.push("@utility press {\n  translate: 0 var(--press-depth);\n}");
+
+  section("Focus ring (DESIGN.md: 2px platinum, offset 2px)");
+  const focus = tokens.focus;
+  if (!isRecord(focus) || !isRecord(focus.width) || !isRecord(focus.offset) || !isRecord(focus.color)) {
+    throw new Error("focus needs a width, an offset and a color");
+  }
+  decl("focus-ring-width", dimension(tokens, focus.width.$value));
+  decl("focus-ring-offset", dimension(tokens, focus.offset.$value));
+  decl("focus-ring-color", color(tokens, focus.color.$value));
+  const focusUtility =
+    "@utility focus-ring {\n  outline: var(--focus-ring-width) solid var(--focus-ring-color);\n  outline-offset: var(--focus-ring-offset);\n}";
 
   const utilities: string[] = [];
   for (const [level, token] of tokensOf(tokens.elevation)) {
@@ -250,8 +269,14 @@ export function buildTokensCss(tokens: TokenGroup): string {
     "/* Elevation (DESIGN.md Elevation & Depth): background plus ring, edge and shadow layers. */",
     utilities.join("\n\n"),
     "",
-    "/* Materials (DESIGN.md Colors): platinum is a vertical gradient, used only on actions and checked states. */",
+    "/* Materials (DESIGN.md Colors): platinum, a vertical gradient only on actions and checked states; raised, the secondary control fill. */",
     materials.join("\n\n"),
+    "",
+    "/* Motion (EXPERIENCE.md): duration-<name> sets a transition's duration; press moves a pressed button down. */",
+    motionUtilities.join("\n\n"),
+    "",
+    "/* Focus (DESIGN.md Do's): apply it under focus-visible, as `focus-visible:focus-ring`. */",
+    focusUtility,
     "",
   ].join("\n");
 }
