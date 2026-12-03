@@ -70,8 +70,10 @@ const DEFAULT_OUT = join(PRIVATE_BENCHMARK_DIR, "benchmark-v0.json");
 /**
  * The briefs run by default: our own, written for the segment (credit- or usage-billed AI SaaS). The ids are public slugs;
  * the brief, answers and review text stay in the private briefs folder. Older briefs stay on disk but are not run by default.
+ * Story 1.39 (owner decision 2026-12-03): invoice-intake is the one brief whose owner asks for agent access (API keys and
+ * an audit history), so lines 11 and 12 are tested on an app that needs them; added from iteration 6.
  */
-export const DEFAULT_BRIEF_IDS = ["grant-drafts", "repair-quotes", "lease-digest"] as const;
+export const DEFAULT_BRIEF_IDS = ["grant-drafts", "repair-quotes", "lease-digest", "invoice-intake"] as const;
 /** The brief whose deployed run change-live-app changes when --from-run is not given. */
 export const CHANGE_LIVE_APP_BRIEF: (typeof DEFAULT_BRIEF_IDS)[number] = "repair-quotes";
 const DEFAULT_MAX_BUDGET_USD = 10;

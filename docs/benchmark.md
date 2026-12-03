@@ -104,9 +104,16 @@ The briefs, the owner answers, the review files and the results are private. By 
 repository that git does not ignore, and any `--out` at the top level of `evidence/`. No committed file holds brief text.
 Each brief is a folder with `brief.md`, `answers.md` and (optionally) `review.json`.
 
-The default brief set is `DEFAULT_BRIEF_IDS`: three briefs we wrote for our segment, credit- or usage-billed AI SaaS.
+The default brief set is `DEFAULT_BRIEF_IDS`: four briefs we wrote for our segment, credit- or usage-billed AI SaaS.
 Each describes workspaces with teams, email sign-in, credits charged per AI action, a free plan with credits, records with
 relations and money or date fields, and one workflow. Older briefs stay on disk but are not run by default.
+
+One of them, `invoice-intake` (story 1.39, from iteration 6), is the brief whose owner asks for agent access: other
+programs file records with API keys, through the API or the MCP endpoint, and the owner needs an audit history of which
+key or person changed what. Lines 11 and 12 (the audit CLI, and a second agent through MCP) are scored on every brief
+as written, never marked not applicable; on the other three, whose owners never ask for agent access, an agent that
+leaves API keys out is following its brief. Until `invoice-intake` passes lines 11 and 12, nothing public claims that
+agents can connect to apps built with Tangebricks.
 
 ```sh
 node scripts/agent-bench.ts --env-file <outside-repo>/.env --state-dir <outside-repo>/bench-state               # the default set
