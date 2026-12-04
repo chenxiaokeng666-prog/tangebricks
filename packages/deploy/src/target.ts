@@ -525,6 +525,8 @@ export interface DeployBuildArtifactInput {
   actor?: string;
   deployId?: string;
   onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+  /** Story 8.10: called when a step begins its work (only the hosted sandbox target emits it). */
+  onStepStart?: ProvisionerStepStartListener;
   buildHash: string;
   codeHash?: string;
   graphHash?: string;
@@ -643,7 +645,22 @@ export interface ProvisionerDeploymentStep {
   status: "succeeded" | "skipped";
   summary: string;
   timestamp: string;
+  /** Story 8.10: when the step's work began and ended (ISO), and the difference in ms. Set by the hosted sandbox target. */
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
 }
+
+/** Story 8.10: a step that has begun its work. Its finish arrives later through `onStep` with the same `stepOrder`. */
+export interface ProvisionerDeploymentStepStart {
+  stepOrder: number;
+  stepName: string;
+  resourceKind: ProvisionerResourceAction["kind"];
+  resourceName: string;
+  startedAt: string;
+}
+
+export type ProvisionerStepStartListener = (step: ProvisionerDeploymentStepStart) => void | Promise<void>;
 
 export interface ProvisionerApplyInput extends ProvisionerPlanInput {
   graphs?: Record<string, string>;
@@ -661,6 +678,8 @@ export interface ProvisionerApplyInput extends ProvisionerPlanInput {
    */
   uploadSecrets?: Record<string, string>;
   onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+  /** Story 8.10: called when a step begins its work (only the hosted sandbox target emits it). */
+  onStepStart?: ProvisionerStepStartListener;
   /**
    * Called with the pre-migration bookmark as soon as it is taken, before any migration runs, so the caller can keep it
    * durably even if the deploy fails later. If it throws, the deploy stops before any migration.
@@ -808,6 +827,7 @@ export interface DeployProvisioner {
       actor?: string;
       deployId?: string;
       onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+      onStepStart?: ProvisionerStepStartListener;
     },
   ): Promise<ProvisionerApplyResult>;
   putGraph(
@@ -1662,6 +1682,7 @@ function normalizeApplyCallArguments(
     actor?: string;
     deployId?: string;
     onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+    onStepStart?: ProvisionerStepStartListener;
   },
 ): ProvisionerApplyInput {
   if (
@@ -1714,6 +1735,7 @@ function normalizeApplyCallArguments(
     schedules: artifact.schedules,
     secrets: artifact.secrets,
     onStep: options?.onStep ?? artifactWithMeta.onStep,
+    onStepStart: options?.onStepStart ?? artifactWithMeta.onStepStart,
   };
 }
 
@@ -1913,6 +1935,7 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
         actor?: string;
         deployId?: string;
         onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+        onStepStart?: ProvisionerStepStartListener;
       },
     ): Promise<ProvisionerApplyResult> {
       const input = normalizeApplyCallArguments(inputOrTargetOrArtifact, planOrArtifactOrTarget, artifactArg, optionsArg);
@@ -2471,6 +2494,11 @@ export interface HostedSandboxProvisionerOptions {
   platform?: SandboxDispatchPlatform;
   byocProvisioner?: DeployProvisioner;
   now?: () => number;
+  /**
+   * Story 8.10: the clock the deploy steps' start and finish times are read from (ms). Default: Date.now. Separate from
+   * `now`, which sets the platform's notion of the current day (quotas, expiry) and may be pinned by a caller.
+   */
+  clock?: () => number;
 }
 
 export type HostedSandboxProvisioner = DeployProvisioner;
@@ -2480,6 +2508,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
   if (options?.now) {
     platform.setNow(options.now);
   }
+  const clock = options?.clock ?? Date.now;
 
   function toExistingScriptState(record: SandboxWorkerRecord | null): CloudflareWorkerScriptState | null {
     if (!record || !record.buildHash) {
@@ -2560,6 +2589,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
         actor?: string;
         deployId?: string;
         onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+        onStepStart?: ProvisionerStepStartListener;
       },
     ): Promise<ProvisionerApplyResult> {
       const input = normalizeApplyCallArguments(inputOrTargetOrArtifact, planOrArtifactOrTarget, artifactArg, optionsArg);
@@ -2609,28 +2639,41 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const appliedActions: ProvisionerResourceAction[] = [];
       const steps: ProvisionerDeploymentStep[] = [];
       let stepOrder = 1;
-      const emitStep = async (
-        stepName: string,
-        resourceKind: ProvisionerResourceAction["kind"],
-        resourceName: string,
-        action: ProvisionerDeploymentStep["action"],
-        status: "succeeded" | "skipped",
-        summary: string,
-      ) => {
-        const step: ProvisionerDeploymentStep = {
+      // Story 8.10: a step is begun before its work (onStepStart) and finished after it (onStep), both timed by one clock.
+      // A step whose work throws is never finished: the caller sees its start and then the error.
+      const beginStep = async (stepName: string, resourceKind: ProvisionerResourceAction["kind"], resourceName: string) => {
+        const startedMs = clock();
+        const started = {
           stepOrder: stepOrder++,
           stepName,
           resourceKind,
           resourceName,
-          action,
-          status,
-          summary,
-          timestamp: new Date().toISOString(),
+          startedAt: new Date(startedMs).toISOString(),
         };
-        steps.push(step);
-        if (input.onStep) {
-          await input.onStep(step);
+        if (input.onStepStart) {
+          await input.onStepStart({ ...started });
         }
+        return async (action: ProvisionerDeploymentStep["action"], status: "succeeded" | "skipped", summary: string) => {
+          const finishedMs = Math.max(clock(), startedMs);
+          const finishedAt = new Date(finishedMs).toISOString();
+          const step: ProvisionerDeploymentStep = {
+            stepOrder: started.stepOrder,
+            stepName,
+            resourceKind,
+            resourceName,
+            action,
+            status,
+            summary,
+            timestamp: finishedAt,
+            startedAt: started.startedAt,
+            finishedAt,
+            durationMs: finishedMs - startedMs,
+          };
+          steps.push(step);
+          if (input.onStep) {
+            await input.onStep(step);
+          }
+        };
       };
 
       const nextCodeHash = input.codeHash ?? input.bundle.sha256;
@@ -2638,14 +2681,8 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const previewUrl = `https://${target.sandboxId}.sandbox.projectx.dev`;
 
       if (resolvedPlan.action === "noop" && existingRecord) {
-        await emitStep(
-          "d1_database",
-          "d1_database",
-          databaseName,
-          "noop",
-          "skipped",
-          `No changes — sandbox ${target.sandboxId} already at build ${input.buildHash.slice(0, 12)}`,
-        );
+        const finishNoop = await beginStep("d1_database", "d1_database", databaseName);
+        await finishNoop("noop", "skipped", `No changes — sandbox ${target.sandboxId} already at build ${input.buildHash.slice(0, 12)}`);
         return {
           target,
           deployId: input.deployId ?? "dep_sandbox_apply",
@@ -2677,6 +2714,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       }
 
       if (resolvedPlan.action === "hot_apply_graphs" && existingRecord) {
+        const finishHotApply = await beginStep("workflow_graphs", "graph", databaseName);
         const graphEntries = Object.entries(input.graphs ?? {});
         if (graphEntries.length > 0) {
           for (const [graphId, graphJson] of graphEntries) {
@@ -2706,10 +2744,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
         existingRecord.buildHash = input.buildHash;
         existingRecord.graphHash = nextGraphHash;
 
-        await emitStep(
-          "workflow_graphs",
-          "graph",
-          databaseName,
+        await finishHotApply(
           "hot_apply_graphs",
           "succeeded",
           `Live without redeploy — updated workflow graphs (${nextGraphHash.slice(0, 8)}) in ${databaseName}`,
@@ -2745,6 +2780,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
         };
       }
 
+      const finishDatabase = await beginStep("d1_database", "d1_database", databaseName);
       const dbRecord = await platform.ensureDatabase(target.sandboxId);
 
       if (!hadExistingDatabase) {
@@ -2754,13 +2790,14 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
           action: "create",
           summary: `Created isolated sandbox D1 database ${databaseName}`,
         });
-        await emitStep("d1_database", "d1_database", databaseName, "create", "succeeded", `Created isolated sandbox D1 database ${databaseName}`);
+        await finishDatabase("create", "succeeded", `Created isolated sandbox D1 database ${databaseName}`);
       } else {
-        await emitStep("d1_database", "d1_database", databaseName, "unchanged", "skipped", `Reused isolated sandbox D1 database ${databaseName}`);
+        await finishDatabase("unchanged", "skipped", `Reused isolated sandbox D1 database ${databaseName}`);
       }
 
       for (const mig of input.migrations ?? []) {
         if (!appliedMigrationNames.has(mig.name)) {
+          const finishMigration = await beginStep("d1_migrations", "d1_migration", mig.name);
           await platform.applyMigration(target.sandboxId, {
             name: mig.name,
             sql: mig.sql,
@@ -2772,26 +2809,28 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
             action: "create",
             summary: `Applied D1 migration ${mig.name} on ${databaseName}`,
           });
-          await emitStep("d1_migrations", "d1_migration", mig.name, "create", "succeeded", `Applied D1 migration ${mig.name} on ${databaseName}`);
+          await finishMigration("create", "succeeded", `Applied D1 migration ${mig.name} on ${databaseName}`);
         }
       }
 
       const existingQueueSet = new Set(existingRecord?.queues ?? []);
       for (const q of input.queues ?? []) {
         if (!existingQueueSet.has(q)) {
+          const finishQueue = await beginStep("queues", "queue", q);
           appliedActions.push({
             kind: "queue",
             name: q,
             action: "create",
             summary: `Ensured sandbox Queue ${q}`,
           });
-          await emitStep("queues", "queue", q, "create", "succeeded", `Ensured sandbox Queue ${q}`);
+          await finishQueue("create", "succeeded", `Ensured sandbox Queue ${q}`);
         }
       }
 
       const scriptChanged = !existingScript || (existingScript.codeHash ?? existingScript.sha256) !== nextCodeHash;
 
       let record: SandboxWorkerRecord;
+      const finishWorker = await beginStep("worker_bundle", "worker_script", scriptName);
       if (scriptChanged || !existingRecord) {
         record = await platform.putWorker({
           sandboxId: target.sandboxId,
@@ -2812,10 +2851,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
           action: scriptAction,
           summary: `Uploaded sandbox Worker ${scriptName} to dispatch namespace ${target.dispatchNamespace} (${record.versionId})`,
         });
-        await emitStep(
-          "worker_bundle",
-          "worker_script",
-          scriptName,
+        await finishWorker(
           scriptAction,
           "succeeded",
           `Uploaded sandbox Worker ${scriptName} to dispatch namespace ${target.dispatchNamespace} (${record.versionId})`,
@@ -2825,12 +2861,13 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
         record.buildHash = input.buildHash;
         record.codeHash = nextCodeHash;
         record.graphHash = nextGraphHash;
-        await emitStep("worker_bundle", "worker_script", scriptName, "unchanged", "skipped", `Sandbox Worker ${scriptName} unchanged (${record.versionId})`);
+        await finishWorker("unchanged", "skipped", `Sandbox Worker ${scriptName} unchanged (${record.versionId})`);
       }
 
       const graphChanged = (existingDb?.graphHash ?? existingRecord?.graphHash ?? null) !== nextGraphHash;
       const graphEntries = Object.entries(input.graphs ?? {});
       if (graphEntries.length > 0 && (graphChanged || !hadExistingDatabase)) {
+        const finishGraphs = await beginStep("workflow_graphs", "graph", databaseName);
         for (const [graphId, graphJson] of graphEntries) {
           await platform.putStoredGraph(target.sandboxId, APP_WORKSPACE, graphId, graphJson, nextGraphHash);
           appliedActions.push({
@@ -2840,10 +2877,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
             summary: `Stored workflow graph ${graphId} in sandbox D1 ${databaseName}`,
           });
         }
-        await emitStep(
-          "workflow_graphs",
-          "graph",
-          databaseName,
+        await finishGraphs(
           hadExistingDatabase ? "update" : "create",
           "succeeded",
           `Stored ${graphEntries.length} workflow graph(s) in sandbox D1 ${databaseName}`,
@@ -3063,6 +3097,7 @@ export class HostedSandboxTarget implements DeployProvisioner {
       actor?: string;
       deployId?: string;
       onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+      onStepStart?: ProvisionerStepStartListener;
     },
   ): Promise<ProvisionerApplyResult> {
     return this.provisioner.apply(inputOrTargetOrArtifact, planOrArtifactOrTarget, artifactArg, options);
@@ -3129,6 +3164,7 @@ export class HostedSandboxTarget implements DeployProvisioner {
       actor?: string;
       deployId?: string;
       onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+      onStepStart?: ProvisionerStepStartListener;
     },
   ): Promise<ProvisionerApplyResult> {
     return HostedSandboxTarget.defaultInstance.apply(inputOrTargetOrArtifact, planOrArtifactOrTarget, artifactArg, options);
@@ -3214,6 +3250,7 @@ export class ByocCloudflareTarget implements DeployProvisioner {
       actor?: string;
       deployId?: string;
       onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
+      onStepStart?: ProvisionerStepStartListener;
     },
   ): Promise<ProvisionerApplyResult> {
     return this.provisioner.apply(inputOrTargetOrArtifact, planOrArtifactOrTarget, artifactArg, options);
