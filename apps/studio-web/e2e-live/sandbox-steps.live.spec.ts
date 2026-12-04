@@ -152,7 +152,7 @@ test("sandbox deploy steps on the deployed Studio: every step's start and finish
   await listen(page, project);
   const deployed = await page.request.post(`/api/projects/${project}/sandbox/deploy`, { headers: { origin }, data: {} });
   expect(deployed.status(), await deployed.text()).toBe(200);
-  const first = (await deployed.json()) as { deployId: string; ok: boolean; steps: unknown[] };
+  const first = (await deployed.json()) as { deployId: string; ok: boolean; steps: Array<{ stepName: string; reportedStepOrder: number }> };
   await expect.poll(async () => (await framesOf(page, first.deployId)).at(-1)?.event, { timeout: 30_000 }).toBe("deploy_finished");
   const frames = await framesOf(page, first.deployId);
   const finished = checkOrder(frames);
@@ -160,6 +160,8 @@ test("sandbox deploy steps on the deployed Studio: every step's start and finish
   expect(names[0]).toBe("build");
   expect(names).toContain("d1_database");
   expect(names).toContain("worker_bundle");
+  // The response's steps name their number in the frames.
+  for (const step of first.steps) expect(finished.find((f) => f.stepOrder === step.reportedStepOrder)?.stepName).toBe(step.stepName);
   expect(frames.every((f) => f.project === project && f.envName === "preview")).toBe(true);
   const done = frames.at(-1)!;
   timings.firstDeploy = { durationMs: done.durationMs, steps: finished.map((f) => ({ step: f.stepName, status: f.step.status, durationMs: f.durationMs })) };

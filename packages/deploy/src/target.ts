@@ -651,16 +651,21 @@ export interface ProvisionerDeploymentStep {
   durationMs?: number;
 }
 
-/** Story 8.10: a step that has begun its work. Its finish arrives later through `onStep` with the same `stepOrder`. */
+/** Story 8.10: a step about to begin its work. Its finish arrives later through `onStep` with the same `stepOrder`. */
 export interface ProvisionerDeploymentStepStart {
   stepOrder: number;
   stepName: string;
   resourceKind: ProvisionerResourceAction["kind"];
   resourceName: string;
-  startedAt: string;
 }
 
-export type ProvisionerStepStartListener = (step: ProvisionerDeploymentStepStart) => void | Promise<void>;
+/**
+ * Story 8.10: called before a step's work. The step's start time is read only once it returned, so what it does is not
+ * part of the step's measured time; it may return a function that is then given that start time (ISO).
+ */
+export type ProvisionerStepStartListener = (
+  step: ProvisionerDeploymentStepStart,
+) => void | ((startedAt: string) => void) | Promise<void | ((startedAt: string) => void)>;
 
 export interface ProvisionerApplyInput extends ProvisionerPlanInput {
   graphs?: Record<string, string>;
@@ -2642,22 +2647,18 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       // Story 8.10: a step is begun before its work (onStepStart) and finished after it (onStep), both timed by one clock.
       // A step whose work throws is never finished: the caller sees its start and then the error.
       const beginStep = async (stepName: string, resourceKind: ProvisionerResourceAction["kind"], resourceName: string) => {
+        const order = stepOrder++;
+        // The start is read after the listener returned, and the finish before onStep is called: only the step's work
+        // is inside its measured time.
+        const giveStart = input.onStepStart ? await input.onStepStart({ stepOrder: order, stepName, resourceKind, resourceName }) : undefined;
         const startedMs = clock();
-        const started = {
-          stepOrder: stepOrder++,
-          stepName,
-          resourceKind,
-          resourceName,
-          startedAt: new Date(startedMs).toISOString(),
-        };
-        if (input.onStepStart) {
-          await input.onStepStart({ ...started });
-        }
+        const startedAt = new Date(startedMs).toISOString();
+        if (typeof giveStart === "function") giveStart(startedAt);
         return async (action: ProvisionerDeploymentStep["action"], status: "succeeded" | "skipped", summary: string) => {
           const finishedMs = Math.max(clock(), startedMs);
           const finishedAt = new Date(finishedMs).toISOString();
           const step: ProvisionerDeploymentStep = {
-            stepOrder: started.stepOrder,
+            stepOrder: order,
             stepName,
             resourceKind,
             resourceName,
@@ -2665,7 +2666,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
             status,
             summary,
             timestamp: finishedAt,
-            startedAt: started.startedAt,
+            startedAt,
             finishedAt,
             durationMs: finishedMs - startedMs,
           };

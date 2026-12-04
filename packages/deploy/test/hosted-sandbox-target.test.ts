@@ -388,12 +388,21 @@ describe("Story 8.10 — HostedSandboxTarget reports each step's start and finis
     };
   }
 
-  type Event = { kind: "start" | "finish"; stepOrder: number; stepName: string; startedAt?: string; finishedAt?: string; durationMs?: number; status?: string };
+  type Event = {
+    kind: "start" | "started" | "finish";
+    stepOrder: number;
+    stepName?: string;
+    startedAt?: string;
+    finishedAt?: string;
+    durationMs?: number;
+    status?: string;
+  };
 
   function listen(events: Event[]) {
     return {
-      onStepStart: (s: { stepOrder: number; stepName: string; startedAt: string }) => {
-        events.push({ kind: "start", stepOrder: s.stepOrder, stepName: s.stepName, startedAt: s.startedAt });
+      onStepStart: (s: { stepOrder: number; stepName: string }) => {
+        events.push({ kind: "start", stepOrder: s.stepOrder, stepName: s.stepName });
+        return (startedAt: string) => void events.push({ kind: "started", stepOrder: s.stepOrder, startedAt });
       },
       onStep: (s: { stepOrder: number; stepName: string; startedAt?: string; finishedAt?: string; durationMs?: number; status: string }) => {
         events.push({
@@ -418,17 +427,15 @@ describe("Story 8.10 — HostedSandboxTarget reports each step's start and finis
     const applied = await sandboxTarget.apply({ ...artifact, ...listen(events) }, target);
 
     expect(applied.steps.length).toBeGreaterThanOrEqual(3);
-    // start(n), finish(n), start(n+1), finish(n+1)...: no step starts before the previous one finished.
-    expect(events.length).toBe(applied.steps.length * 2);
+    // start(n), started(n) with its time, finish(n), then step n+1: no step starts before the previous one finished.
+    expect(events.length).toBe(applied.steps.length * 3);
     for (let i = 0; i < applied.steps.length; i += 1) {
-      const start = events[i * 2]!;
-      const finish = events[i * 2 + 1]!;
-      expect(start.kind).toBe("start");
-      expect(finish.kind).toBe("finish");
+      const [start, started, finish] = [events[i * 3]!, events[i * 3 + 1]!, events[i * 3 + 2]!];
+      expect([start.kind, started.kind, finish.kind]).toEqual(["start", "started", "finish"]);
       expect(start.stepOrder).toBe(i + 1);
       expect(finish.stepOrder).toBe(i + 1);
       expect(finish.stepName).toBe(start.stepName);
-      expect(finish.startedAt).toBe(start.startedAt);
+      expect(finish.startedAt).toBe(started.startedAt);
       expect(finish.durationMs).toBe(Date.parse(finish.finishedAt!) - Date.parse(finish.startedAt!));
       expect(finish.durationMs).toBeGreaterThan(0);
     }
@@ -443,6 +450,31 @@ describe("Story 8.10 — HostedSandboxTarget reports each step's start and finis
     }
   });
 
+  it("reporting stays out of a step's measured time: the start is read after onStepStart returned, the finish before onStep", async () => {
+    let now = Date.parse("2026-12-04T10:00:00.000Z");
+    const clock = () => now;
+    const platform = new SandboxDispatchPlatform();
+    const sandboxTarget = new HostedSandboxTarget({ platform, clock });
+    const artifact = await buildPresetDeployArtifact(b2bWorkspaceJson);
+
+    // Each listener "takes" 1000 ms of reporting; the work itself takes none on this clock.
+    const applied = await sandboxTarget.apply(
+      {
+        ...artifact,
+        onStepStart: async () => {
+          now += 1000;
+        },
+        onStep: async () => {
+          now += 1000;
+        },
+      },
+      target,
+    );
+
+    expect(applied.steps.length).toBeGreaterThan(1);
+    for (const step of applied.steps) expect(step.durationMs).toBe(0);
+  });
+
   it("a redeploy with no changes reports its real, short step list as skipped, with times", async () => {
     const platform = new SandboxDispatchPlatform();
     const sandboxTarget = new HostedSandboxTarget({ platform, clock: steppingClock() });
@@ -455,7 +487,7 @@ describe("Story 8.10 — HostedSandboxTarget reports each step's start and finis
     expect(again.action).toBe("noop");
     expect(again.steps).toHaveLength(1);
     expect(again.steps[0]).toMatchObject({ stepOrder: 1, status: "skipped", action: "noop", durationMs: 7 });
-    expect(events.map((e) => e.kind)).toEqual(["start", "finish"]);
+    expect(events.map((e) => e.kind)).toEqual(["start", "started", "finish"]);
   });
 
   it("a step whose work throws is begun but never finished, and the error reaches the caller", async () => {
@@ -469,7 +501,10 @@ describe("Story 8.10 — HostedSandboxTarget reports each step's start and finis
     const events: Event[] = [];
 
     await expect(sandboxTarget.apply({ ...artifact, ...listen(events) }, target)).rejects.toThrow("sandbox database could not be created");
-    expect(events).toEqual([{ kind: "start", stepOrder: 1, stepName: "d1_database", startedAt: expect.any(String) }]);
+    expect(events).toEqual([
+      { kind: "start", stepOrder: 1, stepName: "d1_database" },
+      { kind: "started", stepOrder: 1, startedAt: expect.any(String) },
+    ]);
   });
 
   it("callers that pass only onStep keep working, and the default clock is the wall clock", async () => {

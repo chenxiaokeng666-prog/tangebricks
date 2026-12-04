@@ -1650,6 +1650,8 @@ interface DeploymentStepPayload {
   startedAt?: string | null;
   finishedAt?: string | null;
   durationMs?: number | null;
+  /** Story 8.10: in a sandbox deploy's response, the step's number in the deploy frames and lastDeploy (build = 1). */
+  reportedStepOrder?: number | null;
 }
 
 export type DeployExecutionResponse =

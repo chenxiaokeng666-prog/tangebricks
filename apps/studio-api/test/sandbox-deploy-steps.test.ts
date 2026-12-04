@@ -20,7 +20,9 @@ import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import studioSecretVaultSql from "../migrations/0002_studio_secret_vault.sql?raw";
 import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";
 import approvalsSql from "../migrations/0006_approval_requests.sql?raw";
+import { addSandboxDeployTimingColumnsOnce } from "../src/blueprint-do.ts";
 import { StudioDeployRefusal, app as defaultApp, createStudioApiApp, ensureStudioD1Schema, resetStudioDeployTestState } from "../src/index.ts";
+import { SandboxDeployReporter } from "../src/sandbox-deploy-steps.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
@@ -265,6 +267,11 @@ describe("Story 8.10: the sandbox deploy reports its real steps with times", () 
     expect(deployed.body.ok).toBe(true);
     expect(Array.isArray(deployed.body.steps)).toBe(true);
     expect(deployed.body.steps[0]).toMatchObject({ stepOrder: 1, stepName: "d1_database", timestamp: expect.any(String), durationMs: expect.any(Number) });
+    // Review fix 7: each response step names its number in the frames and lastDeploy.
+    for (const step of deployed.body.steps as Array<{ stepOrder: number; stepName: string; reportedStepOrder: number }>) {
+      expect(step.reportedStepOrder).toBe(step.stepOrder + 1);
+      expect(stepFrames.find((f) => f.event === "step" && f.stepOrder === step.reportedStepOrder)?.stepName).toBe(step.stepName);
+    }
 
     // Rows: every step with its times, in order.
     const rows = await stepRows(deployId);
@@ -368,7 +375,14 @@ describe("Story 8.10: the sandbox deploy reports its real steps with times", () 
     expect(rows[1]!.duration_ms).toBeNull();
 
     const last = (await call(`/api/projects/${w.project}/sandbox`, { token: w.token, headers: { "x-org-id": w.orgId } })).body.lastDeploy;
-    expect(last).toMatchObject({ deployId: failure.deployId, status: "failed", finishedAt: null, durationMs: null });
+    expect(last).toMatchObject({
+      deployId: failure.deployId,
+      status: "failed",
+      finishedAt: null,
+      failedAt: failure.failedAt,
+      durationMs: failure.durationMs,
+      errorCode: "DEPLOY_FAILED",
+    });
   });
 
   it("a refusal carries the code and message the request answers with", async () => {
@@ -477,5 +491,160 @@ describe("Story 8.10: the sandbox deploy reports its real steps with times", () 
     const history = await call(`/api/projects/${w.project}/environments/preview/deployments`, { token: w.token, headers: { "x-org-id": w.orgId } });
     expect(history.status).toBe(200);
     expect(history.body.deployments[0].steps[0]).not.toHaveProperty("startedAt");
+  });
+
+  // --- Review fixes ---
+
+  it("fix 1 + 3: row writes are best effort and reporting is queued in order, drained before the deploy ends", async () => {
+    const sent: Array<Record<string, any>> = [];
+    let writes = 0;
+    const failingDb = {
+      prepare: () => ({
+        bind: () => ({
+          run: async () => {
+            writes += 1;
+            throw new Error("D1 is unavailable");
+          },
+        }),
+      }),
+    } as unknown as D1Like;
+    const reporter = new SandboxDeployReporter({
+      db: failingDb,
+      project: "p-best-effort",
+      deployId: "sbxdep_best_effort",
+      context: { sandboxId: "sbx-1", revision: 1, buildHash: "b", codeHash: "c", graphHash: "g" },
+      // A slow socket: each frame takes a while, yet the order holds and nothing waits for it inline.
+      broadcast: async (body) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        sent.push(body);
+      },
+    });
+    reporter.deployStarted(1_000);
+    const step = reporter.begin("data_schema", "data_schema", "db");
+    expect(sent).toEqual([]);
+    step.start(1_010);
+    reporter.finish(step.stepOrder, { action: "update", status: "succeeded", summary: "done" }, 1_030);
+    const timing = await reporter.deployFinished({ action: "create", url: "https://x", finishedMs: 1_050 });
+    expect(timing).toEqual({ startedAt: new Date(1_000).toISOString(), finishedAt: new Date(1_050).toISOString(), durationMs: 50 });
+    expect(sent.map((f) => f.event)).toEqual(["deploy_started", "step_started", "step", "deploy_finished"]);
+    expect(sent[2]).toMatchObject({ startedAt: new Date(1_010).toISOString(), durationMs: 20 });
+    expect(writes).toBe(4);
+  });
+
+  it("fix 1: a deploy whose step rows cannot be written still succeeds and sends every frame", async () => {
+    const w = await world("rows-fail");
+    await studioDb
+      .prepare(
+        `CREATE TRIGGER IF NOT EXISTS trg_test_810_no_steps BEFORE INSERT ON deployment_steps WHEN NEW.project_id = '${w.project}' BEGIN SELECT RAISE(ABORT, 'test: step rows refused'); END`,
+      )
+      .run();
+    try {
+      const socket = await openSocket(w);
+      const deployed = await call(`/api/projects/${w.project}/sandbox/deploy`, { token: w.token, headers: { "x-org-id": w.orgId }, body: {} });
+      expect(deployed.status, deployed.text).toBe(200);
+      socket.close();
+      const events = socket.deployFrames().map((f) => f.event);
+      expect(events[0]).toBe("deploy_started");
+      expect(events.at(-1)).toBe("deploy_finished");
+      expect(events.filter((e) => e === "step").length).toBeGreaterThan(3);
+    } finally {
+      await studioDb.prepare("DROP TRIGGER IF EXISTS trg_test_810_no_steps").run();
+    }
+  });
+
+  it("fix 4: a failure after the last step (the sandbox row) ends the deploy as failed, never running", async () => {
+    const w = await world("upsert-fail");
+    await studioDb
+      .prepare(
+        `CREATE TRIGGER IF NOT EXISTS trg_test_810_no_sandbox BEFORE INSERT ON studio_sandboxes WHEN NEW.project_id = '${w.project}' BEGIN SELECT RAISE(ABORT, 'test: sandbox row refused'); END`,
+      )
+      .run();
+    try {
+      const socket = await openSocket(w);
+      const failed = await call(`/api/projects/${w.project}/sandbox/deploy`, { token: w.token, headers: { "x-org-id": w.orgId }, body: {} });
+      expect(failed.status).toBe(500);
+      socket.close();
+      const frames = socket.deployFrames();
+      expect(frames.at(-1)).toMatchObject({ event: "deploy_failed", stepName: null, failedStep: null, error: { code: "DEPLOY_FAILED" } });
+      expect(frames.some((f) => f.event === "deploy_finished")).toBe(false);
+      // Every step finished, yet the deploy reads as failed.
+      const last = (await call(`/api/projects/${w.project}/sandbox`, { token: w.token, headers: { "x-org-id": w.orgId } })).body.lastDeploy;
+      expect(last.status).toBe("failed");
+      expect(last.steps.every((s: { finishedAt: string | null }) => s.finishedAt !== null)).toBe(true);
+    } finally {
+      await studioDb.prepare("DROP TRIGGER IF EXISTS trg_test_810_no_sandbox").run();
+    }
+  });
+
+  it("fix 5: deploy_finished is sent only after the audit write; when that throws, deploy_failed is sent, as the 500 says", async () => {
+    const w = await world("audit-fail");
+    await studioDb
+      .prepare(
+        `CREATE TRIGGER IF NOT EXISTS trg_test_810_no_audit BEFORE INSERT ON studio_audit_log WHEN NEW.action = 'sandbox.deploy' AND NEW.project_id = '${w.project}' BEGIN SELECT RAISE(ABORT, 'test: audit refused'); END`,
+      )
+      .run();
+    try {
+      const socket = await openSocket(w);
+      const failed = await call(`/api/projects/${w.project}/sandbox/deploy`, { token: w.token, headers: { "x-org-id": w.orgId }, body: {} });
+      expect(failed.status).toBe(500);
+      socket.close();
+      const events = socket.deployFrames().map((f) => f.event);
+      expect(events.at(-1)).toBe("deploy_failed");
+      expect(events).not.toContain("deploy_finished");
+      const last = (await call(`/api/projects/${w.project}/sandbox`, { token: w.token, headers: { "x-org-id": w.orgId } })).body.lastDeploy;
+      expect(last).toMatchObject({ status: "failed", finishedAt: null, errorCode: "DEPLOY_FAILED" });
+    } finally {
+      await studioDb.prepare("DROP TRIGGER IF EXISTS trg_test_810_no_audit").run();
+    }
+  });
+
+  it("fix 2: a timing column error other than duplicate-column leaves the database unmarked, so the next request retries", async () => {
+    const issued: string[] = [];
+    let failing = true;
+    const db = {
+      prepare: (sql: string) => ({
+        run: async () => {
+          issued.push(sql);
+          if (failing) throw new Error("D1_ERROR: database is locked");
+          throw new Error("D1_ERROR: duplicate column name: started_at: SQLITE_ERROR");
+        },
+      }),
+    } as unknown as D1Like;
+    await addSandboxDeployTimingColumnsOnce(db);
+    expect(issued).toHaveLength(3);
+    failing = false;
+    await addSandboxDeployTimingColumnsOnce(db);
+    expect(issued).toHaveLength(6);
+    // Every column is there now (duplicate-column): marked, no more ALTERs.
+    await addSandboxDeployTimingColumnsOnce(db);
+    expect(issued).toHaveLength(6);
+  });
+
+  it("fix 2: GET /sandbox does not fail when the timing columns are missing", async () => {
+    const w = await world("no-columns");
+    expect((await call(`/api/projects/${w.project}/sandbox/deploy`, { token: w.token, headers: { "x-org-id": w.orgId }, body: {} })).status).toBe(200);
+    await studioDb.prepare("ALTER TABLE deployment_steps DROP COLUMN duration_ms").run();
+    try {
+      const read = await call(`/api/projects/${w.project}/sandbox`, { token: w.token, headers: { "x-org-id": w.orgId } });
+      expect(read.status, read.text).toBe(200);
+      expect(read.body.sandbox).toMatchObject({ projectId: w.project });
+      expect(read.body.lastDeploy).toBeNull();
+    } finally {
+      await studioDb.prepare("ALTER TABLE deployment_steps ADD COLUMN duration_ms INTEGER").run();
+    }
+  });
+
+  it("fix 6: the read's index exists and the latest-deploy query uses it", async () => {
+    const index = await studioDb
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'deployment_steps_project_env_idx'")
+      .first<{ sql: string }>();
+    expect(index?.sql).toContain("(project_id, env_name, created_at)");
+    const plan = await studioDb
+      .prepare(
+        String.raw`EXPLAIN QUERY PLAN SELECT deploy_id FROM deployment_steps WHERE project_id = ? AND env_name = ? AND deploy_id LIKE 'sbxdep\_%' ESCAPE '\' ORDER BY created_at DESC, deploy_id DESC LIMIT 1`,
+      )
+      .bind("p", "preview")
+      .all<{ detail: string }>();
+    expect((plan.results ?? []).map((r) => r.detail).join(" ")).toContain("deployment_steps_project_env_idx");
   });
 });

@@ -531,6 +531,21 @@ CREATE TABLE IF NOT EXISTS deployment_steps (
   duration_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS deployment_steps_deploy_idx ON deployment_steps(deploy_id, step_order);
+CREATE INDEX IF NOT EXISTS deployment_steps_project_env_idx ON deployment_steps(project_id, env_name, created_at);
+CREATE TABLE IF NOT EXISTS sandbox_deploys (
+  deploy_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  sandbox_id TEXT NOT NULL,
+  env_name TEXT NOT NULL DEFAULT 'preview',
+  status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  failed_at TEXT,
+  duration_ms INTEGER,
+  error_code TEXT,
+  failed_step TEXT
+);
+CREATE INDEX IF NOT EXISTS sandbox_deploys_project_idx ON sandbox_deploys(project_id, started_at);
 
 CREATE TABLE IF NOT EXISTS onboarding_funnel_events (
   event_id TEXT PRIMARY KEY,
@@ -726,11 +741,7 @@ CREATE TABLE IF NOT EXISTS studio_sandboxes (
   d1_bytes_used INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
-  destroyed_at TEXT,
-  last_deploy_id TEXT,
-  last_deploy_started_at TEXT,
-  last_deploy_finished_at TEXT,
-  last_deploy_duration_ms INTEGER
+  destroyed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS studio_sandboxes_project_idx ON studio_sandboxes(project_id, status);
 CREATE INDEX IF NOT EXISTS studio_sandboxes_expires_idx ON studio_sandboxes(status, expires_at);
@@ -745,30 +756,38 @@ export const STUDIO_APPROVAL_REQUESTS_DDL: readonly string[] = [
 ];
 
 /**
- * Story 8.10: the step and deploy times, added to tables created before they existed (nullable, so old rows read as
- * null). Tables created now already have them; each column is added once per database per isolate, and a column that
- * is already there makes its ALTER fail, which is ignored.
+ * Story 8.10: the step times, added to deployment_steps tables created before they existed (nullable, so old rows read as
+ * null). Tables created now already have them. A database is marked done (per isolate) only when every ALTER either
+ * added its column or found it there already (a duplicate-column error); any other error leaves it unmarked, so the next
+ * request tries again.
  */
 const SANDBOX_DEPLOY_TIMING_COLUMNS: readonly string[] = [
   "ALTER TABLE deployment_steps ADD COLUMN started_at TEXT",
   "ALTER TABLE deployment_steps ADD COLUMN finished_at TEXT",
   "ALTER TABLE deployment_steps ADD COLUMN duration_ms INTEGER",
-  "ALTER TABLE studio_sandboxes ADD COLUMN last_deploy_id TEXT",
-  "ALTER TABLE studio_sandboxes ADD COLUMN last_deploy_started_at TEXT",
-  "ALTER TABLE studio_sandboxes ADD COLUMN last_deploy_finished_at TEXT",
-  "ALTER TABLE studio_sandboxes ADD COLUMN last_deploy_duration_ms INTEGER",
 ];
 const sandboxDeployTimingColumnsAdded = new WeakSet<object>();
 
-async function addSandboxDeployTimingColumnsOnce(db: D1Like): Promise<void> {
+function isDuplicateColumnError(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
+  return /duplicate column/i.test(message);
+}
+
+/** Exported for its test only. */
+export async function addSandboxDeployTimingColumnsOnce(db: D1Like): Promise<void> {
   if (sandboxDeployTimingColumnsAdded.has(db)) return;
+  let allPresent = true;
   for (const sql of SANDBOX_DEPLOY_TIMING_COLUMNS) {
-    await db
-      .prepare(sql)
-      .run()
-      .catch(() => {});
+    try {
+      await db.prepare(sql).run();
+    } catch (error) {
+      if (!isDuplicateColumnError(error)) {
+        allPresent = false;
+        console.error("deployment_steps timing column not added yet:", error instanceof Error ? error.message : error);
+      }
+    }
   }
-  sandboxDeployTimingColumnsAdded.add(db);
+  if (allPresent) sandboxDeployTimingColumnsAdded.add(db);
 }
 
 export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
@@ -840,6 +859,11 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
       "CREATE TABLE IF NOT EXISTS deployment_steps (step_id TEXT PRIMARY KEY, deploy_id TEXT NOT NULL, project_id TEXT NOT NULL, env_name TEXT NOT NULL, step_order INTEGER NOT NULL, step_name TEXT NOT NULL, resource_kind TEXT NOT NULL, resource_name TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, duration_ms INTEGER)",
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS deployment_steps_deploy_idx ON deployment_steps(deploy_id, step_order)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS deployment_steps_project_env_idx ON deployment_steps(project_id, env_name, created_at)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS sandbox_deploys (deploy_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, sandbox_id TEXT NOT NULL, env_name TEXT NOT NULL DEFAULT 'preview', status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')), started_at TEXT NOT NULL, finished_at TEXT, failed_at TEXT, duration_ms INTEGER, error_code TEXT, failed_step TEXT)",
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS sandbox_deploys_project_idx ON sandbox_deploys(project_id, started_at)"),
     db.prepare(
       "CREATE TABLE IF NOT EXISTS onboarding_funnel_events (event_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT, actor_id TEXT NOT NULL, step TEXT NOT NULL CHECK (step IN ('wizard_opened', 'template_link_clicked', 'token_submitted', 'verification_failed', 'verification_succeeded', 'token_disconnected')), metadata_json TEXT, created_at TEXT NOT NULL)",
     ),
@@ -896,7 +920,7 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS studio_beta_cohort_partners_cohort_idx ON studio_beta_cohort_partners(cohort_id, partner_type)"),
     db.prepare(
-      "CREATE TABLE IF NOT EXISTS studio_sandboxes (sandbox_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, org_id TEXT NOT NULL DEFAULT 'org_default', dispatch_namespace TEXT NOT NULL DEFAULT 'px-sandboxes', build_hash TEXT NOT NULL, code_hash TEXT NOT NULL, graph_hash TEXT NOT NULL, deployed_rev INTEGER NOT NULL DEFAULT 0, preview_url TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'promoted', 'destroyed')), daily_requests_used INTEGER NOT NULL DEFAULT 0, d1_rows_used INTEGER NOT NULL DEFAULT 0, d1_bytes_used INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, destroyed_at TEXT, last_deploy_id TEXT, last_deploy_started_at TEXT, last_deploy_finished_at TEXT, last_deploy_duration_ms INTEGER)",
+      "CREATE TABLE IF NOT EXISTS studio_sandboxes (sandbox_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, org_id TEXT NOT NULL DEFAULT 'org_default', dispatch_namespace TEXT NOT NULL DEFAULT 'px-sandboxes', build_hash TEXT NOT NULL, code_hash TEXT NOT NULL, graph_hash TEXT NOT NULL, deployed_rev INTEGER NOT NULL DEFAULT 0, preview_url TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'promoted', 'destroyed')), daily_requests_used INTEGER NOT NULL DEFAULT 0, d1_rows_used INTEGER NOT NULL DEFAULT 0, d1_bytes_used INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, destroyed_at TEXT)",
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS studio_sandboxes_project_idx ON studio_sandboxes(project_id, status)"),
     db.prepare("CREATE INDEX IF NOT EXISTS studio_sandboxes_expires_idx ON studio_sandboxes(status, expires_at)"),
