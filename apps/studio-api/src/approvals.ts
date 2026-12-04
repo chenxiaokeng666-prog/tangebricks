@@ -11,6 +11,8 @@
 // calls.
 
 import { sha256Hex } from "@tangebricks/assembler";
+import { classifyApprovalRisk } from "@tangebricks/blueprint";
+import type { InboxRisk } from "@tangebricks/blueprint";
 import type { D1Like } from "@tangebricks/sdk";
 import { recordStudioAuditLog } from "./auth.ts";
 import type { StudioCaller } from "./auth.ts";
@@ -52,6 +54,8 @@ export interface ApprovalRequestRecord {
   decidedAt: string | null;
   consumedAt: string | null;
   expiresAt: string;
+  /** AD-9: risky when it deploys production or runs a destructive migration, from what the request already records. */
+  risk: InboxRisk;
 }
 
 interface ApprovalRow {
@@ -139,6 +143,7 @@ function toRecord(row: ApprovalRow, nowMs: number): ApprovalRequestRecord {
     decidedAt: row.decided_at,
     consumedAt: row.consumed_at,
     expiresAt: row.expires_at,
+    risk: classifyApprovalRisk({ action: row.action, env: row.env || null, summary }),
   };
 }
 

@@ -57,6 +57,8 @@ import {
   summarizeProposalOps,
   toAssemblerBlueprint,
   toSdkEntity,
+  // AD-9: the one risk module, shared with the MCP server.
+  classifyApplyRisk,
 } from "@tangebricks/blueprint";
 import type { ProposalActor, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "@tangebricks/blueprint";
 import {
@@ -65,7 +67,6 @@ import {
   SERVER_INFO,
   ProjectOutOfScopeError,
   checkArguments,
-  classifyApplyRisk,
   createDurableObjectBlueprintClient,
   pinBlueprintClient,
   proposalRequiredError,
@@ -1253,6 +1254,20 @@ function resolveEffectiveAuthor(caller: StudioCaller): AuthorAttribution {
 }
 
 /** AD-V8 / AD-S10: true when the project has a live production deployment, so a direct edit would reach production. */
+/**
+ * Story 8.2 (AD-9): whether production is live, for the risk shown on a proposal (display only; the AD-V8 gate calls
+ * projectHasLiveProduction itself and is untouched). A failed lookup never fails the request: it is logged and answers
+ * null, which a new proposal reads as live (over-marking risk is the safe side) and a read leaves unknown.
+ */
+async function liveProductionForDescription(env: StudioApiEnv, orgId: string, project: string): Promise<boolean | null> {
+  try {
+    return await projectHasLiveProduction(env, orgId, project);
+  } catch (error) {
+    console.error("live production lookup failed; the proposal risk counts production as live:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
 async function projectHasLiveProduction(env: StudioApiEnv, orgId: string, project: string): Promise<boolean> {
   const environments = await listProjectDeployEnvironments(env.STUDIO_DB, {
     orgId,
@@ -2919,6 +2934,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ...(parsedBody.data.mode !== undefined || isAgentCaller ? { mode: effectiveMode } : {}),
       ...(parsedBody.data.proposalId !== undefined ? { proposalId: parsedBody.data.proposalId } : {}),
       ops: parsedBody.data.ops,
+      // AD-9: a proposal's stored risk counts a live production deployment, as the AD-V8 gate does.
+      ...(effectiveMode === "propose" && ((await liveProductionForDescription(c.env, authz.orgId, project)) ?? true) ? { liveProduction: true } : {}),
     };
 
     const response = await stub.fetch("http://blueprint-do/ops", {
@@ -3080,6 +3097,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         summary: body.summary ?? `Import API ${body.app} (${built.preview.selection.length} operation(s))`,
         ops: [built.op],
         mode: "propose",
+        ...(((await liveProductionForDescription(c.env, authz.orgId, project)) ?? true) ? { liveProduction: true } : {}),
       };
       const response = await getBlueprintStub(c.env, project).fetch("http://blueprint-do/proposals", {
         method: "POST",
@@ -3152,6 +3170,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (proposalId) {
       targetUrl.searchParams.set("proposalId", proposalId);
     }
+    // Story 8.2: an old proposal is described (and backfilled) with the real live-production answer when it is known.
+    const live = await liveProductionForDescription(c.env, authz.orgId, project);
+    if (live !== null) targetUrl.searchParams.set("liveProduction", live ? "1" : "0");
 
     const response = await stub.fetch(targetUrl.toString(), { method: "GET" });
     const body = (await response.json()) as Record<string, unknown>;
@@ -3249,6 +3270,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ...(parsedBody.data.proposalId !== undefined ? { proposalId: parsedBody.data.proposalId } : {}),
       ops: parsedBody.data.ops,
       mode: "propose",
+      // AD-9: a proposal's stored risk counts a live production deployment, as the AD-V8 gate does.
+      ...(((await liveProductionForDescription(c.env, authz.orgId, project)) ?? true) ? { liveProduction: true } : {}),
     };
 
     const response = await stub.fetch("http://blueprint-do/proposals", {

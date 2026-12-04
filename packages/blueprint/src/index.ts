@@ -126,8 +126,23 @@ export {
 } from "./issues.ts";
 export type { ActionableIssue, DocumentedErrorCode, IssueEnrichmentContext, RemediationOp } from "./issues.ts";
 
-export { evaluateProposalSelection, summarizeProposalOps } from "./proposals.ts";
-export type { ProposalActor, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "./proposals.ts";
+export { describeProposal, evaluateProposalSelection, summarizeProposalOps, withProposalDescription } from "./proposals.ts";
+export type { ProposalActor, ProposalDescription, ProposalReadContext, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "./proposals.ts";
+
+export {
+  DESTRUCTIVE_OP_KINDS,
+  MONEY_AFFECTING_BRICKS,
+  WORKFLOW_EDIT_OPS,
+  classifyApplyRisk,
+  classifyApprovalRisk,
+  classifyOpsSafety,
+  classifyProposalRisk,
+  isMoneyNodeType,
+} from "./risk.ts";
+export type { ApplyRisk, ApplyRiskOptions, InboxRisk } from "./risk.ts";
+
+export { genericChangeSentence, plainName, plainStepName, summarizeDiff } from "./summarize.ts";
+export type { PlainSummary } from "./summarize.ts";
 
 export {
   canonicalCodePayload,

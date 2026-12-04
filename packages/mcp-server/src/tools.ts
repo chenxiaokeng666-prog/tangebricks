@@ -11,9 +11,12 @@ import {
 import type { Catalog, ManifestNodeDefinition } from "@tangebricks/assembler";
 import {
   OP_TYPES,
+  WORKFLOW_EDIT_OPS,
   buildCatalogNodeRegistry,
   buildConflictActionableIssues,
   catalogForState,
+  classifyApplyRisk,
+  classifyOpsSafety,
   buildDeployBlockerActionableIssue,
   buildRuntimeStepActionableIssue,
   collectBlueprintActionableIssues,
@@ -24,6 +27,7 @@ import {
   semanticHash,
   toActionableIssue,
   toAssemblerBlueprint,
+  withProposalDescription,
 } from "@tangebricks/blueprint";
 import type { ActionableIssue, BlueprintState, BlueprintValidationError, IssueEnrichmentContext, Op, OpType, SemanticDiff } from "@tangebricks/blueprint";
 import { entitySchema, parseEntities, relationKeyHint, validateGraph } from "@tangebricks/sdk";
@@ -85,13 +89,9 @@ export interface Tool {
   run(context: ToolContext, args: never): Promise<ToolResult>;
 }
 
-/**
- * Story 3.1: set_assets replaces the script and markup served without the key on the app's public origin, so it needs a human.
- * Story 6.13: set_integration adds (or removes) an API imported from a spec, with the host it may call; also human-only.
- */
-export const DESTRUCTIVE_OP_KINDS = ["remove_brick", "remove_entity", "remove_workflow", "remove_node", "set_assets", "set_integration"] as const;
-
-export const MONEY_AFFECTING_BRICKS = ["credit-wallet", "subscription-plans", "metered-usage", "checkout-gateway"] as const;
+// AD-9: the risk rules live in packages/blueprint (risk.ts); they are re-exported here so existing imports keep working.
+export { DESTRUCTIVE_OP_KINDS, MONEY_AFFECTING_BRICKS, classifyApplyRisk, isMoneyNodeType } from "@tangebricks/blueprint";
+export type { ApplyRisk } from "@tangebricks/blueprint";
 
 export interface OpSafetyMetadata {
   destructiveHint: boolean;
@@ -1220,55 +1220,6 @@ const defineEntity: Tool = {
   },
 };
 
-/** True for a node type that belongs to a money brick (`credit-wallet.debit`, `checkout-gateway.*`, ...). */
-export function isMoneyNodeType(nodeType: unknown): boolean {
-  if (typeof nodeType !== "string") return false;
-  const brick = nodeType.split(".")[0] ?? "";
-  return (MONEY_AFFECTING_BRICKS as readonly string[]).includes(brick);
-}
-
-const WORKFLOW_EDIT_OPS = new Set(["update_node", "remove_node", "connect_edges", "disconnect_edge"]);
-
-function classifyOpsSafety(ops: ReadonlyArray<Record<string, unknown>>, currentState?: BlueprintState | null) {
-  const destructiveOps: string[] = [];
-  const moneyAffectingOps: string[] = [];
-  const destructiveSet = new Set<string>(DESTRUCTIVE_OP_KINDS);
-  const moneyBrickSet = new Set<string>(MONEY_AFFECTING_BRICKS);
-  // Workflows that already hold a money node: any edit to their nodes or wiring changes how money moves.
-  const moneyWorkflows = new Set((currentState?.workflows ?? []).filter((wf) => (wf.nodes ?? []).some((n) => isMoneyNodeType(n.type))).map((wf) => wf.id));
-  const asRecord = (v: unknown) => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
-
-  for (const op of ops) {
-    const t = typeof op.type === "string" ? op.type : "";
-    const id = typeof op.opId === "string" ? op.opId : t;
-    const targetBrick = typeof op.brickId === "string" ? op.brickId : typeof op.targetId === "string" ? op.targetId : "";
-    if (destructiveSet.has(t)) {
-      destructiveOps.push(targetBrick ? `${t}:${targetBrick}` : `${t}:${id}`);
-    }
-    if (moneyBrickSet.has(targetBrick)) {
-      moneyAffectingOps.push(`${t}:${targetBrick}`);
-      continue;
-    }
-    const workflowId = typeof op.workflowId === "string" ? op.workflowId : "";
-    if (t === "add_node" && isMoneyNodeType(asRecord(op.node).type)) {
-      moneyAffectingOps.push(`add_node:${String(asRecord(op.node).type)}`);
-    } else if (t === "update_node" && (isMoneyNodeType(op.nodeType) || isMoneyNodeType(asRecord(op.patch).type) || isMoneyNodeType(asRecord(op.node).type))) {
-      moneyAffectingOps.push(`update_node:${workflowId}`);
-    } else if (t === "add_workflow" && ((asRecord(op.workflow).nodes as unknown[] | undefined) ?? []).some((n) => isMoneyNodeType(asRecord(n).type))) {
-      moneyAffectingOps.push(`add_workflow:${String(asRecord(op.workflow).id)}`);
-    } else if (WORKFLOW_EDIT_OPS.has(t) && moneyWorkflows.has(workflowId)) {
-      moneyAffectingOps.push(`${t}:${workflowId} (holds a money node)`);
-    }
-  }
-
-  return {
-    destructiveHint: destructiveOps.length > 0,
-    moneyAffectingHint: moneyAffectingOps.length > 0,
-    destructiveOps,
-    moneyAffectingOps,
-  };
-}
-
 /** A semantic diff as names only (what was added, removed or changed), for an agent's proposal answer. */
 export function summarizeSemanticDiff(diff: SemanticDiff) {
   const label = (item: unknown): string => {
@@ -1312,45 +1263,15 @@ export function summarizeSemanticDiff(diff: SemanticDiff) {
   };
 }
 
-/** The reasons a direct (non-proposal) edit by an agent is refused (AD-V8). Empty means the edit is preview-safe. */
-export interface ApplyRisk {
-  risky: boolean;
-  reasons: string[];
-}
-
 /**
- * AD-V8: the one test for whether an agent may apply ops directly. An op on a money brick, a destructive op, a brick
- * upgrade (`set_metadata.catalogVersion`) or any edit to a project with a live production deployment (AD-S10 hot path)
- * must go through a proposal that an editor accepts in Studio.
+ * AD-9 in an MCP answer, kept small for the token budget: `risk` is present only when it is risky (absent means normal),
+ * and `plainSummary` only when it says something the proposal's `summary` does not. Studio's API always returns both.
  */
-export function classifyApplyRisk(
-  ops: ReadonlyArray<Record<string, unknown>>,
-  options: {
-    liveProduction?: boolean;
-    /** The project's current `metadata.catalogVersion`: a `set_metadata` with `replace: true` would drop it. */
-    currentCatalogVersion?: string | null;
-    /** The current blueprint: an edit inside a workflow that holds a money node is a money change. */
-    currentState?: BlueprintState | null;
-  } = {},
-): ApplyRisk {
-  const safety = classifyOpsSafety(ops, options.currentState);
-  const reasons: string[] = [];
-  for (const op of safety.moneyAffectingOps) reasons.push(`money setting: ${op}`);
-  for (const op of safety.destructiveOps) reasons.push(`destructive: ${op}`);
-  for (const op of ops) {
-    if (op.type !== "set_metadata") continue;
-    const metadata = op.metadata;
-    if (typeof metadata === "object" && metadata !== null && Object.prototype.hasOwnProperty.call(metadata, "catalogVersion")) {
-      reasons.push("brick upgrade: set_metadata.catalogVersion");
-    } else if (op.replace === true && options.currentCatalogVersion) {
-      // replace drops every metadata key it does not name, so it removes the pinned catalogVersion: a brick upgrade.
-      reasons.push("brick upgrade: set_metadata replace drops catalogVersion");
-    }
-  }
-  if (options.liveProduction) {
-    reasons.push("production: the project has a live production deployment, so a direct edit would reach it");
-  }
-  return { risky: reasons.length > 0, reasons };
+function describedForAgent(proposal: { summary?: string; plainSummary?: string; risk?: { level: "risky" | "normal"; reasons: string[] } }) {
+  return {
+    ...(proposal.plainSummary && proposal.plainSummary !== proposal.summary ? { plainSummary: proposal.plainSummary } : {}),
+    ...(proposal.risk?.level === "risky" ? { risk: proposal.risk } : {}),
+  };
 }
 
 /** The error an agent gets for a risky direct edit (AD-V8): a code, the reasons and the next step. */
@@ -1451,6 +1372,8 @@ const applyOpsTool: Tool = {
       ...(args.summary !== undefined ? { summary: args.summary } : {}),
       ops: args.ops,
       mode: effectiveMode,
+      // AD-9: a proposal's stored risk counts a live production deployment, as the gate does.
+      ...(effectiveMode === "propose" && hasLiveProduction && (await hasLiveProduction(args.project)) ? { liveProduction: true } : {}),
     });
 
     if (!applied.ok) {
@@ -1465,6 +1388,7 @@ const applyOpsTool: Tool = {
     }
 
     const safety = classifyOpsSafety(args.ops);
+    const proposal = applied.data.proposal ? withProposalDescription(applied.data.proposal) : undefined;
     const targetState = applied.data.proposedState ?? applied.data.state;
     const targetReadiness = applied.data.proposedReadiness ?? applied.data.readiness;
     const buildHash = targetState.bricks.length > 0 ? computeBlueprintBuildHash(targetState) : undefined;
@@ -1477,16 +1401,18 @@ const applyOpsTool: Tool = {
       ...(applied.data.status ? { status: applied.data.status } : {}),
       ...(applied.data.proposalId ? { proposalId: applied.data.proposalId } : {}),
       // A compact record: the full one (proposed state, readiness) is in Studio, where the proposal is reviewed.
-      ...(applied.data.proposal
+      ...(proposal
         ? {
             proposal: {
-              proposalId: applied.data.proposal.proposalId,
-              status: applied.data.proposal.status,
-              baseRev: applied.data.proposal.baseRev,
-              actor: applied.data.proposal.actor,
-              summary: applied.data.proposal.summary,
-              createdAt: applied.data.proposal.createdAt,
-              opIds: applied.data.proposal.ops.map((op) => op.opId),
+              proposalId: proposal.proposalId,
+              status: proposal.status,
+              baseRev: proposal.baseRev,
+              actor: proposal.actor,
+              summary: proposal.summary,
+              // AD-9: the same plain summary and risk Studio's Inbox shows for this proposal, trimmed for the token budget.
+              ...describedForAgent(proposal),
+              createdAt: proposal.createdAt,
+              opIds: proposal.ops.map((op) => op.opId),
             },
           }
         : {}),
@@ -3427,6 +3353,7 @@ const importApi: Tool = {
       error?: { code?: string; message?: string };
       proposalId?: string;
       status?: string;
+      proposal?: { summary?: string; plainSummary?: string; risk?: { level: "risky" | "normal"; reasons: string[] } };
       preview?: {
         specHash: string;
         format: string;
@@ -3449,6 +3376,8 @@ const importApi: Tool = {
       project: args.project,
       proposalId: payload.proposalId,
       status: payload.status ?? "pending",
+      // AD-9: the plain summary and risk Studio stored on the proposal.
+      ...(payload.proposal ? describedForAgent(payload.proposal) : {}),
       app: args.app,
       specHash: preview.specHash,
       format: preview.format,
