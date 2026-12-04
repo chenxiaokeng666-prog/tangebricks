@@ -11,12 +11,17 @@ import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { newProject } from "../e2e/shell-helpers.ts";
+import { retrying, retryWhenUnreachable } from "./session-retry.ts";
 
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
 test.skip(!liveUrl, "STUDIO_LIVE_URL is not set");
 // The local suite's Origin header is the local dev server's; the live host must see the browser's own.
 test.use({ baseURL: liveUrl, extraHTTPHeaders: {} });
+// A session check the server fails shows Retry (story 7.14 review); click it, as a visitor would.
+test.beforeEach(({ page }) => {
+  retryWhenUnreachable(page);
+});
 
 const path = (page: Page) => new URL(page.url()).pathname;
 const param = (page: Page, key: string) => new URL(page.url()).searchParams.get(key);
@@ -47,7 +52,12 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await page.getByTestId("auth-submit-button").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
   await newProject(page);
-  await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/overview`);
+  await expect
+    .poll(
+      retrying(page, () => path(page)),
+      { timeout: 30_000 },
+    )
+    .toBe(`/p/${project}/overview`);
 
   // A data table and a workflow to select.
   const seed = await page.request.post(`/api/projects/${project}/ops`, {
@@ -103,18 +113,23 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
 
   // Selections are in the path; reload keeps them.
   await page.goto(`/p/${project}/data`);
-  await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/data/invoices`);
+  await expect
+    .poll(
+      retrying(page, () => path(page)),
+      { timeout: 30_000 },
+    )
+    .toBe(`/p/${project}/data/invoices`);
   record("selection (table, automatic)", "/p/<project>/data", "replaced by /p/<project>/data/invoices");
   await page.getByTestId("sidebar-item-bricks").click();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/bricks`);
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/bricks`);
   await page.getByTestId("enabled-brick-card-dynamic-entities").click();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/bricks/dynamic-entities`);
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/bricks/dynamic-entities`);
   record("selection (brick)", "/p/<project>/bricks", "/p/<project>/bricks/dynamic-entities");
   await page.getByTestId("sidebar-item-workflows").click();
-  await expect.poll(() => path(page)).toMatch(new RegExp(`^/p/${project}/workflows`));
+  await expect.poll(retrying(page, () => path(page))).toMatch(new RegExp(`^/p/${project}/workflows`));
   await page.getByTestId("canvas-node-node-pick").click();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/workflows/wf-billing`);
-  await expect.poll(() => param(page, "step")).toBe("node-pick");
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/workflows/wf-billing`);
+  await expect.poll(retrying(page, () => param(page, "step"))).toBe("node-pick");
   record("selection (workflow step)", "/p/<project>/workflows", "/p/<project>/workflows/wf-billing?step=node-pick");
   await page.reload();
   await expect(page.getByTestId("sidebar-item-workflows")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
@@ -125,17 +140,17 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
 
   // Back and forward through the selections.
   await page.goBack();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/workflows`);
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/workflows`);
   await page.goBack();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/bricks/dynamic-entities`);
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/bricks/dynamic-entities`);
   await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page");
   await page.goBack();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/bricks`);
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/bricks`);
   await page.goForward();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/bricks/dynamic-entities`);
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/bricks/dynamic-entities`);
   await page.goForward();
   await page.goForward();
-  await expect.poll(() => param(page, "step")).toBe("node-pick");
+  await expect.poll(retrying(page, () => param(page, "step"))).toBe("node-pick");
   await expect(page.getByTestId("sidebar-item-workflows")).toHaveAttribute("aria-current", "page");
   record("back/forward", "step -> workflows -> brick -> bricks -> step", "each step restored");
 
@@ -143,18 +158,18 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await page.goto(`/p/${project}/data?tab=ledger`);
   await expect(page.getByTestId("data-subtab-ledger")).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   await page.getByTestId("data-subtab-browser").click();
-  await expect.poll(() => param(page, "tab")).toBe("browser");
+  await expect.poll(retrying(page, () => param(page, "tab"))).toBe("browser");
   await page.reload();
   await expect(page.getByTestId("data-subtab-browser")).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   record("tab", "/p/<project>/data?tab=browser", "browser sub-tab after reload");
   await page.goto(`/p/${project}/data?tab=records&bogus=1`);
   await expect(page.getByTestId("data-subtab-schema")).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
-  await expect.poll(() => new URL(page.url()).search).toBe("");
+  await expect.poll(retrying(page, () => new URL(page.url()).search)).toBe("");
   record("invalid search", "/p/<project>/data?tab=records&bogus=1", "schema sub-tab; URL corrected to no search");
   await page.goto(`/p/${project}/workflows?drawer=logs`);
   await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("logs-level-pill-error").click();
-  await expect.poll(() => param(page, "logLevel")).toBe("error");
+  await expect.poll(retrying(page, () => param(page, "logLevel"))).toBe("error");
   await page.reload();
   await expect(page.getByTestId("logs-level-pill-error")).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
   expect(param(page, "drawer")).toBe("logs");
@@ -162,7 +177,7 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await page.goto(`/p/${project}/overview?healthWindow=24h`);
   await expect(page.getByTestId("health-window-7d")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("health-window-7d").click();
-  await expect.poll(() => param(page, "healthWindow")).toBe("7d");
+  await expect.poll(retrying(page, () => param(page, "healthWindow"))).toBe("7d");
   await page.reload();
   await expect(page.getByTestId("health-window-7d")).toBeVisible({ timeout: 30_000 });
   expect(param(page, "healthWindow")).toBe("7d");
@@ -211,10 +226,15 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   expect(param(page, "proposal")).toBe(proposalId);
   await page.getByTestId("proposal-exit-review").click();
   await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
-  await expect.poll(() => param(page, "proposal")).toBeNull();
+  await expect.poll(retrying(page, () => param(page, "proposal"))).toBeNull();
   await page.goto(`/p/${project}/bricks?proposal=prop_does_not_exist`);
   await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
-  await expect.poll(() => param(page, "proposal"), { timeout: 30_000 }).toBeNull();
+  await expect
+    .poll(
+      retrying(page, () => param(page, "proposal")),
+      { timeout: 30_000 },
+    )
+    .toBeNull();
   record("proposal review", "/p/<project>/bricks?proposal=<id>", "review bar after reload; closing drops the param; unknown id dropped");
 
   // Old links redirect with a replace.
@@ -225,7 +245,12 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
     [`/?nav=connected&project=${project}`, new RegExp(`^/o/${org}/connected$`), "/?nav=connected&project=<project>"],
   ] as const) {
     await page.goto(from);
-    await expect.poll(() => path(page), { timeout: 30_000 }).toMatch(expected);
+    await expect
+      .poll(
+        retrying(page, () => path(page)),
+        { timeout: 30_000 },
+      )
+      .toMatch(expected);
     expect(param(page, "nav")).toBeNull();
     record("old link", label, `redirected to ${path(page).replace(project, "<project>").replace(org, "<org>")}${new URL(page.url()).search}`);
   }
@@ -245,14 +270,20 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   }
   await page.getByTestId("not-found-home-link").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => path(page)).toMatch(/^\/p\/[^/]+\/overview$/);
+  await expect.poll(retrying(page, () => path(page))).toMatch(/^\/p\/[^/]+\/overview$/);
   record("not found", "home link", "back to a project's Overview");
 
   // Signed out: a deep link signs in and comes back to it.
   const context = await browser.newContext({ baseURL: liveUrl });
   const fresh = await context.newPage();
+  retryWhenUnreachable(fresh);
   await fresh.goto(`/p/${project}/workflows/wf-billing?step=node-pick`);
-  await expect(fresh).toHaveURL(/\/sign-in\?redirect=/, { timeout: 30_000 });
+  await expect
+    .poll(
+      retrying(fresh, () => path(fresh)),
+      { timeout: 30_000 },
+    )
+    .toBe("/sign-in");
   await fresh.getByTestId("auth-email-input").fill(email);
   await fresh.getByTestId("auth-password-input").fill(password);
   await fresh.getByTestId("auth-submit-button").click();

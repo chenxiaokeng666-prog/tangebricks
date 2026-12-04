@@ -147,9 +147,15 @@ export const signInSearchSchema = z.object({
     .transform((v): string | undefined => (typeof v === "string" && isSafeRedirect(v) ? v : undefined)),
 });
 
-/** A path inside Studio to return to after sign-in: same origin only, and never the sign-in page itself. */
+/**
+ * A path inside Studio to return to after sign-in: same origin only, and never the sign-in page itself. A backslash
+ * anywhere, or any control character (a tab, CR or LF, which browsers strip from URLs, so `/<tab>/evil.example` would
+ * become `//evil.example`), is refused (story 7.14 review).
+ */
 export function isSafeRedirect(path: string): boolean {
-  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") && !path.startsWith(SIGN_IN_PATH);
+  // Any code point below 0x20, DEL, or a backslash.
+  for (const ch of path) if (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f || ch === "\\") return false;
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith(SIGN_IN_PATH);
 }
 
 /**

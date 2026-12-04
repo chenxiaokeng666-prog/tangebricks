@@ -13,6 +13,7 @@ import { forgetPlaces, rememberPlace, rememberedPlace } from "../src/shell/sideb
 import { finishSignOut, isSigningOut, signOutEverywhere, wipeClientState } from "../src/shell/sign-out.ts";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
+import { Toaster, toast } from "../src/ui/toast.tsx";
 import { useLiveProjectSync } from "../src/useLiveProjectSync.ts";
 import { openMenu } from "./top-bar-helpers.ts";
 
@@ -117,6 +118,7 @@ describe("signing out", () => {
     });
     const toSignIn = vi.fn(() => {
       order.push(`sign-in (user ${useStudioStore.getState().user?.id ?? "none"}, signing out ${isSigningOut()})`);
+      return true;
     });
 
     const result = await signOutEverywhere({ queryClient, toSignIn, request });
@@ -144,11 +146,13 @@ describe("signing out", () => {
   it("a failed sign-out (offline or 5xx) changes nothing: the user, the cache, the places and the storage stay", async () => {
     const queryClient = new QueryClient();
     leaveTraces(queryClient);
-    const toSignIn = vi.fn();
-    const result = await signOutEverywhere({ queryClient, toSignIn, request: () => Promise.reject(new TypeError("Failed to fetch")) });
+    const toSignIn = vi.fn(() => true);
+    const onFailed = vi.fn();
+    const result = await signOutEverywhere({ queryClient, toSignIn, onFailed, request: () => Promise.reject(new TypeError("Failed to fetch")) });
 
     expect(result).toEqual({ ok: false, error: "Failed to fetch" });
     expect(toSignIn).not.toHaveBeenCalled();
+    expect(onFailed).toHaveBeenCalledWith("Failed to fetch");
     expect(isSigningOut()).toBe(false);
     expect(useStudioStore.getState().user?.id).toBe("usr_1");
     expect(useStudioStore.getState().projects).toHaveLength(1);
@@ -160,7 +164,7 @@ describe("signing out", () => {
 
   it("calls Better Auth's sign-out and treats a 5xx as not signed out", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ message: "boom" }), { status: 500 }));
-    const result = await signOutEverywhere({ queryClient: null, toSignIn: vi.fn() });
+    const result = await signOutEverywhere({ queryClient: null, toSignIn: () => true });
     expect(result).toEqual({ ok: false, error: "boom" });
     expect(fetchSpy).toHaveBeenCalledWith("/api/auth/sign-out", expect.objectContaining({ method: "POST", credentials: "include" }));
     expect(useStudioStore.getState().user?.id).toBe("usr_1");
@@ -169,25 +173,106 @@ describe("signing out", () => {
   it("a second click while one runs shares it: one request", async () => {
     let release: () => void = () => undefined;
     const request = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
-    const first = signOutEverywhere({ queryClient: null, toSignIn: vi.fn(), request });
-    const second = signOutEverywhere({ queryClient: null, toSignIn: vi.fn(), request });
+    const first = signOutEverywhere({ queryClient: null, toSignIn: () => true, request });
+    const second = signOutEverywhere({ queryClient: null, toSignIn: () => true, request });
     release();
     expect(await first).toEqual({ ok: true });
     expect(await second).toEqual({ ok: true });
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("a failed request reports once, however many clicks shared it", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const request = () => new Promise<void>((_, reject) => (fail = reject));
+    const onFailedFirst = vi.fn();
+    const onFailedSecond = vi.fn();
+    const first = signOutEverywhere({ queryClient: null, toSignIn: () => true, request, onFailed: onFailedFirst });
+    const second = signOutEverywhere({ queryClient: null, toSignIn: () => true, request, onFailed: onFailedSecond });
+    fail(new Error("offline"));
+    expect(await first).toEqual({ ok: false, error: "offline" });
+    expect(await second).toEqual({ ok: false, error: "offline" });
+    expect(onFailedFirst).toHaveBeenCalledTimes(1);
+    expect(onFailedSecond).not.toHaveBeenCalled();
+  });
+
+  it("with no router to show the sign-in page, the sign-out ends itself: the flag does not outlive it", async () => {
+    const result = await signOutEverywhere({ queryClient: null, toSignIn: () => false, request: async () => undefined });
+    expect(result).toEqual({ ok: true });
+    expect(isSigningOut()).toBe(false);
+  });
+
+  it("the next sign-in clears the flag, whichever page it happens on", () => {
+    wipeClientState(null);
+    expect(isSigningOut()).toBe(true);
+    useStudioStore.getState().setAuth({ id: "usr_2", email: "b@example.com", name: "B" }, []);
+    expect(isSigningOut()).toBe(false);
+  });
+
+  it("dismisses the old session's toasts", async () => {
+    render(<Toaster />);
+    act(() => {
+      toast("Saved revision r12");
+    });
+    expect(await screen.findByText("Saved revision r12")).toBeTruthy();
+    act(() => wipeClientState(null));
+    await waitFor(() => expect(screen.queryByText("Saved revision r12")).toBeNull());
+  });
+
+  it("drops the answer of a request the old session started (session epoch)", async () => {
+    const epochBefore = useStudioStore.getState().sessionEpoch;
+    let answer: (value: Response) => void = () => undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      (input) =>
+        new Promise<Response>((resolve) => {
+          if (String(input).includes("/activity")) answer = resolve;
+          else resolve(new Response("{}", { status: 404 }));
+        }),
+    );
+    const loading = useStudioStore.getState().loadProjectActivity();
+    await waitFor(() => expect(answer).not.toBe(undefined));
+    wipeClientState(null);
+    expect(useStudioStore.getState().sessionEpoch).toBe(epochBefore + 1);
+    answer(new Response(JSON.stringify({ events: [{ id: "evt_old", summary: "the old account's change" }] }), { status: 200 }));
+    expect(await loading).toEqual([]);
+    expect(useStudioStore.getState().activityFeed).toEqual([]);
+    expect(useStudioStore.getState().user).toBeNull();
+  });
+
+  it("drops a commit's answer that lands after the sign-out: no project state, revisions or error come back", async () => {
+    let answer: (value: Response) => void = () => undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const committing = useStudioStore.getState().commitOps([{ type: "enable_brick", brickId: "audit-trail", config: {} }], "Turn on audit trail");
+    wipeClientState(null);
+    answer(new Response(JSON.stringify({ error: { code: "INTERNAL", message: "boom" } }), { status: 500 }));
+    const result = await committing;
+    expect(result.ok).toBe(false);
+    const state = useStudioStore.getState();
+    expect(state.projectState).toBeNull();
+    expect(state.revisions).toEqual([]);
+    expect(state.mutationError).toBeNull();
+    expect(state.isMutating).toBe(false);
+  });
+
   it("closes the live project WebSocket", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
-    const sockets: Array<{ url: string; close: ReturnType<typeof vi.fn> }> = [];
+    const sockets: FakeSocket[] = [];
+    // A socket that, like a real one, tells its close listeners when it closes: a close that set off a reconnect
+    // would show up as a second socket.
     class FakeSocket {
       url: string;
-      close = vi.fn();
+      readyState = 1;
+      listeners: Record<string, Array<() => void>> = {};
+      close = vi.fn(() => {
+        this.readyState = 3;
+        for (const listener of this.listeners.close ?? []) listener();
+      });
       constructor(url: string) {
         this.url = url;
         sockets.push(this);
       }
-      addEventListener() {}
+      addEventListener(type: string, listener: () => void) {
+        (this.listeners[type] ??= []).push(listener);
+      }
     }
     vi.stubGlobal("WebSocket", FakeSocket);
     function Live() {
@@ -199,6 +284,9 @@ describe("signing out", () => {
     expect(sockets[0]!.url).toContain("/api/projects/acme-saas/ws");
     act(() => wipeClientState(null));
     expect(sockets[0]!.close).toHaveBeenCalledTimes(1);
+    expect(sockets[0]!.readyState).toBe(3);
+    // the reconnect delay is at most 2s; nothing reconnects
+    await new Promise((resolve) => setTimeout(resolve, 2_200));
     expect(sockets).toHaveLength(1);
     vi.unstubAllGlobals();
   });
@@ -245,11 +333,29 @@ describe("Sign out in the shell", () => {
     expect(screen.getByTestId("studio-topbar")).toBeTruthy();
     expect(queryClient.getQueryData(["p", "acme-saas", "revisions"])).toBeDefined();
 
+    // one toast for the failed request
+    expect(screen.getAllByText("Couldn't sign out")).toHaveLength(1);
+
     // Retry, now that the server answers: signed out, everything wiped.
     fail = false;
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(useStudioStore.getState().user).toBeNull());
     expect(signOutCalls).toHaveLength(2);
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+  });
+});
+
+describe("the sign-in route ends the sign-out", () => {
+  it("clears the no-redirect flag once it shows signed out", async () => {
+    const { createMemoryHistory, createRouter, RouterProvider } = await import("@tanstack/react-router");
+    const { routeTree } = await import("../src/routeTree.gen.ts");
+    window.__STUDIO_BOOTSTRAP__ = { user: null };
+    wipeClientState(null);
+    expect(isSigningOut()).toBe(true);
+    const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/sign-in"] }) });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByTestId("auth-screen")).toBeTruthy();
+    expect(isSigningOut()).toBe(false);
+    delete window.__STUDIO_BOOTSTRAP__;
   });
 });

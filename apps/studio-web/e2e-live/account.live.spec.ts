@@ -7,12 +7,17 @@
 //
 // Set STUDIO_LIVE_ACCOUNT_RESULT to a file path to have the run's observations written there as JSON (the host is not
 // in it). The production build has no store hook, so every check reads the URL, the page and the API, as a visitor would.
+//
+// A session check the server fails (a 5xx; studio-api has known intermittent ones) shows "Studio couldn't reach the
+// server" with Retry, not the sign-in page (story 7.14 review). This spec clicks Retry when it sees that, as a visitor
+// would, and counts the times in the result; it never reads that state as signed out.
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, request, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { newProject } from "../e2e/shell-helpers.ts";
+import { retryWhenUnreachable, waitForUrl } from "./session-retry.ts";
 
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
@@ -47,10 +52,15 @@ test("the account menu and sign-out on the deployed Studio", async ({ page }) =>
   const origin = new URL(liveUrl!).origin;
   const rows: Row[] = [];
   const record = (row: string, result: string) => rows.push({ row, result });
+  const retries = retryWhenUnreachable(page);
+  let seen500 = 0;
+  page.on("response", (res) => {
+    if (res.url().endsWith("/api/auth/me") && res.status() >= 500) seen500 += 1;
+  });
 
   // Sign up and create a project with a workflow, so there is a deep link to come back to.
   await page.goto(`/?newProject=${project}`);
-  await expect(page).toHaveURL(/\/sign-in\?redirect=/, { timeout: 30_000 });
+  await waitForUrl(page, (p) => path(p), "/sign-in");
   await page.getByTestId("auth-tab-signup").click();
   await page.getByTestId("auth-name-input").fill("Account Live");
   await page.getByTestId("auth-email-input").fill(email);
@@ -58,7 +68,7 @@ test("the account menu and sign-out on the deployed Studio", async ({ page }) =>
   await page.getByTestId("auth-submit-button").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
   await newProject(page);
-  await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/overview`);
+  await waitForUrl(page, (p) => path(p), `/p/${project}/overview`);
   const seed = await page.request.post(`/api/projects/${project}/ops`, {
     headers: { origin },
     data: {
@@ -88,7 +98,7 @@ test("the account menu and sign-out on the deployed Studio", async ({ page }) =>
   await page.goto(`/p/${project}/overview`);
   await expect(page.getByTestId("view-overview")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("sidebar-item-bricks").click();
-  await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/bricks`);
+  await waitForUrl(page, (p) => path(p), `/p/${project}/bricks`);
   const trigger = page.getByTestId("account-menu-trigger");
   await expect(trigger).toHaveAccessibleName("Account: Account Live");
   await trigger.click();
@@ -109,7 +119,7 @@ test("the account menu and sign-out on the deployed Studio", async ({ page }) =>
   const oldCookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   expect(await meWith(oldCookie)).toBe(200);
   await menu.getByTestId("account-sign-out").click();
-  await expect.poll(() => pathAndSearch(page), { timeout: 30_000 }).toBe("/sign-in");
+  await waitForUrl(page, (p) => pathAndSearch(p), "/sign-in");
   await expect(page.getByTestId("auth-screen")).toBeVisible();
   record("sign out", "/p/<project>/bricks -> Sign out -> /sign-in (no redirect param), sign-in form shown");
   const after = await meWith(oldCookie);
@@ -125,33 +135,37 @@ test("the account menu and sign-out on the deployed Studio", async ({ page }) =>
     }).observe(document.documentElement, { childList: true, subtree: true });
   }, PROJECT_DATA);
   await page.goBack();
-  await expect.poll(() => pathAndSearch(page), { timeout: 30_000 }).toBe(`/sign-in?redirect=${encodeURIComponent(`/p/${project}/overview`)}`);
+  await waitForUrl(page, (p) => pathAndSearch(p), `/sign-in?redirect=${encodeURIComponent(`/p/${project}/overview`)}`);
   await expect(page.getByTestId("auth-screen")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __shown?: boolean }).__shown)).toBe(false);
   record("Back after sign-out", "Back -> /p/<project>/overview -> /sign-in?redirect=/p/<project>/overview; no project data rendered");
 
   // A deep link while signed out: sign in there, land on it.
   await page.goto(deepLink);
-  await expect.poll(() => pathAndSearch(page), { timeout: 30_000 }).toBe(`/sign-in?redirect=${encodeURIComponent(deepLink)}`);
+  await waitForUrl(page, (p) => pathAndSearch(p), `/sign-in?redirect=${encodeURIComponent(deepLink)}`);
   await page.getByTestId("auth-email-input").fill(email);
   await page.getByTestId("auth-password-input").fill(password);
   await page.getByTestId("auth-submit-button").click();
-  await expect.poll(() => pathAndSearch(page), { timeout: 30_000 }).toBe(deepLink);
+  await waitForUrl(page, (p) => pathAndSearch(p), deepLink);
   await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick", { timeout: 30_000 });
   record("deep link signed out", "/p/<project>/workflows/wf-billing?step=node-pick -> /sign-in?redirect=<that> -> sign in -> same URL, inspector on node-pick");
 
   // An unsafe redirect is dropped: sign out again, sign in from /sign-in?redirect=//evil.example, stay on Studio.
   await page.getByTestId("account-menu-trigger").click();
   await page.getByRole("menu").getByTestId("account-sign-out").click();
-  await expect.poll(() => pathAndSearch(page), { timeout: 30_000 }).toBe("/sign-in");
+  await waitForUrl(page, (p) => pathAndSearch(p), "/sign-in");
   await page.goto(`/sign-in?redirect=${encodeURIComponent("//evil.example/p/x")}`);
   await page.getByTestId("auth-email-input").fill(email);
   await page.getByTestId("auth-password-input").fill(password);
   await page.getByTestId("auth-submit-button").click();
-  await expect.poll(() => path(page).startsWith("/p/"), { timeout: 30_000 }).toBe(true);
+  await waitForUrl(page, (p) => path(p).startsWith("/p/"), true);
   expect(new URL(page.url()).origin).toBe(origin);
   record("unsafe redirect", "/sign-in?redirect=//evil.example/p/x -> sign in -> / -> /p/<project>/overview on Studio's own origin");
 
+  record(
+    "session check unreachable",
+    `/api/auth/me answered 5xx ${seen500} time(s) in this run; "Studio couldn't reach the server" Retry clicked ${retries()} time(s) by the handler; never read as signed out`,
+  );
   const resultPath = process.env.STUDIO_LIVE_ACCOUNT_RESULT;
   if (resultPath) writeFileSync(resultPath, `${JSON.stringify({ story: "7.14", passed: true, rows }, null, 2)}\n`);
 });

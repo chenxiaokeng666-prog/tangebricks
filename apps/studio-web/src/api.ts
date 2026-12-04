@@ -28,23 +28,29 @@ export function createStudioQueryClient(): QueryClient {
   });
 }
 
-export async function fetchAuthMe(): Promise<{
-  user: StudioUser | null;
-  orgs: StudioOrg[];
-}> {
+/**
+ * What the session check found (story 7.14 review). Only a 401 or 403 means signed out. Any other failure (a network
+ * error, a 5xx, an answer that is not a session) is "unreachable": Studio does not know, so it must not sign anyone out.
+ */
+export type SessionCheck = { status: "signed-in"; user: StudioUser; orgs: StudioOrg[] } | { status: "signed-out" } | { status: "unreachable"; detail: string };
+
+export async function fetchAuthMe(): Promise<SessionCheck> {
+  let res: Response;
   try {
-    const res = await fetch("/api/auth/me", { credentials: "include" });
-    if (!res.ok) {
-      return { user: null, orgs: [] };
-    }
+    res = await fetch("/api/auth/me", { credentials: "include" });
+  } catch (error) {
+    return { status: "unreachable", detail: error instanceof Error ? error.message : String(error) };
+  }
+  if (res.status === 401 || res.status === 403) return { status: "signed-out" };
+  if (!res.ok) return { status: "unreachable", detail: `GET /api/auth/me answered ${res.status}` };
+  try {
     const data = (await res.json()) as {
       user?: { id: string; email?: string; name?: string; displayName?: string };
       orgs?: StudioOrg[];
     };
-    if (!data.user?.id) {
-      return { user: null, orgs: [] };
-    }
+    if (!data.user?.id) return { status: "signed-out" };
     return {
+      status: "signed-in",
       user: {
         id: data.user.id,
         email: data.user.email ?? "",
@@ -52,8 +58,8 @@ export async function fetchAuthMe(): Promise<{
       },
       orgs: data.orgs ?? [],
     };
-  } catch {
-    return { user: null, orgs: [] };
+  } catch (error) {
+    return { status: "unreachable", detail: error instanceof Error ? error.message : String(error) };
   }
 }
 

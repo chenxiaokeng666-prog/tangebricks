@@ -298,6 +298,25 @@ test.describe("Story 7.14: the account menu", () => {
     await expect(palette.getByText("Recent")).toHaveCount(0);
     await expect(palette.getByText("Type to search pages, bricks, tables and actions.")).toBeVisible();
   });
+
+  test("a 500 from the session check is not a sign-out: the calm error with Retry, the URL kept, and Retry opens the page", async ({ page }) => {
+    await signInThrough(page, "/p/acme-saas/overview");
+    await page.route("**/api/auth/me", (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await page.goto(DEEP_LINK);
+    const unreachable = page.getByTestId("session-unreachable");
+    await expect(unreachable).toBeVisible({ timeout: 15_000 });
+    await expect(unreachable.getByText("Studio couldn't reach the server.")).toBeVisible();
+    expect(pathAndSearch(page)).toBe(DEEP_LINK);
+    await expect(page.getByTestId("auth-screen")).toHaveCount(0);
+    await expectAxeClean(page, '[data-testid="session-unreachable"]');
+    await expectNoTells(page, '[data-testid="session-unreachable"]');
+
+    await page.unroute("**/api/auth/me");
+    await unreachable.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await expect(unreachable).toHaveCount(0);
+    expect(pathAndSearch(page)).toBe(DEEP_LINK);
+  });
 });
 
 test.describe("Story 7.14: the account menu in the gallery", () => {

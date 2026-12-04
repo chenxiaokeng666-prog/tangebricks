@@ -272,16 +272,18 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
       queryClient,
       toSignIn: async () => {
         setRecentPaletteIds([]);
-        if (router) await router.navigate({ to: "/sign-in", search: {}, replace: true });
+        if (!router) return false;
+        await router.navigate({ to: "/sign-in", search: {}, replace: true });
+        return true;
       },
-    }).then((result) => {
-      if (result.ok) return;
-      toast("Couldn't sign out", {
-        description: "You're still signed in. Check your connection and try again.",
-        tone: "error",
-        undo: handleSignOut,
-        undoLabel: "Retry",
-      });
+      // One toast per failed request: a second click while it runs shares the request, not the toast.
+      onFailed: () =>
+        toast("Couldn't sign out", {
+          description: "You're still signed in. Check your connection and try again.",
+          tone: "error",
+          undo: handleSignOut,
+          undoLabel: "Retry",
+        }),
     });
   }, [queryClient, router]);
 

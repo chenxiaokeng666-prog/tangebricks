@@ -250,8 +250,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-account-result.json": {
-      "sha256": "4aca2b23679fb5539d98b97fe98738d5eada0d10601048430d7951ef2ea4edcc",
-      "runTimestamp": "2026-12-04T01:46:04.156Z",
+      "sha256": "6da56f277de8c015090dadfe25ba2cbea2c946aaea223c35a10f4ff61c13fbde",
+      "runTimestamp": "2026-12-04T02:42:04.882Z",
       "status": "recorded"
     },
     "evidence/deployed/studio-core-auth-result.json": {

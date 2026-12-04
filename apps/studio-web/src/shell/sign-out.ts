@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { signOutSession } from "../api.ts";
 import { useStudioStore } from "../store.ts";
+import { dismissToast } from "../ui/toast.tsx";
 import { forgetPlaces } from "./sidebar-memory.ts";
 
 // Story 7.14: signing out ends the session on the server first. Only once the server has said yes is every client
@@ -15,6 +16,11 @@ const SESSION_STORAGE_PREFIXES = ["studio:"];
 const LOCAL_STORAGE_PREFIXES = ["px_studio_data_browser_"];
 
 let signingOut = false;
+
+// The flag never outlives the sign-out: the next sign-in clears it too, whichever page it happens on.
+useStudioStore.subscribe((state) => {
+  if (state.user && signingOut) signingOut = false;
+});
 
 /**
  * True from the moment a signed-in user's state is wiped until the sign-in page shows: the signed-out redirect then
@@ -43,9 +49,14 @@ function clearStorage(storage: Storage | undefined, prefixes: string[]): void {
   }
 }
 
-/** Wipes every client trace of the signed-in user. Call it only after the server has ended the session. */
+/**
+ * Wipes every client trace of the signed-in user. Call it only after the server has ended the session. The store's
+ * reset also moves its session epoch on, so an answer still in flight for the old session is dropped when it lands.
+ */
 export function wipeClientState(queryClient: QueryClient | null): void {
   signingOut = true;
+  // The old session's toasts ("Saved revision r12") go with it.
+  dismissToast();
   if (queryClient) {
     void queryClient.cancelQueries();
     queryClient.clear();
@@ -58,8 +69,13 @@ export function wipeClientState(queryClient: QueryClient | null): void {
 
 export interface SignOutOptions {
   queryClient: QueryClient | null;
-  /** Goes to `/sign-in`, replacing the current entry. */
-  toSignIn: () => void | Promise<void>;
+  /**
+   * Goes to `/sign-in`, replacing the current entry. Resolves `false` when there is no router to do it (the legacy
+   * store-driven shell): no sign-in page will show to end the sign-out, so it ends here.
+   */
+  toSignIn: () => boolean | Promise<boolean>;
+  /** Called once per sign-out request that the server did not confirm (a second click shares the request, not this). */
+  onFailed?: (error: string) => void;
   /** Ends the server session; throws when it did not. Defaults to Better Auth's sign-out. */
   request?: () => Promise<void>;
 }
@@ -70,16 +86,26 @@ let inFlight: Promise<{ ok: true } | { ok: false; error: string }> | null = null
  * Signs out: the server first, then the client wipe and the sign-in page. A second call while one runs shares it.
  * Resolves `{ ok: false }` (and changes nothing) when the server did not end the session.
  */
-export function signOutEverywhere({ queryClient, toSignIn, request = signOutSession }: SignOutOptions): Promise<{ ok: true } | { ok: false; error: string }> {
+export function signOutEverywhere({
+  queryClient,
+  toSignIn,
+  onFailed,
+  request = signOutSession,
+}: SignOutOptions): Promise<{ ok: true } | { ok: false; error: string }> {
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
       await request();
     } catch (error) {
-      return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+      const message = error instanceof Error ? error.message : String(error);
+      onFailed?.(message);
+      return { ok: false as const, error: message };
     }
     wipeClientState(queryClient);
-    await toSignIn();
+    const navigated = await Promise.resolve()
+      .then(toSignIn)
+      .catch(() => false);
+    if (!navigated) finishSignOut();
     return { ok: true as const };
   })().finally(() => {
     inFlight = null;

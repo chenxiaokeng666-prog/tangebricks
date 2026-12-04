@@ -13,12 +13,17 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { closeMenu, newProject, openEnvironmentMenu } from "../e2e/shell-helpers.ts";
+import { retrying, retryWhenUnreachable } from "./session-retry.ts";
 
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
 test.skip(!liveUrl, "STUDIO_LIVE_URL is not set");
 // The local suite's Origin header is the local dev server's; the live host must see the browser's own.
 test.use({ baseURL: liveUrl, extraHTTPHeaders: {} });
+// A session check the server fails shows Retry (story 7.14 review); click it, as a visitor would.
+test.beforeEach(({ page }) => {
+  retryWhenUnreachable(page);
+});
 
 const BAR = '[data-testid="studio-topbar"]';
 const CONTROLS = ["project-switcher", "env-chip", "topbar-search", "deploy-button", "account-menu-trigger"];
@@ -58,7 +63,12 @@ test("the top bar and the environment chip on the deployed Studio", async ({ pag
   await page.getByTestId("auth-submit-button").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
   await newProject(page);
-  await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe(`/p/${project}/overview`);
+  await expect
+    .poll(
+      retrying(page, () => new URL(page.url()).pathname),
+      { timeout: 30_000 },
+    )
+    .toBe(`/p/${project}/overview`);
   await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", project);
 
   // The bar: 52px, translucent with blur, exactly its parts.
@@ -129,14 +139,14 @@ test("the top bar and the environment chip on the deployed Studio", async ({ pag
   await openEnvironmentMenu(page);
   await page.getByTestId("environment-option-production").click();
   await expect(chip).toHaveAttribute("data-env", "production");
-  await expect.poll(() => param(page, "env")).toBe("production");
+  await expect.poll(retrying(page, () => param(page, "env"))).toBe("production");
   await page.reload();
   await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", "production", { timeout: 30_000 });
   await expect(page.getByTestId("env-chip")).toContainText("Production · Not deployed");
   await openEnvironmentMenu(page);
   await page.getByTestId("environment-option-preview").click();
   await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", "preview");
-  await expect.poll(() => param(page, "env")).toBeNull();
+  await expect.poll(retrying(page, () => param(page, "env"))).toBeNull();
   record("?env=", "production sets env=production and survives reload; Preview removes it");
 
   // The data browser's environment and the chip are one value (AD-2: one `env`), Sandbox included.
@@ -148,10 +158,10 @@ test("the top bar and the environment chip on the deployed Studio", async ({ pag
     await page.getByTestId("sidebar-item-data").click();
     await page.getByTestId("data-subtab-browser").click();
     await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
-    await expect.poll(() => param(page, "env")).toBe(picked);
+    await expect.poll(retrying(page, () => param(page, "env"))).toBe(picked);
     await page.getByTestId("data-browser-env-preview").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", "preview");
-    await expect.poll(() => param(page, "env")).toBeNull();
+    await expect.poll(retrying(page, () => param(page, "env"))).toBeNull();
   }
   record("data browser env", "chip Production/Sandbox -> browser shows it; browser Preview -> chip Preview, env removed");
 
