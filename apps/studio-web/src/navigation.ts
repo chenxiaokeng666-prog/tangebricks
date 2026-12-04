@@ -62,6 +62,12 @@ export interface StudioView {
   healthWindow: HealthWindow;
   /** Any page: the slug the "+ New Project" button uses (`newProject`). */
   newProject: string;
+  /**
+   * Inbox page (story 8.1): the selected item (the path's `$itemId`, its raw server id) and whether done items show
+   * (`show=done`). Kept here so a navigation the store asks for on the Inbox (the environment chip, say) keeps both.
+   */
+  inboxItem: string;
+  inboxShow: "pending" | "done";
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -74,6 +80,8 @@ export const DEFAULT_VIEW: StudioView = {
   healthEnv: "preview",
   healthWindow: "1h",
   newProject: "",
+  inboxItem: "",
+  inboxShow: "pending",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -132,11 +140,18 @@ export const workflowsSearchSchema = z.object({
   liveTail: choice(["0"]),
 });
 
+/** Story 8.1 (AD-2): the Inbox's filter. Pending items show by default; `show=done` lists accepted and rejected ones. */
+export const inboxSearchSchema = z.object({
+  ...commonSearch,
+  show: choice(["done"]),
+});
+
 type OverviewSearch = z.output<typeof overviewSearchSchema>;
 type DataSearch = z.output<typeof dataSearchSchema>;
 type WorkflowsSearch = z.output<typeof workflowsSearchSchema>;
+type InboxSearch = z.output<typeof inboxSearchSchema>;
 /** Every page's search, as one bag of optional strings. */
-export type StudioSearch = Partial<Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch, string>>;
+export type StudioSearch = Partial<Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch, string>>;
 
 const SIGN_IN_PATH = "/sign-in";
 
@@ -227,7 +242,15 @@ export function correctSearch(schema: z.ZodType<Record<string, unknown>>) {
  * route says only the project (`null`: none) or org, and leaves the page to its child.
  */
 export type StudioRoute =
-  | { nav: StudioNavTab; project?: string; org?: string; selection: StudioSelection | null; search: StudioSearch }
+  | {
+      nav: StudioNavTab;
+      project?: string;
+      org?: string;
+      selection: StudioSelection | null;
+      search: StudioSearch;
+      /** The Inbox's selected item (`/p/$project/inbox/$itemId`); not a store selection, so the inspector stays as it is. */
+      item?: string;
+    }
   | { nav?: undefined; project?: string | null; org?: string };
 
 /** The selection kinds a page shows in its path; a selection of another kind is not the page's and stays as it is. */
@@ -247,8 +270,11 @@ export function sameSelection(a: StudioSelection | null, b: StudioSelection | nu
   return a.kind === b.kind && a.id === b.id && (a.kind !== "node" || a.workflowId === b.workflowId);
 }
 
-/** The view fields a page's search decides. A page decides only its own; the others keep their value. */
-export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current: StudioView): StudioView {
+/**
+ * The view fields a page's search decides (and, for the Inbox, its selected item). A page decides only its own; the
+ * others keep their value.
+ */
+export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current: StudioView, item?: string): StudioView {
   const env = search.env;
   const view: StudioView = {
     ...current,
@@ -276,6 +302,9 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
       q: search.logQ ?? "",
       liveTail: search.liveTail !== "0",
     };
+  } else if (nav === "inbox") {
+    view.inboxItem = item ?? "";
+    view.inboxShow = search.show === "done" ? "done" : "pending";
   }
   return view;
 }
@@ -356,6 +385,9 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("liveTail", logs.liveTail ? null : "0");
     } else if (nav === "history") {
       if (selection?.kind === "revision") path = `${base}/history/${enc(selection.id)}`;
+    } else if (nav === "inbox") {
+      if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
+      put("show", state.view.inboxShow === "done" ? "done" : null);
     }
     // AD-2: the environment the page is viewed in, on every project page (the data page puts it after its tab).
     put("env", state.view.environment !== "preview" ? state.view.environment : null);

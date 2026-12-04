@@ -1,3 +1,4 @@
+import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { isValidSecretRefHandle } from "@tangebricks/blueprint";
 import { useEffect, useMemo, useState } from "react";
 import type { TestStepResponse } from "../api.ts";
@@ -2223,7 +2224,8 @@ export function RightDock() {
           title="Expand Right Dock"
           className="p-1.5 rounded bg-surface-control text-text-secondary hover:text-text-primary text-xs"
         >
-          ◀
+          {/* Story 8.1: a Phosphor caret, not the "◀" glyph the tells check counts as an emoji on every page */}
+          <CaretLeftIcon size={14} aria-hidden="true" />
         </button>
       </aside>
     );
@@ -2346,7 +2348,7 @@ export function RightDock() {
           title="Collapse Right Dock"
           className="p-1 rounded bg-surface-control text-text-secondary hover:text-text-primary text-xs"
         >
-          ▶
+          <CaretRightIcon size={14} aria-hidden="true" />
         </button>
       </div>
 

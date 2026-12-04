@@ -1,7 +1,7 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { SIDEBAR_GROUPS, SIDEBAR_ITEMS, inboxCount, isSidebarItemCurrent, oldestPendingProposalId, sidebarTarget } from "../src/shell/sidebar-items.ts";
+import { SIDEBAR_GROUPS, SIDEBAR_ITEMS, inboxCount, isSidebarItemCurrent, sidebarTarget } from "../src/shell/sidebar-items.ts";
 import type { SidebarContext, SidebarItemId } from "../src/shell/sidebar-items.ts";
 import { forgetPlaces, rememberPlace, rememberedPlace } from "../src/shell/sidebar-memory.ts";
 import { Sidebar } from "../src/shell/sidebar.tsx";
@@ -23,7 +23,8 @@ describe("sidebar items", () => {
     expect(byGroup("review")).toEqual(["Inbox", "History"]);
     expect(byGroup("ship")).toEqual(["Deploys", "Monitor", "Connections", "Agents", "Connected apps"]);
     expect(byGroup("pinned")).toEqual(["Settings"]);
-    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual(["inbox", "deploys", "monitor", "agents", "settings"]);
+    // Story 8.1: Inbox has its own page now
+    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual(["deploys", "monitor", "agents", "settings"]);
   });
 
   it("links each item to its page, and each stand-in to the nearest existing view", () => {
@@ -39,9 +40,8 @@ describe("sidebar items", () => {
     expect(to("history")).toEqual({ to: "/p/$project/history", params: project, search: {} });
     expect(to("connections")).toEqual({ to: "/p/$project/connections", params: project, search: {} });
     expect(to("connected-apps")).toEqual({ to: "/o/$org/connected", params: { org: "org_acme" }, search: {} });
+    expect(to("inbox")).toEqual({ to: "/p/$project/inbox", params: project, search: {} });
     // stand-ins
-    expect(to("inbox")).toEqual({ to: "/p/$project/history", params: project, search: {} });
-    expect(to("inbox", { ...CTX, oldestPending: "prop_1" })).toEqual({ to: "/p/$project/history", params: project, search: { proposal: "prop_1" } });
     expect(to("deploys")).toEqual({ to: "/p/$project/connections", params: project, search: {} });
     expect(to("monitor")).toEqual({ to: "/p/$project/workflows", params: project, search: { drawer: "logs" } });
     expect(to("agents")).toEqual({ to: "/p/$project/overview", params: project, search: {} });
@@ -49,10 +49,10 @@ describe("sidebar items", () => {
   });
 
   it("carries the environment and an open review from page to page", () => {
-    const ctx = { ...CTX, env: "production" as const, reviewing: "prop_9", oldestPending: "prop_1" };
+    const ctx = { ...CTX, env: "production" as const, reviewing: "prop_9" };
     expect(sidebarTarget("data", ctx).search).toEqual({ env: "production", proposal: "prop_9" });
     expect(sidebarTarget("monitor", ctx).search).toEqual({ env: "production", proposal: "prop_9", drawer: "logs" });
-    expect(sidebarTarget("inbox", ctx).search).toEqual({ env: "production", proposal: "prop_1" });
+    expect(sidebarTarget("inbox", ctx).search).toEqual({ env: "production", proposal: "prop_9" });
     expect(sidebarTarget("connected-apps", ctx).search).toEqual({ env: "production", proposal: "prop_9" });
   });
 
@@ -103,10 +103,11 @@ describe("sidebar items", () => {
     expect(current("history")).toEqual(["history"]);
     expect(current("workflows")).toEqual(["workflows"]);
     expect(current("connected")).toEqual(["connected-apps"]);
+    expect(current("inbox")).toEqual(["inbox"]);
     expect(current(null)).toEqual([]);
   });
 
-  it("counts pending suggested changes and approval requests, and finds the oldest pending change", () => {
+  it("counts pending suggested changes and approval requests", () => {
     const proposals = [
       { proposalId: "p3", status: "pending", createdAt: "2026-12-04T10:00:00.000Z" },
       { proposalId: "p1", status: "pending", createdAt: "2026-12-04T08:00:00.000Z" },
@@ -116,8 +117,6 @@ describe("sidebar items", () => {
     const approvals = [{ status: "pending" }, { status: "approved" }];
     expect(inboxCount(proposals, approvals)).toBe(4);
     expect(inboxCount([], [])).toBe(0);
-    expect(oldestPendingProposalId(proposals)).toBe("p1");
-    expect(oldestPendingProposalId([{ proposalId: "p0", status: "rejected", createdAt: "x" }])).toBeNull();
     expect(formatCount(4)).toBe("4");
     expect(formatCount(99)).toBe("99");
     expect(formatCount(120)).toBe("99+");
@@ -125,7 +124,7 @@ describe("sidebar items", () => {
 });
 
 function renderSidebar(props: Partial<SidebarProps> = {}) {
-  const all: SidebarProps = { context: { ...CTX, oldestPending: "prop_1" }, shownPage: "overview", inboxCount: 4, collapsed: false, ...props };
+  const all: SidebarProps = { context: CTX, shownPage: "overview", inboxCount: 4, collapsed: false, ...props };
   const rootRoute = createRootRoute({ component: () => <Sidebar {...all} /> });
   const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/p/acme%20saas/overview"] }) });
   render(<RouterProvider router={router as never} />);
@@ -138,7 +137,7 @@ describe("Sidebar", () => {
     for (const g of ["Build", "Review", "Ship"]) expect(within(nav).getByRole("group", { name: g })).toBeDefined();
     const href = (id: string) => screen.getByTestId(`sidebar-item-${id}`).getAttribute("href");
     expect(href("overview")).toBe("/p/acme%20saas/overview");
-    expect(href("inbox")).toBe("/p/acme%20saas/history?proposal=prop_1");
+    expect(href("inbox")).toBe("/p/acme%20saas/inbox");
     expect(href("monitor")).toBe("/p/acme%20saas/workflows?drawer=logs");
     expect(href("deploys")).toBe("/p/acme%20saas/connections");
     expect(href("settings")).toBe("/p/acme%20saas/connections");

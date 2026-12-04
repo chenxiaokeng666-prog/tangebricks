@@ -18,11 +18,11 @@ import type { StudioNavTab } from "../types.ts";
 
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6): the sidebar's items, its groups, and where each item links.
 //
-// Every item of EXPERIENCE.md's Shell table is here, in its group. Seven have a page today (story 7.8's routes) and
-// link to it. The other five have no page until a later epic, so each one links to the nearest existing view (epic
-// decision 2026-12-04) and is a stand-in: it is never shown as the current item, even on the page it links to.
+// Every item of EXPERIENCE.md's Shell table is here, in its group. Eight have a page today (story 7.8's routes, and the
+// Inbox since story 8.1) and link to it. The other four have no page until a later epic, so each one links to the
+// nearest existing view (epic decision 2026-12-04) and is a stand-in: it is never shown as the current item, even on
+// the page it links to.
 //
-//   Inbox          -> History, opening the oldest pending suggested change (`?proposal=`) when there is one (epic 8)
 //   Deploys        -> Connections, which holds the environment cards and the deploy history (epic 11)
 //   Monitor        -> Workflows with the logs drawer open (`?drawer=logs`) (epic 11)
 //   Agents         -> Overview, which holds the connect-an-agent snippet (epic 11)
@@ -57,7 +57,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   { id: "bricks", label: "Bricks", icon: CubeIcon, group: "build", page: "bricks" },
   { id: "data", label: "Data", icon: DatabaseIcon, group: "build", page: "data" },
   { id: "workflows", label: "Workflows", icon: FlowArrowIcon, group: "build", page: "workflows" },
-  { id: "inbox", label: "Inbox", icon: TrayIcon, group: "review", page: null },
+  { id: "inbox", label: "Inbox", icon: TrayIcon, group: "review", page: "inbox" },
   { id: "history", label: "History", icon: ClockCounterClockwiseIcon, group: "review", page: "history" },
   { id: "deploys", label: "Deploys", icon: RocketLaunchIcon, group: "ship", page: null },
   { id: "monitor", label: "Monitor", icon: PulseIcon, group: "ship", page: null },
@@ -77,16 +77,6 @@ export function inboxCount(proposals: ReadonlyArray<{ status: string }>, approva
   return proposals.filter((p) => p.status === "pending").length + approvals.filter((a) => a.status === "pending").length;
 }
 
-/** The pending suggested change waiting longest (the earliest `createdAt`), which the Inbox item opens; null when none. */
-export function oldestPendingProposalId(proposals: ReadonlyArray<{ proposalId: string; status: string; createdAt: string }>): string | null {
-  let oldest: { proposalId: string; createdAt: string } | null = null;
-  for (const p of proposals) {
-    if (p.status !== "pending") continue;
-    if (!oldest || p.createdAt < oldest.createdAt) oldest = p;
-  }
-  return oldest?.proposalId ?? null;
-}
-
 /** What the links are built from. */
 export interface SidebarContext {
   project: string;
@@ -96,8 +86,6 @@ export interface SidebarContext {
   env?: "production" | "sandbox";
   /** The suggested change under review, carried from page to page as the old tabs did. */
   reviewing?: string;
-  /** The oldest pending suggested change, which Inbox opens. */
-  oldestPending?: string;
 }
 
 /** A page's search, as one bag of optional strings (the routes' schemas take any of them). */
@@ -114,6 +102,8 @@ export type SidebarTarget =
   | { to: "/p/$project/workflows/$workflowId"; params: { project: string; workflowId: string }; search: PageSearch }
   | { to: "/p/$project/history"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/history/$revision"; params: { project: string; revision: string }; search: PageSearch }
+  | { to: "/p/$project/inbox"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/inbox/$itemId"; params: { project: string; itemId: string }; search: PageSearch }
   | { to: "/p/$project/connections"; params: { project: string }; search: PageSearch }
   | { to: "/o/$org/connected"; params: { org: string }; search: PageSearch };
 
@@ -158,7 +148,7 @@ export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext, remembered
     case "history":
       return { to: "/p/$project/history", params, search: carried };
     case "inbox":
-      return { to: "/p/$project/history", params, search: clean({ env: ctx.env, proposal: ctx.oldestPending }) };
+      return { to: "/p/$project/inbox", params, search: carried };
     case "connections":
     case "deploys":
     case "settings":

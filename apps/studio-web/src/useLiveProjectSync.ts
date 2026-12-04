@@ -1,5 +1,7 @@
-import { useEffect, useRef } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
+import { invalidateProposals } from "./data/proposals.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
 import { connection } from "./sync-status.ts";
@@ -61,6 +63,11 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
   const reloadKey = options.reloadKey ?? 0;
   const onLoadRef = useRef(options.onLoad);
   onLoadRef.current = options.onLoad;
+  // Story 8.1 (AD-7): WebSocket frames invalidate the react-query keys they change. The unit tests render without a
+  // query client, and get none.
+  const queryClient = useContext(QueryClientContext) ?? null;
+  const queryClientRef = useRef(queryClient);
+  queryClientRef.current = queryClient;
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -163,6 +170,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();
             }
+            // A (re)connected socket may have missed proposal frames while it was down.
+            invalidateProposals(queryClientRef.current, activeProjectId);
           } else if (frame.type === "revision") {
             wsRevisionSeen = Math.max(wsRevisionSeen, frame.revision);
             useStudioStore.getState().applyIncomingRevision(frame);
@@ -173,6 +182,7 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             useStudioStore.getState().applyIncomingCatchup(frame.revisions);
           } else if (frame.type === "proposal" && frame.proposal) {
             useStudioStore.getState().applyIncomingProposalFrame(frame);
+            invalidateProposals(queryClientRef.current, activeProjectId);
           } else if (frame.type === "telemetry") {
             useStudioStore.getState().applyIncomingTelemetryFrame(frame);
           } else if (frame.type === "log" && frame.entry) {

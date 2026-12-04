@@ -182,7 +182,7 @@ const ACCOUNT_STATES: Array<[string, string, { initialOrg: string; failSignOut?:
   ["failed-sign-out", "Sign out fails: still signed in, a toast with Retry", { initialOrg: "org_sample", failSignOut: true }],
 ];
 
-const SIDEBAR_CONTEXT: SidebarProps["context"] = { project: "invoice-intake", org: "org_sample", oldestPending: "prop_sample" };
+const SIDEBAR_CONTEXT: SidebarProps["context"] = { project: "invoice-intake", org: "org_sample" };
 
 /** Every sidebar state the gallery shows: [state, label, props]. */
 const SIDEBAR_STATES: Array<[string, string, Omit<SidebarProps, "context">]> = [

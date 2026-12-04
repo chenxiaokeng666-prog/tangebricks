@@ -115,41 +115,39 @@
   "tells": {
     "/o/$org/connected": {
       "disabled-primary-without-reason": 1,
-      "emoji": 1,
       "small-text": 3
     },
     "/p/$project/bricks": {
-      "emoji": 3,
+      "emoji": 2,
       "small-text": 13,
       "tracked-caps": 2
     },
     "/p/$project/connections": {
-      "emoji": 4,
+      "emoji": 3,
       "mixed-radius": 1,
       "small-text": 7
     },
     "/p/$project/data": {
-      "emoji": 2,
       "mixed-radius": 1,
-      "small-text": 30,
+      "small-text": 29,
       "tracked-caps": 7
     },
     "/p/$project/history": {
-      "emoji": 4,
+      "emoji": 3,
       "small-text": 19,
       "tracked-caps": 1
     },
     "/p/$project/overview": {
-      "emoji": 6,
+      "emoji": 5,
       "mixed-radius": 3,
       "small-text": 17,
       "tracked-caps": 2
     },
     "/p/$project/workflows": {
       "disabled-primary-without-reason": 1,
-      "emoji": 7,
+      "emoji": 5,
       "mixed-radius": 1,
-      "small-text": 19,
+      "small-text": 18,
       "tracked-caps": 3
     }
   }
