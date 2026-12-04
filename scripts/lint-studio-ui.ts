@@ -13,6 +13,7 @@ import {
   loadBaseBaseline,
   lowerBaseline,
   readUiBaseline,
+  rekeyTells,
   writeUiBaseline,
 } from "./lib/ui-baseline.ts";
 import type { BaselineComparison, Counts, UiBaseline } from "./lib/ui-baseline.ts";
@@ -33,8 +34,9 @@ import type { BaselineComparison, Counts, UiBaseline } from "./lib/ui-baseline.t
 //
 // Today's violations are counted per file and rule in apps/studio-web/ui-baseline.json (scripts/lib/ui-baseline.ts).
 // The lint fails when a count grows, when a new file/rule pair appears, when a file under src/ui, src/design,
-// src/routes (except the legacy fallback routes) or src/pages has an entry, and when the baseline holds more than it
-// did at the base revision (it may only shrink).
+// src/routes (except the legacy fallback route, src/routes/index.tsx) or src/pages has an entry, and when the baseline
+// holds more than it did at the base revision (it may only shrink; the base's old `/?nav=` tells keys are read as the
+// pages' own URLs, see rekeyTells).
 //
 //   pnpm lint:studio-ui                lint and check the baseline
 //   pnpm lint:studio-ui --update       also lower the lint counts to what the tree has now (never adds or raises one)
@@ -399,7 +401,7 @@ export function checkStudioUi(options: { appDir?: string; tokensPath?: string; b
 
   if (options.previous) {
     const lintGrowth = baselineGrowth(options.previous.lint, options.baseline.lint);
-    const tellsGrowth = baselineGrowth(options.previous.tells, options.baseline.tells);
+    const tellsGrowth = baselineGrowth(rekeyTells(options.previous.tells), options.baseline.tells);
     if (lintGrowth.length + tellsGrowth.length > 0) {
       errors.push("The baseline may only shrink, and ui-baseline.json holds entries the base revision did not:");
       for (const c of lintGrowth) errors.push(`  lint  ${c.subject}  ${c.rule}: ${c.actual} (was ${c.baseline})`);

@@ -220,7 +220,6 @@ export interface StudioState {
   rightDockTab: StudioRightDockTab;
   selection: StudioSelection | null;
   commandPaletteOpen: boolean;
-  commandPaletteQuery: string;
   /** Story 7.9: Saved, Saving or Offline. Derived only by refreshSyncStatus (below); nothing sets it directly. */
   syncStatus: SyncStatus;
   isLoadingMain: boolean;
@@ -372,7 +371,6 @@ export interface StudioState {
   /** Selects an object (and opens it in the inspector); `replace` for an automatic selection the user did not make. */
   selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   setCommandPaletteOpen: (open: boolean) => void;
-  setCommandPaletteQuery: (query: string) => void;
   setIsLoadingMain: (loading: boolean) => void;
   setPresence: (presence: PresenceMember[]) => void;
   setBackendMapOutlineMode: (outline: boolean) => void;
@@ -496,7 +494,6 @@ const BASE_STATE = {
   rightDockTab: "inspector" as StudioRightDockTab,
   selection: null as StudioSelection | null,
   commandPaletteOpen: false,
-  commandPaletteQuery: "",
   syncStatus: "Saved" as SyncStatus,
   isLoadingMain: false,
   presence: [] as PresenceMember[],
@@ -848,13 +845,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     navigate(options);
   },
 
-  setCommandPaletteOpen: (commandPaletteOpen) =>
-    set({
-      commandPaletteOpen,
-      commandPaletteQuery: commandPaletteOpen ? get().commandPaletteQuery : "",
-    }),
-
-  setCommandPaletteQuery: (commandPaletteQuery) => set({ commandPaletteQuery }),
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 
   setIsLoadingMain: (isLoadingMain) => set({ isLoadingMain }),
 

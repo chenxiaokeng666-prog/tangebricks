@@ -4,7 +4,7 @@
 // Story 7.1: the generated tokens (src/design/tokens.css) take the names they share with a legacy alias. text-primary,
 // text-secondary and text-muted have the token values; legacy `rounded-sm` (4px) is bare `rounded`, the 4px control
 // radius, so corners keep their size. Story 7.7 removed the old top bar's 56px legacy-topbar-height with the old bar;
-// the new one is the token topbar-height, 52px.
+// the new one is the token topbar-height, 52px. Story 7.11 removed the aliases no page used any more.
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -37,17 +37,14 @@ const LEGACY_TOKENS: Record<string, string> = {
   "color-text-on-accent": "#020617",
   "color-accent": "#f59e0b",
   "color-accent-hover": "#fbbf24",
-  "color-success": "#10b981",
-  "color-success-text": "#34d399",
-  "color-info": "#38bdf8",
-  "spacing-base": "4px",
-  "spacing-left-panel-width": "256px",
-  "spacing-canvas-grid": "22px",
   "radius-lg": "8px",
   "radius-xl": "12px",
   "font-sans": "Inter, system-ui, -apple-system, sans-serif",
   "font-mono": "JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
 };
+
+// Story 7.11: names of tailwind.config.ts that no page used any more, removed with their :root variables.
+const REMOVED_UNUSED = ["color-success", "color-success-text", "color-info", "spacing-base", "spacing-left-panel-width", "spacing-canvas-grid"];
 
 // Default-palette shades the e2e suite reads through getComputedStyle; Tailwind 4 would give them as oklch().
 const PALETTE_IN_E2E: Record<string, string> = {
@@ -65,6 +62,12 @@ describe("legacy colour aliases in styles.css", () => {
 
   it.each(Object.entries(LEGACY_TOKENS))("keeps --%s at its Tailwind 3 value", (name, value) => {
     expect(themeValue(name)).toBe(value);
+  });
+
+  it.each(REMOVED_UNUSED)("no longer defines the unused --%s", (name) => {
+    expect(themeValue(name)).toBeUndefined();
+    const bare = name.replace(/^(color|spacing)-/, "");
+    expect(css).not.toMatch(new RegExp(`--${bare}:`));
   });
 
   it.each(Object.entries(PALETTE_IN_E2E))("keeps --%s as Tailwind 3 hex, not OKLCH", (name, value) => {

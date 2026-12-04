@@ -9,7 +9,15 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Op } from "@tangebricks/blueprint";
-import { compareWithBaseline, formatChange, isLegacyTellsPage, lowerBaseline, readUiBaseline, writeUiBaseline } from "../../../scripts/lib/ui-baseline.ts";
+import {
+  compareWithBaseline,
+  formatChange,
+  isLegacyTellsPage,
+  lowerBaseline,
+  readUiBaseline,
+  rekeyTells,
+  writeUiBaseline,
+} from "../../../scripts/lib/ui-baseline.ts";
 import type { Counts } from "../../../scripts/lib/ui-baseline.ts";
 import { TELLS, countTells, measureTells } from "./tells.ts";
 import type { TellFinding } from "./tells.ts";
@@ -65,7 +73,7 @@ const SEED_REVISIONS: Array<{ author: Record<string, string>; summary: string; o
  * seeded users' orgs and projects (connections, deploys, connected projects), so measuring those would make the counts
  * depend on which specs ran first.
  */
-async function signUpWithSeededProject(page: Page): Promise<string> {
+async function signUpWithSeededProject(page: Page): Promise<{ project: string; orgId: string }> {
   const id = Date.now().toString(36);
   const email = `tells-${id}@example.com`;
   const password = "tellspassword123";
@@ -83,7 +91,7 @@ async function signUpWithSeededProject(page: Page): Promise<string> {
     const res = await page.request.post(`/api/projects/${project}/ops`, { data: revision });
     expect(res.ok(), await res.text()).toBe(true);
   }
-  return project;
+  return { project, orgId };
 }
 
 /** Network idle, fonts loaded, then no DOM change for a while: late renders (catalog, sync status) have landed. */
@@ -112,7 +120,7 @@ async function settle(page: Page) {
 
 interface KeyPage {
   key: string;
-  open(page: Page, project: string): Promise<void>;
+  open(page: Page, seeded: { project: string; orgId: string }): Promise<void>;
 }
 
 const KEY_PAGES: KeyPage[] = [
@@ -123,14 +131,17 @@ const KEY_PAGES: KeyPage[] = [
       await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
     },
   },
-  // Story 7.8: each legacy page now has its own URL (`/p/<project>/<page>`, `/o/<org>/connected`). It is still measured
-  // under its `/?nav=` key, opened through that old link, which redirects to it. `/p/$project/overview` was the bare 7.1
-  // frame; that frame is retired and the Overview it showed is the `/?nav=overview` page.
+  // Each legacy page is keyed by its own URL's route (story 7.8; re-keyed in 7.11 from its old `/?nav=<page>` link,
+  // which rekeyTells maps). It is still opened through that old link, which redirects to the page's URL: the counts
+  // were measured that way. (A cold load of the page's URL can catch the seed revisions' highlights, which a page shows
+  // for about four seconds.)
   ...LEGACY_NAV.map((nav): KeyPage => ({
-    key: `/?nav=${nav}`,
-    async open(page, project) {
+    key: nav === "connected" ? "/o/$org/connected" : `/p/$project/${nav}`,
+    async open(page, { project, orgId }) {
       await page.goto(`/?project=${project}&nav=${nav}`);
-      await expect.poll(() => new URL(page.url()).searchParams.get("nav"), { timeout: 15_000 }).toBeNull();
+      await expect
+        .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+        .toBe(nav === "connected" ? `/o/${encodeURIComponent(orgId)}/connected` : `/p/${project}/${nav}`);
       await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId(`view-${nav}`)).toBeVisible({ timeout: 15_000 });
     },
@@ -144,12 +155,12 @@ function describeFindings(findings: TellFinding[], tell: string): string[] {
 test.describe("tells check", () => {
   test("the key pages hold no tells beyond the baseline", async ({ page }) => {
     test.setTimeout(240_000);
-    const project = await signUpWithSeededProject(page);
+    const seeded = await signUpWithSeededProject(page);
 
     const actual: Counts = {};
     const findingsByPage = new Map<string, TellFinding[]>();
     for (const keyPage of KEY_PAGES) {
-      await keyPage.open(page, project);
+      await keyPage.open(page, seeded);
       await settle(page);
       const findings = await measureTells(page);
       findingsByPage.set(keyPage.key, findings);
@@ -161,7 +172,7 @@ test.describe("tells check", () => {
 
     const read = readUiBaseline();
     expect(read.errors).toEqual([]);
-    let baseline = read.baseline;
+    let baseline = { lint: read.baseline.lint, tells: rekeyTells(read.baseline.tells) };
     const mode = process.env.UI_BASELINE_UPDATE;
     if (mode !== undefined && mode !== "" && mode !== "1" && mode !== "init") {
       throw new Error(`UI_BASELINE_UPDATE must be 1 (lower counts) or init (also add legacy pages with no entry), got ${JSON.stringify(mode)}`);

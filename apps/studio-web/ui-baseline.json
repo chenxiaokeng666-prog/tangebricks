@@ -113,50 +113,44 @@
     }
   },
   "tells": {
-    "/?nav=bricks": {
-      "emoji": 3,
-      "small-text": 13,
-      "tracked-caps": 2
-    },
-    "/?nav=connected": {
+    "/o/$org/connected": {
       "disabled-primary-without-reason": 1,
       "emoji": 1,
       "small-text": 3
     },
-    "/?nav=connections": {
+    "/p/$project/bricks": {
+      "emoji": 3,
+      "small-text": 13,
+      "tracked-caps": 2
+    },
+    "/p/$project/connections": {
       "emoji": 4,
       "mixed-radius": 1,
       "small-text": 7
     },
-    "/?nav=data": {
+    "/p/$project/data": {
       "emoji": 2,
       "mixed-radius": 1,
       "small-text": 30,
       "tracked-caps": 7
     },
-    "/?nav=history": {
+    "/p/$project/history": {
       "emoji": 4,
       "small-text": 19,
       "tracked-caps": 1
     },
-    "/?nav=overview": {
+    "/p/$project/overview": {
       "emoji": 6,
       "mixed-radius": 3,
       "small-text": 17,
       "tracked-caps": 2
     },
-    "/?nav=workflows": {
+    "/p/$project/workflows": {
       "disabled-primary-without-reason": 1,
       "emoji": 7,
       "mixed-radius": 1,
       "small-text": 19,
       "tracked-caps": 3
-    },
-    "/p/$project/overview": {
-      "emoji": 5,
-      "mixed-radius": 3,
-      "small-text": 17,
-      "tracked-caps": 2
     }
   }
 }
