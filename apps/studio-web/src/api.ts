@@ -1646,6 +1646,12 @@ interface DeploymentStepPayload {
   status: "succeeded" | "skipped";
   summary: string;
   timestamp: string;
+  /** Story 8.10: when the step's work began and ended, and the difference in ms (sandbox deploys; null on older rows). */
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  durationMs?: number | null;
+  /** Story 8.10: in a sandbox deploy's response, the step's number in the deploy frames and lastDeploy (build = 1). */
+  reportedStepOrder?: number | null;
 }
 
 export type DeployExecutionResponse =

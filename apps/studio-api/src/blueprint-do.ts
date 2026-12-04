@@ -525,9 +525,27 @@ CREATE TABLE IF NOT EXISTS deployment_steps (
   action TEXT NOT NULL,
   status TEXT NOT NULL,
   summary TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT,
+  duration_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS deployment_steps_deploy_idx ON deployment_steps(deploy_id, step_order);
+CREATE INDEX IF NOT EXISTS deployment_steps_project_env_idx ON deployment_steps(project_id, env_name, created_at);
+CREATE TABLE IF NOT EXISTS sandbox_deploys (
+  deploy_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  sandbox_id TEXT NOT NULL,
+  env_name TEXT NOT NULL DEFAULT 'preview',
+  status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  failed_at TEXT,
+  duration_ms INTEGER,
+  error_code TEXT,
+  failed_step TEXT
+);
+CREATE INDEX IF NOT EXISTS sandbox_deploys_project_idx ON sandbox_deploys(project_id, started_at);
 
 CREATE TABLE IF NOT EXISTS onboarding_funnel_events (
   event_id TEXT PRIMARY KEY,
@@ -737,6 +755,41 @@ export const STUDIO_APPROVAL_REQUESTS_DDL: readonly string[] = [
   "CREATE INDEX IF NOT EXISTS studio_approval_requests_project_idx ON studio_approval_requests(org_id, project_id, status, created_at)",
 ];
 
+/**
+ * Story 8.10: the step times, added to deployment_steps tables created before they existed (nullable, so old rows read as
+ * null). Tables created now already have them. A database is marked done (per isolate) only when every ALTER either
+ * added its column or found it there already (a duplicate-column error); any other error leaves it unmarked, so the next
+ * request tries again.
+ */
+const SANDBOX_DEPLOY_TIMING_COLUMNS: readonly string[] = [
+  "ALTER TABLE deployment_steps ADD COLUMN started_at TEXT",
+  "ALTER TABLE deployment_steps ADD COLUMN finished_at TEXT",
+  "ALTER TABLE deployment_steps ADD COLUMN duration_ms INTEGER",
+];
+const sandboxDeployTimingColumnsAdded = new WeakSet<object>();
+
+function isDuplicateColumnError(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
+  return /duplicate column/i.test(message);
+}
+
+/** Exported for its test only. */
+export async function addSandboxDeployTimingColumnsOnce(db: D1Like): Promise<void> {
+  if (sandboxDeployTimingColumnsAdded.has(db)) return;
+  let allPresent = true;
+  for (const sql of SANDBOX_DEPLOY_TIMING_COLUMNS) {
+    try {
+      await db.prepare(sql).run();
+    } catch (error) {
+      if (!isDuplicateColumnError(error)) {
+        allPresent = false;
+        console.error("deployment_steps timing column not added yet:", error instanceof Error ? error.message : error);
+      }
+    }
+  }
+  if (allPresent) sandboxDeployTimingColumnsAdded.add(db);
+}
+
 export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
   await db.batch([
     db.prepare(
@@ -803,9 +856,14 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS deployments_project_env_idx ON deployments(project_id, env_name, created_at)"),
     db.prepare(
-      "CREATE TABLE IF NOT EXISTS deployment_steps (step_id TEXT PRIMARY KEY, deploy_id TEXT NOT NULL, project_id TEXT NOT NULL, env_name TEXT NOT NULL, step_order INTEGER NOT NULL, step_name TEXT NOT NULL, resource_kind TEXT NOT NULL, resource_name TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS deployment_steps (step_id TEXT PRIMARY KEY, deploy_id TEXT NOT NULL, project_id TEXT NOT NULL, env_name TEXT NOT NULL, step_order INTEGER NOT NULL, step_name TEXT NOT NULL, resource_kind TEXT NOT NULL, resource_name TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, duration_ms INTEGER)",
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS deployment_steps_deploy_idx ON deployment_steps(deploy_id, step_order)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS deployment_steps_project_env_idx ON deployment_steps(project_id, env_name, created_at)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS sandbox_deploys (deploy_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, sandbox_id TEXT NOT NULL, env_name TEXT NOT NULL DEFAULT 'preview', status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')), started_at TEXT NOT NULL, finished_at TEXT, failed_at TEXT, duration_ms INTEGER, error_code TEXT, failed_step TEXT)",
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS sandbox_deploys_project_idx ON sandbox_deploys(project_id, started_at)"),
     db.prepare(
       "CREATE TABLE IF NOT EXISTS onboarding_funnel_events (event_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT, actor_id TEXT NOT NULL, step TEXT NOT NULL CHECK (step IN ('wizard_opened', 'template_link_clicked', 'token_submitted', 'verification_failed', 'verification_succeeded', 'token_disconnected')), metadata_json TEXT, created_at TEXT NOT NULL)",
     ),
@@ -877,6 +935,7 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     .prepare("ALTER TABLE deployments ADD COLUMN rollback_from_deploy_id TEXT")
     .run()
     .catch(() => {});
+  await addSandboxDeployTimingColumnsOnce(db);
   // Story 0.15: every MCP token is bound to one project. Older databases get the column here; rows
   // without a project are refused by resolveStudioCaller.
   await db

@@ -386,6 +386,7 @@ import {
   readCappedText,
 } from "./integration-import.ts";
 import type { ImportPreview, ImportRequest, SpecFetchDeps } from "./integration-import.ts";
+import { SandboxDeployReporter, loadSandboxLastDeploy } from "./sandbox-deploy-steps.ts";
 
 /** The HMAC key shared with deployed workers' /__px routes. No source fallback: a missing key fails the request. */
 export function requireTelemetrySecret(env: { PX_TELEMETRY_SECRET?: string }): string {
@@ -621,6 +622,11 @@ export interface StudioApiAppOptions {
    * release A's catalog, then on release B's, over the same Studio state.
    */
   readonly catalog?: Catalog;
+  /**
+   * Story 8.10: the clock (ms) the sandbox deploy's step and deploy times are read from. Default: Date.now. Tests pass a
+   * stepping clock to check the recorded durations exactly.
+   */
+  readonly clock?: () => number;
 }
 
 export {
@@ -1489,6 +1495,7 @@ function isDeployFallbackToken(token: { status: string; scopes: string[] }): boo
 export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   const app = new Hono<{ Bindings: StudioApiEnv }>();
   const catalog: Catalog = appOptions.catalog ?? shippedCatalog;
+  const clock: () => number = appOptions.clock ?? Date.now;
   // Story 6.3: the lock of each build (by project and build hash), read once; and how many past builds the high-water marks look at.
   const buildLockCache = new Map<string, ProjectLock | null>();
   const BUILD_LOCK_CACHE_MAX = 2000;
@@ -12633,6 +12640,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const nowQuery = c.req.query("now");
     const nowMs = nowQuery && Number.isFinite(Date.parse(nowQuery)) ? Date.parse(nowQuery) : Date.now();
     const sandbox = await loadProjectSandboxSummary(db, project, nowMs);
+    // Story 8.10: the latest sandbox deploy's steps with their times, and the deploy's own start, finish and duration.
+    const lastDeploy = await loadSandboxLastDeploy(db, project);
 
     return c.json(
       {
@@ -12640,6 +12649,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         project,
         orgId: authz.orgId,
         sandbox,
+        lastDeploy,
       },
       200,
     );
@@ -12779,6 +12789,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const stateRes = await stub.fetch(`http://blueprint-do/state?project=${encodeURIComponent(project)}`, { method: "GET" });
     const current = (await stateRes.json()) as ProjectStatePayload;
 
+    // Story 8.10: the build is the deploy's first step. It runs before the approval gate (the gate binds its hashes), so
+    // its times are measured here and it is reported once the deploy is allowed to start.
+    const buildStartedMs = clock();
+    let buildOutcome: { action: "create" | "unchanged"; status: "succeeded" | "skipped"; summary: string };
     // Check content-addressed builds cache first
     const cachedRow = await db
       .prepare(
@@ -12807,6 +12821,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     if (cachedRow) {
       reusedCachedBuild = true;
+      buildOutcome = { action: "unchanged", status: "skipped", summary: `Reused the build of revision ${current.revision}` };
       buildHash = cachedRow.build_hash;
       codeHash = cachedRow.code_hash;
       graphHash = cachedRow.graph_hash;
@@ -12843,6 +12858,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
         const fileCount = Object.keys(assembled.files).length;
         const byteCount = Object.values(assembled.files).reduce((sum, text) => sum + new TextEncoder().encode(text).length, 0);
+        buildOutcome = { action: "create", status: "succeeded", summary: `Built revision ${current.revision} (${fileCount} files)` };
         await db
           .prepare(
             `INSERT INTO studio_builds (project_id, revision, build_hash, semantic_hash, file_count, byte_count, files_json, created_at)
@@ -12900,8 +12916,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         codeHash = computeBlueprintCodeHash(current.state);
         graphHash = computeBlueprintGraphHash(current.state);
         bundleCode = "export default { fetch() { return new Response('ok'); } };";
+        buildOutcome = {
+          action: "create",
+          status: "succeeded",
+          summary: `Revision ${current.revision} could not be assembled; a placeholder Worker is used`,
+        };
       }
     }
+    const buildFinishedMs = clock();
 
     const existingActiveSandbox = await db
       .prepare(
@@ -12972,6 +12994,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const sandboxDriver = new HostedSandboxTarget({
       platform: studioSandboxPlatform,
       now: () => nowMs,
+      clock,
     });
 
     // AD-V8: an MCP token's sandbox deploy needs a Studio approval bound to the revision and the build it would
@@ -13037,37 +13060,68 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     });
 
     const deployId = `sbxdep_${generateUuidV7(nowMs)}`;
-    const applyResult = await sandboxDriver.apply(
-      {
-        project,
-        actor: resolved.caller.author.id,
-        deployId,
-        buildHash,
-        codeHash,
-        graphHash,
-        bundle: {
-          code: bundleCode,
-          sha256: codeHash,
+    // Story 8.10: from here every step is reported on the project socket and recorded with its times. Reporting is
+    // queued (in order, best effort) and drained before deploy_finished or deploy_failed is sent.
+    const reporter = new SandboxDeployReporter({
+      db,
+      project,
+      deployId,
+      context: { sandboxId, revision: current.revision, buildHash, codeHash, graphHash },
+      broadcast: (body) =>
+        stub.fetch(`http://blueprint-do/deploy-broadcast?project=${encodeURIComponent(project)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+    });
+    reporter.deployStarted(buildStartedMs);
+    let response: Record<string, unknown>;
+    try {
+      reporter.completed("build", "build", buildHash, buildOutcome, buildStartedMs, buildFinishedMs);
+      const applyResult = await sandboxDriver.apply(
+        {
+          project,
+          actor: resolved.caller.author.id,
+          deployId,
+          buildHash,
+          codeHash,
+          graphHash,
+          bundle: {
+            code: bundleCode,
+            sha256: codeHash,
+          },
+          migrations: allMigrations,
+          cronTriggers,
+          workflows,
+          graphs,
+          schedules: cronTriggers,
+          secrets: configuredSecretValues,
+          onStepStart: (step) => reporter.provisionerStepStarted(step),
+          onStep: (step) => reporter.provisionerStepFinished(step, clock()),
         },
-        migrations: allMigrations,
-        cronTriggers,
-        workflows,
-        graphs,
-        schedules: cronTriggers,
-        secrets: configuredSecretValues,
-      },
-      sandboxTarget,
-    );
+        sandboxTarget,
+      );
 
-    // Story 17: the project's schema is applied to the sandbox D1 only, never to STUDIO_DB.
-    const liveProvisionedSandbox = studioSandboxPlatform.getSandbox(sandboxId);
-    if (liveProvisionedSandbox?.d1) {
-      await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.d1.rawD1, await describeProjectEnvironmentData(c.env, project));
-    }
+      // Story 17: the project's schema is applied to the sandbox D1 only, never to STUDIO_DB.
+      const liveProvisionedSandbox = studioSandboxPlatform.getSandbox(sandboxId);
+      if (liveProvisionedSandbox?.d1) {
+        const schemaStep = reporter.begin("data_schema", "data_schema", applyResult.databaseName);
+        schemaStep.start(clock());
+        const dataDescription = await describeProjectEnvironmentData(c.env, project);
+        await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.d1.rawD1, dataDescription);
+        const statements = dataDescription.schemaSql.length;
+        reporter.finish(
+          schemaStep.stepOrder,
+          statements > 0
+            ? { action: "update", status: "succeeded", summary: `Applied the app's data tables to the sandbox database (${statements} statements)` }
+            : { action: "unchanged", status: "skipped", summary: "The app declares no data tables" },
+          clock(),
+        );
+      }
 
-    await db
-      .prepare(
-        `INSERT INTO studio_sandboxes (
+      await db
+        .prepare(
+          `INSERT INTO studio_sandboxes (
            sandbox_id, project_id, org_id, dispatch_namespace, build_hash, code_hash, graph_hash,
            deployed_rev, preview_url, status, daily_requests_used, d1_rows_used, d1_bytes_used,
            created_at, expires_at, destroyed_at
@@ -13084,54 +13138,53 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
            expires_at = excluded.expires_at,
            destroyed_at = NULL
          WHERE studio_sandboxes.project_id = excluded.project_id`,
-      )
-      .bind(sandboxId, project, authz.orgId, dispatchNamespace, buildHash, codeHash, graphHash, current.revision, applyResult.url, createdAt, expiresAt)
-      .run();
+        )
+        .bind(sandboxId, project, authz.orgId, dispatchNamespace, buildHash, codeHash, graphHash, current.revision, applyResult.url, createdAt, expiresAt)
+        .run();
 
-    await recordStudioOnboardingEvent(db, {
-      orgId: authz.orgId,
-      projectId: project,
-      actorId: resolved.caller.author.id,
-      step: "first_preview_deploy_succeeded",
-      metadata: {
-        deployId,
-        sandboxId,
-        revision: current.revision,
-        buildHash,
-        workerUrl: applyResult.url,
-        targetType: "platform-sandbox",
-      },
-      createdAt: nowIso,
-      onlyOncePerProject: true,
-    });
+      await recordStudioOnboardingEvent(db, {
+        orgId: authz.orgId,
+        projectId: project,
+        actorId: resolved.caller.author.id,
+        step: "first_preview_deploy_succeeded",
+        metadata: {
+          deployId,
+          sandboxId,
+          revision: current.revision,
+          buildHash,
+          workerUrl: applyResult.url,
+          targetType: "platform-sandbox",
+        },
+        createdAt: nowIso,
+        onlyOncePerProject: true,
+      });
 
-    await recordStudioAuditLog(db, {
-      orgId: authz.orgId,
-      projectId: project,
-      actorType: resolved.caller.author.type,
-      actorId: resolved.caller.author.id,
-      action: "sandbox.deploy",
-      status: "succeeded",
-      targetRef: sandboxId,
-      details: {
-        deployId,
-        sandboxId,
-        dispatchNamespace,
-        revision: current.revision,
-        buildHash,
-        codeHash,
-        graphHash,
-        previewUrl: applyResult.url,
-        expiresAt,
-        reusedCachedBuild,
-      },
-      request: c.req.raw,
-    });
+      await recordStudioAuditLog(db, {
+        orgId: authz.orgId,
+        projectId: project,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "sandbox.deploy",
+        status: "succeeded",
+        targetRef: sandboxId,
+        details: {
+          deployId,
+          sandboxId,
+          dispatchNamespace,
+          revision: current.revision,
+          buildHash,
+          codeHash,
+          graphHash,
+          previewUrl: applyResult.url,
+          expiresAt,
+          reusedCachedBuild,
+        },
+        request: c.req.raw,
+      });
 
-    const summary = await loadProjectSandboxSummary(db, project, nowMs);
+      const summary = await loadProjectSandboxSummary(db, project, nowMs);
 
-    return c.json(
-      {
+      response = {
         ok: true,
         deployId,
         project,
@@ -13160,12 +13213,21 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           d1MaxBytes: SANDBOX_D1_MAX_BYTES,
           d1BytesUsed: 0,
         },
-        steps: applyResult.steps,
+        // Story 8.10: each step also carries its number in the frames and lastDeploy (the build is step 1 there).
+        steps: applyResult.steps.map((step) => ({ ...step, reportedStepOrder: reporter.reportedStepOrder(step.stepOrder) })),
         deployment: applyResult,
         sandbox: summary,
-      },
-      200,
-    );
+      };
+      // Everything that can fail is done: only now is the deploy finished.
+      await reporter.deployFinished({ action: applyResult.action, url: applyResult.url, finishedMs: clock() });
+    } catch (error) {
+      // The failure frame names the step that was running (none when it failed after the last step); the request still
+      // answers exactly as before.
+      await reporter.deployFailed(error, clock());
+      throw error;
+    }
+
+    return c.json(response, 200);
   });
 
   const PromoteSandboxToByocBodySchema = z
