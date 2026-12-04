@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { StudioApiError, acceptProjectProposal, listProjectProposals, rejectProjectProposal } from "../api.ts";
 import type { ProposalRecord } from "../types.ts";
@@ -12,6 +12,21 @@ import type { ProposalRecord } from "../types.ts";
 /** The query key of a project's suggested changes. */
 export function proposalsKey(projectId: string) {
   return ["p", projectId, "proposals"] as const;
+}
+
+/**
+ * The mutation key of a review choice (accept or reject) on one suggested change. It lives in the query client's
+ * mutation cache, not in a component, so a choice still saving is seen by any view of that item (useReviewSaving).
+ */
+function reviewKey(projectId: string, proposalId: string, choice?: "accept" | "reject") {
+  return choice ? ([...proposalsKey(projectId), proposalId, choice] as const) : ([...proposalsKey(projectId), proposalId] as const);
+}
+
+/** Which review choice on this suggested change is still saving, if any; survives switching items and back. */
+export function useReviewSaving(projectId: string, proposalId: string): "accept" | "reject" | null {
+  const accepting = useIsMutating({ mutationKey: reviewKey(projectId, proposalId, "accept") });
+  const rejecting = useIsMutating({ mutationKey: reviewKey(projectId, proposalId, "reject") });
+  return accepting > 0 ? "accept" : rejecting > 0 ? "reject" : null;
 }
 
 /** Every suggested change of the project, any status, as the server lists them. */
@@ -38,10 +53,11 @@ function replaceCached(client: QueryClient, projectId: string, proposal: Proposa
 }
 
 /** Accepts every change of a suggested change (no op selection: the server applies them all as one revision). */
-export function useAcceptProposal(projectId: string) {
+export function useAcceptProposal(projectId: string, proposalId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (proposalId: string) => {
+    mutationKey: reviewKey(projectId, proposalId, "accept"),
+    mutationFn: async () => {
       const result = await acceptProjectProposal(projectId, proposalId);
       // A refusal keeps its wire code, so the page shows the copy module's sentence for it (AD-10).
       if (!result.ok) throw new StudioApiError(result.status, result.code ?? "REQUEST_FAILED", result.message);
@@ -53,10 +69,11 @@ export function useAcceptProposal(projectId: string) {
 }
 
 /** Rejects a suggested change; nothing in the project changes. */
-export function useRejectProposal(projectId: string) {
+export function useRejectProposal(projectId: string, proposalId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (proposalId: string) => rejectProjectProposal(projectId, proposalId),
+    mutationKey: reviewKey(projectId, proposalId, "reject"),
+    mutationFn: () => rejectProjectProposal(projectId, proposalId),
     onSuccess: (result) => replaceCached(client, projectId, result.proposal),
     onSettled: () => invalidateProposals(client, projectId),
   });

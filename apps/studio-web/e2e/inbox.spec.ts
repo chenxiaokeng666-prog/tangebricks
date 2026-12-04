@@ -143,7 +143,16 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     ]);
     await expect(page.getByTestId("inbox-accept-all")).toHaveText("Accept all 2 changes");
 
-    // Keyboard: Down moves to the next row and the detail follows; Up and Enter come back.
+    // A click on another row adds a history entry: Back returns to the item before.
+    await rows(page).nth(1).click();
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox/${older}`);
+    await expect(detail).toHaveAttribute("data-proposal-id", older);
+    await page.goBack();
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox/${newer}`);
+    await expect(detail).toHaveAttribute("data-proposal-id", newer);
+
+    // Keyboard: Down moves to the next row and the detail follows; Up comes back. Arrow moves replace the history
+    // entry, so Back afterwards leaves the item the arrows started from behind as well.
     await rows(page).nth(0).focus();
     await page.keyboard.press("ArrowDown");
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox/${older}`);
@@ -151,9 +160,15 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await expect(rows(page).nth(1)).toBeFocused();
     await page.keyboard.press("ArrowUp");
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox/${newer}`);
-    await page.keyboard.press("ArrowDown");
+
+    // Enter opens a focused row that is not selected yet (focus alone selects nothing).
+    await rows(page).nth(1).focus();
+    await expect(rows(page).nth(1)).toBeFocused();
+    await expect(rows(page).nth(1)).toHaveAttribute("aria-selected", "false");
+    expect(path(page)).toBe(`/p/${PROJECT}/inbox/${newer}`);
     await page.keyboard.press("Enter");
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox/${older}`);
+    await expect(rows(page).nth(1)).toHaveAttribute("aria-selected", "true");
 
     // A reload restores the selection.
     await page.reload();
@@ -169,6 +184,9 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-status", "accepted", { timeout: 15_000 });
     await expect(page.getByTestId("inbox-detail-outcome")).toContainText("Accepted");
     await expect(page.getByTestId("inbox-detail-outcome")).toContainText(`as revision ${before + 1}`);
+    // The actions left: focus is on the item's heading, not the page, and the outcome was said aloud.
+    await expect(page.getByTestId("inbox-detail-title")).toBeFocused();
+    await expect(page.getByTestId("inbox-detail-announcement")).toHaveText(`Accepted. Revision ${before + 1} created.`);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`, { timeout: 15_000 });
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).nth(0)).toContainText("Pick the invoice total and the currency");
@@ -218,6 +236,8 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await page.getByTestId("inbox-reject").click();
     await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-status", "rejected", { timeout: 15_000 });
     await expect(page.getByTestId("inbox-detail-outcome")).toContainText("Rejected");
+    await expect(page.getByTestId("inbox-detail-title")).toBeFocused();
+    await expect(page.getByTestId("inbox-detail-announcement")).toHaveText("Rejected.");
     await expect(rows(page).filter({ hasText: "Pick the customer email" })).toHaveCount(0);
     await page.goto(`/p/${PROJECT}/inbox?show=done`);
     await expect(rows(page).filter({ hasText: "Pick the customer email" })).toContainText("Rejected", { timeout: 15_000 });
@@ -250,6 +270,11 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     const error = page.locator(`${VIEW} [data-slot="list"][data-state="error"]`);
     await expect(error).toContainText("The server couldn't finish that just now. Try again in a moment.", { timeout: 15_000 });
     await expectNoTells(page);
+    // With an item in the path, the list's error is the whole answer: no detail that could only say "Loading".
+    await page.goto(`/p/${PROJECT}/inbox/${target}`);
+    await expect(error).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("inbox-no-selection")).toHaveCount(0);
+    await expect(page.getByTestId("inbox-detail")).toHaveCount(0);
     await page.unroute(`**/api/projects/${PROJECT}/proposals`);
     await error.getByRole("button", { name: "Try again" }).click();
     await expect(rows(page).first()).toBeVisible({ timeout: 15_000 });

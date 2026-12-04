@@ -1,9 +1,9 @@
 import { CheckIcon, XIcon } from "@phosphor-icons/react";
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { changeCount, describeChange } from "../../copy/changes.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useCan } from "../../data/permissions.ts";
-import { useAcceptProposal, useRejectProposal } from "../../data/proposals.ts";
+import { useAcceptProposal, useRejectProposal, useReviewSaving } from "../../data/proposals.ts";
 import type { ProposalRecord } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
@@ -13,7 +13,17 @@ import { isPending, outcome, proposalTitle, proposerName, relativeAge } from "./
 // Story 8.1: the selected suggested change. Plain on purpose (the facts strip, risk and grouped diff rows are stories
 // 8.3 and 8.4): who suggested it and when, the title, the summary as the agent wrote it, and the list of changes. A
 // pending item offers Reject and Accept all, gated by `can("review_proposals")` with the reason shown; a refusal from
-// the server shows the copy module's sentence and the item stays where it is.
+// the server shows the copy module's sentence and the item stays where it is. Once the item is accepted or rejected the
+// actions leave, so focus moves to the item's heading (when it would otherwise drop to the page) and a polite live
+// region says what happened.
+
+/** What a screen reader hears when a suggested change is accepted or rejected while it is open. */
+export function outcomeSentence(proposal: ProposalRecord): string {
+  const done = outcome(proposal);
+  if (!done) return "";
+  const rev = typeof proposal.acceptedRev === "number" && proposal.status !== "rejected" ? ` Revision ${proposal.acceptedRev} created.` : "";
+  return `${done.word}.${rev}`;
+}
 
 export interface InboxDetailProps {
   project: string;
@@ -27,18 +37,34 @@ export function InboxDetail({ project, proposal, userId, now }: InboxDetailProps
   const headingId = useId();
   const changesId = useId();
   const gate = useCan("review_proposals");
-  const accept = useAcceptProposal(project);
-  const reject = useRejectProposal(project);
+  const accept = useAcceptProposal(project, proposal.proposalId);
+  const reject = useRejectProposal(project, proposal.proposalId);
+  // Read from the query client's mutation cache, so a choice still saving keeps both actions disabled even after
+  // switching to another item and back (this component is keyed by the item and remounts).
+  const saving = useReviewSaving(project, proposal.proposalId);
   const pending = isPending(proposal);
   const done = outcome(proposal);
   const title = proposalTitle(proposal);
   const summary = proposal.summary?.trim() ?? "";
   const n = proposal.ops.length;
-  const busy = accept.isPending || reject.isPending;
+  const busy = saving !== null;
   const failure = accept.error ?? reject.error;
   const refusal = failure ? describeError(failure) : null;
   const disabledReason = gate.reason ?? (busy ? "Studio is still saving your last choice." : "");
   const createdAt = new Date(proposal.createdAt);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const wasPending = useRef(pending);
+  useEffect(() => {
+    if (wasPending.current && !pending) {
+      setAnnouncement(outcomeSentence(proposal));
+      // The actions just unmounted: focus would drop to the page, so it goes to the item's heading instead. Focus that
+      // is somewhere else (the list) stays there.
+      const active = document.activeElement;
+      if (!active || active === document.body) headingRef.current?.focus();
+    }
+    wasPending.current = pending;
+  }, [pending, proposal]);
 
   return (
     <article
@@ -56,7 +82,13 @@ export function InboxDetail({ project, proposal, userId, now }: InboxDetailProps
             {relativeAge(proposal.createdAt, now)}
           </time>
         </p>
-        <h2 id={headingId} data-testid="inbox-detail-title" className="type-h2 text-text-primary">
+        <h2
+          ref={headingRef}
+          id={headingId}
+          tabIndex={-1}
+          data-testid="inbox-detail-title"
+          className="rounded-xs type-h2 text-text-primary outline-hidden focus-visible:focus-ring"
+        >
           {title}
         </h2>
         {summary && summary !== title ? (
@@ -85,6 +117,10 @@ export function InboxDetail({ project, proposal, userId, now }: InboxDetailProps
         </ul>
       </section>
 
+      <p role="status" data-testid="inbox-detail-announcement" className="sr-only">
+        {announcement}
+      </p>
+
       {refusal ? (
         <div role="alert" data-testid="inbox-detail-error" data-code={refusal.details ?? undefined}>
           <Callout variant="danger" title={refusal.text} />
@@ -96,12 +132,12 @@ export function InboxDetail({ project, proposal, userId, now }: InboxDetailProps
           <Button
             data-testid="inbox-reject"
             icon={XIcon}
-            loading={reject.isPending}
+            loading={saving === "reject"}
             disabled={!gate.allowed || busy}
             disabledReason={disabledReason}
             onClick={() => {
               accept.reset();
-              reject.mutate(proposal.proposalId);
+              reject.mutate();
             }}
           >
             Reject
@@ -110,12 +146,12 @@ export function InboxDetail({ project, proposal, userId, now }: InboxDetailProps
             data-testid="inbox-accept-all"
             variant="primary"
             icon={CheckIcon}
-            loading={accept.isPending}
+            loading={saving === "accept"}
             disabled={!gate.allowed || busy}
             disabledReason={disabledReason}
             onClick={() => {
               reject.reset();
-              accept.mutate(proposal.proposalId);
+              accept.mutate();
             }}
           >
             {n === 1 ? "Accept 1 change" : `Accept all ${n} changes`}

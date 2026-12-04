@@ -6,7 +6,7 @@ import { describeChange } from "../src/copy/changes.ts";
 import { invalidateProposals, proposalsKey, useAcceptProposal, useProposals } from "../src/data/proposals.ts";
 import { DEFAULT_VIEW, hrefForState, inboxSearchSchema, viewFromSearch } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
-import { InboxDetail } from "../src/pages/inbox/detail.tsx";
+import { InboxDetail, outcomeSentence } from "../src/pages/inbox/detail.tsx";
 import { inboxItems, inboxRow, proposalTitle, proposerName, relativeAge } from "../src/pages/inbox/items.ts";
 import { useStudioStore } from "../src/store.ts";
 import type { ProposalRecord, StudioOrgRole } from "../src/types.ts";
@@ -97,10 +97,10 @@ describe("the proposals hook (AD-7)", () => {
       return json({ proposals: [listed] });
     });
     const client = newClient();
-    const { result } = renderHook(() => ({ list: useProposals("acme"), accept: useAcceptProposal("acme") }), { wrapper: withClient(client) });
+    const { result } = renderHook(() => ({ list: useProposals("acme"), accept: useAcceptProposal("acme", "prop_1") }), { wrapper: withClient(client) });
     await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
     await act(async () => {
-      await result.current.accept.mutateAsync("prop_1");
+      await result.current.accept.mutateAsync();
     });
     expect(bodies).toEqual(["{}"]);
     expect(client.getQueryData<ProposalRecord[]>(proposalsKey("acme"))?.[0]?.status).toBe("accepted");
@@ -113,9 +113,9 @@ describe("the proposals hook (AD-7)", () => {
 
   it("an accept the server refuses keeps its code", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ error: { code: "PROPOSAL_ALREADY_REVIEWED", message: "done" } }, 409));
-    const { result } = renderHook(() => useAcceptProposal("acme"), { wrapper: withClient(newClient()) });
+    const { result } = renderHook(() => useAcceptProposal("acme", "prop_1"), { wrapper: withClient(newClient()) });
     await act(async () => {
-      await result.current.mutateAsync("prop_1").catch(() => undefined);
+      await result.current.mutateAsync().catch(() => undefined);
     });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect((result.current.error as { code?: string; status?: number }).code).toBe("PROPOSAL_ALREADY_REVIEWED");
@@ -132,7 +132,7 @@ describe("the project WebSocket's proposal frames invalidate the list (no pollin
     });
   });
 
-  it("a `proposal` frame marks ['p', project, 'proposals'] stale", async () => {
+  function mountLive() {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
     const sockets: FakeSocket[] = [];
     class FakeSocket {
@@ -164,8 +164,30 @@ describe("the project WebSocket's proposal frames invalidate the list (no pollin
     );
     expect(sockets).toHaveLength(1);
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(false);
-    act(() => sockets[0]!.emit({ type: "proposal", action: "created", project: "acme", proposal: proposal({ proposalId: "prop_9" }) }));
+    return { client, socket: sockets[0]! };
+  }
+
+  it("a `proposal` frame marks ['p', project, 'proposals'] stale", () => {
+    const { client, socket } = mountLive();
+    act(() => socket.emit({ type: "proposal", action: "created", project: "acme", proposal: proposal({ proposalId: "prop_9" }) }));
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
+  });
+
+  it("a `connected` frame (a socket that came back) marks it stale too, since frames may have been missed", () => {
+    const { client, socket } = mountLive();
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
+  });
+
+  it("the proposals query never polls: it has no refetchInterval", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ proposals: [] }));
+    const client = newClient();
+    const { result } = renderHook(() => useProposals("acme"), { wrapper: withClient(client) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const query = client.getQueryCache().find({ queryKey: proposalsKey("acme") })!;
+    expect(query.observers.length).toBeGreaterThan(0);
+    for (const observer of query.observers) expect(observer.options.refetchInterval).toBeFalsy();
+    expect(client.getDefaultOptions().queries?.refetchInterval).toBeFalsy();
   });
 });
 
@@ -184,7 +206,11 @@ describe("Accept all and Reject are gated by can() (AD-13)", () => {
         { opId: "b", type: "remove_entity", name: "notes" },
       ],
     });
-    render(<InboxDetail project="acme" proposal={p} userId="usr_1" now={Date.parse("2026-12-04T10:05:00.000Z")} />, { wrapper: withClient(newClient()) });
+    const client = newClient();
+    const view = render(<InboxDetail key="prop_1" project="acme" proposal={p} userId="usr_1" now={Date.parse("2026-12-04T10:05:00.000Z")} />, {
+      wrapper: withClient(client),
+    });
+    return { client, p, view };
   }
 
   it("a viewer sees both disabled, with the role helper's reason", () => {
@@ -214,6 +240,59 @@ describe("Accept all and Reject are gated by can() (AD-13)", () => {
     expect(error.textContent).toContain("The change would leave the project broken. Fix the issues it lists, then try again.");
     expect(error.textContent).not.toContain("VALIDATION_FAILED");
     expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/projects/acme/proposals/prop_1/accept");
+  });
+
+  it("a choice still saving keeps both actions disabled after switching to another item and back (no double accept)", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      await held;
+      return json({ error: { code: "VALIDATION_FAILED", message: "x" } }, 422);
+    });
+    const { p, view } = renderDetail("builder");
+    fireEvent.click(screen.getByTestId("inbox-accept-all"));
+    await waitFor(() => expect(screen.getByTestId("inbox-accept-all").getAttribute("aria-busy")).toBe("true"));
+    // switch away (another item) and back: the detail remounts
+    const other = proposal({ proposalId: "prop_2" });
+    view.rerender(<InboxDetail key="prop_2" project="acme" proposal={other} userId="usr_1" now={0} />);
+    expect(screen.getByTestId("inbox-accept-all").getAttribute("aria-disabled")).not.toBe("true");
+    view.rerender(<InboxDetail key="prop_1" project="acme" proposal={p} userId="usr_1" now={0} />);
+    const accept = screen.getByTestId("inbox-accept-all");
+    expect(accept.getAttribute("aria-busy")).toBe("true");
+    expect(accept.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("inbox-reject").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(accept);
+    fireEvent.click(screen.getByTestId("inbox-reject"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release();
+      await held;
+    });
+    await waitFor(() => expect(screen.getByTestId("inbox-accept-all").getAttribute("aria-busy")).toBeNull());
+  });
+
+  it("once accepted, focus moves to the item's heading and a polite live region says what happened", () => {
+    const { p, view } = renderDetail("builder");
+    screen.getByTestId("inbox-accept-all").focus();
+    expect(screen.getByTestId("inbox-detail-announcement").textContent).toBe("");
+    view.rerender(<InboxDetail key="prop_1" project="acme" proposal={{ ...p, status: "accepted", acceptedRev: 7 }} userId="usr_1" now={0} />);
+    expect(screen.queryByTestId("inbox-accept-all")).toBeNull();
+    const heading = screen.getByTestId("inbox-detail-title");
+    expect(document.activeElement).toBe(heading);
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    const status = screen.getByTestId("inbox-detail-announcement");
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.textContent).toBe("Accepted. Revision 7 created.");
+  });
+
+  it("says Rejected. for a rejected item, and nothing for one that was already done when opened", () => {
+    expect(outcomeSentence(proposal({ proposalId: "r", status: "rejected" }))).toBe("Rejected.");
+    expect(outcomeSentence(proposal({ proposalId: "a", status: "accepted", acceptedRev: 3 }))).toBe("Accepted. Revision 3 created.");
+    expect(outcomeSentence(proposal({ proposalId: "p" }))).toBe("");
+    renderDetail("builder").view.rerender(
+      <InboxDetail key="r" project="acme" proposal={proposal({ proposalId: "r", status: "rejected" })} userId="usr_1" now={0} />,
+    );
+    expect(screen.getByTestId("inbox-detail-announcement").textContent).toBe("");
   });
 });
 

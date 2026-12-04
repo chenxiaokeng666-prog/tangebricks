@@ -3,10 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { describeError } from "../../copy/errors.ts";
 import { useProposals } from "../../data/proposals.ts";
+import { navigateToTarget } from "../../shell/navigate-target.ts";
 import { sidebarTarget } from "../../shell/sidebar-items.ts";
 import { useStudioStore } from "../../store.ts";
 import { Callout } from "../../ui/callout.tsx";
 import { List } from "../../ui/list-row.tsx";
+import type { ListSelectHow } from "../../ui/list-row.tsx";
 import type { EmptyStateProps } from "../../ui/empty-state.tsx";
 import { PageHeader } from "../../ui/page-header.tsx";
 import { InboxDetail } from "./detail.tsx";
@@ -55,13 +57,14 @@ export function InboxPage({ project, itemId, show }: InboxPageProps) {
   const selected = itemId ? (all.find((p) => p.proposalId === itemId) ?? null) : null;
   const missing = itemId !== null && query.isSuccess && selected === null;
 
-  const select = (id: string) =>
+  const select = (id: string, how: ListSelectHow) =>
     void navigate({
       to: "/p/$project/inbox/$itemId",
       params: { project, itemId: id },
       search: (prev) => prev,
-      // Moving through the list replaces the entry; opening the first item from none adds one.
-      replace: itemId !== null,
+      // Moving through the list with the arrow keys replaces the entry, so Back leaves the list rather than stepping
+      // through every row passed; a click or Enter on a row adds one, so Back returns to the item before.
+      replace: how === "move" && itemId !== null,
     });
   const setShow = (value: string) => {
     const next = value === "done" ? "done" : undefined;
@@ -85,14 +88,14 @@ export function InboxPage({ project, itemId, show }: InboxPageProps) {
           action: {
             label: "Connect your coding agent",
             icon: RobotIcon,
-            onClick: () => {
-              if (agents.to === "/p/$project/overview") void navigate({ to: agents.to, params: agents.params, search: agents.search });
-            },
+            onClick: () => navigateToTarget(navigate, agents),
           },
         };
 
   const failure = query.isError ? describeError(query.error) : null;
-  const showDetail = itemId !== null || (rows.length > 0 && !failure);
+  // When the list could not load, the list's error (with Retry) is the whole answer: no detail beside it, which could
+  // only say "Loading" for an item that is not coming.
+  const showDetail = !failure && (itemId !== null || rows.length > 0);
 
   return (
     <div data-testid="view-inbox" data-show={show} className="flex min-w-0 flex-col gap-6">

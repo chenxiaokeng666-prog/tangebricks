@@ -30,6 +30,9 @@ export interface ListRowItem {
   meta?: string;
 }
 
+/** How a row came to be selected: moving through the list with the arrow keys, or picking it. */
+export type ListSelectHow = "move" | "pick";
+
 export interface ListProps {
   /** What the list holds, for screen readers ("Suggested changes"). */
   label: string;
@@ -38,7 +41,11 @@ export interface ListProps {
   density?: "compact" | "two-line";
   /** The selected row's id (the URL holds it on list + detail pages). */
   selectedId?: string | null;
-  onSelect?: (id: string) => void;
+  /**
+   * A row was selected: `move` when Up, Down, Home or End moved to it (a list + detail page replaces its history entry),
+   * `pick` for a click, Enter or Space (a new entry).
+   */
+  onSelect?: (id: string, how: ListSelectHow) => void;
   /** Enter on a row (and double click): open it. Without it, Enter selects. */
   onOpen?: (id: string) => void;
   /** Skeleton rows at the row height while the items load. */
@@ -84,7 +91,7 @@ export function List({
     if (!item) return;
     setActiveId(item.id);
     rows.current.get(item.id)?.focus();
-    if (item.id !== selectedId) onSelect?.(item.id);
+    if (item.id !== selectedId) onSelect?.(item.id, "move");
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLLIElement>, index: number, id: string) => {
@@ -103,10 +110,10 @@ export function List({
         break;
       case "Enter":
         if (onOpen) onOpen(id);
-        else onSelect?.(id);
+        else onSelect?.(id, "pick");
         break;
       case " ":
-        onSelect?.(id);
+        onSelect?.(id, "pick");
         break;
       default:
         return;
@@ -165,7 +172,7 @@ export function List({
             {...{ [REVEALS_TRUNCATED]: "" }}
             onClick={() => {
               setActiveId(item.id);
-              onSelect?.(item.id);
+              onSelect?.(item.id, "pick");
             }}
             onDoubleClick={onOpen ? () => onOpen(item.id) : undefined}
             onFocus={() => setActiveId(item.id)}
