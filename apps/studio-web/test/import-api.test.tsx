@@ -237,12 +237,14 @@ describe("story 6.13: import your own API in Studio", () => {
     expect(approve().disabled).toBe(false);
   });
 
-  test("an API refusal is shown with its code", async () => {
+  test("an API refusal is shown as a sentence, with its code under Details (story 7.10)", async () => {
     vi.stubGlobal("fetch", async () => json({ error: { code: "IMPORT_URL_FORBIDDEN", message: "refused" } }, 400));
     render(<ImportApiDialog project="imp-app" onClose={() => {}} />);
     fireEvent.change(screen.getByTestId("import-api-url"), { target: { value: "https://169.254.169.254/" } });
     fireEvent.change(screen.getByTestId("import-api-app"), { target: { value: "meta" } });
     fireEvent.click(screen.getByTestId("import-api-preview"));
-    await waitFor(() => expect(screen.getByTestId("import-api-error").textContent).toContain("IMPORT_URL_FORBIDDEN"));
+    await waitFor(() => expect(screen.getByTestId("import-api-error").textContent).toContain("That address isn't a public https address"));
+    expect(screen.getByTestId("import-api-error").firstChild?.textContent).not.toContain("IMPORT_URL_FORBIDDEN");
+    expect(screen.getByTestId("import-api-error-details").textContent).toContain("IMPORT_URL_FORBIDDEN");
   });
 });

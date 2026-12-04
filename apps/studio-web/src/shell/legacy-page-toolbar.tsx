@@ -1,5 +1,6 @@
 import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, RobotIcon, UserIcon } from "@phosphor-icons/react";
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import { Button } from "../ui/button.tsx";
 
 // Story 7.7: the legacy page toolbar, a strip at the top of the main area for the controls the 2026-12-04 roundtable
@@ -18,8 +19,6 @@ export const LEGACY_PAGE_TOOLBAR_ITEMS = ["undo", "redo", "follow-ai", "presence
 
 export function LegacyPageToolbar() {
   const user = useStudioStore((s) => s.user);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const revisions = useStudioStore((s) => s.revisions);
   const currentRevision = useStudioStore((s) => s.currentRevision);
   const undoStack = useStudioStore((s) => s.undoStack);
@@ -31,10 +30,10 @@ export function LegacyPageToolbar() {
   const undoLastBatch = useStudioStore((s) => s.undoLastBatch);
   const redoLastBatch = useStudioStore((s) => s.redoLastBatch);
 
-  const isViewer = getActiveRole({ orgs, activeOrgId }) === "viewer";
-  const canUndo = !isViewer && !isMutating && (undoStack.length > 0 || (revisions.length > 0 && currentRevision > 0));
-  const canRedo = !isViewer && !isMutating && redoStack.length > 0;
-  const blocked = isViewer ? "Viewers can't change the project" : isMutating ? "Saving the last change" : null;
+  const edit = useCan("edit_blueprint");
+  const canUndo = edit.allowed && !isMutating && (undoStack.length > 0 || (revisions.length > 0 && currentRevision > 0));
+  const canRedo = edit.allowed && !isMutating && redoStack.length > 0;
+  const blocked = !edit.allowed ? edit.reason : isMutating ? "Saving the last change" : null;
   const agents = presence.filter((p) => p.kind === "agent");
 
   return (

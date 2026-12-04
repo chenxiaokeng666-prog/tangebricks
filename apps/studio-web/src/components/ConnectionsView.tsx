@@ -13,7 +13,8 @@ import {
   testProjectConnection,
 } from "../api.ts";
 import type { CloudflareTokenMetadataSummary, EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord } from "../api.ts";
-import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
+import { activeRoleOf, can, useCan } from "../data/permissions.ts";
+import { getActiveOrg, useStudioStore } from "../store.ts";
 import type { StudioConnectionRequest, StudioSecretKind, StudioSecretMetadata, StudioSecretStatus, StudioSecretUsedByTarget } from "../types.ts";
 import { brickSecretNames } from "../types.ts";
 import { ConnectCloudflareModal } from "./ConnectCloudflareModal.tsx";
@@ -98,8 +99,11 @@ export function ConnectionsView() {
   const selectItem = useStudioStore((s) => s.selectItem);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: each control on this page asks the role helper for its own action, and shows the reason when denied.
+  const secretsGate = useCan("manage_secrets");
+  const connectGate = useCan("manage_connections");
+  const deployGate = useCan("deploy");
+  const rollbackGate = useCan("rollback");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [rotatingSecret, setRotatingSecret] = useState<StudioSecretMetadata | null>(null);
@@ -188,6 +192,8 @@ export function ConnectionsView() {
     };
     loadEnvironments();
     const onOpenCfWizard = () => {
+      // The wizard's open site asks the role helper too.
+      if (!can("manage_connections", activeRoleOf(useStudioStore.getState())).allowed) return;
       setReplacingTokenRef(null);
       setCfWizardOpen(true);
     };
@@ -299,6 +305,7 @@ export function ConnectionsView() {
   }, [projectState, catalog]);
 
   const openAddModal = () => {
+    if (!secretsGate.allowed) return;
     setRotatingSecret(null);
     setKind("api_key");
     setLabel("");
@@ -312,6 +319,7 @@ export function ConnectionsView() {
   };
 
   const openAddModalForRequest = (req: StudioConnectionRequest) => {
+    if (!secretsGate.allowed) return;
     setRotatingSecret(null);
     setKind("api_key");
     setLabel(`${req.app} Connection`);
@@ -457,7 +465,8 @@ export function ConnectionsView() {
         <button
           type="button"
           data-testid="add-secret-button"
-          disabled={isViewer || isMutating}
+          disabled={!secretsGate.allowed || isMutating}
+          title={secretsGate.reason ?? undefined}
           onClick={openAddModal}
           className="px-3.5 py-2 rounded-md bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
         >
@@ -506,7 +515,8 @@ export function ConnectionsView() {
                   <button
                     type="button"
                     data-testid={`consent-banner-connect-${req.requestId}`}
-                    disabled={isViewer || isMutating}
+                    disabled={!secretsGate.allowed || isMutating}
+                    title={secretsGate.reason ?? undefined}
                     onClick={() => openAddModalForRequest(req)}
                     className="px-3 py-1.5 rounded bg-amber-400 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
                   >
@@ -567,7 +577,8 @@ export function ConnectionsView() {
                 <button
                   type="button"
                   data-testid="cloudflare-recheck-button"
-                  disabled={isViewer || cfRechecking}
+                  disabled={!connectGate.allowed || cfRechecking}
+                  title={connectGate.reason ?? undefined}
                   onClick={() => void handleRecheckCfToken()}
                   className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40"
                 >
@@ -576,7 +587,8 @@ export function ConnectionsView() {
                 <button
                   type="button"
                   data-testid="cloudflare-replace-token-button"
-                  disabled={isViewer}
+                  disabled={!connectGate.allowed}
+                  title={connectGate.reason ?? undefined}
                   onClick={() => {
                     setReplacingTokenRef(activeCfToken.tokenRef);
                     setCfWizardOpen(true);
@@ -588,7 +600,8 @@ export function ConnectionsView() {
                 <button
                   type="button"
                   data-testid="cloudflare-disconnect-button"
-                  disabled={isViewer}
+                  disabled={!connectGate.allowed}
+                  title={connectGate.reason ?? undefined}
                   onClick={() => setConfirmDisconnectOpen(true)}
                   className="px-2.5 py-1.5 rounded bg-rose-950/60 hover:bg-rose-900 border border-rose-700/60 text-xs font-semibold text-rose-200 disabled:opacity-40"
                 >
@@ -599,7 +612,8 @@ export function ConnectionsView() {
               <button
                 type="button"
                 data-testid="connect-cloudflare-button"
-                disabled={isViewer}
+                disabled={!connectGate.allowed}
+                title={connectGate.reason ?? undefined}
                 onClick={() => {
                   setReplacingTokenRef(null);
                   setCfWizardOpen(true);
@@ -657,8 +671,10 @@ export function ConnectionsView() {
               <button
                 type="button"
                 data-testid="open-deploy-plan-preview-button"
-                disabled={isViewer}
+                disabled={!deployGate.allowed}
+                title={deployGate.reason ?? undefined}
                 onClick={() => {
+                  if (!deployGate.allowed) return;
                   setDeployPlanEnv("preview");
                   setDeployPlanOpen(true);
                 }}
@@ -669,8 +685,10 @@ export function ConnectionsView() {
               <button
                 type="button"
                 data-testid="open-deploy-plan-production-button"
-                disabled={isViewer}
+                disabled={!deployGate.allowed}
+                title={deployGate.reason ?? undefined}
                 onClick={() => {
+                  if (!deployGate.allowed) return;
                   setDeployPlanEnv("production");
                   setDeployPlanOpen(true);
                 }}
@@ -840,7 +858,7 @@ export function ConnectionsView() {
                       <div data-testid={`deployment-history-${envName}`} className="space-y-1.5 max-h-60 overflow-y-auto">
                         {deployments.map((dep, idx) => {
                           const isLatest = idx === 0;
-                          const canRollback = !isViewer && (!isLatest || !inSync);
+                          const canRollback = rollbackGate.allowed && (!isLatest || !inSync);
                           return (
                             <div
                               key={dep.deployId}
@@ -987,7 +1005,8 @@ export function ConnectionsView() {
                     <button
                       type="button"
                       data-testid={`test-connection-button-${secret.ref}`}
-                      disabled={isViewer || isMutating}
+                      disabled={!secretsGate.allowed || isMutating}
+                      title={secretsGate.reason ?? undefined}
                       onClick={() => void handleTestConnection(secret)}
                       className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                     >
@@ -996,7 +1015,8 @@ export function ConnectionsView() {
                     <button
                       type="button"
                       data-testid={`reauthorize-connection-button-${secret.ref}`}
-                      disabled={isViewer || isMutating}
+                      disabled={!secretsGate.allowed || isMutating}
+                      title={secretsGate.reason ?? undefined}
                       onClick={() => void handleReauthorizeConnection(secret)}
                       className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-amber-300 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
@@ -1005,7 +1025,8 @@ export function ConnectionsView() {
                     <button
                       type="button"
                       data-testid={`rotate-secret-button-${secret.ref}`}
-                      disabled={isViewer || isMutating}
+                      disabled={!secretsGate.allowed || isMutating}
+                      title={secretsGate.reason ?? undefined}
                       onClick={() => openRotateModal(secret)}
                       className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-semibold text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                     >
@@ -1014,7 +1035,8 @@ export function ConnectionsView() {
                     <button
                       type="button"
                       data-testid={`delete-secret-button-${secret.ref}`}
-                      disabled={isViewer || isMutating}
+                      disabled={!secretsGate.allowed || isMutating}
+                      title={secretsGate.reason ?? undefined}
                       onClick={() => setDeletingSecret(secret)}
                       className="px-2.5 py-1 rounded bg-rose-950/60 hover:bg-rose-900/80 border border-rose-700/60 text-xs font-semibold text-rose-200 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
@@ -1115,7 +1137,8 @@ export function ConnectionsView() {
                   {entry.status === "not_connected" && (
                     <button
                       type="button"
-                      disabled={isViewer}
+                      disabled={!connectGate.allowed}
+                      title={connectGate.reason ?? undefined}
                       data-testid={`case-b-connect-btn-${provider}`}
                       onClick={() => {
                         setCaseBPreviewStates((prev) => ({
@@ -1150,7 +1173,8 @@ export function ConnectionsView() {
                   {entry.status === "connected" && (
                     <button
                       type="button"
-                      disabled={isViewer}
+                      disabled={!connectGate.allowed}
+                      title={connectGate.reason ?? undefined}
                       data-testid={`case-b-disconnect-btn-${provider}`}
                       onClick={() =>
                         setCaseBPreviewStates((prev) => ({
@@ -1166,7 +1190,8 @@ export function ConnectionsView() {
                   {entry.status === "expired" && (
                     <button
                       type="button"
-                      disabled={isViewer}
+                      disabled={!connectGate.allowed}
+                      title={connectGate.reason ?? undefined}
                       data-testid={`case-b-reconnect-btn-${provider}`}
                       onClick={() =>
                         setCaseBPreviewStates((prev) => ({

@@ -9,7 +9,9 @@ import {
 } from "../api.ts";
 import type { DataBrowserAuditEntryPayload, DataBrowserColumnPayload, DataBrowserTablePayload } from "../api.ts";
 import type { StudioView } from "../navigation.ts";
-import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
+import { describeError } from "../copy/errors.ts";
+import { useCan } from "../data/permissions.ts";
+import { getActiveOrg, useStudioStore } from "../store.ts";
 
 interface PendingWriteAction {
   operation: "insert" | "update" | "delete";
@@ -32,8 +34,9 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: editing records follows the role helper.
+  const recordsGate = useCan("edit_records");
+  const isViewer = !recordsGate.allowed;
 
   const project = props.project ?? projectState?.project ?? activeProjectId ?? "default-project";
   const orgId = props.orgId ?? activeOrg?.id;
@@ -73,6 +76,8 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
 
   const [loading, setLoading] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  // AD-10: a refused write shows its sentence; the raw code waits under Details.
+  const [errorDetails, setErrorDetails] = useState<string | null>(null);
   // Story 17: set when the environment has no data store (503 NOT_CONFIGURED).
   const [noDataStore, setNoDataStore] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -101,6 +106,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
     setEditingRowId(null);
     setPendingWrite(null);
     setErrorBanner(null);
+    setErrorDetails(null);
   };
 
   const handleSelectWorkspace = (ws: string) => {
@@ -109,6 +115,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
     setAddingRow(false);
     setEditingRowId(null);
     setErrorBanner(null);
+    setErrorDetails(null);
   };
 
   const handleSelectTable = (tbl: string) => {
@@ -120,6 +127,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
     setAddingRow(false);
     setEditingRowId(null);
     setErrorBanner(null);
+    setErrorDetails(null);
   };
 
   // Load workspaces and table catalog
@@ -287,6 +295,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
     setAddingRow(true);
     setEditingRowId(null);
     setErrorBanner(null);
+    setErrorDetails(null);
   };
 
   const handleQueueInsertRow = () => {
@@ -321,6 +330,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
     setEditRowDraft(draft);
     setAddingRow(false);
     setErrorBanner(null);
+    setErrorDetails(null);
   };
 
   const handleQueueUpdateRow = (rowId: string) => {
@@ -357,6 +367,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
     if (!pendingWrite) return;
     setSubmittingWrite(true);
     setErrorBanner(null);
+    setErrorDetails(null);
     setStatusNotice(null);
 
     try {
@@ -373,7 +384,9 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
       });
 
       if (!result.ok) {
-        setErrorBanner(`${result.error?.code ?? "ERROR"}: ${result.error?.message ?? "Write rejected"}`);
+        const described = describeError({ error: result.error });
+        setErrorBanner(described.text);
+        setErrorDetails(result.error?.code ? `${result.error.code}${result.error.message ? `: ${result.error.message}` : ""}` : null);
         setPendingWrite(null);
         return;
       }
@@ -525,10 +538,21 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
           data-testid="data-browser-error-alert"
           className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-center justify-between gap-3"
         >
-          <span>⚠ {errorBanner}</span>
+          <span>
+            ⚠ {errorBanner}
+            {errorDetails ? (
+              <details data-testid="data-browser-error-details" className="mt-1">
+                <summary className="cursor-pointer">Details</summary>
+                <code className="font-mono">{errorDetails}</code>
+              </details>
+            ) : null}
+          </span>
           <button
             type="button"
-            onClick={() => setErrorBanner(null)}
+            onClick={() => {
+              setErrorBanner(null);
+              setErrorDetails(null);
+            }}
             className="px-2 py-0.5 rounded bg-surface-control text-text-secondary hover:text-text-primary text-[11px]"
           >
             Dismiss
@@ -633,6 +657,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
                 {activeTable && (
                   <span
                     data-testid="data-browser-table-mode-badge"
+                    title={recordsGate.reason ?? (envName !== "preview" ? "Records can be edited in preview only." : undefined)}
                     className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
                       canWriteActiveTable ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300"
                     }`}

@@ -320,10 +320,10 @@ describe("the top bar in the shell", () => {
     const deploy = screen.getByTestId("deploy-button");
     expect(deploy.getAttribute("aria-disabled")).toBe("true");
     const reason = document.getElementById((deploy.getAttribute("aria-describedby") ?? "").split(" ").at(-1) ?? "");
-    expect(reason?.textContent).toBe("Viewers can't deploy");
+    expect(reason?.textContent).toBe("Viewers can't deploy. Ask an owner, admin or builder.");
     const menu = await openMenu("project-switcher");
     expect(within(menu).getByTestId("new-project-button").getAttribute("aria-disabled")).toBe("true");
-    expect(within(menu).getByTestId("new-project-button").textContent).toContain("Viewers can't create projects");
+    expect(within(menu).getByTestId("new-project-button").textContent).toContain("Viewers can't create projects. Ask an owner, admin or builder.");
   });
 
   it("Deploy waits for the project to load, and says so", () => {

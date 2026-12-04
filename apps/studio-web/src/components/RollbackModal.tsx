@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rollbackProjectEnvironment } from "../api.ts";
+import { useCan } from "../data/permissions.ts";
 import type { DeployPlanPayload, EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord, RollbackReviewPayload } from "../api.ts";
 import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "./UpgradeAcknowledgement.tsx";
 import type { MajorUpgrade } from "./UpgradeAcknowledgement.tsx";
@@ -23,6 +24,8 @@ export interface RollbackModalProps {
 }
 
 export function RollbackModal({ open, projectSlug, orgId, envName, targetDeployment, currentDeployment, onClose, onRolledBack }: RollbackModalProps) {
+  // Story 7.10 (AD-13): asked again while the dialog is open, so a role taken away mid-review disables the confirm.
+  const rollbackGate = useCan("rollback");
   const [loadingPlan, setLoadingPlan] = useState(false);
   const [plan, setPlan] = useState<DeployPlanPayload | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -133,21 +136,24 @@ export function RollbackModal({ open, projectSlug, orgId, envName, targetDeploym
   // Story 6.4 review: the target needs migrations the database does not have: no rollback runs (deploy forward instead)
   const rollbackAllowed = review?.schema.rollbackAllowed !== false;
   const restoreConfirmed = restoreData && restoreAvailable && typedConfirmation.trim() === envName;
-  const canSend = !loadingPlan && !executing && rollbackAllowed && (restoreData ? restoreConfirmed : codeOnlyAllowed);
+  const canSend = rollbackGate.allowed && !loadingPlan && !executing && rollbackAllowed && (restoreData ? restoreConfirmed : codeOnlyAllowed);
   const canConfirm = canSend && pendingMajors.length === 0;
   // Why the confirm button is disabled, said next to it (and read with it by a screen reader).
-  const confirmBlockedReason =
-    loadingPlan || executing || rolledBackSuccess
-      ? null
-      : !rollbackAllowed
-        ? "This rollback is refused: the target deployment needs migrations this database does not have. Deploy that revision forward instead."
-        : pendingMajors.length > 0
-          ? "Acknowledge the major upgrades above first."
-          : restoreData && !restoreConfirmed
-            ? `Type ${envName} in the confirmation field to enable the data restore.`
-            : !restoreData && !codeOnlyAllowed
-              ? "The code-only rollback is refused (see above): tick Restore the data too to roll back."
-              : null;
+  const confirmBlockedReason = rolledBackSuccess
+    ? null
+    : !rollbackGate.allowed
+      ? rollbackGate.reason
+      : loadingPlan || executing
+        ? null
+        : !rollbackAllowed
+          ? "This rollback is refused: the target deployment needs migrations this database does not have. Deploy that revision forward instead."
+          : pendingMajors.length > 0
+            ? "Acknowledge the major upgrades above first."
+            : restoreData && !restoreConfirmed
+              ? `Type ${envName} in the confirmation field to enable the data restore.`
+              : !restoreData && !codeOnlyAllowed
+                ? "The code-only rollback is refused (see above): tick Restore the data too to roll back."
+                : null;
   const confirmReasonId = `rollback-confirm-reason-${envName}`;
 
   /** `acknowledging`: sent from the acknowledgement confirm, so the majors it answers are still listed as pending. */

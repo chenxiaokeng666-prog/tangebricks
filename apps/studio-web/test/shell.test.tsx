@@ -144,16 +144,17 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     await switchOrg("org_viewer", "Viewer");
 
     const banner = screen.getByTestId("viewer-readonly-banner");
-    expect(banner.textContent).toContain("Read-only access (Viewer role)");
+    // Story 7.10: the banner gives the role helper's reason.
+    expect(banner.textContent).toContain("Viewers can't change this project. Ask an owner, admin or builder.");
 
     // A viewer: Deploy and New project are disabled, each saying why.
     const deploy = screen.getByTestId("deploy-button");
     expect(deploy.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(deploy.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Viewers can't deploy");
+    expect(document.getElementById(deploy.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Viewers can't deploy. Ask an owner, admin or builder.");
     const menu = await openMenu("project-switcher");
     const newProject = within(menu).getByTestId("new-project-button");
     expect(newProject.getAttribute("aria-disabled")).toBe("true");
-    expect(newProject.textContent).toContain("Viewers can't create projects");
+    expect(newProject.textContent).toContain("Viewers can't create projects. Ask an owner, admin or builder.");
   });
 
   it("3. switches Main Area views as the page changes and preserves layout with skeleton loading states (AC 4, AC 6)", () => {

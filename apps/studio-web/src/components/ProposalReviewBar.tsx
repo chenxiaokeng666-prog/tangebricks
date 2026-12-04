@@ -1,4 +1,6 @@
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { useId } from "react";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import { AssetsDiffSection } from "./AssetsDiffSection.tsx";
 import { IntegrationsDiffSection } from "./IntegrationsDiffSection.tsx";
 import { formatAuthorBadge } from "../types.ts";
@@ -75,8 +77,6 @@ export function ProposalReviewBar() {
   const selectedProposalOpIds = useStudioStore((s) => s.selectedProposalOpIds);
   const proposalValidationError = useStudioStore((s) => s.proposalValidationError);
   const isMutating = useStudioStore((s) => s.isMutating);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const activeNav = useStudioStore((s) => s.activeNav);
   const assetsDiff = useStudioStore((s) => s.canvasVisualDiff?.diff.assets);
   const integrationsDiff = useStudioStore((s) => s.canvasVisualDiff?.diff.integrations);
@@ -89,8 +89,11 @@ export function ProposalReviewBar() {
   const rejectActiveProposal = useStudioStore((s) => s.rejectActiveProposal);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
 
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: accepting and rejecting suggested changes follows the role helper; a denial shows its reason.
+  const reviewGate = useCan("review_proposals");
+  const isViewer = !reviewGate.allowed;
+  const deniedId = useId();
+  const describedBy = isViewer ? deniedId : undefined;
 
   const pendingProposals = proposals.filter((p) => p.status === "pending");
   const activeProposal = proposals.find((p) => p.proposalId === activeProposalId) ?? null;
@@ -206,9 +209,15 @@ export function ProposalReviewBar() {
             </button>
           </div>
 
+          {isViewer ? (
+            <span id={deniedId} data-testid="proposal-review-denied" className="text-xs text-text-secondary">
+              {reviewGate.reason}
+            </span>
+          ) : null}
           <button
             type="button"
             data-testid="proposal-accept-all"
+            aria-describedby={describedBy}
             disabled={isViewer || isMutating}
             onClick={() => void acceptActiveProposal(activeProposal.ops.map((op) => op.opId))}
             className="px-3 py-1.5 rounded bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -219,6 +228,7 @@ export function ProposalReviewBar() {
           <button
             type="button"
             data-testid="proposal-accept-selected"
+            aria-describedby={describedBy}
             disabled={isViewer || isMutating || selectedCount === 0 || Boolean(proposalValidationError)}
             onClick={() => void acceptActiveProposal(selectedProposalOpIds)}
             className="px-3 py-1.5 rounded bg-sky-400 text-slate-950 font-bold text-xs hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -229,6 +239,7 @@ export function ProposalReviewBar() {
           <button
             type="button"
             data-testid="proposal-reject"
+            aria-describedby={describedBy}
             disabled={isViewer || isMutating}
             onClick={() => void rejectActiveProposal("Rejected in Studio Review Bar")}
             className="px-3 py-1.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"

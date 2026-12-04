@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeployPlanPayload } from "../src/api.ts";
 import { DeployPlanModal } from "../src/components/DeployPlanModal.tsx";
@@ -356,5 +356,34 @@ describe("Story 5.3 — Pre-deploy Plan & Diff Modal, Stub-Identity Blocker & De
     await waitFor(() => {
       expect(screen.queryByTestId("deploy-plan-account-plan")).toBeNull();
     });
+  });
+
+  it("Story 7.10: asks for the role again while open, and disables the send with the reason when it is taken away", async () => {
+    const plan: DeployPlanPayload = {
+      project: "acme-saas",
+      envName: "preview",
+      revision: 4,
+      action: "create",
+      worker: { scriptName: "px-acme-saas-preview", currentBuildHash: null, nextBuildHash: "sha256_build_v4_abcdef", changed: true },
+      d1: { databaseName: "px-acme-saas-preview-db", createDatabase: true, pendingMigrations: [], pendingMigrationSql: {}, destructiveWarnings: [] },
+      queues: [],
+      cronTriggers: { currentCrons: [], nextCrons: [], schedulesCount: 0, changed: false },
+      workflows: [],
+      secrets: [],
+      blockers: [],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/secrets")) return new Response(JSON.stringify({ secrets: [] }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    render(<DeployPlanModal open={true} projectSlug="acme-saas" orgId="org_acme" initialEnvName="preview" initialPlan={plan} onClose={() => {}} />);
+    const send = screen.getByTestId("confirm-and-deploy-button") as HTMLButtonElement;
+    await waitFor(() => expect(send.disabled).toBe(false));
+    expect(screen.queryByTestId("deploy-plan-role-reason")).toBeNull();
+    act(() => useStudioStore.setState({ orgs: [{ id: "org_acme", slug: "acme", name: "Acme Labs", role: "viewer" }] }));
+    expect(send.disabled).toBe(true);
+    expect(screen.getByTestId("deploy-plan-role-reason").textContent).toBe("Viewers can't deploy. Ask an owner, admin or builder.");
+    expect(send.getAttribute("aria-describedby")).toBe("deploy-plan-role-reason");
   });
 });

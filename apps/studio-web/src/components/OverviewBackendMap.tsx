@@ -7,6 +7,7 @@ import {
   importProjectBundle,
   type EnvironmentHealthSummaryPayload,
 } from "../api.ts";
+import { readinessCopy, subjectOfNeed } from "../copy/readiness.ts";
 import { getActiveOrg, useStudioStore } from "../store.ts";
 import { BackendHealthPanel, drillDownToErrorLogs, drillDownToFailedWorkflowRuns } from "./BackendHealthPanel.tsx";
 import { PRESET_BLUEPRINTS, formatMaturityBadge, takesEntitiesInManifest } from "../types.ts";
@@ -786,6 +787,8 @@ export function OverviewBackendMap() {
             <ul data-testid="readiness-needs-list" className="space-y-2">
               {readiness.needs.map((need, index) => {
                 const target = parseNeedTarget(need);
+                // AD-10: the need as a plain sentence and its fix; the code and the raw message wait under Details.
+                const copy = readinessCopy(need.code, subjectOfNeed(need, projectState));
                 return (
                   <li
                     key={`${need.code}:${need.path}:${index}`}
@@ -793,11 +796,15 @@ export function OverviewBackendMap() {
                     className="p-2.5 rounded bg-surface-base border border-amber-500/30 flex items-start justify-between gap-3 text-xs"
                   >
                     <div>
-                      <div className="font-mono text-[11px] text-amber-300 font-semibold">
-                        ⚠ {need.code} ({need.path})
-                      </div>
-                      <div className="text-text-primary mt-0.5">{need.message}</div>
-                      {need.suggestedFix && <div className="text-[11px] text-text-muted mt-0.5">Fix: {need.suggestedFix}</div>}
+                      <div className="text-text-primary">{copy.sentence}</div>
+                      {copy.fix && <div className="text-[11px] text-text-muted mt-0.5">{copy.fix}</div>}
+                      <details data-testid={`readiness-need-details-${need.code}`} className="mt-0.5 text-[11px] text-text-muted">
+                        <summary className="cursor-pointer">Details</summary>
+                        <code className="font-mono">
+                          {need.code} ({need.path}): {need.message}
+                          {need.suggestedFix ? ` ${need.suggestedFix}` : ""}
+                        </code>
+                      </details>
                     </div>
                     <button
                       type="button"
@@ -805,7 +812,7 @@ export function OverviewBackendMap() {
                       onClick={() => selectItem(target.selection, target.nav)}
                       className="shrink-0 px-2 py-1 rounded bg-surface-control hover:bg-slate-700 text-accent font-semibold text-[11px]"
                     >
-                      Inspect →
+                      {copy.action ?? "Inspect"} →
                     </button>
                   </li>
                 );

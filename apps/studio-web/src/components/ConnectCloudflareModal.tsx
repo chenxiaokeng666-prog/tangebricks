@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_CLOUDFLARE_TEMPLATE_URL, fetchCloudflareTokenTemplate, postCloudflareFunnelEvent, verifyAndSaveCloudflareToken } from "../api.ts";
+import { useCan } from "../data/permissions.ts";
 import { safeHref } from "../safe-href.ts";
 import type { CloudflareAccountChoice, CloudflarePermissionStatusRow, CloudflareTokenMetadataSummary, ProjectDeployEnvironmentRecord } from "../api.ts";
 
@@ -44,6 +45,8 @@ const DEFAULT_PERMISSION_ROWS: CloudflarePermissionStatusRow[] = [
 ];
 
 export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenRef, onClose, onConnected }: ConnectCloudflareModalProps) {
+  // Story 7.10 (AD-13): asked again while the wizard is open, so a role taken away mid-way disables the connect.
+  const connectGate = useCan("manage_connections");
   const [templateUrl, setTemplateUrl] = useState(DEFAULT_CLOUDFLARE_TEMPLATE_URL);
   const [tokenInput, setTokenInput] = useState("");
   const [accountIdInput, setAccountIdInput] = useState("");
@@ -95,6 +98,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
 
   const runVerification = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (!connectGate.allowed) return;
     const trimmed = tokenInput.trim();
     if (!trimmed) {
       setErrorBanner("Paste your scoped Cloudflare API token to verify permissions.");
@@ -289,7 +293,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                 <button
                   type="button"
                   data-testid="cf-recheck-button"
-                  disabled={isVerifying}
+                  disabled={isVerifying || !connectGate.allowed}
                   onClick={() => void runVerification()}
                   className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-primary"
                 >
@@ -364,7 +368,7 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                 <button
                   type="button"
                   data-testid="cf-error-recheck-button"
-                  disabled={isVerifying}
+                  disabled={isVerifying || !connectGate.allowed}
                   onClick={() => void runVerification()}
                   className="px-2.5 py-1 rounded bg-surface-control border border-border-strong text-text-primary font-semibold text-[11px]"
                 >
@@ -372,6 +376,12 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
                 </button>
               </div>
             </div>
+          )}
+
+          {!connectGate.allowed && (
+            <p id="cf-role-reason" data-testid="cf-role-reason" className="text-xs text-text-secondary text-right">
+              {connectGate.reason}
+            </p>
           )}
 
           <div className="flex items-center justify-end gap-2 pt-2">
@@ -386,7 +396,8 @@ export function ConnectCloudflareModal({ open, orgId, projectSlug, replaceTokenR
             <button
               type="submit"
               data-testid="cf-verify-submit-button"
-              disabled={isVerifying}
+              disabled={isVerifying || !connectGate.allowed}
+              aria-describedby={connectGate.allowed ? undefined : "cf-role-reason"}
               className="px-4 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40"
             >
               {isVerifying ? "Verifying permissions…" : "Verify & Connect Account"}

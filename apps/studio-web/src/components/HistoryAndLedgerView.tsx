@@ -4,7 +4,8 @@ import { IntegrationsDiffSection } from "./IntegrationsDiffSection.tsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchProjectAuditLogs, fetchProjectDiff, fetchProjectRetentionSettings, fetchProjectRevisions, updateProjectRetentionSettings } from "../api.ts";
 import type { ProjectRetentionSettingsPayload, StudioAuditLogEntry } from "../api.ts";
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import { applyStudioOps, extractAffectedTargets, formatAuthorBadge, formatRelativeTimestamp, getDistinctAgentFilters, matchesAuthorFilter } from "../types.ts";
 import type { AffectedObjectTarget, BlueprintState, RevisionSummary, SemanticDiff, StudioNavTab, StudioSelection } from "../types.ts";
 
@@ -397,9 +398,9 @@ export function SameObjectConflictCard() {
   const pendingConflict = useStudioStore((s) => s.pendingConflict);
   const resolvePendingConflict = useStudioStore((s) => s.resolvePendingConflict);
   const isMutating = useStudioStore((s) => s.isMutating);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
-  const isViewer = getActiveRole({ orgs, activeOrgId }) === "viewer";
+  // AD-13: the role helper decides who may change the project.
+  const editGate = useCan("edit_blueprint");
+  const isViewer = !editGate.allowed;
 
   const allFieldKeys = useMemo(() => {
     if (!pendingConflict) return [];
@@ -514,6 +515,7 @@ export function SameObjectConflictCard() {
           type="button"
           data-testid="conflict-keep-mine-button"
           disabled={isViewer || isMutating}
+          title={editGate.reason ?? undefined}
           onClick={() => void resolvePendingConflict("mine")}
           className="px-2.5 py-1 rounded bg-amber-400 text-slate-950 font-bold text-[11px] hover:opacity-90 disabled:opacity-40"
         >
@@ -523,6 +525,7 @@ export function SameObjectConflictCard() {
           type="button"
           data-testid="conflict-take-ai-button"
           disabled={isViewer || isMutating}
+          title={editGate.reason ?? undefined}
           onClick={() => void resolvePendingConflict("ai")}
           className="px-2.5 py-1 rounded bg-sky-400/20 border border-sky-400/50 text-sky-200 font-bold text-[11px] hover:bg-sky-400/30 disabled:opacity-40"
         >
@@ -547,9 +550,9 @@ export function SameObjectConflictCard() {
 export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }: ChangeLedgerProps) {
   const revisions = useStudioStore((s) => s.revisions);
   const isMutating = useStudioStore((s) => s.isMutating);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
-  const isViewer = getActiveRole({ orgs, activeOrgId }) === "viewer";
+  // AD-13: the role helper decides who may change the project.
+  const editGate = useCan("edit_blueprint");
+  const isViewer = !editGate.allowed;
   const ledgerAuthorFilter = useStudioStore((s) => s.ledgerAuthorFilter);
   const setLedgerAuthorFilter = useStudioStore((s) => s.setLedgerAuthorFilter);
   const selectItem = useStudioStore((s) => s.selectItem);
@@ -734,7 +737,7 @@ export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }:
                       data-testid={`ledger-undo-rev-${rev.revision}`}
                       disabled={isViewer || isMutating}
                       onClick={(e) => handleUndoClick(e, rev)}
-                      title={`Undo revision r${rev.revision}`}
+                      title={editGate.reason ?? `Undo revision r${rev.revision}`}
                       className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-semibold text-amber-200 disabled:opacity-40"
                     >
                       ↶ Undo
@@ -795,8 +798,9 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
   const setActivityWindowFilter = useStudioStore((s) => s.setActivityWindowFilter);
 
   const projectSlug = activeProjectId ?? projectState?.project ?? "my-saas-app";
-  const activeRole = useStudioStore(getActiveRole);
-  const isViewer = activeRole === "viewer";
+  // AD-13: changing data retention follows the role helper; a denial shows its reason by the save button.
+  const retentionGate = useCan("manage_retention");
+  const isViewer = !retentionGate.allowed;
 
   const [fromSelect, setFromSelect] = useState<number>(0);
   const [toSelect, setToSelect] = useState<number>(revisions[0]?.revision ?? 1);
@@ -1354,10 +1358,16 @@ export function HistoryAndLedgerView({ onFocusObject, onViewDiff, initialDiff }:
           </div>
         </div>
 
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {isViewer ? (
+            <span id="retention-denied-reason" data-testid="retention-denied-reason" className="text-xs text-text-secondary">
+              {retentionGate.reason}
+            </span>
+          ) : null}
           <button
             type="button"
             data-testid="retention-settings-save-button"
+            aria-describedby={isViewer ? "retention-denied-reason" : undefined}
             disabled={isViewer || retentionSaving}
             onClick={() => void handleSaveRetentionSettings()}
             className="px-3 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs disabled:opacity-40"

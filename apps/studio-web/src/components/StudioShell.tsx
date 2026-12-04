@@ -22,7 +22,10 @@ import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } fr
 import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
 import { signOutEverywhere } from "../shell/sign-out.ts";
 import { TopBar } from "../shell/top-bar.tsx";
-import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
+import { LockIcon } from "@phosphor-icons/react";
+import { readinessCopy, subjectOfIssue } from "../copy/readiness.ts";
+import { activeRoleOf, can, useCan } from "../data/permissions.ts";
+import { getActiveOrg, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
 import type { StudioNavTab } from "../types.ts";
 import { CommandPalette } from "../ui/command-palette.tsx";
@@ -43,6 +46,9 @@ import { WorkflowCanvasView } from "./WorkflowCanvasView.tsx";
 
 /** The pages the sidebar remembers a place on. */
 const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "history", "connections", "connected"];
+
+/** How many readiness needs the environment chip lists in plain words; the issues list holds the rest. */
+const ENV_CHIP_NEEDS = 3;
 
 export interface StudioShellProps {
   /**
@@ -179,8 +185,12 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   }, []);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: every gate here comes from the role helper.
+  const editGate = useCan("edit_blueprint");
+  const deployGate = useCan("deploy");
+  const createProjectGate = useCan("create_project");
+  const byocGate = useCan("move_sandbox_to_byoc");
+  const connectGate = useCan("manage_connections");
 
   const orgProjects = projects.filter((p) => !activeOrg || p.orgId === activeOrg.id);
   const displayProjectName = projectState?.project ?? activeProjectId ?? orgProjects[0]?.project ?? "unselected-project";
@@ -215,7 +225,10 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     };
     refreshEnvs();
     const onEnvUpdated = () => refreshEnvs();
-    const onOpenMoveToByoc = () => setMoveToByocModalOpen(true);
+    // The sheet's open site asks the role helper too (AD-13).
+    const onOpenMoveToByoc = () => {
+      if (can("move_sandbox_to_byoc", activeRoleOf(useStudioStore.getState())).allowed) setMoveToByocModalOpen(true);
+    };
     window.addEventListener("studio:environments-updated", onEnvUpdated);
     window.addEventListener("studio:open-move-to-byoc", onOpenMoveToByoc);
     return () => {
@@ -241,6 +254,16 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
 
   const validationIssues = useMemo(() => computeStudioValidationIssues(projectState, catalog, secrets, readiness), [projectState, catalog, secrets, readiness]);
   const totalIssueCount = Math.max(readiness.needs.length, validationIssues.length);
+  // Story 7.10 (AD-10): the environment chip lists the first needs in plain words, each jumping to its field.
+  const chipNeeds = useMemo(
+    () =>
+      validationIssues.slice(0, ENV_CHIP_NEEDS).map((issue) => {
+        // The menu has no Details, so an unknown code gets the fallback that does not point at one.
+        const copy = readinessCopy(issue.code, subjectOfIssue(issue, projectState), { withDetails: false });
+        return { sentence: copy.sentence, fix: copy.fix, onFix: () => jumpToValidationIssue(issue) };
+      }),
+    [validationIssues, jumpToValidationIssue, projectState],
+  );
   const isFullyReady = readiness.ready && validationIssues.length === 0;
   const upgrade = describeUpgradeIndicator(topBarUpgrades);
   // The palette's items (story 7.7), and what was opened through it, most recent first: in memory only.
@@ -308,7 +331,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
       const target = e.target as HTMLElement | null;
       const tagName = target?.tagName?.toLowerCase();
       const isEditable = tagName === "input" || tagName === "textarea" || tagName === "select" || Boolean(target?.isContentEditable);
-      if (isEditable || isViewer) return;
+      if (isEditable || !editGate.allowed) return;
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -331,13 +354,13 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     workflowOutlineMode,
     setWorkflowOutlineMode,
     setLiveAnnouncement,
-    isViewer,
+    editGate.allowed,
     undoLastBatch,
     redoLastBatch,
   ]);
 
   const handleCreateProject = async () => {
-    if (isViewer || !activeOrg) return;
+    if (!createProjectGate.allowed || !activeOrg) return;
     // `?newProject=<slug>` names the slug the button uses (story 7.8: read from the route, through the store).
     const urlNewProject = useStudioStore.getState().view.newProject.trim() || null;
     const canUseUrlSlug = Boolean(urlNewProject) && !orgProjects.some((p) => p.project === urlNewProject);
@@ -376,6 +399,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   };
 
   const handleDeploy = () => {
+    if (!deployGate.allowed) return;
     deployFromReviewRef.current = false;
     void (async () => {
       try {
@@ -401,7 +425,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             current={displayProjectName}
             onSelect={selectProject}
             onNewProject={() => void handleCreateProject()}
-            newProjectDisabledReason={isViewer ? "Viewers can't create projects" : creatingProject ? "Creating the project" : undefined}
+            newProjectDisabledReason={createProjectGate.reason ?? (creatingProject ? "Creating the project" : undefined)}
           />
         }
         environment={
@@ -416,18 +440,19 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             ready={isFullyReady}
             issueCount={totalIssueCount}
             issuesOpen={issuesDrawerOpen}
-            promoteDisabledReason={isViewer ? "Viewers can't move the sandbox" : undefined}
+            needs={chipNeeds}
+            promoteDisabledReason={byocGate.reason ?? undefined}
             onOpenUpgrades={() => setUpgradeReviewOpen(true)}
             onOpenDrift={() => setActiveNav("connections")}
             onOpenHistory={() => setActiveNav("history")}
             onToggleIssues={toggleIssuesDrawer}
-            onMoveToByoc={() => setMoveToByocModalOpen(true)}
+            onMoveToByoc={() => byocGate.allowed && setMoveToByocModalOpen(true)}
             triggerRef={envChipRef}
           />
         }
         onOpenSearch={() => setCommandPaletteOpen(true)}
         onDeploy={handleDeploy}
-        deployDisabledReason={isViewer ? "Viewers can't deploy" : !projectState ? "The project is still loading" : undefined}
+        deployDisabledReason={deployGate.reason ?? (!projectState ? "The project is still loading" : undefined)}
         account={
           <AccountMenu
             userName={user?.name || user?.email || "you"}
@@ -491,14 +516,17 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           )}
 
           {/* Viewer Role Read-Only Banner */}
-          {isViewer && (
+          {!editGate.allowed && (
             <div
               role="status"
               data-testid="viewer-readonly-banner"
               className="px-4 py-1.5 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between"
             >
-              <span>🔒 Read-only access (Viewer role) — project creation and blueprint mutations are disabled.</span>
-              <span className="font-mono text-[11px]">Role: Viewer</span>
+              <span className="flex items-center gap-1.5">
+                <LockIcon size={14} aria-hidden="true" />
+                {editGate.reason}
+              </span>
+              {activeOrg ? <span className="font-mono text-[11px]">Role: {formatRoleLabel(activeOrg.role)}</span> : null}
             </div>
           )}
 
@@ -556,48 +584,59 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  {validationIssues.map((issue, idx) => (
-                    <button
-                      key={issue.id}
-                      type="button"
-                      data-testid={`issue-jump-item-${idx}`}
-                      data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
-                      onClick={() => jumpToValidationIssue(issue)}
-                      className="w-full p-2.5 rounded bg-surface-base hover:bg-surface-control border border-amber-500/30 text-left flex items-center justify-between gap-3 transition"
-                    >
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <span className={`mt-0.5 font-bold text-xs ${issue.severity === "error" ? "text-rose-400" : "text-amber-300"}`}>
-                          {issue.severity === "error" ? "✕" : "⚠"}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] uppercase">{issue.category}</span>
-                            <span className="font-mono text-[10px] text-text-muted">{issue.code}</span>
-                            {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
-                              <span
-                                data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
-                                className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-accent"
-                              >
-                                {issue.nodeId
-                                  ? `node:${issue.nodeId}`
-                                  : issue.brickId
-                                    ? `brick:${issue.brickId}`
-                                    : issue.entityName
-                                      ? `entity:${issue.entityName}`
-                                      : `workflow:${issue.workflowId}`}
-                                {issue.fieldKey ? `.${issue.fieldKey}` : ""}
-                              </span>
-                            )}
+                  {validationIssues.map((issue, idx) => {
+                    // AD-10: the issue as a plain sentence and its fix; the code and the raw message wait under Details.
+                    const copy = readinessCopy(issue.code, subjectOfIssue(issue, projectState));
+                    return (
+                      <div key={issue.id} className="space-y-0.5">
+                        <button
+                          type="button"
+                          data-testid={`issue-jump-item-${idx}`}
+                          data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
+                          onClick={() => jumpToValidationIssue(issue)}
+                          className="w-full p-2.5 rounded bg-surface-base hover:bg-surface-control border border-amber-500/30 text-left flex items-center justify-between gap-3 transition"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className={`mt-0.5 font-bold text-xs ${issue.severity === "error" ? "text-rose-400" : "text-amber-300"}`}>
+                              {issue.severity === "error" ? "✕" : "⚠"}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] uppercase">{issue.category}</span>
+                                {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
+                                  <span
+                                    data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
+                                    className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-accent"
+                                  >
+                                    {issue.nodeId
+                                      ? `node:${issue.nodeId}`
+                                      : issue.brickId
+                                        ? `brick:${issue.brickId}`
+                                        : issue.entityName
+                                          ? `entity:${issue.entityName}`
+                                          : `workflow:${issue.workflowId}`}
+                                    {issue.fieldKey ? `.${issue.fieldKey}` : ""}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-text-primary mt-1">{copy.sentence}</div>
+                              {copy.fix && <div className="text-[11px] text-text-muted mt-0.5">{copy.fix}</div>}
+                            </div>
                           </div>
-                          <div className="text-xs text-text-primary mt-1">{issue.message}</div>
-                          {issue.suggestedFix && <div className="text-[11px] text-text-muted mt-0.5">Fix: {issue.suggestedFix}</div>}
-                        </div>
+                          <span className="shrink-0 px-2 py-1 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
+                            Jump to field →
+                          </span>
+                        </button>
+                        <details data-testid={`issue-details-${idx}`} className="px-2.5 text-[11px] text-text-muted">
+                          <summary className="cursor-pointer">Details</summary>
+                          <code className="font-mono">
+                            {issue.code}: {issue.message}
+                            {issue.suggestedFix ? ` ${issue.suggestedFix}` : ""}
+                          </code>
+                        </details>
                       </div>
-                      <span className="shrink-0 px-2 py-1 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
-                        Jump to field →
-                      </span>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -701,6 +740,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
         onContinue={(envName) => {
           setUpgradeReviewOpen(false);
           // the deploy plan of the environment the review described
+          if (!deployGate.allowed) return;
           setDeployModalEnv(envName);
           setDeployModalReviewOpen(true);
           deployFromReviewRef.current = true;
@@ -759,7 +799,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
               <button
                 type="button"
                 data-testid="deploy-instant-sandbox-button"
-                disabled={deployingSandbox || isViewer}
+                disabled={deployingSandbox || !deployGate.allowed}
+                title={deployGate.reason ?? undefined}
                 onClick={() => {
                   void (async () => {
                     setDeployingSandbox(true);
@@ -792,7 +833,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
               <button
                 type="button"
                 data-testid="deploy-connect-byoc-button"
-                disabled={isViewer}
+                disabled={!connectGate.allowed}
+                title={connectGate.reason ?? undefined}
                 onClick={() => {
                   setZeroCredModalOpen(false);
                   setActiveNav("connections");
@@ -895,7 +937,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
               <button
                 type="button"
                 data-testid="move-to-byoc-submit-button"
-                disabled={promotingToByoc || isViewer}
+                disabled={promotingToByoc || !byocGate.allowed}
+                title={byocGate.reason ?? undefined}
                 onClick={() => {
                   void (async () => {
                     setPromotingToByoc(true);

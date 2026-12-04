@@ -72,6 +72,18 @@ The tells check (`e2e/tells.spec.ts`) renders `/_gallery` and each legacy page (
 
 The existing axe checks run on every page too. Add each new route to the tells check and to an axe test.
 
+### AD-10: Codes are mapped to plain copy in `src/copy/`
+
+- Never render a raw API error code or readiness code on its own. Map it through `src/copy/errors.ts` (`errorCopy`, `errorText`, `describeError`) or `src/copy/readiness.ts` (`readinessCopy` with `subjectOfNeed` or `subjectOfIssue`), which give `{ sentence, fix?, action? }`. In new UI, render them with `<ErrorState>` or `<FixIt>`; the code goes only in the collapsed "Details".
+- A new code from studio-api, the deploy package or a readiness producer needs its entry in the same change: `test/copy-coverage.node.test.ts` reads the producers and fails on a code without copy. Write it in EXPERIENCE.md's voice: what happened and what to do, no blame, no apology.
+- `data-testid`s may keep the code (`readiness-need-<CODE>`); visible text may not.
+
+### AD-13: Role gating has one helper
+
+- Every control that changes state asks `useCan(action)` (or `can(action, role)` outside React) from `src/data/permissions.ts`. Never compare a role (`role === "viewer"`) anywhere else. A new action is added to `STUDIO_ACTIONS` with its row in `PERMISSIONS`, and the matrix test covers it.
+- A denied control is hidden, or disabled with `reason` shown (a `ui/` control's `disabledReason`; a legacy button's `title` or a line beside it). Every sheet or dialog that changes state checks `can()` again where it opens.
+- The server stays the authority; the helper only decides what Studio offers. An unloaded role allows nothing and says so.
+
 ### The top bar, the sidebar and the legacy page toolbar
 
 - `src/shell/` holds the shell's parts. They are built from `src/ui/` and take props, so the gallery can show them; `StudioShell` reads the store and passes the data.
