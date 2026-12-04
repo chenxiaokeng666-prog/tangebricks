@@ -290,8 +290,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-sidebar-result.json": {
-      "sha256": "33997165d384314a85f6898825ca552cac2da4ffadc6f5704ba21d6d710b400b",
-      "runTimestamp": "2026-12-03T23:56:58.733Z",
+      "sha256": "7268eafebb45996d4fe69e0088b7aece236fb01c8a05c02260385d364b3636af",
+      "runTimestamp": "2026-12-04T01:18:27.232Z",
       "status": "recorded"
     },
     "evidence/deployed/studio-top-bar-result.json": {
