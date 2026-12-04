@@ -43,7 +43,7 @@ test.describe("Story 8.1 — Starter templates, layout coordinate persistence, a
     await expect(page.getByTestId("backend-map-entity-card-payment_events")).toBeVisible();
 
     // 3. Navigate to Workflows view and verify pre-laid-out nodes render on React Flow canvas
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await expect(page.getByTestId("workflow-reactflow-canvas")).toBeVisible();
     await expect(page.getByTestId("canvas-node-n_stripe_webhook")).toBeVisible();

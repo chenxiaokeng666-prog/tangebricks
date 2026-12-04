@@ -233,6 +233,7 @@ test.describe("tells check", () => {
         <div class="elev-2 rounded-md p-4">A panel</div>
         <div class="elev-3 rounded-md p-4">A popover</div>
         <a href="#tells-good" class="tells-ok">Open the change</a>
+        <a href="#tells-good" class="elev-2 rounded tells-ok">The current nav item (a control, not a panel)</a>
         <button type="button" class="platinum rounded tells-ok">Accept 3 changes</button>
         <button type="button" class="rounded tells-ok" style="background: rgb(26 28 32)">Reject</button>
         <button type="button" class="platinum rounded" disabled aria-describedby="tells-good-reason">Deploy</button>

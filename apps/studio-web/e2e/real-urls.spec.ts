@@ -70,21 +70,21 @@ test.describe("real URLs", () => {
     // The project does not exist until seeded; sign in on a page that needs none, then deep-link.
     await openSignedIn(page, "/p/acme-saas/connections");
     expect(path(page)).toBe("/p/acme-saas/connections");
-    await expect(page.getByTestId("nav-tab-connections")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-connections")).toHaveAttribute("aria-current", "page");
 
     // Page link: the data page of the project, in the shell. The schema tab selects its first table (a replace).
     await page.goto(`/p/${PROJECT}/data`);
-    await expect(page.getByTestId("nav-tab-data")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-data")).toHaveAttribute("aria-current", "page");
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/data/invoices`);
 
     // Select a brick.
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks`);
     await page.getByTestId("enabled-brick-card-credit-wallet").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks/credit-wallet`);
 
     // Select a workflow, then a step.
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect.poll(() => path(page)).toMatch(new RegExp(`^/p/${PROJECT}/workflows`));
     await page.getByTestId("canvas-node-node-pick").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/workflows/wf-billing`);
@@ -92,7 +92,7 @@ test.describe("real URLs", () => {
 
     // Reload: the same page and selection.
     await page.reload();
-    await expect(page.getByTestId("nav-tab-workflows")).toHaveAttribute("aria-current", "page", { timeout: 15_000 });
+    await expect(page.getByTestId("sidebar-item-workflows")).toHaveAttribute("aria-current", "page", { timeout: 15_000 });
     expect(await storeState(page, "selection")).toEqual({ kind: "node", id: "node-pick", workflowId: "wf-billing" });
 
     // Back through the workflows page to the brick, forward again to the step.
@@ -100,7 +100,7 @@ test.describe("real URLs", () => {
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/workflows`);
     await page.goBack();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks/credit-wallet`);
-    await expect(page.getByTestId("nav-tab-bricks")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page");
     await expect.poll(() => storeState(page, "selection")).toEqual({ kind: "brick", id: "credit-wallet" });
     await page.goBack();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks`);
@@ -114,7 +114,7 @@ test.describe("real URLs", () => {
 
     // A data table straight from its URL.
     await page.goto(`/p/${PROJECT}/data/invoices`);
-    await expect(page.getByTestId("nav-tab-data")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-data")).toHaveAttribute("aria-current", "page");
     await expect.poll(() => storeState(page, "selection")).toEqual({ kind: "entity", id: "invoices" });
   });
 
@@ -205,7 +205,7 @@ test.describe("real URLs", () => {
     await expect.poll(() => param(page, "proposal")).toBeNull();
 
     // Rejected, then Back to the URL that named it: the param is dropped (a replace) and no later URL carries it.
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await page.goto(`/p/${PROJECT}/bricks?proposal=${proposalId}`);
     await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
     await page.getByTestId("proposal-reject").click();
@@ -214,12 +214,12 @@ test.describe("real URLs", () => {
     await page.goBack();
     await expect.poll(() => param(page, "proposal"), { timeout: 15_000 }).toBeNull();
     await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect.poll(() => path(page)).toMatch(new RegExp(`^/p/${PROJECT}/data`));
     expect(param(page, "proposal")).toBeNull();
 
     await page.goto(`/p/${PROJECT}/bricks?proposal=prop_does_not_exist`);
-    await expect(page.getByTestId("nav-tab-bricks")).toHaveAttribute("aria-current", "page", { timeout: 15_000 });
+    await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page", { timeout: 15_000 });
     await expect.poll(() => param(page, "proposal"), { timeout: 15_000 }).toBeNull();
     await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
   });
@@ -241,7 +241,7 @@ test.describe("real URLs", () => {
 
     await page.goto(`/?nav=connected&project=${PROJECT}`);
     await expect.poll(() => path(page)).toMatch(/^\/o\/[^/]+\/connected$/);
-    await expect(page.getByTestId("nav-tab-connected")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-connected-apps")).toHaveAttribute("aria-current", "page");
 
     for (const [url, kind] of [
       ["/nope", "page"],

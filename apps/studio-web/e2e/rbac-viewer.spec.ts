@@ -34,16 +34,16 @@ test.describe("Story 2.7: Viewer Role Read-Only Enforcement & Live Sync", () => 
     await expect(page.getByTestId("view-overview")).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", /^r\d+$/);
 
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
 
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
-    await page.getByTestId("nav-tab-history").click();
+    await page.getByTestId("sidebar-item-history").click();
     await expect(page.getByTestId("view-history")).toBeVisible();
 
     // Verify viewer receives live WebSocket updates when an MCP agent commits a mutation

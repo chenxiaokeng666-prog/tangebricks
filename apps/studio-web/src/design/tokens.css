@@ -99,6 +99,7 @@
   --spacing-search-min: 150px;
   --spacing-search-max: 320px;
   --spacing-sidebar-width: 236px;
+  --spacing-sidebar-collapsed-width: 56px;
   --spacing-inspector-width: 384px;
   --spacing-inspector-min: 320px;
   --spacing-inspector-max: 560px;
@@ -115,6 +116,7 @@
 
   /* Breakpoints (DESIGN.md Layout): `<name>:` from the width up, `max-<name>:` below it */
   --breakpoint-hints: 1180px;
+  --breakpoint-sidebar: 1280px;
 
   /* Motion */
   --duration-instant: 70ms;

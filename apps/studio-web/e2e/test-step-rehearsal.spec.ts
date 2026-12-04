@@ -55,7 +55,7 @@ test.describe("Inspector I/O & Test Step Rehearsal (Real Backend E2E)", () => {
     });
 
     // Navigate to Workflows view on the seeded acme-saas project
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     // Select the Split Amount node (step_divide)

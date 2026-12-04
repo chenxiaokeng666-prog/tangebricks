@@ -25,7 +25,7 @@ test.describe("Overview route", () => {
 
     await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("nav-tab-overview")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-overview")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
     expect(new URL(page.url()).pathname).toBe("/p/acme-saas/overview");
 
@@ -72,7 +72,7 @@ test.describe("Overview route", () => {
     const brick = page.locator('[data-testid^="backend-map-nav-brick-"]').first();
     const brickId = ((await brick.getAttribute("data-testid")) ?? "").replace("backend-map-nav-brick-", "");
     await brick.click();
-    await expect(page.getByTestId("nav-tab-bricks")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page");
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/acme-saas/bricks/${brickId}`);
   });
 
@@ -109,7 +109,7 @@ test.describe("Overview route", () => {
 
     await page.goto("/?nav=data");
     await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("nav-tab-data")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("sidebar-item-data")).toHaveAttribute("aria-current", "page");
     await expect.poll(() => new URL(page.url()).pathname).toMatch(/^\/p\/[^/]+\/data/);
     expect(new URL(page.url()).searchParams.get("nav")).toBeNull();
   });

@@ -145,7 +145,7 @@ test("the top bar and the environment chip on the deployed Studio", async ({ pag
     await openEnvironmentMenu(page);
     await page.getByTestId(`environment-option-${picked}`).click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", picked);
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await page.getByTestId("data-subtab-browser").click();
     await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
     await expect.poll(() => param(page, "env")).toBe(picked);

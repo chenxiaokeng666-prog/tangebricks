@@ -113,7 +113,7 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, project);
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     // 5. Open Run History drawer, replay `run_e2e_failed_1`, pin `step_trigger`'s output, and re-run from `step_divide`
@@ -163,7 +163,7 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, project);
-    await page.getByTestId("nav-tab-workflows").click();
+    // The reload stays on the workflows page (its URL); the sidebar's Workflows link would open it fresh, drawer closed.
     await expect(page.getByTestId("node-pinned-badge-step_trigger")).toBeVisible();
     // Story 7.8: the open drawer is in the URL (`?drawer=runs`), so the reload keeps it open.
     await expect(page.getByTestId("run-resolved-by-retry-badge-run_e2e_failed_1")).toBeVisible();

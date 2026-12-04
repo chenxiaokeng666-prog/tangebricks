@@ -25,14 +25,14 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     expect(projectSlug).toMatch(/^project-\d+$/);
 
     // 3. Enable `core-auth` in Bricks view (declares BETTER_AUTH_SECRET)
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
     await page.getByTestId("catalog-brick-enable-core-auth").click();
     await page.getByTestId("brick-enable-confirm").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     // 4. Create a workflow with `core.http_request` node
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await page.getByTestId("new-workflow-button").click();
     await page.getByTestId("new-workflow-name-input").fill("Outbound Billing Hook");
@@ -54,7 +54,7 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await expect(page.getByTestId("inspector-node-bound-secret-ref")).toContainText("sec_http_bearer_e2e");
 
     // 6. Navigate to Connections & Secrets Center and add a secret bound to `core-auth`
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     // Verify the inline-created node secret is already listed with 4-char key hint
@@ -85,7 +85,7 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, projectSlug);
 
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("secret-row-sec_core_auth_e2e")).toBeVisible();
     await expect(page.getByTestId("secret-key-hint-sec_core_auth_e2e")).toHaveText("••••9941");
     await expect(page.getByTestId("secret-row-sec_http_bearer_e2e")).toBeVisible();

@@ -85,7 +85,7 @@
       "raw-color": 12
     },
     "src/components/StudioShell.tsx": {
-      "arbitrary-value": 17,
+      "arbitrary-value": 13,
       "off-scale-height": 6,
       "off-scale-radius": 8
     },
@@ -114,48 +114,43 @@
   },
   "tells": {
     "/?nav=bricks": {
-      "emoji": 4,
-      "mixed-radius": 1,
-      "small-text": 17,
-      "tracked-caps": 3
+      "emoji": 3,
+      "small-text": 13,
+      "tracked-caps": 2
     },
     "/?nav=connected": {
       "disabled-primary-without-reason": 1,
-      "emoji": 2,
-      "mixed-radius": 1,
-      "small-text": 8,
-      "tracked-caps": 1
+      "emoji": 1,
+      "small-text": 3
     },
     "/?nav=connections": {
-      "emoji": 5,
+      "emoji": 4,
       "mixed-radius": 1,
-      "small-text": 12,
-      "tracked-caps": 1
+      "small-text": 7
     },
     "/?nav=data": {
-      "emoji": 3,
-      "mixed-radius": 2,
-      "small-text": 35,
-      "tracked-caps": 8
+      "emoji": 2,
+      "mixed-radius": 1,
+      "small-text": 30,
+      "tracked-caps": 7
     },
     "/?nav=history": {
-      "emoji": 5,
-      "mixed-radius": 1,
-      "small-text": 24,
-      "tracked-caps": 2
+      "emoji": 4,
+      "small-text": 19,
+      "tracked-caps": 1
     },
     "/?nav=overview": {
-      "emoji": 7,
+      "emoji": 6,
       "mixed-radius": 3,
-      "small-text": 21,
-      "tracked-caps": 3
+      "small-text": 17,
+      "tracked-caps": 2
     },
     "/?nav=workflows": {
       "disabled-primary-without-reason": 1,
-      "emoji": 8,
-      "mixed-radius": 2,
-      "small-text": 24,
-      "tracked-caps": 4
+      "emoji": 7,
+      "mixed-radius": 1,
+      "small-text": 19,
+      "tracked-caps": 3
     },
     "/p/$project/overview": {
       "emoji": 5,

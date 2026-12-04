@@ -37,7 +37,7 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
     // Verify Top Bar computed height is 52px (story 7.7) and 3-panel shell lays out horizontally with non-zero bounding boxes (AC 1)
     const layoutMetrics = await page.evaluate(() => {
       const topbar = document.querySelector('[data-testid="studio-topbar"]');
-      const leftNav = document.querySelector('[data-testid="studio-left-nav"]');
+      const leftNav = document.querySelector('[data-testid="studio-sidebar"]');
       const mainArea = document.querySelector('[data-testid="main-area"]');
       const rightDock = document.querySelector('[data-testid="right-dock"]');
       if (!topbar || !leftNav || !mainArea || !rightDock) return null;
@@ -75,7 +75,7 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
     await expect(page.getByRole("region", { name: "Backend Map Outline" })).toBeVisible();
 
     // 2. Bricks View & Maturity Badges (Production, Beta, Experimental)
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
     // One enabled brick of each honest tier present on acme-saas: dynamic-entities (Production), credit-wallet (Beta)
     expect(tierBadge("dynamic-entities")).toBe("Production ✓");
@@ -94,20 +94,20 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
     await expect(page.getByTestId("inspector-brick-detail")).toBeVisible();
 
     // 3. Data (Entities) View
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
     await expect(page.getByTestId("entity-sql-ddl-code")).toContainText('CREATE TABLE IF NOT EXISTS "ent_invoices"');
 
     // 4. Workflows Canvas View
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await expect(page.getByTestId("workflow-reactflow-canvas")).toBeVisible();
     await page.getByTestId("canvas-node-node-pick").dispatchEvent("click");
     await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick");
 
     // 5. History View & Semantic Diff Drawer
-    await page.getByTestId("nav-tab-history").click();
+    await page.getByTestId("sidebar-item-history").click();
     await expect(page.getByTestId("view-history")).toBeVisible();
     await expect(page.getByTestId("ledger-entry-2")).toBeVisible();
     await page.getByTestId("view-diff-rev-2").click();

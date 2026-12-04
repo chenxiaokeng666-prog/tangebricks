@@ -14,7 +14,7 @@ test.describe("Data-Pill Expression Mode Validation & Dynamic Placeholder Ports 
     await newProject(page);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     await page.getByTestId("new-workflow-button").click();

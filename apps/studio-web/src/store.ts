@@ -631,6 +631,8 @@ const PROJECT_SCOPED_RESET = {
   runHistoryDrawerOpen: false,
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
+  // The Inbox count reads these, so another project's approvals must not show for a moment after a switch.
+  approvals: [] as ApprovalRequestRecord[],
   activeProposalId: null as string | null,
   requestedProposalId: null as string | null,
   selectedProposalOpIds: [] as string[],

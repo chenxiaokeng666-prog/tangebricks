@@ -21,7 +21,7 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     expect(createdProjectSlug).toMatch(/^project-\d+$/);
 
     // Navigate to Workflows view
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     // 1. Create a new workflow ("Invoice Processing DAG")
@@ -141,7 +141,7 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", createdProjectSlug);
 
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
     await expect(page.getByTestId("canvas-node-node-math-2")).toBeVisible();
     await expect(page.getByTestId("canvas-node-node-loop-3")).toBeVisible();

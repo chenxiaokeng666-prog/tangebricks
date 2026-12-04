@@ -92,7 +92,7 @@ test.describe("Test Workflow Trigger & Live Canvas Node Highlighting (Real Backe
     });
 
     // Navigate to Workflows view and select wf-branching-e2e
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await page.getByTestId("workflow-selector-card-wf-branching-e2e").click();
 

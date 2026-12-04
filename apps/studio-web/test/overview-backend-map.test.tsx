@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -120,7 +120,8 @@ describe("Story 2.3: Project Overview and generated Backend Map", () => {
     expect(screen.getByTestId("inspector-entity-detail").textContent).toContain("Entity: projects");
 
     // Return to Overview and click "Open Canvas ->" on workflow -> navigates to Workflows tab
-    fireEvent.click(screen.getByTestId("nav-tab-overview"));
+    // The sidebar links through the router (story 7.13); without one, the store changes the page.
+    act(() => useStudioStore.getState().setActiveNav("overview"));
     fireEvent.click(screen.getByTestId("backend-map-nav-workflow-wf-project-audit"));
     expect(screen.getByTestId("view-workflows")).toBeDefined();
     expect(screen.getByTestId("inspector-workflow-detail").textContent).toContain("Project Audit Trail Flow");

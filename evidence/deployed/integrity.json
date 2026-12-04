@@ -289,6 +289,11 @@
       "runTimestamp": "2026-11-30T15:56:48.279Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-sidebar-result.json": {
+      "sha256": "7268eafebb45996d4fe69e0088b7aece236fb01c8a05c02260385d364b3636af",
+      "runTimestamp": "2026-12-04T01:18:27.232Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-top-bar-result.json": {
       "sha256": "bf3cdefb2a2b846ba7399ea98337f54b819a05f86677a1a2fd4ccdf335f3ebec",
       "runTimestamp": "2026-12-03T23:04:10.631Z",

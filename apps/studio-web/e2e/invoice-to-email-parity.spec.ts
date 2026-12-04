@@ -31,7 +31,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     // =========================================================================
 
     // 1. Enable bricks (`core-auth`, `credit-wallet` auto-enabling `multi-workspace`, `dynamic-entities`, `omnichannel-outbound`) and configure settings
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
 
     // Enable `core-auth` (also sets identity to `core-auth`)
@@ -67,7 +67,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("brick-settings-saved-badge")).toBeVisible();
 
     // 2. Create entity `invoices` (`amount: number`, `status: enum(draft|paid|void)`, `customer_email: string`) in Visual Entity Designer
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
     await page.getByTestId("new-entity-button").click();
@@ -94,7 +94,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
 
     // 3. Create secret `email_api_key` (`sec_email_api_key`) in Connections & Secrets Center and bind via `bind_secret_ref`
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     await page.getByTestId("add-secret-button").click();
@@ -111,7 +111,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("secret-key-hint-sec_email_api_key")).toHaveText("••••7788");
 
     // 4. Create workflow `"invoice-paid-email"` on the Canvas with zero typed '{{' characters
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     await page.getByTestId("new-workflow-button").click();
@@ -209,7 +209,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "invoice-ui");
 
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await expect(page.getByTestId(`canvas-node-${trigNodeId}`)).toBeVisible();
     await expect(page.getByTestId(`canvas-node-${ifNodeId}`)).toBeVisible();
