@@ -300,8 +300,8 @@
       "status": "recorded"
     },
     "evidence/deployed/studio-sandbox-steps-result.json": {
-      "sha256": "dc09a5dd71e6b009b3878e547c51ac21be08a71a37a7e46cf70ac2bb46b9d601",
-      "runTimestamp": "2026-12-04T08:33:20.783Z",
+      "sha256": "c361a2fb6de38ee61207a29d63552e1ad5de677f5ab65ba2d1b97df7413e552b",
+      "runTimestamp": "2026-12-04T08:58:14.072Z",
       "status": "recorded"
     },
     "evidence/deployed/studio-sidebar-result.json": {
