@@ -77,7 +77,7 @@ import type {
 } from "./types.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
-import { connection, syncStatusOf } from "./sync-status.ts";
+import { connection, onPendingSavesChange, pendingSaveCount, syncStatusOf } from "./sync-status.ts";
 
 export const MAX_UNDO_STACK_DEPTH = 60;
 
@@ -2698,13 +2698,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 }));
 
 // Story 7.9: the one place the sync status is computed. It follows the connection monitor (sync-status.ts) and the
-// store's own save state (`isMutating`, set while a commit or another change of the builder's is in flight).
+// saves in flight: the store's own (`isMutating`, set while a commit or another change of the builder's is in flight)
+// and those made outside it (import, retention settings, pins: trackSave in sync-status.ts).
 function refreshSyncStatus(): void {
   const state = useStudioStore.getState();
-  const next = syncStatusOf(connection.isOffline(), state.isMutating);
+  const next = syncStatusOf(connection.isOffline(), state.isMutating || pendingSaveCount() > 0);
   if (state.syncStatus !== next) useStudioStore.setState({ syncStatus: next });
 }
 connection.subscribe(refreshSyncStatus);
+onPendingSavesChange(refreshSyncStatus);
 useStudioStore.subscribe((state, prev) => {
   if (state.isMutating !== prev.isMutating || state.syncStatus !== prev.syncStatus) refreshSyncStatus();
 });

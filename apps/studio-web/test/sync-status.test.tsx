@@ -5,7 +5,7 @@
 // The chip shows Saving and Offline (nothing while saved); the banner shows only while offline.
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { studioFetch } from "../src/api.ts";
+import { studioFetch, unpinWorkflowNodeOutput, updateProjectRetentionSettings } from "../src/api.ts";
 import { EnvironmentChip } from "../src/shell/environment-chip.tsx";
 import { OFFLINE_BODY, OFFLINE_TITLE, OfflineBanner } from "../src/shell/offline-banner.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -14,12 +14,13 @@ import type { SyncStatus } from "../src/types.ts";
 import { createEmptyBlueprintState } from "../src/types.ts";
 import { useLiveProjectSync } from "../src/useLiveProjectSync.ts";
 
-function fakeTimers() {
+function fakeClock() {
   let now = 0;
   const queue: Array<{ at: number; fn: () => void; id: number }> = [];
   let next = 1;
   return {
-    timers: {
+    clock: {
+      now: () => now,
       setTimeout: (fn: () => void, ms: number) => {
         const id = next++;
         queue.push({ at: now + ms, fn, id });
@@ -45,45 +46,125 @@ function fakeTimers() {
   };
 }
 
+/** A monitor with its socket up (opened and a first frame), on a fake clock. */
+function upMonitor() {
+  const time = fakeClock();
+  const monitor = createConnectionMonitor(time.clock);
+  monitor.socketOpened();
+  monitor.frame();
+  return { time, monitor };
+}
+
 describe("the connection monitor", () => {
-  it("a socket that drops and reopens inside the window shows nothing", () => {
-    const clock = fakeTimers();
-    const monitor = createConnectionMonitor(clock.timers);
+  it("a socket that drops and reopens (with a frame) inside the window shows nothing", () => {
+    const { time, monitor } = upMonitor();
     const changes: boolean[] = [];
     monitor.subscribe(() => changes.push(monitor.isOffline()));
-    monitor.socketOpened();
     monitor.socketClosed();
-    clock.advance(1_000);
+    time.advance(1_000);
     monitor.socketClosed(); // a failed reconnect attempt
-    clock.advance(2_000);
+    time.advance(2_000);
     monitor.socketOpened();
-    clock.advance(10_000);
+    monitor.frame();
+    time.advance(10_000);
     expect(monitor.isOffline()).toBe(false);
     expect(changes).toEqual([]);
   });
 
-  it("a socket that stays closed is Offline within 5 seconds, and reopening ends it", () => {
-    const clock = fakeTimers();
-    const monitor = createConnectionMonitor(clock.timers);
-    monitor.socketOpened();
+  it("(b) a socket down for OFFLINE_AFTER_MS is Offline (inside 5s); a frame ends it", () => {
+    const { time, monitor } = upMonitor();
     monitor.socketClosed();
-    clock.advance(OFFLINE_AFTER_MS - 1);
+    time.advance(OFFLINE_AFTER_MS - 1);
     monitor.socketClosed();
     expect(monitor.isOffline()).toBe(false);
-    clock.advance(1);
+    time.advance(1);
     expect(monitor.isOffline()).toBe(true);
     expect(OFFLINE_AFTER_MS).toBeLessThanOrEqual(5_000);
-    monitor.socketClosed();
-    clock.advance(60_000);
+    time.advance(60_000);
     expect(monitor.isOffline()).toBe(true);
     monitor.socketOpened();
+    monitor.frame();
     expect(monitor.isOffline()).toBe(false);
   });
 
-  it("the browser's offline event is Offline at once; online ends it when the socket is up, else the socket's reopen does", () => {
-    const clock = fakeTimers();
-    const monitor = createConnectionMonitor(clock.timers);
+  it("a reopened socket with no frame counts as up only after staying open OFFLINE_AFTER_MS", () => {
+    const { time, monitor } = upMonitor();
+    monitor.socketClosed();
+    time.advance(OFFLINE_AFTER_MS);
+    expect(monitor.isOffline()).toBe(true);
     monitor.socketOpened();
+    time.advance(OFFLINE_AFTER_MS - 1);
+    expect(monitor.isOffline()).toBe(true);
+    time.advance(1);
+    expect(monitor.isOffline()).toBe(false);
+  });
+
+  it("a flapping socket (opens, drops again within the window, no frames) goes Offline", () => {
+    const { time, monitor } = upMonitor();
+    for (let i = 0; i < 4; i++) {
+      monitor.socketClosed();
+      time.advance(500);
+      monitor.socketOpened();
+      time.advance(1_000);
+    }
+    expect(monitor.isOffline()).toBe(true);
+  });
+
+  it("an HTTP answer while the socket is down ends Offline and restarts the clock", () => {
+    const { time, monitor } = upMonitor();
+    monitor.socketClosed();
+    time.advance(OFFLINE_AFTER_MS);
+    expect(monitor.isOffline()).toBe(true);
+    monitor.answered();
+    expect(monitor.isOffline()).toBe(false);
+    time.advance(OFFLINE_AFTER_MS - 1);
+    expect(monitor.isOffline()).toBe(false);
+    time.advance(1);
+    expect(monitor.isOffline()).toBe(true);
+  });
+
+  it("(c) a network failure while the socket is not open is Offline until an answer or a frame", () => {
+    const { time, monitor } = upMonitor();
+    monitor.socketClosed();
+    monitor.requestFailed();
+    expect(monitor.isOffline()).toBe(true);
+    monitor.answered();
+    expect(monitor.isOffline()).toBe(false);
+    monitor.requestFailed();
+    expect(monitor.isOffline()).toBe(true);
+    monitor.socketOpened();
+    monitor.frame();
+    expect(monitor.isOffline()).toBe(false);
+    time.advance(60_000);
+    expect(monitor.isOffline()).toBe(false);
+  });
+
+  it("a network failure while the socket is open is ignored", () => {
+    const { time, monitor } = upMonitor();
+    monitor.requestFailed();
+    monitor.requestFailed();
+    time.advance(60_000);
+    expect(monitor.isOffline()).toBe(false);
+  });
+
+  it("a project switch during an outage stays Offline until the new socket is really up", () => {
+    const { time, monitor } = upMonitor();
+    monitor.socketClosed();
+    time.advance(OFFLINE_AFTER_MS);
+    expect(monitor.isOffline()).toBe(true);
+    monitor.socketGone(); // the old project's socket is disposed
+    expect(monitor.isOffline()).toBe(true);
+    monitor.socketClosed(); // the new project's first attempt fails
+    time.advance(1_000);
+    expect(monitor.isOffline()).toBe(true);
+    monitor.socketOpened();
+    expect(monitor.isOffline()).toBe(true);
+    monitor.frame();
+    expect(monitor.isOffline()).toBe(false);
+  });
+
+  it("the browser's offline is Offline at once; online ends it unless the socket is still down", () => {
+    const { time, monitor } = upMonitor();
     monitor.setBrowserOffline(true);
     expect(monitor.isOffline()).toBe(true);
     monitor.setBrowserOffline(false);
@@ -91,45 +172,29 @@ describe("the connection monitor", () => {
 
     monitor.setBrowserOffline(true);
     monitor.socketClosed();
+    time.advance(OFFLINE_AFTER_MS);
     monitor.setBrowserOffline(false);
     expect(monitor.isOffline()).toBe(true);
     monitor.socketOpened();
+    monitor.frame();
     expect(monitor.isOffline()).toBe(false);
 
-    // the socket reopening while the browser still says offline does not end it
+    // a frame while the browser still says offline does not end it
     monitor.setBrowserOffline(true);
-    monitor.socketOpened();
+    monitor.frame();
     expect(monitor.isOffline()).toBe(true);
   });
 
-  it("a request with no response is Offline within 5 seconds; an answer before then shows nothing", () => {
-    const clock = fakeTimers();
-    const monitor = createConnectionMonitor(clock.timers);
-    monitor.socketOpened();
-    monitor.requestFailed();
-    clock.advance(1_000);
-    monitor.reached();
-    clock.advance(10_000);
-    expect(monitor.isOffline()).toBe(false);
-
-    monitor.requestFailed();
-    clock.advance(OFFLINE_AFTER_MS);
-    expect(monitor.isOffline()).toBe(true);
-    monitor.reached();
-    expect(monitor.isOffline()).toBe(false);
-  });
-
-  it("reset forgets the socket and requests (sign-out) but keeps what the browser said", () => {
-    const clock = fakeTimers();
-    const monitor = createConnectionMonitor(clock.timers);
+  it("reset (sign-out) forgets everything and reads the browser again", () => {
+    const { time, monitor } = upMonitor();
     monitor.socketClosed();
-    clock.advance(OFFLINE_AFTER_MS);
+    time.advance(OFFLINE_AFTER_MS);
+    monitor.setBrowserOffline(true);
     expect(monitor.isOffline()).toBe(true);
     monitor.reset();
     expect(monitor.isOffline()).toBe(false);
-    monitor.setBrowserOffline(true);
-    monitor.reset();
-    expect(monitor.isOffline()).toBe(true);
+    time.advance(60_000);
+    expect(monitor.isOffline()).toBe(false);
   });
 
   it("Offline wins over Saving, Saving over Saved", () => {
@@ -160,11 +225,9 @@ describe("Studio's requests and the store's sync status", () => {
     cleanup();
   });
 
-  it("a fetch that rejects with a TypeError makes the store Offline within 5 seconds; a later answer ends it", async () => {
+  it("a fetch that rejects with a TypeError (no socket open) makes the store Offline; a later answer ends it", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await expect(studioFetch("/api/projects")).rejects.toThrow("Failed to fetch");
-    expect(useStudioStore.getState().syncStatus).toBe("Saved");
-    vi.advanceTimersByTime(OFFLINE_AFTER_MS);
     expect(useStudioStore.getState().syncStatus).toBe("Offline");
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("[]", { status: 200 }));
     await studioFetch("/api/projects");
@@ -194,7 +257,6 @@ describe("Studio's requests and the store's sync status", () => {
   });
 
   it("the browser's offline event is Offline at once, and wins over Saving", () => {
-    renderHook(() => useLiveProjectSync(false));
     act(() => {
       window.dispatchEvent(new Event("offline"));
     });
@@ -210,6 +272,37 @@ describe("Studio's requests and the store's sync status", () => {
     act(() => {
       useStudioStore.setState({ isMutating: false });
     });
+    expect(useStudioStore.getState().syncStatus).toBe("Saved");
+  });
+
+  it("the browser going offline and back online while no shell is mounted is never stale", () => {
+    // Nothing is rendered: the listeners live for the page, not for a component.
+    window.dispatchEvent(new Event("offline"));
+    expect(useStudioStore.getState().syncStatus).toBe("Offline");
+    window.dispatchEvent(new Event("online"));
+    expect(useStudioStore.getState().syncStatus).toBe("Saved");
+    const { unmount } = renderHook(() => useLiveProjectSync(false));
+    unmount();
+    window.dispatchEvent(new Event("offline"));
+    expect(useStudioStore.getState().syncStatus).toBe("Offline");
+    window.dispatchEvent(new Event("online"));
+    expect(useStudioStore.getState().syncStatus).toBe("Saved");
+  });
+
+  it("saves outside the store's commit path (retention settings, import, pins) show Saving while in flight", async () => {
+    let answer: (res: Response) => void = () => undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const save = updateProjectRetentionSettings("sync-proj", { runRetentionDays: 7 });
+    expect(useStudioStore.getState().syncStatus).toBe("Saving");
+    answer(new Response(JSON.stringify({ project: "sync-proj", runRetentionDays: 7 }), { status: 200 }));
+    await save.catch(() => undefined);
+    expect(useStudioStore.getState().syncStatus).toBe("Saved");
+
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const unpin = unpinWorkflowNodeOutput("sync-proj", "wf", "node");
+    expect(useStudioStore.getState().syncStatus).toBe("Saving");
+    answer(new Response("{}", { status: 500 }));
+    await unpin.catch(() => undefined);
     expect(useStudioStore.getState().syncStatus).toBe("Saved");
   });
 
@@ -232,6 +325,11 @@ class FakeSocket {
   }
   addEventListener(type: string, fn: (event: unknown) => void) {
     (this.listeners[type] ??= []).push(fn);
+  }
+  /** Opens and delivers the server's first frame, as the real server does. */
+  up() {
+    this.emit("open");
+    this.emit("message", { data: JSON.stringify({ type: "pong" }) });
   }
   emit(type: string, event: unknown = {}) {
     for (const fn of this.listeners[type] ?? []) fn(event);
@@ -268,13 +366,13 @@ describe("the project WebSocket", () => {
     const { unmount } = renderHook(() => useLiveProjectSync(true, { proposals: false }));
     const first = FakeSocket.all[0]!;
     expect(first.url).toContain("/api/projects/sync-proj/ws");
-    act(() => first.emit("open"));
+    act(() => first.up());
 
     // a blip: closed, reconnected 500ms later
     act(() => first.emit("close"));
     act(() => vi.advanceTimersByTime(500));
     const second = FakeSocket.all[1]!;
-    act(() => second.emit("open"));
+    act(() => second.up());
     act(() => vi.advanceTimersByTime(10_000));
     expect(useStudioStore.getState().syncStatus).toBe("Saved");
 
@@ -296,7 +394,7 @@ describe("the project WebSocket", () => {
     // reconnect
     act(() => vi.advanceTimersByTime(2_000));
     const back = FakeSocket.all[FakeSocket.all.length - 1]!;
-    act(() => back.emit("open"));
+    act(() => back.up());
     expect(useStudioStore.getState().syncStatus).toBe("Saved");
     unmount();
   });

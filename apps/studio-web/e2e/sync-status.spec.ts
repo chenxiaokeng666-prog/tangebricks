@@ -12,7 +12,11 @@ import { countTells, measureTells } from "./tells.ts";
 const ALICE = { email: "alice@example.com", password: "password12345" };
 const PROJECT = "acme-saas";
 
-/** Routes the project socket: `through` proxies it to the server, `refuse` closes each new one before it opens. */
+/**
+ * Routes the project socket: `through` proxies it to the server, `refuse` closes each new one before it opens. An outage
+ * also fails Studio's API requests at the network level (sign-in and sign-out excepted, so the sign-out case can run):
+ * under the review's model a dropped socket alone is not offline while the server still answers HTTP.
+ */
 async function routeProjectSocket(page: Page) {
   const state = { mode: "through" as "through" | "refuse", open: [] as WebSocketRoute[], attempts: 0 };
   await page.routeWebSocket(/\/api\/projects\/[^/]+\/ws/, (ws) => {
@@ -26,6 +30,12 @@ async function routeProjectSocket(page: Page) {
   });
   return {
     state,
+    /** Starts or ends an outage: API requests fail with no response, and new sockets are refused. */
+    async outage(on: boolean) {
+      state.mode = on ? "refuse" : "through";
+      if (on) await page.route(OUTAGE, (route) => route.abort("internetdisconnected"));
+      else await page.unroute(OUTAGE);
+    },
     /** Closes every open socket from the server side. */
     async drop() {
       const open = state.open.splice(0);
@@ -33,6 +43,8 @@ async function routeProjectSocket(page: Page) {
     },
   };
 }
+
+const OUTAGE = /\/api\/(?!auth\/)/;
 
 async function signIn(page: Page) {
   await page.goto("/");
@@ -88,7 +100,7 @@ test.describe("Story 7.9: honest sync status", () => {
     const mainTop = await page.getByTestId("main-area").evaluate((el) => el.getBoundingClientRect().top);
 
     // drop it, and refuse every reconnect
-    socket.state.mode = "refuse";
+    await socket.outage(true);
     const started = Date.now();
     await socket.drop();
     await expect(chip).toHaveAttribute("data-sync", "offline", { timeout: 5_000 });
@@ -111,7 +123,7 @@ test.describe("Story 7.9: honest sync status", () => {
     await expectNoTells(page, '[data-testid="offline-banner-region"]');
 
     // let it through again: the next reconnect (at most 2s apart) clears both
-    socket.state.mode = "through";
+    await socket.outage(false);
     await expect(chip).toHaveAttribute("data-sync", "saved", { timeout: 5_000 });
     await expect(banner).toHaveCount(0);
     await expect(page.getByTestId("sync-status-marker")).toHaveCount(0);
@@ -169,7 +181,7 @@ test.describe("Story 7.9: honest sync status", () => {
     const socket = await routeProjectSocket(page);
     await signIn(page);
     await expect.poll(() => socket.state.open.length, { timeout: 15_000 }).toBeGreaterThan(0);
-    socket.state.mode = "refuse";
+    await socket.outage(true);
     await socket.drop();
     await expect(page.getByTestId("offline-banner")).toBeVisible({ timeout: 5_000 });
     await page.getByTestId("account-menu-trigger").click();

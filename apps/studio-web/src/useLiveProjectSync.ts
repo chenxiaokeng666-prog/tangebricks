@@ -78,20 +78,6 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
     return undefined;
   }, []);
 
-  // Story 7.9: the browser's own word on the network feeds the connection monitor (sync-status.ts) at once.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) connection.setBrowserOffline(true);
-    const onOffline = () => connection.setBrowserOffline(true);
-    const onOnline = () => connection.setBrowserOffline(false);
-    window.addEventListener("offline", onOffline);
-    window.addEventListener("online", onOnline);
-    return () => {
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("online", onOnline);
-    };
-  }, []);
-
   useEffect(() => {
     if (!enabled || !user || !activeProjectId) return;
     if (typeof window === "undefined" || typeof WebSocket === "undefined") return;
@@ -169,6 +155,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
 
       ws.addEventListener("message", (event) => {
         if (disposed) return;
+        // Story 7.9: any frame proves the server is reachable and the socket is up.
+        connection.frame();
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
           if (frame.type === "connected") {
@@ -198,7 +186,7 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
       ws.addEventListener("close", () => {
         if (disposed) return;
         attempt += 1;
-        // Story 7.9: the monitor says Offline if the socket stays closed for OFFLINE_AFTER_MS; a quick reopen shows nothing.
+        // Story 7.9: the monitor says Offline if the socket stays down for OFFLINE_AFTER_MS (sync-status.ts).
         connection.socketClosed();
         const delayMs = Math.min(250 * 2 ** Math.min(attempt, 4), 2_000);
         reconnectTimer = setTimeout(connect, delayMs);

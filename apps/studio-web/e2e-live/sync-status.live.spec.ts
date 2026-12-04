@@ -1,6 +1,7 @@
 // Story 7.9, live: on a deployed Studio (one Worker serving studio-web's build with SPA fallback and the API), the
 // project WebSocket is routed through Playwright to the real server. Dropping it (and refusing the reconnects) shows the
-// environment chip's Offline marker and the offline banner within 5 seconds; letting it through again clears both. A
+// environment chip's Offline marker and the offline banner within 5 seconds (the API is failed at the network level at the
+// same time: under the review's model a socket drop alone is not offline while the server still answers HTTP); letting it through again clears both. A
 // blip (closed and reopened at once) shows nothing. Axe passes on the bar and the banner. Runs only when STUDIO_LIVE_URL
 // is set:
 //
@@ -57,6 +58,8 @@ test("the sync status on the deployed Studio: a dropped project socket shows Off
     ws.connectToServer();
     socket.open.push(ws);
   });
+  // An outage also fails the API at the network level: a dropped socket alone is not offline while the server answers.
+  const OUTAGE = /\/api\/(?!auth\/)/;
   const drop = async () => {
     for (const ws of socket.open.splice(0)) await ws.close({ code: 1006, reason: "live test: dropped" });
   };
@@ -110,6 +113,7 @@ test("the sync status on the deployed Studio: a dropped project socket shows Off
 
   // A drop: closed, every reconnect refused. Offline marker and banner within 5s.
   socket.mode = "refuse";
+  await page.route(OUTAGE, (route) => route.abort("internetdisconnected"));
   const dropAttempts = socket.attempts;
   const started = Date.now();
   await drop();
@@ -133,6 +137,7 @@ test("the sync status on the deployed Studio: a dropped project socket shows Off
 
   // Reconnect: let the next attempt through. Both go.
   socket.mode = "through";
+  await page.unroute(OUTAGE);
   const reconnectStarted = Date.now();
   await expect(chip).toHaveAttribute("data-sync", "saved", { timeout: 10_000 });
   await expect(banner).toHaveCount(0);

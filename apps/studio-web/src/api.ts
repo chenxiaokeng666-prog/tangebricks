@@ -1,6 +1,6 @@
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { QueryClient } from "@tanstack/react-query";
-import { connection, isNetworkFailure } from "./sync-status.ts";
+import { connection, isNetworkFailure, trackSave } from "./sync-status.ts";
 import type {
   BlueprintState,
   ProposalRecord,
@@ -31,7 +31,7 @@ export async function studioFetch(input: RequestInfo | URL, init?: RequestInit):
     if (isNetworkFailure(error)) connection.requestFailed();
     throw error;
   }
-  connection.reached();
+  connection.answered();
   return res;
 }
 
@@ -212,7 +212,12 @@ export async function createOrgProject(
   };
 }
 
-export async function importProjectBundle(
+/** Story 7.9: a save outside the store's commit path, so Studio shows Saving while it is in flight. */
+export function importProjectBundle(...args: Parameters<typeof importProjectBundleRequest>): ReturnType<typeof importProjectBundleRequest> {
+  return trackSave(() => importProjectBundleRequest(...args));
+}
+
+async function importProjectBundleRequest(
   project: string,
   blueprint: BlueprintState,
   mode: "create" | "replace" = "replace",
@@ -822,7 +827,12 @@ export async function fetchWorkflowPins(project: string, workflowId: string): Pr
   return (await res.json()) as WorkflowPinsResponse;
 }
 
-export async function pinWorkflowNodeOutput(
+/** Story 7.9: a save outside the store's commit path, so Studio shows Saving while it is in flight. */
+export function pinWorkflowNodeOutput(...args: Parameters<typeof pinWorkflowNodeOutputRequest>): ReturnType<typeof pinWorkflowNodeOutputRequest> {
+  return trackSave(() => pinWorkflowNodeOutputRequest(...args));
+}
+
+async function pinWorkflowNodeOutputRequest(
   project: string,
   workflowId: string,
   nodeId: string,
@@ -861,7 +871,12 @@ export async function pinWorkflowNodeOutput(
   };
 }
 
-export async function unpinWorkflowNodeOutput(
+/** Story 7.9: a save outside the store's commit path, so Studio shows Saving while it is in flight. */
+export function unpinWorkflowNodeOutput(...args: Parameters<typeof unpinWorkflowNodeOutputRequest>): ReturnType<typeof unpinWorkflowNodeOutputRequest> {
+  return trackSave(() => unpinWorkflowNodeOutputRequest(...args));
+}
+
+async function unpinWorkflowNodeOutputRequest(
   project: string,
   workflowId: string,
   nodeId: string,
@@ -2785,7 +2800,14 @@ export async function fetchProjectRetentionSettings(project: string): Promise<Pr
   }
 }
 
-export async function updateProjectRetentionSettings(
+/** Story 7.9: a save outside the store's commit path, so Studio shows Saving while it is in flight. */
+export function updateProjectRetentionSettings(
+  ...args: Parameters<typeof updateProjectRetentionSettingsRequest>
+): ReturnType<typeof updateProjectRetentionSettingsRequest> {
+  return trackSave(() => updateProjectRetentionSettingsRequest(...args));
+}
+
+async function updateProjectRetentionSettingsRequest(
   project: string,
   body: {
     runRetentionDays?: number;
