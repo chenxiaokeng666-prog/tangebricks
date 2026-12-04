@@ -20,6 +20,8 @@ const PAGE_ROUTES: Record<string, { page: StudioNavTab; scope: "project" | "org"
   "/p/$project/workflows/$workflowId": { page: "workflows", scope: "project" },
   "/p/$project/history": { page: "history", scope: "project" },
   "/p/$project/history/$revision": { page: "history", scope: "project" },
+  "/p/$project/inbox": { page: "inbox", scope: "project" },
+  "/p/$project/inbox/$itemId": { page: "inbox", scope: "project" },
   "/p/$project/connections": { page: "connections", scope: "project" },
   "/o/$org/connected": { page: "connected", scope: "org" },
 };

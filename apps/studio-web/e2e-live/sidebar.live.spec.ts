@@ -1,6 +1,6 @@
 // Story 7.13, live: on a deployed Studio (one Worker serving studio-web's build with SPA fallback and the API), every
 // sidebar item lands on its route (stand-ins on the nearest existing view) with only the right item current, the Inbox
-// count shows the agent's pending suggested changes and Inbox opens the oldest, a real item goes back to where its page
+// count shows the agent's pending suggested changes and Inbox opens its page (story 8.1), a real item goes back to where its page
 // was left (the current item to its page's root), the sidebar is icons only at 1200px, and no page or tab scrolls
 // sideways at 1024px with a suggested change under review. Runs only when STUDIO_LIVE_URL is set:
 //
@@ -115,7 +115,7 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
     bricks: { path: `/p/${project}/bricks`, current: "bricks" },
     data: { path: `/p/${project}/data`, current: "data" },
     workflows: { path: `/p/${project}/workflows`, search: { drawer: null }, current: "workflows" },
-    inbox: { path: `/p/${project}/history`, search: { proposal: null }, current: "history" },
+    inbox: { path: `/p/${project}/inbox`, current: "inbox" },
     history: { path: `/p/${project}/history`, current: "history" },
     deploys: { path: `/p/${project}/connections`, current: "connections" },
     monitor: { path: `/p/${project}/workflows`, search: { drawer: "logs" }, current: "workflows" },
@@ -154,7 +154,7 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
   }
   record("follow every item", landed.join("; "));
 
-  // The Inbox count: two suggested changes from an agent; Inbox opens the oldest.
+  // The Inbox count: two suggested changes from an agent; Inbox opens its page (story 8.1), listing both.
   const issued = await page.request.post(`/api/orgs/${org}/mcp-tokens`, {
     headers: { origin },
     data: { clientName: "Claude Desktop", projectId: project, scopes: ["read", "edit"] },
@@ -196,13 +196,12 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
   const inbox = page.getByTestId("sidebar-item-inbox");
   await expect(inbox.locator('[data-slot="count-badge"]')).toHaveText("2 to review", { timeout: 30_000 });
   await inbox.click();
-  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/history`);
-  await expect.poll(retrying(page, () => param(page, "proposal"))).toBe(proposalIds[0]!);
-  await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 30_000 });
-  expect(await currentItems(page)).toEqual(["sidebar-item-history"]);
-  record("Inbox count", '2 pending suggested changes -> badge "2"; Inbox -> /p/<project>/history?proposal=<oldest>, review open, History current');
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/inbox`);
+  await expect(page.getByTestId("view-inbox").getByRole("option")).toHaveCount(2, { timeout: 30_000 });
+  expect(await currentItems(page)).toEqual(["sidebar-item-inbox"]);
+  record("Inbox count", '2 pending suggested changes -> badge "2"; Inbox -> /p/<project>/inbox listing both, Inbox current');
 
-  // Axe and nothing current but the page's own item, on History.
+  // Axe and nothing current but the page's own item, on the Inbox.
   const axe = await new AxeBuilder({ page }).include(NAV).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   record("axe", "sidebar: 0 violations");

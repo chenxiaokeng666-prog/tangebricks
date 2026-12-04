@@ -17,7 +17,7 @@ import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { OfflineBanner } from "../shell/offline-banner.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
-import { inboxCount, oldestPendingProposalId } from "../shell/sidebar-items.ts";
+import { inboxCount } from "../shell/sidebar-items.ts";
 import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } from "../shell/sidebar-memory.ts";
 import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
 import { signOutEverywhere } from "../shell/sign-out.ts";
@@ -45,7 +45,7 @@ import { RightDock } from "./RightDock.tsx";
 import { WorkflowCanvasView } from "./WorkflowCanvasView.tsx";
 
 /** The pages the sidebar remembers a place on. */
-const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "history", "connections", "connected"];
+const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "inbox", "history", "connections", "connected"];
 
 /** How many readiness needs the environment chip lists in plain words; the issues list holds the rest. */
 const ENV_CHIP_NEEDS = 3;
@@ -85,6 +85,9 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
       return <ConnectedProjectsView />;
     case "history":
       return <HistoryAndLedgerView />;
+    case "inbox":
+      // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself.
+      return null;
   }
 }
 
@@ -242,7 +245,6 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
   const sidebarCollapsed = useSidebarCollapsed();
   const pendingInboxCount = inboxCount(proposals, approvals);
-  const oldestPending = oldestPendingProposalId(proposals);
   // The last place visited on each page of this project, in this tab (sidebar-memory.ts).
   useRememberedPlacesVersion();
   const sidebarOrg = activeOrg?.id ?? activeOrgId ?? "";
@@ -475,7 +477,6 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
               org: sidebarOrg,
               env: environment === "preview" ? undefined : environment,
               reviewing: activeProposalId ?? undefined,
-              oldestPending: oldestPending ?? undefined,
             }}
             shownPage={children !== undefined ? activeNav : null}
             inboxCount={pendingInboxCount}

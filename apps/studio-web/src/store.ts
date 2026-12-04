@@ -690,7 +690,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (state.selection) patch.selection = null;
     }
     const currentView = projectChanged ? DEFAULT_VIEW : state.view;
-    const view = viewFromSearch(route.nav, route.search, currentView);
+    const view = viewFromSearch(route.nav, route.search, currentView, route.item);
     if (!sameView(view, state.view)) patch.view = view;
     if (route.nav === "workflows") {
       const drawerOpen = route.search.drawer === "runs" || route.search.drawer === "logs";

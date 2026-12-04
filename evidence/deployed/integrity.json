@@ -269,6 +269,11 @@
       "runTimestamp": "2026-12-01T07:24:34.229Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-inbox-result.json": {
+      "sha256": "ec2a6742dbe71f1b2df1039c9d8ff6923bca350eaffa4475c06224b0b34ab3d0",
+      "runTimestamp": "2026-12-04T07:37:35.096Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-integration-import-result.json": {
       "sha256": "e5ef4c4d79ea873105c9a20246d33dbc7ea9af1ef5aabe068127531de9bfda0a",
       "runTimestamp": "2026-12-01T18:59:32.246Z",

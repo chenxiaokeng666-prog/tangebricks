@@ -7,6 +7,7 @@ import {
   PlugsConnectedIcon,
   ListBulletsIcon,
   TableIcon,
+  TrayIcon,
   TreeStructureIcon,
 } from "@phosphor-icons/react";
 import type { BlueprintState, CatalogBrickManifest, RevisionSummary, StudioNavTab, StudioSelection } from "../types.ts";
@@ -23,6 +24,7 @@ const PAGES: Array<{ nav: StudioNavTab; label: string; hint: string; icon: typeo
   { nav: "bricks", label: "Bricks", hint: "Capabilities and catalog", icon: CubeIcon },
   { nav: "data", label: "Data", hint: "Data tables", icon: TableIcon },
   { nav: "workflows", label: "Workflows", hint: "Canvas", icon: FlowArrowIcon },
+  { nav: "inbox", label: "Inbox", hint: "Suggested changes to review", icon: TrayIcon },
   { nav: "connections", label: "Connections", hint: "Secrets and Cloudflare", icon: PlugsConnectedIcon },
   { nav: "history", label: "History", hint: "Revisions and ledger", icon: ClockCounterClockwiseIcon },
   { nav: "connected", label: "Connected apps", hint: "Existing apps on bricks", icon: LinkIcon },

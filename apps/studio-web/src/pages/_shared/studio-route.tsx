@@ -128,6 +128,10 @@ export interface StudioRoutePageProps {
   selection: StudioSelection | null;
   /** The route's validated search (invalid values already back at their defaults, unknown params dropped). */
   search: StudioSearch;
+  /** The Inbox's selected item, from its path (story 8.1). */
+  item?: string;
+  /** A new page (src/pages/<page>) to render in place of the legacy page view, once the store shows the route. */
+  children?: ReactNode;
 }
 
 /**
@@ -135,10 +139,10 @@ export interface StudioRoutePageProps {
  * mounts on another page's state. A search with an invalid or unknown param never gets here: the route's `beforeLoad`
  * (`correctSearch` in navigation.ts) has already replaced the URL with the corrected one.
  */
-export function StudioRoutePage({ nav, project, org, selection, search }: StudioRoutePageProps) {
+export function StudioRoutePage({ nav, project, org, selection, search, item, children }: StudioRoutePageProps) {
   const location = useRenderedLocation();
   const isCurrent = useIsCurrentLocation();
-  const route: StudioRoute = { nav, project, org, selection, search };
+  const route: StudioRoute = { nav, project, org, selection, search, ...(item !== undefined ? { item } : {}) };
   const routeRef = useRef(route);
   routeRef.current = route;
   const locationRef = useRef(location);
@@ -154,5 +158,6 @@ export function StudioRoutePage({ nav, project, org, selection, search }: Studio
     // `key` stands for the route; `applied` is read only to skip a stale URL after the first mirror.
   }, [key, location.href]);
 
-  return applied ? <StudioPageView nav={nav} /> : null;
+  if (!applied) return null;
+  return children !== undefined ? <>{children}</> : <StudioPageView nav={nav} />;
 }

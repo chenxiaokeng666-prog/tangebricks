@@ -2553,6 +2553,16 @@ export async function fetchProjectProposals(project: string, status?: ProposalSt
   }
 }
 
+/**
+ * Every suggested change of a project, any status (story 8.1: the Inbox's react-query hook). Unlike
+ * fetchProjectProposals, a failure throws a StudioApiError, so the Inbox can show its error state with Retry.
+ */
+export async function listProjectProposals(project: string): Promise<ProposalRecord[]> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/proposals`, { credentials: "include" });
+  const data = await readJsonOrThrow<{ proposals?: ProposalRecord[] }>(res, "Failed to load suggested changes");
+  return Array.isArray(data.proposals) ? data.proposals : [];
+}
+
 export async function acceptProjectProposal(
   project: string,
   proposalId: string,
@@ -2570,6 +2580,8 @@ export async function acceptProjectProposal(
   | {
       ok: false;
       status: number;
+      /** The wire code (AD-10), for the copy module; absent when the answer had none. */
+      code?: string;
       message: string;
       issues?: Array<{ code: string; path: string; message: string; suggestedFix?: string }>;
     }
@@ -2584,6 +2596,7 @@ export async function acceptProjectProposal(
   if (!res.ok || !data) {
     const errObj = data?.error as
       | {
+          code?: string;
           message?: string;
           issues?: Array<{ code: string; path: string; message: string; suggestedFix?: string }>;
         }
@@ -2592,6 +2605,7 @@ export async function acceptProjectProposal(
     return {
       ok: false,
       status: res.status,
+      ...(typeof errObj?.code === "string" ? { code: errObj.code } : {}),
       message,
       ...(errObj?.issues ? { issues: errObj.issues } : {}),
     };
@@ -2624,8 +2638,8 @@ export async function rejectProjectProposal(
   });
   const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!res.ok || !data) {
-    const errObj = data?.error as { message?: string } | undefined;
-    throw new Error(errObj?.message ?? `Failed to reject proposal (${res.status})`);
+    const errObj = data?.error as { code?: string; message?: string } | undefined;
+    throw new StudioApiError(res.status, errObj?.code ?? "REQUEST_FAILED", errObj?.message ?? `Failed to reject proposal (${res.status})`);
   }
   return {
     ok: true,
@@ -2957,7 +2971,8 @@ export interface ConnectedProjectOverview {
   timeline: ConnectedProjectTimelineEntry[];
 }
 
-class StudioApiError extends Error {
+/** An API refusal with its wire code (AD-10): `describeError` maps the code to copy. */
+export class StudioApiError extends Error {
   readonly status: number;
   readonly code: string;
   constructor(status: number, code: string, message: string) {

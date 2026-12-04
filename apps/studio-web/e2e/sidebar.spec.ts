@@ -1,6 +1,6 @@
 // Story 7.13: the grouped sidebar (EXPERIENCE.md Shell, component-specs 6). Every one of its twelve items lands on its
 // route, stand-ins on the nearest existing view; only the item whose own page is shown is current. The Inbox count is
-// pending suggested changes plus approval requests ("99+" above 99), and Inbox opens the oldest pending change. Below
+// pending suggested changes plus approval requests ("99+" above 99), and Inbox opens its own page (story 8.1). Below
 // 1280px the sidebar is icons only, with tooltips on hover and focus and the count as a dot. A real item goes back to
 // where its page was left; the current item goes to its page's root. With the legacy 1280px minimum gone, no page or
 // tab scrolls sideways at 1024px, with a suggested change under review and an approval request present. Keyboard, axe
@@ -30,7 +30,7 @@ const ITEMS = [
   "connected-apps",
   "settings",
 ] as const;
-const STAND_INS = ["inbox", "deploys", "monitor", "agents", "settings"];
+const STAND_INS = ["deploys", "monitor", "agents", "settings"];
 
 // Every sidebar state the gallery shows (src/pages/gallery/shell.tsx).
 const GALLERY_STATES = ["expanded", "collapsed", "count-0", "count-120", "collapsed-120", "connections", "connected-apps"];
@@ -181,7 +181,7 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       bricks: { path: new RegExp(`^/p/${PROJECT}/bricks`), current: "sidebar-item-bricks" },
       data: { path: new RegExp(`^/p/${PROJECT}/data`), current: "sidebar-item-data" },
       workflows: { path: new RegExp(`^/p/${PROJECT}/workflows`), search: { drawer: null }, current: "sidebar-item-workflows" },
-      inbox: { path: new RegExp(`^/p/${PROJECT}/history`), search: { proposal: null }, current: "sidebar-item-history" },
+      inbox: { path: new RegExp(`^/p/${PROJECT}/inbox$`), current: "sidebar-item-inbox" },
       history: { path: new RegExp(`^/p/${PROJECT}/history`), current: "sidebar-item-history" },
       deploys: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
       monitor: { path: new RegExp(`^/p/${PROJECT}/workflows`), search: { drawer: "logs" }, current: "sidebar-item-workflows" },
@@ -209,22 +209,22 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     await expect(page.getByTestId("view-workflows")).toBeVisible();
   });
 
-  test("the Inbox count: pending changes plus approval requests, 99+ above 99; Inbox opens the oldest pending change", async ({ page }) => {
+  test("the Inbox count: pending changes plus approval requests, 99+ above 99; Inbox opens its page", async ({ page }) => {
     test.setTimeout(120_000);
     await signIn(page, `/p/${EMPTY_PROJECT}/overview`);
     await seed(page);
-    // nothing to review: no badge, and Inbox opens History with nothing under review
+    // nothing to review: no badge, and Inbox opens its page (story 8.1)
     await page.goto(`/p/${EMPTY_PROJECT}/overview`);
     const emptyInbox = page.getByTestId("sidebar-item-inbox");
     await expect(emptyInbox).toBeVisible({ timeout: 15_000 });
     await expect(emptyInbox).toHaveText("Inbox");
     await emptyInbox.click();
-    await expect.poll(() => path(page)).toBe(`/p/${EMPTY_PROJECT}/history`);
+    await expect.poll(() => path(page)).toBe(`/p/${EMPTY_PROJECT}/inbox`);
     expect(param(page, "proposal")).toBeNull();
 
     // 3 pending suggested changes + 1 approval request
     const token = await e2eProjectToken(PROJECT);
-    const first = await propose(page, token, 1);
+    await propose(page, token, 1);
     await propose(page, token, 2);
     await propose(page, token, 3);
     await stubApprovals(page, 1);
@@ -232,12 +232,11 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     const inbox = page.getByTestId("sidebar-item-inbox");
     await expect(inbox.locator('[data-slot="count-badge"]')).toHaveText("4 to review", { timeout: 15_000 });
     await expect(inbox).toHaveAccessibleName("Inbox 4 to review");
-    // Inbox opens History with the oldest pending change under review; Inbox itself never lights up
+    // Inbox opens its own page, listing the pending suggested changes, and is the current item there
     await inbox.click();
-    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/history`);
-    await expect.poll(() => param(page, "proposal")).toBe(first);
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
-    expect(await currentItems(page)).toEqual(["sidebar-item-history"]);
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox`);
+    await expect(page.getByTestId("view-inbox").getByRole("option")).toHaveCount(3, { timeout: 15_000 });
+    expect(await currentItems(page)).toEqual(["sidebar-item-inbox"]);
 
     // 120 to review: 99+
     await stubApprovals(page, 117);
@@ -382,6 +381,8 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       `/p/${PROJECT}/connections`,
       `/p/${PROJECT}/history`,
       `/p/${PROJECT}/history/${revision}`,
+      `/p/${PROJECT}/inbox`,
+      `/p/${PROJECT}/inbox/${proposal}`,
       `/o/${org}/connected`,
     ];
     const urls = pages.map((url) => `${url}${url.includes("?") ? "&" : "?"}proposal=${proposal}`);

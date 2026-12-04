@@ -85,6 +85,10 @@ function Item({ item, context, shownPage, inboxCount, collapsed, places }: { ite
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/history/$revision":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
+    case "/p/$project/inbox":
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
+    case "/p/$project/inbox/$itemId":
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/connections":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
   }

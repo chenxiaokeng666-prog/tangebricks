@@ -158,6 +158,15 @@ const KEY_PAGES: KeyPage[] = [
       await expect(page.getByTestId(`view-${nav}`)).toBeVisible({ timeout: 15_000 });
     },
   })),
+  // Story 8.1: the Inbox, the first new page in the shell. It has no baseline entry, so any tell on it fails.
+  {
+    key: "/p/$project/inbox",
+    async open(page, { project }) {
+      await page.goto(`/p/${project}/inbox`);
+      await expect(page.getByTestId("view-inbox")).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[data-testid="view-inbox"] [data-slot="list"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
+    },
+  },
 ];
 
 function describeFindings(findings: TellFinding[], tell: string): string[] {
