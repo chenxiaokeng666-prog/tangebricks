@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 import { MAJORS, ROLL_FORWARD_TARGET, stubAcknowledgingApproval, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 import { MINOR, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 import { IMPORTED_RECORD, stubImportApi } from "./import-api-stubs.ts";
@@ -61,10 +61,33 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
   test("AC 1 & AC 2: all 9 Studio views pass axe-core WCAG 2.1 AA audit with 0 critical and 0 serious violations and non-color status indicators", async ({
     page,
   }) => {
+    // Story 7.9: the project socket goes through a route, so the test can drop it and show the Offline state.
+    let refuse = false;
+    const open: WebSocketRoute[] = [];
+    await page.routeWebSocket(/\/api\/projects\/[^/]+\/ws/, (ws) => {
+      if (refuse) {
+        ws.close({ code: 1011 });
+        return;
+      }
+      ws.connectToServer();
+      open.push(ws);
+    });
     await signInAsAlice(page);
 
     // Non-color status indicators check (icon + text label on readiness & sync pills)
-    await expect(page.getByTestId("sync-status-chip")).toContainText(/Live|Connecting|Offline/);
+    // Story 7.9: the sync status is on the environment chip: a word beside its icon when offline, nothing while saved.
+    await expect.poll(() => open.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-sync", "saved");
+    // An outage: the socket refused and the API failing with no response (a drop alone is not offline while HTTP answers).
+    refuse = true;
+    await page.route(/\/api\/(?!auth\/)/, (route) => route.abort("internetdisconnected"));
+    for (const ws of open.splice(0)) await ws.close({ code: 1006 });
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-sync", "offline", { timeout: 5_000 });
+    await expect(page.getByTestId("sync-status-marker")).toBeVisible();
+    await expect(page.getByTestId("sync-status-marker")).toContainText("Offline");
+    refuse = false;
+    await page.unroute(/\/api\/(?!auth\/)/);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-sync", "saved", { timeout: 10_000 });
     await openEnvironmentMenu(page);
     await expect(page.getByTestId("env-menu-readiness")).toContainText(/Ready|issue/i);
     await closeMenu(page);

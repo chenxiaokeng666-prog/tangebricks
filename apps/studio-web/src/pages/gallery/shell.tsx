@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../../api.ts";
 import { AccountMenu } from "../../shell/account-menu.tsx";
 import { EnvironmentChip } from "../../shell/environment-chip.tsx";
+import { OfflineBanner } from "../../shell/offline-banner.tsx";
 import { ProjectSwitcher } from "../../shell/project-switcher.tsx";
 import { Sidebar } from "../../shell/sidebar.tsx";
 import type { SidebarProps } from "../../shell/sidebar.tsx";
 import { TopBar } from "../../shell/top-bar.tsx";
+import type { SyncStatus } from "../../types.ts";
 import { EnvironmentSwitcher } from "../../ui/environment-switcher.tsx";
 import type { EnvironmentId, EnvironmentOption } from "../../ui/environment-switcher.tsx";
 import { toast } from "../../ui/toast.tsx";
@@ -14,7 +16,8 @@ import { toast } from "../../ui/toast.tsx";
 // The shell of story 7.7 (EXPERIENCE.md Shell; component-specs 7 and 20): the top bar and the environment switcher,
 // each in every state; from story 7.13 also the sidebar (component-specs 6), expanded and collapsed, with an Inbox count
 // of 0, 7 and 120, and with real and stand-in items around the current page; from story 7.14 the account menu for an
-// owner and a viewer, and a sign-out that fails (its toast says the user is still signed in, with Retry). Every cell carries `data-testid="gallery-shell-<component>-<state>"`, which e2e/top-bar.spec.ts
+// owner and a viewer, and a sign-out that fails (its toast says the user is still signed in, with Retry); from story 7.9
+// the sync status on the chip (Saved, Saving, Offline) and the offline banner. Every cell carries `data-testid="gallery-shell-<component>-<state>"`, which e2e/top-bar.spec.ts
 // checks against its list of states. Sample data held in this file: no store, router or API.
 
 type Env = Pick<ProjectDeployEnvironmentRecord, "envName" | "deployedRev" | "driftReport">;
@@ -84,7 +87,7 @@ function Switcher({
 }
 
 /** The environment chip with every signal its menu holds: a sandbox, a major upgrade, drift and 3 issues. */
-function ChipWithSignals({ calm }: { calm?: boolean }) {
+function ChipWithSignals({ calm, syncStatus }: { calm?: boolean; syncStatus?: SyncStatus }) {
   const [env, setEnv] = useState<EnvironmentId>("preview");
   const [issuesOpen, setIssuesOpen] = useState(false);
   const noop = () => undefined;
@@ -96,6 +99,7 @@ function ChipWithSignals({ calm }: { calm?: boolean }) {
       sandbox={calm ? null : SANDBOX}
       upgrade={calm ? null : { label: "Upgrade available (major)", title: "audit-trail 1.3.1 → 2.0.0 (major)", major: true, kind: "major" }}
       currentRevision={12}
+      syncStatus={syncStatus}
       ready={Boolean(calm)}
       issueCount={calm ? 0 : 3}
       issuesOpen={issuesOpen}
@@ -265,6 +269,32 @@ export function ShellGallery() {
           </State>
           <State component="environment" state="calm" label="Nothing to report: calm lines">
             <ChipWithSignals calm />
+          </State>
+        </div>
+      </section>
+
+      <section aria-labelledby="gallery-shell-sync-heading" data-testid="gallery-shell-sync" className="mt-10">
+        <h2 id="gallery-shell-sync-heading" className="type-h2">
+          Sync status
+        </h2>
+        <p className="mt-1 type-caption text-text-secondary">
+          On the environment chip: nothing extra while saved, Saving while a change is on its way, Offline when Studio cannot reach its server. While offline
+          the banner sits under the top bar.
+        </p>
+        <div className="mt-4 grid grid-cols-3 gap-6 rounded-md p-6 elev-1">
+          <State component="sync" state="saved" label="Saved: nothing extra">
+            <ChipWithSignals calm syncStatus="Saved" />
+          </State>
+          <State component="sync" state="saving" label="Saving a change">
+            <ChipWithSignals calm syncStatus="Saving" />
+          </State>
+          <State component="sync" state="offline" label="Offline">
+            <ChipWithSignals calm syncStatus="Offline" />
+          </State>
+          <State component="sync" state="banner" label="The offline banner, under the top bar" wide>
+            <div className="w-full">
+              <OfflineBanner offline />
+            </div>
           </State>
         </div>
       </section>

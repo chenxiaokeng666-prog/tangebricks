@@ -1,4 +1,4 @@
-import { CaretDownIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CloudSlashIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ComponentPropsWithRef, Ref } from "react";
 import { useMergedRef, useTruncated } from "./lib/hooks.ts";
@@ -15,6 +15,15 @@ import { Tooltip } from "./tooltip.tsx";
 // `onValueChange`. More sections can follow the environments (the top bar puts its environment signals there). The
 // chip never wraps: it truncates with an ellipsis, and the full text shows in a tooltip while it is cut off.
 // Props and callbacks only.
+//
+// Story 7.9: the chip also carries the sync status. Saved shows nothing extra; Saving adds a still dot and "Saving…"
+// (no spinner, nothing moves); Offline adds a cloud-off icon and "Offline". The marker sits outside the truncated text,
+// so a narrow chip never cuts it off, and it is part of the chip's name.
+
+/** The chip's sync marker: none while saved. */
+export type SyncMarker = "saving" | "offline";
+
+const SYNC_TEXT: Record<SyncMarker, string> = { saving: "Saving…", offline: "Offline" };
 
 export type EnvironmentId = "preview" | "production" | "sandbox";
 
@@ -46,6 +55,8 @@ export interface EnvironmentSwitcherProps {
   changes: string;
   /** The chip's dot: ok when up to date, warn when changes are not live, neutral when not deployed. */
   status: Status;
+  /** Story 7.9: "saving" or "offline"; leave it out while everything is saved. */
+  sync?: SyncMarker;
   /** Sections below the environments, each a label and its items. */
   sections?: EnvironmentSection[];
   /** The chip itself, so a dialog opened from the menu can return focus to it. */
@@ -61,14 +72,15 @@ interface ChipProps extends Omit<ComponentPropsWithRef<"button">, "children" | "
   liveRevision: number | null;
   changes: string;
   status: Status;
+  sync?: SyncMarker;
   className?: string;
 }
 
 /** The chip: a trigger that takes the menu's props and ref, with its full text in a tooltip while it is cut off. */
-function Chip({ name, liveRevision, changes, status, className, ref, ...props }: ChipProps) {
+function Chip({ name, liveRevision, changes, status, sync, className, ref, ...props }: ChipProps) {
   const [label, setLabel] = useState<HTMLSpanElement | null>(null);
   const revision = liveRevision === null ? null : `r${liveRevision}`;
-  const text = [name, revision, changes].filter(Boolean).join(" · ");
+  const text = [name, revision, changes, sync ? SYNC_TEXT[sync] : null].filter(Boolean).join(" · ");
   const truncated = useTruncated(label, text);
   const own = useMergedRef(ref);
   return (
@@ -103,6 +115,15 @@ function Chip({ name, liveRevision, changes, status, className, ref, ...props }:
           </span>
           <span className="type-caption text-text-secondary">{changes}</span>
         </span>
+        {sync ? (
+          <span data-testid="sync-status-marker" data-sync={sync} className="flex shrink-0 items-center gap-1.5">
+            <span aria-hidden="true" className="type-caption text-text-muted">
+              ·
+            </span>
+            {sync === "offline" ? <CloudSlashIcon size={16} aria-hidden="true" className="shrink-0 text-status-warn" /> : <StatusDot status="info" />}
+            <span className="type-caption text-text-primary">{SYNC_TEXT[sync]}</span>
+          </span>
+        ) : null}
         <CaretDownIcon size={16} aria-hidden="true" className="shrink-0 text-text-muted" />
       </button>
     </Tooltip>
@@ -116,6 +137,7 @@ export function EnvironmentSwitcher({
   liveRevision,
   changes,
   status,
+  sync,
   sections = [],
   triggerRef,
   triggerData,
@@ -132,6 +154,7 @@ export function EnvironmentSwitcher({
           liveRevision={liveRevision}
           changes={changes}
           status={status}
+          sync={sync}
           className={className}
         />
       }

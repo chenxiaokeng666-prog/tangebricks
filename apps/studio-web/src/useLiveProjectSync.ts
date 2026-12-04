@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
+import { connection } from "./sync-status.ts";
 import type { IncomingRevisionEnvelope, IncomingTelemetryFrame } from "./store.ts";
 import type { ProposalRecord, ReadinessResult } from "./types.ts";
 
@@ -139,7 +140,7 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
       ws.addEventListener("open", () => {
         if (disposed) return;
         attempt = 0;
-        useStudioStore.getState().setSyncStatus("Live");
+        connection.socketOpened();
         const cursor = useStudioStore.getState().lastTelemetryCursor;
         fetchTelemetryEvents(activeProjectId, { after: cursor })
           .then((page) => {
@@ -154,10 +155,11 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
 
       ws.addEventListener("message", (event) => {
         if (disposed) return;
+        // Story 7.9: any frame proves the server is reachable and the socket is up.
+        connection.frame();
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
           if (frame.type === "connected") {
-            useStudioStore.getState().setSyncStatus("Live");
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();
             }
@@ -184,10 +186,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
       ws.addEventListener("close", () => {
         if (disposed) return;
         attempt += 1;
-        // Only flip to Connecting... if we previously connected or on active server
-        if (attempt > 2) {
-          useStudioStore.getState().setSyncStatus("Connecting…");
-        }
+        // Story 7.9: the monitor says Offline if the socket stays down for OFFLINE_AFTER_MS (sync-status.ts).
+        connection.socketClosed();
         const delayMs = Math.min(250 * 2 ** Math.min(attempt, 4), 2_000);
         reconnectTimer = setTimeout(connect, delayMs);
       });
@@ -197,6 +197,7 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
 
     return () => {
       disposed = true;
+      connection.socketGone();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) {
         try {

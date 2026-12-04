@@ -14,6 +14,7 @@ import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, Studio
 import { AccountMenu } from "../shell/account-menu.tsx";
 import { EnvironmentChip } from "../shell/environment-chip.tsx";
 import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
+import { OfflineBanner } from "../shell/offline-banner.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
 import { inboxCount, oldestPendingProposalId } from "../shell/sidebar-items.ts";
@@ -88,6 +89,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const projects = useStudioStore((s) => s.projects);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const currentRevision = useStudioStore((s) => s.currentRevision);
+  const syncStatus = useStudioStore((s) => s.syncStatus);
   const projectState = useStudioStore((s) => s.projectState);
   const readiness = useStudioStore((s) => s.readiness);
   const catalog = useStudioStore((s) => s.catalog);
@@ -410,6 +412,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             sandbox={topBarSandbox}
             upgrade={upgrade ? { ...upgrade, kind: topBarUpgrades?.highest ?? "" } : null}
             currentRevision={currentRevision}
+            syncStatus={syncStatus}
             ready={isFullyReady}
             issueCount={totalIssueCount}
             issuesOpen={issuesDrawerOpen}
@@ -436,6 +439,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           />
         }
       />
+      {/* Story 7.9: under the top bar, the offline banner while Studio cannot reach its server */}
+      <OfflineBanner offline={syncStatus === "Offline"} />
       <div className="flex min-h-0 flex-1">
         {router ? <RememberSidebarPlaces /> : null}
         {router ? (
