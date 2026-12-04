@@ -1,0 +1,75 @@
+{
+  "story": "7.9",
+  "commandStartedAt": "2026-12-04T04:03:10.176Z",
+  "finishedAt": "2026-12-04T04:04:24.751Z",
+  "completed": true,
+  "mechanism": "studio-web built with vite -> one temporary Worker: main = apps/studio-api/src/index.ts, assets = apps/studio-web/dist with not_found_handling single-page-application and run_worker_first [/api/*, /mcp/*, /mcp], D1 STUDIO_DB with Studio migrations applied remotely, BLUEPRINT_DO, generated secrets, PX_ENVIRONMENT=preview -> npx playwright test --project=live apps/studio-web/e2e-live/sync-status.live.spec.ts (STUDIO_LIVE_URL) in Chromium. The project WebSocket is routed through Playwright's routeWebSocket to the real server (connectToServer); the spec drops it from the server side and refuses reconnects to simulate a lost connection, then lets reconnects through. No studio-api or WebSocket protocol change. Only this story's live spec ran (the sign-up rate limit allows 5 sign-ups per IP; the earlier stories' live specs are unchanged). The gallery is dev-only, so the gallery states, the browser offline event, Saving and sign-out while offline ran against the local dev build in apps/studio-web/e2e/sync-status.spec.ts. Teardown from the ledger.",
+  "names": {
+    "worker": "px-tangebricks-test-ddd29f0b-studio",
+    "database": "px-tangebricks-test-ddd29f0b-studio-db"
+  },
+  "url": "https://px-tangebricks-test-ddd29f0b-studio.<account-subdomain>.workers.dev",
+  "attempts": {
+    "total": 1,
+    "runs": [
+      {
+        "attempt": 1,
+        "at": "2026-12-04T04:04:18.313Z",
+        "result": "passed"
+      }
+    ],
+    "notes": [
+      "attempt 1 (2026-12-04T04:04Z): sync-status.live passed first time; studio-api answered no 5xx in this run and the unreachable Retry was clicked 0 times, so no retry was needed; the sign-up rate limit was not hit, so no px_rate_limits rows were cleared (clear-rl-7.9.mjs not run). Only this story live spec ran (the per-IP sign-up limit is 5).",
+      "teardown 2026-12-04T04:04:24Z: worker script and D1 deleted from the ledger; API lists 0 scripts and 0 databases with the run prefix; the workers.dev URL answers 404."
+    ]
+  },
+  "checks": {
+    "syncStatus": {
+      "story": "7.9",
+      "passed": true,
+      "offlineAfterMs": 4486,
+      "clearedAfterMs": 3945,
+      "rows": [
+        {
+          "row": "connected",
+          "result": "project socket open through the route; chip data-sync=\"saved\", no marker, no banner, no sync item in the legacy page toolbar"
+        },
+        {
+          "row": "blip",
+          "result": "socket closed by the server side and reopened (1 reconnect); over 6s neither the Offline marker nor the banner appeared"
+        },
+        {
+          "row": "drop",
+          "result": "socket closed, reconnects refused (3 attempts so far): chip \"Offline\" marker and banner \"You're offline. Changes you make now won't be saved until Studio reconnects.\" (role=status, no dismiss) after 4486 ms (limit 5000); axe 0 violations on the bar and the banner"
+        },
+        {
+          "row": "reconnect",
+          "result": "reconnects let through: the socket reopened and the marker and banner were gone after 3945 ms"
+        },
+        {
+          "row": "server answers",
+          "result": "studio-api answered 5xx 0 time(s) during this run (answers, never offline); \"Studio couldn't reach the server\" Retry clicked 0 time(s)"
+        }
+      ]
+    }
+  },
+  "teardown": {
+    "resources": [
+      {
+        "kind": "d1_database",
+        "name": "px-tangebricks-test-ddd29f0b-studio-db",
+        "status": "removed"
+      },
+      {
+        "kind": "worker_script",
+        "name": "px-tangebricks-test-ddd29f0b-studio",
+        "status": "removed"
+      }
+    ],
+    "verifiedByApi": {
+      "workerScriptsLeft": 0,
+      "d1DatabasesLeft": 0
+    },
+    "urlAfterTeardown": "404"
+  }
+}
