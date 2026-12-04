@@ -105,6 +105,24 @@ export async function signUpWithEmail(input: { name: string; email: string; pass
   };
 }
 
+/**
+ * Ends the session on the server (story 7.14): Better Auth's own sign-out, which studio-api serves under `/api/auth/*`.
+ * It deletes the session and clears the cookie. Throws when it did not happen (offline, or any non-2xx answer), so the
+ * caller keeps the user signed in rather than pretend.
+ */
+export async function signOutSession(): Promise<void> {
+  const res = await fetch("/api/auth/sign-out", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    body: "{}",
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
+    throw new Error(body?.error?.message ?? body?.message ?? `Sign-out failed (${res.status})`);
+  }
+}
+
 export async function fetchStudioOrgs(): Promise<StudioOrg[]> {
   const res = await fetch("/api/orgs", { credentials: "include" });
   if (!res.ok) {

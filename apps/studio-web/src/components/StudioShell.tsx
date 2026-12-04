@@ -1,5 +1,6 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   createOrgProject,
@@ -10,6 +11,7 @@ import {
   promoteSandboxToByoc,
 } from "../api.ts";
 import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
+import { AccountMenu } from "../shell/account-menu.tsx";
 import { EnvironmentChip } from "../shell/environment-chip.tsx";
 import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
@@ -17,11 +19,13 @@ import { ProjectSwitcher } from "../shell/project-switcher.tsx";
 import { inboxCount, oldestPendingProposalId } from "../shell/sidebar-items.ts";
 import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } from "../shell/sidebar-memory.ts";
 import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
-import { AccountMenu, TopBar } from "../shell/top-bar.tsx";
+import { signOutEverywhere } from "../shell/sign-out.ts";
+import { TopBar } from "../shell/top-bar.tsx";
 import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
 import type { StudioNavTab } from "../types.ts";
 import { CommandPalette } from "../ui/command-palette.tsx";
+import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { BricksView } from "./BricksView.tsx";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
@@ -259,6 +263,28 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     [projectState, catalog, revisions, setActiveNav, selectItem, workflowOutlineMode, setWorkflowOutlineMode, recentPaletteIds],
   );
 
+  // Story 7.14: Sign out ends the server session, then wipes every client trace (sign-out.ts) and the palette's recent
+  // items, and replaces this page with /sign-in. When the server did not end it, the user is still signed in: a toast
+  // says so, with Retry.
+  const queryClient = useContext(QueryClientContext) ?? null;
+  const handleSignOut = useCallback(() => {
+    void signOutEverywhere({
+      queryClient,
+      toSignIn: async () => {
+        setRecentPaletteIds([]);
+        if (router) await router.navigate({ to: "/sign-in", search: {}, replace: true });
+      },
+    }).then((result) => {
+      if (result.ok) return;
+      toast("Couldn't sign out", {
+        description: "You're still signed in. Check your connection and try again.",
+        tone: "error",
+        undo: handleSignOut,
+        undoLabel: "Retry",
+      });
+    });
+  }, [queryClient, router]);
+
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       // Ctrl+K belongs to the command palette (story 7.6), which also keeps it from opening over a sheet or dialog.
@@ -400,9 +426,11 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
         account={
           <AccountMenu
             userName={user?.name || user?.email || "you"}
+            email={user?.email ?? ""}
             orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
             activeOrgId={activeOrg?.id ?? null}
             onSwitchOrg={selectOrg}
+            onSignOut={handleSignOut}
           />
         }
       />
@@ -653,6 +681,9 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
 
       {/* Ctrl/Cmd+K, or the top bar's search: the command palette (story 7.6), fed with the store's pages and objects */}
       <CommandPalette open={commandPaletteOpen} onOpenChange={setCommandPaletteOpen} recent={palette.recent} groups={palette.groups} />
+
+      {/* Toasts for the results of the user's own actions (story 7.14: a sign-out that did not happen) */}
+      <Toaster />
 
       {/* Pre-deploy Plan & Diff Modal triggered from Top Bar Deploy button */}
       {/* Story 6.3: the upgrade review, from the environment chip's menu (story 7.7); it continues to the deploy plan (preview first) */}

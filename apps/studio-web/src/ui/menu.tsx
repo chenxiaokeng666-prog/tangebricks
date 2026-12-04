@@ -11,7 +11,9 @@ import type { Status } from "./tag.tsx";
 // Enter, Space or Down opens it on the first item, Up on the last; arrows move, typing jumps to a match, Enter runs
 // the item, Esc or Tab closes it and focus returns to the trigger. A disabled item stays in the list and says why.
 // Story 7.7 adds a second line under an item (a state or a detail, with an optional status dot beside its words) and
-// radio groups: one checked choice among several (the current project, org or environment).
+// radio groups: one checked choice among several (the current project, org or environment). Story 7.14 adds a header:
+// who or what the menu is about (the account menu's name, email and role), plain text at the top that is not an item,
+// so the arrows skip it; the menu names it as its description, so a screen reader hears it when the menu opens.
 
 /** `data-*` attributes put on an item, for tests and for data a page reads back. */
 type DataAttributes = Record<`data-${string}`, string>;
@@ -55,7 +57,14 @@ interface MenuRadioGroup {
   options: MenuRadioOption[];
 }
 
-type MenuEntry = MenuAction | { separator: true; key: string } | { group: string; items: MenuAction[] } | MenuRadioGroup;
+/** Plain text at the top of the menu, not an item: a title line and the lines under it. Use it once, first. */
+interface MenuHeader {
+  header: string;
+  lines?: string[];
+  testId?: string;
+}
+
+type MenuEntry = MenuAction | { separator: true; key: string } | { group: string; items: MenuAction[] } | MenuRadioGroup | MenuHeader;
 
 export interface MenuProps {
   /** The element that opens the menu: a ui/ Button (an icon-only one needs its aria-label). */
@@ -149,13 +158,31 @@ function RadioOption({ option }: { option: MenuRadioOption }) {
 }
 
 export function Menu({ trigger, items, side = "bottom", align = "start" }: MenuProps) {
+  const headerId = useId();
+  const hasHeader = items.some((entry) => "header" in entry);
   return (
     <MenuPrimitive.Root>
       <MenuPrimitive.Trigger render={trigger} />
       <MenuPrimitive.Portal>
         <MenuPrimitive.Positioner side={side} align={align} sideOffset={4} className="z-50">
-          <MenuPrimitive.Popup data-slot="menu" className={cn("max-w-inspector-min min-w-48 rounded-md p-1 elev-3 outline-hidden", POPUP_MOTION)}>
+          <MenuPrimitive.Popup
+            data-slot="menu"
+            aria-describedby={hasHeader ? headerId : undefined}
+            className={cn("max-w-inspector-min min-w-48 rounded-md p-1 elev-3 outline-hidden", POPUP_MOTION)}
+          >
             {items.map((entry, index) => {
+              if ("header" in entry) {
+                return (
+                  <div key="header" id={headerId} data-slot="menu-header" data-testid={entry.testId} className="flex min-w-0 flex-col px-2 pt-1.5 pb-2">
+                    <span className="truncate type-label text-text-primary">{entry.header}</span>
+                    {(entry.lines ?? []).map((line) => (
+                      <span key={line} className="truncate type-caption text-text-secondary">
+                        {line}
+                      </span>
+                    ))}
+                  </div>
+                );
+              }
               if ("separator" in entry) return <MenuPrimitive.Separator key={entry.key} className="mx-1 my-1 h-px bg-border-2" />;
               if ("radioGroup" in entry) {
                 return (

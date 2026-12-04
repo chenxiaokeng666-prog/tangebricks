@@ -1,17 +1,20 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../../api.ts";
+import { AccountMenu } from "../../shell/account-menu.tsx";
 import { EnvironmentChip } from "../../shell/environment-chip.tsx";
 import { ProjectSwitcher } from "../../shell/project-switcher.tsx";
 import { Sidebar } from "../../shell/sidebar.tsx";
 import type { SidebarProps } from "../../shell/sidebar.tsx";
-import { AccountMenu, TopBar } from "../../shell/top-bar.tsx";
+import { TopBar } from "../../shell/top-bar.tsx";
 import { EnvironmentSwitcher } from "../../ui/environment-switcher.tsx";
 import type { EnvironmentId, EnvironmentOption } from "../../ui/environment-switcher.tsx";
+import { toast } from "../../ui/toast.tsx";
 
 // The shell of story 7.7 (EXPERIENCE.md Shell; component-specs 7 and 20): the top bar and the environment switcher,
 // each in every state; from story 7.13 also the sidebar (component-specs 6), expanded and collapsed, with an Inbox count
-// of 0, 7 and 120, and with real and stand-in items around the current page. Every cell carries `data-testid="gallery-shell-<component>-<state>"`, which e2e/top-bar.spec.ts
+// of 0, 7 and 120, and with real and stand-in items around the current page; from story 7.14 the account menu for an
+// owner and a viewer, and a sign-out that fails (its toast says the user is still signed in, with Retry). Every cell carries `data-testid="gallery-shell-<component>-<state>"`, which e2e/top-bar.spec.ts
 // checks against its list of states. Sample data held in this file: no store, router or API.
 
 type Env = Pick<ProjectDeployEnvironmentRecord, "envName" | "deployedRev" | "driftReport">;
@@ -123,10 +126,47 @@ function SampleTopBar({ viewer, loading }: { viewer?: boolean; loading?: boolean
       onOpenSearch={() => undefined}
       onDeploy={() => undefined}
       deployDisabledReason={viewer ? "Viewers can't deploy" : loading ? "The project is still loading" : undefined}
-      account={<AccountMenu userName="Sample User" orgs={ORGS} activeOrgId={org} onSwitchOrg={setOrg} />}
+      account={<SampleAccountMenu initialOrg={org} onOrg={setOrg} />}
     />
   );
 }
+
+/** The account menu with sample data; Sign out signs no one out here, or fails as a real one would offline. */
+function SampleAccountMenu({ initialOrg, onOrg, failSignOut }: { initialOrg: string; onOrg?: (org: string) => void; failSignOut?: boolean }) {
+  const [org, setOrg] = useState(initialOrg);
+  const signOut = () => {
+    if (!failSignOut) {
+      toast("Signed out (gallery sample)");
+      return;
+    }
+    toast("Couldn't sign out", {
+      description: "You're still signed in. Check your connection and try again.",
+      tone: "error",
+      undo: signOut,
+      undoLabel: "Retry",
+    });
+  };
+  return (
+    <AccountMenu
+      userName="Sample User"
+      email="sample.user@example.com"
+      orgs={ORGS}
+      activeOrgId={org}
+      onSwitchOrg={(next) => {
+        setOrg(next);
+        onOrg?.(next);
+      }}
+      onSignOut={signOut}
+    />
+  );
+}
+
+/** Every account menu state the gallery shows: [state, label, props]. Each opens from its avatar. */
+const ACCOUNT_STATES: Array<[string, string, { initialOrg: string; failSignOut?: boolean }]> = [
+  ["owner", "Owner: name, email and role; Switch org; Members says why it is off; Sign out", { initialOrg: "org_sample" }],
+  ["viewer", "Viewer in the current org", { initialOrg: "org_partner" }],
+  ["failed-sign-out", "Sign out fails: still signed in, a toast with Retry", { initialOrg: "org_sample", failSignOut: true }],
+];
 
 const SIDEBAR_CONTEXT: SidebarProps["context"] = { project: "invoice-intake", org: "org_sample", oldestPending: "prop_sample" };
 
@@ -179,6 +219,22 @@ export function ShellGallery() {
           <State component="topbar" state="loading" label="Project still loading" wide>
             <SampleTopBar loading />
           </State>
+        </div>
+      </section>
+
+      <section aria-labelledby="gallery-shell-account-heading" data-testid="gallery-shell-account" className="mt-10">
+        <h2 id="gallery-shell-account-heading" className="type-h2">
+          Account menu
+        </h2>
+        <p className="mt-1 type-caption text-text-secondary">
+          Opens from the avatar: who is signed in, Switch org, Members (not yet), Sign out. Esc closes it and returns focus to the avatar.
+        </p>
+        <div className="mt-4 grid grid-cols-3 gap-6 rounded-md p-6 elev-1">
+          {ACCOUNT_STATES.map(([state, label, props]) => (
+            <State key={state} component="account" state={state} label={label}>
+              <SampleAccountMenu {...props} />
+            </State>
+          ))}
         </div>
       </section>
 

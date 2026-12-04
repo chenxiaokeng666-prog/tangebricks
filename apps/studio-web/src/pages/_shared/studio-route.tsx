@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { StudioPageView, StudioShell } from "../../components/StudioShell.tsx";
 import { canonicalPath, sameSearch } from "../../navigation.ts";
+import { isSigningOut } from "../../shell/sign-out.ts";
 import type { StudioRoute, StudioSearch } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
 import type { StudioNavTab, StudioSelection } from "../../types.ts";
@@ -35,7 +36,10 @@ function useRenderedLocation(): ParsedLocation {
   return useRouterState({ select: (s) => s.resolvedLocation ?? s.location });
 }
 
-/** Signed out: the sign-in page, which brings the visitor back to this URL. Not yet known: nothing. */
+/**
+ * Signed out: the sign-in page, which brings the visitor back to this URL. Not yet known: nothing. Just signed out
+ * from the account menu (story 7.14): the sign-in page with no URL to come back to.
+ */
 export function RequireUser({ children }: { children: ReactNode }) {
   const user = useStudioStore((s) => s.user);
   const authChecked = useStudioStore((s) => s.authChecked);
@@ -52,7 +56,7 @@ export function RequireUser({ children }: { children: ReactNode }) {
     }
     if (sentRef.current) return;
     sentRef.current = true;
-    void router.navigate({ to: "/sign-in", search: { redirect: href }, replace: true });
+    void router.navigate({ to: "/sign-in", search: isSigningOut() ? {} : { redirect: href }, replace: true });
   }, [signedOut, href, router]);
   return user ? <>{children}</> : null;
 }
