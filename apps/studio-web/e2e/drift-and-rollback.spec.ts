@@ -234,7 +234,7 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", projectSlug);
 
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     await expect(page.getByTestId("env-drift-card-preview")).toBeVisible();
@@ -311,7 +311,7 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     // 8. Reload (F5) and verify persistence of rolled-back deployment state and history
     await page.reload();
     await expect.poll(() => environmentLabel(page)).toBe(`Preview r${dep1.revision}`);
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("deployment-version-preview-v3")).toBeVisible();
     await expect(page.getByTestId("deployment-history-preview")).toContainText(`rolled back from ${dep2.deployId.slice(0, 12)}`);
     await expect(page.getByTestId("cloudflare-env-badge-preview")).toHaveAttribute("data-build-hash", dep1.buildHash);
@@ -338,7 +338,7 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await expect(shell).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
 
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     const rollbackButton = page.getByTestId(`rollback-button-${ROLL_FORWARD_TARGET}`);
     await expect(rollbackButton).toBeVisible({ timeout: 15_000 });
     await rollbackButton.click();
@@ -386,7 +386,7 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     }
     await expect(shell).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
 
     // code only (the default): the plan says the data is kept, and the rollback sends no restore
     const rollbackButton = page.getByTestId(`rollback-button-${ROLLBACK_TARGET}`);

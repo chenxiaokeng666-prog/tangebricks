@@ -158,7 +158,7 @@ test.describe("Story 6.3 — Structured Logs & Errors Correlated to Runs & Nodes
     expect(ingestRes.status()).toBe(201);
 
     // 6. Navigate to Workflows -> Open "Logs & Errors" panel
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("workflow-reactflow-canvas")).toBeVisible();
 
     await page.getByTestId("open-structured-logs-button").click();

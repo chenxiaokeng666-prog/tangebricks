@@ -51,7 +51,7 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     expect(seedRes.status()).toBe(200);
 
     // 3. Navigate to Data -> Data Browser sub-tab
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
     await page.getByTestId("data-subtab-browser").click();
     await expect(page.getByTestId("data-browser-view")).toBeVisible();
@@ -179,7 +179,7 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     // 10. Reload page (F5) and confirm updated row and audit log persist from real D1
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await page.getByTestId("data-subtab-browser").click();
     await expect(page.getByTestId("data-browser-view")).toBeVisible();
 
@@ -205,7 +205,7 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     expect(sandboxDeployRes.status()).toBe(200);
 
     // 2. Navigate to Data -> Wallet & Usage Ledger tab
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
     await page.getByTestId("data-subtab-ledger").click();
     await expect(page.getByTestId("wallet-ledger-view")).toBeVisible();
@@ -251,8 +251,8 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
 
     // 6. Reload page (F5) and verify the Wallet & Usage Ledger tab persists
     await page.reload();
+    // (the tab is in the URL, ?tab=ledger; the sidebar's Data link opens the page fresh, on its first tab)
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("nav-tab-data").click();
     await expect(page.getByTestId("wallet-ledger-view")).toBeVisible();
     await expect(page.getByTestId("ledger-immutable-badge")).toBeVisible();
   });

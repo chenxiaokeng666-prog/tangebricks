@@ -43,7 +43,7 @@ test("a reload of /p/<project>/overview on the deployed Studio shows the Overvie
 
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("view-overview")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("nav-tab-overview")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("sidebar-item-overview")).toHaveAttribute("aria-current", "page");
   const pathname = new URL(page.url()).pathname;
   expect(pathname).toBe(`/p/${project}/overview`);
 

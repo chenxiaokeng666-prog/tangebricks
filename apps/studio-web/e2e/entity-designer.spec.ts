@@ -21,7 +21,7 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     expect(createdProjectSlug).toMatch(/^project-\d+$/);
 
     // Navigate to Data (Entities) view
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
     // 1. Verify missing entity handler banner and one-click "Turn on dynamic-entities"
@@ -110,7 +110,7 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", createdProjectSlug);
 
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
     await expect(page.getByTestId("field-name-input-0")).toHaveValue("amount");
     await expect(page.getByTestId("field-name-input-1")).toHaveValue("status");

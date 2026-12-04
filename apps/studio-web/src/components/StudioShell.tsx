@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -13,6 +14,8 @@ import { EnvironmentChip } from "../shell/environment-chip.tsx";
 import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
+import { inboxCount, oldestPendingProposalId } from "../shell/sidebar-items.ts";
+import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
 import { AccountMenu, TopBar } from "../shell/top-bar.tsx";
 import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
@@ -45,21 +48,6 @@ export interface StudioShellProps {
   renderConnections?: () => ReactNode;
   renderHistory?: () => ReactNode;
 }
-
-const NAV_ITEMS: Array<{
-  id: StudioNavTab;
-  label: string;
-  subtitle: string;
-  icon: string;
-}> = [
-  { id: "overview", label: "Overview", subtitle: "Backend Map", icon: "◈" },
-  { id: "bricks", label: "Bricks", subtitle: "Capabilities & Catalog", icon: "▣" },
-  { id: "data", label: "Data", subtitle: "Entities & Tables", icon: "▤" },
-  { id: "workflows", label: "Workflows", subtitle: "Graph Canvas", icon: "☍" },
-  { id: "connections", label: "Connections", subtitle: "Secrets & Vault", icon: "🔐" },
-  { id: "history", label: "History", subtitle: "Revisions & Ledger", icon: "◷" },
-  { id: "connected", label: "Connected", subtitle: "Existing apps on bricks", icon: "⇄" },
-];
 
 /** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
 export function StudioPageView({ nav }: { nav: StudioNavTab }) {
@@ -102,6 +90,9 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const issuesDrawerOpen = useStudioStore((s) => s.issuesDrawerOpen);
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
   const environment = useStudioStore((s) => s.view.environment);
+  const proposals = useStudioStore((s) => s.proposals);
+  const approvals = useStudioStore((s) => s.approvals);
+  const activeProposalId = useStudioStore((s) => s.activeProposalId);
 
   const selectOrg = useStudioStore((s) => s.selectOrg);
   const selectProject = useStudioStore((s) => s.selectProject);
@@ -223,6 +214,12 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
       window.removeEventListener("studio:open-move-to-byoc", onOpenMoveToByoc);
     };
   }, [displayProjectName, activeOrg?.id, currentRevision]);
+
+  // Story 7.13: the sidebar links through the router. The unit tests render the shell without one, and get no sidebar.
+  const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
+  const sidebarCollapsed = useSidebarCollapsed();
+  const pendingInboxCount = inboxCount(proposals, approvals);
+  const oldestPending = oldestPendingProposalId(proposals);
 
   const projectLoad = useProjectLoad(displayProjectName);
   // A routed page whose project could not be loaded says so, with a retry (story 7.1's frame did; 7.8 keeps it).
@@ -358,7 +355,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
 
   return (
     <div data-testid="studio-shell" className="min-h-screen bg-surface-base text-text-primary flex flex-col">
-      {/* Story 7.7: the top bar spans the window; the legacy shell under it keeps its 1280px minimum until 7.13. */}
+      {/* Story 7.7: the top bar spans the window. Story 7.13: under it, the sidebar beside the main area, with no minimum width. */}
       <TopBar
         projectSwitcher={
           <ProjectSwitcher
@@ -401,261 +398,238 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           />
         }
       />
-      <div className="min-w-[1280px] flex-1 flex flex-col">
-        {/* Promoted BYOC Confirmation Banner (Story 9.3) */}
-        {promotedByocResult && (
-          <div
-            role="status"
-            data-testid="promoted-byoc-banner"
-            className="px-4 py-2 bg-emerald-950/80 border-b border-emerald-600/60 text-emerald-200 text-xs flex items-center justify-between gap-4 flex-wrap"
-          >
-            <div className="flex items-center gap-3 flex-wrap">
-              <span>
-                ✓ Promoted Sandbox to your Cloudflare account (BYOC preview) — 0 extra <code className="font-mono">assemble()</code> calls!
-              </span>
-              <span className="font-mono text-[11px]">
-                sandboxBuildHash: <strong data-testid="promoted-sandbox-build-hash">{promotedByocResult.sandboxBuildHash}</strong>
-              </span>
-              <span className="font-mono text-[11px]">
-                byocBuildHash: <strong data-testid="promoted-byoc-build-hash">{promotedByocResult.byocBuildHash}</strong>
-              </span>
-              <span className="font-mono text-[11px]">
-                oldSandboxDestroyed: <strong data-testid="promoted-old-sandbox-destroyed">{String(promotedByocResult.oldSandboxDestroyed)}</strong>
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPromotedByocResult(null)}
-              className="px-2 py-0.5 rounded bg-emerald-900/60 hover:bg-emerald-800 text-emerald-100 text-[11px]"
+      <div className="flex min-h-0 flex-1">
+        {router ? (
+          <Sidebar
+            context={{
+              project: activeProjectId,
+              org: activeOrg?.id ?? activeOrgId ?? "",
+              env: environment === "preview" ? undefined : environment,
+              reviewing: activeProposalId ?? undefined,
+              oldestPending: oldestPending ?? undefined,
+            }}
+            shownPage={children !== undefined ? activeNav : null}
+            inboxCount={pendingInboxCount}
+            collapsed={sidebarCollapsed}
+          />
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Promoted BYOC Confirmation Banner (Story 9.3) */}
+          {promotedByocResult && (
+            <div
+              role="status"
+              data-testid="promoted-byoc-banner"
+              className="px-4 py-2 bg-emerald-950/80 border-b border-emerald-600/60 text-emerald-200 text-xs flex items-center justify-between gap-4 flex-wrap"
             >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Viewer Role Read-Only Banner */}
-        {isViewer && (
-          <div
-            role="status"
-            data-testid="viewer-readonly-banner"
-            className="px-4 py-1.5 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between"
-          >
-            <span>🔒 Read-only access (Viewer role) — project creation and blueprint mutations are disabled.</span>
-            <span className="font-mono text-[11px]">Role: Viewer</span>
-          </div>
-        )}
-
-        {/* Draft-Branch Proposal Visual Diff Review Bar / Pending Proposals Banner (Story 7.2) */}
-        <ProposalReviewBar />
-
-        {/* AD-V8: destructive actions an MCP agent asked for, waiting for an editor's approval */}
-        <PendingApprovals />
-
-        {/* Action Error Alert Banner */}
-        {actionError && (
-          <div
-            role="alert"
-            data-testid="studio-error-banner"
-            className="px-4 py-2 bg-red-950/80 border-b border-red-700 text-red-200 text-xs flex items-center justify-between"
-          >
-            <span>✕ {actionError}</span>
-            <button type="button" onClick={() => setActionError(null)} className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-800 text-red-100 text-[11px]">
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Top Bar Issues Drawer */}
-        {issuesDrawerOpen && (
-          <section
-            aria-label="Blueprint Validation Issues"
-            data-testid="studio-issues-drawer"
-            className="px-4 py-3 bg-surface-raised border-b border-amber-500/40 shadow-lg max-h-72 overflow-y-auto space-y-2"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                  {validationIssues.length === 0 ? "✓ Blueprint Validation — 0 Issues" : `⚠ Blueprint Validation Issues (${validationIssues.length})`}
+              <div className="flex items-center gap-3 flex-wrap">
+                <span>
+                  ✓ Promoted Sandbox to your Cloudflare account (BYOC preview) — 0 extra <code className="font-mono">assemble()</code> calls!
                 </span>
-                <span className="text-[11px] text-text-muted">Click any issue to jump directly to the offending brick, entity, node, or field</span>
+                <span className="font-mono text-[11px]">
+                  sandboxBuildHash: <strong data-testid="promoted-sandbox-build-hash">{promotedByocResult.sandboxBuildHash}</strong>
+                </span>
+                <span className="font-mono text-[11px]">
+                  byocBuildHash: <strong data-testid="promoted-byoc-build-hash">{promotedByocResult.byocBuildHash}</strong>
+                </span>
+                <span className="font-mono text-[11px]">
+                  oldSandboxDestroyed: <strong data-testid="promoted-old-sandbox-destroyed">{String(promotedByocResult.oldSandboxDestroyed)}</strong>
+                </span>
               </div>
               <button
                 type="button"
-                data-testid="close-issues-drawer"
-                onClick={() => setIssuesDrawerOpen(false)}
-                className="px-2 py-0.5 rounded bg-surface-control hover:bg-slate-700 border border-border text-[11px] text-text-secondary"
+                onClick={() => setPromotedByocResult(null)}
+                className="px-2 py-0.5 rounded bg-emerald-900/60 hover:bg-emerald-800 text-emerald-100 text-[11px]"
               >
-                Close ✕
+                Dismiss
               </button>
             </div>
+          )}
 
-            {validationIssues.length === 0 ? (
-              <div className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
-                ✓ All brick capabilities, secrets, entity relations, and workflow expressions are valid.
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {validationIssues.map((issue, idx) => (
-                  <button
-                    key={issue.id}
-                    type="button"
-                    data-testid={`issue-jump-item-${idx}`}
-                    data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
-                    onClick={() => jumpToValidationIssue(issue)}
-                    className="w-full p-2.5 rounded bg-surface-base hover:bg-surface-control border border-amber-500/30 text-left flex items-center justify-between gap-3 transition"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span className={`mt-0.5 font-bold text-xs ${issue.severity === "error" ? "text-rose-400" : "text-amber-300"}`}>
-                        {issue.severity === "error" ? "✕" : "⚠"}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] uppercase">{issue.category}</span>
-                          <span className="font-mono text-[10px] text-text-muted">{issue.code}</span>
-                          {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
-                            <span
-                              data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
-                              className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-accent"
-                            >
-                              {issue.nodeId
-                                ? `node:${issue.nodeId}`
-                                : issue.brickId
-                                  ? `brick:${issue.brickId}`
-                                  : issue.entityName
-                                    ? `entity:${issue.entityName}`
-                                    : `workflow:${issue.workflowId}`}
-                              {issue.fieldKey ? `.${issue.fieldKey}` : ""}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-text-primary mt-1">{issue.message}</div>
-                        {issue.suggestedFix && <div className="text-[11px] text-text-muted mt-0.5">Fix: {issue.suggestedFix}</div>}
-                      </div>
-                    </div>
-                    <span className="shrink-0 px-2 py-1 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
-                      Jump to field →
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* 3-panel body: Left Nav Rail + Main Area + Right Dock */}
-        <div className="flex-1 flex min-h-0">
-          {/* Left Navigation Rail (256px width) */}
-          <nav
-            aria-label="Studio Navigation"
-            data-testid="studio-left-nav"
-            className="w-left-panel-width shrink-0 bg-surface-raised border-r border-border p-3 flex flex-col justify-between"
-          >
-            <div className="space-y-1">
-              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">Project Workspace</div>
-              {NAV_ITEMS.map((item) => {
-                const active = activeNav === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`nav-tab-${item.id}`}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setActiveNav(item.id)}
-                    className={`w-full px-3 py-2 rounded-md text-left flex items-center gap-3 transition ${
-                      active
-                        ? "bg-surface-control text-accent font-bold border border-amber-500/40"
-                        : "text-text-secondary hover:bg-surface-control/60 hover:text-text-primary border border-transparent"
-                    }`}
-                  >
-                    <span className="text-sm">{item.icon}</span>
-                    <div>
-                      <div className="text-xs leading-tight">{item.label}</div>
-                      <div className="text-[10px] text-text-muted font-normal">{item.subtitle}</div>
-                    </div>
-                  </button>
-                );
-              })}
+          {/* Viewer Role Read-Only Banner */}
+          {isViewer && (
+            <div
+              role="status"
+              data-testid="viewer-readonly-banner"
+              className="px-4 py-1.5 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between"
+            >
+              <span>🔒 Read-only access (Viewer role) — project creation and blueprint mutations are disabled.</span>
+              <span className="font-mono text-[11px]">Role: Viewer</span>
             </div>
+          )}
 
-            <div className="p-2.5 rounded bg-surface-base border border-border text-[11px] text-text-muted space-y-1">
-              <div className="font-semibold text-text-secondary">
-                Project: <span className="font-mono">{displayProjectName}</span>
-              </div>
-              <div>
-                Bricks: {projectState?.bricks.length ?? 0} · Entities: {projectState?.entities.length ?? 0} · Workflows: {projectState?.workflows.length ?? 0}
-              </div>
+          {/* Draft-Branch Proposal Visual Diff Review Bar / Pending Proposals Banner (Story 7.2) */}
+          <ProposalReviewBar />
+
+          {/* AD-V8: destructive actions an MCP agent asked for, waiting for an editor's approval */}
+          <PendingApprovals />
+
+          {/* Action Error Alert Banner */}
+          {actionError && (
+            <div
+              role="alert"
+              data-testid="studio-error-banner"
+              className="px-4 py-2 bg-red-950/80 border-b border-red-700 text-red-200 text-xs flex items-center justify-between"
+            >
+              <span>✕ {actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-800 text-red-100 text-[11px]"
+              >
+                Dismiss
+              </button>
             </div>
-          </nav>
+          )}
 
-          {/* Main Area, under the legacy page toolbar (story 7.7) */}
-          <div className="flex-1 flex min-w-0 flex-col">
-            <LegacyPageToolbar />
-            <main data-testid="main-area" className="flex-1 bg-surface-canvas overflow-y-auto p-6">
-              {isLoadingMain ? (
-                <div data-testid="main-area-skeleton" aria-busy="true" aria-label="Loading active view" className="space-y-4 animate-pulse">
-                  <div className="h-7 w-64 rounded bg-surface-control" />
-                  <div className="grid grid-cols-3 gap-4">
-                    <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                    <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                    <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                  </div>
-                  <div className="h-64 rounded-lg bg-surface-raised border border-border" />
+          {/* Top Bar Issues Drawer */}
+          {issuesDrawerOpen && (
+            <section
+              aria-label="Blueprint Validation Issues"
+              data-testid="studio-issues-drawer"
+              className="px-4 py-3 bg-surface-raised border-b border-amber-500/40 shadow-lg max-h-72 overflow-y-auto space-y-2"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                    {validationIssues.length === 0 ? "✓ Blueprint Validation — 0 Issues" : `⚠ Blueprint Validation Issues (${validationIssues.length})`}
+                  </span>
+                  <span className="text-[11px] text-text-muted">Click any issue to jump directly to the offending brick, entity, node, or field</span>
                 </div>
-              ) : projectLoadFailed ? (
-                <div role="alert" data-testid="project-load-error" className="space-y-2 text-sm text-text-primary">
-                  <p>
-                    Could not load <span className="font-mono">{activeProjectId}</span>.
-                  </p>
-                  <button type="button" data-testid="project-load-retry" onClick={projectLoad.retry} className="rounded px-3 py-1 underline">
-                    Try again
-                  </button>
+                <button
+                  type="button"
+                  data-testid="close-issues-drawer"
+                  onClick={() => setIssuesDrawerOpen(false)}
+                  className="px-2 py-0.5 rounded bg-surface-control hover:bg-slate-700 border border-border text-[11px] text-text-secondary"
+                >
+                  Close ✕
+                </button>
+              </div>
+
+              {validationIssues.length === 0 ? (
+                <div className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+                  ✓ All brick capabilities, secrets, entity relations, and workflow expressions are valid.
                 </div>
-              ) : children !== undefined ? (
-                children
-              ) : activeNav === "overview" ? (
-                renderOverview ? (
-                  renderOverview()
-                ) : (
-                  <div data-testid="view-overview">
-                    <OverviewBackendMap />
-                  </div>
-                )
-              ) : activeNav === "bricks" ? (
-                renderBricks ? (
-                  renderBricks()
-                ) : (
-                  <BricksView />
-                )
-              ) : activeNav === "data" ? (
-                renderData ? (
-                  renderData()
-                ) : (
-                  <EntitiesView />
-                )
-              ) : activeNav === "workflows" ? (
-                renderWorkflows ? (
-                  renderWorkflows()
-                ) : (
-                  <WorkflowCanvasView />
-                )
-              ) : activeNav === "connections" ? (
-                renderConnections ? (
-                  renderConnections()
-                ) : (
-                  <ConnectionsView />
-                )
-              ) : activeNav === "connected" ? (
-                <ConnectedProjectsView />
-              ) : renderHistory ? (
-                renderHistory()
               ) : (
-                <HistoryAndLedgerView />
+                <div className="space-y-1.5">
+                  {validationIssues.map((issue, idx) => (
+                    <button
+                      key={issue.id}
+                      type="button"
+                      data-testid={`issue-jump-item-${idx}`}
+                      data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
+                      onClick={() => jumpToValidationIssue(issue)}
+                      className="w-full p-2.5 rounded bg-surface-base hover:bg-surface-control border border-amber-500/30 text-left flex items-center justify-between gap-3 transition"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className={`mt-0.5 font-bold text-xs ${issue.severity === "error" ? "text-rose-400" : "text-amber-300"}`}>
+                          {issue.severity === "error" ? "✕" : "⚠"}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] uppercase">{issue.category}</span>
+                            <span className="font-mono text-[10px] text-text-muted">{issue.code}</span>
+                            {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
+                              <span
+                                data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
+                                className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-accent"
+                              >
+                                {issue.nodeId
+                                  ? `node:${issue.nodeId}`
+                                  : issue.brickId
+                                    ? `brick:${issue.brickId}`
+                                    : issue.entityName
+                                      ? `entity:${issue.entityName}`
+                                      : `workflow:${issue.workflowId}`}
+                                {issue.fieldKey ? `.${issue.fieldKey}` : ""}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-text-primary mt-1">{issue.message}</div>
+                          {issue.suggestedFix && <div className="text-[11px] text-text-muted mt-0.5">Fix: {issue.suggestedFix}</div>}
+                        </div>
+                      </div>
+                      <span className="shrink-0 px-2 py-1 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
+                        Jump to field →
+                      </span>
+                    </button>
+                  ))}
+                </div>
               )}
-            </main>
-          </div>
+            </section>
+          )}
 
-          {/* Collapsible Right Dock */}
-          <RightDock />
+          {/* The main area and the right dock */}
+          <div className="flex-1 flex min-h-0">
+            {/* Main Area, under the legacy page toolbar (story 7.7) */}
+            <div className="flex-1 flex min-w-0 flex-col">
+              <LegacyPageToolbar />
+              <main data-testid="main-area" className="flex-1 bg-surface-canvas overflow-y-auto p-6">
+                {isLoadingMain ? (
+                  <div data-testid="main-area-skeleton" aria-busy="true" aria-label="Loading active view" className="space-y-4 animate-pulse">
+                    <div className="h-7 w-64 rounded bg-surface-control" />
+                    <div className="grid grid-cols-3 gap-4">
+                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
+                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
+                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
+                    </div>
+                    <div className="h-64 rounded-lg bg-surface-raised border border-border" />
+                  </div>
+                ) : projectLoadFailed ? (
+                  <div role="alert" data-testid="project-load-error" className="space-y-2 text-sm text-text-primary">
+                    <p>
+                      Could not load <span className="font-mono">{activeProjectId}</span>.
+                    </p>
+                    <button type="button" data-testid="project-load-retry" onClick={projectLoad.retry} className="rounded px-3 py-1 underline">
+                      Try again
+                    </button>
+                  </div>
+                ) : children !== undefined ? (
+                  children
+                ) : activeNav === "overview" ? (
+                  renderOverview ? (
+                    renderOverview()
+                  ) : (
+                    <div data-testid="view-overview">
+                      <OverviewBackendMap />
+                    </div>
+                  )
+                ) : activeNav === "bricks" ? (
+                  renderBricks ? (
+                    renderBricks()
+                  ) : (
+                    <BricksView />
+                  )
+                ) : activeNav === "data" ? (
+                  renderData ? (
+                    renderData()
+                  ) : (
+                    <EntitiesView />
+                  )
+                ) : activeNav === "workflows" ? (
+                  renderWorkflows ? (
+                    renderWorkflows()
+                  ) : (
+                    <WorkflowCanvasView />
+                  )
+                ) : activeNav === "connections" ? (
+                  renderConnections ? (
+                    renderConnections()
+                  ) : (
+                    <ConnectionsView />
+                  )
+                ) : activeNav === "connected" ? (
+                  <ConnectedProjectsView />
+                ) : renderHistory ? (
+                  renderHistory()
+                ) : (
+                  <HistoryAndLedgerView />
+                )}
+              </main>
+            </div>
+
+            {/* Collapsible Right Dock */}
+            <RightDock />
+          </div>
         </div>
       </div>
 

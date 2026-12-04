@@ -1,5 +1,5 @@
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioShell } from "../src/components/StudioShell.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -163,7 +163,8 @@ describe("Connections & Secrets Center UI & Inline Inspector Secret Creation", (
     });
 
     // Switch back to Connections and click "Used by" target for node_http_1 -> jumps to Workflows view & selects node
-    fireEvent.click(screen.getByTestId("nav-tab-connections"));
+    // The sidebar links through the router (story 7.13); without one, the store changes the page.
+    act(() => useStudioStore.getState().setActiveNav("connections"));
     fireEvent.click(screen.getByTestId("secret-used-by-target-sec_billing_api-node_http_1"));
     expect(useStudioStore.getState().activeNav).toBe("workflows");
     expect(useStudioStore.getState().selection).toEqual({

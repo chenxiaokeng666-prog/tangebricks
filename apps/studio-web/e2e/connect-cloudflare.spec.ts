@@ -91,7 +91,7 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, projectSlug);
 
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("cloudflare-connection-status")).toContainText("Connected");
     await expect(page.getByTestId("cloudflare-connected-account-name")).toHaveText("Acme BYOC Production");
     await expect(page.getByTestId("cloudflare-env-badge-preview")).toContainText("preview · byoc");

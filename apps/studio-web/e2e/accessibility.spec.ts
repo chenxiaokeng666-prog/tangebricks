@@ -70,7 +70,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await closeMenu(page);
 
     // 1. Overview (Backend Map)
-    await page.getByTestId("nav-tab-overview").click();
+    await page.getByTestId("sidebar-item-overview").click();
     await expect(page.getByTestId("view-overview")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "1. Overview (Backend Map)");
 
@@ -80,12 +80,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "2. Overview (Outline View)");
 
     // 3. Bricks Catalog & Inspector
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "3. Bricks Catalog & Inspector");
 
     // 4. Data (Entities & Tables)
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
     const schemaTab = page.getByTestId("data-subtab-schema");
     if (await schemaTab.isVisible()) {
@@ -94,7 +94,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "4. Data (Entities & Tables)");
 
     // 5. Workflows (Spatial Graph Canvas)
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await expect(page.getByTestId("workflow-reactflow-canvas")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "5. Workflows (Spatial Graph Canvas)");
@@ -105,17 +105,17 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "6. Workflows (Outline View)");
 
     // 7. Connections & Secrets Vault
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "7. Connections & Secrets Vault");
 
     // 8. History, Revisions & AI Change Ledger
-    await page.getByTestId("nav-tab-history").click();
+    await page.getByTestId("sidebar-item-history").click();
     await expect(page.getByTestId("view-history")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "8. History & AI Change Ledger");
 
     // 9. Connected projects (list and add form; the timeline is audited in connected-projects.spec.ts)
-    await page.getByTestId("nav-tab-connected").click();
+    await page.getByTestId("sidebar-item-connected-apps").click();
     await expect(page.getByTestId("view-connected")).toBeVisible();
     await expect(page.getByTestId("connected-add-form")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "9. Connected projects");
@@ -209,7 +209,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
   test("Story 6.13 import API: the dialog, its report and the imported-API diff pass the axe-core audit", async ({ page }) => {
     await stubImportApi(page);
     await signInAsAlice(page);
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await page.getByTestId("import-api-open").click();
     await page.getByTestId("import-api-url").fill("https://specs.example/petstore.json");
     await page.getByTestId("import-api-app").fill("petstore");
@@ -317,7 +317,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await modal.getByTestId("close-deploy-plan-modal").click();
 
     // the rollback's acknowledgement panel
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await page.getByTestId(`rollback-button-${ROLL_FORWARD_TARGET}`).click();
     await expect(page.getByTestId("rollback-upgrade-ack")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: major upgrade acknowledgement");
@@ -336,7 +336,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(page.getByRole("group", { name: "Approving also restores the data to a snapshot" })).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "Pending approval of an agent's data restore");
 
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await page.getByTestId(`rollback-button-${ROLLBACK_TARGET}`).click();
     const modal = page.getByTestId("rollback-confirmation-modal");
     await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
@@ -423,7 +423,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await page.emulateMedia({ reducedMotion: "reduce" });
     await signInAsAlice(page);
 
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     const searchInput = page.getByTestId("palette-search-input");

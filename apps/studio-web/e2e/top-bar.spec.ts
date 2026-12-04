@@ -143,7 +143,7 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
       await openEnvironmentMenu(page);
       await page.getByTestId(`environment-option-${picked}`).click();
       await expect(chip).toHaveAttribute("data-env", picked);
-      await page.getByTestId("nav-tab-data").click();
+      await page.getByTestId("sidebar-item-data").click();
       await page.getByTestId("data-subtab-browser").click();
       // the browser shows the chip's environment
       await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true");
@@ -153,7 +153,7 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
       await expect(chip).toHaveAttribute("data-env", "preview");
       await expect(page.getByTestId("data-browser-env-preview")).toHaveAttribute("aria-pressed", "true");
       await expect.poll(env).toBeNull();
-      await page.getByTestId("nav-tab-overview").click();
+      await page.getByTestId("sidebar-item-overview").click();
     }
   });
 

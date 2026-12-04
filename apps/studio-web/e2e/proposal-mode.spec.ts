@@ -59,7 +59,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
 
     // Switch to Workflows canvas view and confirm baseline r3 nodes
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("canvas-node-node-trigger")).toBeVisible();
     await expect(page.getByTestId("canvas-node-node-pick")).toBeVisible();
     await expect(page.getByTestId("canvas-node-node-legacy")).toBeVisible();
@@ -282,7 +282,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus2}`);
 
     // 10. Navigate to History & Activity Feed view and verify proposal statuses + Unified Activity Feed author filters
-    await page.getByTestId("nav-tab-history").click();
+    await page.getByTestId("sidebar-item-history").click();
     await expect(page.getByTestId("history-proposals-section")).toBeVisible();
     await expect(page.getByTestId(`proposal-status-badge-${proposalPayload1.proposalId}`)).toContainText("partially accepted");
     await expect(page.getByTestId(`proposal-status-badge-${proposalPayload2.proposalId}`)).toContainText("rejected");

@@ -156,7 +156,7 @@ test.describe("Story 6.4 — Backend Health & Metrics Panel (Real Backend)", () 
     expect(logIngestRes.status()).toBe(201);
 
     // 4. Refresh Backend Health & Metrics Panel on Project Overview (Backend Map)
-    await page.getByTestId("nav-tab-overview").click();
+    await page.getByTestId("sidebar-item-overview").click();
     await expect(page.getByTestId("backend-health-panel")).toBeVisible();
     await page.getByTestId("health-refresh-btn").click();
 
@@ -199,7 +199,7 @@ test.describe("Story 6.4 — Backend Health & Metrics Panel (Real Backend)", () 
     await expect(page.getByTestId("log-row-log_e2e_health_err_01")).toBeVisible();
 
     // 7. Return to Overview and drill down from failing workflow link to Failed Runs
-    await page.getByTestId("nav-tab-overview").click();
+    await page.getByTestId("sidebar-item-overview").click();
     await expect(page.getByTestId("backend-health-panel")).toBeVisible();
     await page.getByTestId("health-drilldown-workflow-wf-billing").click();
 

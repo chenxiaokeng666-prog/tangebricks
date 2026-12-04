@@ -72,10 +72,11 @@ The tells check (`e2e/tells.spec.ts`) renders `/_gallery` and each legacy page (
 
 The existing axe checks run on every page too. Add each new route to the tells check and to an axe test.
 
-### The top bar and the legacy page toolbar
+### The top bar, the sidebar and the legacy page toolbar
 
 - `src/shell/` holds the shell's parts. They are built from `src/ui/` and take props, so the gallery can show them; `StudioShell` reads the store and passes the data.
 - The top bar holds exactly the brand, the project switcher, the environment chip, search, Deploy and the account menu. Never add a control or a badge to it. A new environment signal goes in the environment chip's menu (`src/shell/environment-chip.tsx`), with a calm line for when there is nothing to report.
+- The sidebar (`src/shell/sidebar.tsx`) holds exactly the items of EXPERIENCE.md's Shell table, listed with their targets in `src/shell/sidebar-items.ts`. An item without a page of its own yet is a stand-in that links to the nearest existing view and is never shown as current. When an epic gives it a page, set its `page` and its target there. Never add an item that is not in the Shell table. Below the `sidebar` breakpoint (1280px, a token) it is icons only.
 - The legacy page toolbar (`src/shell/legacy-page-toolbar.tsx`) is a strip at the top of the main area for the old top bar's controls that have no page of their own yet. Its list is closed: undo, redo, Follow AI, sync status and presence. Never add an item. A later epic removes an item when its control moves to its page, updates `LEGACY_PAGE_TOOLBAR_ITEMS` and this list, and deletes the strip with its last item.
 
 ### From DESIGN.md, in short

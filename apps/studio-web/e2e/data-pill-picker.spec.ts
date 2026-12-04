@@ -21,7 +21,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     expect(createdProjectSlug).toMatch(/^project-\d+$/);
 
     // 1. Navigate to Data (Entities) view, turn on dynamic-entities, and create `invoices` entity
-    await page.getByTestId("nav-tab-data").click();
+    await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
     await page.getByTestId("turn-on-dynamic-entities-button").click();
@@ -49,7 +49,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
 
     // 2. Navigate to Workflows tab and create "Invoice Paid Email Flow"
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     await page.getByTestId("new-workflow-button").click();
@@ -161,7 +161,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
 
     await pickProject(page, createdProjectSlug);
 
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await page.getByTestId("workflow-selector").selectOption("wf-invoice-paid-email-flow");
 

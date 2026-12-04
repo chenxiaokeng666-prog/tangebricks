@@ -46,7 +46,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     });
 
     // 2. Connect Cloudflare token on acme-saas via Guided Wizard
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     const connectBtn = page.getByTestId("connect-cloudflare-button");
@@ -215,7 +215,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     // 10. Reload page (F5) and verify deployed environment state & identical buildHash persist in D1
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("nav-tab-connections").click();
+    await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     const previewBadge = page.getByTestId("cloudflare-env-badge-preview");

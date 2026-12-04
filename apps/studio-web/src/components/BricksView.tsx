@@ -278,7 +278,7 @@ export function BricksView() {
           )}
         </div>
 
-        <div className="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
+        <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <span className="px-2 py-0.5 rounded bg-surface-control text-text-secondary uppercase tracking-wider text-[10px] font-bold">
             {manifest.ui?.category ?? "communication"}
           </span>
@@ -316,7 +316,7 @@ export function BricksView() {
         data-highlighted={highlight ? "true" : "false"}
         data-diff-status={diffStatus ?? undefined}
         onClick={() => selectItem({ kind: "brick", id: manifest.id })}
-        className={`p-4 rounded-lg bg-surface-raised border cursor-pointer flex flex-col justify-between gap-3 transition ${
+        className={`min-w-0 p-4 rounded-lg bg-surface-raised border cursor-pointer flex flex-col justify-between gap-3 transition ${
           diffStatus === "added"
             ? "border-emerald-500 ring-2 ring-emerald-500/40"
             : diffStatus === "changed"
@@ -331,15 +331,15 @@ export function BricksView() {
         }`}
       >
         <div className="space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
               <div className={`font-bold text-xs ${diffStatus === "removed" ? "line-through text-rose-300" : "text-text-primary"}`}>
                 {manifest.ui?.displayName ?? manifest.id}
               </div>
-              <div className="font-mono text-[11px] text-text-muted mt-0.5">{manifest.id}</div>
+              <div className="font-mono text-[11px] text-text-muted mt-0.5 break-all">{manifest.id}</div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {diffStatus === "added" && (
                 <span
                   data-testid={`diff-badge-brick-added-${manifest.id}`}
@@ -412,7 +412,7 @@ export function BricksView() {
           )}
         </div>
 
-        <div className="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
+        <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <span
             data-testid={`${sectionPrefix}-brick-category-${manifest.id}`}
             className="px-2 py-0.5 rounded bg-surface-control text-text-secondary uppercase tracking-wider text-[10px] font-bold"
@@ -420,7 +420,7 @@ export function BricksView() {
             {manifest.ui?.category ?? "developer"}
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className={isEnabled ? "text-emerald-400 font-semibold" : "text-text-muted"}>
               {isEnabled ? "● Enabled in project" : "○ Available in catalog"}
             </span>

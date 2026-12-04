@@ -20,7 +20,7 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
     // Navigate to Bricks view
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
 
     // Verify experimental bricks are hidden by default (AD-S8)
@@ -149,7 +149,7 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "project-3");
 
-    await page.getByTestId("nav-tab-bricks").click();
+    await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("enabled-brick-card-credit-wallet")).toBeVisible();
     await expect(page.getByTestId("enabled-brick-card-omnichannel-outbound")).toBeVisible();
     await expect(page.getByTestId("enabled-brick-card-rbac-policy")).toBeVisible();

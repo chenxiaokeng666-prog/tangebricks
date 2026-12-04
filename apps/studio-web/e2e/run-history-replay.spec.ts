@@ -143,7 +143,7 @@ test.describe("Run History drawer, filtering, historical revision replay, and Ru
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, project);
-    await page.getByTestId("nav-tab-workflows").click();
+    await page.getByTestId("sidebar-item-workflows").click();
 
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     // At current r2, `step_audit_r1` is not on the canvas
@@ -204,8 +204,8 @@ test.describe("Run History drawer, filtering, historical revision replay, and Ru
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, project);
-    await page.getByTestId("nav-tab-workflows").click();
-    // Story 7.8: the open drawer is in the URL (`?drawer=runs`), so the reload keeps it open.
+    // Story 7.8: the open drawer is in the URL (`?drawer=runs`), so the reload keeps it open. (The sidebar's Workflows
+    // link would open the page fresh, drawer closed: story 7.13.)
     await expect(page.getByTestId("run-row-run_e2e_r1")).toBeVisible();
     await expect(page.getByTestId("run-row-run_e2e_r1_fail")).toBeVisible();
   });

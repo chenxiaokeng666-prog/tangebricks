@@ -29,7 +29,7 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await signInViaKeyboard(page);
 
     // 1. Focus trigger element, open Command Palette (Ctrl+K), verify Tab focus trap, and Escape restores focus
-    const overviewTab = page.getByTestId("nav-tab-overview");
+    const overviewTab = page.getByTestId("sidebar-item-overview");
     await overviewTab.focus();
     await expect(overviewTab).toBeFocused();
 

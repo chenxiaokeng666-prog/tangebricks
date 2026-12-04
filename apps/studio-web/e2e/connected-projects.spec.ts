@@ -39,7 +39,7 @@ test.describe("Story 2.14: Connected projects", () => {
     await page.getByTestId("auth-submit-button").click();
     await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
 
-    await page.getByTestId("nav-tab-connected").click();
+    await page.getByTestId("sidebar-item-connected-apps").click();
     await expect(page.getByTestId("view-connected")).toBeVisible();
 
     // Add the app with the keyboard-reachable form.
@@ -94,7 +94,7 @@ test.describe("Story 2.14: Connected projects", () => {
     }
 
     // Clean up: remove the project and revoke the token, so later specs see the org as before.
-    await page.getByTestId("nav-tab-connected").click();
+    await page.getByTestId("sidebar-item-connected-apps").click();
     const list = (await e2eOwnerApi(`/api/orgs/${encodeURIComponent(acme.id)}/connected-projects`)).body.projects as Array<{ id: string; name: string }>;
     for (const p of list) {
       await page.getByTestId(`connected-remove-${p.id}`).click();
@@ -139,7 +139,7 @@ test.describe("Story 2.14: Connected projects", () => {
     await page.getByTestId("auth-password-input").fill("password12345");
     await page.getByTestId("auth-submit-button").click();
     await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId("nav-tab-connected").click();
+    await page.getByTestId("sidebar-item-connected-apps").click();
 
     // With the stale key, the status cannot be read; traffic and flip dates still come from Analytics Engine.
     await page.getByTestId(`connected-open-${id}`).click();

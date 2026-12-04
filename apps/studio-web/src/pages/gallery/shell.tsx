@@ -3,12 +3,15 @@ import type { ReactNode } from "react";
 import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../../api.ts";
 import { EnvironmentChip } from "../../shell/environment-chip.tsx";
 import { ProjectSwitcher } from "../../shell/project-switcher.tsx";
+import { Sidebar } from "../../shell/sidebar.tsx";
+import type { SidebarProps } from "../../shell/sidebar.tsx";
 import { AccountMenu, TopBar } from "../../shell/top-bar.tsx";
 import { EnvironmentSwitcher } from "../../ui/environment-switcher.tsx";
 import type { EnvironmentId, EnvironmentOption } from "../../ui/environment-switcher.tsx";
 
 // The shell of story 7.7 (EXPERIENCE.md Shell; component-specs 7 and 20): the top bar and the environment switcher,
-// each in every state. Every cell carries `data-testid="gallery-shell-<component>-<state>"`, which e2e/top-bar.spec.ts
+// each in every state; from story 7.13 also the sidebar (component-specs 6), expanded and collapsed, with an Inbox count
+// of 0, 7 and 120, and with real and stand-in items around the current page. Every cell carries `data-testid="gallery-shell-<component>-<state>"`, which e2e/top-bar.spec.ts
 // checks against its list of states. Sample data held in this file: no store, router or API.
 
 type Env = Pick<ProjectDeployEnvironmentRecord, "envName" | "deployedRev" | "driftReport">;
@@ -125,9 +128,40 @@ function SampleTopBar({ viewer, loading }: { viewer?: boolean; loading?: boolean
   );
 }
 
+const SIDEBAR_CONTEXT: SidebarProps["context"] = { project: "invoice-intake", org: "org_sample", oldestPending: "prop_sample" };
+
+/** Every sidebar state the gallery shows: [state, label, props]. */
+const SIDEBAR_STATES: Array<[string, string, Omit<SidebarProps, "context">]> = [
+  ["expanded", "Expanded: Overview current, 7 to review", { shownPage: "overview", inboxCount: 7, collapsed: false }],
+  ["collapsed", "Collapsed below 1280px: icons, tooltips, the count as a dot", { shownPage: "overview", inboxCount: 7, collapsed: true }],
+  ["count-0", "Nothing to review: no badge", { shownPage: "workflows", inboxCount: 0, collapsed: false }],
+  ["count-120", "120 to review: 99+", { shownPage: "history", inboxCount: 120, collapsed: false }],
+  ["collapsed-120", "Collapsed, History current", { shownPage: "history", inboxCount: 120, collapsed: true }],
+  ["connections", "Connections current: Deploys and Settings link here but stay unlit", { shownPage: "connections", inboxCount: 3, collapsed: false }],
+  ["connected-apps", "Connected apps current", { shownPage: "connected", inboxCount: 0, collapsed: false }],
+];
+
 export function ShellGallery() {
   return (
     <>
+      <section aria-labelledby="gallery-shell-sidebar-heading" data-testid="gallery-shell-sidebar" className="mt-10">
+        <h2 id="gallery-shell-sidebar-heading" className="type-h2">
+          Sidebar
+        </h2>
+        <p className="mt-1 type-caption text-text-secondary">
+          Build, Review and Ship with Settings pinned. 236px, or icons only below 1280px. Only the item whose own page is shown is current.
+        </p>
+        <div className="mt-4 flex flex-wrap items-start gap-6">
+          {SIDEBAR_STATES.map(([state, label, props]) => (
+            <State key={state} component="sidebar" state={state} label={label}>
+              <div className="flex rounded-md bg-surface-0 p-2 ring-1 ring-border-1">
+                <Sidebar context={SIDEBAR_CONTEXT} {...props} />
+              </div>
+            </State>
+          ))}
+        </div>
+      </section>
+
       <section aria-labelledby="gallery-shell-topbar-heading" data-testid="gallery-shell-topbar" className="mt-10">
         <h2 id="gallery-shell-topbar-heading" className="type-h2">
           Top bar

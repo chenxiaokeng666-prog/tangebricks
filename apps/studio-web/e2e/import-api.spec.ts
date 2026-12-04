@@ -24,7 +24,7 @@ async function signInAsAlice(page: Page) {
 test("Story 6.13: import an API from a spec URL, review the report, acknowledge and approve", async ({ page }) => {
   const { proposalBodies } = await stubImportApi(page);
   await signInAsAlice(page);
-  await page.getByTestId("nav-tab-bricks").click();
+  await page.getByTestId("sidebar-item-bricks").click();
   await page.getByTestId("import-api-open").click();
   const dialog = page.getByTestId("import-api-dialog");
   await expect(dialog).toBeVisible();

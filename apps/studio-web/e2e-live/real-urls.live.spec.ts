@@ -91,33 +91,33 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
     const reload = await page.reload();
     expect(reload?.status()).toBe(200);
     expect(reload?.headers()["content-type"]).toContain("text/html");
-    await expect(page.getByTestId(`nav-tab-${nav}`)).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+    await expect(page.getByTestId(`sidebar-item-${nav}`)).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
     expect(path(page)).toMatch(new RegExp(`^/p/${project}/${nav}`));
-    record("page link + reload", `/p/<project>/${nav}`, `200 text/html; nav-tab-${nav} current`);
+    record("page link + reload", `/p/<project>/${nav}`, `200 text/html; sidebar-item-${nav} current`);
   }
   await page.goto(`/o/${org}/connected`);
   await page.reload();
-  await expect(page.getByTestId("nav-tab-connected")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+  await expect(page.getByTestId("sidebar-item-connected-apps")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
   expect(path(page)).toBe(`/o/${org}/connected`);
-  record("page link + reload", "/o/<org>/connected", "nav-tab-connected current");
+  record("page link + reload", "/o/<org>/connected", "sidebar-item-connected-apps current");
 
   // Selections are in the path; reload keeps them.
   await page.goto(`/p/${project}/data`);
   await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/data/invoices`);
   record("selection (table, automatic)", "/p/<project>/data", "replaced by /p/<project>/data/invoices");
-  await page.getByTestId("nav-tab-bricks").click();
+  await page.getByTestId("sidebar-item-bricks").click();
   await expect.poll(() => path(page)).toBe(`/p/${project}/bricks`);
   await page.getByTestId("enabled-brick-card-dynamic-entities").click();
   await expect.poll(() => path(page)).toBe(`/p/${project}/bricks/dynamic-entities`);
   record("selection (brick)", "/p/<project>/bricks", "/p/<project>/bricks/dynamic-entities");
-  await page.getByTestId("nav-tab-workflows").click();
+  await page.getByTestId("sidebar-item-workflows").click();
   await expect.poll(() => path(page)).toMatch(new RegExp(`^/p/${project}/workflows`));
   await page.getByTestId("canvas-node-node-pick").click();
   await expect.poll(() => path(page)).toBe(`/p/${project}/workflows/wf-billing`);
   await expect.poll(() => param(page, "step")).toBe("node-pick");
   record("selection (workflow step)", "/p/<project>/workflows", "/p/<project>/workflows/wf-billing?step=node-pick");
   await page.reload();
-  await expect(page.getByTestId("nav-tab-workflows")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+  await expect(page.getByTestId("sidebar-item-workflows")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
   await expect(page.getByTestId("canvas-node-node-pick")).toBeVisible({ timeout: 30_000 });
   expect(path(page)).toBe(`/p/${project}/workflows/wf-billing`);
   expect(param(page, "step")).toBe("node-pick");
@@ -128,7 +128,7 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await expect.poll(() => path(page)).toBe(`/p/${project}/workflows`);
   await page.goBack();
   await expect.poll(() => path(page)).toBe(`/p/${project}/bricks/dynamic-entities`);
-  await expect(page.getByTestId("nav-tab-bricks")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect.poll(() => path(page)).toBe(`/p/${project}/bricks`);
   await page.goForward();
@@ -136,7 +136,7 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await page.goForward();
   await page.goForward();
   await expect.poll(() => param(page, "step")).toBe("node-pick");
-  await expect(page.getByTestId("nav-tab-workflows")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("sidebar-item-workflows")).toHaveAttribute("aria-current", "page");
   record("back/forward", "step -> workflows -> brick -> bricks -> step", "each step restored");
 
   // Tabs, drawer and filters: validated search params that survive a reload.
@@ -213,7 +213,7 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
   await expect.poll(() => param(page, "proposal")).toBeNull();
   await page.goto(`/p/${project}/bricks?proposal=prop_does_not_exist`);
-  await expect(page.getByTestId("nav-tab-bricks")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+  await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
   await expect.poll(() => param(page, "proposal"), { timeout: 30_000 }).toBeNull();
   record("proposal review", "/p/<project>/bricks?proposal=<id>", "review bar after reload; closing drops the param; unknown id dropped");
 
@@ -256,7 +256,7 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await fresh.getByTestId("auth-email-input").fill(email);
   await fresh.getByTestId("auth-password-input").fill(password);
   await fresh.getByTestId("auth-submit-button").click();
-  await expect(fresh.getByTestId("nav-tab-workflows")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+  await expect(fresh.getByTestId("sidebar-item-workflows")).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
   expect(path(fresh)).toBe(`/p/${project}/workflows/wf-billing`);
   expect(param(fresh, "step")).toBe("node-pick");
   await context.close();
