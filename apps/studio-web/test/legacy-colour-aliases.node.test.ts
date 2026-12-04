@@ -43,7 +43,7 @@ const LEGACY_TOKENS: Record<string, string> = {
   "font-mono": "JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
 };
 
-// Story 7.11: names of tailwind.config.ts that no page used any more, removed with their :root variables.
+// Story 7.11: names from the @theme block in src/styles.css (once tailwind.config.ts) that no page used any more, removed with their :root variables.
 const REMOVED_UNUSED = ["color-success", "color-success-text", "color-info", "spacing-base", "spacing-left-panel-width", "spacing-canvas-grid"];
 
 // Default-palette shades the e2e suite reads through getComputedStyle; Tailwind 4 would give them as oklch().
