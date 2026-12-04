@@ -57,6 +57,8 @@ import {
   summarizeProposalOps,
   toAssemblerBlueprint,
   toSdkEntity,
+  // AD-9: the one risk module, shared with the MCP server.
+  classifyApplyRisk,
 } from "@tangebricks/blueprint";
 import type { ProposalActor, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "@tangebricks/blueprint";
 import {
@@ -65,7 +67,6 @@ import {
   SERVER_INFO,
   ProjectOutOfScopeError,
   checkArguments,
-  classifyApplyRisk,
   createDurableObjectBlueprintClient,
   pinBlueprintClient,
   proposalRequiredError,
@@ -2919,6 +2920,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ...(parsedBody.data.mode !== undefined || isAgentCaller ? { mode: effectiveMode } : {}),
       ...(parsedBody.data.proposalId !== undefined ? { proposalId: parsedBody.data.proposalId } : {}),
       ops: parsedBody.data.ops,
+      // AD-9: a proposal's stored risk counts a live production deployment, as the AD-V8 gate does.
+      ...(effectiveMode === "propose" && (await projectHasLiveProduction(c.env, authz.orgId, project)) ? { liveProduction: true } : {}),
     };
 
     const response = await stub.fetch("http://blueprint-do/ops", {
@@ -3080,6 +3083,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         summary: body.summary ?? `Import API ${body.app} (${built.preview.selection.length} operation(s))`,
         ops: [built.op],
         mode: "propose",
+        ...((await projectHasLiveProduction(c.env, authz.orgId, project)) ? { liveProduction: true } : {}),
       };
       const response = await getBlueprintStub(c.env, project).fetch("http://blueprint-do/proposals", {
         method: "POST",
@@ -3249,6 +3253,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ...(parsedBody.data.proposalId !== undefined ? { proposalId: parsedBody.data.proposalId } : {}),
       ops: parsedBody.data.ops,
       mode: "propose",
+      // AD-9: a proposal's stored risk counts a live production deployment, as the AD-V8 gate does.
+      ...((await projectHasLiveProduction(c.env, authz.orgId, project)) ? { liveProduction: true } : {}),
     };
 
     const response = await stub.fetch("http://blueprint-do/proposals", {

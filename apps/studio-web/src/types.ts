@@ -19,6 +19,7 @@ import type {
   BlueprintState as CanonicalBlueprintState,
   BrickEntry,
   EntityDefinition as CanonicalEntityDefinition,
+  InboxRisk,
   ProposalRecord,
   ProposalStatus,
   ReadinessNeed,
@@ -90,6 +91,7 @@ export interface BlueprintState extends Omit<CanonicalBlueprintState, "metadata"
 }
 
 export type {
+  InboxRisk,
   ProposalRecord,
   ProposalStatus,
   ReadinessNeed,

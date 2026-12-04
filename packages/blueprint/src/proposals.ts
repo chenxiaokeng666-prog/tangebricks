@@ -9,8 +9,11 @@ import { OpSchema } from "./ops.ts";
 import type { Op } from "./ops.ts";
 import { computeReadiness } from "./readiness.ts";
 import type { ReadinessResult } from "./readiness.ts";
+import { classifyProposalRisk } from "./risk.ts";
+import type { ApplyRiskOptions, InboxRisk } from "./risk.ts";
 import { normalizeBlueprintState } from "./schema.ts";
 import type { BlueprintState } from "./schema.ts";
+import { summarizeDiff } from "./summarize.ts";
 
 export type ProposalStatus = "pending" | "accepted" | "partially_accepted" | "rejected";
 
@@ -38,6 +41,60 @@ export interface ProposalRecord {
   rejectionReason?: string | null;
   acceptedRev?: number | null;
   acceptedOpIds?: string[] | null;
+  /**
+   * AD-9: what the change does in plain words, generated from `diff` when the proposal is created and stored. `summary`
+   * stays the proposer's own text. Proposals stored before story 8.2 get it computed when read.
+   */
+  plainSummary?: string;
+  /** AD-9: a short line per change when there is more than one (empty for a single change). */
+  plainSummaryDetails?: string[];
+  /** AD-9: risky or normal, with plain reasons, by the AD-V8 gate's rules; stored at creation like `plainSummary`. */
+  risk?: InboxRisk;
+}
+
+/** AD-9: the plain summary and risk stored on a proposal. */
+export interface ProposalDescription {
+  plainSummary: string;
+  plainSummaryDetails: string[];
+  risk: InboxRisk;
+}
+
+/**
+ * AD-9: describes a proposal for a reviewer: the plain summary of its diff and its risk. `options` carries what the gate
+ * also uses: the blueprint the proposal is based on and whether the project is live in production.
+ */
+export function describeProposal(ops: ReadonlyArray<unknown>, diff: SemanticDiff, options: ApplyRiskOptions = {}): ProposalDescription {
+  const plain = summarizeDiff(diff);
+  return { plainSummary: plain.sentence, plainSummaryDetails: plain.details, risk: classifyProposalRisk(ops, options) };
+}
+
+/**
+ * AD-9: a proposal with its plain summary and risk. A record stored before they existed gets them computed from its own
+ * ops and diff (its proposed state stands in for the base blueprint, and live production is not known), and never throws.
+ */
+export function withProposalDescription<T extends ProposalRecord>(proposal: T): T {
+  if (proposal.plainSummary !== undefined && proposal.risk !== undefined) return proposal;
+  let plain: { sentence: string; details: string[] };
+  try {
+    plain = summarizeDiff(proposal.diff);
+  } catch {
+    plain = { sentence: proposal.summary, details: [] };
+  }
+  let risk: InboxRisk;
+  try {
+    risk = classifyProposalRisk(proposal.ops ?? [], {
+      currentState: proposal.proposedState ?? null,
+      currentCatalogVersion: proposal.proposedState?.metadata?.catalogVersion ?? null,
+    });
+  } catch {
+    risk = { level: "normal", reasons: [] };
+  }
+  return {
+    ...proposal,
+    plainSummary: proposal.plainSummary ?? plain.sentence,
+    plainSummaryDetails: proposal.plainSummaryDetails ?? plain.details,
+    risk: proposal.risk ?? risk,
+  };
 }
 
 export type ProposalSelectionEvaluation =

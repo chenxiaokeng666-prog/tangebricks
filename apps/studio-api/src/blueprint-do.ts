@@ -39,10 +39,12 @@ import {
   computeReadiness,
   computeSemanticDiff,
   createEmptyBlueprint,
+  describeProposal,
   evaluateProposalSelection,
   exportBlueprintBundle,
   parseBlueprintBundle,
   semanticHash,
+  withProposalDescription,
 } from "@tangebricks/blueprint";
 
 const catalogNodeRegistry = buildCatalogNodeRegistry(catalog);
@@ -50,6 +52,7 @@ import type {
   BlueprintBundle,
   BlueprintState,
   BlueprintValidationError,
+  InboxRisk,
   Op,
   ProposalRecord,
   ProposalStatus,
@@ -104,6 +107,8 @@ export interface ApplyOpsInput {
   ops: unknown[];
   mode?: "apply" | "propose";
   proposalId?: string;
+  /** AD-9: whether the project is live in production, for the risk stored on a new proposal (studio-api sets it). */
+  liveProduction?: boolean;
 }
 
 export interface AcceptProposalInput {
@@ -768,6 +773,23 @@ const SANDBOX_DEPLOY_TIMING_COLUMNS: readonly string[] = [
 ];
 const sandboxDeployTimingColumnsAdded = new WeakSet<object>();
 
+/** Story 8.2 (AD-9): the plain summary and risk stored on each proposal, added to proposals tables created before them. */
+const PROPOSAL_DESCRIPTION_COLUMNS: readonly string[] = [
+  "ALTER TABLE proposals ADD COLUMN plain_summary_json TEXT",
+  "ALTER TABLE proposals ADD COLUMN risk_json TEXT",
+];
+
+/** A stored JSON column, or null when it is empty or does not parse (an old row is then described on read). */
+function parseStoredJson<T>(text: string | null | undefined): T | null {
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 function isDuplicateColumnError(error: unknown): boolean {
   const message = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
   return /duplicate column/i.test(message);
@@ -1116,7 +1138,9 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
         reviewed_by TEXT,
         rejection_reason TEXT,
         accepted_rev INTEGER,
-        accepted_op_ids_json TEXT
+        accepted_op_ids_json TEXT,
+        plain_summary_json TEXT,
+        risk_json TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_proposals_project_created
@@ -1132,7 +1156,21 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
     } catch {
       // Column already exists
     }
-    this.tablesInitialized = true;
+    // Story 8.2 (AD-9): proposals tables created before the plain summary and risk get them as nullable columns, so old
+    // rows read as null (and are described on read). The tables count as ready only when each ALTER added its column or
+    // found it there already; any other error leaves them unmarked, so the next call tries again.
+    let proposalColumnsReady = true;
+    for (const sql of PROPOSAL_DESCRIPTION_COLUMNS) {
+      try {
+        this.ctx.storage.sql.exec(sql);
+      } catch (error) {
+        if (!isDuplicateColumnError(error)) {
+          proposalColumnsReady = false;
+          console.error("proposals column not added yet:", error instanceof Error ? error.message : error);
+        }
+      }
+    }
+    this.tablesInitialized = proposalColumnsReady;
   }
 
   public initProject(project: string, orgId?: string): ProjectStatePayload {
@@ -1940,11 +1978,17 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
           );
         }
 
+        // AD-9: the plain summary and risk are worked out once, here, and stored, so every read gives the same answer.
+        const description = describeProposal(parsedIncomingOps, diff, {
+          currentState,
+          currentCatalogVersion: currentState.metadata?.catalogVersion ?? null,
+          liveProduction: input.liveProduction === true,
+        });
         this.ctx.storage.sql.exec(
           `INSERT INTO proposals (
             proposal_id, project, base_rev, actor_json, ops_json, summary, status,
-            diff_json, proposed_state_json, proposed_readiness_json, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+            diff_json, proposed_state_json, proposed_readiness_json, created_at, plain_summary_json, risk_json
+          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
           proposalId,
           input.project,
           currentRevision,
@@ -1955,6 +1999,8 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
           JSON.stringify(proposedState),
           JSON.stringify(proposedReadiness),
           nowIso,
+          JSON.stringify({ sentence: description.plainSummary, details: description.plainSummaryDetails }),
+          JSON.stringify(description.risk),
         );
 
         const proposalRecord: ProposalRecord = {
@@ -1974,6 +2020,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
           rejectionReason: null,
           acceptedRev: null,
           acceptedOpIds: null,
+          ...description,
         };
 
         const currentSemanticHash = semanticHash(currentState);
@@ -2196,8 +2243,25 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
     rejection_reason: string | null;
     accepted_rev: number | null;
     accepted_op_ids_json: string | null;
+    plain_summary_json?: string | null;
+    risk_json?: string | null;
   }): ProposalRecord {
-    return {
+    // AD-9: the stored plain summary and risk; a row from before story 8.2 (or one that does not parse) is described now.
+    const plain = parseStoredJson<{ sentence?: unknown; details?: unknown }>(row.plain_summary_json);
+    const risk = parseStoredJson<InboxRisk>(row.risk_json);
+    const stored = {
+      ...(plain && typeof plain.sentence === "string"
+        ? {
+            plainSummary: plain.sentence,
+            plainSummaryDetails: Array.isArray(plain.details) ? plain.details.filter((d): d is string => typeof d === "string") : [],
+          }
+        : {}),
+      ...(risk && (risk.level === "risky" || risk.level === "normal") && Array.isArray(risk.reasons)
+        ? { risk: { level: risk.level, reasons: risk.reasons } }
+        : {}),
+    };
+    return withProposalDescription({
+      ...stored,
       proposalId: row.proposal_id,
       project: row.project,
       baseRev: Number(row.base_rev),
@@ -2214,7 +2278,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
       rejectionReason: row.rejection_reason ?? null,
       acceptedRev: row.accepted_rev !== null && row.accepted_rev !== undefined ? Number(row.accepted_rev) : null,
       acceptedOpIds: row.accepted_op_ids_json ? (JSON.parse(row.accepted_op_ids_json) as string[]) : null,
-    };
+    });
   }
 
   public listProposals(project: string, statusFilter?: string): ProposalRecord[] {
@@ -2225,7 +2289,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
           .exec<ProposalSqlRow>(
             `SELECT proposal_id, project, base_rev, actor_json, ops_json, summary, status,
                     diff_json, proposed_state_json, proposed_readiness_json, created_at,
-                    reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json
+                    reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json, plain_summary_json, risk_json
              FROM proposals
              WHERE project = ? AND status = ?
              ORDER BY created_at DESC, rowid DESC`,
@@ -2237,7 +2301,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
           .exec<ProposalSqlRow>(
             `SELECT proposal_id, project, base_rev, actor_json, ops_json, summary, status,
                     diff_json, proposed_state_json, proposed_readiness_json, created_at,
-                    reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json
+                    reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json, plain_summary_json, risk_json
              FROM proposals
              WHERE project = ?
              ORDER BY created_at DESC, rowid DESC`,
@@ -2254,7 +2318,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
       .exec<ProposalSqlRow>(
         `SELECT proposal_id, project, base_rev, actor_json, ops_json, summary, status,
                 diff_json, proposed_state_json, proposed_readiness_json, created_at,
-                reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json
+                reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json, plain_summary_json, risk_json
          FROM proposals
          WHERE project = ? AND proposal_id = ?
          LIMIT 1`,

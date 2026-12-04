@@ -4,6 +4,7 @@ import { errorText } from "./copy/errors.ts";
 import { connection, isNetworkFailure, trackSave } from "./sync-status.ts";
 import type {
   BlueprintState,
+  InboxRisk,
   ProposalRecord,
   ProposalStatus,
   ReadinessResult,
@@ -2885,6 +2886,8 @@ export interface ApprovalRequestRecord {
   decidedAt: string | null;
   consumedAt: string | null;
   expiresAt: string;
+  /** AD-9: from the server (risky for a production deploy or a destructive migration); Studio never works it out. */
+  risk?: InboxRisk;
 }
 
 export async function fetchProjectApprovals(project: string, status?: ApprovalRequestStatus): Promise<ApprovalRequestRecord[]> {
