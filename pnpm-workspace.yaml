@@ -23,3 +23,8 @@ overrides:
   "follow-redirects@<1.16.2": "1.16.2"
   "ws@>=8.0.0 <8.23.0": "8.23.0"
   "minimatch@>=11.0.0 <11.0.8": "11.0.9"
+
+# A local fix to the Workers test pool: an oversized fetchWarmModules reply is replaced with null instead of crashing
+# workerd (WebSocket 1009, "Message is too large"). See patches/README.md.
+patchedDependencies:
+  "@cloudflare/vitest-plugin@1.9.0": patches/@cloudflare__vitest-plugin@1.9.0.patch
