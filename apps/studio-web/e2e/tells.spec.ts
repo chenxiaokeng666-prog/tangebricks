@@ -6,10 +6,19 @@
 // Lower the baseline after fixing a tell: `UI_BASELINE_UPDATE=1 npx playwright test apps/studio-web/e2e/tells.spec.ts`
 // (it never adds or raises a count). `UI_BASELINE_UPDATE=init` also lowers, and adds today's counts for any legacy page
 // that has no entry yet; it was used once to create the baseline. Any other value fails the test.
+import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Op } from "@tangebricks/blueprint";
-import { compareWithBaseline, formatChange, isLegacyTellsPage, lowerBaseline, readUiBaseline, writeUiBaseline } from "../../../scripts/lib/ui-baseline.ts";
+import {
+  compareWithBaseline,
+  formatChange,
+  isLegacyTellsPage,
+  lowerBaseline,
+  readUiBaseline,
+  rekeyTells,
+  writeUiBaseline,
+} from "../../../scripts/lib/ui-baseline.ts";
 import type { Counts } from "../../../scripts/lib/ui-baseline.ts";
 import { TELLS, countTells, measureTells } from "./tells.ts";
 import type { TellFinding } from "./tells.ts";
@@ -65,8 +74,9 @@ const SEED_REVISIONS: Array<{ author: Record<string, string>; summary: string; o
  * seeded users' orgs and projects (connections, deploys, connected projects), so measuring those would make the counts
  * depend on which specs ran first.
  */
-async function signUpWithSeededProject(page: Page): Promise<string> {
-  const id = Date.now().toString(36);
+async function signUpWithSeededProject(page: Page): Promise<{ project: string; orgId: string }> {
+  // Unique across parallel workers and repeats (two can start in the same millisecond).
+  const id = `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const email = `tells-${id}@example.com`;
   const password = "tellspassword123";
   const signUp = await page.request.post("/api/auth/sign-up/email", { data: { name: "Tells Check", email, password } });
@@ -83,7 +93,22 @@ async function signUpWithSeededProject(page: Page): Promise<string> {
     const res = await page.request.post(`/api/projects/${project}/ops`, { data: revision });
     expect(res.ok(), await res.text()).toBe(true);
   }
-  return project;
+  return { project, orgId };
+}
+
+/**
+ * What a recent revision marks for about four seconds (store `highlightedTargets`): a highlighted brick card, data table
+ * row or workflow step, and its author chip ("👤 <user>", "🤖 <agent>"). A page loaded just after the seed revisions can
+ * catch them in the live catch-up; they are not part of the page, so they must be gone before it is measured.
+ */
+const SEED_HIGHLIGHTS =
+  '[data-highlighted="true"], [data-testid^="brick-author-badge-"], [data-testid^="entity-author-badge-"], [data-testid^="node-author-badge-"]';
+
+/** Waits until no revision highlight is shown (they expire on their own; no fixed sleep), then for the page to settle. */
+async function settleWithoutHighlights(page: Page) {
+  await settle(page);
+  await expect(page.locator(SEED_HIGHLIGHTS)).toHaveCount(0, { timeout: 15_000 });
+  await settle(page);
 }
 
 /** Network idle, fonts loaded, then no DOM change for a while: late renders (catalog, sync status) have landed. */
@@ -112,7 +137,7 @@ async function settle(page: Page) {
 
 interface KeyPage {
   key: string;
-  open(page: Page, project: string): Promise<void>;
+  open(page: Page, seeded: { project: string; orgId: string }): Promise<void>;
 }
 
 const KEY_PAGES: KeyPage[] = [
@@ -123,14 +148,12 @@ const KEY_PAGES: KeyPage[] = [
       await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
     },
   },
-  // Story 7.8: each legacy page now has its own URL (`/p/<project>/<page>`, `/o/<org>/connected`). It is still measured
-  // under its `/?nav=` key, opened through that old link, which redirects to it. `/p/$project/overview` was the bare 7.1
-  // frame; that frame is retired and the Overview it showed is the `/?nav=overview` page.
+  // Each legacy page is opened at its own URL (story 7.8) and keyed by that URL's route (re-keyed in 7.11 from its old
+  // `/?nav=<page>` link, which rekeyTells maps).
   ...LEGACY_NAV.map((nav): KeyPage => ({
-    key: `/?nav=${nav}`,
-    async open(page, project) {
-      await page.goto(`/?project=${project}&nav=${nav}`);
-      await expect.poll(() => new URL(page.url()).searchParams.get("nav"), { timeout: 15_000 }).toBeNull();
+    key: nav === "connected" ? "/o/$org/connected" : `/p/$project/${nav}`,
+    async open(page, { project, orgId }) {
+      await page.goto(nav === "connected" ? `/o/${encodeURIComponent(orgId)}/connected` : `/p/${project}/${nav}`);
       await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId(`view-${nav}`)).toBeVisible({ timeout: 15_000 });
     },
@@ -144,13 +167,13 @@ function describeFindings(findings: TellFinding[], tell: string): string[] {
 test.describe("tells check", () => {
   test("the key pages hold no tells beyond the baseline", async ({ page }) => {
     test.setTimeout(240_000);
-    const project = await signUpWithSeededProject(page);
+    const seeded = await signUpWithSeededProject(page);
 
     const actual: Counts = {};
     const findingsByPage = new Map<string, TellFinding[]>();
     for (const keyPage of KEY_PAGES) {
-      await keyPage.open(page, project);
-      await settle(page);
+      await keyPage.open(page, seeded);
+      await settleWithoutHighlights(page);
       const findings = await measureTells(page);
       findingsByPage.set(keyPage.key, findings);
       if (process.env.TELLS_DEBUG)
@@ -161,7 +184,7 @@ test.describe("tells check", () => {
 
     const read = readUiBaseline();
     expect(read.errors).toEqual([]);
-    let baseline = read.baseline;
+    let baseline = { lint: read.baseline.lint, tells: rekeyTells(read.baseline.tells) };
     const mode = process.env.UI_BASELINE_UPDATE;
     if (mode !== undefined && mode !== "" && mode !== "1" && mode !== "init") {
       throw new Error(`UI_BASELINE_UPDATE must be 1 (lower counts) or init (also add legacy pages with no entry), got ${JSON.stringify(mode)}`);

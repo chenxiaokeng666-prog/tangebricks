@@ -57,7 +57,7 @@ The lint (`scripts/lint-studio-ui.ts`) reads every `.ts` and `.tsx` file under `
 
 The allowed heights and radii come from `tokens.json`, so adding a token there is how a new size becomes legal.
 
-The tells check (`e2e/tells.spec.ts`) renders `/_gallery` and each legacy page (its baseline key is still the old `/?nav=<page>` link, which now redirects to the page's own URL), and fails on:
+The tells check (`e2e/tells.spec.ts`) renders `/_gallery` and each legacy page at its own URL, keyed in the baseline by that URL's route (`/p/$project/<page>`, `/o/$org/connected`), and fails on:
 
 | Tell | What it measures |
 | --- | --- |
@@ -118,7 +118,7 @@ pnpm --filter @tangebricks/studio-web routes:check      # routeTree.gen.ts is cu
 - The checks pass while every count is at or below its baseline. They fail when a count grows or a new file/rule or page/tell pair appears, and the failure names the file and line, or the page and element.
 - The file may only shrink. `pnpm lint:studio-ui` compares it with the baseline at the base revision, and an added entry or a raised count fails. The base is `--base <rev>` (or `--base=<rev>`, or `UI_BASELINE_BASE`) when given; a named base that does not resolve, has no `ui-baseline.json` or holds one that does not parse fails the lint. Otherwise the base is the merge base with the pull request's target, then with `origin/main`, and the check is skipped with a message when neither has the file.
 - Until `ui-baseline.json` is on main, the default bases do not have it, so the shrink-only guard only runs when you set `UI_BASELINE_BASE=ui/studio-redesign`.
-- New code starts with none. Files under `src/ui/`, `src/design/`, `src/routes/` (except the legacy fallback routes `index.tsx` and `$.tsx`), `src/pages/` and `src/shell/` may not have lint entries. Only the legacy pages (`/?nav=...` and the Overview route, which still renders the legacy Overview) may have tells entries.
+- New code starts with none. Files under `src/ui/`, `src/design/`, `src/routes/` (except the legacy fallback route `index.tsx`, which shows the legacy shell to a user with no project yet), `src/pages/` and `src/shell/` may not have lint entries. Only the legacy pages (`/p/$project/<page>` and `/o/$org/connected`, which still render the legacy components) may have tells entries.
 - When you fix a legacy violation, lower the baseline in the same change: run `pnpm lint:studio-ui --update` for the lint, and `UI_BASELINE_UPDATE=1 npx playwright test apps/studio-web/e2e/tells.spec.ts` for the tells. Both only lower counts. They never add or raise one.
 - `UI_BASELINE_UPDATE=init` is different: it lowers counts and also adds today's counts for any legacy page that has no tells entry yet. It created the baseline. Do not use it to make a check pass. The tells spec fails on any other value of `UI_BASELINE_UPDATE`.
 - Never edit the file by hand to make a check pass. If you think a check is wrong, say so in the pull request.

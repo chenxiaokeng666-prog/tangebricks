@@ -16,7 +16,9 @@
  * Names tokens.css also defines are not repeated here, so each name has one value (story 7.1): text-primary,
  * text-secondary and text-muted take the token values; radius-sm, radius-md and radius-full come from the token radius
  * tiers (legacy `rounded`, 4px, became bare `rounded`, the 4px control radius). The old 56px top bar's height alias
- * went with it (7.7): the new top bar is the token topbar-height, 52px.
+ * went with it (7.7): the new top bar is the token topbar-height, 52px. Story 7.11 removed the aliases no page used any
+ * more (success, success-text, info, the base, left-panel-width and canvas-grid spacings, and the matching :root
+ * variables); every name left here still has a user in src/components.
  */
 @theme {
   --color-surface-base: #020617;
@@ -28,13 +30,6 @@
   --color-text-on-accent: #020617;
   --color-accent: #f59e0b;
   --color-accent-hover: #fbbf24;
-  --color-success: #10b981;
-  --color-success-text: #34d399;
-  --color-info: #38bdf8;
-
-  --spacing-base: 4px;
-  --spacing-left-panel-width: 256px;
-  --spacing-canvas-grid: 22px;
 
   --radius-lg: 8px;
   --radius-xl: 12px;
@@ -190,19 +185,6 @@
 
 :root {
   --surface-base: #020617;
-  --surface-canvas: #090d16;
-  --surface-raised: #0f172a;
-  --surface-control: #1e293b;
-  --border: #1e293b;
-  --border-strong: #334155;
-  --text-on-accent: #020617;
-  --accent: #f59e0b;
-  --accent-hover: #fbbf24;
-  --success: #10b981;
-  --success-text: #34d399;
-  --info: #38bdf8;
-  --left-panel-width: 256px;
-  --canvas-grid: 22px;
 }
 
 body {

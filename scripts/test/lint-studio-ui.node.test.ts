@@ -13,6 +13,7 @@ import {
   lowerBaseline,
   parseUiBaseline,
   readUiBaseline,
+  rekeyTells,
   serializeUiBaseline,
 } from "../lib/ui-baseline.ts";
 import type { UiBaseline } from "../lib/ui-baseline.ts";
@@ -206,30 +207,59 @@ describe("lint-studio-ui baseline", () => {
 
   test("only legacy pages may have baselined tells", () => {
     const dir = appWith({});
-    const ok = checkStudioUi({ appDir: dir, baseline: { lint: {}, tells: { "/?nav=data": { "small-text": 3 }, "/p/$project/overview": { emoji: 1 } } } });
+    const ok = checkStudioUi({
+      appDir: dir,
+      baseline: { lint: {}, tells: { "/p/$project/data": { "small-text": 3 }, "/p/$project/overview": { emoji: 1 }, "/o/$org/connected": { emoji: 1 } } },
+    });
     expect(ok.errors).toEqual([]);
     const refused = checkStudioUi({ appDir: dir, baseline: { lint: {}, tells: { "/_gallery": { emoji: 1 } } } });
     expect(refused.errors.join("\n")).toContain("Only legacy pages may have baselined tells");
+    // Story 7.11: the old `/?nav=` keys are gone from the file; a page is keyed by its own URL.
+    const oldKey = checkStudioUi({ appDir: dir, baseline: { lint: {}, tells: { "/?nav=data": { "small-text": 3 } } } });
+    expect(oldKey.errors.join("\n")).toContain("  /?nav=data");
   });
 
   test("a hand-added or raised entry, compared with the base revision's baseline, fails: the file may only shrink", () => {
     const dir = appWith({ "src/components/Legacy.tsx": legacy, "src/components/Other.tsx": `export const A = () => <div className="h-7" />;` });
     const previous: UiBaseline = {
       lint: { "src/components/Legacy.tsx": { "off-scale-height": 1, "off-scale-radius": 1, "url-access": 1 } },
-      tells: { "/?nav=data": { "small-text": 3 } },
+      tells: { "/p/$project/data": { "small-text": 3 } },
     };
     const handAdded: UiBaseline = {
       lint: { ...previous.lint, "src/components/Other.tsx": { "off-scale-height": 1 } },
-      tells: { "/?nav=data": { "small-text": 4 } },
+      tells: { "/p/$project/data": { "small-text": 4 } },
     };
     const result = checkStudioUi({ appDir: dir, baseline: handAdded, previous });
     const text = result.errors.join("\n");
     expect(text).toContain("The baseline may only shrink");
     expect(text).toContain("lint  src/components/Other.tsx  off-scale-height: 1 (was 0)");
-    expect(text).toContain("tells  /?nav=data  small-text: 4 (was 3)");
+    expect(text).toContain("tells  /p/$project/data  small-text: 4 (was 3)");
 
-    const shrunk: UiBaseline = { lint: previous.lint, tells: { "/?nav=data": { "small-text": 2 } } };
+    const shrunk: UiBaseline = { lint: previous.lint, tells: { "/p/$project/data": { "small-text": 2 } } };
     expect(baselineGrowth(previous.tells, shrunk.tells)).toEqual([]);
+  });
+
+  test("a base revision's old `/?nav=` tells keys are read as the pages' own URLs (story 7.11)", () => {
+    const old = {
+      "/?nav=data": { "small-text": 3 },
+      "/?nav=connected": { emoji: 1 },
+      "/?nav=overview": { emoji: 6 },
+      // The retired bare 7.1 frame: the Overview measured under `/?nav=overview` replaces it.
+      "/p/$project/overview": { emoji: 5 },
+      "/_gallery": { emoji: 1 },
+    };
+    expect(rekeyTells(old)).toEqual({
+      "/p/$project/data": { "small-text": 3 },
+      "/o/$org/connected": { emoji: 1 },
+      "/p/$project/overview": { emoji: 6 },
+      "/_gallery": { emoji: 1 },
+    });
+    const dir = appWith({});
+    const previous: UiBaseline = { lint: {}, tells: old };
+    const rekeyed = checkStudioUi({ appDir: dir, baseline: { lint: {}, tells: { "/p/$project/data": { "small-text": 3 } } }, previous });
+    expect(rekeyed.errors).toEqual([]);
+    const raised = checkStudioUi({ appDir: dir, baseline: { lint: {}, tells: { "/p/$project/data": { "small-text": 4 } } }, previous });
+    expect(raised.errors.join("\n")).toContain("tells  /p/$project/data  small-text: 4 (was 3)");
   });
 
   test("the baseline file round-trips sorted, and invalid counts are refused", () => {

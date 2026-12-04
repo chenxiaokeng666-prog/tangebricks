@@ -31,10 +31,11 @@ const COMMENT =
 
 /**
  * New code starts with zero baseline entries (story 7.2): files under these folders of apps/studio-web may not appear
- * in the lint section, except the legacy fallback routes, which render the legacy app. Story 7.7 added src/shell/.
+ * in the lint section, except the legacy fallback route, which renders the legacy shell for a user with no project yet.
+ * Story 7.7 added src/shell/. Story 7.11 dropped `src/routes/$.tsx`, which renders the not-found page now.
  */
 const NEW_CODE_DIRS = ["src/ui/", "src/design/", "src/routes/", "src/pages/", "src/shell/"];
-const LEGACY_FALLBACK_ROUTES = new Set(["src/routes/index.tsx", "src/routes/$.tsx"]);
+const LEGACY_FALLBACK_ROUTES = new Set(["src/routes/index.tsx"]);
 
 export function isNewCodeFile(file: string): boolean {
   const f = file.replace(/\\/g, "/");
@@ -42,12 +43,45 @@ export function isNewCodeFile(file: string): boolean {
 }
 
 /**
- * Pages whose tells may be baselined: the legacy app's pages (`/?nav=<page>`) and the Overview route, which still
- * renders the legacy Overview component inside its token frame (until epic 8). Every other page, the gallery included,
- * starts with none.
+ * The legacy pages' tells keys (story 7.11): each page's own URL (story 7.8), keyed by the old `/?nav=<page>` link it
+ * was measured under before. A baseline written with the old keys (the base revision's, for the shrink-only check)
+ * is read through `rekeyTells`.
+ */
+const LEGACY_TELLS_KEYS: Readonly<Record<string, string>> = {
+  "/?nav=overview": "/p/$project/overview",
+  "/?nav=bricks": "/p/$project/bricks",
+  "/?nav=data": "/p/$project/data",
+  "/?nav=workflows": "/p/$project/workflows",
+  "/?nav=connections": "/p/$project/connections",
+  "/?nav=history": "/p/$project/history",
+  "/?nav=connected": "/o/$org/connected",
+};
+const LEGACY_TELLS_PAGES = new Set(Object.values(LEGACY_TELLS_KEYS));
+
+/**
+ * Pages whose tells may be baselined: the legacy pages, which still render the legacy components (until their page
+ * epics). Every other page, the gallery included, starts with none.
  */
 export function isLegacyTellsPage(page: string): boolean {
-  return page.startsWith("/?nav=") || page === "/p/$project/overview";
+  return LEGACY_TELLS_PAGES.has(page);
+}
+
+/**
+ * Tells counts with each old `/?nav=<page>` key moved to the page's own URL. A moved entry replaces what the URL key
+ * held: `/p/$project/overview` was the bare 7.1 frame's key, a page that is retired, and the Overview measured under
+ * `/?nav=overview` is what that URL shows now.
+ */
+export function rekeyTells(tells: Counts): Counts {
+  const out: Counts = {};
+  for (const [page, rules] of Object.entries(tells)) {
+    if (page in LEGACY_TELLS_KEYS) continue;
+    out[page] = rules;
+  }
+  for (const [page, rules] of Object.entries(tells)) {
+    const key = LEGACY_TELLS_KEYS[page];
+    if (key !== undefined) out[key] = rules;
+  }
+  return out;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
