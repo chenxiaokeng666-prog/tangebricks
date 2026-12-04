@@ -1,5 +1,6 @@
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { QueryClient } from "@tanstack/react-query";
+import { connection, isNetworkFailure } from "./sync-status.ts";
 import type {
   BlueprintState,
   ProposalRecord,
@@ -16,6 +17,23 @@ import type {
   StudioUser,
   WorkflowDefinition,
 } from "./types.ts";
+
+/**
+ * Every request Studio makes to its server goes through here (story 7.9), so the connection monitor hears about it: an
+ * HTTP answer of any status means the server is reachable, and a fetch that rejects with no response (a TypeError, not
+ * an abort) is a network failure that can make Studio say Offline. A 5xx is an answer, never offline.
+ */
+export async function studioFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await globalThis.fetch(input, init);
+  } catch (error) {
+    if (isNetworkFailure(error)) connection.requestFailed();
+    throw error;
+  }
+  connection.reached();
+  return res;
+}
 
 export function createStudioQueryClient(): QueryClient {
   return new QueryClient({
@@ -37,7 +55,7 @@ export type SessionCheck = { status: "signed-in"; user: StudioUser; orgs: Studio
 export async function fetchAuthMe(): Promise<SessionCheck> {
   let res: Response;
   try {
-    res = await fetch("/api/auth/me", { credentials: "include" });
+    res = await studioFetch("/api/auth/me", { credentials: "include" });
   } catch (error) {
     return { status: "unreachable", detail: error instanceof Error ? error.message : String(error) };
   }
@@ -64,7 +82,7 @@ export async function fetchAuthMe(): Promise<SessionCheck> {
 }
 
 export async function signInWithEmail(input: { email: string; password: string }): Promise<{ user: StudioUser }> {
-  const res = await fetch("/api/auth/sign-in/email", {
+  const res = await studioFetch("/api/auth/sign-in/email", {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -88,7 +106,7 @@ export async function signInWithEmail(input: { email: string; password: string }
 }
 
 export async function signUpWithEmail(input: { name: string; email: string; password: string }): Promise<{ user: StudioUser }> {
-  const res = await fetch("/api/auth/sign-up/email", {
+  const res = await studioFetch("/api/auth/sign-up/email", {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -117,7 +135,7 @@ export async function signUpWithEmail(input: { name: string; email: string; pass
  * caller keeps the user signed in rather than pretend.
  */
 export async function signOutSession(): Promise<void> {
-  const res = await fetch("/api/auth/sign-out", {
+  const res = await studioFetch("/api/auth/sign-out", {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -130,7 +148,7 @@ export async function signOutSession(): Promise<void> {
 }
 
 export async function fetchStudioOrgs(): Promise<StudioOrg[]> {
-  const res = await fetch("/api/orgs", { credentials: "include" });
+  const res = await studioFetch("/api/orgs", { credentials: "include" });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
       error?: { message?: string };
@@ -143,7 +161,7 @@ export async function fetchStudioOrgs(): Promise<StudioOrg[]> {
 }
 
 export async function fetchStudioProjects(): Promise<StudioProjectSummary[]> {
-  const res = await fetch("/api/projects", { credentials: "include" });
+  const res = await studioFetch("/api/projects", { credentials: "include" });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
       error?: { message?: string };
@@ -165,7 +183,7 @@ export async function createOrgProject(
   state: BlueprintState;
   readiness?: ReadinessResult;
 }> {
-  const res = await fetch(`/api/orgs/${encodeURIComponent(orgId)}/projects`, {
+  const res = await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/projects`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -210,7 +228,7 @@ export async function importProjectBundle(
     ...blueprint,
     project,
   };
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/import`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/import`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -244,7 +262,7 @@ export async function fetchProjectDetail(project: string): Promise<{
   readiness: ReadinessResult;
   revisions?: RevisionSummary[];
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -262,7 +280,7 @@ export async function fetchProjectDetail(project: string): Promise<{
 
 export async function fetchProjectRevisions(project: string, limit = 50): Promise<RevisionSummary[]> {
   try {
-    const res = await fetch(`/api/projects/${encodeURIComponent(project)}/revisions?limit=${limit}`, { credentials: "include" });
+    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/revisions?limit=${limit}`, { credentials: "include" });
     if (!res.ok) return [];
     const data = (await res.json()) as { revisions?: RevisionSummary[] };
     return data.revisions ?? [];
@@ -272,7 +290,7 @@ export async function fetchProjectRevisions(project: string, limit = 50): Promis
 }
 
 export async function fetchProjectDiff(project: string, fromRev: number, toRev: number): Promise<SemanticDiffPayload> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/diff?from=${fromRev}&to=${toRev}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/diff?from=${fromRev}&to=${toRev}`, { credentials: "include" });
   if (!res.ok) {
     throw new Error(`Failed to load diff r${fromRev}..r${toRev} (${res.status})`);
   }
@@ -321,7 +339,7 @@ export async function commitProjectOps(
     summary?: string;
   },
 ): Promise<CommitOpsResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/ops`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/ops`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -360,7 +378,7 @@ export async function fetchProjectRevisionState(
   semanticHash: string;
   readiness: ReadinessResult;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/revisions/${revision}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/revisions/${revision}`, { credentials: "include" });
   if (!res.ok) {
     throw new Error(`Failed to load revision r${revision} (${res.status})`);
   }
@@ -374,7 +392,7 @@ export async function fetchProjectRevisionState(
 }
 
 export async function revertProjectToRevision(project: string, targetRevision: number, baseRevision?: number): Promise<CommitOpsResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/revert`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/revert`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -394,7 +412,7 @@ export async function revertProjectToRevision(project: string, targetRevision: n
 }
 
 export async function fetchProjectSecrets(project: string): Promise<StudioSecretMetadata[]> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/secrets`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/secrets`, { credentials: "include" });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
       error?: { message?: string };
@@ -429,7 +447,7 @@ export interface UpsertSecretResponse {
 }
 
 export async function upsertProjectSecret(project: string, input: UpsertSecretInput): Promise<UpsertSecretResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/secrets`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/secrets`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -456,7 +474,7 @@ export interface DeleteSecretResponse {
 
 export async function deleteProjectSecret(project: string, ref: string, unbind = true): Promise<DeleteSecretResponse> {
   const url = `/api/projects/${encodeURIComponent(project)}/secrets/${encodeURIComponent(ref)}${unbind ? "?unbind=true" : ""}`;
-  const res = await fetch(url, {
+  const res = await studioFetch(url, {
     method: "DELETE",
     credentials: "include",
   });
@@ -474,7 +492,7 @@ export async function fetchProjectConnections(project: string): Promise<{
   connections: StudioSecretMetadata[];
   connectionRequests: StudioConnectionRequest[];
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/connections`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections`, { credentials: "include" });
   if (!res.ok) {
     return { connections: [], connectionRequests: [] };
   }
@@ -498,7 +516,7 @@ export async function testProjectConnection(
   lastCheckedAt: string;
   keyHint?: string;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/connections/${encodeURIComponent(ref)}/test`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections/${encodeURIComponent(ref)}/test`, {
     method: "POST",
     credentials: "include",
   });
@@ -529,7 +547,7 @@ export async function reauthorizeProjectConnection(
   authorizeUrl?: string;
   state?: string;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/connections/${encodeURIComponent(ref)}/reauthorize`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections/${encodeURIComponent(ref)}/reauthorize`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -586,7 +604,7 @@ export interface RunNodeTestStepInput {
 }
 
 export async function runNodeTestStep(project: string, workflowId: string, nodeId: string, body: RunNodeTestStepInput): Promise<TestStepResponse> {
-  const res = await fetch(
+  const res = await studioFetch(
     `/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/test-step`,
     {
       method: "POST",
@@ -655,7 +673,7 @@ export interface TriggerWorkflowRunInput {
 }
 
 export async function triggerWorkflowRun(project: string, workflowId: string, body: TriggerWorkflowRunInput = {}): Promise<WorkflowRunApiResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/runs`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/runs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -685,7 +703,7 @@ export async function fetchTelemetryEvents(project: string, params: { after?: nu
   if (params.runId) search.set("runId", params.runId);
   if (params.limit !== undefined) search.set("limit", String(params.limit));
   const qs = search.toString();
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/telemetry/events${qs ? `?${qs}` : ""}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/telemetry/events${qs ? `?${qs}` : ""}`, { credentials: "include" });
   if (!res.ok) {
     throw new Error(`Failed to fetch telemetry events (${res.status})`);
   }
@@ -747,7 +765,7 @@ export async function fetchProjectRuns(project: string, filters: RunHistoryFilte
   if (filters.limit !== undefined) search.set("limit", String(filters.limit));
 
   const qs = search.toString();
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/runs${qs ? `?${qs}` : ""}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs${qs ? `?${qs}` : ""}`, { credentials: "include" });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
       error?: { message?: string };
@@ -771,7 +789,7 @@ export interface RunReplayDetailResponse {
 }
 
 export async function fetchProjectRunDetail(project: string, runId: string, env: "preview" | "production" = "preview"): Promise<RunReplayDetailResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/runs/${encodeURIComponent(runId)}?env=${encodeURIComponent(env)}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs/${encodeURIComponent(runId)}?env=${encodeURIComponent(env)}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -797,7 +815,7 @@ export interface WorkflowPinsResponse {
 }
 
 export async function fetchWorkflowPins(project: string, workflowId: string): Promise<WorkflowPinsResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/pins`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/pins`, { credentials: "include" });
   if (!res.ok) {
     throw new Error(`Failed to fetch pinned outputs (${res.status})`);
   }
@@ -817,12 +835,15 @@ export async function pinWorkflowNodeOutput(
   pin: PinnedNodeOutputRecord;
   pinnedOutputs: Record<string, PinnedNodeOutputRecord>;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/pin`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify(body),
-  });
+  const res = await studioFetch(
+    `/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/pin`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(body),
+    },
+  );
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
       error?: { message?: string };
@@ -851,10 +872,13 @@ export async function unpinWorkflowNodeOutput(
   nodeId: string;
   pinnedOutputs: Record<string, PinnedNodeOutputRecord>;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/pin`, {
-    method: "DELETE",
-    credentials: "include",
-  });
+  const res = await studioFetch(
+    `/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/pin`,
+    {
+      method: "DELETE",
+      credentials: "include",
+    },
+  );
   if (!res.ok) {
     throw new Error(`Failed to unpin node output (${res.status})`);
   }
@@ -876,7 +900,7 @@ export async function rerunWorkflowFromNode(
     env?: "preview" | "production";
   },
 ): Promise<WorkflowRunApiResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/runs/${encodeURIComponent(runId)}/rerun`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs/${encodeURIComponent(runId)}/rerun`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1030,7 +1054,7 @@ export const DEFAULT_CLOUDFLARE_TEMPLATE_URL =
   "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22queues%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&name=Tangebricks+Studio+Deploy";
 
 export async function fetchCloudflareTokenTemplate(orgId: string): Promise<CloudflareTemplateUrlPayload> {
-  const res = await fetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/template-url`, { credentials: "include" });
+  const res = await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/template-url`, { credentials: "include" });
   if (!res.ok) {
     throw new Error(`Failed to fetch Cloudflare token template (${res.status})`);
   }
@@ -1067,7 +1091,7 @@ export async function fetchProjectEnvironments(
   sandbox?: StudioSandboxSummaryPayload | null;
 }> {
   const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments${qs}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments${qs}`, { credentials: "include" });
   if (!res.ok) {
     throw new Error(`Failed to fetch project environments (${res.status})`);
   }
@@ -1136,7 +1160,7 @@ export interface UpgradeReviewPayload {
 
 export async function fetchEnvironmentUpgrades(project: string, envName: string, orgId?: string): Promise<EnvironmentUpgradesPayload> {
   const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/upgrades${qs}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/upgrades${qs}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -1182,7 +1206,7 @@ export async function deployProjectToSandbox(
   expiresAt: string;
   sandbox: StudioSandboxSummaryPayload;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/sandbox/deploy`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox/deploy`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1246,7 +1270,7 @@ export async function promoteSandboxToByoc(
   environment: ProjectDeployEnvironmentRecord;
   token: CloudflareTokenMetadataSummary;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/sandbox/promote-to-byoc`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox/promote-to-byoc`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1295,7 +1319,7 @@ export async function postCloudflareFunnelEvent(
   },
 ): Promise<void> {
   try {
-    await fetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/funnel-event`, {
+    await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/funnel-event`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       credentials: "include",
@@ -1340,7 +1364,7 @@ export async function verifyAndSaveCloudflareToken(
       };
     }
 > {
-  const res = await fetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/verify-and-save`, {
+  const res = await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/verify-and-save`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1397,7 +1421,7 @@ export async function recheckCloudflareToken(
   token: CloudflareTokenMetadataSummary;
   verification: CloudflareVerificationReportPayload;
 }> {
-  const res = await fetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}/recheck`, {
+  const res = await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}/recheck`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1424,7 +1448,7 @@ export async function disconnectCloudflareToken(
   cloudflareDashboardUrl: string;
   workersKeepRunningMessage?: string;
 }> {
-  const res = await fetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}`, {
+  const res = await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}`, {
     method: "DELETE",
     credentials: "include",
   });
@@ -1664,7 +1688,7 @@ export async function fetchEnvironmentDeployPlan(
     acknowledgeUpgrades?: string[];
   } = {},
 ): Promise<DeployPlanPayload> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/plan`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/plan`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1692,7 +1716,7 @@ export async function executeEnvironmentDeploy(
     acknowledgeUpgrades?: string[];
   } = {},
 ): Promise<DeployExecutionResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/deploy`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/deploy`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1734,7 +1758,7 @@ export async function promoteEnvironmentDeployment(
     acknowledgeUpgrades?: string[];
   } = {},
 ): Promise<DeployExecutionResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/promote`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/promote`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1785,7 +1809,7 @@ export async function checkProjectEnvironmentDrift(
   driftReport: DriftReportPayload;
   environment: ProjectDeployEnvironmentRecord;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/check-drift`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/check-drift`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -1893,7 +1917,7 @@ export async function rollbackProjectEnvironment(
     acknowledgeUpgrades?: string[];
   },
 ): Promise<RollbackExecutionResponse> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/rollback`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/rollback`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2039,7 +2063,7 @@ async function throwDataBrowserReadError(res: Response, fallback: string): Promi
 
 export async function fetchDataBrowserWorkspaces(project: string, envName: "preview" | "production", orgId?: string): Promise<DataBrowserWorkspacesResponse> {
   const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/workspaces${qs}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/workspaces${qs}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -2057,7 +2081,7 @@ export async function fetchDataBrowserTables(
   if (params.workspaceId) search.set("workspaceId", params.workspaceId);
   if (params.orgId) search.set("orgId", params.orgId);
   const qs = search.toString();
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/tables${qs ? `?${qs}` : ""}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/tables${qs ? `?${qs}` : ""}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -2095,7 +2119,7 @@ export async function fetchDataBrowserRows(
   if (params.limit !== undefined) search.set("limit", String(params.limit));
   if (params.offset !== undefined) search.set("offset", String(params.offset));
 
-  const res = await fetch(
+  const res = await studioFetch(
     `/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/tables/${encodeURIComponent(tableName)}/rows?${search.toString()}`,
     { credentials: "include" },
   );
@@ -2120,7 +2144,7 @@ export async function mutateDataBrowserRow(
   },
 ): Promise<DataBrowserWriteResponse> {
   const rowSuffix = input.rowId && (input.method === "PATCH" || input.method === "DELETE") ? `/${encodeURIComponent(input.rowId)}` : "";
-  const res = await fetch(
+  const res = await studioFetch(
     `/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/tables/${encodeURIComponent(tableName)}/rows${rowSuffix}`,
     {
       method: input.method,
@@ -2168,9 +2192,12 @@ export async function fetchDataBrowserAuditLog(
   if (params.tableName) search.set("tableName", params.tableName);
   if (params.orgId) search.set("orgId", params.orgId);
   const qs = search.toString();
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/audit-log${qs ? `?${qs}` : ""}`, {
-    credentials: "include",
-  });
+  const res = await studioFetch(
+    `/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/audit-log${qs ? `?${qs}` : ""}`,
+    {
+      credentials: "include",
+    },
+  );
   if (!res.ok) {
     throw new Error(`Failed to load data browser audit log (${res.status})`);
   }
@@ -2238,7 +2265,7 @@ export async function fetchWorkspaceLedger(
   if (params.cursor) search.set("cursor", params.cursor);
   if (params.limit !== undefined) search.set("limit", String(params.limit));
   if (params.orgId) search.set("orgId", params.orgId);
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/ledger?${search.toString()}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/ledger?${search.toString()}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -2330,7 +2357,7 @@ export async function fetchEnvironmentLogs(
     search.set("orgId", params.orgId);
   }
   const qs = search.toString();
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/logs${qs ? `?${qs}` : ""}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/logs${qs ? `?${qs}` : ""}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -2435,7 +2462,7 @@ export async function fetchEnvironmentHealth(
   if (params.now) search.set("now", params.now);
   if (params.orgId) search.set("orgId", params.orgId);
 
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/health?${search.toString()}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/health?${search.toString()}`, {
     credentials: "include",
   });
   if (!res.ok) {
@@ -2489,7 +2516,7 @@ export async function fetchProjectProposals(project: string, status?: ProposalSt
     const search = new URLSearchParams();
     if (status) search.set("status", status);
     const qs = search.toString();
-    const res = await fetch(`/api/projects/${encodeURIComponent(project)}/proposals${qs ? `?${qs}` : ""}`, { credentials: "include" });
+    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/proposals${qs ? `?${qs}` : ""}`, { credentials: "include" });
     if (!res.ok) {
       return [];
     }
@@ -2521,7 +2548,7 @@ export async function acceptProjectProposal(
       issues?: Array<{ code: string; path: string; message: string; suggestedFix?: string }>;
     }
 > {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/proposals/${encodeURIComponent(proposalId)}/accept`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/proposals/${encodeURIComponent(proposalId)}/accept`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2563,7 +2590,7 @@ export async function rejectProjectProposal(
   proposal: ProposalRecord;
   revision: number;
 }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/proposals/${encodeURIComponent(proposalId)}/reject`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/proposals/${encodeURIComponent(proposalId)}/reject`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2597,7 +2624,7 @@ export async function fetchProjectActivity(
     if (filters.window) search.set("window", filters.window);
     if (filters.limit !== undefined) search.set("limit", String(filters.limit));
     const qs = search.toString();
-    const res = await fetch(`/api/projects/${encodeURIComponent(project)}/activity${qs ? `?${qs}` : ""}`, { credentials: "include" });
+    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/activity${qs ? `?${qs}` : ""}`, { credentials: "include" });
     if (!res.ok) {
       return {
         project,
@@ -2637,7 +2664,7 @@ export async function downloadProjectOpenApiSpec(
   const url = getProjectOpenApiUrl(project, rev);
   const filename = `${project}-openapi.json`;
   try {
-    const res = await fetch(url, { credentials: "include" });
+    const res = await studioFetch(url, { credentials: "include" });
     if (!res.ok) {
       return { ok: false, spec: null, url, filename };
     }
@@ -2698,7 +2725,7 @@ export async function fetchProjectAuditLogs(project: string, params: { action?: 
     if (params.actor) search.set("actor", params.actor);
     if (params.limit !== undefined) search.set("limit", String(params.limit));
     const qs = search.toString();
-    const res = await fetch(`/api/projects/${encodeURIComponent(project)}/audit-logs${qs ? `?${qs}` : ""}`, { credentials: "include" });
+    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/audit-logs${qs ? `?${qs}` : ""}`, { credentials: "include" });
     if (!res.ok) {
       return [];
     }
@@ -2732,7 +2759,7 @@ export async function fetchProjectRetentionSettings(project: string): Promise<Pr
     updatedBy: null,
   };
   try {
-    const res = await fetch(`/api/projects/${encodeURIComponent(project)}/settings/retention`, { credentials: "include" });
+    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/settings/retention`, { credentials: "include" });
     if (!res.ok) {
       return fallback;
     }
@@ -2767,7 +2794,7 @@ export async function updateProjectRetentionSettings(
     additionalRedactKeys?: string[];
   },
 ): Promise<ProjectRetentionSettingsPayload> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/settings/retention`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/settings/retention`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2810,7 +2837,7 @@ export interface ApprovalRequestRecord {
 export async function fetchProjectApprovals(project: string, status?: ApprovalRequestStatus): Promise<ApprovalRequestRecord[]> {
   try {
     const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-    const res = await fetch(`/api/projects/${encodeURIComponent(project)}/approvals${qs}`, {
+    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals${qs}`, {
       credentials: "include",
     });
     if (!res.ok) return [];
@@ -2827,7 +2854,7 @@ export async function decideProjectApproval(
   approvalId: string,
   decision: "approve" | "reject",
 ): Promise<{ ok: true; approval: ApprovalRequestRecord } | { ok: false; status: number; code: string; message: string }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/approvals/${encodeURIComponent(approvalId)}/${decision}`, {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals/${encodeURIComponent(approvalId)}/${decision}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2919,7 +2946,7 @@ async function readJsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
 const orgPath = (orgId: string) => `/api/orgs/${encodeURIComponent(orgId)}`;
 
 export async function fetchOrgCloudflareTokens(orgId: string): Promise<CloudflareTokenMetadataSummary[]> {
-  const res = await fetch(`${orgPath(orgId)}/cloudflare-tokens`, { credentials: "include" });
+  const res = await studioFetch(`${orgPath(orgId)}/cloudflare-tokens`, { credentials: "include" });
   return (await readJsonOrThrow<{ tokens: CloudflareTokenMetadataSummary[] }>(res, "Failed to load Cloudflare tokens")).tokens ?? [];
 }
 
@@ -2931,7 +2958,7 @@ export async function saveAnalyticsToken(
   orgId: string,
   body: { accountId: string; accountName?: string; token: string },
 ): Promise<CloudflareTokenMetadataSummary> {
-  const res = await fetch(`${orgPath(orgId)}/cloudflare-tokens`, {
+  const res = await studioFetch(`${orgPath(orgId)}/cloudflare-tokens`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2941,7 +2968,7 @@ export async function saveAnalyticsToken(
 }
 
 export async function fetchConnectedProjects(orgId: string): Promise<ConnectedProjectSummary[]> {
-  const res = await fetch(`${orgPath(orgId)}/connected-projects`, { credentials: "include" });
+  const res = await studioFetch(`${orgPath(orgId)}/connected-projects`, { credentials: "include" });
   return (await readJsonOrThrow<{ projects: ConnectedProjectSummary[] }>(res, "Failed to load connected projects")).projects ?? [];
 }
 
@@ -2949,7 +2976,7 @@ export async function createConnectedProject(
   orgId: string,
   body: { name: string; baseUrl: string; statusKey: string; tokenRef: string; dataset: string },
 ): Promise<ConnectedProjectSummary> {
-  const res = await fetch(`${orgPath(orgId)}/connected-projects`, {
+  const res = await studioFetch(`${orgPath(orgId)}/connected-projects`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2967,7 +2994,7 @@ export async function updateConnectedProjectSecrets(
   id: string,
   body: { statusKey?: string; tokenRef?: string },
 ): Promise<ConnectedProjectSummary> {
-  const res = await fetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}`, {
+  const res = await studioFetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     credentials: "include",
@@ -2977,12 +3004,12 @@ export async function updateConnectedProjectSecrets(
 }
 
 export async function deleteConnectedProject(orgId: string, id: string): Promise<void> {
-  const res = await fetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "include" });
+  const res = await studioFetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "include" });
   await readJsonOrThrow<{ ok: true }>(res, "Failed to remove the connected project");
 }
 
 export async function fetchConnectedProjectOverview(orgId: string, id: string, window: ConnectedProjectWindow): Promise<ConnectedProjectOverview> {
-  const res = await fetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}/overview?window=${encodeURIComponent(window)}`, {
+  const res = await studioFetch(`${orgPath(orgId)}/connected-projects/${encodeURIComponent(id)}/overview?window=${encodeURIComponent(window)}`, {
     credentials: "include",
   });
   return readJsonOrThrow<ConnectedProjectOverview>(res, "Failed to load the overview");
@@ -3058,7 +3085,7 @@ async function postIntegrationImport<T>(project: string, route: "preview" | "pro
   const src = body.source;
   const res =
     src.kind === "upload"
-      ? await fetch(
+      ? await studioFetch(
           `${path}?${new URLSearchParams({
             app: body.app,
             ...(src.filename ? { filename: src.filename } : {}),
@@ -3069,7 +3096,7 @@ async function postIntegrationImport<T>(project: string, route: "preview" | "pro
           }).toString()}`,
           { method: "POST", headers: { "content-type": "application/octet-stream" }, credentials: "include", body: src.text },
         )
-      : await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, credentials: "include", body: JSON.stringify(body) });
+      : await studioFetch(path, { method: "POST", headers: { "content-type": "application/json" }, credentials: "include", body: JSON.stringify(body) });
   const data = (await res.json().catch(() => null)) as (Record<string, unknown> & { error?: { code?: string; message?: string } }) | null;
   if (!res.ok || !data) {
     throw new IntegrationImportApiError(data?.error?.code ?? "IMPORT_FAILED", data?.error?.message ?? `Import request failed (${res.status})`, res.status);

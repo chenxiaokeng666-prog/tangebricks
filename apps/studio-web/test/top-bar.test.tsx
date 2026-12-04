@@ -285,10 +285,12 @@ describe("the top bar in the shell", () => {
     const controls = [...bar.querySelectorAll("button, a[href], input, select")].map((el) => el.getAttribute("data-testid"));
     expect(controls).toEqual(["project-switcher", "env-chip", "topbar-search", "deploy-button", "account-menu-trigger"]);
     expect(screen.getByTestId("legacy-page-toolbar")).toBeTruthy();
-    expect(LEGACY_PAGE_TOOLBAR_ITEMS).toEqual(["undo", "redo", "follow-ai", "sync", "presence"]);
-    for (const id of ["undo-button", "redo-button", "follow-ai-toggle", "sync-status-chip", "presence-indicator"]) {
+    // Story 7.9: sync status left the strip for the environment chip.
+    expect(LEGACY_PAGE_TOOLBAR_ITEMS).toEqual(["undo", "redo", "follow-ai", "presence"]);
+    for (const id of ["undo-button", "redo-button", "follow-ai-toggle", "presence-indicator"]) {
       expect(within(screen.getByTestId("legacy-page-toolbar")).getByTestId(id)).toBeTruthy();
     }
+    expect(screen.queryByTestId("sync-status-chip")).toBeNull();
   });
 
   it("picking Production puts ?env=production in the URL; Preview takes it out", async () => {

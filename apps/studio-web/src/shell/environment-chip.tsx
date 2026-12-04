@@ -1,8 +1,9 @@
 import { ArrowCircleUpIcon, ClockCounterClockwiseIcon, CloudArrowUpIcon, ListChecksIcon, WarningIcon } from "@phosphor-icons/react";
 import type { Ref } from "react";
 import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
+import type { SyncStatus } from "../types.ts";
 import { EnvironmentSwitcher } from "../ui/environment-switcher.tsx";
-import type { EnvironmentId, EnvironmentOption, EnvironmentSection } from "../ui/environment-switcher.tsx";
+import type { EnvironmentId, EnvironmentOption, EnvironmentSection, SyncMarker } from "../ui/environment-switcher.tsx";
 import type { MenuAction } from "../ui/menu.tsx";
 import type { Status } from "../ui/tag.tsx";
 
@@ -55,6 +56,8 @@ export function summarizeEnvironment(
   return { liveRevision: live, changes: changesNotLive(behind), status: behind === 0 ? "ok" : "warn" };
 }
 
+const SYNC_MARKER: Record<SyncStatus, SyncMarker | undefined> = { Saved: undefined, Saving: "saving", Offline: "offline" };
+
 const NAMES: Record<EnvironmentId, string> = { preview: "Preview", production: "Production", sandbox: "Sandbox" };
 
 function environmentOptions(environments: EnvironmentRecord[], sandbox: SandboxRecord | null, currentRevision: number): EnvironmentOption[] {
@@ -97,6 +100,8 @@ export interface EnvironmentChipProps {
   sandbox: SandboxRecord | null;
   upgrade: UpgradeSignal | null;
   currentRevision: number;
+  /** Story 7.9: the store's sync status; Saved shows nothing extra on the chip. */
+  syncStatus?: SyncStatus;
   /** Readiness, as the old badge counted it. */
   ready: boolean;
   issueCount: number;
@@ -161,6 +166,7 @@ export function EnvironmentChip({
   sandbox,
   upgrade,
   currentRevision,
+  syncStatus = "Saved",
   ready,
   issueCount,
   issuesOpen,
@@ -226,6 +232,7 @@ export function EnvironmentChip({
       liveRevision={summary.liveRevision}
       changes={summary.changes}
       status={summary.status}
+      sync={SYNC_MARKER[syncStatus]}
       sections={sections}
       triggerRef={triggerRef}
       triggerData={{
@@ -233,6 +240,7 @@ export function EnvironmentChip({
         "data-env": selected,
         "data-current-revision": `r${currentRevision}`,
         "data-live-revision": summary.liveRevision === null ? "" : `r${summary.liveRevision}`,
+        "data-sync": syncStatus.toLowerCase(),
       }}
     />
   );

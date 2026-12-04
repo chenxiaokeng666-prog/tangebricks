@@ -13,7 +13,8 @@ const BAR = '[data-testid="studio-topbar"]';
 const CONTROLS = ["project-switcher", "env-chip", "topbar-search", "deploy-button", "account-menu-trigger"];
 const SIGNALS = ["env-menu-sandbox", "env-menu-upgrades", "env-menu-drift", "env-menu-revision", "env-menu-readiness"];
 const ENVIRONMENTS = ["environment-option-preview", "environment-option-production", "environment-option-sandbox"];
-const TOOLBAR = ["undo-button", "redo-button", "follow-ai-toggle", "sync-status-chip", "presence-indicator"];
+// Story 7.9: sync status left the strip for the environment chip.
+const TOOLBAR = ["undo-button", "redo-button", "follow-ai-toggle", "presence-indicator"];
 
 // Every state the gallery shows for the shell (src/pages/gallery/shell.tsx).
 const SHELL_STATES: Record<string, string[]> = {
@@ -77,7 +78,7 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
     await expect(page.getByTestId("new-project-button")).toBeVisible();
     await closeMenu(page);
 
-    // the legacy page toolbar: exactly undo, redo, Follow AI, sync status and presence
+    // the legacy page toolbar: exactly undo, redo, Follow AI and presence
     const toolbar = page.getByTestId("legacy-page-toolbar");
     await expect(toolbar).toBeVisible();
     const items = await toolbar.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>("[data-testid]")).map((item) => item.dataset.testid));

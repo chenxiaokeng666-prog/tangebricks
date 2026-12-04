@@ -93,7 +93,9 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     expect(fetchSpy).toHaveBeenCalled();
     // Story 7.7: the role is in the account menu, beside the org; nothing is live yet.
     expect(screen.getByTestId("env-chip").textContent).toContain("Preview · Not deployed");
-    expect(screen.getByTestId("sync-status-chip").textContent).toContain("Live");
+    // Story 7.9: saved and connected, the chip says nothing more and there is no offline banner.
+    expect(screen.getByTestId("env-chip").getAttribute("data-sync")).toBe("saved");
+    expect(screen.queryByTestId("offline-banner")).toBeNull();
     await openMenu("account-menu-trigger");
     expect(screen.getByTestId("account-org-org_acme").textContent).toContain("Owner");
   });

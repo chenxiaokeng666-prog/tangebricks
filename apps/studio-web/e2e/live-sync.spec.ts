@@ -15,7 +15,7 @@ test.describe("Story 2.7: Live WebSocket Sync (p95 <= 2,000 ms), Author Badges, 
     await page.getByTestId("auth-submit-button").click();
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("sync-status-chip")).toContainText("Live");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-sync", "saved");
 
     // Select the live-sync-proj project
     await pickProject(page, "live-sync-proj");

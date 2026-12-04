@@ -64,7 +64,8 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await signInAsAlice(page);
 
     // Non-color status indicators check (icon + text label on readiness & sync pills)
-    await expect(page.getByTestId("sync-status-chip")).toContainText(/Live|Connecting|Offline/);
+    // Story 7.9: the sync status is on the environment chip, in words when there is something to say.
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-sync", /saved|saving|offline/);
     await openEnvironmentMenu(page);
     await expect(page.getByTestId("env-menu-readiness")).toContainText(/Ready|issue/i);
     await closeMenu(page);

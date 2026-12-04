@@ -77,6 +77,7 @@ import type {
 } from "./types.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
+import { connection, syncStatusOf } from "./sync-status.ts";
 
 export const MAX_UNDO_STACK_DEPTH = 60;
 
@@ -219,6 +220,7 @@ export interface StudioState {
   selection: StudioSelection | null;
   commandPaletteOpen: boolean;
   commandPaletteQuery: string;
+  /** Story 7.9: Saved, Saving or Offline. Derived only by refreshSyncStatus (below); nothing sets it directly. */
   syncStatus: SyncStatus;
   isLoadingMain: boolean;
   presence: PresenceMember[];
@@ -370,7 +372,6 @@ export interface StudioState {
   selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setCommandPaletteQuery: (query: string) => void;
-  setSyncStatus: (status: SyncStatus) => void;
   setIsLoadingMain: (loading: boolean) => void;
   setPresence: (presence: PresenceMember[]) => void;
   setBackendMapOutlineMode: (outline: boolean) => void;
@@ -495,7 +496,7 @@ const BASE_STATE = {
   selection: null as StudioSelection | null,
   commandPaletteOpen: false,
   commandPaletteQuery: "",
-  syncStatus: "Live" as SyncStatus,
+  syncStatus: "Saved" as SyncStatus,
   isLoadingMain: false,
   presence: [] as PresenceMember[],
   backendMapOutlineMode: false,
@@ -737,12 +738,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       };
     }),
 
-  signOut: () =>
+  signOut: () => {
+    // Story 7.9: the old session's socket and request signals go with it; what the browser says stays true.
+    connection.reset();
     set((state) => ({
       ...BASE_STATE,
       authChecked: true,
       sessionEpoch: state.sessionEpoch + 1,
-    })),
+    }));
+  },
 
   setOrgs: (orgs, activeOrgId) =>
     set((state) => ({
@@ -850,8 +854,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }),
 
   setCommandPaletteQuery: (commandPaletteQuery) => set({ commandPaletteQuery }),
-
-  setSyncStatus: (syncStatus) => set({ syncStatus }),
 
   setIsLoadingMain: (isLoadingMain) => set({ isLoadingMain }),
 
@@ -2681,7 +2683,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  resetStore: (initial) =>
+  resetStore: (initial) => {
+    connection.reset();
     set((state) => ({
       ...BASE_STATE,
       sessionEpoch: state.sessionEpoch + 1,
@@ -2690,8 +2693,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeWorkflowId: initial?.activeWorkflowId ?? initial?.projectState?.workflows[0]?.id ?? null,
       readiness:
         initial?.readiness ?? (initial?.projectState ? computeStudioReadiness(initial.projectState, initial.catalog ?? DEFAULT_CATALOG) : initialReadiness),
-    })),
+    }));
+  },
 }));
+
+// Story 7.9: the one place the sync status is computed. It follows the connection monitor (sync-status.ts) and the
+// store's own save state (`isMutating`, set while a commit or another change of the builder's is in flight).
+function refreshSyncStatus(): void {
+  const state = useStudioStore.getState();
+  const next = syncStatusOf(connection.isOffline(), state.isMutating);
+  if (state.syncStatus !== next) useStudioStore.setState({ syncStatus: next });
+}
+connection.subscribe(refreshSyncStatus);
+useStudioStore.subscribe((state, prev) => {
+  if (state.isMutating !== prev.isMutating || state.syncStatus !== prev.syncStatus) refreshSyncStatus();
+});
 
 export function getActiveOrg(state: Pick<StudioState, "orgs" | "activeOrgId">): StudioOrg | null {
   if (!state.activeOrgId) return state.orgs[0] ?? null;

@@ -291,7 +291,8 @@ export interface StudioProjectSummary {
 
 export type StudioNavTab = "overview" | "bricks" | "data" | "workflows" | "connections" | "history" | "connected";
 export type StudioRightDockTab = "inspector" | "ledger";
-export type SyncStatus = "Live" | "Connecting…" | "Offline";
+/** Story 7.9: what the environment chip and the offline banner say (sync-status.ts derives it). */
+export type SyncStatus = "Saved" | "Saving" | "Offline";
 
 export type StudioSecretKind = "api_key" | "webhook_secret" | "brick_secret" | "oauth2";
 export type StudioSecretStatus = "valid" | "connected" | "expired" | "revoked" | "error" | "missing";

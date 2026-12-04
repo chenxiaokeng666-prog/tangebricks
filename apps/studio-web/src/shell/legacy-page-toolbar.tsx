@@ -1,8 +1,6 @@
 import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, RobotIcon, UserIcon } from "@phosphor-icons/react";
 import { getActiveRole, useStudioStore } from "../store.ts";
 import { Button } from "../ui/button.tsx";
-import { Tag } from "../ui/tag.tsx";
-import type { Status } from "../ui/tag.tsx";
 
 // Story 7.7: the legacy page toolbar, a strip at the top of the main area for the controls the 2026-12-04 roundtable
 // moved out of the top bar until their pages are redesigned. Each behaves exactly as it did in the old top bar.
@@ -11,18 +9,12 @@ import type { Status } from "../ui/tag.tsx";
 // page (AGENTS.md, "The legacy page toolbar"):
 //   - undo and redo: the canvas and data editing (epics 9 and 10)
 //   - Follow AI: the Inbox and the canvas (epics 8 and 9)
-//   - sync status: the Overview and Monitor (epics 8 and 11)
 //   - presence: the Inbox and the canvas (epics 8 and 9)
-// The strip goes away with its last item.
+// The strip goes away with its last item. Removed so far: sync status (story 7.9: Saving and Offline are in the
+// environment chip, with the offline banner under the top bar).
 
 /** The closed list of the strip's items, in order. Later epics remove from it; nothing is added. */
-export const LEGACY_PAGE_TOOLBAR_ITEMS = ["undo", "redo", "follow-ai", "sync", "presence"] as const;
-
-const SYNC: Record<string, { status: Status; text: string }> = {
-  Live: { status: "ok", text: "Live" },
-  "Connecting…": { status: "info", text: "Connecting…" },
-};
-const OFFLINE = { status: "warn" as const, text: "Offline" };
+export const LEGACY_PAGE_TOOLBAR_ITEMS = ["undo", "redo", "follow-ai", "presence"] as const;
 
 export function LegacyPageToolbar() {
   const user = useStudioStore((s) => s.user);
@@ -34,7 +26,6 @@ export function LegacyPageToolbar() {
   const redoStack = useStudioStore((s) => s.redoStack);
   const isMutating = useStudioStore((s) => s.isMutating);
   const followAi = useStudioStore((s) => s.followAi);
-  const syncStatus = useStudioStore((s) => s.syncStatus);
   const presence = useStudioStore((s) => s.presence);
   const setFollowAi = useStudioStore((s) => s.setFollowAi);
   const undoLastBatch = useStudioStore((s) => s.undoLastBatch);
@@ -44,7 +35,6 @@ export function LegacyPageToolbar() {
   const canUndo = !isViewer && !isMutating && (undoStack.length > 0 || (revisions.length > 0 && currentRevision > 0));
   const canRedo = !isViewer && !isMutating && redoStack.length > 0;
   const blocked = isViewer ? "Viewers can't change the project" : isMutating ? "Saving the last change" : null;
-  const sync = SYNC[syncStatus] ?? OFFLINE;
   const agents = presence.filter((p) => p.kind === "agent");
 
   return (
@@ -78,10 +68,7 @@ export function LegacyPageToolbar() {
       <Button variant="ghost" size="dense" icon={RobotIcon} aria-pressed={followAi} data-testid="follow-ai-toggle" onClick={() => setFollowAi(!followAi)}>
         {followAi ? "Follow AI: on" : "Follow AI: off"}
       </Button>
-      <span data-testid="sync-status-chip" className="ml-auto flex shrink-0">
-        <Tag status={sync.status}>{sync.text}</Tag>
-      </span>
-      <span data-testid="presence-indicator" className="flex min-w-0 items-center gap-3 type-caption text-text-secondary">
+      <span data-testid="presence-indicator" className="ml-auto flex min-w-0 items-center gap-3 type-caption text-text-secondary">
         <span className="flex min-w-0 items-center gap-1">
           <UserIcon size={16} aria-hidden="true" className="shrink-0" />
           <span className="truncate">{user?.name || user?.email || "Human"}</span>
