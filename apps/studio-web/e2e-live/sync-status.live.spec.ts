@@ -143,8 +143,10 @@ test("the sync status on the deployed Studio: a dropped project socket shows Off
   await expect(banner).toHaveCount(0);
   await expect(page.getByTestId("sync-status-marker")).toHaveCount(0);
   const clearedAfterMs = Date.now() - reconnectStarted;
-  expect(socket.open.length).toBeGreaterThan(0);
-  record("reconnect", `reconnects let through: the socket reopened and the marker and banner were gone after ${clearedAfterMs} ms`);
+  // The first HTTP answer may clear Offline before the socket's next attempt (the model: an answer ends it); the socket follows.
+  await expect.poll(() => socket.open.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect(chip).toHaveAttribute("data-sync", "saved");
+  record("reconnect", `outage ended: the marker and banner were gone after ${clearedAfterMs} ms, and the project socket reopened through the route`);
 
   record(
     "server answers",

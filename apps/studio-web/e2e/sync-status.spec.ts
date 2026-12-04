@@ -127,7 +127,9 @@ test.describe("Story 7.9: honest sync status", () => {
     await expect(chip).toHaveAttribute("data-sync", "saved", { timeout: 5_000 });
     await expect(banner).toHaveCount(0);
     await expect(page.getByTestId("sync-status-marker")).toHaveCount(0);
-    expect(socket.state.open.length).toBeGreaterThan(0);
+    // An HTTP answer may end Offline before the socket's next attempt; the socket follows.
+    await expect.poll(() => socket.state.open.length, { timeout: 10_000 }).toBeGreaterThan(0);
+    await expect(chip).toHaveAttribute("data-sync", "saved");
   });
 
   test("a blip (closed and reopened at once) shows nothing", async ({ page }) => {
