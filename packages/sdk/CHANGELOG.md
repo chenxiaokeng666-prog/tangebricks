@@ -3,6 +3,14 @@
 `@tangebricks/sdk` stays at 0.0.0: it is consumed from this repository or as a packed tarball, and not yet from the public npm
 registry. Notable changes are listed here.
 
+## Fix — the legacy session-token sweep no longer shares a promise across requests
+
+- `hashLegacySessionTokensOnce` (and the hashed-session adapter that calls it) keeps only the fact that a database was
+  swept in this isolate, never the pending sweep. On Workers a promise belongs to the request that created it: when the
+  first request of a fresh isolate was cancelled mid-sweep (a browser reload), every later request awaited a promise that
+  could never settle and studio-api answered HTTP 500 ("This promise was created by a request that has since ended").
+  Calls made before the first sweep finishes now run their own; the sweep is idempotent.
+
 ## Story 4.1 — built tarball
 
 - `pnpm pack` builds the package first (`prepack`: `tsc -p tsconfig.build.json`, JavaScript and `.d.ts` in `dist/`), and the
