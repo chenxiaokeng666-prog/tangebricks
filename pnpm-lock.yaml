@@ -10,13 +10,18 @@ overrides:
   ws@>=8.0.0 <8.23.0: 8.23.0
   minimatch@>=11.0.0 <11.0.8: 11.0.9
 
+patchedDependencies:
+  '@cloudflare/vitest-plugin@1.9.0':
+    hash: 804206c36b52e54e2c4185832dc5a704dcefa452d0630f171524be4eb09633be
+    path: patches/@cloudflare__vitest-plugin@1.9.0.patch
+
 importers:
 
   .:
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 1.9.0
-        version: 1.9.0(@types/node@24.19.2)(vitest@5.1.1)
+        version: 1.9.0(patch_hash=804206c36b52e54e2c4185832dc5a704dcefa452d0630f171524be4eb09633be)(@types/node@24.19.2)(vitest@5.1.1)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -4772,7 +4777,7 @@ snapshots:
     dependencies:
       css-tree: 3.2.1
 
-  '@cloudflare/vitest-plugin@1.9.0(@types/node@24.19.2)(vitest@5.1.1)':
+  '@cloudflare/vitest-plugin@1.9.0(patch_hash=804206c36b52e54e2c4185832dc5a704dcefa452d0630f171524be4eb09633be)(@types/node@24.19.2)(vitest@5.1.1)':
     dependencies:
       cjs-module-lexer: 1.2.3
       esbuild: 0.28.2

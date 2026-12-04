@@ -1,0 +1,59 @@
+diff --git a/dist/pool/index.mjs b/dist/pool/index.mjs
+index 2e1a6c937ee05ae3e09b71db3eb4cef6193b70fb..923433b20ada5eb5393100de072d77c3784c003f 100644
+--- a/dist/pool/index.mjs
++++ b/dist/pool/index.mjs
+@@ -15930,6 +15930,8 @@ function inlineCachedModule(module, cacheContents) {
+ * both paths need inlining. Reuse reads within this reply because aliases in
+ * the map can reference the same cache file.
+ */
++/** tangebricks patch: largest fetchWarmModules reply sent to workerd, in bytes (its WebSocket message limit is 32 MiB). */
++const WARM_MODULES_MAX_BYTES = 24 * 1024 * 1024;
+ function inlineCachedModules(response) {
+ 	const cacheContents = /* @__PURE__ */ new Map();
+ 	let inlined;
+@@ -15959,6 +15961,7 @@ var CloudflarePoolWorker = class {
+ 	name = "cloudflare-pool";
+ 	debug = util.debuglog("vitest-plugin");
+ 	moduleFetchRequestIds = /* @__PURE__ */ new Set();
++	warmModuleRequestIds = /* @__PURE__ */ new Set();
+ 	mf;
+ 	socket;
+ 	parsedPoolOptions;
+@@ -15992,6 +15995,7 @@ var CloudflarePoolWorker = class {
+ 		this.socket?.close();
+ 		this.socket = void 0;
+ 		this.moduleFetchRequestIds.clear();
++		this.warmModuleRequestIds.clear();
+ 		await this.mf?.dispose().catch((err) => {
+ 			this.debug("miniflare dispose rejected: %O", err);
+ 		});
+@@ -16039,7 +16043,16 @@ var CloudflarePoolWorker = class {
+ 				r: inlined
+ 			};
+ 		}
+-		this.socket.send(structuredSerializableStringify(toSend));
++		let serialized = structuredSerializableStringify(toSend);
++		// tangebricks patch: workerd closes the socket (WebSocket 1009, "Message is too large") when one message is too big,
++		// and the worker then exits. A fetchWarmModules reply carries every already-transformed module of the test files'
++		// import graphs in one message, which outgrows that limit in a large suite. Vitest treats a null snapshot as none
++		// and fetches the modules one by one, so an oversized snapshot is replaced with null.
++		if (rpcResponse.t === "s" && typeof rpcResponse.i === "string" && this.warmModuleRequestIds.delete(rpcResponse.i) && Buffer.byteLength(serialized) > WARM_MODULES_MAX_BYTES) {
++			this.debug("fetchWarmModules reply of %d bytes replaced with null", Buffer.byteLength(serialized));
++			serialized = structuredSerializableStringify({ ...toSend, r: null });
++		}
++		this.socket.send(serialized);
+ 	}
+ 	on(event, callback) {
+ 		assert(this.socket, "Message received from Worker before initialisation");
+@@ -16068,7 +16081,10 @@ var CloudflarePoolWorker = class {
+ 						}));
+ 					}
+ 				}
+-				if (d && typeof d === "object" && "t" in d && d.t === "q" && "m" in d && (d.m === "fetch" || d.m === "fetchWarmModules") && "i" in d && typeof d.i === "string") this.moduleFetchRequestIds.add(d.i);
++				if (d && typeof d === "object" && "t" in d && d.t === "q" && "m" in d && (d.m === "fetch" || d.m === "fetchWarmModules") && "i" in d && typeof d.i === "string") {
++					this.moduleFetchRequestIds.add(d.i);
++					if (d.m === "fetchWarmModules") this.warmModuleRequestIds.add(d.i);
++				}
+ 				callback(d);
+ 			};
+ 			this.messageListener = messageWrapper;
