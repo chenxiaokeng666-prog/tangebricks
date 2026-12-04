@@ -174,11 +174,14 @@ function measureInPage({ gradients, scope }: { gradients: string[]; scope: strin
   }
 
   // Mixed radius within a tier. Only shapes whose corners show (a fill, border or shadow) count, and full rounding
-  // (pills, dots, switches) is its own allowed shape.
+  // (pills, dots, switches) is its own allowed shape. An elevated link is a control, not a panel: DESIGN.md's current
+  // nav item is e2 at the control radius (story 7.13).
+  const ELEVATED = '[class~="elev-1"], [class~="elev-2"], [class~="elev-3"], [class~="elev-4"]';
   const TIERS: Record<string, string> = {
     control:
-      'button, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"])',
-    panel: '[class~="elev-1"], [class~="elev-2"], [class~="elev-3"], [class~="elev-4"], [role="dialog"], dialog',
+      'button, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), ' +
+      `a:is(${ELEVATED})`,
+    panel: `:is(${ELEVATED}):not(a), [role="dialog"], dialog`,
   };
   for (const [tier, selector] of Object.entries(TIERS)) {
     const radii = new Map<number, { count: number; sample: Element }>();

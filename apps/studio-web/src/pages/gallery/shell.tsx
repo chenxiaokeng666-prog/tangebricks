@@ -155,7 +155,7 @@ export function ShellGallery() {
           {SIDEBAR_STATES.map(([state, label, props]) => (
             <State key={state} component="sidebar" state={state} label={label}>
               <div className="flex rounded-md bg-surface-0 p-2 ring-1 ring-border-1">
-                <Sidebar context={SIDEBAR_CONTEXT} {...props} />
+                <Sidebar context={SIDEBAR_CONTEXT} label={`Studio (${state} example)`} {...props} />
               </div>
             </State>
           ))}

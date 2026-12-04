@@ -66,7 +66,7 @@ The tells check (`e2e/tells.spec.ts`) renders `/_gallery` and each legacy page (
 | `emoji` | emoji and pictographs (such as 🚀 ⚠ ▶ ↗) in text or placeholders; use a Phosphor icon |
 | `coloured-glow` | a blurred box or text shadow in a chromatic colour |
 | `non-token-gradient` | any gradient that is not a tokens.css elevation or material utility |
-| `mixed-radius` | more than one corner radius among the controls, or among the panels (elevated surfaces and dialogs); full rounding is allowed |
+| `mixed-radius` | more than one corner radius among the controls (an elevated link, such as the current nav item, is one), or among the panels (other elevated surfaces and dialogs); full rounding is allowed |
 | `no-focus-ring` | a focusable element that shows no outline, ring or border change when focused from the keyboard |
 | `disabled-primary-without-reason` | a disabled primary button (platinum, `data-variant="primary"`, or a bright or coloured fill) without `aria-describedby` pointing at visible text that gives the reason |
 

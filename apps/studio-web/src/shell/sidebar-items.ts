@@ -13,6 +13,7 @@ import {
   TrayIcon,
 } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
+import type { StudioSearch } from "../navigation.ts";
 import type { StudioNavTab } from "../types.ts";
 
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6): the sidebar's items, its groups, and where each item links.
@@ -99,33 +100,49 @@ export interface SidebarContext {
   oldestPending?: string;
 }
 
-interface ProjectSearch {
-  env?: "production" | "sandbox";
-  proposal?: string;
-  drawer?: "logs";
-}
+/** A page's search, as one bag of optional strings (the routes' schemas take any of them). */
+type PageSearch = StudioSearch;
 
 /** Where an item links: a typed route, its params and its search. */
 export type SidebarTarget =
-  | { to: "/p/$project/overview"; params: { project: string }; search: ProjectSearch }
-  | { to: "/p/$project/bricks"; params: { project: string }; search: ProjectSearch }
-  | { to: "/p/$project/data"; params: { project: string }; search: ProjectSearch }
-  | { to: "/p/$project/workflows"; params: { project: string }; search: ProjectSearch }
-  | { to: "/p/$project/history"; params: { project: string }; search: ProjectSearch }
-  | { to: "/p/$project/connections"; params: { project: string }; search: ProjectSearch }
-  | { to: "/o/$org/connected"; params: { org: string }; search: Record<string, never> };
+  | { to: "/p/$project/overview"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/bricks"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/bricks/$brickId"; params: { project: string; brickId: string }; search: PageSearch }
+  | { to: "/p/$project/data"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/data/$table"; params: { project: string; table: string }; search: PageSearch }
+  | { to: "/p/$project/workflows"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/workflows/$workflowId"; params: { project: string; workflowId: string }; search: PageSearch }
+  | { to: "/p/$project/history"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/history/$revision"; params: { project: string; revision: string }; search: PageSearch }
+  | { to: "/p/$project/connections"; params: { project: string }; search: PageSearch }
+  | { to: "/o/$org/connected"; params: { org: string }; search: PageSearch };
 
-function clean(search: ProjectSearch): ProjectSearch {
-  const out: ProjectSearch = {};
-  if (search.env) out.env = search.env;
-  if (search.proposal) out.proposal = search.proposal;
-  if (search.drawer) out.drawer = search.drawer;
+/** The search an item always carries: the environment and the suggested change under review (not remembered). */
+const CARRIED_KEYS = ["env", "proposal"] as const;
+
+function clean(search: PageSearch): PageSearch {
+  const out: PageSearch = {};
+  for (const [key, value] of Object.entries(search) as Array<[keyof PageSearch, string | undefined]>) {
+    if (value) out[key] = value;
+  }
   return out;
 }
 
-export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext): SidebarTarget {
+/**
+ * Where an item links. A real item goes back to the last place visited on its page (`remembered`, see
+ * sidebar-memory.ts) when there is one, with the environment and the suggested change under review taken from now; the
+ * caller passes none for the page shown now, so clicking the current item goes to its page's root. A stand-in always
+ * links to its fixed target.
+ */
+export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext, remembered?: SidebarTarget): SidebarTarget {
   const params = { project: ctx.project };
   const carried = clean({ env: ctx.env, proposal: ctx.reviewing });
+  const item = SIDEBAR_ITEMS.find((candidate) => candidate.id === id);
+  if (remembered && item?.page) {
+    const kept = { ...remembered.search };
+    for (const key of CARRIED_KEYS) delete kept[key];
+    return { ...remembered, search: clean({ ...kept, ...carried }) } as SidebarTarget;
+  }
   switch (id) {
     case "overview":
     case "agents":
@@ -147,6 +164,6 @@ export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext): SidebarTa
     case "settings":
       return { to: "/p/$project/connections", params, search: carried };
     case "connected-apps":
-      return { to: "/o/$org/connected", params: { org: ctx.org }, search: {} };
+      return { to: "/o/$org/connected", params: { org: ctx.org }, search: carried };
   }
 }

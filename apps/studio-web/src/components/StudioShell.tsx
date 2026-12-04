@@ -15,6 +15,7 @@ import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
 import { inboxCount, oldestPendingProposalId } from "../shell/sidebar-items.ts";
+import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } from "../shell/sidebar-memory.ts";
 import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
 import { AccountMenu, TopBar } from "../shell/top-bar.tsx";
 import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
@@ -34,6 +35,9 @@ import { ProposalReviewBar } from "./ProposalReviewBar.tsx";
 import { PendingApprovals } from "./PendingApprovals.tsx";
 import { RightDock } from "./RightDock.tsx";
 import { WorkflowCanvasView } from "./WorkflowCanvasView.tsx";
+
+/** The pages the sidebar remembers a place on. */
+const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "history", "connections", "connected"];
 
 export interface StudioShellProps {
   /**
@@ -220,6 +224,10 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const sidebarCollapsed = useSidebarCollapsed();
   const pendingInboxCount = inboxCount(proposals, approvals);
   const oldestPending = oldestPendingProposalId(proposals);
+  // The last place visited on each page of this project, in this tab (sidebar-memory.ts).
+  useRememberedPlacesVersion();
+  const sidebarOrg = activeOrg?.id ?? activeOrgId ?? "";
+  const sidebarPlaces = Object.fromEntries(SIDEBAR_PAGES.map((page) => [page, rememberedPlace(activeProjectId, sidebarOrg, page)]));
 
   const projectLoad = useProjectLoad(displayProjectName);
   // A routed page whose project could not be loaded says so, with a retry (story 7.1's frame did; 7.8 keeps it).
@@ -399,11 +407,12 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
         }
       />
       <div className="flex min-h-0 flex-1">
+        {router ? <RememberSidebarPlaces /> : null}
         {router ? (
           <Sidebar
             context={{
               project: activeProjectId,
-              org: activeOrg?.id ?? activeOrgId ?? "",
+              org: sidebarOrg,
               env: environment === "preview" ? undefined : environment,
               reviewing: activeProposalId ?? undefined,
               oldestPending: oldestPending ?? undefined,
@@ -411,6 +420,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             shownPage={children !== undefined ? activeNav : null}
             inboxCount={pendingInboxCount}
             collapsed={sidebarCollapsed}
+            places={sidebarPlaces}
           />
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">

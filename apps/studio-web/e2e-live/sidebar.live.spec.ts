@@ -1,7 +1,8 @@
 // Story 7.13, live: on a deployed Studio (one Worker serving studio-web's build with SPA fallback and the API), every
 // sidebar item lands on its route (stand-ins on the nearest existing view) with only the right item current, the Inbox
-// count shows the agent's pending suggested changes and Inbox opens the oldest, the sidebar is icons only at 1200px, and
-// no page or tab scrolls sideways at 1024px. Runs only when STUDIO_LIVE_URL is set:
+// count shows the agent's pending suggested changes and Inbox opens the oldest, a real item goes back to where its page
+// was left (the current item to its page's root), the sidebar is icons only at 1200px, and no page or tab scrolls
+// sideways at 1024px with a suggested change under review. Runs only when STUDIO_LIVE_URL is set:
 //
 //   STUDIO_LIVE_URL=<url> npx playwright test --project live apps/studio-web/e2e-live/sidebar.live.spec.ts
 //
@@ -180,6 +181,22 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   record("axe", "sidebar: 0 violations");
 
+  // A real item goes back to where its page was left; the current item goes to its page's root.
+  const start = `/p/${project}/workflows/wf-billing?step=node-pick`;
+  await page.goto(start);
+  await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick", { timeout: 30_000 });
+  await page.getByTestId("sidebar-item-bricks").click();
+  await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/bricks`);
+  await page.getByTestId("sidebar-item-workflows").click();
+  await expect.poll(() => `${path(page)}${new URL(page.url()).search}`, { timeout: 30_000 }).toBe(start);
+  await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick", { timeout: 30_000 });
+  await page.getByTestId("sidebar-item-workflows").click();
+  await expect.poll(() => `${path(page)}${new URL(page.url()).search}`, { timeout: 30_000 }).toBe(`/p/${project}/workflows`);
+  record(
+    "remembered place",
+    "/p/<project>/workflows/wf-billing?step=node-pick -> Bricks -> Workflows: back at the same URL, inspector on node-pick; Workflows again -> /p/<project>/workflows",
+  );
+
   // 1200px: icons only, a tooltip on hover, the count as a dot.
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.goto(`/p/${project}/overview`);
@@ -195,9 +212,10 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
   await expect(page.locator('[data-slot="tooltip"][data-open]')).toHaveText("Bricks");
   record("1200px", 'icons only (56px, no visible labels); tooltip "Bricks" on hover; Inbox count as a dot');
 
-  // 1024px: no page or tab scrolls sideways, the document nor the main area.
+  // 1024px: no page or tab scrolls sideways, the document nor the main area, with the oldest suggested change under
+  // review on every project page (its review bar shown) and the Inbox count present.
   await page.setViewportSize({ width: 1024, height: 768 });
-  const urls = [
+  const pages = [
     `/p/${project}/overview`,
     `/p/${project}/bricks`,
     `/p/${project}/bricks/multi-workspace`,
@@ -211,16 +229,19 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
     `/p/${project}/history`,
     `/o/${org}/connected`,
   ];
+  const urls = pages.map((url) => (url.startsWith("/p/") ? `${url}${url.includes("?") ? "&" : "?"}proposal=${proposalIds[0]!}` : url));
   const measured: string[] = [];
   for (const url of urls) {
     await page.goto(url);
-    await expect(page.locator('[data-testid^="view-"]').first(), url.replace(project, "<project>").replace(org, "<org>")).toBeVisible({ timeout: 30_000 });
+    const shown = url.replace(project, "<project>").replace(org, "<org>").replace(proposalIds[0]!, "<proposal>");
+    await expect(page.locator('[data-testid^="view-"]').first(), shown).toBeVisible({ timeout: 30_000 });
+    if (url.startsWith("/p/")) await expect(page.getByTestId("proposal-review-bar"), shown).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(500);
     const doc = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     const main = await page.getByTestId("main-area").evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(doc, url).toBeLessThanOrEqual(0);
-    expect(main, url).toBeLessThanOrEqual(0);
-    measured.push(`${url.replace(project, "<project>").replace(org, "<org>")}: document ${Math.max(0, doc)}px, main ${Math.max(0, main)}px`);
+    expect(doc, shown).toBeLessThanOrEqual(0);
+    expect(main, shown).toBeLessThanOrEqual(0);
+    measured.push(`${shown}: document ${Math.max(0, doc)}px, main ${Math.max(0, main)}px`);
   }
   record("1024px, no sideways scroll", measured.join("; "));
 

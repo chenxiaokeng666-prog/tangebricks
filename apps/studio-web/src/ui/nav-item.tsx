@@ -6,10 +6,10 @@ import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 import { Tooltip } from "./tooltip.tsx";
 
 // Nav item (component-specs 6; DESIGN.md components: nav-item): one link of the sidebar. A 20px Phosphor icon, the label
-// and an optional count, 32px tall with the control radius. The current item is a surface step with primary text (no
-// coloured left border); the others are secondary text that brighten on hover. Collapsed, it is the icon alone: the
-// label stays the link's accessible name, a tooltip shows it on hover and on keyboard focus, and the count becomes a
-// platinum dot whose number is read with the name. It navigates through TanStack Router (AD-1), typed like its <Link>.
+// and an optional count, 32px tall with the control radius. The current item is the e2 elevation (DESIGN.md: active
+// nav) with primary text (no coloured left border); the others are secondary text that brighten on hover. Collapsed,
+// it is the icon alone: the label stays the link's accessible name, a tooltip shows it on hover and on keyboard focus,
+// and the count becomes a platinum dot whose number is read with the name. It navigates through TanStack Router (AD-1), typed like its <Link>.
 //
 // Which item is current is the caller's call (`current`), not the router's: an item that stands in for a page it does
 // not have yet links to another item's page, and must not light up there.
@@ -17,7 +17,7 @@ import { Tooltip } from "./tooltip.tsx";
 export interface NavItemProps extends Omit<ComponentPropsWithRef<"a">, "children"> {
   icon: Icon;
   label: string;
-  /** This item's own page is the one shown: `aria-current="page"` and the surface step. */
+  /** This item's own page is the one shown: `aria-current="page"` and the e2 elevation. */
   current?: boolean;
   /** A count after the label (a platinum badge, "99+" above 99); zero shows nothing. */
   count?: number;
@@ -41,7 +41,7 @@ function NavAnchor({ icon: ItemIcon, label, current = false, count = 0, countLab
       data-current={current ? "true" : undefined}
       className={cn(
         "relative flex h-control-height min-w-0 items-center gap-2.5 rounded px-2.5 type-label",
-        current ? "bg-surface-3 text-text-primary ring-1 ring-border-2" : "text-text-secondary hover:bg-surface-2 hover:text-text-primary",
+        current ? "text-text-primary elev-2" : "text-text-secondary hover:bg-surface-2 hover:text-text-primary",
         collapsed && "justify-center px-0",
         HOVER_MOTION,
         FOCUS_RING,

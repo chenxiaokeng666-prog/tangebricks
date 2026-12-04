@@ -19,6 +19,7 @@ import {
 } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
+import type { ApprovalRequestRecord } from "../src/api.ts";
 import type { ProposalRecord, StudioOrg, StudioProjectSummary } from "../src/types.ts";
 
 const ORGS: StudioOrg[] = [
@@ -247,6 +248,18 @@ describe("the store navigates through the bridge", () => {
     store.applyRoute({ project: "beta-app", org: "org_b" });
     expect(useStudioStore.getState().selection).toBeNull();
     expect(useStudioStore.getState().activeOrgId).toBe("org_b");
+  });
+
+  it("clears the previous project's approvals when the route switches project", () => {
+    useStudioStore.setState({
+      approvals: [{ id: "apr_old" } as unknown as ApprovalRequestRecord],
+    });
+    useStudioStore.getState().applyRoute({ nav: "overview", project: "acme-saas", selection: null, search: {} });
+    useStudioStore.setState({ approvals: [{ id: "apr_acme" } as unknown as ApprovalRequestRecord] });
+    useStudioStore.getState().applyRoute({ nav: "overview", project: "acme-saas", selection: null, search: {} });
+    expect(useStudioStore.getState().approvals).toHaveLength(1);
+    useStudioStore.getState().applyRoute({ nav: "overview", project: "beta-app", selection: null, search: {} });
+    expect(useStudioStore.getState().approvals).toEqual([]);
   });
 
   it("drops a ?proposal= that is not a pending proposal once the proposals have loaded", async () => {

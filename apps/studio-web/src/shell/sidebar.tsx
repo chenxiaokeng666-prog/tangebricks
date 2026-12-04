@@ -1,10 +1,10 @@
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 import tokens from "../design/tokens.json";
 import type { StudioNavTab } from "../types.ts";
 import { cn } from "../ui/lib/utils.ts";
 import { NavItem } from "../ui/nav-item.tsx";
 import { SIDEBAR_GROUPS, SIDEBAR_ITEMS, isSidebarItemCurrent, sidebarTarget } from "./sidebar-items.ts";
-import type { SidebarContext, SidebarItem } from "./sidebar-items.ts";
+import type { SidebarContext, SidebarItem, SidebarTarget } from "./sidebar-items.ts";
 
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6, DESIGN.md Layout): the grouped sidebar beside the main area, under
 // the top bar. Build, Review and Ship each have a small sentence-case label followed by a hairline; Settings is pinned at
@@ -22,6 +22,10 @@ export interface SidebarProps {
   inboxCount: number;
   /** Icons only (below 1280px; see useSidebarCollapsed). */
   collapsed: boolean;
+  /** The last place visited on each page (sidebar-memory.ts); a page with none links to its root. */
+  places?: Partial<Record<StudioNavTab, SidebarTarget>>;
+  /** The landmark's name; each sidebar on one page needs its own. */
+  label?: string;
 }
 
 /** The `sidebar` breakpoint (tokens.json): below it the sidebar shows icons only. */
@@ -44,7 +48,7 @@ export function useSidebarCollapsed(): boolean {
   return useSyncExternalStore(subscribe, isNarrow, () => false);
 }
 
-function Item({ item, context, shownPage, inboxCount, collapsed }: { item: SidebarItem } & SidebarProps) {
+function Item({ item, context, shownPage, inboxCount, collapsed, places }: { item: SidebarItem } & SidebarProps) {
   const common = {
     icon: item.icon,
     label: item.label,
@@ -57,19 +61,29 @@ function Item({ item, context, shownPage, inboxCount, collapsed }: { item: Sideb
   };
   const project = context.project;
   if (item.id !== "connected-apps" && project === null) return <NavItem {...common} to="/" disabled />;
-  const target = sidebarTarget(item.id, { ...context, project: project ?? "" });
+  // The current item goes to its page's root; another real item goes back to where its page was left.
+  const remembered = item.page !== null && item.page !== shownPage ? places?.[item.page] : undefined;
+  const target = sidebarTarget(item.id, { ...context, project: project ?? "" }, remembered);
   switch (target.to) {
     case "/o/$org/connected":
-      return <NavItem {...common} to={target.to} params={target.params} />;
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/overview":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/bricks":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
+    case "/p/$project/bricks/$brickId":
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/data":
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
+    case "/p/$project/data/$table":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/workflows":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
+    case "/p/$project/workflows/$workflowId":
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/history":
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
+    case "/p/$project/history/$revision":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/connections":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
@@ -77,11 +91,13 @@ function Item({ item, context, shownPage, inboxCount, collapsed }: { item: Sideb
 }
 
 export function Sidebar(props: SidebarProps) {
-  const { collapsed } = props;
+  const { collapsed, label = "Studio" } = props;
+  // Group label ids are per instance: the gallery shows several sidebars on one page.
+  const idPrefix = useId();
   const pinned = SIDEBAR_ITEMS.filter((item) => item.group === "pinned");
   return (
     <nav
-      aria-label="Studio"
+      aria-label={label}
       data-testid="studio-sidebar"
       data-collapsed={collapsed ? "true" : "false"}
       className={cn(
@@ -94,12 +110,12 @@ export function Sidebar(props: SidebarProps) {
           <div
             key={group.id}
             role="group"
-            aria-labelledby={`sidebar-group-${group.id}`}
+            aria-labelledby={`${idPrefix}-group-${group.id}`}
             data-testid={`sidebar-group-${group.id}`}
             className="flex flex-col gap-0.5"
           >
             <div className={cn("flex items-center gap-2 pb-1", collapsed ? "px-1" : "px-2.5")}>
-              <span id={`sidebar-group-${group.id}`} className={cn("type-caption text-text-muted", collapsed && "sr-only")}>
+              <span id={`${idPrefix}-group-${group.id}`} className={cn("type-caption text-text-muted", collapsed && "sr-only")}>
                 {group.label}
               </span>
               <span aria-hidden="true" className="h-px flex-1 bg-border-1" />

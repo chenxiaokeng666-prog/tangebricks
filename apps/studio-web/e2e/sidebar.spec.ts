@@ -1,8 +1,10 @@
 // Story 7.13: the grouped sidebar (EXPERIENCE.md Shell, component-specs 6). Every one of its twelve items lands on its
 // route, stand-ins on the nearest existing view; only the item whose own page is shown is current. The Inbox count is
 // pending suggested changes plus approval requests ("99+" above 99), and Inbox opens the oldest pending change. Below
-// 1280px the sidebar is icons only, with tooltips on hover and focus and the count as a dot. With the legacy 1280px
-// minimum gone, no page or tab scrolls sideways at 1024px. Keyboard, axe and the tells, on the app and the gallery.
+// 1280px the sidebar is icons only, with tooltips on hover and focus and the count as a dot. A real item goes back to
+// where its page was left; the current item goes to its page's root. With the legacy 1280px minimum gone, no page or
+// tab scrolls sideways at 1024px, with a suggested change under review and an approval request present. Keyboard, axe
+// and the tells, on the app and the gallery, where each sidebar is its own landmark.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -326,7 +328,33 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     await expect.poll(() => currentItems(page)).toEqual(["sidebar-item-history"]);
   });
 
-  test("at 1024px no page or tab scrolls sideways", async ({ page }) => {
+  test("a real item goes back to where its page was left; the current item goes to its page's root", async ({ page }) => {
+    test.setTimeout(120_000);
+    await signIn(page, `/p/${PROJECT}/overview`);
+    await seed(page);
+    const start = `/p/${PROJECT}/workflows/wf-billing?step=node-pick`;
+    await page.goto(start);
+    await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick", { timeout: 15_000 });
+    // the first visit to a page takes its root
+    await page.getByTestId("sidebar-item-bricks").click();
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks`);
+    await expect(page.getByTestId("view-bricks")).toBeVisible();
+    // back to the step that was open, with the inspector on it
+    await page.getByTestId("sidebar-item-workflows").click();
+    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(start);
+    await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick", { timeout: 15_000 });
+    await expect.poll(() => currentItems(page)).toEqual(["sidebar-item-workflows"]);
+    // the current item goes to its page's root
+    await page.getByTestId("sidebar-item-workflows").click();
+    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/workflows`);
+    // a stand-in keeps its fixed target: Monitor is the logs drawer on the workflows list
+    await page.getByTestId("sidebar-item-bricks").click();
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks`);
+    await page.getByTestId("sidebar-item-monitor").click();
+    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/workflows?drawer=logs`);
+  });
+
+  test("at 1024px no page or tab scrolls sideways, with a change under review and an approval request", async ({ page }) => {
     test.setTimeout(240_000);
     await signIn(page, `/p/${PROJECT}/overview`);
     await seed(page);
@@ -334,8 +362,12 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     const revisions =
       ((await (await page.request.get(`/api/projects/${PROJECT}/revisions`)).json()) as { revisions?: Array<{ revision: number }> }).revisions ?? [];
     const revision = revisions[0]?.revision ?? 1;
+    // one pending suggested change, under review on every project page (its review bar shown), and one approval request
+    // (the Inbox count): the widest the shell's bars get
+    const proposal = await propose(page, await e2eProjectToken(PROJECT), 10);
+    await stubApprovals(page, 1);
     await page.setViewportSize({ width: 1024, height: 768 });
-    const urls = [
+    const pages = [
       `/p/${PROJECT}/overview`,
       `/p/${PROJECT}/overview?healthWindow=24h`,
       `/p/${PROJECT}/bricks`,
@@ -352,11 +384,17 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       `/p/${PROJECT}/history/${revision}`,
       `/o/${org}/connected`,
     ];
+    const urls = pages.map((url) => `${url}${url.includes("?") ? "&" : "?"}proposal=${proposal}`);
     const failures: string[] = [];
     for (const url of urls) {
       await page.goto(url);
       await expect(page.getByTestId("studio-sidebar")).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('[data-testid^="view-"]').first()).toBeVisible({ timeout: 15_000 });
+      // the project's pages show the review bar and the count; Connected apps is the org's page, outside the project
+      if (url.startsWith("/p/")) {
+        await expect(page.getByTestId("proposal-review-bar"), url).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByTestId("sidebar-item-inbox"), url).toHaveAccessibleName(/^Inbox\s*, \d+ to review$/);
+      }
       await page.waitForTimeout(300);
       const overflow = await sideScroll(page);
       if (overflow > 0) failures.push(`${url}: ${overflow}px`);
@@ -364,14 +402,15 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       const mainOverflow = await page.getByTestId("main-area").evaluate((el) => el.scrollWidth - el.clientWidth);
       if (mainOverflow > 0) failures.push(`${url} main area: ${mainOverflow}px`);
     }
-    // the Inbox and the issues drawer above the pages
-    await page.goto(`/p/${PROJECT}/overview`);
+    // the issues drawer above the pages
+    await page.goto(urls[0]!);
     await page.getByTestId("env-chip").click();
     await page.getByTestId("env-menu-readiness").click();
     await expect(page.getByTestId("studio-issues-drawer")).toBeVisible();
     if ((await sideScroll(page)) > 0) failures.push(`issues drawer: ${await sideScroll(page)}px`);
     expect(failures).toEqual([]);
     await expect(page.locator(NAV)).toHaveAttribute("data-collapsed", "true");
+    await page.unroute(`**/api/projects/${PROJECT}/approvals*`);
   });
 
   test("axe and the tells on the sidebar in the app", async ({ page }) => {
@@ -398,6 +437,12 @@ test.describe("Story 7.13: the sidebar in the gallery", () => {
     await expect(cell("connections").locator('[aria-current="page"]')).toHaveAttribute("data-testid", "sidebar-item-connections");
     await expect(cell("connected-apps").locator('[aria-current="page"]')).toHaveAttribute("data-testid", "sidebar-item-connected-apps");
     for (const state of GALLERY_STATES) await expect(cell(state).locator('[aria-current="page"]'), state).toHaveCount(1);
+    // each sidebar is its own landmark: every navigation on the page has a name no other has
+    const landmarks = await page.getByRole("navigation").evaluateAll((navs) => navs.map((nav) => nav.getAttribute("aria-label") ?? ""));
+    expect(landmarks.length).toBeGreaterThanOrEqual(GALLERY_STATES.length);
+    expect(landmarks.filter((name) => name === "")).toEqual([]);
+    expect(new Set(landmarks).size, landmarks.join(" | ")).toBe(landmarks.length);
+    await expect(page.getByRole("navigation", { name: "Studio (collapsed example)" })).toBeVisible();
     await expectAxeClean(page, '[data-testid="gallery-shell-sidebar"]');
     await expectNoTells(page, '[data-testid="gallery-shell-sidebar"]');
   });

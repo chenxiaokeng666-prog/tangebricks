@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { SIDEBAR_GROUPS, SIDEBAR_ITEMS, inboxCount, isSidebarItemCurrent, oldestPendingProposalId, sidebarTarget } from "../src/shell/sidebar-items.ts";
 import type { SidebarContext, SidebarItemId } from "../src/shell/sidebar-items.ts";
+import { forgetPlaces, rememberPlace, rememberedPlace } from "../src/shell/sidebar-memory.ts";
 import { Sidebar } from "../src/shell/sidebar.tsx";
 import type { SidebarProps } from "../src/shell/sidebar.tsx";
 import { formatCount } from "../src/ui/count-badge.tsx";
@@ -52,7 +53,47 @@ describe("sidebar items", () => {
     expect(sidebarTarget("data", ctx).search).toEqual({ env: "production", proposal: "prop_9" });
     expect(sidebarTarget("monitor", ctx).search).toEqual({ env: "production", proposal: "prop_9", drawer: "logs" });
     expect(sidebarTarget("inbox", ctx).search).toEqual({ env: "production", proposal: "prop_1" });
-    expect(sidebarTarget("connected-apps", ctx).search).toEqual({});
+    expect(sidebarTarget("connected-apps", ctx).search).toEqual({ env: "production", proposal: "prop_9" });
+  });
+
+  it("goes back to the last place on a page, with the environment and review taken from now", () => {
+    forgetPlaces();
+    expect(rememberedPlace("acme saas", "org_acme", "workflows")).toBeUndefined();
+    rememberPlace(
+      "/p/$project/workflows/$workflowId",
+      { project: "acme saas", workflowId: "wf-billing" },
+      {
+        step: "node-pick",
+        env: "sandbox",
+        proposal: "prop_old",
+        newProject: "1",
+      },
+    );
+    rememberPlace("/p/$project/data/$table", { project: "other", table: "invoices" }, { tab: "ledger" });
+    rememberPlace("/o/$org/connected", { org: "org_acme" }, {});
+    rememberPlace("/_gallery", {}, {});
+    const place = rememberedPlace("acme saas", "org_acme", "workflows");
+    // what is remembered: the path and the page's own search, not the environment, the review or a one-off flag
+    expect(place).toEqual({
+      to: "/p/$project/workflows/$workflowId",
+      params: { project: "acme saas", workflowId: "wf-billing" },
+      search: { step: "node-pick" },
+    });
+    // per project
+    expect(rememberedPlace("acme saas", "org_acme", "data")).toBeUndefined();
+    expect(rememberedPlace("other", "org_acme", "data")?.to).toBe("/p/$project/data/$table");
+    // Connected apps is the org's
+    expect(rememberedPlace(null, "org_acme", "connected")?.to).toBe("/o/$org/connected");
+    const ctx = { ...CTX, env: "production" as const, reviewing: "prop_9" };
+    expect(sidebarTarget("workflows", ctx, place)).toEqual({
+      to: "/p/$project/workflows/$workflowId",
+      params: { project: "acme saas", workflowId: "wf-billing" },
+      search: { step: "node-pick", env: "production", proposal: "prop_9" },
+    });
+    // a stand-in keeps its fixed target
+    expect(sidebarTarget("monitor", CTX, place)).toEqual({ to: "/p/$project/workflows", params: { project: "acme saas" }, search: { drawer: "logs" } });
+    forgetPlaces();
+    expect(rememberedPlace("acme saas", "org_acme", "workflows")).toBeUndefined();
   });
 
   it("makes only the item whose own page is shown current; stand-ins never are", () => {
@@ -128,6 +169,25 @@ describe("Sidebar", () => {
     expect(inbox.querySelector('[data-slot="nav-count-dot"]')).not.toBeNull();
     expect(inbox.querySelector('[data-slot="count-badge"]')).toBeNull();
     expect(screen.getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("links a real item to its remembered place, but the current item to its page's root", async () => {
+    const workflows = {
+      to: "/p/$project/workflows/$workflowId",
+      params: { project: "acme saas", workflowId: "wf-billing" },
+      search: { step: "node-pick" },
+    } as const;
+    renderSidebar({ shownPage: "bricks", places: { workflows } });
+    expect((await screen.findByTestId("sidebar-item-workflows")).getAttribute("href")).toBe("/p/acme%20saas/workflows/wf-billing?step=node-pick");
+    expect(screen.getByTestId("sidebar-item-monitor").getAttribute("href")).toBe("/p/acme%20saas/workflows?drawer=logs");
+    cleanup();
+    renderSidebar({ shownPage: "workflows", places: { workflows } });
+    expect((await screen.findByTestId("sidebar-item-workflows")).getAttribute("href")).toBe("/p/acme%20saas/workflows");
+  });
+
+  it("names its landmark", async () => {
+    renderSidebar({ label: "Studio (collapsed example)" });
+    expect(await screen.findByRole("navigation", { name: "Studio (collapsed example)" })).toBeDefined();
   });
 
   it("disables the project's items when there is no project", async () => {
