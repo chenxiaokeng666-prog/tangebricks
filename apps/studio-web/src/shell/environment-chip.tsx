@@ -56,6 +56,13 @@ export function summarizeEnvironment(
   return { liveRevision: live, changes: changesNotLive(behind), status: behind === 0 ? "ok" : "warn" };
 }
 
+/** One readiness need in the chip's menu: its sentence, its fix and the jump to the field. */
+interface ReadinessItem {
+  sentence: string;
+  fix?: string;
+  onFix: () => void;
+}
+
 const SYNC_MARKER: Record<SyncStatus, SyncMarker | undefined> = { Saved: undefined, Saving: "saving", Offline: "offline" };
 
 const NAMES: Record<EnvironmentId, string> = { preview: "Preview", production: "Production", sandbox: "Sandbox" };
@@ -106,6 +113,11 @@ export interface EnvironmentChipProps {
   ready: boolean;
   issueCount: number;
   issuesOpen: boolean;
+  /**
+   * Story 7.10 (AD-10): the first few readiness needs, already in plain words (the copy module's sentence and fix);
+   * each one jumps to its field. Listed under the readiness line; the rest are in the issues list.
+   */
+  needs?: ReadinessItem[];
   /** Why the promote action is unavailable (a viewer), if it is. */
   promoteDisabledReason?: string;
   onOpenUpgrades: () => void;
@@ -170,6 +182,7 @@ export function EnvironmentChip({
   ready,
   issueCount,
   issuesOpen,
+  needs = [],
   promoteDisabledReason,
   onOpenUpgrades,
   onOpenDrift,
@@ -221,6 +234,14 @@ export function EnvironmentChip({
           onSelect: onToggleIssues,
           testId: "env-menu-readiness",
         },
+        ...needs.map((need, index): MenuAction => ({
+          label: need.sentence,
+          description: need.fix,
+          status: "warn",
+          icon: WarningIcon,
+          onSelect: need.onFix,
+          testId: `env-menu-need-${index}`,
+        })),
       ],
     },
   ];

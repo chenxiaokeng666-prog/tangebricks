@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import {
   computeDestructiveEntityImpact,
   computeStudioValidationIssues,
@@ -121,8 +122,6 @@ export function EntitiesView() {
   const catalog = useStudioStore((s) => s.catalog);
   const selection = useStudioStore((s) => s.selection);
   const highlightedTargets = useStudioStore((s) => s.highlightedTargets);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const isMutating = useStudioStore((s) => s.isMutating);
   const mutationError = useStudioStore((s) => s.mutationError);
   const canvasVisualDiff = useStudioStore((s) => s.canvasVisualDiff);
@@ -131,8 +130,9 @@ export function EntitiesView() {
   const setMutationError = useStudioStore((s) => s.setMutationError);
   const commitOps = useStudioStore((s) => s.commitOps);
 
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: changing data tables follows the role helper.
+  const editGate = useCan("edit_blueprint");
+  const isViewer = !editGate.allowed;
 
   const entities = useMemo(() => {
     if (!canvasVisualDiff) {
@@ -279,6 +279,7 @@ export function EntitiesView() {
   };
 
   const handleStartNewEntity = () => {
+    if (isViewer) return;
     setMutationError(null);
     setSaveSuccess(false);
     setEditorMode("create");
@@ -571,6 +572,7 @@ export function EntitiesView() {
                 type="button"
                 data-testid="turn-on-dynamic-entities-button"
                 disabled={isViewer || isMutating}
+                title={editGate.reason ?? undefined}
                 onClick={() => void handleTurnOnDynamicEntities()}
                 className="px-3 py-1.5 rounded bg-amber-400 text-slate-950 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
               >
@@ -590,6 +592,7 @@ export function EntitiesView() {
               type="button"
               data-testid="new-entity-button"
               disabled={isViewer || isMutating}
+              title={editGate.reason ?? undefined}
               onClick={handleStartNewEntity}
               className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >

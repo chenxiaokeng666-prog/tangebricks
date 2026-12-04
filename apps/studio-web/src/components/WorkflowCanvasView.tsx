@@ -2,7 +2,8 @@ import { Background, BackgroundVariant, Controls, Handle, MiniMap, Position, Rea
 import type { Connection, Edge, Node, NodeProps } from "@xyflow/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent, MouseEvent } from "react";
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
 import {
@@ -668,6 +669,8 @@ interface InnerCanvasProps {
 }
 
 function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems }: InnerCanvasProps) {
+  // AD-13: running a test follows the role helper (the canvas's edit gate comes in as `isViewer`).
+  const runGate = useCan("run_tests");
   const catalog = useStudioStore((s) => s.catalog);
   const projectState = useStudioStore((s) => s.projectState);
   const entities = useMemo(() => projectState?.entities ?? [], [projectState?.entities]);
@@ -762,7 +765,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
   const [testWorkflowError, setTestWorkflowError] = useState<string | null>(null);
 
   const handleRunWorkflowNow = useCallback(async () => {
-    if (isViewer || isRunningWorkflow) return;
+    if (!runGate.allowed || isRunningWorkflow) return;
     let parsedPayload: unknown = {};
     try {
       parsedPayload = testWorkflowPayloadText.trim() ? JSON.parse(testWorkflowPayloadText) : {};
@@ -779,7 +782,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     if (!res.ok) {
       setTestWorkflowError(res.error);
     }
-  }, [isViewer, isRunningWorkflow, testWorkflowPayloadText, executeWorkflowTestRun, workflow.id, testWorkflowEnv, usePinnedData]);
+  }, [runGate.allowed, isRunningWorkflow, testWorkflowPayloadText, executeWorkflowTestRun, workflow.id, testWorkflowEnv, usePinnedData]);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const reactFlow = useReactFlow();
@@ -1805,9 +1808,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
           <button
             type="button"
             data-testid="test-workflow-button"
-            disabled={isViewer || isRunningWorkflow || workflow.nodes.length === 0}
+            disabled={!runGate.allowed || isRunningWorkflow || workflow.nodes.length === 0}
             onClick={() => void handleRunWorkflowNow()}
-            title="Run whole workflow against preview and stream live telemetry onto the canvas"
+            title={runGate.reason ?? "Run whole workflow against preview and stream live telemetry onto the canvas"}
             className="px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isRunningWorkflow ? "⟳ Running workflow…" : "▶ Test workflow"}
@@ -1966,7 +1969,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
               <button
                 type="button"
                 data-testid="run-workflow-confirm-button"
-                disabled={isViewer || isRunningWorkflow}
+                disabled={!runGate.allowed || isRunningWorkflow}
+                title={runGate.reason ?? undefined}
                 onClick={() => void handleRunWorkflowNow()}
                 className="px-3 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
               >
@@ -2598,8 +2602,6 @@ export function WorkflowCanvasView() {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
   const secrets = useStudioStore((s) => s.secrets);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const isMutating = useStudioStore((s) => s.isMutating);
   const activeWorkflowId = useStudioStore((s) => s.activeWorkflowId);
   const outlineMode = useStudioStore((s) => s.workflowOutlineMode);
@@ -2612,8 +2614,9 @@ export function WorkflowCanvasView() {
   const commitOps = useStudioStore((s) => s.commitOps);
   const upsertSecret = useStudioStore((s) => s.upsertSecret);
 
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: changing workflows follows the role helper; a denial shows its reason on the controls.
+  const editGate = useCan("edit_blueprint");
+  const isViewer = !editGate.allowed;
 
   const workflows = useMemo(() => {
     if (!canvasVisualDiff) {
@@ -3029,7 +3032,9 @@ export function WorkflowCanvasView() {
             type="button"
             data-testid="new-workflow-button"
             disabled={isViewer || isMutating}
+            title={editGate.reason ?? undefined}
             onClick={() => {
+              if (isViewer) return;
               setShowNewWorkflowForm(true);
               setNewWorkflowName(`Workflow ${workflows.length + 1}`);
             }}
@@ -3044,7 +3049,9 @@ export function WorkflowCanvasView() {
                 type="button"
                 data-testid="rename-workflow-button"
                 disabled={isViewer || isMutating}
+                title={editGate.reason ?? undefined}
                 onClick={() => {
+                  if (isViewer) return;
                   setShowRenameWorkflowForm(true);
                   setRenameWorkflowValue(activeWorkflow.name);
                 }}
@@ -3056,7 +3063,8 @@ export function WorkflowCanvasView() {
                 type="button"
                 data-testid={`delete-workflow-button-${activeWorkflow.id}`}
                 disabled={isViewer || isMutating}
-                onClick={() => setPendingDeleteWorkflow(activeWorkflow)}
+                title={editGate.reason ?? undefined}
+                onClick={() => !isViewer && setPendingDeleteWorkflow(activeWorkflow)}
                 className="px-2.5 py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
               >
                 Delete Workflow

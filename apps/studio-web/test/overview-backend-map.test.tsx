@@ -156,10 +156,12 @@ describe("Story 2.3: Project Overview and generated Backend Map", () => {
 
     expect(screen.getByTestId("backend-map-brick-status-rbac-policy").textContent).toContain("Needs setup");
     const missingCapNeed = screen.getByTestId("readiness-need-MISSING_CAPABILITY_PROVIDER");
-    expect(missingCapNeed.textContent).toContain('rbac-policy requires "workspace-context"');
+    // Story 7.10: the need reads as a sentence; the code and the raw message wait under Details.
+    expect(missingCapNeed.textContent).toContain("The rbac-policy brick needs another brick that provides workspace-context.");
+    expect(screen.getByTestId("readiness-need-details-MISSING_CAPABILITY_PROVIDER").textContent).toContain('rbac-policy requires "workspace-context"');
 
     const missingEntityHandler = screen.getByTestId("readiness-need-MISSING_ENTITY_HANDLER");
-    expect(missingEntityHandler.textContent).toContain("no enabled brick handles them");
+    expect(missingEntityHandler.textContent).toContain("Your data tables have no brick to serve them.");
 
     // Clicking Inspect -> on MISSING_CAPABILITY_PROVIDER navigates to Bricks and selects rbac-policy
     fireEvent.click(screen.getByTestId("readiness-need-link-MISSING_CAPABILITY_PROVIDER"));

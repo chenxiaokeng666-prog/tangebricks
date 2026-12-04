@@ -19,7 +19,8 @@ import type {
   ConnectedProjectTimelineEntry,
   ConnectedProjectWindow,
 } from "../api.ts";
-import { getActiveOrg, getActiveRole, useStudioStore } from "../store.ts";
+import { useCan } from "../data/permissions.ts";
+import { getActiveOrg, useStudioStore } from "../store.ts";
 import { MigrationStateBadge } from "./Badges.tsx";
 
 // Story 2.14: Connected projects. An existing app that runs bricks, shown as a migration timeline: one row per route
@@ -128,7 +129,17 @@ function TimelineRow({ entry, traffic }: { entry: ConnectedProjectTimelineEntry;
   );
 }
 
-function ProjectOverview({ orgId, project, canConnect }: { orgId: string; project: ConnectedProjectSummary; canConnect: boolean }) {
+function ProjectOverview({
+  orgId,
+  project,
+  canConnect,
+  deniedReason,
+}: {
+  orgId: string;
+  project: ConnectedProjectSummary;
+  canConnect: boolean;
+  deniedReason: string | null;
+}) {
   const [trafficWindow, setTrafficWindow] = useState<ConnectedProjectWindow>("7d");
   const catalog = useStudioStore((s) => s.catalog);
   const selectItem = useStudioStore((s) => s.selectItem);
@@ -144,7 +155,7 @@ function ProjectOverview({ orgId, project, canConnect }: { orgId: string; projec
   if (!canConnect) {
     return (
       <p data-testid="connected-overview-forbidden" className="text-xs text-text-muted">
-        Only an owner, admin or builder of this organization can open a connected project's overview.
+        {deniedReason}
       </p>
     );
   }
@@ -693,8 +704,9 @@ export function ConnectedProjectsView() {
   const orgs = useStudioStore((s) => s.orgs);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const org = getActiveOrg({ orgs, activeOrgId });
-  const role = getActiveRole({ orgs, activeOrgId });
-  const canConnect = role === "owner" || role === "admin" || role === "builder";
+  // AD-13: connecting, replacing and removing outside apps, and their overview, follow the role helper.
+  const connectGate = useCan("manage_connections");
+  const canConnect = connectGate.allowed;
   const orgId = org?.id ?? "";
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -826,11 +838,17 @@ export function ConnectedProjectsView() {
 
       {selected ? (
         <div className="p-4 rounded-lg bg-surface-raised border border-border">
-          <ProjectOverview orgId={orgId} project={selected} canConnect={canConnect} />
+          <ProjectOverview orgId={orgId} project={selected} canConnect={canConnect} deniedReason={connectGate.reason} />
         </div>
       ) : null}
 
-      {canConnect ? <AddConnectedProjectForm orgId={orgId} onAdded={(p) => setSelectedId(p.id)} /> : null}
+      {canConnect ? (
+        <AddConnectedProjectForm orgId={orgId} onAdded={(p) => setSelectedId(p.id)} />
+      ) : (
+        <p data-testid="connected-readonly-reason" className="text-xs text-text-muted">
+          {connectGate.reason}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import { isValidSecretRefHandle } from "@tangebricks/blueprint";
 import { useEffect, useMemo, useState } from "react";
 import type { TestStepResponse } from "../api.ts";
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { readinessCopy, subjectOfIssue, subjectOfNeed } from "../copy/readiness.ts";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import {
   computeStudioValidationIssues,
   extractStepExpressionPills,
@@ -23,16 +25,15 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
   const projectState = useStudioStore((s) => s.projectState);
   const currentRevision = useStudioStore((s) => s.currentRevision);
   const secrets = useStudioStore((s) => s.secrets);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const isMutating = useStudioStore((s) => s.isMutating);
   const highlightedInspectorField = useStudioStore((s) => s.highlightedInspectorField);
   const setDirtyTarget = useStudioStore((s) => s.setDirtyTarget);
   const commitOps = useStudioStore((s) => s.commitOps);
   const upsertSecret = useStudioStore((s) => s.upsertSecret);
 
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: changing a brick follows the role helper.
+  const editGate = useCan("edit_blueprint");
+  const isViewer = !editGate.allowed;
 
   const manifest = catalog[brickId];
   const enabledEntry = projectState?.bricks.find((b) => b.id === brickId);
@@ -962,8 +963,6 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
   const catalog = useStudioStore((s) => s.catalog);
   const readiness = useStudioStore((s) => s.readiness);
   const secrets = useStudioStore((s) => s.secrets);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const isMutating = useStudioStore((s) => s.isMutating);
   const highlightedInspectorField = useStudioStore((s) => s.highlightedInspectorField);
   const setHighlightedInspectorField = useStudioStore((s) => s.setHighlightedInspectorField);
@@ -986,8 +985,10 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
   const startRunReplay = useStudioStore((s) => s.startRunReplay);
   const [rerunError, setRerunError] = useState<string | null>(null);
 
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: changing a step and running tests follow the role helper.
+  const editGate = useCan("edit_blueprint");
+  const isViewer = !editGate.allowed;
+  const runGate = useCan("run_tests");
   const entities = projectState?.entities ?? [];
 
   const wf = useMemo(() => {
@@ -1139,10 +1140,13 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
   const outgoingEdges = wf.edges.filter((e) => e.source === node.id);
   const studioIssues = computeStudioValidationIssues(projectState, catalog, secrets, readiness).filter((iss) => iss.nodeId === node.id);
   const nodeIssues = [
-    ...readiness.needs.filter((n) => n.path === `workflows.${wf.id}.nodes.${node.id}` || n.message.includes(node.id)),
+    ...readiness.needs
+      .filter((n) => n.path === `workflows.${wf.id}.nodes.${node.id}` || n.message.includes(node.id))
+      .map((n) => ({ code: n.code, message: n.message, copy: readinessCopy(n.code, subjectOfNeed(n)) })),
     ...studioIssues.map((iss) => ({
       code: iss.code,
       message: iss.message,
+      copy: readinessCopy(iss.code, subjectOfIssue(iss)),
     })),
   ];
 
@@ -1372,6 +1376,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
           type="button"
           data-testid="inspector-delete-node-button"
           disabled={isViewer || isMutating || Boolean(activeReplayRun)}
+          title={editGate.reason ?? undefined}
           onClick={() => void handleDeleteNode()}
           className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-semibold disabled:opacity-40"
         >
@@ -1483,7 +1488,8 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                   <button
                     type="button"
                     data-testid="pin-node-output-button"
-                    disabled={isViewer}
+                    disabled={!runGate.allowed}
+                    title={runGate.reason ?? undefined}
                     onClick={() => {
                       let parsedReplayOut: unknown = {};
                       try {
@@ -1503,7 +1509,8 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                     <button
                       type="button"
                       data-testid="unpin-node-output-button"
-                      disabled={isViewer}
+                      disabled={!runGate.allowed}
+                      title={runGate.reason ?? undefined}
                       onClick={() => void unpinNodeOutput(wf.id, node.id)}
                       className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-text-secondary font-semibold text-[11px] disabled:opacity-40"
                     >
@@ -1527,7 +1534,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             <button
               type="button"
               data-testid="rerun-from-node-button"
-              disabled={isViewer || isRunningWorkflow}
+              disabled={!runGate.allowed || isRunningWorkflow}
               onClick={async () => {
                 setRerunError(null);
                 const res = await rerunFromNode(activeReplayRun.run.runId, node.id, true);
@@ -1535,7 +1542,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
                   setRerunError(res.error);
                 }
               }}
-              title="Re-execute workflow starting from this step while reusing recorded upstream outputs"
+              title={runGate.reason ?? "Re-execute workflow starting from this step while reusing recorded upstream outputs"}
               className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] disabled:opacity-40"
             >
               {isRunningWorkflow ? "⟳ Re-running…" : "↻ Re-run from this step"}
@@ -1599,7 +1606,7 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
           nodeId={node.id}
           nodeType={node.type}
           nodeConfig={{ ...node.data, ...draftData }}
-          isViewer={isViewer}
+          isViewer={!runGate.allowed}
           isRunning={isRunningTestStep}
           testInputText={testInputText}
           onChangeTestInputText={(val) => {
@@ -2174,7 +2181,13 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
             <ul className="space-y-1 text-amber-300">
               {nodeIssues.map((iss, idx) => (
                 <li key={`${iss.code}:${idx}`}>
-                  ⚠ {iss.code}: {iss.message}
+                  ⚠ {iss.copy.sentence} {iss.copy.fix}
+                  <details className="text-text-muted">
+                    <summary className="cursor-pointer">Details</summary>
+                    <code className="font-mono">
+                      {iss.code}: {iss.message}
+                    </code>
+                  </details>
                 </li>
               ))}
             </ul>

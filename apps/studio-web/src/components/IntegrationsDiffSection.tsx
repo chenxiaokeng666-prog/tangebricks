@@ -1,4 +1,5 @@
 import type { IntegrationDiffSummary, IntegrationsDiff } from "@tangebricks/blueprint";
+import { codeAsWords } from "../copy/errors.ts";
 
 // Story 6.13: the APIs a change imports into (or removes from) this project. An import lets the app call a new host, so a
 // reviewer sees where it calls, how it authenticates (the scheme type only; no credential is stored), every operation it
@@ -47,7 +48,7 @@ function IntegrationCard({ entry, kind }: { entry: IntegrationDiffSummary; kind:
           <ul className="space-y-0.5">
             {entry.acknowledged.map((a, i) => (
               <li key={`${a.code}-${a.pointer}-${i}`} className="font-mono">
-                {a.status} {a.code} {a.op ?? "<document>"} {a.pointer}
+                {a.status} {a.op ?? "<document>"}: {codeAsWords(a.code)} ({a.code}) {a.pointer}
               </li>
             ))}
           </ul>

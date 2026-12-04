@@ -22,12 +22,16 @@ test.describe("Story 2.7: Viewer Role Read-Only Enforcement & Live Sync", () => 
     await expect(page.getByRole("menuitemradio", { checked: true })).toContainText("Viewer");
     await closeMenu(page);
     await expect(page.getByTestId("viewer-readonly-banner")).toBeVisible();
+    // Story 7.10 (AD-13): the banner and each disabled control give the role helper's reason.
+    await expect(page.getByTestId("viewer-readonly-banner")).toContainText("Viewers can't change this project. Ask an owner, admin or builder.");
 
     // Verify UI mutation buttons are disabled (New project sits in the project switcher's menu)
     await page.getByTestId("project-switcher").click();
     await expect(page.getByTestId("new-project-button")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("new-project-button")).toContainText("Viewers can't create projects.");
     await closeMenu(page);
     await expect(page.getByTestId("deploy-button")).toBeDisabled();
+    await expect(page.getByText("Viewers can't deploy. Ask an owner, admin or builder.")).toBeVisible();
 
     // Select acme-saas project and verify read-only navigation across all views
     await pickProject(page, "acme-saas");
@@ -36,6 +40,8 @@ test.describe("Story 2.7: Viewer Role Read-Only Enforcement & Live Sync", () => 
 
     await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
+    await expect(page.getByTestId("import-api-open")).toBeDisabled();
+    await expect(page.getByTestId("import-api-open")).toHaveAttribute("title", "Viewers can't import APIs. Ask an owner, admin or builder.");
 
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();

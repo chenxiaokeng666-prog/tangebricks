@@ -64,7 +64,6 @@ import type {
   SemanticDiff,
   StudioNavTab,
   StudioOrg,
-  StudioOrgRole,
   StudioProjectSummary,
   StudioRightDockTab,
   StudioSecretMetadata,
@@ -75,6 +74,8 @@ import type {
   SyncStatus,
   WorkflowDefinition,
 } from "./types.ts";
+import { errorText } from "./copy/errors.ts";
+import { activeRoleOf, can } from "./data/permissions.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
 import { connection, onPendingSavesChange, pendingSaveCount, syncStatusOf } from "./sync-status.ts";
@@ -981,9 +982,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   pinNodeOutput: async (workflowId, nodeId, output, sourceRunId) => {
     const epoch = sessionOf();
     const state = get();
-    const role = getActiveRole(state);
-    if (role === "viewer") {
-      return { ok: false, error: "Viewer role cannot pin node outputs." };
+    const gate = can("run_tests", activeRoleOf(state));
+    if (!gate.allowed) {
+      return { ok: false, error: gate.reason ?? "" };
     }
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     const normalizedObj = typeof output === "object" && output !== null && !Array.isArray(output) ? (output as Record<string, unknown>) : { out: output };
@@ -1029,9 +1030,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   unpinNodeOutput: async (workflowId, nodeId) => {
     const state = get();
-    const role = getActiveRole(state);
-    if (role === "viewer") {
-      return { ok: false, error: "Viewer role cannot unpin node outputs." };
+    const gate = can("run_tests", activeRoleOf(state));
+    if (!gate.allowed) {
+      return { ok: false, error: gate.reason ?? "" };
     }
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
 
@@ -1061,9 +1062,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   rerunFromNode: async (runId, fromNodeId, useCurrentDraftRev = true) => {
     const epoch = sessionOf();
     const state = get();
-    const role = getActiveRole(state);
-    if (role === "viewer") {
-      return { ok: false, error: "Viewer role cannot re-run workflows." };
+    const gate = can("run_tests", activeRoleOf(state));
+    if (!gate.allowed) {
+      return { ok: false, error: gate.reason ?? "" };
     }
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     set({ isRunningWorkflow: true, mutationError: null });
@@ -1126,9 +1127,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   runTestStep: async (workflowId, nodeId, body) => {
     const epoch = sessionOf();
     const state = get();
-    const role = getActiveRole(state);
-    if (role === "viewer") {
-      return { ok: false, error: "Viewer role cannot run test steps." };
+    const gate = can("run_tests", activeRoleOf(state));
+    if (!gate.allowed) {
+      return { ok: false, error: gate.reason ?? "" };
     }
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     set({ isRunningTestStep: true, mutationError: null });
@@ -1736,7 +1737,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const decided = await decideProjectApproval(project, approvalId, decision);
     if (ended(epoch)) return;
     if (!decided.ok) {
-      set({ liveAnnouncement: `${decided.code}: ${decided.message}` });
+      set({ liveAnnouncement: errorText(decided.code) });
     } else {
       set({
         liveAnnouncement: `${decision === "approve" ? "Approved" : "Rejected"} the agent's ${decided.approval.action.replace(/_/g, " ")} request`,
@@ -2714,8 +2715,4 @@ useStudioStore.subscribe((state, prev) => {
 export function getActiveOrg(state: Pick<StudioState, "orgs" | "activeOrgId">): StudioOrg | null {
   if (!state.activeOrgId) return state.orgs[0] ?? null;
   return state.orgs.find((o) => o.id === state.activeOrgId) ?? state.orgs[0] ?? null;
-}
-
-export function getActiveRole(state: Pick<StudioState, "orgs" | "activeOrgId">): StudioOrgRole {
-  return getActiveOrg(state)?.role ?? "viewer";
 }

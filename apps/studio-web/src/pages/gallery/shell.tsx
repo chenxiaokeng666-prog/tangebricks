@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../../api.ts";
+import { readinessCopy } from "../../copy/readiness.ts";
+import { can } from "../../data/permissions.ts";
 import { AccountMenu } from "../../shell/account-menu.tsx";
 import { EnvironmentChip } from "../../shell/environment-chip.tsx";
 import { OfflineBanner } from "../../shell/offline-banner.tsx";
@@ -86,6 +88,13 @@ function Switcher({
   return <EnvironmentSwitcher environments={OPTIONS} value={value} onValueChange={setValue} liveRevision={liveRevision} changes={changes} status={status} />;
 }
 
+/** Three sample needs in the chip's words (story 7.10): a missing key, a step off the trigger and an unknown code. */
+const SAMPLE_NEEDS = [
+  readinessCopy("UNBOUND_BRICK_SECRET", { brick: "checkout-gateway", secret: "STRIPE_SECRET_KEY" }),
+  readinessCopy("WORKFLOW_UNREACHABLE_NODE", { step: "Send email" }),
+  readinessCopy("SOMETHING_NEW"),
+].map((copy) => ({ sentence: copy.sentence, fix: copy.fix, onFix: () => undefined }));
+
 /** The environment chip with every signal its menu holds: a sandbox, a major upgrade, drift and 3 issues. */
 function ChipWithSignals({ calm, syncStatus }: { calm?: boolean; syncStatus?: SyncStatus }) {
   const [env, setEnv] = useState<EnvironmentId>("preview");
@@ -103,6 +112,7 @@ function ChipWithSignals({ calm, syncStatus }: { calm?: boolean; syncStatus?: Sy
       ready={Boolean(calm)}
       issueCount={calm ? 0 : 3}
       issuesOpen={issuesOpen}
+      needs={calm ? [] : SAMPLE_NEEDS}
       onOpenUpgrades={noop}
       onOpenDrift={noop}
       onOpenHistory={noop}
@@ -123,13 +133,13 @@ function SampleTopBar({ viewer, loading }: { viewer?: boolean; loading?: boolean
           current={project}
           onSelect={setProject}
           onNewProject={() => undefined}
-          newProjectDisabledReason={viewer ? "Viewers can't create projects" : undefined}
+          newProjectDisabledReason={viewer ? (can("create_project", "viewer").reason ?? undefined) : undefined}
         />
       }
       environment={<ChipWithSignals />}
       onOpenSearch={() => undefined}
       onDeploy={() => undefined}
-      deployDisabledReason={viewer ? "Viewers can't deploy" : loading ? "The project is still loading" : undefined}
+      deployDisabledReason={viewer ? (can("deploy", "viewer").reason ?? undefined) : loading ? "The project is still loading" : undefined}
       account={<SampleAccountMenu initialOrg={org} onOrg={setOrg} />}
     />
   );

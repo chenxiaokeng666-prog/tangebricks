@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import type { ApprovalRequestRecord } from "../api.ts";
 import { describeRestoreWindow } from "./RollbackModal.tsx";
 
@@ -152,10 +153,10 @@ function dataRestoreOf(approval: ApprovalRequestRecord, now: number): { sentence
 export function PendingApprovals() {
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const approvals = useStudioStore((s) => s.approvals);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const loadProjectApprovals = useStudioStore((s) => s.loadProjectApprovals);
   const decideApproval = useStudioStore((s) => s.decideApproval);
+  // AD-13: approving and rejecting agent requests follows the role helper.
+  const decideGate = useCan("approve_requests");
 
   useEffect(() => {
     if (!activeProjectId) return;
@@ -166,7 +167,7 @@ export function PendingApprovals() {
 
   const pending = approvals.filter((a) => a.status === "pending");
   if (pending.length === 0) return null;
-  const canDecide = getActiveRole({ orgs, activeOrgId }) !== "viewer";
+  const canDecide = decideGate.allowed;
   const now = Date.now();
 
   return (
@@ -256,7 +257,9 @@ export function PendingApprovals() {
                 </button>
               </div>
             ) : (
-              <span className="text-text-muted">An editor must approve this.</span>
+              <span data-testid="approval-denied" className="text-text-muted">
+                {decideGate.reason}
+              </span>
             )}
           </li>
         ))}

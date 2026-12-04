@@ -1,5 +1,6 @@
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { QueryClient } from "@tanstack/react-query";
+import { errorText } from "./copy/errors.ts";
 import { connection, isNetworkFailure, trackSave } from "./sync-status.ts";
 import type {
   BlueprintState,
@@ -362,7 +363,8 @@ export async function commitProjectOps(
       message?: string;
     } | null;
     const issueMessages = body?.error?.issues?.map((iss) => `${iss.path ? `${iss.path}: ` : ""}${iss.message ?? iss.code ?? "Invalid"}`).join("; ");
-    const detail = issueMessages || body?.error?.message || body?.message || body?.error?.code || `Request failed (${res.status})`;
+    const detail =
+      issueMessages || body?.error?.message || body?.message || (body?.error?.code ? errorText(body.error.code) : `Request failed (${res.status})`);
     const err = new Error(detail) as CommitOpsError;
     err.status = res.status;
     if (res.status === 409 && body?.error) {
@@ -411,7 +413,9 @@ export async function revertProjectToRevision(project: string, targetRevision: n
       error?: { message?: string; code?: string };
       message?: string;
     } | null;
-    throw new Error(body?.error?.message ?? body?.message ?? body?.error?.code ?? `Revert to r${targetRevision} failed (${res.status})`);
+    throw new Error(
+      body?.error?.message ?? body?.message ?? (body?.error?.code ? errorText(body.error.code) : `Revert to r${targetRevision} failed (${res.status})`),
+    );
   }
   return (await res.json()) as CommitOpsResponse;
 }

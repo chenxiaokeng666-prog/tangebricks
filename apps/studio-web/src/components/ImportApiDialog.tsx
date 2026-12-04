@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { IntegrationImportApiError, acceptProjectProposal, previewIntegrationImport, proposeIntegrationImport } from "../api.ts";
 import type { ImportReportStatus, IntegrationImportPreview, IntegrationImportRequest, IntegrationImportSource } from "../api.ts";
+import { codeAsWords, describeError, errorText } from "../copy/errors.ts";
 import { useStudioStore } from "../store.ts";
 
 // Story 6.13: import your own API. The builder gives a spec by https URL or as a file (OpenAPI 3.x, Swagger 2.0 or Google
@@ -11,28 +12,12 @@ import { useStudioStore } from "../store.ts";
 const STATUSES: ImportReportStatus[] = ["mapped", "normalized", "curated", "approximated", "unsupported"];
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 
-const ERROR_TEXT: Record<string, string> = {
-  IMPORT_URL_INVALID: "That is not a valid URL.",
-  IMPORT_URL_NOT_HTTPS: "The spec URL must use https://.",
-  IMPORT_URL_CREDENTIALS: "The spec URL must not carry a username, password, key or token.",
-  IMPORT_URL_FORBIDDEN: "That address is not a public https address (private, loopback and metadata hosts are refused).",
-  IMPORT_SPEC_UNAVAILABLE: "The spec URL could not be fetched.",
-  IMPORT_SPEC_TIMEOUT: "The spec URL did not answer in time.",
-  IMPORT_SPEC_TOO_LARGE: "The spec is larger than 2 MiB.",
-  IMPORT_SPEC_INVALID: "The file is not an OpenAPI 3.x, Swagger 2.0 or Google Discovery document.",
-  IMPORT_APP_INVALID: "The app id must be a lowercase slug of 2-40 characters.",
-  INTEGRATION_APP_EXISTS: "That app id is already used by a catalog integration, a brick or an import in this project.",
-  IMPORT_NO_HTTPS_SERVER: "The spec names no https server; give a base URL.",
-  IMPORT_BASEURL_INVALID: "The base URL must be an https:// URL without credentials or query.",
-  IMPORT_NO_OPERATIONS: "Select at least one operation.",
-  IMPORT_TOO_MANY_OPERATIONS: "Select at most 30 operations.",
-  IMPORT_BLOCKING_OPERATION: "A selected operation cannot run faithfully; deselect it.",
-  IMPORT_SPEC_CHANGED: "The spec changed since the preview; preview it again.",
-};
+// AD-10: refusals read as sentences from the copy module; the code waits under Details.
+type ImportError = { text: string; details: string | null };
 
-function describeImportError(error: unknown): string {
-  if (error instanceof IntegrationImportApiError) return `${error.code}: ${ERROR_TEXT[error.code] ?? error.message}`;
-  return error instanceof Error ? error.message : String(error);
+function describeImportError(error: unknown): ImportError {
+  if (error instanceof IntegrationImportApiError) return describeError(error);
+  return { text: error instanceof Error ? error.message : String(error), details: null };
 }
 
 export function ImportApiDialog({ project, onClose }: { project: string; onClose: () => void }) {
@@ -45,7 +30,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
   const [selected, setSelected] = useState<string[]>([]);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ImportError | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // What the shown preview was made from: a change to the URL, the file, the app id or the base URL makes it stale, and
   // Approve waits for a new preview (the approved baseUrl and allowedHosts must be the previewed ones).
@@ -79,8 +64,8 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
 
   const runPreview = async (operations?: string[]) => {
     const body = request(operations ? { operations } : {});
-    if (!body) return setError("Give a spec URL or choose a file.");
-    if (!SLUG.test(body.app)) return setError(`IMPORT_APP_INVALID: ${ERROR_TEXT.IMPORT_APP_INVALID}`);
+    if (!body) return setError({ text: "Give a spec URL or choose a file.", details: null });
+    if (!SLUG.test(body.app)) return setError({ text: errorText("IMPORT_APP_INVALID"), details: "IMPORT_APP_INVALID" });
     setBusy(true);
     setError(null);
     setDone(null);
@@ -107,7 +92,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
       const proposed = await proposeIntegrationImport(project, body);
       const accepted = await acceptProjectProposal(project, proposed.proposalId);
       if (!accepted.ok) {
-        setError(accepted.message);
+        setError({ text: accepted.message, details: null });
         return;
       }
       useStudioStore.setState({ projectState: accepted.state, readiness: accepted.readiness, currentRevision: accepted.revision });
@@ -223,7 +208,13 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
 
         {error && (
           <div role="alert" data-testid="import-api-error" className="p-2 rounded bg-red-500/10 border border-red-500/40 text-red-300">
-            {error}
+            {error.text}
+            {error.details ? (
+              <details data-testid="import-api-error-details" className="mt-1">
+                <summary className="cursor-pointer">Details</summary>
+                <code className="font-mono">{error.details}</code>
+              </details>
+            ) : null}
           </div>
         )}
         {done && (
@@ -293,7 +284,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
                 {preview.report.entries.map((e, i) => (
                   <li key={`${e.code}-${e.pointer}-${i}`} className={e.blocking ? "text-red-300" : "text-text-secondary"}>
                     {e.blocking ? "[blocking] " : ""}
-                    {e.status} {e.code} {e.op ?? "<document>"} {e.pointer}
+                    {e.status} {e.op ?? "<document>"}: {e.reason ?? codeAsWords(e.code)} ({e.code}) {e.pointer}
                   </li>
                 ))}
               </ul>
@@ -305,7 +296,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
                 <ul data-testid="import-api-acknowledgements" className="font-mono text-[11px] text-amber-100 space-y-0.5 max-h-40 overflow-auto">
                   {preview.acknowledgements.map((a, i) => (
                     <li key={`${a.code}-${a.pointer}-${i}`}>
-                      {a.status} {a.code} {a.op ?? "<document>"} {a.pointer}
+                      {a.status} {a.op ?? "<document>"}: {codeAsWords(a.code)} ({a.code}) {a.pointer}
                     </li>
                   ))}
                 </ul>

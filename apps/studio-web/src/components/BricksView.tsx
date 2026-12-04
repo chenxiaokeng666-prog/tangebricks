@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { getActiveRole, useStudioStore } from "../store.ts";
+import { useCan } from "../data/permissions.ts";
+import { useStudioStore } from "../store.ts";
 import {
   DEFAULT_INTEGRATIONS,
   computeBrickDisableImpact,
@@ -36,8 +37,6 @@ export function BricksView() {
   const showExperimental = useStudioStore((s) => s.bricksShowExperimental);
   const categoryFilter = useStudioStore((s) => s.bricksCategoryFilter);
   const searchQuery = useStudioStore((s) => s.bricksSearchQuery);
-  const orgs = useStudioStore((s) => s.orgs);
-  const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const isMutating = useStudioStore((s) => s.isMutating);
   const mutationError = useStudioStore((s) => s.mutationError);
   const canvasVisualDiff = useStudioStore((s) => s.canvasVisualDiff);
@@ -49,8 +48,10 @@ export function BricksView() {
   const setMutationError = useStudioStore((s) => s.setMutationError);
   const commitOps = useStudioStore((s) => s.commitOps);
 
-  const activeRole = getActiveRole({ orgs, activeOrgId });
-  const isViewer = activeRole === "viewer";
+  // AD-13: the role helper decides what this page offers.
+  const editGate = useCan("edit_blueprint");
+  const importGate = useCan("import_api");
+  const isViewer = !editGate.allowed;
 
   const [enableModalBrickId, setEnableModalBrickId] = useState<string | null>(null);
   const [experimentalConfirmed, setExperimentalConfirmed] = useState(false);
@@ -100,12 +101,14 @@ export function BricksView() {
   }, [disableModalBrickId, projectState, catalog]);
 
   const openEnableModal = (brickId: string) => {
+    if (isViewer) return;
     setMutationError(null);
     setExperimentalConfirmed(false);
     setEnableModalBrickId(brickId);
   };
 
   const openDisableModal = (brickId: string) => {
+    if (isViewer) return;
     setMutationError(null);
     setDisableModalBrickId(brickId);
   };
@@ -430,6 +433,7 @@ export function BricksView() {
                 type="button"
                 data-testid={`${sectionPrefix}-brick-disable-${manifest.id}`}
                 disabled={isViewer || isMutating}
+                title={editGate.reason ?? undefined}
                 onClick={(e) => {
                   e.stopPropagation();
                   openDisableModal(manifest.id);
@@ -443,6 +447,7 @@ export function BricksView() {
                 type="button"
                 data-testid={`${sectionPrefix}-brick-enable-${manifest.id}`}
                 disabled={isViewer || isMutating}
+                title={editGate.reason ?? undefined}
                 onClick={(e) => {
                   e.stopPropagation();
                   openEnableModal(manifest.id);
@@ -580,9 +585,9 @@ export function BricksView() {
           <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Imported APIs ({importedIntegrations.length})</h3>
           <button
             type="button"
-            disabled={isViewer || !(activeProjectId ?? projectState?.project)}
-            title={isViewer ? "Viewers cannot import APIs" : undefined}
-            onClick={() => setImportApiOpen(true)}
+            disabled={!importGate.allowed || !(activeProjectId ?? projectState?.project)}
+            title={importGate.reason ?? undefined}
+            onClick={() => importGate.allowed && setImportApiOpen(true)}
             data-testid="import-api-open"
             className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-semibold disabled:opacity-50"
           >
