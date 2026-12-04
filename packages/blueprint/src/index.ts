@@ -127,7 +127,7 @@ export {
 export type { ActionableIssue, DocumentedErrorCode, IssueEnrichmentContext, RemediationOp } from "./issues.ts";
 
 export { describeProposal, evaluateProposalSelection, summarizeProposalOps, withProposalDescription } from "./proposals.ts";
-export type { ProposalActor, ProposalDescription, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "./proposals.ts";
+export type { ProposalActor, ProposalDescription, ProposalReadContext, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "./proposals.ts";
 
 export {
   DESTRUCTIVE_OP_KINDS,
@@ -141,7 +141,7 @@ export {
 } from "./risk.ts";
 export type { ApplyRisk, ApplyRiskOptions, InboxRisk } from "./risk.ts";
 
-export { plainName, plainStepName, summarizeDiff } from "./summarize.ts";
+export { genericChangeSentence, plainName, plainStepName, summarizeDiff } from "./summarize.ts";
 export type { PlainSummary } from "./summarize.ts";
 
 export {

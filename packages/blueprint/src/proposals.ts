@@ -13,7 +13,7 @@ import { classifyProposalRisk } from "./risk.ts";
 import type { ApplyRiskOptions, InboxRisk } from "./risk.ts";
 import { normalizeBlueprintState } from "./schema.ts";
 import type { BlueprintState } from "./schema.ts";
-import { summarizeDiff } from "./summarize.ts";
+import { genericChangeSentence, summarizeDiff } from "./summarize.ts";
 
 export type ProposalStatus = "pending" | "accepted" | "partially_accepted" | "rejected";
 
@@ -59,36 +59,56 @@ export interface ProposalDescription {
   risk: InboxRisk;
 }
 
+/** The plain summary of a diff; a diff that cannot be read gives a generic plain sentence, never the proposer's text. */
+function plainOf(diff: SemanticDiff, ops: ReadonlyArray<unknown>): { sentence: string; details: string[] } {
+  try {
+    return summarizeDiff(diff);
+  } catch {
+    return { sentence: genericChangeSentence(Array.isArray(ops) ? ops.length : 0), details: [] };
+  }
+}
+
+/** When risk cannot be worked out, the item is marked risky rather than quietly normal. */
+const UNCHECKED_RISK: InboxRisk = { level: "risky", reasons: ["Studio could not check this change, so review it with care"] };
+
+function riskOf(ops: ReadonlyArray<unknown>, options: ApplyRiskOptions): InboxRisk {
+  try {
+    return classifyProposalRisk(Array.isArray(ops) ? ops : [], options);
+  } catch {
+    return UNCHECKED_RISK;
+  }
+}
+
 /**
  * AD-9: describes a proposal for a reviewer: the plain summary of its diff and its risk. `options` carries what the gate
  * also uses: the blueprint the proposal is based on and whether the project is live in production.
  */
 export function describeProposal(ops: ReadonlyArray<unknown>, diff: SemanticDiff, options: ApplyRiskOptions = {}): ProposalDescription {
-  const plain = summarizeDiff(diff);
-  return { plainSummary: plain.sentence, plainSummaryDetails: plain.details, risk: classifyProposalRisk(ops, options) };
+  const plain = plainOf(diff, ops);
+  return { plainSummary: plain.sentence, plainSummaryDetails: plain.details, risk: riskOf(ops, options) };
+}
+
+/** What a reader knows when it describes a proposal stored before story 8.2. */
+export interface ProposalReadContext {
+  /** The blueprint at the proposal's base revision, when it is cheaply available; else the proposed state stands in. */
+  baseState?: BlueprintState | null;
+  /** Whether the project is live in production now (unknown: not counted). */
+  liveProduction?: boolean;
 }
 
 /**
  * AD-9: a proposal with its plain summary and risk. A record stored before they existed gets them computed from its own
- * ops and diff (its proposed state stands in for the base blueprint, and live production is not known), and never throws.
+ * ops and diff, with the base blueprint and live production when the reader knows them, and never throws.
  */
-export function withProposalDescription<T extends ProposalRecord>(proposal: T): T {
+export function withProposalDescription<T extends ProposalRecord>(proposal: T, context: ProposalReadContext = {}): T {
   if (proposal.plainSummary !== undefined && proposal.risk !== undefined) return proposal;
-  let plain: { sentence: string; details: string[] };
-  try {
-    plain = summarizeDiff(proposal.diff);
-  } catch {
-    plain = { sentence: proposal.summary, details: [] };
-  }
-  let risk: InboxRisk;
-  try {
-    risk = classifyProposalRisk(proposal.ops ?? [], {
-      currentState: proposal.proposedState ?? null,
-      currentCatalogVersion: proposal.proposedState?.metadata?.catalogVersion ?? null,
-    });
-  } catch {
-    risk = { level: "normal", reasons: [] };
-  }
+  const state = context.baseState ?? proposal.proposedState ?? null;
+  const plain = plainOf(proposal.diff, proposal.ops ?? []);
+  const risk = riskOf(proposal.ops ?? [], {
+    currentState: state,
+    currentCatalogVersion: state?.metadata?.catalogVersion ?? null,
+    ...(context.liveProduction !== undefined ? { liveProduction: context.liveProduction } : {}),
+  });
   return {
     ...proposal,
     plainSummary: proposal.plainSummary ?? plain.sentence,

@@ -54,6 +54,7 @@ import type {
   BlueprintValidationError,
   InboxRisk,
   Op,
+  ProposalReadContext,
   ProposalRecord,
   ProposalStatus,
   ReadinessResult,
@@ -790,6 +791,11 @@ function parseStoredJson<T>(text: string | null | undefined): T | null {
   }
 }
 
+function isMissingColumnError(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
+  return /no such column|has no column named/i.test(message);
+}
+
 function isDuplicateColumnError(error: unknown): boolean {
   const message = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
   return /duplicate column/i.test(message);
@@ -1037,6 +1043,8 @@ export function generateBatchSummary(ops: Op[]): string {
 
 export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
   private tablesInitialized = false;
+  /** Story 8.2: whether the proposals table has plain_summary_json and risk_json (false until an ALTER confirms it). */
+  private proposalColumnsReady = false;
 
   constructor(ctx: DurableObjectState, env: StudioApiEnv) {
     super(ctx, env);
@@ -1170,6 +1178,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
         }
       }
     }
+    this.proposalColumnsReady = proposalColumnsReady;
     this.tablesInitialized = proposalColumnsReady;
   }
 
@@ -1984,23 +1993,20 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
           currentCatalogVersion: currentState.metadata?.catalogVersion ?? null,
           liveProduction: input.liveProduction === true,
         });
-        this.ctx.storage.sql.exec(
-          `INSERT INTO proposals (
-            proposal_id, project, base_rev, actor_json, ops_json, summary, status,
-            diff_json, proposed_state_json, proposed_readiness_json, created_at, plain_summary_json, risk_json
-          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
-          proposalId,
-          input.project,
-          currentRevision,
-          JSON.stringify(input.author),
-          JSON.stringify(parsedIncomingOps),
-          summary,
-          JSON.stringify(diff),
-          JSON.stringify(proposedState),
-          JSON.stringify(proposedReadiness),
-          nowIso,
-          JSON.stringify({ sentence: description.plainSummary, details: description.plainSummaryDetails }),
-          JSON.stringify(description.risk),
+        this.insertProposalRow(
+          [
+            proposalId,
+            input.project,
+            currentRevision,
+            JSON.stringify(input.author),
+            JSON.stringify(parsedIncomingOps),
+            summary,
+            JSON.stringify(diff),
+            JSON.stringify(proposedState),
+            JSON.stringify(proposedReadiness),
+            nowIso,
+          ],
+          description,
         );
 
         const proposalRecord: ProposalRecord = {
@@ -2226,26 +2232,29 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
     }
   }
 
-  private rowToProposalRecord(row: {
-    proposal_id: string;
-    project: string;
-    base_rev: number;
-    actor_json: string;
-    ops_json: string;
-    summary: string;
-    status: string;
-    diff_json: string;
-    proposed_state_json: string;
-    proposed_readiness_json: string;
-    created_at: string;
-    reviewed_at: string | null;
-    reviewed_by: string | null;
-    rejection_reason: string | null;
-    accepted_rev: number | null;
-    accepted_op_ids_json: string | null;
-    plain_summary_json?: string | null;
-    risk_json?: string | null;
-  }): ProposalRecord {
+  private rowToProposalRecord(
+    row: {
+      proposal_id: string;
+      project: string;
+      base_rev: number;
+      actor_json: string;
+      ops_json: string;
+      summary: string;
+      status: string;
+      diff_json: string;
+      proposed_state_json: string;
+      proposed_readiness_json: string;
+      created_at: string;
+      reviewed_at: string | null;
+      reviewed_by: string | null;
+      rejection_reason: string | null;
+      accepted_rev: number | null;
+      accepted_op_ids_json: string | null;
+      plain_summary_json?: string | null;
+      risk_json?: string | null;
+    },
+    context: ProposalReadContext = {},
+  ): ProposalRecord {
     // AD-9: the stored plain summary and risk; a row from before story 8.2 (or one that does not parse) is described now.
     const plain = parseStoredJson<{ sentence?: unknown; details?: unknown }>(row.plain_summary_json);
     const risk = parseStoredJson<InboxRisk>(row.risk_json);
@@ -2260,7 +2269,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
         ? { risk: { level: risk.level, reasons: risk.reasons } }
         : {}),
     };
-    return withProposalDescription({
+    const record: ProposalRecord = {
       ...stored,
       proposalId: row.proposal_id,
       project: row.project,
@@ -2278,55 +2287,87 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
       rejectionReason: row.rejection_reason ?? null,
       acceptedRev: row.accepted_rev !== null && row.accepted_rev !== undefined ? Number(row.accepted_rev) : null,
       acceptedOpIds: row.accepted_op_ids_json ? (JSON.parse(row.accepted_op_ids_json) as string[]) : null,
-    });
+    };
+    if (record.plainSummary !== undefined && record.risk !== undefined) return record;
+    // A row from before story 8.2 (or with unreadable values): described from its base revision's snapshot when one is
+    // stored for exactly that revision (cheap), else its proposed state, and with live production when the reader knows.
+    const described = withProposalDescription(record, { baseState: this.snapshotStateAt(record.project, record.baseRev), ...context });
+    // Lazy backfill: written back once the description used the real live-production answer, so later reads are stable.
+    if (context.liveProduction !== undefined && this.proposalColumnsReady) {
+      try {
+        this.ctx.storage.sql.exec(
+          "UPDATE proposals SET plain_summary_json = ?, risk_json = ? WHERE proposal_id = ? AND project = ?",
+          JSON.stringify({ sentence: described.plainSummary, details: described.plainSummaryDetails }),
+          JSON.stringify(described.risk),
+          record.proposalId,
+          record.project,
+        );
+      } catch (error) {
+        console.error("proposal description not backfilled:", error instanceof Error ? error.message : error);
+      }
+    }
+    return described;
   }
 
-  public listProposals(project: string, statusFilter?: string): ProposalRecord[] {
-    this.ensureTables();
+  /** The stored snapshot for exactly `revision` (revision 0 is the empty blueprint), or null: no replay. */
+  private snapshotStateAt(project: string, revision: number): BlueprintState | null {
+    if (revision === 0) return createEmptyBlueprint(project);
+    try {
+      const rows = this.ctx.storage.sql.exec<{ state_json: string }>("SELECT state_json FROM snapshots WHERE revision = ? LIMIT 1", revision).toArray();
+      return rows[0] ? (JSON.parse(rows[0].state_json) as BlueprintState) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Inserts a proposal with its description; when the description columns are missing, without them (described on read). */
+  private insertProposalRow(values: unknown[], description: { plainSummary: string; plainSummaryDetails: string[]; risk: InboxRisk }): void {
+    const base = "proposal_id, project, base_rev, actor_json, ops_json, summary, status, diff_json, proposed_state_json, proposed_readiness_json, created_at";
+    if (this.proposalColumnsReady) {
+      try {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO proposals (${base}, plain_summary_json, risk_json) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
+          ...values,
+          JSON.stringify({ sentence: description.plainSummary, details: description.plainSummaryDetails }),
+          JSON.stringify(description.risk),
+        );
+        return;
+      } catch (error) {
+        if (!isMissingColumnError(error)) throw error;
+        this.proposalColumnsReady = false;
+      }
+    }
+    this.ctx.storage.sql.exec(`INSERT INTO proposals (${base}) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`, ...values);
+  }
+
+  /** Reads proposal rows with the description columns when they exist, and without them otherwise (never a 500). */
+  private selectProposalRows(where: string, ...bindings: unknown[]): Array<Parameters<BlueprintDO["rowToProposalRecord"]>[0]> {
     type ProposalSqlRow = Parameters<BlueprintDO["rowToProposalRecord"]>[0];
+    const base =
+      "proposal_id, project, base_rev, actor_json, ops_json, summary, status, diff_json, proposed_state_json, proposed_readiness_json, created_at, reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json";
+    if (this.proposalColumnsReady) {
+      try {
+        return this.ctx.storage.sql.exec<ProposalSqlRow>(`SELECT ${base}, plain_summary_json, risk_json FROM proposals ${where}`, ...bindings).toArray();
+      } catch (error) {
+        if (!isMissingColumnError(error)) throw error;
+        this.proposalColumnsReady = false;
+      }
+    }
+    return this.ctx.storage.sql.exec<ProposalSqlRow>(`SELECT ${base} FROM proposals ${where}`, ...bindings).toArray();
+  }
+
+  public listProposals(project: string, statusFilter?: string, context: ProposalReadContext = {}): ProposalRecord[] {
+    this.ensureTables();
     const rows = statusFilter
-      ? this.ctx.storage.sql
-          .exec<ProposalSqlRow>(
-            `SELECT proposal_id, project, base_rev, actor_json, ops_json, summary, status,
-                    diff_json, proposed_state_json, proposed_readiness_json, created_at,
-                    reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json, plain_summary_json, risk_json
-             FROM proposals
-             WHERE project = ? AND status = ?
-             ORDER BY created_at DESC, rowid DESC`,
-            project,
-            statusFilter,
-          )
-          .toArray()
-      : this.ctx.storage.sql
-          .exec<ProposalSqlRow>(
-            `SELECT proposal_id, project, base_rev, actor_json, ops_json, summary, status,
-                    diff_json, proposed_state_json, proposed_readiness_json, created_at,
-                    reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json, plain_summary_json, risk_json
-             FROM proposals
-             WHERE project = ?
-             ORDER BY created_at DESC, rowid DESC`,
-            project,
-          )
-          .toArray();
-    return rows.map((r) => this.rowToProposalRecord(r));
+      ? this.selectProposalRows("WHERE project = ? AND status = ? ORDER BY created_at DESC, rowid DESC", project, statusFilter)
+      : this.selectProposalRows("WHERE project = ? ORDER BY created_at DESC, rowid DESC", project);
+    return rows.map((r) => this.rowToProposalRecord(r, context));
   }
 
-  public getProposal(project: string, proposalId: string): ProposalRecord | null {
+  public getProposal(project: string, proposalId: string, context: ProposalReadContext = {}): ProposalRecord | null {
     this.ensureTables();
-    type ProposalSqlRow = Parameters<BlueprintDO["rowToProposalRecord"]>[0];
-    const rows = this.ctx.storage.sql
-      .exec<ProposalSqlRow>(
-        `SELECT proposal_id, project, base_rev, actor_json, ops_json, summary, status,
-                diff_json, proposed_state_json, proposed_readiness_json, created_at,
-                reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json, plain_summary_json, risk_json
-         FROM proposals
-         WHERE project = ? AND proposal_id = ?
-         LIMIT 1`,
-        project,
-        proposalId,
-      )
-      .toArray();
-    return rows[0] ? this.rowToProposalRecord(rows[0]) : null;
+    const rows = this.selectProposalRows("WHERE project = ? AND proposal_id = ? LIMIT 1", project, proposalId);
+    return rows[0] ? this.rowToProposalRecord(rows[0], context) : null;
   }
 
   public async acceptProposal(
@@ -2641,8 +2682,11 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
 
     if (request.method === "GET" && url.pathname === "/proposals") {
       const proposalId = url.searchParams.get("proposalId");
+      // Story 8.2: studio-api says whether production is live, so an old proposal is described (and backfilled) with it.
+      const live = url.searchParams.get("liveProduction");
+      const readContext: ProposalReadContext = live === "1" ? { liveProduction: true } : live === "0" ? { liveProduction: false } : {};
       if (proposalId) {
-        const proposal = this.getProposal(project, proposalId);
+        const proposal = this.getProposal(project, proposalId, readContext);
         if (!proposal) {
           return Response.json(
             {
@@ -2657,7 +2701,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
         return Response.json({ project, proposal }, { status: 200 });
       }
       const statusFilter = url.searchParams.get("status") ?? undefined;
-      return Response.json({ project, proposals: this.listProposals(project, statusFilter) }, { status: 200 });
+      return Response.json({ project, proposals: this.listProposals(project, statusFilter, readContext) }, { status: 200 });
     }
 
     if (request.method === "POST" && url.pathname === "/proposals") {

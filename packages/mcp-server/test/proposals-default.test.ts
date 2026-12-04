@@ -255,7 +255,20 @@ describe.each(surfaces)("the MCP tools on the %s client: proposals by default, r
     const project = `tool-describe-${epoch}`;
     const reply = await callTool(app, "apply_ops", { project, ops: [{ opId: "x-ws", type: "enable_brick", brickId: "multi-workspace" }] });
     expect(reply.isError, reply.text).toBe(false);
-    expect(reply.json.proposal).toMatchObject({ plainSummary: "Adds the brick Multi workspace", risk: { level: "normal", reasons: [] } });
+    // Review fix 7: in an MCP answer a normal risk is left out (absent means normal); the client still stores it.
+    expect(reply.json.proposal.plainSummary).toBe("Adds the brick Multi workspace");
+    expect(reply.json.proposal).not.toHaveProperty("risk");
+    expect((await client.getProposal!(project, reply.json.proposalId as string))?.risk).toEqual({ level: "normal", reasons: [] });
+    // A plainSummary equal to the proposer's summary is left out too.
+    const same = await callTool(app, "apply_ops", {
+      project,
+      summary: "Adds the table Notes",
+      ops: [{ opId: "x-notes", type: "add_entity", entity: { name: "notes", workspaceScoped: true, fields: [{ name: "body", type: "text" }] } }],
+    });
+    expect(same.isError, same.text).toBe(false);
+    expect(same.json.proposal.summary).toBe("Adds the table Notes");
+    expect(same.json.proposal).not.toHaveProperty("plainSummary");
+    expect((await client.getProposal!(project, same.json.proposalId as string))?.plainSummary).toBe("Adds the table Notes");
     const risky = await callTool(app, "apply_ops", { project, ops: [{ opId: "x-pay", type: "enable_brick", brickId: "checkout-gateway" }] });
     expect(risky.json.proposal).toMatchObject({
       plainSummary: "Adds the brick Checkout gateway",

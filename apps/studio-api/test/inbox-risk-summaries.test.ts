@@ -209,12 +209,11 @@ describe("Story 8.2: risk and plain summaries on proposals (AD-9)", () => {
       ops: [{ opId: "u1", type: "update_node", workflowId: "wf-billing", nodeId: "n1", data: { path: "name" } }],
     });
     expect(proposed.isError, proposed.text).toBe(false);
-    expect(proposed.json.proposal).toMatchObject({
-      plainSummary: "Changes Pick Invoice Title in Invoice Billing Flow",
-      risk: { level: "normal", reasons: [] },
-    });
+    expect(proposed.json.proposal.plainSummary).toBe("Changes Pick Invoice Title in Invoice Billing Flow");
+    // MCP leaves a normal risk out (absent means normal); the API always returns it.
+    expect(proposed.json.proposal).not.toHaveProperty("risk");
     const api = await proposalById(w, proposed.json.proposalId as string);
-    expect(api).toMatchObject({ plainSummary: proposed.json.proposal.plainSummary, risk: proposed.json.proposal.risk, plainSummaryDetails: [] });
+    expect(api).toMatchObject({ plainSummary: proposed.json.proposal.plainSummary, risk: { level: "normal", reasons: [] }, plainSummaryDetails: [] });
 
     const accepted = await call(`/api/projects/${w.project}/proposals/${proposed.json.proposalId}/accept`, { token: w.owner.token, body: {} });
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
@@ -350,7 +349,7 @@ describe("Story 8.2: risk on approval requests (AD-9)", () => {
         `apr_destructive_${w.project}`,
         w.orgId,
         w.project,
-        JSON.stringify({ migrations: [{ name: "0004_drop_notes.sql", sha256: "0".repeat(64), bytes: 10, destructive: true }] }),
+        JSON.stringify({ migrations: [{ name: "0004_drop_notes.sql", sha256: "0".repeat(64), bytes: 10, destructive: true }], destructiveWarnings: 1 }),
         new Date(now).toISOString(),
         new Date(now + 86_400_000).toISOString(),
       )
@@ -358,7 +357,198 @@ describe("Story 8.2: risk on approval requests (AD-9)", () => {
     const approvals = (await call(`/api/projects/${w.project}/approvals`, { token: w.owner.token })).body.approvals as Array<Record<string, any>>;
     expect(approvals.find((a) => a.approvalId === `apr_destructive_${w.project}`)?.risk).toEqual({
       level: "risky",
-      reasons: ["Runs a migration that can delete data: 0004_drop_notes.sql"],
+      reasons: ["Runs a migration that can delete data"],
     });
+  });
+});
+
+// Review fixes for story 8.2.
+type DoSql = { exec(query: string, ...bindings: unknown[]): { toArray(): Array<Record<string, unknown>> } };
+type DoFlags = { tablesInitialized: boolean; proposalColumnsReady: boolean };
+
+function doStub(project: string): unknown {
+  return blueprintDo.get(blueprintDo.idFromName(project));
+}
+
+async function inDo<R>(project: string, fn: (instance: DoFlags, sql: DoSql) => R): Promise<R> {
+  return runInDurableObject(doStub(project), (instance: unknown, state) => fn(instance as DoFlags, state.storage.sql as unknown as DoSql));
+}
+
+/** The proposals table as it was before story 8.2: same rows, no plain_summary_json or risk_json. */
+const OLD_PROPOSAL_COLUMNS =
+  "proposal_id, project, base_rev, actor_json, ops_json, summary, status, diff_json, proposed_state_json, proposed_readiness_json, created_at, reviewed_at, reviewed_by, rejection_reason, accepted_rev, accepted_op_ids_json";
+
+/** A STUDIO_DB whose reads of project_environments fail, to stand in for a D1 error in the live-production lookup. */
+function failingEnvironmentsEnv(): StudioApiEnv {
+  const db = TEST_ENV.STUDIO_DB as unknown as Record<string | symbol, unknown> & { prepare(sql: string): unknown };
+  const wrapped = new Proxy(db, {
+    get(target, key) {
+      if (key === "prepare") {
+        return (sql: string) => {
+          if (/from\s+project_environments/i.test(sql)) throw new Error("D1_ERROR: simulated failure for story 8.2");
+          return target.prepare(sql);
+        };
+      }
+      const value = target[key];
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  return { ...TEST_ENV, STUDIO_DB: wrapped as unknown as StudioApiEnv["STUDIO_DB"] };
+}
+
+async function callWith(targetEnv: StudioApiEnv, path: string, options: { token: string; body?: unknown; headers?: Record<string, string> }) {
+  const headers = new Headers(options.headers);
+  headers.set("authorization", `Bearer ${options.token}`);
+  if (options.body !== undefined) headers.set("content-type", "application/json");
+  const res = await studioApp.fetch(
+    new Request(`https://example.test${path}`, {
+      method: options.body !== undefined ? "POST" : "GET",
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    }),
+    targetEnv,
+  );
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+}
+
+describe("Story 8.2 review fixes", () => {
+  it("fix 2 + 8: a pre-8.2 proposals table gets its columns through the real ALTER, and an old row is described with live production and backfilled", async () => {
+    const w = await world();
+    const proposed = await tool(w.agent.token, "apply_ops", {
+      project: w.project,
+      ops: [{ opId: "old-1", type: "update_node", workflowId: "wf-billing", nodeId: "n1", data: { path: "name" } }],
+    });
+    const proposalId = proposed.json.proposalId as string;
+    // Production goes live after the proposal was made.
+    const deployed = await call(`/api/projects/${w.project}/environments/production/deploy`, {
+      token: w.owner.token,
+      headers: { "x-org-id": w.orgId },
+      body: {},
+    });
+    expect(deployed.status, JSON.stringify(deployed.body)).toBe(200);
+
+    // Rebuild the table with the old schema and make the DO forget it checked its columns.
+    await inDo(w.project, (instance, sql) => {
+      sql.exec(`CREATE TABLE proposals_before_82 AS SELECT ${OLD_PROPOSAL_COLUMNS} FROM proposals`);
+      sql.exec("DROP TABLE proposals");
+      sql.exec("ALTER TABLE proposals_before_82 RENAME TO proposals");
+      instance.tablesInitialized = false;
+      instance.proposalColumnsReady = false;
+    });
+    expect(
+      await inDo(w.project, (_i, sql) =>
+        sql
+          .exec("PRAGMA table_info(proposals)")
+          .toArray()
+          .map((c) => c.name),
+      ),
+    ).not.toContain("risk_json");
+
+    const read = await proposalById(w, proposalId);
+    expect(read.plainSummary).toBe("Changes Pick Invoice Title in Invoice Billing Flow");
+    expect(read.risk).toEqual({ level: "risky", reasons: ["Your app is live in production, so this change reaches it"] });
+
+    // The ALTERs ran (the columns exist, the DO is marked done) and the description was written back.
+    const after = await inDo(w.project, (instance, sql) => ({
+      columns: sql
+        .exec("PRAGMA table_info(proposals)")
+        .toArray()
+        .map((c) => c.name),
+      flags: { tablesInitialized: instance.tablesInitialized, proposalColumnsReady: instance.proposalColumnsReady },
+      row: sql.exec("SELECT plain_summary_json, risk_json FROM proposals WHERE proposal_id = ?", proposalId).toArray()[0],
+    }));
+    expect(after.columns).toEqual(expect.arrayContaining(["plain_summary_json", "risk_json"]));
+    expect(after.flags).toEqual({ tablesInitialized: true, proposalColumnsReady: true });
+    expect(JSON.parse(String(after.row?.risk_json))).toEqual(read.risk);
+    expect(JSON.parse(String(after.row?.plain_summary_json))).toEqual({ sentence: read.plainSummary, details: [] });
+    // Stable afterwards: the list gives the same stored answer.
+    expect((await listed(w)).find((p) => p.proposalId === proposalId)).toMatchObject({ plainSummary: read.plainSummary, risk: read.risk });
+  });
+
+  it("fix 5 + 8: when the ALTER fails for another reason the DO is not marked done, and list and get still answer (described on read)", async () => {
+    const w = await world();
+    const proposed = await tool(w.agent.token, "apply_ops", { project: w.project, ops: [{ opId: "v-1", type: "remove_entity", name: "invoices" }] });
+    const proposalId = proposed.json.proposalId as string;
+    // The old schema, and an ALTER that fails with an error that is not a duplicate column (a stand-in for a busy or
+    // broken database): the DO's own SQL handle refuses the two story 8.2 ALTERs until the test puts it back.
+    await inDo(w.project, (instance, sql) => {
+      sql.exec(`CREATE TABLE proposals_before_82 AS SELECT ${OLD_PROPOSAL_COLUMNS} FROM proposals`);
+      sql.exec("DROP TABLE proposals");
+      sql.exec("ALTER TABLE proposals_before_82 RENAME TO proposals");
+      const handle = sql as unknown as { exec: (query: string, ...bindings: unknown[]) => unknown; __realExec?: unknown };
+      const real = handle.exec.bind(sql);
+      handle.__realExec = real;
+      handle.exec = (query: string, ...bindings: unknown[]) => {
+        if (query.startsWith("ALTER TABLE proposals ADD COLUMN")) throw new Error("SQLITE_BUSY: simulated failure for story 8.2");
+        return real(query, ...bindings);
+      };
+      instance.tablesInitialized = false;
+      instance.proposalColumnsReady = false;
+    });
+    const list = await call(`/api/projects/${w.project}/proposals`, { token: w.owner.token });
+    expect(list.status, JSON.stringify(list.body)).toBe(200);
+    expect((list.body.proposals as Array<Record<string, any>>).find((p) => p.proposalId === proposalId)).toMatchObject({
+      plainSummary: "Deletes the table Invoices",
+      risk: { level: "risky", reasons: ["Deletes the table Invoices"] },
+    });
+    const one = await call(`/api/projects/${w.project}/proposals?proposalId=${proposalId}`, { token: w.owner.token });
+    expect(one.status).toBe(200);
+    expect(one.body.proposal.plainSummary).toBe("Deletes the table Invoices");
+    expect(
+      await inDo(w.project, (instance) => ({ tablesInitialized: instance.tablesInitialized, proposalColumnsReady: instance.proposalColumnsReady })),
+    ).toEqual({
+      tablesInitialized: false,
+      proposalColumnsReady: false,
+    });
+    // A new proposal is still created (without the columns) and described on read.
+    const more = await tool(w.agent.token, "apply_ops", {
+      project: w.project,
+      ops: [{ opId: "v-2", type: "set_metadata", metadata: { displayName: "Later" } }],
+    });
+    expect(more.isError, more.text).toBe(false);
+    expect((await proposalById(w, more.json.proposalId as string)).risk).toEqual({ level: "normal", reasons: [] });
+    // Once the ALTERs succeed, the next call adds the columns and marks the DO done.
+    await inDo(w.project, (_instance, sql) => {
+      const handle = sql as unknown as { exec: unknown; __realExec?: unknown };
+      handle.exec = handle.__realExec;
+    });
+    expect((await call(`/api/projects/${w.project}/proposals`, { token: w.owner.token })).status).toBe(200);
+    expect(
+      await inDo(w.project, (instance) => ({ tablesInitialized: instance.tablesInitialized, proposalColumnsReady: instance.proposalColumnsReady })),
+    ).toEqual({
+      tablesInitialized: true,
+      proposalColumnsReady: true,
+    });
+  });
+
+  it("fix 4: a failed live-production lookup never fails proposal creation; the risk counts production as live", async () => {
+    const w = await world();
+    const failing = failingEnvironmentsEnv();
+    const created = await callWith(failing, `/api/projects/${w.project}/proposals`, {
+      token: w.owner.token,
+      headers: { "x-org-id": w.orgId },
+      body: { ops: [{ opId: "f-1", type: "update_node", workflowId: "wf-billing", nodeId: "n1", data: { path: "x" } }] },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(created.body.proposal.risk).toEqual({ level: "risky", reasons: ["Your app is live in production, so this change reaches it"] });
+    // Reads stay up too.
+    const list = await callWith(failing, `/api/projects/${w.project}/proposals`, { token: w.owner.token });
+    expect(list.status).toBe(200);
+  });
+
+  it("fix 3 + 8: a real deploy approval with a destructive migration is risky, without the migration's file name", async () => {
+    const w = await world();
+    const migrations = [{ name: "9002_drop_extra.sql", sql: "CREATE TABLE IF NOT EXISTS extra_drop (id TEXT PRIMARY KEY);\nDROP TABLE extra_drop;" }];
+    const res = await call(`/api/projects/${w.project}/environments/preview/deploy`, {
+      token: w.agent.token,
+      body: { migrations, confirmDestructive: true, confirmedMigrationNames: ["9002_drop_extra.sql"] },
+    });
+    expect(res.body.error?.code, JSON.stringify(res.body)).toBe("APPROVAL_REQUIRED");
+    const approvals = (await call(`/api/projects/${w.project}/approvals`, { token: w.owner.token })).body.approvals as Array<Record<string, any>>;
+    const approval = approvals.find((a) => a.approvalId === res.body.error.approvalId)!;
+    // The shape the risk rule reads: summary.migrations[].{ name, destructive }.
+    expect(approval.summary.migrations).toEqual(expect.arrayContaining([expect.objectContaining({ name: "9002_drop_extra.sql", destructive: true })]));
+    expect(approval.risk).toEqual({ level: "risky", reasons: ["Runs a migration that can delete data"] });
+    expect(JSON.stringify(approval.risk)).not.toContain(".sql");
   });
 });

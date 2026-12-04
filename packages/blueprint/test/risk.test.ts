@@ -120,11 +120,57 @@ describe("Story 8.2: the shared risk module (AD-9)", () => {
     });
     expect(
       classifyApprovalRisk({ action: "deploy", env: "preview", summary: { migrations: [{ name: "0003_drop_invoices", destructive: true }] } }).reasons,
-    ).toEqual(["Runs a migration that can delete data: 0003_drop_invoices"]);
+    ).toEqual(["Runs a migration that can delete data"]);
+    // The table is named when the summary records it; the migration's file name never is.
+    expect(
+      classifyApprovalRisk({ action: "deploy", env: "preview", summary: { migrations: [{ name: "0003_drop.sql", table: "invoices", destructive: true }] } })
+        .reasons,
+    ).toEqual(["Runs a migration that can delete the table Invoices"]);
     expect(classifyApprovalRisk({ action: "deploy", env: "preview", summary: { destructiveWarnings: 2 } }).reasons).toEqual([
       "Runs a migration that can delete data",
     ]);
     expect(classifyApprovalRisk({ action: "revert", env: null, summary: null })).toEqual({ level: "normal", reasons: [] });
+  });
+
+  test("review fix 3: a rollback that restores data is risky in any environment (the real rollback summary shape)", () => {
+    // The summary studio-api records for a rollback approval (index.ts, story 6.4): rollback.{kind, dataKept, summary},
+    // and restoreData with the restore point when the data is restored.
+    const codeAndData = {
+      rollback: { kind: "code_and_data", dataKept: false, summary: "Rolls back the code and restores the data." },
+      restoreData: true,
+      restorePointDeploymentId: "dep_1",
+      dataRestore: { takenAt: "2026-12-01T00:00:00.000Z", ago: "3 days ago", lossWindow: "Data written since then is lost." },
+      migrationsSinceTarget: [],
+      targetDeploymentId: "dep_1",
+    };
+    expect(classifyApprovalRisk({ action: "rollback", env: "preview", summary: codeAndData })).toEqual({
+      level: "risky",
+      reasons: ["Restores an earlier copy of the data; newer data is lost"],
+    });
+    expect(classifyApprovalRisk({ action: "rollback", env: "production", summary: codeAndData }).reasons).toEqual([
+      "Rolls back production",
+      "Restores an earlier copy of the data; newer data is lost",
+    ]);
+    // dataKept false alone (no restoreData key) counts too.
+    expect(classifyApprovalRisk({ action: "rollback", env: "preview", summary: { rollback: { kind: "code_and_data", dataKept: false } } }).level).toBe("risky");
+    const codeOnly = { rollback: { kind: "code", dataKept: true, summary: "Rolls back the code; the data is kept." }, migrationsSinceTarget: [] };
+    expect(classifyApprovalRisk({ action: "rollback", env: "preview", summary: codeOnly })).toEqual({ level: "normal", reasons: [] });
+  });
+
+  test("review fix 1: naming never throws in the gate path, even for a workflow without nodes", () => {
+    const odd = {
+      ...createEmptyBlueprint("risk-odd"),
+      workflows: [{ id: "wf-empty", name: "Empty Flow" }, { id: "wf-weird", name: "Weird", nodes: { not: "a list" } }, null],
+    } as unknown as BlueprintState;
+    const ops = [
+      { opId: "r1", type: "remove_node", workflowId: "wf-empty", nodeId: "n1" },
+      { opId: "r2", type: "connect_edges", workflowId: "wf-weird", edges: [] },
+      { opId: "r3", type: "add_workflow", workflow: { id: "wf-new", nodes: { not: "a list" } } },
+    ];
+    expect(() => classifyApplyRisk(ops, { currentState: odd })).not.toThrow();
+    expect(classifyApplyRisk(ops, { currentState: odd }).reasons).toEqual(["destructive: remove_node:r1"]);
+    expect(classifyProposalRisk(ops, { currentState: odd }).reasons).toEqual(["Deletes the step N1 from Empty Flow"]);
+    expect(classifyProposalRisk([{ opId: "x", type: "remove_entity" }]).reasons).toEqual(["Deletes a table"]);
   });
 
   test("describeProposal and an old proposal described on read", () => {
@@ -163,7 +209,12 @@ describe("Story 8.2: the shared risk module (AD-9)", () => {
     expect(withProposalDescription(stored)).toBe(stored);
     // A broken old row never throws.
     const broken = withProposalDescription({ ...old, diff: null as never });
-    expect(broken.plainSummary).toBe("Enable brick credit-wallet");
+    // Review fix 6: never the agent's own text as the plain summary; a generic plain sentence instead.
+    expect(broken.plainSummary).toBe("Changes 1 thing");
+    expect(broken.summary).toBe("Enable brick credit-wallet");
     expect(broken.risk?.level).toBe("risky");
+    // Review fix 2: the reader's base state and live production are used for an old record.
+    const live = withProposalDescription(old, { baseState: base, liveProduction: true });
+    expect(live.risk?.reasons).toEqual(["Turns on a money brick: Credit wallet", "Your app is live in production, so this change reaches it"]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { catalog } from "@tangebricks/assembler/catalog";
-import { applyOps, computeSemanticDiff, createEmptyBlueprint, plainName, summarizeDiff } from "../src/index.ts";
+import { applyOps, computeSemanticDiff, createEmptyBlueprint, genericChangeSentence, plainName, summarizeDiff } from "../src/index.ts";
 import type { SemanticDiff, Workflow, WorkflowDiffUpdate } from "../src/index.ts";
 
 function emptyDiff(): SemanticDiff {
@@ -173,5 +173,59 @@ describe("Story 8.2: summarizeDiff (AD-9)", () => {
     expect(plainName("due_date")).toBe("Due date");
     expect(plainName("InvoiceItem")).toBe("Invoice item");
     expect(plainName("")).toBe("");
+    expect(plainName(undefined)).toBe("");
+  });
+
+  test("review fix 6: an identity change to none or stub names no object", () => {
+    for (const to of ["none", "stub", "None", ""]) {
+      const diff = emptyDiff();
+      diff.identity = { from: "core-auth", to };
+      expect(summarizeDiff(diff).sentence).toBe("Changes how people sign in");
+    }
+  });
+
+  test("review fix 6: no output carries op type names, ids, file names or None/undefined/null", () => {
+    const lines: string[] = [];
+    const collect = (diff: SemanticDiff) => {
+      const out = summarizeDiff(diff);
+      lines.push(out.sentence, ...out.details);
+    };
+    // Missing names everywhere: the sentence counts or uses neutral words instead.
+    const nameless = emptyDiff();
+    nameless.identity = { from: "core-auth", to: "none" };
+    nameless.bricks.added.push({ id: undefined, config: {} } as never);
+    nameless.entities.removed.push({ name: undefined, fields: [] } as never);
+    nameless.workflows.added.push({ id: "wf-x", nodes: [], edges: [] } as never);
+    nameless.workflows.updated.push(workflowUpdate({ id: "wf-y", name: undefined as never, nodesAdded: [{ id: "n-1", type: undefined, data: {} } as never] }));
+    nameless.secretRefs.added.push({ ref: "sec_x", targetKind: "brick", targetId: undefined, secretName: undefined } as never);
+    nameless.integrations = { added: [{ app: "petstore" } as never], removed: [], requiresHumanApproval: true };
+    collect(nameless);
+    // Public files: counted, never named.
+    const files = emptyDiff();
+    files.assets = {
+      added: [{ path: "public/index.html", size: 1, sha256: "a", preview: "", truncated: false }],
+      removed: [{ path: "app.js", size: 1, sha256: "b" }],
+      changed: [],
+      requiresHumanApproval: true,
+    };
+    collect(files);
+    expect(lines.length).toBeGreaterThan(3);
+    for (const line of lines) {
+      expect(line).not.toMatch(/\b(undefined|null|None|NaN)\b/);
+      expect(line).not.toMatch(/(add|remove|update|configure|enable|set|bind|unbind|connect|disconnect)_[a-z]+/);
+      expect(line).not.toMatch(/\b(wf-|prop_|apr_|sec_|n-1)/);
+      expect(line).not.toMatch(/\.(html|js|sql|css)\b/);
+      expect(line).not.toMatch(/\s{2,}|\s$/);
+    }
+    expect(lines).toContain("Changes how people sign in");
+    expect(lines).toContain("Adds the workflow Wf x");
+    expect(lines).toContain("Imports the API Petstore");
+    expect(summarizeDiff(files).sentence).toBe("Changes 2 public files of your app");
+  });
+
+  test("review fix 6: the generic sentence counts changes in plain words", () => {
+    expect(genericChangeSentence(0)).toBe("Changes nothing");
+    expect(genericChangeSentence(1)).toBe("Changes 1 thing");
+    expect(genericChangeSentence(4)).toBe("Changes 4 things");
   });
 });

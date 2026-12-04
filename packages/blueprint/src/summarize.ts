@@ -15,7 +15,8 @@ export interface PlainSummary {
 const MAX_DETAILS = 8;
 
 /** `credit-wallet` → `Credit wallet`, `due_date` → `Due date`: an id or a machine name as words. */
-export function plainName(id: string): string {
+export function plainName(id: unknown): string {
+  if (typeof id !== "string") return "";
   const words = id
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[-_.:/]+/g, " ")
@@ -27,14 +28,17 @@ export function plainName(id: string): string {
 
 /** A step's name: its label when it has one, otherwise its type as words. */
 export function plainStepName(node: Pick<WorkflowNode, "type" | "label"> | undefined, fallbackId = "step"): string {
-  if (!node) return plainName(fallbackId);
-  return node.label && node.label.trim().length > 0 ? node.label.trim() : plainName(node.type);
+  if (!node) return plainName(fallbackId) || "a step";
+  if (typeof node.label === "string" && node.label.trim().length > 0) return node.label.trim();
+  return plainName(node.type) || plainName(fallbackId) || "a step";
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function names(items: readonly string[], one: string, many: string, verb: string): string | null {
   if (items.length === 0) return null;
+  // A name we cannot put in words is counted instead, so no "undefined" or empty name reaches the sentence.
+  if (items.some((item) => item.length === 0)) return `${verb} ${plural(items.length, one, many)}`;
   if (items.length === 1) return `${verb} the ${one} ${items[0]}`;
   if (items.length <= 3) return `${verb} the ${many} ${joinWords(items)}`;
   return `${verb} ${plural(items.length, one, many)}`;
@@ -45,8 +49,16 @@ function joinWords(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+/** A workflow's name as the builder wrote it, else its id in words, else a neutral word. */
+function workflowName(name: unknown, id: unknown): string {
+  return typeof name === "string" && name.trim().length > 0 ? name.trim() : plainName(id) || "a workflow";
+}
+
+/** Identity bricks that mean "no real sign-in": the object is left out rather than named. */
+const NO_IDENTITY = new Set(["", "none", "stub"]);
+
 function workflowPart(update: WorkflowDiffUpdate): string {
-  const name = update.name;
+  const name = workflowName(update.name, update.id);
   const nodeChanges = update.nodesAdded.length + update.nodesRemoved.length + update.nodesUpdated.length;
   if (nodeChanges === 1) {
     const added = update.nodesAdded[0];
@@ -66,7 +78,7 @@ function workflowPart(update: WorkflowDiffUpdate): string {
 }
 
 function entityPart(update: SemanticDiff["entities"]["updated"][number]): string {
-  const table = plainName(update.name);
+  const table = plainName(update.name) || "a table";
   const changes = update.fieldsAdded.length + update.fieldsRemoved.length + update.fieldsUpdated.length;
   if (changes === 1) {
     const added = update.fieldsAdded[0];
@@ -85,7 +97,10 @@ function diffParts(diff: SemanticDiff): string[] {
     if (part) parts.push(part);
   };
 
-  if (diff.identity) push(`changes how people sign in to ${plainName(diff.identity.to)}`);
+  if (diff.identity) {
+    const to = typeof diff.identity.to === "string" ? diff.identity.to.trim().toLowerCase() : "";
+    push(NO_IDENTITY.has(to) ? "changes how people sign in" : `changes how people sign in to ${plainName(diff.identity.to)}`);
+  }
 
   push(
     names(
@@ -103,7 +118,7 @@ function diffParts(diff: SemanticDiff): string[] {
       "removes",
     ),
   );
-  for (const update of diff.bricks.updated) push(`changes the settings of ${plainName(update.id)}`);
+  for (const update of diff.bricks.updated) push(`changes the settings of ${plainName(update.id) || "a brick"}`);
 
   push(
     names(
@@ -125,7 +140,7 @@ function diffParts(diff: SemanticDiff): string[] {
 
   push(
     names(
-      diff.workflows.added.map((w) => w.name),
+      diff.workflows.added.map((w) => workflowName(w.name, w.id)),
       "workflow",
       "workflows",
       "adds",
@@ -133,7 +148,7 @@ function diffParts(diff: SemanticDiff): string[] {
   );
   push(
     names(
-      diff.workflows.removed.map((w) => w.name),
+      diff.workflows.removed.map((w) => workflowName(w.name, w.id)),
       "workflow",
       "workflows",
       "deletes",
@@ -141,7 +156,8 @@ function diffParts(diff: SemanticDiff): string[] {
   );
   for (const update of diff.workflows.updated) push(workflowPart(update));
 
-  const keyName = (s: { secretName: string; targetId: string }) => `${plainName(s.secretName).toLowerCase()} for ${plainName(s.targetId)}`;
+  const keyName = (s: { secretName: string; targetId: string }) =>
+    `${plainName(s.secretName).toLowerCase() || "secret"} for ${plainName(s.targetId) || "a brick"}`;
   if (diff.secretRefs.added.length === 1) push(`connects the key ${keyName(diff.secretRefs.added[0]!)}`);
   else if (diff.secretRefs.added.length > 1) push(`connects ${plural(diff.secretRefs.added.length, "key", "keys")}`);
   if (diff.secretRefs.removed.length === 1) push(`disconnects the key ${keyName(diff.secretRefs.removed[0]!)}`);
@@ -155,13 +171,15 @@ function diffParts(diff: SemanticDiff): string[] {
   }
 
   if (diff.integrations) {
+    const apiName = (i: { displayName?: unknown; app?: unknown }) =>
+      typeof i.displayName === "string" && i.displayName.trim().length > 0 ? i.displayName.trim() : plainName(i.app) || "an API";
     const removedApps = new Map(diff.integrations.removed.map((i) => [i.app, i]));
     const addedApps = new Set(diff.integrations.added.map((i) => i.app));
     for (const added of diff.integrations.added) {
-      push(removedApps.has(added.app) ? `updates the imported API ${added.displayName}` : `imports the API ${added.displayName}`);
+      push(removedApps.has(added.app) ? `updates the imported API ${apiName(added)}` : `imports the API ${apiName(added)}`);
     }
     for (const removed of diff.integrations.removed) {
-      if (!addedApps.has(removed.app)) push(`removes the imported API ${removed.displayName}`);
+      if (!addedApps.has(removed.app)) push(`removes the imported API ${apiName(removed)}`);
     }
   }
 
@@ -175,6 +193,12 @@ const capitalize = (s: string) => (s.length === 0 ? s : s.charAt(0).toUpperCase(
  * Customers"); two read as a pair; more name the first two and count the rest. Each change also gets a detail line when
  * there is more than one.
  */
+/** The sentence used when a change cannot be read part by part: plain words, never the proposer's own text. */
+export function genericChangeSentence(changeCount: number): string {
+  if (changeCount <= 0) return "Changes nothing";
+  return `Changes ${plural(changeCount, "thing", "things")}`;
+}
+
 export function summarizeDiff(diff: SemanticDiff): PlainSummary {
   const parts = diffParts(diff);
   if (parts.length === 0) return { sentence: "Changes nothing", details: [] };

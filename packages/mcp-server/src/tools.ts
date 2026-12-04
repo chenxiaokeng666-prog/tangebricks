@@ -1263,6 +1263,17 @@ export function summarizeSemanticDiff(diff: SemanticDiff) {
   };
 }
 
+/**
+ * AD-9 in an MCP answer, kept small for the token budget: `risk` is present only when it is risky (absent means normal),
+ * and `plainSummary` only when it says something the proposal's `summary` does not. Studio's API always returns both.
+ */
+function describedForAgent(proposal: { summary?: string; plainSummary?: string; risk?: { level: "risky" | "normal"; reasons: string[] } }) {
+  return {
+    ...(proposal.plainSummary && proposal.plainSummary !== proposal.summary ? { plainSummary: proposal.plainSummary } : {}),
+    ...(proposal.risk?.level === "risky" ? { risk: proposal.risk } : {}),
+  };
+}
+
 /** The error an agent gets for a risky direct edit (AD-V8): a code, the reasons and the next step. */
 export function proposalRequiredError(project: string, reasons: readonly string[]) {
   return {
@@ -1398,9 +1409,8 @@ const applyOpsTool: Tool = {
               baseRev: proposal.baseRev,
               actor: proposal.actor,
               summary: proposal.summary,
-              // AD-9: the same plain summary and risk Studio's Inbox shows for this proposal.
-              plainSummary: proposal.plainSummary,
-              risk: proposal.risk,
+              // AD-9: the same plain summary and risk Studio's Inbox shows for this proposal, trimmed for the token budget.
+              ...describedForAgent(proposal),
               createdAt: proposal.createdAt,
               opIds: proposal.ops.map((op) => op.opId),
             },
@@ -3343,7 +3353,7 @@ const importApi: Tool = {
       error?: { code?: string; message?: string };
       proposalId?: string;
       status?: string;
-      proposal?: { plainSummary?: string; risk?: { level: string; reasons: string[] } };
+      proposal?: { summary?: string; plainSummary?: string; risk?: { level: "risky" | "normal"; reasons: string[] } };
       preview?: {
         specHash: string;
         format: string;
@@ -3367,8 +3377,7 @@ const importApi: Tool = {
       proposalId: payload.proposalId,
       status: payload.status ?? "pending",
       // AD-9: the plain summary and risk Studio stored on the proposal.
-      ...(payload.proposal?.plainSummary ? { plainSummary: payload.proposal.plainSummary } : {}),
-      ...(payload.proposal?.risk ? { risk: payload.proposal.risk } : {}),
+      ...(payload.proposal ? describedForAgent(payload.proposal) : {}),
       app: args.app,
       specHash: preview.specHash,
       format: preview.format,

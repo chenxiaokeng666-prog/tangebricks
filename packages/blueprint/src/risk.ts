@@ -35,34 +35,67 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** Names from the current blueprint, so a reason says "Invoice billing" rather than an id. Falls back to the id as words. */
 function namer(state: BlueprintState | null | undefined) {
-  const workflows = new Map((state?.workflows ?? []).map((wf) => [wf.id, wf]));
+  // Defensive on purpose: this runs inside the AD-V8 gate, so a stored blueprint with a missing or odd field must never
+  // make naming throw.
+  const workflows = new Map(workflowsOf(state).map((wf) => [wf.id, wf]));
   return {
+    /** The workflow's name, else its id in words, else "" (the caller then says "a workflow"). */
     workflow(id: string): string {
-      return workflows.get(id)?.name ?? plainName(id || "workflow");
+      const name = workflows.get(id)?.name;
+      return typeof name === "string" && name.trim().length > 0 ? name.trim() : plainName(id);
     },
     step(workflowId: string, nodeId: string): string {
-      const node = workflows.get(workflowId)?.nodes.find((n) => n.id === nodeId);
-      return node ? plainStepName(node, nodeId) : plainName(nodeId || "step");
+      const node = nodesOf(workflows.get(workflowId)).find((n) => n.id === nodeId);
+      return node ? plainStepName(node, nodeId) : plainName(nodeId);
     },
   };
 }
 
+/** The workflows of a state, skipping anything that is not a workflow object. */
+function workflowsOf(state: BlueprintState | null | undefined): Array<{ id: unknown; name?: unknown; nodes?: unknown }> {
+  const list: unknown = state?.workflows;
+  return Array.isArray(list) ? list.filter((wf): wf is { id: unknown } => typeof wf === "object" && wf !== null) : [];
+}
+
+/** The nodes of a workflow, or none when it has no node list. */
+function nodesOf(workflow: { nodes?: unknown } | undefined): Array<{ id?: unknown; type: string; label?: string }> {
+  const nodes = workflow?.nodes;
+  return Array.isArray(nodes) ? nodes.filter((n): n is { type: string } => typeof n === "object" && n !== null) : [];
+}
+
+/** A plain reason, or a neutral one when naming fails: the machine reason beside it is never affected. */
+function safePlain(make: () => string, fallback: string): string {
+  try {
+    const text = make();
+    return text.trim().length > 0 ? text : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** "the table Invoices", or "a table" when there is no name to give. */
+const the = (kind: string, name: string, article = "a") => (name ? `the ${kind} ${name}` : `${article} ${kind}`);
+/** A bare name, or "a workflow" when there is none. */
+const named = (kind: string, name: string) => name || `a ${kind}`;
+/** ": Credit wallet", or nothing when there is no name. */
+const colon = (name: string) => (name ? `: ${name}` : "");
+
 function plainDestructive(op: Record<string, unknown>, t: string, names: ReturnType<typeof namer>): string {
   switch (t) {
     case "remove_brick":
-      return `Removes the brick ${plainName(str(op.brickId))}`;
+      return `Removes ${the("brick", plainName(op.brickId))}`;
     case "remove_entity":
-      return `Deletes the table ${plainName(str(op.name))}`;
+      return `Deletes ${the("table", plainName(op.name))}`;
     case "remove_workflow":
-      return `Deletes the workflow ${names.workflow(str(op.workflowId))}`;
+      return `Deletes ${the("workflow", names.workflow(str(op.workflowId)))}`;
     case "remove_node":
-      return `Deletes the step ${names.step(str(op.workflowId), str(op.nodeId))} from ${names.workflow(str(op.workflowId))}`;
+      return `Deletes ${the("step", names.step(str(op.workflowId), str(op.nodeId)))} from ${named("workflow", names.workflow(str(op.workflowId)))}`;
     case "set_assets":
       return Object.keys(asRecord(op.assets)).length === 0 ? "Removes the public files of your app" : "Replaces the public files of your app";
     case "set_integration":
       return op.integration === null
-        ? `Removes the imported API ${plainName(str(op.app))}`
-        : `Imports the API ${plainName(str(op.app))}, so your app can call a new host`;
+        ? `Removes ${the("imported API", plainName(op.app), "an")}`
+        : `Imports ${the("API", plainName(op.app), "an")}, so your app can call a new host`;
     default:
       return "Removes something from your app";
   }
@@ -72,18 +105,20 @@ function plainMoneyBrick(op: Record<string, unknown>, t: string, brick: string):
   const name = plainName(brick);
   switch (t) {
     case "enable_brick":
-      return `Turns on a money brick: ${name}`;
+      return `Turns on a money brick${colon(name)}`;
     case "remove_brick":
-      return `Removes a money brick: ${name}`;
+      return `Removes a money brick${colon(name)}`;
     case "configure_brick": {
-      const keys = Object.keys(asRecord(op.config)).map((k) => plainName(k).toLowerCase());
-      return keys.length > 0 ? `Changes a money setting: ${keys.join(", ")} in ${name}` : `Changes a money setting: ${name}`;
+      const keys = Object.keys(asRecord(op.config))
+        .map((k) => plainName(k).toLowerCase())
+        .filter((k) => k.length > 0);
+      return keys.length > 0 ? `Changes a money setting: ${keys.join(", ")} in ${named("brick", name)}` : `Changes a money setting${colon(name)}`;
     }
     case "bind_secret_ref":
     case "unbind_secret_ref":
-      return `Changes the keys of a money brick: ${name}`;
+      return `Changes the keys of a money brick${colon(name)}`;
     default:
-      return `Changes a money brick: ${name}`;
+      return `Changes a money brick${colon(name)}`;
   }
 }
 
@@ -94,17 +129,24 @@ function findOpRisks(ops: ReadonlyArray<Record<string, unknown>>, currentState?:
   const moneyBrickSet = new Set<string>(MONEY_AFFECTING_BRICKS);
   const names = namer(currentState);
   // Workflows that already hold a money node: any edit to their nodes or wiring changes how money moves.
-  const moneyWorkflows = new Set((currentState?.workflows ?? []).filter((wf) => (wf.nodes ?? []).some((n) => isMoneyNodeType(n.type))).map((wf) => wf.id));
+  const moneyWorkflows = new Set(
+    workflowsOf(currentState)
+      .filter((wf) => nodesOf(wf).some((n) => isMoneyNodeType(n.type)))
+      .map((wf) => wf.id),
+  );
 
   for (const op of ops) {
     const t = typeof op.type === "string" ? op.type : "";
     const id = typeof op.opId === "string" ? op.opId : t;
     const targetBrick = typeof op.brickId === "string" ? op.brickId : typeof op.targetId === "string" ? op.targetId : "";
     if (destructiveSet.has(t)) {
-      destructive.push({ machine: targetBrick ? `${t}:${targetBrick}` : `${t}:${id}`, plain: plainDestructive(op, t, names) });
+      destructive.push({
+        machine: targetBrick ? `${t}:${targetBrick}` : `${t}:${id}`,
+        plain: safePlain(() => plainDestructive(op, t, names), "Removes something from your app"),
+      });
     }
     if (moneyBrickSet.has(targetBrick)) {
-      money.push({ machine: `${t}:${targetBrick}`, plain: plainMoneyBrick(op, t, targetBrick) });
+      money.push({ machine: `${t}:${targetBrick}`, plain: safePlain(() => plainMoneyBrick(op, t, targetBrick), "Changes a money brick") });
       continue;
     }
     const workflowId = typeof op.workflowId === "string" ? op.workflowId : "";
@@ -112,18 +154,28 @@ function findOpRisks(ops: ReadonlyArray<Record<string, unknown>>, currentState?:
       const node = asRecord(op.node);
       money.push({
         machine: `add_node:${String(node.type)}`,
-        plain: `Adds a money step to ${names.workflow(workflowId)}: ${plainStepName({ type: String(node.type), ...(typeof node.label === "string" ? { label: node.label } : {}) })}`,
+        plain: safePlain(
+          () =>
+            `Adds a money step to ${named("workflow", names.workflow(workflowId))}: ${plainStepName({ type: String(node.type), ...(typeof node.label === "string" ? { label: node.label } : {}) })}`,
+          "Adds a money step",
+        ),
       });
     } else if (t === "update_node" && (isMoneyNodeType(op.nodeType) || isMoneyNodeType(asRecord(op.patch).type) || isMoneyNodeType(asRecord(op.node).type))) {
-      money.push({ machine: `update_node:${workflowId}`, plain: `Changes a money step in ${names.workflow(workflowId)}` });
-    } else if (t === "add_workflow" && ((asRecord(op.workflow).nodes as unknown[] | undefined) ?? []).some((n) => isMoneyNodeType(asRecord(n).type))) {
+      money.push({
+        machine: `update_node:${workflowId}`,
+        plain: safePlain(() => `Changes a money step in ${named("workflow", names.workflow(workflowId))}`, "Changes a money step"),
+      });
+    } else if (t === "add_workflow" && nodesOf(asRecord(op.workflow)).some((n) => isMoneyNodeType(n.type))) {
       const workflow = asRecord(op.workflow);
       money.push({
         machine: `add_workflow:${String(workflow.id)}`,
-        plain: `Adds a workflow that moves money: ${str(workflow.name) || plainName(str(workflow.id))}`,
+        plain: safePlain(() => `Adds a workflow that moves money${colon(str(workflow.name) || plainName(workflow.id))}`, "Adds a workflow that moves money"),
       });
     } else if (WORKFLOW_EDIT_OPS.has(t) && moneyWorkflows.has(workflowId)) {
-      money.push({ machine: `${t}:${workflowId} (holds a money node)`, plain: `Changes a workflow that moves money: ${names.workflow(workflowId)}` });
+      money.push({
+        machine: `${t}:${workflowId} (holds a money node)`,
+        plain: safePlain(() => `Changes a workflow that moves money${colon(names.workflow(workflowId))}`, "Changes a workflow that moves money"),
+      });
     }
   }
   return { destructive, money };
@@ -210,8 +262,9 @@ export function classifyProposalRisk(ops: ReadonlyArray<unknown>, options: Apply
 const DEPLOYING_ACTIONS: ReadonlySet<string> = new Set(["deploy", "promote", "promote_to_byoc"]);
 
 /**
- * AD-9: an approval request's risk. Risky when it deploys (or rolls back) production, or when the plan it is bound to
- * runs a destructive migration, as its stored summary records; otherwise normal.
+ * AD-9: an approval request's risk. Risky when it deploys (or rolls back) production, when a rollback restores an
+ * earlier copy of the data (any environment), or when the plan it is bound to runs a destructive migration, as its
+ * stored summary records; otherwise normal.
  */
 export function classifyApprovalRisk(approval: { action: string; env?: string | null; summary?: Readonly<Record<string, unknown>> | null }): InboxRisk {
   const reasons: string[] = [];
@@ -219,13 +272,19 @@ export function classifyApprovalRisk(approval: { action: string; env?: string | 
   if (production && DEPLOYING_ACTIONS.has(approval.action)) reasons.push("Deploys to production");
   if (production && approval.action === "rollback") reasons.push("Rolls back production");
   const summary = approval.summary ?? {};
+  // Story 6.4: a rollback that restores an earlier copy of the data loses what was written since, in any environment.
+  const rollback = asRecord(summary.rollback);
+  if (approval.action === "rollback" && (summary.restoreData === true || rollback.dataKept === false)) {
+    reasons.push("Restores an earlier copy of the data; newer data is lost");
+  }
+  // A destructive migration: the table it drops when the summary records one, never the migration's file name.
   const migrations = Array.isArray(summary.migrations) ? summary.migrations : [];
-  const destructiveNames = migrations.map(asRecord).filter((m) => m.destructive === true);
-  for (const m of destructiveNames) {
-    const name = str(m.name);
-    reasons.push(name ? `Runs a migration that can delete data: ${name}` : "Runs a migration that can delete data");
+  const destructive = migrations.map(asRecord).filter((m) => m.destructive === true);
+  for (const m of destructive) {
+    const table = plainName(m.table);
+    reasons.push(table ? `Runs a migration that can delete the table ${table}` : "Runs a migration that can delete data");
   }
   const warnings = typeof summary.destructiveWarnings === "number" ? summary.destructiveWarnings : 0;
-  if (destructiveNames.length === 0 && warnings > 0) reasons.push("Runs a migration that can delete data");
+  if (destructive.length === 0 && warnings > 0) reasons.push("Runs a migration that can delete data");
   return toInboxRisk(reasons);
 }
