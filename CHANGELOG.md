@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Studio API: intermittent HTTP 500s on Cloudflare Workers.** About 1 in 20 requests (sign-in, `/api/auth/me`, orgs,
+  projects, project operations) failed with "This promise was created by a request that has since ended". The session
+  schema step shared one pending database sweep between requests, and a request cancelled mid-sweep (a page reload)
+  left it unable to settle for every later request in that isolate. Only a plain "swept" flag is now shared.
+
 ## [0.5.0] - 2026-12-03
 
 Private beta. This release closes Phase 1 (real proof) and passes the G1 private beta gate: see
