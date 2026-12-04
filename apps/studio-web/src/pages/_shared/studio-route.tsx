@@ -4,10 +4,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { StudioPageView, StudioShell } from "../../components/StudioShell.tsx";
 import { canonicalPath, sameSearch } from "../../navigation.ts";
+import { isSigningOut } from "../../shell/sign-out.ts";
 import type { StudioRoute, StudioSearch } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
 import type { StudioNavTab, StudioSelection } from "../../types.ts";
 import { NotFoundPage } from "../not-found/index.tsx";
+import { SessionUnreachable } from "./session-unreachable.tsx";
 
 // Story 7.8 (AD-1, AD-2): the routed frame around today's pages. A layout route checks the session and the project (or
 // org), then renders the legacy shell; a page route mirrors its params and search into the store and renders its page
@@ -35,16 +37,21 @@ function useRenderedLocation(): ParsedLocation {
   return useRouterState({ select: (s) => s.resolvedLocation ?? s.location });
 }
 
-/** Signed out: the sign-in page, which brings the visitor back to this URL. Not yet known: nothing. */
+/**
+ * Signed out: the sign-in page, which brings the visitor back to this URL. Not yet known: nothing. Just signed out
+ * from the account menu (story 7.14): the sign-in page with no URL to come back to. The session check got no answer
+ * (offline, a 5xx): "Studio couldn't reach the server" with Retry, and no sign-in (story 7.14 review).
+ */
 export function RequireUser({ children }: { children: ReactNode }) {
   const user = useStudioStore((s) => s.user);
   const authChecked = useStudioStore((s) => s.authChecked);
+  const unreachable = useStudioStore((s) => s.authUnreachable);
   const router = useRouter();
   const href = useLocation({ select: (l) => l.href });
   // The URL to come back to is the one this page opened on; once the sign-in navigation starts, the router's
   // location is already the sign-in page's, so it is read once.
   const sentRef = useRef(false);
-  const signedOut = !user && authChecked;
+  const signedOut = !user && authChecked && !unreachable;
   useLayoutEffect(() => {
     if (!signedOut) {
       sentRef.current = false;
@@ -52,9 +59,10 @@ export function RequireUser({ children }: { children: ReactNode }) {
     }
     if (sentRef.current) return;
     sentRef.current = true;
-    void router.navigate({ to: "/sign-in", search: { redirect: href }, replace: true });
+    void router.navigate({ to: "/sign-in", search: isSigningOut() ? {} : { redirect: href }, replace: true });
   }, [signedOut, href, router]);
-  return user ? <>{children}</> : null;
+  if (user) return <>{children}</>;
+  return unreachable && authChecked ? <SessionUnreachable /> : null;
 }
 
 /**

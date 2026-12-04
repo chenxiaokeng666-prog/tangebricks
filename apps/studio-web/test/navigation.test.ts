@@ -90,6 +90,17 @@ describe("search schemas", () => {
     expect(signInSearchSchema.parse({ redirect: "https://evil.example" })).toEqual({ redirect: undefined });
   });
 
+  it("rejects a redirect with any control character or a backslash anywhere (story 7.14 review)", () => {
+    for (const code of [0x00, 0x01, 0x09, 0x0a, 0x0d, 0x1f, 0x7f]) {
+      expect(isSafeRedirect(`/${String.fromCharCode(code)}/evil.example`)).toBe(false);
+      expect(isSafeRedirect(`/p/acme${String.fromCharCode(code)}`)).toBe(false);
+    }
+    expect(isSafeRedirect("/p/acme\\evil")).toBe(false);
+    expect(isSafeRedirect("/p/acme/data?q=a\\b")).toBe(false);
+    expect(isSafeRedirect("/p/acme/data?q=a%20b#top")).toBe(true);
+    expect(isSafeRedirect("/p/acme-saas/overview")).toBe(true);
+  });
+
   it("compares search params in any order and ignores empty ones", () => {
     expect(sameSearch({ a: "1", b: "2" }, { b: "2", a: "1", c: undefined })).toBe(true);
     expect(sameSearch({ a: "1" }, { a: "2" })).toBe(false);

@@ -277,12 +277,23 @@ export interface StudioState {
   requestedProposalId: string | null;
   /** True once the session check on load has answered (signed in or not). */
   authChecked: boolean;
+  /**
+   * The session check could not get an answer (a network error or a 5xx; story 7.14 review): not known to be signed
+   * out, so Studio says it couldn't reach the server, with Retry, rather than sending the visitor to sign in.
+   */
+  authUnreachable: boolean;
+  /**
+   * Which signed-in session the store holds; a sign-out (or a store reset) moves it on. An action that awaits the
+   * network drops its answer when the session it started in has ended (story 7.14 review).
+   */
+  sessionEpoch: number;
 
   /** Mirrors a route (page, project or org, selection, search) into the store. It never navigates. */
   applyRoute: (route: StudioRoute) => void;
   /** Changes how the page is viewed and puts it in the URL (a replace when `replace` is set). */
   setView: (patch: Partial<StudioView>, options?: StudioNavigateOptions) => void;
   setAuthChecked: (checked: boolean) => void;
+  setAuthUnreachable: (unreachable: boolean) => void;
 
   loadProjectProposals: (status?: ProposalStatus) => Promise<ProposalRecord[]>;
   loadProjectApprovals: () => Promise<ApprovalRequestRecord[]>;
@@ -463,6 +474,9 @@ function reconcileSecretsWithBlueprint(vaultSecrets: StudioSecretMetadata[], blu
 const initialEmptyState = createEmptyBlueprint("my-saas-app");
 const initialReadiness = computeStudioReadiness(initialEmptyState, DEFAULT_CATALOG);
 
+/** What an action that awaited the network answers when the session it started in has ended meanwhile. */
+const SIGNED_OUT = "Signed out while this was in progress";
+
 const BASE_STATE = {
   user: null as StudioUser | null,
   orgs: [] as StudioOrg[],
@@ -542,6 +556,7 @@ const BASE_STATE = {
   view: DEFAULT_VIEW,
   requestedProposalId: null as string | null,
   authChecked: false,
+  authUnreachable: false,
 };
 
 function computeProposalReviewPreview(
@@ -640,8 +655,13 @@ const PROJECT_SCOPED_RESET = {
   canvasVisualDiff: null,
 } satisfies Partial<StudioState>;
 
+/** The session an action starts in; `ended(epoch)` is true once it has ended (a sign-out), so its answer is dropped. */
+const sessionOf = () => useStudioStore.getState().sessionEpoch;
+const ended = (epoch: number) => sessionOf() !== epoch;
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   ...BASE_STATE,
+  sessionEpoch: 0,
 
   applyRoute: (route) => {
     const state = get();
@@ -700,6 +720,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setAuthChecked: (authChecked) => set({ authChecked }),
 
+  setAuthUnreachable: (authUnreachable) => set({ authUnreachable }),
+
   setAuth: (user, orgs, activeOrgId) =>
     set((state) => {
       const nextOrgs = orgs ?? state.orgs;
@@ -716,10 +738,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }),
 
   signOut: () =>
-    set({
+    set((state) => ({
       ...BASE_STATE,
       authChecked: true,
-    }),
+      sessionEpoch: state.sessionEpoch + 1,
+    })),
 
   setOrgs: (orgs, activeOrgId) =>
     set((state) => ({
@@ -926,10 +949,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setUsePinnedData: (enabled) => set({ usePinnedData: enabled }),
 
   loadWorkflowPins: async (workflowId) => {
+    const epoch = sessionOf();
     const state = get();
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     try {
       const res = await fetchWorkflowPins(project, workflowId);
+      if (ended(epoch)) return {};
       const pins = res.pinnedOutputs ?? {};
       set((prev) => {
         const nextFlat = { ...prev.pinnedStepOutputs };
@@ -946,11 +971,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       return pins;
     } catch {
+      if (ended(epoch)) return {};
       return get().pinnedOutputsByWorkflow[workflowId] ?? {};
     }
   },
 
   pinNodeOutput: async (workflowId, nodeId, output, sourceRunId) => {
+    const epoch = sessionOf();
     const state = get();
     const role = getActiveRole(state);
     if (role === "viewer") {
@@ -984,6 +1011,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         output: normalizedObj,
         sourceRunId: sourceRunId ?? null,
       });
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       set((prev) => ({
         pinnedOutputsByWorkflow: {
           ...prev.pinnedOutputsByWorkflow,
@@ -1029,6 +1057,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   rerunFromNode: async (runId, fromNodeId, useCurrentDraftRev = true) => {
+    const epoch = sessionOf();
     const state = get();
     const role = getActiveRole(state);
     if (role === "viewer") {
@@ -1042,6 +1071,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         useCurrentDraftRev,
         env: state.runsFilters.env,
       });
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       if (Array.isArray(response.stepEvents) && response.stepEvents.length > 0) {
         get().reconcileTelemetryEvents(response.stepEvents);
       }
@@ -1084,6 +1114,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       return { ok: true, response };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : String(err);
       set({ isRunningWorkflow: false, mutationError: msg });
       return { ok: false, error: msg };
@@ -1091,6 +1122,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   runTestStep: async (workflowId, nodeId, body) => {
+    const epoch = sessionOf();
     const state = get();
     const role = getActiveRole(state);
     if (role === "viewer") {
@@ -1121,6 +1153,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ...(state.activeOrgId ? { orgId: state.activeOrgId } : {}),
         upstreamSteps,
       });
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
 
       set((prev) => ({
         isRunningTestStep: false,
@@ -1136,6 +1169,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }));
       return { ok: true, result };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : String(err);
       set({ isRunningTestStep: false, mutationError: msg });
       return { ok: false, error: msg };
@@ -1272,6 +1306,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }),
 
   loadProjectRuns: async (overrideFilters) => {
+    const epoch = sessionOf();
     const state = get();
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     const mergedFilters: StudioRunsFilterState = {
@@ -1293,20 +1328,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ...(mergedFilters.to ? { to: mergedFilters.to } : {}),
       };
       const page = await fetchProjectRuns(project, params);
+      if (ended(epoch)) return [];
       set({ runsList: page.runs ?? [], isLoadingRuns: false });
       return page.runs ?? [];
     } catch {
+      if (ended(epoch)) return [];
       set({ isLoadingRuns: false });
       return get().runsList;
     }
   },
 
   startRunReplay: async (runId, env, targetNodeId) => {
+    const epoch = sessionOf();
     const state = get();
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     const targetEnv = env ?? state.runsFilters.env ?? "preview";
     try {
       const detail: RunReplayDetailResponse = await fetchProjectRunDetail(project, runId, targetEnv);
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const nodeMap: Record<string, NodeLiveTelemetryState> = {};
       for (const ev of detail.stepEvents ?? []) {
         nodeMap[ev.nodeId] = {
@@ -1358,6 +1397,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       navigate();
       return { ok: true, detail: activeReplayRun };
     } catch {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const fallbackWf =
         state.projectState?.workflows.find((w) => (targetNodeId && w.nodes.some((n) => n.id === targetNodeId)) || w.id === state.activeWorkflowId) ??
         state.projectState?.workflows[0] ??
@@ -1436,6 +1476,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }),
 
   executeWorkflowTestRun: async (workflowId, body = {}) => {
+    const epoch = sessionOf();
     const state = get();
     const project = state.activeProjectId ?? state.projectState?.project;
     if (!project) {
@@ -1487,6 +1528,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ...(body.usePinnedOutputs === undefined && state.usePinnedData ? { usePinnedOutputs: true } : {}),
       };
       const response = await triggerWorkflowRun(project, workflowId, effectiveBody);
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       // Reconcile all returned stepEvents in order so store is guaranteed up-to-date even before/without WS
       if (Array.isArray(response.stepEvents) && response.stepEvents.length > 0) {
         get().reconcileTelemetryEvents(response.stepEvents);
@@ -1513,6 +1555,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }));
       return { ok: true, response };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : String(err);
       set({ isRunningWorkflow: false, mutationError: msg });
       return { ok: false, error: msg };
@@ -1520,6 +1563,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   resolvePendingConflict: async (resolution, fieldChoices) => {
+    const epoch = sessionOf();
     const current = get();
     const conflict = current.pendingConflict;
     if (!conflict) {
@@ -1604,6 +1648,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     });
 
     const res = await get().commitOps([op], summary);
+    if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
     if (res.ok) {
       set({
         pendingConflict: null,
@@ -1616,6 +1661,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   startCanvasVisualDiff: async (fromRev, toRev) => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project ?? "my-saas-app";
     const lo = Math.min(fromRev, toRev);
@@ -1634,6 +1680,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     } catch {
       // Deterministic local reconstruction already computed above
     }
+    if (ended(epoch)) return;
 
     const diff = computeSemanticDiff(
       normalizeBlueprintState(fromState as Parameters<typeof normalizeBlueprintState>[0]),
@@ -1668,20 +1715,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   loadProjectApprovals: async () => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) return [];
     const list = await fetchProjectApprovals(project, "pending");
+    if (ended(epoch)) return [];
     const now = get();
     if ((now.activeProjectId ?? now.projectState?.project) === project) set({ approvals: list });
     return list;
   },
 
   decideApproval: async (approvalId, decision) => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) return;
     const decided = await decideProjectApproval(project, approvalId, decision);
+    if (ended(epoch)) return;
     if (!decided.ok) {
       set({ liveAnnouncement: `${decided.code}: ${decided.message}` });
     } else {
@@ -1693,11 +1744,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   loadProjectProposals: async (status) => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) return [];
     const seqAtStart = proposalFrameSeq;
     const list = await fetchProjectProposals(project, status);
+    if (ended(epoch)) return [];
     // A slow answer for a project the user has since left must not replace the current project's proposals.
     const now = get();
     if ((now.activeProjectId ?? now.projectState?.project) !== project) return list;
@@ -1845,6 +1898,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   acceptActiveProposal: async (explicitOpIds) => {
+    const epoch = sessionOf();
     const state = get();
     const proposalId = state.activeProposalId;
     const project = state.activeProjectId ?? state.projectState?.project;
@@ -1856,6 +1910,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     set({ isMutating: true, mutationError: null });
     const res = await acceptProjectProposal(project, proposalId, opIdsToApply);
+    if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
     if (!res.ok) {
       set({
         isMutating: false,
@@ -1912,6 +1967,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   rejectActiveProposal: async (reason) => {
+    const epoch = sessionOf();
     const state = get();
     const proposalId = state.activeProposalId;
     const project = state.activeProjectId ?? state.projectState?.project;
@@ -1922,6 +1978,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ isMutating: true, mutationError: null });
     try {
       const res = await rejectProjectProposal(project, proposalId, reason);
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       if (typeof window !== "undefined") {
         try {
           window.sessionStorage.removeItem(`studio:proposalOps:${project}:${proposalId}`);
@@ -1945,6 +2002,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       void get().loadProjectActivity();
       return { ok: true };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : "Failed to reject proposal";
       set({ isMutating: false, mutationError: msg });
       return { ok: false, error: msg };
@@ -1978,6 +2036,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   loadProjectActivity: async (overrideFilters) => {
+    const epoch = sessionOf();
     const state = get();
     const project = state.activeProjectId ?? state.projectState?.project;
     if (!project) return [];
@@ -1989,6 +2048,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       type,
       window: windowFilter,
     });
+    if (ended(epoch)) return [];
     set({ activityFeed: res.events });
     return res.events;
   },
@@ -2009,6 +2069,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   undoLastBatch: async () => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) {
@@ -2054,6 +2115,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       nextUndoStack: remainingUndo,
       nextRedoStack: [...current.redoStack, entry].slice(-MAX_UNDO_STACK_DEPTH),
     });
+    if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
     if (res.ok) {
       set({
         liveAnnouncement: `Undid: ${entry.summary}`,
@@ -2063,6 +2125,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   redoLastBatch: async () => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) {
@@ -2085,6 +2148,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       nextRedoStack: remainingRedo,
       nextUndoStack: [...current.undoStack, entry].slice(-MAX_UNDO_STACK_DEPTH),
     });
+    if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
     if (res.ok) {
       set({
         liveAnnouncement: `Redid: ${entry.summary}`,
@@ -2094,6 +2158,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   undoHistoricalRevision: async (targetRevision, mode = "inverse") => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) {
@@ -2119,6 +2184,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           opId: `ledger-undo-r${targetRevision}-${idx + 1}-${stamp}`,
         }));
         const res = await get().commitOps(freshInverse, `Undo r${targetRevision}: ${revSummary}`);
+        if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
         if (res.ok) {
           return res;
         }
@@ -2130,6 +2196,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     try {
       const parentRev = Math.max(0, rev?.parentRevision ?? targetRevision - 1);
       const result = await revertProjectToRevision(project, parentRev);
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       set((prev) => {
         const nextReadiness = result.readiness ?? computeStudioReadiness(result.state, prev.catalog);
         const author: AuthorAttribution = prev.user ? { type: "human", id: prev.user.id } : { type: "human", id: "user" };
@@ -2156,6 +2223,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       return { ok: true, state: result.state, revision: result.revision };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : "Failed to undo revision";
       set({ isMutating: false, mutationError: msg });
       return { ok: false, error: msg };
@@ -2163,10 +2231,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   loadProjectSecrets: async () => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) return [];
     const fetched = await fetchProjectSecrets(project);
+    if (ended(epoch)) return [];
     set((prev) => ({
       secrets: reconcileSecretsWithBlueprint(fetched, prev.projectState),
     }));
@@ -2174,6 +2244,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   upsertSecret: async (input) => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) {
@@ -2184,6 +2255,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ isMutating: true, mutationError: null });
     try {
       const result = await upsertProjectSecret(project, input);
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       set((prev) => {
         const nextProjectState = result.state ?? prev.projectState;
         const nextRevision = result.revision ?? prev.currentRevision;
@@ -2213,6 +2285,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       return { ok: true, secret: result.secret };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : "Failed to save secret";
       set({ isMutating: false, mutationError: msg });
       return { ok: false, error: msg };
@@ -2220,6 +2293,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   removeSecret: async (ref, unbind = true) => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) {
@@ -2230,6 +2304,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ isMutating: true, mutationError: null });
     try {
       const result = await deleteProjectSecret(project, ref, unbind);
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       set((prev) => {
         const nextProjectState = result.state ?? prev.projectState;
         const nextRevision = result.revision ?? prev.currentRevision;
@@ -2247,6 +2322,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       return { ok: true };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : "Failed to delete secret";
       set({ isMutating: false, mutationError: msg });
       return { ok: false, error: msg };
@@ -2254,6 +2330,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   commitOps: async (ops, summary, options) => {
+    const epoch = sessionOf();
     const current = get();
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) {
@@ -2278,6 +2355,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         summary,
         ...(options?.baseRevision !== undefined ? { baseRevision: options.baseRevision } : {}),
       });
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       set((prev) => {
         const nextReadiness = result.readiness ?? computeStudioReadiness(result.state, prev.catalog);
         const author: AuthorAttribution = prev.user ? { type: "human", id: prev.user.id } : { type: "human", id: "user" };
@@ -2325,6 +2403,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       return { ok: true, state: result.state, revision: result.revision };
     } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const commitErr = err as CommitOpsError;
       const msg = commitErr instanceof Error ? commitErr.message : "Failed to apply changes";
 
@@ -2603,14 +2682,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   resetStore: (initial) =>
-    set({
+    set((state) => ({
       ...BASE_STATE,
+      sessionEpoch: state.sessionEpoch + 1,
       ...initial,
       secrets: reconcileSecretsWithBlueprint(initial?.secrets ?? [], initial?.projectState ?? null),
       activeWorkflowId: initial?.activeWorkflowId ?? initial?.projectState?.workflows[0]?.id ?? null,
       readiness:
         initial?.readiness ?? (initial?.projectState ? computeStudioReadiness(initial.projectState, initial.catalog ?? DEFAULT_CATALOG) : initialReadiness),
-    }),
+    })),
 }));
 
 export function getActiveOrg(state: Pick<StudioState, "orgs" | "activeOrgId">): StudioOrg | null {

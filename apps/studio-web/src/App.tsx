@@ -1,8 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
-import { createStudioQueryClient, fetchAuthMe, fetchStudioOrgs, fetchStudioProjects } from "./api.ts";
+import { createStudioQueryClient } from "./api.ts";
 import { AuthScreen } from "./components/AuthScreen.tsx";
 import { StudioShell } from "./components/StudioShell.tsx";
+import { SessionUnreachable } from "./pages/_shared/session-unreachable.tsx";
+import { checkSession } from "./session.ts";
 import type { StudioShellProps } from "./components/StudioShell.tsx";
 import { createSynthetic200NodeBlueprint } from "./components/WorkflowCanvasView.tsx";
 import { useStudioStore } from "./store.ts";
@@ -26,7 +28,7 @@ export interface StudioBootstrapOptions {
 /**
  * Signs the user in from the existing session and loads their orgs and projects into the store, once on mount; with no
  * session it leaves `user` null. Either way it then sets `authChecked`, so a route knows whether to send the visitor to
- * sign-in. Which project is open is the route's business (story 7.8): the projects load without changing it.
+ * sign-in; a check that got no answer sets `authUnreachable` instead (session.ts). Which project is open is the route's business (story 7.8): the projects load without changing it.
  */
 export function useStudioBootstrap(options: StudioBootstrapOptions = {}) {
   const benchmark = options.benchmark ?? false;
@@ -60,22 +62,7 @@ export function useStudioBootstrap(options: StudioBootstrapOptions = {}) {
       return;
     }
     let cancelled = false;
-    void (async () => {
-      try {
-        const me = await fetchAuthMe();
-        if (cancelled || !me.user || useStudioStore.getState().user) return;
-        const orgs = me.orgs.length > 0 ? me.orgs : await fetchStudioOrgs().catch(() => []);
-        const projects = await fetchStudioProjects().catch(() => []);
-        if (cancelled || useStudioStore.getState().user) return;
-        useStudioStore.getState().setAuth(me.user, orgs, orgs[0]?.id ?? null);
-        // Keeps the project a route already opened; otherwise the first one.
-        useStudioStore.getState().setProjects(projects);
-      } catch {
-        // No session (or no API): the visitor signs in.
-      } finally {
-        if (!cancelled) useStudioStore.getState().setAuthChecked(true);
-      }
-    })();
+    void checkSession(() => cancelled);
     return () => {
       cancelled = true;
     };
@@ -87,7 +74,10 @@ export function useStudioBootstrap(options: StudioBootstrapOptions = {}) {
 export function StudioApp(props: StudioShellProps = {}) {
   const queryClient = useMemo(() => createStudioQueryClient(), []);
   const user = useStudioStore((s) => s.user);
+  const unreachable = useStudioStore((s) => s.authUnreachable);
   useStudioBootstrap();
 
-  return <QueryClientProvider client={queryClient}>{user ? <StudioShell {...props} /> : <AuthScreen />}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={queryClient}>{user ? <StudioShell {...props} /> : unreachable ? <SessionUnreachable /> : <AuthScreen />}</QueryClientProvider>
+  );
 }

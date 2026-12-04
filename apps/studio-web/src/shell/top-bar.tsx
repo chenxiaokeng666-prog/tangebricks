@@ -1,8 +1,6 @@
-import { UserCircleIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Button } from "../ui/button.tsx";
 import { PaletteTrigger } from "../ui/command-palette.tsx";
-import { Menu } from "../ui/menu.tsx";
 
 // Story 7.7 (EXPERIENCE.md Shell, DESIGN.md Components: Top bar): the 52px top bar across the full width, translucent
 // black with a backdrop blur. Left to right, and nothing else: the brand, the project switcher, the environment chip,
@@ -57,43 +55,5 @@ export function TopBar({ projectSwitcher, environment, onOpenSearch, onDeploy, d
       </Button>
       {account}
     </header>
-  );
-}
-
-interface AccountOrg {
-  id: string;
-  name: string;
-  /** The user's role in it, as a word ("Owner", "Viewer"). */
-  role: string;
-}
-
-export interface AccountMenuProps {
-  /** Who is signed in, for the trigger's name. */
-  userName: string;
-  orgs: AccountOrg[];
-  activeOrgId: string | null;
-  onSwitchOrg: (orgId: string) => void;
-}
-
-/**
- * The account menu slot: an avatar that opens a menu holding "Switch org" with the user's orgs and their role in each
- * (the roundtable moved the org switch here). Story 7.14 adds profile, members and sign-out.
- */
-export function AccountMenu({ userName, orgs, activeOrgId, onSwitchOrg }: AccountMenuProps) {
-  return (
-    <Menu
-      align="end"
-      trigger={<Button variant="ghost" iconOnly icon={UserCircleIcon} aria-label={`Account: ${userName}`} data-testid="account-menu-trigger" />}
-      items={[
-        {
-          radioGroup: "Switch org",
-          value: activeOrgId ?? "",
-          onValueChange: (orgId) => {
-            if (orgId !== activeOrgId) onSwitchOrg(orgId);
-          },
-          options: orgs.map((org) => ({ value: org.id, label: org.name, description: org.role, testId: `account-org-${org.id}` })),
-        },
-      ]}
-    />
   );
 }

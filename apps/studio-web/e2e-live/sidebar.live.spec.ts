@@ -15,12 +15,17 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { newProject } from "../e2e/shell-helpers.ts";
+import { retrying, retryWhenUnreachable } from "./session-retry.ts";
 
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
 test.skip(!liveUrl, "STUDIO_LIVE_URL is not set");
 // The local suite's Origin header is the local dev server's; the live host must see the browser's own.
 test.use({ baseURL: liveUrl, extraHTTPHeaders: {} });
+// A session check the server fails shows Retry (story 7.14 review); click it, as a visitor would.
+test.beforeEach(({ page }) => {
+  retryWhenUnreachable(page);
+});
 
 const NAV = '[data-testid="studio-sidebar"]';
 const ITEMS = ["overview", "bricks", "data", "workflows", "inbox", "history", "deploys", "monitor", "connections", "agents", "connected-apps", "settings"];
@@ -53,7 +58,12 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
   await page.getByTestId("auth-submit-button").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
   await newProject(page);
-  await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/overview`);
+  await expect
+    .poll(
+      retrying(page, () => path(page)),
+      { timeout: 30_000 },
+    )
+    .toBe(`/p/${project}/overview`);
   const seed = await page.request.post(`/api/projects/${project}/ops`, {
     headers: { origin },
     data: {
@@ -120,9 +130,25 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
     await page.getByTestId(`sidebar-item-${id}`).click();
     const want = routes[id]!;
     // a page may select its first object (the data page its first table), so the path starts with the page's
-    await expect.poll(() => path(page).startsWith(want.path), { message: id, timeout: 30_000 }).toBe(true);
-    for (const [key, value] of Object.entries(want.search ?? {})) await expect.poll(() => param(page, key), { message: `${id} ${key}` }).toBe(value);
-    await expect.poll(() => currentItems(page), { message: id, timeout: 30_000 }).toEqual([`sidebar-item-${want.current}`]);
+    await expect
+      .poll(
+        retrying(page, () => path(page).startsWith(want.path)),
+        { message: id, timeout: 30_000 },
+      )
+      .toBe(true);
+    for (const [key, value] of Object.entries(want.search ?? {}))
+      await expect
+        .poll(
+          retrying(page, () => param(page, key)),
+          { message: `${id} ${key}` },
+        )
+        .toBe(value);
+    await expect
+      .poll(
+        retrying(page, () => currentItems(page)),
+        { message: id, timeout: 30_000 },
+      )
+      .toEqual([`sidebar-item-${want.current}`]);
     const search = new URL(page.url()).search;
     landed.push(`${id} -> ${path(page).replace(project, "<project>").replace(org, "<org>")}${search} (current: ${want.current})`);
   }
@@ -170,8 +196,8 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
   const inbox = page.getByTestId("sidebar-item-inbox");
   await expect(inbox.locator('[data-slot="count-badge"]')).toHaveText("2 to review", { timeout: 30_000 });
   await inbox.click();
-  await expect.poll(() => path(page)).toBe(`/p/${project}/history`);
-  await expect.poll(() => param(page, "proposal")).toBe(proposalIds[0]!);
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/history`);
+  await expect.poll(retrying(page, () => param(page, "proposal"))).toBe(proposalIds[0]!);
   await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 30_000 });
   expect(await currentItems(page)).toEqual(["sidebar-item-history"]);
   record("Inbox count", '2 pending suggested changes -> badge "2"; Inbox -> /p/<project>/history?proposal=<oldest>, review open, History current');
@@ -186,12 +212,27 @@ test("the grouped sidebar on the deployed Studio", async ({ page }) => {
   await page.goto(start);
   await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick", { timeout: 30_000 });
   await page.getByTestId("sidebar-item-bricks").click();
-  await expect.poll(() => path(page), { timeout: 30_000 }).toBe(`/p/${project}/bricks`);
+  await expect
+    .poll(
+      retrying(page, () => path(page)),
+      { timeout: 30_000 },
+    )
+    .toBe(`/p/${project}/bricks`);
   await page.getByTestId("sidebar-item-workflows").click();
-  await expect.poll(() => `${path(page)}${new URL(page.url()).search}`, { timeout: 30_000 }).toBe(start);
+  await expect
+    .poll(
+      retrying(page, () => `${path(page)}${new URL(page.url()).search}`),
+      { timeout: 30_000 },
+    )
+    .toBe(start);
   await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick", { timeout: 30_000 });
   await page.getByTestId("sidebar-item-workflows").click();
-  await expect.poll(() => `${path(page)}${new URL(page.url()).search}`, { timeout: 30_000 }).toBe(`/p/${project}/workflows`);
+  await expect
+    .poll(
+      retrying(page, () => `${path(page)}${new URL(page.url()).search}`),
+      { timeout: 30_000 },
+    )
+    .toBe(`/p/${project}/workflows`);
   record(
     "remembered place",
     "/p/<project>/workflows/wf-billing?step=node-pick -> Bricks -> Workflows: back at the same URL, inspector on node-pick; Workflows again -> /p/<project>/workflows",

@@ -10,12 +10,17 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { newProject } from "../e2e/shell-helpers.ts";
+import { retryWhenUnreachable } from "./session-retry.ts";
 
 const liveUrl = process.env.STUDIO_LIVE_URL;
 
 test.skip(!liveUrl, "STUDIO_LIVE_URL is not set");
 // The local suite's Origin header is the local dev server's; the live host must see the browser's own.
 test.use({ baseURL: liveUrl, extraHTTPHeaders: {} });
+// A session check the server fails shows Retry (story 7.14 review); click it, as a visitor would.
+test.beforeEach(({ page }) => {
+  retryWhenUnreachable(page);
+});
 
 test("a reload of /p/<project>/overview on the deployed Studio shows the Overview in the shell", async ({ page }) => {
   test.setTimeout(120_000);

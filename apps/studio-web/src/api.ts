@@ -28,23 +28,29 @@ export function createStudioQueryClient(): QueryClient {
   });
 }
 
-export async function fetchAuthMe(): Promise<{
-  user: StudioUser | null;
-  orgs: StudioOrg[];
-}> {
+/**
+ * What the session check found (story 7.14 review). Only a 401 or 403 means signed out. Any other failure (a network
+ * error, a 5xx, an answer that is not a session) is "unreachable": Studio does not know, so it must not sign anyone out.
+ */
+export type SessionCheck = { status: "signed-in"; user: StudioUser; orgs: StudioOrg[] } | { status: "signed-out" } | { status: "unreachable"; detail: string };
+
+export async function fetchAuthMe(): Promise<SessionCheck> {
+  let res: Response;
   try {
-    const res = await fetch("/api/auth/me", { credentials: "include" });
-    if (!res.ok) {
-      return { user: null, orgs: [] };
-    }
+    res = await fetch("/api/auth/me", { credentials: "include" });
+  } catch (error) {
+    return { status: "unreachable", detail: error instanceof Error ? error.message : String(error) };
+  }
+  if (res.status === 401 || res.status === 403) return { status: "signed-out" };
+  if (!res.ok) return { status: "unreachable", detail: `GET /api/auth/me answered ${res.status}` };
+  try {
     const data = (await res.json()) as {
       user?: { id: string; email?: string; name?: string; displayName?: string };
       orgs?: StudioOrg[];
     };
-    if (!data.user?.id) {
-      return { user: null, orgs: [] };
-    }
+    if (!data.user?.id) return { status: "signed-out" };
     return {
+      status: "signed-in",
       user: {
         id: data.user.id,
         email: data.user.email ?? "",
@@ -52,8 +58,8 @@ export async function fetchAuthMe(): Promise<{
       },
       orgs: data.orgs ?? [],
     };
-  } catch {
-    return { user: null, orgs: [] };
+  } catch (error) {
+    return { status: "unreachable", detail: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -103,6 +109,24 @@ export async function signUpWithEmail(input: { name: string; email: string; pass
       name: input.name,
     },
   };
+}
+
+/**
+ * Ends the session on the server (story 7.14): Better Auth's own sign-out, which studio-api serves under `/api/auth/*`.
+ * It deletes the session and clears the cookie. Throws when it did not happen (offline, or any non-2xx answer), so the
+ * caller keeps the user signed in rather than pretend.
+ */
+export async function signOutSession(): Promise<void> {
+  const res = await fetch("/api/auth/sign-out", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    body: "{}",
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
+    throw new Error(body?.error?.message ?? body?.message ?? `Sign-out failed (${res.status})`);
+  }
 }
 
 export async function fetchStudioOrgs(): Promise<StudioOrg[]> {
