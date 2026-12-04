@@ -19,6 +19,7 @@ import {
 } from "../types.ts";
 import type { CatalogSettingDefinition } from "../types.ts";
 import { ChangeLedgerFeed, SameObjectConflictCard } from "./HistoryAndLedgerView.tsx";
+import { plainMaturityReason } from "./tier-blockers.ts";
 
 function BrickInspectorDetail({ brickId }: { brickId: string }) {
   const catalog = useStudioStore((s) => s.catalog);
@@ -188,7 +189,7 @@ function BrickInspectorDetail({ brickId }: { brickId: string }) {
         {manifest.ui?.summary && <p className="text-text-secondary mt-1.5">{manifest.ui.summary}</p>}
         {manifest.ui?.maturityReason && (
           <div data-testid="inspector-brick-maturity-reason" className="mt-2 p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]">
-            ⚠ {manifest.ui.maturityReason}
+            ⚠ {plainMaturityReason(manifest.ui.maturityReason)}
           </div>
         )}
         {needsScheduling && (
@@ -1142,11 +1143,11 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
   const nodeIssues = [
     ...readiness.needs
       .filter((n) => n.path === `workflows.${wf.id}.nodes.${node.id}` || n.message.includes(node.id))
-      .map((n) => ({ code: n.code, message: n.message, copy: readinessCopy(n.code, subjectOfNeed(n)) })),
+      .map((n) => ({ code: n.code, message: n.message, copy: readinessCopy(n.code, subjectOfNeed(n, projectState)) })),
     ...studioIssues.map((iss) => ({
       code: iss.code,
       message: iss.message,
-      copy: readinessCopy(iss.code, subjectOfIssue(iss)),
+      copy: readinessCopy(iss.code, subjectOfIssue(iss, projectState)),
     })),
   ];
 

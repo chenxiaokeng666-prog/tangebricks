@@ -1,7 +1,7 @@
 // Story 7.10 (AD-10): the codes studio-web can be shown, read from the code that produces them, so the copy test fails
 // when a producer gains a code the copy module has no sentence for.
 //
-// API error codes: studio-api's sources (`code: "X"`, `code === "X"`, the `…Code` string unions and the `…Code = … ? "X"`
+// API error codes: studio-api's sources (`code: "X"`, `new XError("X", …)`, `code === "X"`, the `…Code` string unions and the `…Code = … ? "X"`
 // choices), the deploy package the API forwards blockers and data-browser refusals from, the upgrade refusal codes, and
 // studio-web's own client fallbacks in api.ts (`?? "X"`) and the import dialog.
 //
@@ -39,7 +39,17 @@ function unionAndChoiceCodes(text: string, into: Set<string>): void {
   for (const m of text.matchAll(/(?:const|let) \w*[cC]ode\s*=([^;]+);/g)) matchAll(m[1]!, new RegExp(CODE, "g"), into);
 }
 
+const HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+
+/** The first string argument of an error or refusal constructor: `new StudioDeployRefusal("NO_ROOT_SECRET", …)`. */
+function constructorCodes(text: string, into: Set<string>): void {
+  for (const m of text.matchAll(new RegExp(String.raw`new [A-Z][A-Za-z]*(?:Error|Refusal)\(\s*` + CODE, "g"))) {
+    if (!HTTP_METHODS.has(m[1]!)) into.add(m[1]!);
+  }
+}
+
 function codesIn(text: string, into: Set<string>): void {
+  constructorCodes(text, into);
   matchAll(text, new RegExp(String.raw`\bcode:\s*` + CODE, "g"), into);
   matchAll(text, new RegExp(String.raw`\bcode\s*===\s*` + CODE, "g"), into);
   unionAndChoiceCodes(text, into);
@@ -50,6 +60,14 @@ export function apiErrorCodes(): string[] {
   for (const file of sourceFiles(join(ROOT, "apps/studio-api/src"))) codesIn(readFileSync(file, "utf8"), codes);
   for (const file of sourceFiles(join(ROOT, "packages/deploy/src"))) codesIn(readFileSync(file, "utf8"), codes);
   codesIn(read("packages/assembler/src/upgrades.ts"), codes);
+  // Errors the packages throw by code, which studio-api forwards (`new XError("CODE", …)`).
+  const packages = join(ROOT, "packages");
+  for (const name of readdirSync(packages)) {
+    const src = join(packages, name, "src");
+    if (statSync(join(packages, name)).isDirectory() && readdirSync(join(packages, name)).includes("src")) {
+      for (const file of sourceFiles(src)) constructorCodes(readFileSync(file, "utf8"), codes);
+    }
+  }
   // studio-web's own fallbacks when a response has no code
   const api = read("apps/studio-web/src/api.ts");
   matchAll(api, new RegExp(String.raw`\.code\s*\?\?\s*` + CODE, "g"), codes);

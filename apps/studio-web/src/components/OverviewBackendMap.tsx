@@ -788,7 +788,7 @@ export function OverviewBackendMap() {
               {readiness.needs.map((need, index) => {
                 const target = parseNeedTarget(need);
                 // AD-10: the need as a plain sentence and its fix; the code and the raw message wait under Details.
-                const copy = readinessCopy(need.code, subjectOfNeed(need));
+                const copy = readinessCopy(need.code, subjectOfNeed(need, projectState));
                 return (
                   <li
                     key={`${need.code}:${need.path}:${index}`}
@@ -802,6 +802,7 @@ export function OverviewBackendMap() {
                         <summary className="cursor-pointer">Details</summary>
                         <code className="font-mono">
                           {need.code} ({need.path}): {need.message}
+                          {need.suggestedFix ? ` ${need.suggestedFix}` : ""}
                         </code>
                       </details>
                     </div>

@@ -334,6 +334,8 @@ interface CommitOpsConflictDetail {
 
 export interface CommitOpsError extends Error {
   status?: number;
+  /** The server's error code, kept for Details (the message is the copy's sentence when the server sent none). */
+  code?: string;
   conflict?: CommitOpsConflictDetail;
 }
 
@@ -367,6 +369,7 @@ export async function commitProjectOps(
       issueMessages || body?.error?.message || body?.message || (body?.error?.code ? errorText(body.error.code) : `Request failed (${res.status})`);
     const err = new Error(detail) as CommitOpsError;
     err.status = res.status;
+    if (body?.error?.code) err.code = body.error.code;
     if (res.status === 409 && body?.error) {
       err.conflict = body.error;
     }
@@ -413,8 +416,12 @@ export async function revertProjectToRevision(project: string, targetRevision: n
       error?: { message?: string; code?: string };
       message?: string;
     } | null;
-    throw new Error(
-      body?.error?.message ?? body?.message ?? (body?.error?.code ? errorText(body.error.code) : `Revert to r${targetRevision} failed (${res.status})`),
+    // The message is the server's, or the copy's sentence for its code; the code stays on the error for Details.
+    throw Object.assign(
+      new Error(
+        body?.error?.message ?? body?.message ?? (body?.error?.code ? errorText(body.error.code) : `Revert to r${targetRevision} failed (${res.status})`),
+      ),
+      body?.error?.code ? { code: body.error.code } : {},
     );
   }
   return (await res.json()) as CommitOpsResponse;

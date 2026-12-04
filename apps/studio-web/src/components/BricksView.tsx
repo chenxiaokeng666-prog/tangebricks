@@ -13,6 +13,7 @@ import type { BrickCategory, CatalogBrickManifest, CatalogIntegrationManifest } 
 import { brickMatchesSearch } from "../brick-search.ts";
 import { AuthorBadge, MaturityBadge } from "./Badges.tsx";
 import { ImportApiDialog } from "./ImportApiDialog.tsx";
+import { plainMaturityReason } from "./tier-blockers.ts";
 
 const CATEGORIES: Array<{ value: "all" | BrickCategory; label: string }> = [
   { value: "all", label: "All Categories" },
@@ -276,7 +277,7 @@ export function BricksView() {
 
           {manifest.ui?.maturityReason && manifest.ui?.derivedTier !== "production" && (
             <div data-testid={`integration-reason-${manifest.app}`} className="p-2 rounded bg-surface-base border border-border text-[11px] text-amber-200/90">
-              ⚠ {manifest.ui.maturityReason}
+              ⚠ {plainMaturityReason(manifest.ui.maturityReason)}
             </div>
           )}
         </div>
@@ -304,7 +305,7 @@ export function BricksView() {
             ? "experimental"
             : "unverified");
     const maturity = formatMaturityBadge(effectiveTier);
-    const maturityReason = manifest.ui?.maturityReason;
+    const maturityReason = plainMaturityReason(manifest.ui?.maturityReason);
     const needsScheduling = hasSchedulingOrQueueTriggers(manifest, enabledBricks.find((b) => b.id === manifest.id)?.config ?? {});
     const isEnabled = enabledIds.has(manifest.id);
     const isSelected = selection?.kind === "brick" && selection.id === manifest.id;
@@ -740,7 +741,7 @@ export function BricksView() {
                   onChange={(e) => setExperimentalConfirmed(e.target.checked)}
                   className="mt-0.5 rounded accent-amber-500"
                 />
-                <span>I understand this brick is experimental: {enablePreview.maturityReason ?? "Experimental maturity tier"}</span>
+                <span>I understand this brick is experimental: {plainMaturityReason(enablePreview.maturityReason) ?? "Experimental maturity tier"}</span>
               </label>
             )}
 

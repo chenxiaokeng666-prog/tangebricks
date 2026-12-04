@@ -16,6 +16,7 @@ import type {
   EnvironmentUpgradesPayload,
   ProjectDeployEnvironmentRecord,
 } from "../api.ts";
+import { useCan } from "../data/permissions.ts";
 import { useStudioStore } from "../store.ts";
 import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "./UpgradeAcknowledgement.tsx";
 import type { MajorUpgrade } from "./UpgradeAcknowledgement.tsx";
@@ -265,7 +266,10 @@ export function DeployPlanModal({
   const hasBlockers = (plan?.blockers?.length ?? 0) > 0;
   const requiresDestructiveConfirm = destructiveWarnings.length > 0;
 
-  const canSendDeploy = Boolean(plan) && !loadingPlan && !deploying && !hasBlockers && (!requiresDestructiveConfirm || confirmDestructiveChecked);
+  // Story 7.10 (AD-13): the role is asked again while the sheet is open, so a role taken away mid-review disables the send.
+  const deployGate = useCan("deploy");
+  const canSendDeploy =
+    deployGate.allowed && Boolean(plan) && !loadingPlan && !deploying && !hasBlockers && (!requiresDestructiveConfirm || confirmDestructiveChecked);
   // Story 6.2: while a major is refused, only the acknowledgement's confirm sends the action again.
   const canConfirmDeploy = canSendDeploy && pendingMajors.length === 0;
 
@@ -996,6 +1000,12 @@ export function DeployPlanModal({
           </div>
         )}
 
+        {!deployGate.allowed && (
+          <p id="deploy-plan-role-reason" data-testid="deploy-plan-role-reason" className="text-xs text-text-secondary text-right">
+            {deployGate.reason}
+          </p>
+        )}
+
         {/* Footer Actions */}
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-border">
           <div className="flex items-center gap-2">
@@ -1028,6 +1038,7 @@ export function DeployPlanModal({
                 type="button"
                 data-testid="promote-to-production-button"
                 disabled={!canConfirmDeploy}
+                aria-describedby={deployGate.allowed ? undefined : "deploy-plan-role-reason"}
                 onClick={() => void handleConfirmAndDeploy(true)}
                 className="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
               >
@@ -1038,6 +1049,7 @@ export function DeployPlanModal({
               type="button"
               data-testid="confirm-and-deploy-button"
               disabled={!canConfirmDeploy}
+              aria-describedby={deployGate.allowed ? undefined : "deploy-plan-role-reason"}
               onClick={() => void handleConfirmAndDeploy()}
               className="px-4 py-1.5 rounded bg-accent text-text-on-accent font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >

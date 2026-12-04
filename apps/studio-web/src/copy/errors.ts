@@ -290,12 +290,50 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   IMPORT_SPEC_CHANGED: { sentence: "The spec changed since the preview.", fix: "Preview it again." },
   IMPORT_FAILED: { sentence: "The import didn't finish.", fix: "Try again." },
   INTEGRATION_UNSUPPORTED_FEATURE: { sentence: "The API uses a feature imports don't support yet.", fix: "Deselect the operations that use it." },
+
+  // Deploy refusals and errors thrown by studio-api and the packages (`new XError("CODE", …)`)
+  NO_ROOT_SECRET: { sentence: "This Studio server is missing the secret it derives app secrets from.", fix: "Ask the person who runs this Studio to set it." },
+  BINDINGS_REFUSED: {
+    sentence: "Cloudflare refused one of the app's resources.",
+    fix: "Read the details, change the brick or setting it names, then deploy again.",
+  },
+  ASSETS_REFUSED: { sentence: "The app's static files couldn't be uploaded.", fix: "Read the details for the file it names, then deploy again." },
+  NO_WORKERS_DEV_SUBDOMAIN: {
+    sentence: "Your Cloudflare account has no workers.dev subdomain yet.",
+    fix: "Open Workers in the Cloudflare dashboard once to create it, then deploy again.",
+  },
+  CLOUDFLARE_ERROR: { sentence: "Cloudflare refused the deploy.", fix: "Read the details for Cloudflare's reason, then try again." },
+  EGRESS_FORBIDDEN: { sentence: "The app tried to call an address it isn't allowed to reach.", fix: "Use a public https URL." },
+  EGRESS_TOO_MANY_REDIRECTS: { sentence: "An outside service redirected too many times.", fix: "Use the service's final address." },
+  INTEGRATION_HOST_FORBIDDEN: { sentence: "That API's address isn't allowed.", fix: "Use the public https address of the API." },
+  INTEGRATION_PRIVATE_ADDRESS: { sentence: "That API's address is private.", fix: "Use the public https address of the API." },
+  INTEGRATION_TIMEOUT: { sentence: "The API took too long to answer.", fix: "Try again, or check that the API is up." },
+  INTEGRATION_TOO_MANY_REDIRECTS: { sentence: "The API redirected too many times.", fix: "Use the API's final address." },
+  MISSING_KEY: { sentence: "A secret the app needs to read its stored data isn't set.", fix: "Deploy again so Studio sets it." },
+  MALFORMED: { sentence: "Some stored data couldn't be read.", fix: "Save it again." },
+  INTEGRITY: { sentence: "Some stored data failed its integrity check.", fix: "Save it again; if it keeps happening, share the details with support." },
+  DEPLOY_BUNDLER_NOT_CONFIGURED: {
+    sentence: "This Studio server can't build apps for deploying.",
+    fix: "Ask the person who runs this Studio to set up its bundler.",
+  },
+  BUILD_NOT_ASSEMBLED: { sentence: "The project didn't build, so there's nothing to deploy.", fix: "Fix the issues in Needs attention, then deploy." },
+  BUILD_SOURCE_MISMATCH: { sentence: "The build was made from different brick versions than the ones now installed.", fix: "Deploy again to build it fresh." },
+  ASSETS_NEED_REAL_IDENTITY: { sentence: "Apps with static files need a real sign-in brick.", fix: "Turn on Core auth or another sign-in brick, then deploy." },
+  SECRET_NOT_IN_VAULT: { sentence: "A secret the app uses has no saved value.", fix: "Add its value again in Connections, then deploy." },
+  SMOKE_CHECK_FAILED: { sentence: "The deployed app didn't answer its health check in time.", fix: "Read the details, then deploy again." },
+  INTEGRATION_REDIRECT_FORBIDDEN: { sentence: "The API redirected to an address that isn't allowed.", fix: "Use the API's final public https address." },
+  INTEGRATION_RESPONSE_TOO_LARGE: { sentence: "The API answered with more data than a step can take.", fix: "Ask the API for less, such as a smaller page." },
+  MISSING_ASSOCIATED_DATA: { sentence: "Some stored data couldn't be read.", fix: "Save it again." },
 };
 
+/** The generic copy where the screen shows the code under a collapsed "Details". */
 export const GENERIC_ERROR: ErrorCopy = {
   sentence: "Studio couldn't finish that.",
   fix: "Try again. If it keeps happening, open Details and share the code with support.",
 };
+
+/** The generic copy where there is no "Details" to open (a banner, a toast, an announcement). */
+export const GENERIC_ERROR_PLAIN: ErrorCopy = { sentence: "Studio couldn't finish that.", fix: "Try again in a moment." };
 
 export interface ResolvedErrorCopy extends ErrorCopy {
   /** Whether the code had its own entry; an unknown code gets the generic copy. */
@@ -304,16 +342,24 @@ export interface ResolvedErrorCopy extends ErrorCopy {
   code: string | null;
 }
 
-/** The copy for an API error code. An unknown or missing code gets the generic sentence, keeping the code for Details. */
-export function errorCopy(code: string | null | undefined): ResolvedErrorCopy {
-  const entry = code ? ERROR_COPY[code] : undefined;
-  if (entry) return { ...entry, known: true, code: code ?? null };
-  return { ...GENERIC_ERROR, known: false, code: code ?? null };
+interface CopyOptions {
+  /** Whether the screen shows a "Details" holding the code; the generic fix only points there when it does. */
+  withDetails?: boolean;
 }
 
-/** The sentence and the fix as one line of text ("The spec is larger than 2 MiB. Trim it to …"). */
-export function errorText(code: string | null | undefined): string {
-  const copy = errorCopy(code);
+/** The copy for an API error code. An unknown or missing code gets the generic sentence, keeping the code for Details. */
+export function errorCopy(code: string | null | undefined, { withDetails = true }: CopyOptions = {}): ResolvedErrorCopy {
+  const entry = code ? ERROR_COPY[code] : undefined;
+  if (entry) return { ...entry, known: true, code: code ?? null };
+  return { ...(withDetails ? GENERIC_ERROR : GENERIC_ERROR_PLAIN), known: false, code: code ?? null };
+}
+
+/**
+ * The sentence and the fix as one line of text ("The spec is larger than 2 MiB. Trim it to …"), for places without a
+ * "Details" unless `withDetails` says the screen has one.
+ */
+export function errorText(code: string | null | undefined, options: CopyOptions = { withDetails: false }): string {
+  const copy = errorCopy(code, options);
   return copy.fix ? `${copy.sentence} ${copy.fix}` : copy.sentence;
 }
 
@@ -326,13 +372,32 @@ function errorCodeOf(error: unknown): string | null {
   return typeof nested === "string" && nested.length > 0 ? nested : null;
 }
 
-/** What to show for a caught error: the copy for its code, and the code (with the server's message) for Details. */
-export function describeError(error: unknown): { text: string; details: string | null } {
+function messageOf(error: unknown): string | null {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  const nested = typeof error === "object" && error !== null ? (error as { error?: { message?: unknown } }).error?.message : undefined;
+  return typeof nested === "string" ? nested : null;
+}
+
+export interface DescribedError {
+  /** The copy's sentence and fix. */
+  text: string;
+  /** The server's own message, when it says more than the copy (a parse reason, a field name); a second line. */
+  serverMessage: string | null;
+  /** The code and the server's message, for a collapsed "Details". */
+  details: string | null;
+}
+
+/**
+ * What to show for a caught error on a screen that has a "Details": the copy for its code, the server's message as a
+ * second line, and the code (with the message) for Details. An error without a code is a sentence the client wrote.
+ */
+export function describeError(error: unknown): DescribedError {
   const code = errorCodeOf(error);
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : null;
-  if (code) return { text: errorText(code), details: message && message !== code ? `${code}: ${message}` : code };
-  // No code: a message the client wrote itself is already a sentence.
-  return { text: message && message.length > 0 ? message : errorText(null), details: null };
+  const message = messageOf(error);
+  const extra = message && message !== code && message.trim().length > 0 ? message : null;
+  if (code) return { text: errorText(code, { withDetails: true }), serverMessage: extra, details: extra ? `${code}: ${extra}` : code };
+  return { text: extra ?? errorText(null), serverMessage: null, details: null };
 }
 
 /**

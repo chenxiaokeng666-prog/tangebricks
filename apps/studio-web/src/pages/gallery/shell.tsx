@@ -92,7 +92,7 @@ function Switcher({
 const SAMPLE_NEEDS = [
   readinessCopy("UNBOUND_BRICK_SECRET", { brick: "checkout-gateway", secret: "STRIPE_SECRET_KEY" }),
   readinessCopy("WORKFLOW_UNREACHABLE_NODE", { step: "Send email" }),
-  readinessCopy("SOMETHING_NEW"),
+  readinessCopy("SOMETHING_NEW", {}, { withDetails: false }),
 ].map((copy) => ({ sentence: copy.sentence, fix: copy.fix, onFix: () => undefined }));
 
 /** The environment chip with every signal its menu holds: a sandbox, a major upgrade, drift and 3 issues. */

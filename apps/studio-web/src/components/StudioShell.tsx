@@ -258,10 +258,11 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const chipNeeds = useMemo(
     () =>
       validationIssues.slice(0, ENV_CHIP_NEEDS).map((issue) => {
-        const copy = readinessCopy(issue.code, subjectOfIssue(issue));
+        // The menu has no Details, so an unknown code gets the fallback that does not point at one.
+        const copy = readinessCopy(issue.code, subjectOfIssue(issue, projectState), { withDetails: false });
         return { sentence: copy.sentence, fix: copy.fix, onFix: () => jumpToValidationIssue(issue) };
       }),
-    [validationIssues, jumpToValidationIssue],
+    [validationIssues, jumpToValidationIssue, projectState],
   );
   const isFullyReady = readiness.ready && validationIssues.length === 0;
   const upgrade = describeUpgradeIndicator(topBarUpgrades);
@@ -585,7 +586,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
                 <div className="space-y-1.5">
                   {validationIssues.map((issue, idx) => {
                     // AD-10: the issue as a plain sentence and its fix; the code and the raw message wait under Details.
-                    const copy = readinessCopy(issue.code, subjectOfIssue(issue));
+                    const copy = readinessCopy(issue.code, subjectOfIssue(issue, projectState));
                     return (
                       <div key={issue.id} className="space-y-0.5">
                         <button
@@ -630,6 +631,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
                           <summary className="cursor-pointer">Details</summary>
                           <code className="font-mono">
                             {issue.code}: {issue.message}
+                            {issue.suggestedFix ? ` ${issue.suggestedFix}` : ""}
                           </code>
                         </details>
                       </div>

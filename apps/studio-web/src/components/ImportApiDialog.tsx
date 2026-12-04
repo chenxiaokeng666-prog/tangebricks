@@ -13,11 +13,11 @@ const STATUSES: ImportReportStatus[] = ["mapped", "normalized", "curated", "appr
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 
 // AD-10: refusals read as sentences from the copy module; the code waits under Details.
-type ImportError = { text: string; details: string | null };
+type ImportError = { text: string; serverMessage?: string | null; details: string | null };
 
 function describeImportError(error: unknown): ImportError {
   if (error instanceof IntegrationImportApiError) return describeError(error);
-  return { text: error instanceof Error ? error.message : String(error), details: null };
+  return { text: error instanceof Error ? error.message : String(error), serverMessage: null, details: null };
 }
 
 export function ImportApiDialog({ project, onClose }: { project: string; onClose: () => void }) {
@@ -65,7 +65,7 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
   const runPreview = async (operations?: string[]) => {
     const body = request(operations ? { operations } : {});
     if (!body) return setError({ text: "Give a spec URL or choose a file.", details: null });
-    if (!SLUG.test(body.app)) return setError({ text: errorText("IMPORT_APP_INVALID"), details: "IMPORT_APP_INVALID" });
+    if (!SLUG.test(body.app)) return setError({ text: errorText("IMPORT_APP_INVALID", { withDetails: true }), details: "IMPORT_APP_INVALID" });
     setBusy(true);
     setError(null);
     setDone(null);
@@ -209,6 +209,11 @@ export function ImportApiDialog({ project, onClose }: { project: string; onClose
         {error && (
           <div role="alert" data-testid="import-api-error" className="p-2 rounded bg-red-500/10 border border-red-500/40 text-red-300">
             {error.text}
+            {error.serverMessage ? (
+              <p data-testid="import-api-error-server" className="mt-1 text-text-secondary">
+                {error.serverMessage}
+              </p>
+            ) : null}
             {error.details ? (
               <details data-testid="import-api-error-details" className="mt-1">
                 <summary className="cursor-pointer">Details</summary>

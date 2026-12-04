@@ -74,7 +74,7 @@ import type {
   SyncStatus,
   WorkflowDefinition,
 } from "./types.ts";
-import { errorText } from "./copy/errors.ts";
+import { errorCopy, errorText } from "./copy/errors.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
@@ -1737,7 +1737,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const decided = await decideProjectApproval(project, approvalId, decision);
     if (ended(epoch)) return;
     if (!decided.ok) {
-      set({ liveAnnouncement: errorText(decided.code) });
+      // The copy's sentence, then the server's own message (an announcement has no Details to hold it).
+      set({ liveAnnouncement: decided.message ? `${errorCopy(decided.code, { withDetails: false }).sentence} ${decided.message}` : errorText(decided.code) });
     } else {
       set({
         liveAnnouncement: `${decision === "approve" ? "Approved" : "Rejected"} the agent's ${decided.approval.action.replace(/_/g, " ")} request`,

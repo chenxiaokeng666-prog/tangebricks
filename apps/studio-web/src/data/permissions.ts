@@ -1,4 +1,4 @@
-import { getActiveOrg, useStudioStore } from "../store.ts";
+import { getActiveOrg, useStudioStore, type StudioState } from "../store.ts";
 import type { StudioOrgRole } from "../types.ts";
 
 // AD-13: role gating has one helper. `can(action, role)` answers whether the active org role may do something Studio
@@ -71,6 +71,20 @@ const ACTION_PHRASE: Record<StudioAction, string> = {
 const ROLE_PLURAL: Record<StudioOrgRole, string> = { owner: "Owners", admin: "Admins", builder: "Builders", viewer: "Viewers" };
 
 export const ROLE_NOT_LOADED = "Your role in this organization hasn't loaded yet.";
+export const NO_ORGANIZATION = "Join or create an organization first.";
+export const NOT_A_MEMBER = "You're not a member of this organization.";
+
+/**
+ * Why there is no role: the session or its orgs are still loading, the signed-in user belongs to no organization, or the
+ * selected organization is not one of theirs. Only "loading" is temporary.
+ */
+export type RoleAbsence = "loading" | "no-org" | "not-member";
+
+const ABSENCE_REASON: Record<RoleAbsence, string> = {
+  loading: ROLE_NOT_LOADED,
+  "no-org": NO_ORGANIZATION,
+  "not-member": NOT_A_MEMBER,
+};
 
 export interface Permission {
   allowed: boolean;
@@ -89,17 +103,23 @@ function isRole(role: unknown): role is StudioOrgRole {
   return typeof role === "string" && (STUDIO_ROLES as readonly string[]).includes(role);
 }
 
-/** May `role` do `action`? An unknown or absent role may do nothing until it loads. */
-export function can(action: StudioAction, role: StudioOrgRole | null | undefined): Permission {
+/** May `role` do `action`? An absent role may do nothing, with the reason it is absent; an unknown one counts as loading. */
+export function can(action: StudioAction, role: StudioOrgRole | RoleAbsence | null | undefined): Permission {
+  if (role === "no-org" || role === "not-member") return { allowed: false, reason: ABSENCE_REASON[role] };
   if (!isRole(role)) return { allowed: false, reason: ROLE_NOT_LOADED };
   const roles = PERMISSIONS[action];
   if (roles.includes(role)) return ALLOWED;
   return { allowed: false, reason: `${ROLE_PLURAL[role]} can't ${ACTION_PHRASE[action]}. Ask an ${orList([...roles])}.` };
 }
 
-/** The active org's role as the server gave it, or null while no org has loaded. */
-export function activeRoleOf(state: Parameters<typeof getActiveOrg>[0]): StudioOrgRole | null {
-  return getActiveOrg(state)?.role ?? null;
+/**
+ * The active org's role as the server gave it, or why there is none. The session sets the user and their orgs together,
+ * so a signed-in user with no orgs has none to load; a selected org id missing from the user's orgs is not theirs.
+ */
+export function activeRoleOf(state: Pick<StudioState, "user" | "orgs" | "activeOrgId">): StudioOrgRole | RoleAbsence {
+  if (state.orgs.length === 0) return state.user ? "no-org" : "loading";
+  if (state.activeOrgId && !state.orgs.some((o) => o.id === state.activeOrgId)) return "not-member";
+  return getActiveOrg(state)?.role ?? "loading";
 }
 
 /** `can(action)` for the active org's role, re-rendering when the role changes. */

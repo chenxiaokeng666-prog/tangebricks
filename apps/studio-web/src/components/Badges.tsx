@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatMaturityBadge } from "../types.ts";
 import type { BrickMaturity, DisplayMaturity } from "../types.ts";
-import { humanizeBlocker } from "./tier-blockers.ts";
+import { humanizeBlocker, plainMaturityReason } from "./tier-blockers.ts";
 
 export interface AuthorBadgeProps {
   testId: string;
@@ -34,7 +34,8 @@ export interface MaturityBadgeProps {
   isIntegration?: boolean;
 }
 
-export function MaturityBadge({ testId, tier, derivedTier, blockers = [], reason, evidence, isIntegration }: MaturityBadgeProps) {
+export function MaturityBadge({ testId, tier, derivedTier, blockers = [], reason: rawReason, evidence, isIntegration }: MaturityBadgeProps) {
+  const reason = plainMaturityReason(rawReason);
   const [open, setOpen] = useState(false);
 
   let effectiveTier: DisplayMaturity;

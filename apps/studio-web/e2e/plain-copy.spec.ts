@@ -1,40 +1,22 @@
 // Story 7.10 (AD-10): no screen shows a raw error or readiness code without a sentence. A fresh project is seeded with
 // readiness needs (a brick missing the brick it needs, an empty workflow), an API refusal is seeded on the import dialog (a known
-// code and an unknown one), and every page is walked: no visible text is a bare known code, the needs read as sentences
+// code and an unknown one), and every page is walked: no visible text shows a code (bare-code.ts), the needs read as sentences
 // in the environment chip's menu, on Overview and in the issues list, and axe passes on each page.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { ERROR_COPY } from "../src/copy/errors.ts";
 import { knownReadinessCodes } from "../src/copy/readiness.ts";
+import { bareCodesIn, visibleTextSegments } from "./bare-code.ts";
 import { e2eAgentOpsWithReview } from "./project-token.ts";
 import { closeMenu, currentProject, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
 
-const KNOWN_CODES = [...new Set([...Object.keys(ERROR_COPY), ...knownReadinessCodes().filter((code) => /^[A-Z][A-Z0-9_]{3,}$/.test(code))])];
+const KNOWN = new Set([...Object.keys(ERROR_COPY), ...knownReadinessCodes()]);
 
-/**
- * The visible text nodes that are a bare known code: the whole text of their element, not inside a closed "Details" and
- * not hidden. A code beside a sentence in the same element, or kept under Details, is allowed.
- */
+/** The codes the page shows as copy (bare-code.ts): any code-shaped word in visible text outside a collapsed Details. */
 async function bareCodes(page: Page): Promise<string[]> {
-  return page.evaluate((codes) => {
-    const known = new Set(codes);
-    const found: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = (node.textContent ?? "").trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9_]+$/g, "");
-      if (!known.has(text)) continue;
-      const element = node.parentElement;
-      if (!element || element.closest("details:not([open])") || element.closest("[hidden],[aria-hidden=true]")) continue;
-      const style = window.getComputedStyle(element);
-      if (style.display === "none" || style.visibility === "hidden" || element.getClientRects().length === 0) continue;
-      // The element's own words besides the code: a sentence there makes the code a secondary label.
-      const rest = (element.closest("li,p,div,td,button,span")?.textContent ?? "").replace(text, "").trim();
-      if (/[a-z]{3,}(\s+[a-z]{2,}){2,}/i.test(rest)) continue;
-      found.push(`${text} in <${element.tagName.toLowerCase()}> ${element.outerHTML.slice(0, 160)}`);
-    }
-    return found;
-  }, KNOWN_CODES);
+  const segments = await page.locator("body").evaluate(visibleTextSegments, true);
+  return bareCodesIn(segments, KNOWN);
 }
 
 async function expectNoBareCodes(page: Page, where: string): Promise<void> {
@@ -70,6 +52,18 @@ test("Story 7.10: errors and readiness needs read as sentences on every page; no
   await page.getByTestId("auth-submit-button").click();
   await expect(page.getByTestId("studio-shell")).toBeVisible();
 
+  // The check itself catches the shape it replaced: a code as a prefix of a sentence, and a code inside one.
+  await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.id = "bare-code-probe";
+    probe.innerHTML = "<p>FORBIDDEN_ROLE: Caller lacks the role for this.</p><p>The request failed with NOT_FOUND_IN_ORG today.</p>";
+    document.body.append(probe);
+  });
+  const probed = await bareCodes(page);
+  expect(probed.some((f) => f.startsWith("FORBIDDEN_ROLE in"))).toBe(true);
+  expect(probed.some((f) => f.startsWith("NOT_FOUND_IN_ORG in"))).toBe(true);
+  await page.evaluate(() => document.getElementById("bare-code-probe")?.remove());
+
   // A fresh project with readiness needs: a payment brick without the brick it needs, and an empty workflow.
   await newProject(page);
   await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
@@ -101,7 +95,7 @@ test("Story 7.10: errors and readiness needs read as sentences on every page; no
   await expect(brickNeed).toContainText("The checkout-gateway brick needs another brick that provides");
   await expect(brickNeed.getByRole("button")).toContainText("Open the brick");
   await expect(brickNeed.locator("details")).not.toHaveAttribute("open", "");
-  await expect(page.getByTestId("readiness-need-no_trigger")).toContainText('The workflow "wf_empty" has no trigger.');
+  await expect(page.getByTestId("readiness-need-no_trigger")).toContainText('The workflow "Empty" has no trigger.');
 
   // The issues list, opened from the chip.
   await openEnvironmentMenu(page);

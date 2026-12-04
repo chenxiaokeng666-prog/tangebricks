@@ -33,10 +33,11 @@ const brickName = (s: NeedSubject) => (s.brick ? `The ${s.brick} brick` : "A bri
 const stepName = (s: NeedSubject) => (s.step ? `The step "${s.step}"` : "A step");
 const workflowName = (s: NeedSubject) => (s.workflow ? `The workflow "${s.workflow}"` : "A workflow");
 
+// A secret issue jumps to whatever uses the secret (a brick or a step), so the fix says what to do there.
 const secretNeed: (status: string) => Entry = (status) => (s) => ({
   sentence: `${s.secret ? `The secret ${s.secret}` : "A secret"} ${status}.`,
-  fix: "Add a new value for it in Connections.",
-  action: "Fix the secret",
+  fix: s.step ? "Open the step to pick another saved secret or add a new one." : "Open the brick to pick another saved secret or enter a new value.",
+  action: s.step ? "Open the step" : "Open the brick",
 });
 
 const BUDGET: Entry = (s) => ({
@@ -94,17 +95,17 @@ const READINESS_COPY: Readonly<Record<string, Entry>> = {
         }
       : {
           sentence: `${brickName(s)} needs ${s.secret ? `the secret ${s.secret}` : "a secret"}.`,
-          fix: "Add the key in the brick's settings.",
-          action: "Add the key",
+          fix: "Open the brick to add the key in its settings.",
+          action: "Open the brick",
         },
   UNBOUND_NODE_SECRET: (s) => ({
     sentence: `${stepName(s)} needs an API key that isn't set.`,
-    fix: "Choose or add the key in the step's settings.",
-    action: "Add the key",
+    fix: "Open the step to pick a saved secret or add one.",
+    action: "Open the step",
   }),
   UNBOUND_CONNECTION: (s) => ({
     sentence: `${stepName(s)} uses a connection that isn't set up.`,
-    fix: "Set up the connection in Connections.",
+    fix: "Open the step to pick a saved connection; add one in Connections first if there is none.",
     action: "Open the step",
   }),
   SECRET_MISSING: secretNeed("has no value"),
@@ -186,9 +187,17 @@ const READINESS_COPY: Readonly<Record<string, Entry>> = {
   }),
 };
 
+/** The generic copy where the screen shows the code under a collapsed "Details" (Overview, the issues list). */
 const GENERIC: ReadinessCopy = {
   sentence: "Something in the project needs attention.",
   fix: "Open Details for the code, then fix what it names.",
+  action: "Inspect",
+};
+
+/** The generic copy where there is no "Details" (the environment chip's menu). */
+const GENERIC_PLAIN: ReadinessCopy = {
+  sentence: "Something in the project needs attention.",
+  fix: "Open it to see what to change.",
   action: "Inspect",
 };
 
@@ -221,39 +230,63 @@ export function subjectFromPath(path: string | undefined): NeedSubject {
   return subject;
 }
 
-/** What a readiness need is about: its path, and whether its secret is one Studio generates. */
-export function subjectOfNeed(need: { path?: string; message?: string }): NeedSubject {
-  const subject = subjectFromPath(need.path);
-  if (subject.secret && /generates/i.test(need.message ?? "")) subject.generated = true;
-  return subject;
+/** The workflows and steps whose names a sentence uses (a blueprint's `workflows`). */
+export interface NamedWorkflows {
+  workflows: ReadonlyArray<{ id: string; name?: string; nodes: ReadonlyArray<{ id: string; label?: string }> }>;
 }
 
-/** What a validation issue (computeStudioValidationIssues) is about. */
-export function subjectOfIssue(issue: {
-  code: string;
-  message?: string;
-  category?: string;
-  brickId?: string;
-  nodeId?: string;
-  workflowId?: string;
-  entityName?: string;
-  fieldKey?: string;
-}): NeedSubject {
-  const isSecret = issue.category === "secret";
+/** Puts the workflow's name and the step's label in place of their ids; an id stays only when there is no name. */
+function withNames(subject: NeedSubject, named: NamedWorkflows | null | undefined): NeedSubject {
+  if (!named) return subject;
+  const wf = subject.workflow ? named.workflows.find((w) => w.id === subject.workflow) : undefined;
+  const stepOwner = wf ?? named.workflows.find((w) => w.nodes.some((node) => node.id === subject.step));
+  const node = subject.step ? stepOwner?.nodes.find((n) => n.id === subject.step) : undefined;
   return {
-    brick: issue.brickId,
-    step: issue.nodeId,
-    workflow: issue.workflowId,
-    table: issue.entityName,
-    field: isSecret ? undefined : issue.fieldKey,
-    secret: isSecret && issue.fieldKey !== "secrets" && issue.fieldKey !== "secretRef" ? issue.fieldKey : undefined,
-    generated: isSecret && /generates/i.test(issue.message ?? "") ? true : undefined,
+    ...subject,
+    workflow: wf?.name?.trim() ? wf.name : subject.workflow,
+    step: node?.label?.trim() ? node.label : subject.step,
   };
 }
 
+/** What a readiness need is about: its path (with names from `named`), and whether its secret is one Studio generates. */
+export function subjectOfNeed(need: { path?: string; message?: string }, named?: NamedWorkflows | null): NeedSubject {
+  const subject = subjectFromPath(need.path);
+  if (subject.secret && /generates/i.test(need.message ?? "")) subject.generated = true;
+  return withNames(subject, named);
+}
+
+/** What a validation issue (computeStudioValidationIssues) is about. */
+export function subjectOfIssue(
+  issue: {
+    code: string;
+    message?: string;
+    category?: string;
+    brickId?: string;
+    nodeId?: string;
+    workflowId?: string;
+    entityName?: string;
+    fieldKey?: string;
+  },
+  named?: NamedWorkflows | null,
+): NeedSubject {
+  const isSecret = issue.category === "secret";
+  return withNames(
+    {
+      brick: issue.brickId,
+      step: issue.nodeId,
+      workflow: issue.workflowId,
+      table: issue.entityName,
+      field: isSecret ? undefined : issue.fieldKey,
+      secret: isSecret && issue.fieldKey !== "secrets" && issue.fieldKey !== "secretRef" ? issue.fieldKey : undefined,
+      generated: isSecret && /generates/i.test(issue.message ?? "") ? true : undefined,
+    },
+    named,
+  );
+}
+
 /** The copy for a readiness need or validation issue code, about the given subject. */
-export function readinessCopy(code: string, subject: NeedSubject = {}): ResolvedReadinessCopy {
+export function readinessCopy(code: string, subject: NeedSubject = {}, { withDetails = true }: { withDetails?: boolean } = {}): ResolvedReadinessCopy {
   const entry = READINESS_COPY[code];
   if (entry) return { ...entry(subject), known: true, code };
-  return { ...GENERIC, known: false, code };
+  return { ...(withDetails ? GENERIC : GENERIC_PLAIN), known: false, code };
 }
