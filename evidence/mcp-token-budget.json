@@ -29,7 +29,7 @@
     "search_bricks": {
       "tool": "search_bricks",
       "pagesChecked": 4,
-      "maxPageTokens": 356,
+      "maxPageTokens": 355,
       "maxItemsOnPage": 10,
       "ceiling": 400,
       "passed": true
@@ -70,7 +70,7 @@
   "sessionA": {
     "calls": 4,
     "maxCalls": 5,
-    "tokens": 3200,
+    "tokens": 3199,
     "emittedTokens": 63845,
     "ratioPct": 5,
     "maxRatioPct": 15,
@@ -79,8 +79,8 @@
   "sessionB": {
     "calls": 7,
     "toolDefTokens": 1675,
-    "ioTokens": 6239,
-    "totalTokens": 7914,
+    "ioTokens": 6197,
+    "totalTokens": 7872,
     "maxTotalTokens": 8000,
     "passed": true,
     "byCall": [
@@ -123,15 +123,15 @@
       {
         "tool": "test_workflow",
         "requestTokens": 37,
-        "responseTokens": 1957,
-        "totalTokens": 1994
+        "responseTokens": 1915,
+        "totalTokens": 1952
       }
     ]
   },
   "violations": [],
   "provenance": {
-    "generatedAt": "2026-12-04T04:23:24.705Z",
-    "gitSha": "7e1fe4f514e9e2f3b030ad409d5564bb846ca1bd",
+    "generatedAt": "2026-12-04T05:41:15.281Z",
+    "gitSha": "0a5fe48104b53832f7747c7c42831b613aa2b3ef",
     "gitDirty": false,
     "generator": "scripts/mcp-budget.ts",
     "inputKind": "measured"
