@@ -35,9 +35,13 @@ export interface InboxFrame {
   at: string;
 }
 
-/** A worker-side target: the project's Blueprint DO, reached through its namespace. */
+/**
+ * A worker-side target: the project's Blueprint DO, reached through its namespace. With `waitUntil` (the request's
+ * execution context), delivery runs after the response instead of holding the request path (review fix 2).
+ */
 export interface InboxDoTarget {
   BLUEPRINT_DO: DurableObjectNamespace;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 /** A DO-side target: the Blueprint DO itself, which hands the frame to its own sockets for the project. */
@@ -110,6 +114,20 @@ export async function emitInboxEvent(target: InboxTarget | null | undefined, pro
       deliverInboxFrame(target.inboxSockets(project), frame);
       return;
     }
+    const delivery = postToDo(target, project, frame);
+    if (target.waitUntil) {
+      target.waitUntil(delivery);
+      return;
+    }
+    await delivery;
+  } catch (error) {
+    console.error("inbox event not delivered:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Posts the frame to the project's DO; resolves either way (a failure is logged). */
+async function postToDo(target: InboxDoTarget, project: string, frame: InboxFrame): Promise<void> {
+  try {
     const stub = target.BLUEPRINT_DO.get(target.BLUEPRINT_DO.idFromName(project));
     const res = await stub.fetch(`http://blueprint-do/inbox-broadcast?project=${encodeURIComponent(project)}`, {
       method: "POST",
@@ -122,6 +140,21 @@ export async function emitInboxEvent(target: InboxTarget | null | undefined, pro
   } catch (error) {
     console.error("inbox event not delivered:", error instanceof Error ? error.message : error);
   }
+}
+
+/**
+ * The worker-side target of a request: its env's Blueprint DO and, when the request has one, its execution context's
+ * `waitUntil` (Hono throws on `executionCtx` when there is none, as in tests that call `app.fetch(req, env)`).
+ */
+export function inboxTargetOf(c: { env: { BLUEPRINT_DO: DurableObjectNamespace } }): InboxDoTarget {
+  let waitUntil: InboxDoTarget["waitUntil"];
+  try {
+    const ctx = (c as unknown as { executionCtx?: { waitUntil(promise: Promise<unknown>): void } }).executionCtx;
+    if (ctx && typeof ctx.waitUntil === "function") waitUntil = (promise) => ctx.waitUntil(promise);
+  } catch {
+    waitUntil = undefined;
+  }
+  return { BLUEPRINT_DO: c.env.BLUEPRINT_DO, ...(waitUntil ? { waitUntil } : {}) };
 }
 
 const APPROVAL_ACTION_TITLES: Record<string, (env: string | null, target: string | null) => string> = {

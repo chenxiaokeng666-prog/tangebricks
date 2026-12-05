@@ -55,9 +55,29 @@ export function invalidateApprovals(client: QueryClient | null | undefined, proj
 
 export type ApprovalDecisionResult = Awaited<ReturnType<typeof decideProjectApproval>>;
 
+/** Puts the server's answer for one approval into every cached listing of the project, so the bar moves at once. */
+function replaceCachedApproval(client: QueryClient, projectId: string, approval: ApprovalRequestRecord): void {
+  client.setQueriesData<ApprovalRequestRecord[]>({ queryKey: approvalsKey(projectId) }, (list) => {
+    if (!Array.isArray(list)) return list;
+    return list.map((a) => (a.approvalId === approval.approvalId ? approval : a));
+  });
+  // A listing of one status no longer holds an approval that left it.
+  for (const query of client.getQueryCache().findAll({ queryKey: approvalsKey(projectId) })) {
+    const status = query.queryKey[3];
+    if (typeof status !== "string" || status === "all" || status === approval.status) continue;
+    client.setQueryData<ApprovalRequestRecord[]>(query.queryKey, (list) =>
+      Array.isArray(list) ? list.filter((a) => a.approvalId !== approval.approvalId) : list,
+    );
+  }
+}
+
 /**
- * Approves or rejects a pending request as the signed-in Studio user (the server refuses agents and viewers). The
- * listing refreshes when the decision lands; the `inbox` frame it causes refreshes every other open tab.
+ * Approves or rejects a pending request as the signed-in Studio user (the server refuses agents and viewers).
+ *
+ * Review fix 1: a decision costs one approvals request in the deciding tab. The server's answer goes straight into the
+ * cache, and the `inbox` frame the decision causes (in this tab as in every other) is what refetches. Only a refused or
+ * failed decision, which sends no frame, refetches here. Review fix 7: an answer that lands after a sign-out (the
+ * store's session epoch moved on) is dropped: nothing is cached or announced.
  */
 export function useDecideApproval(projectId: string | null, onDecided?: (decision: "approve" | "reject", result: ApprovalDecisionResult) => void) {
   const client = useContext(QueryClientContext);
@@ -66,8 +86,17 @@ export function useDecideApproval(projectId: string | null, onDecided?: (decisio
       mutationKey: [...approvalsKey(projectId ?? ""), "decide"],
       mutationFn: ({ approvalId, decision }: { approvalId: string; decision: "approve" | "reject" }) =>
         decideProjectApproval(projectId ?? "", approvalId, decision),
-      onSuccess: (result, { decision }) => onDecided?.(decision, result),
-      onSettled: () => invalidateApprovals(client, projectId ?? ""),
+      onMutate: () => ({ epoch: useStudioStore.getState().sessionEpoch }),
+      onSuccess: (result, { decision }, context) => {
+        if (context && useStudioStore.getState().sessionEpoch !== context.epoch) return;
+        if (result.ok && client && projectId) replaceCachedApproval(client, projectId, result.approval);
+        else invalidateApprovals(client, projectId ?? "");
+        onDecided?.(decision, result);
+      },
+      onError: (_error, _variables, context) => {
+        if (context && useStudioStore.getState().sessionEpoch !== context.epoch) return;
+        invalidateApprovals(client, projectId ?? "");
+      },
     },
     client ?? IDLE_CLIENT,
   );

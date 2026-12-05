@@ -126,6 +126,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
     let wsRevisionSeen = -1;
+    // Whether a socket of this session has connected before: only a later `connected` is a reconnect.
+    let connectedBefore = false;
 
     const syncLatestFromHttp = () => {
       Promise.all([fetchProjectDetail(activeProjectId).catch(() => null), fetchProjectRevisions(activeProjectId).catch(() => [])]).then(([detail, revs]) => {
@@ -192,12 +194,17 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
           if (frame.type === "connected") {
+            const reconnect = connectedBefore;
+            connectedBefore = true;
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();
             }
-            // A (re)connected socket may have missed inbox frames while it was down.
-            invalidateProposals(queryClientRef.current, activeProjectId);
-            invalidateApprovals(queryClientRef.current, activeProjectId);
+            // A socket that came back may have missed inbox frames while it was down. The first connect of this
+            // session does not refetch: the views have just loaded (story 8.3 review fix 1).
+            if (reconnect) {
+              invalidateProposals(queryClientRef.current, activeProjectId);
+              invalidateApprovals(queryClientRef.current, activeProjectId);
+            }
           } else if (frame.type === "revision") {
             wsRevisionSeen = Math.max(wsRevisionSeen, frame.revision);
             useStudioStore.getState().applyIncomingRevision(frame);

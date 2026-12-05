@@ -1047,6 +1047,16 @@ export function generateBatchSummary(ops: Op[]): string {
 /** Story 8.3: how long after an approval expired its `expired` event may still be sent (a late alarm's grace). */
 const APPROVAL_EXPIRY_GRACE_MS = 24 * 60 * 60 * 1000;
 
+/** Story 8.3 review fix 4: where the alarm counts its failed runs in a row (reset by a run that succeeds). */
+const ALARM_FAILURES_KEY = "approval_expiry_alarm_failures";
+const ALARM_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000] as const;
+
+/** How long the alarm waits after its `failures`-th failure in a row: 1 min, 5 min, 15 min, then hourly. */
+export function alarmRetryDelayMs(failures: number): number {
+  const index = Math.min(Math.max(1, Math.floor(failures)), ALARM_RETRY_DELAYS_MS.length) - 1;
+  return ALARM_RETRY_DELAYS_MS[index]!;
+}
+
 /** Story 8.3: an approval row as the expiry sweep reads it from STUDIO_DB. */
 interface ExpiringApprovalRow {
   id: string;
@@ -2606,6 +2616,23 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
     if (!db) return null;
     this.ensureApprovalExpiryTables();
     this.ctx.storage.sql.exec("INSERT OR IGNORE INTO approval_expiry_watch (project) VALUES (?)", project);
+    // Review fix 3: an open approval already past its expiry and not yet announced (one given back by releaseApproval
+    // after its time ran out) is announced now.
+    const due = await db
+      .prepare(
+        `SELECT id FROM studio_approval_requests
+         WHERE project_id = ? AND status IN ('pending', 'approved') AND consumed_at IS NULL AND expires_at <= ? AND expires_at > ?
+         ORDER BY expires_at ASC LIMIT 200`,
+      )
+      .bind(project, new Date(nowMs).toISOString(), new Date(nowMs - APPROVAL_EXPIRY_GRACE_MS).toISOString())
+      .all<{ id: string }>();
+    const unsent = (due.results ?? []).some(
+      (row) => this.ctx.storage.sql.exec("SELECT 1 FROM approval_expiry_sent WHERE approval_id = ? LIMIT 1", row.id).toArray().length === 0,
+    );
+    if (unsent) {
+      await this.scheduleAlarm(nowMs);
+      return nowMs;
+    }
     const next = await db
       .prepare(
         `SELECT MIN(expires_at) AS next FROM studio_approval_requests
@@ -2683,10 +2710,13 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
   async alarm(): Promise<void> {
     try {
       await this.sweepExpiredApprovals();
+      await this.ctx.storage.delete(ALARM_FAILURES_KEY);
     } catch (error) {
       console.error("approval expiry sweep failed:", error instanceof Error ? error.message : error);
-      // Try again in a minute rather than lose the expiry events.
-      await this.scheduleAlarm(Date.now() + 60_000);
+      // Review fix 4: try again with a bounded backoff (1 min, 5 min, 15 min, then hourly) rather than lose the events.
+      const failures = ((await this.ctx.storage.get<number>(ALARM_FAILURES_KEY)) ?? 0) + 1;
+      await this.ctx.storage.put(ALARM_FAILURES_KEY, failures);
+      await this.scheduleAlarm(Date.now() + alarmRetryDelayMs(failures));
     }
   }
 
@@ -3187,11 +3217,10 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
       }
       const broadcastedCount = deliverInboxFrame(this.inboxSockets(project), frame);
       if (frame.kind === "approval") {
-        try {
-          await this.armApprovalExpiry(project);
-        } catch (error) {
+        // Review fix 2: answered first; the alarm is armed after (a slow STUDIO_DB never holds the caller).
+        void this.armApprovalExpiry(project).catch((error: unknown) => {
           console.error("approval expiry alarm not armed:", error instanceof Error ? error.message : error);
-        }
+        });
       }
       return Response.json({ ok: true, project, broadcastedCount }, { status: 200 });
     }

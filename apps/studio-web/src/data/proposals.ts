@@ -64,7 +64,8 @@ export function useAcceptProposal(projectId: string, proposalId: string) {
       return result;
     },
     onSuccess: (result) => replaceCached(client, projectId, result.proposal),
-    onSettled: () => invalidateProposals(client, projectId),
+    // Story 8.3 review fix 1: the inbox frame of the write refetches; only a failure (no frame) refetches here.
+    onError: () => invalidateProposals(client, projectId),
   });
 }
 
@@ -75,6 +76,7 @@ export function useRejectProposal(projectId: string, proposalId: string) {
     mutationKey: reviewKey(projectId, proposalId, "reject"),
     mutationFn: () => rejectProjectProposal(projectId, proposalId),
     onSuccess: (result) => replaceCached(client, projectId, result.proposal),
-    onSettled: () => invalidateProposals(client, projectId),
+    // Story 8.3 review fix 1: the inbox frame of the write refetches; only a failure (no frame) refetches here.
+    onError: () => invalidateProposals(client, projectId),
   });
 }

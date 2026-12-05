@@ -21,7 +21,9 @@ import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import studioSecretVaultSql from "../migrations/0002_studio_secret_vault.sql?raw";
 import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";
 import approvalsSql from "../migrations/0006_approval_requests.sql?raw";
-import { decideApprovalRequest } from "../src/approvals.ts";
+import { decideApprovalRequest, releaseApproval } from "../src/approvals.ts";
+import type { StudioCaller } from "../src/auth.ts";
+import { alarmRetryDelayMs } from "../src/blueprint-do.ts";
 import type { BlueprintDO } from "../src/blueprint-do.ts";
 import { approvalInboxTitle, emitInboxEvent, inboxFrameOf } from "../src/inbox-events.ts";
 import { app as studioApp } from "../src/index.ts";
@@ -45,7 +47,14 @@ const FRAME_KEYS = ["type", "project", "kind", "id", "event", "title", "risk", "
 
 async function call(
   path: string,
-  options: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {},
+  options: {
+    method?: string;
+    token?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+    env?: StudioApiEnv;
+    ctx?: { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void };
+  } = {},
 ): Promise<{ status: number; body: Record<string, any> }> {
   const headers = new Headers(options.headers);
   if (options.token) headers.set("authorization", `Bearer ${options.token}`);
@@ -56,7 +65,9 @@ async function call(
   }
   const res = await studioApp.fetch(
     new Request(`https://example.test${path}`, { method: options.method ?? (rawBody !== undefined ? "POST" : "GET"), headers, body: rawBody }),
-    TEST_ENV,
+    options.env ?? TEST_ENV,
+    // oxlint-disable-next-line no-explicit-any -- Hono's fetch takes the runtime's ExecutionContext
+    options.ctx as any,
   );
   const text = await res.text();
   return { status: res.status, body: text ? (JSON.parse(text) as Record<string, any>) : {} };
@@ -335,8 +346,8 @@ describe("Story 8.3: approval writes send inbox frames", () => {
     const stub = doStub(w.project);
     // the alarm is armed at the earliest open approval's expiry (24 h after it was asked)
     const firstRow = await studioDb.prepare("SELECT expires_at FROM studio_approval_requests WHERE id = ?").bind(first).first<{ expires_at: string }>();
-    const armed = await runInDurableObject(stub, (_instance, state) => state.storage.getAlarm());
-    expect(armed).toBe(Date.parse(firstRow!.expires_at));
+    // (armed after the DO answers the broadcast, review fix 2)
+    await expect.poll(() => runInDurableObject(stub, (_instance, state) => state.storage.getAlarm())).toBe(Date.parse(firstRow!.expires_at));
 
     // a short TTL: the first request's 24 h have passed
     const past = new Date(Date.now() - 1000).toISOString();
@@ -431,5 +442,219 @@ describe("Story 8.3: the emit point itself", () => {
     expect(approvalInboxTitle("deploy", "production", null)).toBe("Deploy to production");
     expect(approvalInboxTitle("revert", null, "4")).toBe("Revert to revision 4");
     expect(approvalInboxTitle("sandbox_deploy", null, null)).toBe("Deploy the sandbox");
+  });
+});
+
+describe("Story 8.3 review fixes", () => {
+  /** The test env with a Blueprint DO namespace whose `/inbox-broadcast` calls wait `delayMs` first. */
+  function slowInboxEnv(delayMs: number): StudioApiEnv {
+    const ns = rawEnv.BLUEPRINT_DO;
+    const slowStub = (stub: DurableObjectStub) =>
+      new Proxy(stub, {
+        get(target, key) {
+          if (key === "fetch") {
+            return async (input: Request | string | URL, init?: RequestInit) => {
+              if (String(input).includes("/inbox-broadcast")) await new Promise((resolve) => setTimeout(resolve, delayMs));
+              return target.fetch(input, init);
+            };
+          }
+          const value = Reflect.get(target, key) as unknown;
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+    const slowNs = new Proxy(ns, {
+      get(target, key) {
+        if (key === "get") return (id: DurableObjectId) => slowStub(target.get(id));
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    return { ...TEST_ENV, BLUEPRINT_DO: slowNs };
+  }
+
+  function executionCtx() {
+    const pending: Array<Promise<unknown>> = [];
+    return { pending, ctx: { waitUntil: (promise: Promise<unknown>) => void pending.push(promise), passThroughOnException: () => undefined } };
+  }
+
+  it("fix 2: a slow DO never holds the deploy gate or the approve route; the frame still goes out after", async () => {
+    const w = await world("slow");
+    const socket = await openSocket(w);
+    const env = slowInboxEnv(1500);
+    const gate = executionCtx();
+    const started = Date.now();
+    const refused = await call(`/api/projects/${w.project}/environments/preview/deploy`, { token: w.agent, body: {}, env, ctx: gate.ctx });
+    expect(Date.now() - started).toBeLessThan(1200);
+    expect(refused.status).toBe(403);
+    const approvalId = refused.body.error.approvalId as string;
+    expect(gate.pending.length).toBeGreaterThan(0);
+    const approve = executionCtx();
+    const approveStarted = Date.now();
+    const approved = await call(`/api/projects/${w.project}/approvals/${approvalId}/approve`, { token: w.owner, body: {}, env, ctx: approve.ctx });
+    expect(approved.status).toBe(200);
+    expect(Date.now() - approveStarted).toBeLessThan(1200);
+    expect(socket.inbox()).toEqual([]);
+    await Promise.all([...gate.pending, ...approve.pending]);
+    await settle();
+    expect(socket.inbox().map((f) => [f.id, f.event])).toEqual([
+      [approvalId, "created"],
+      [approvalId, "decided"],
+    ]);
+    socket.close();
+  });
+
+  it("fix 2: inside the DO, /inbox-broadcast answers before a slow STUDIO_DB arms the alarm", async () => {
+    const w = await world("slowdb");
+    const stub = doStub(w.project);
+    const slowDb = new Proxy(studioDb, {
+      get(target, key) {
+        if (key === "prepare") {
+          return (sql: string) => {
+            const statement = target.prepare(sql);
+            return new Proxy(statement, {
+              get(inner, innerKey) {
+                const value = Reflect.get(inner, innerKey) as unknown;
+                if (typeof value !== "function") return value;
+                if (innerKey === "first" || innerKey === "all") {
+                  return async (...args: unknown[]) => {
+                    await new Promise((resolve) => setTimeout(resolve, 1500));
+                    return (value as (...a: unknown[]) => unknown).apply(inner, args);
+                  };
+                }
+                return (...args: unknown[]) => {
+                  const result = (value as (...a: unknown[]) => unknown).apply(inner, args);
+                  return result === inner ? new Proxy(inner, this) : result;
+                };
+              },
+            });
+          };
+        }
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    await runInDurableObject(stub, (instance) => {
+      const target = instance as unknown as { env: StudioApiEnv };
+      target.env = { ...target.env, STUDIO_DB: slowDb as D1Like };
+    });
+    const started = Date.now();
+    const res = await stub.fetch(`http://blueprint-do/inbox-broadcast?project=${encodeURIComponent(w.project)}`, {
+      method: "POST",
+      body: JSON.stringify({ kind: "approval", id: "apr_slow", event: "created" }),
+    });
+    expect(res.status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(1200);
+    await runInDurableObject(stub, (instance) => {
+      const target = instance as unknown as { env: StudioApiEnv };
+      target.env = { ...target.env, STUDIO_DB: studioDb };
+    });
+  });
+
+  it("fix 3: an approval given back after its time ran out ends with exactly one expired event", async () => {
+    const w = await world("release");
+    const socket = await openSocket(w);
+    const approvalId = await requestDeploy(w);
+    expect((await call(`/api/projects/${w.project}/approvals/${approvalId}/approve`, { token: w.owner, body: {} })).status).toBe(200);
+    // the deploy consumed it, then ran past the 24 h, then failed: the approval is given back already expired
+    const consumedAt = new Date(Date.now() - 2000).toISOString();
+    const past = new Date(Date.now() - 1000).toISOString();
+    await studioDb
+      .prepare("UPDATE studio_approval_requests SET status = 'consumed', consumed_at = ?, expires_at = ? WHERE id = ?")
+      .bind(consumedAt, past, approvalId)
+      .run();
+    const row = await studioDb.prepare("SELECT org_id FROM studio_approval_requests WHERE id = ?").bind(approvalId).first<{ org_id: string }>();
+    const caller = { kind: "mcp_token", author: { type: "agent", id: "agent:test" } } as unknown as StudioCaller;
+    const released = await releaseApproval(
+      studioDb,
+      caller,
+      { orgId: row!.org_id, projectId: w.project, approvalId, consumedAt, reason: "the deploy failed" },
+      { inbox: rawEnv },
+    );
+    expect(released).toBe(true);
+    const stub = doStub(w.project);
+    // the alarm is armed for now
+    await expect
+      .poll(async () => {
+        const at = await runInDurableObject(stub, (_instance, state) => state.storage.getAlarm());
+        return at !== null && at <= Date.now();
+      })
+      .toBe(true);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const again = await runInDurableObject(stub, (instance) => (instance as unknown as BlueprintDO).sweepExpiredApprovals());
+    expect(again).toEqual([]);
+    await settle();
+    expect(
+      socket
+        .inbox()
+        .filter((f) => f.id === approvalId)
+        .map((f) => f.event),
+    ).toEqual(["created", "decided", "updated", "expired"]);
+    socket.close();
+  });
+
+  it("fix 4: a failing alarm backs off 1 min, 5 min, 15 min, then hourly, and a run that succeeds resets it", async () => {
+    expect([1, 2, 3, 4, 5, 9].map(alarmRetryDelayMs)).toEqual([60_000, 300_000, 900_000, 3_600_000, 3_600_000, 3_600_000]);
+    const w = await world("backoff");
+    await requestDeploy(w);
+    const stub = doStub(w.project);
+    const brokenDb = {
+      prepare: () => {
+        throw new Error("STUDIO_DB unavailable");
+      },
+    } as unknown as D1Like;
+    const runFailing = () =>
+      runInDurableObject(stub, async (instance, state) => {
+        const target = instance as unknown as { env: StudioApiEnv; alarm(): Promise<void> };
+        const real = target.env;
+        target.env = { ...real, STUDIO_DB: brokenDb };
+        // as when the runtime runs the alarm: the one that fired is no longer set
+        await state.storage.deleteAlarm();
+        const before = Date.now();
+        await target.alarm();
+        target.env = real;
+        return ((await state.storage.getAlarm()) ?? 0) - before;
+      });
+    const delays: number[] = [];
+    for (let i = 0; i < 5; i += 1) delays.push(await runFailing());
+    const expected = [60_000, 300_000, 900_000, 3_600_000, 3_600_000];
+    delays.forEach((delay, i) => {
+      expect(delay).toBeGreaterThanOrEqual(expected[i]! - 1000);
+      expect(delay).toBeLessThanOrEqual(expected[i]! + 1000);
+    });
+    // a run that succeeds resets the count: the next failure waits a minute again
+    await runInDurableObject(stub, (instance) => (instance as unknown as { alarm(): Promise<void> }).alarm());
+    const afterReset = await runFailing();
+    expect(afterReset).toBeGreaterThanOrEqual(59_000);
+    expect(afterReset).toBeLessThanOrEqual(61_000);
+  });
+
+  it("fix 5: on one DO, a frame for project A reaches only sockets tagged A", async () => {
+    const w = await world("tags");
+    const stub = doStub(w.project);
+    const tagged = async (project: string) => {
+      const res = await stub.fetch(`http://blueprint-do/ws?project=${encodeURIComponent(project)}`, { headers: { Upgrade: "websocket" } });
+      expect(res.status).toBe(101);
+      const ws = res.webSocket!;
+      const frames: Array<Record<string, any>> = [];
+      ws.addEventListener("message", (event: MessageEvent) => {
+        frames.push(JSON.parse(typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data as ArrayBuffer)) as Record<string, any>);
+      });
+      ws.accept();
+      return { inbox: () => frames.filter((f) => f.type === "inbox"), close: () => ws.close(1000, "done") };
+    };
+    const a = await tagged(w.project);
+    const b = await tagged(`${w.project}-other`);
+    const broadcast = (project: string, id: string) =>
+      stub.fetch(`http://blueprint-do/inbox-broadcast?project=${encodeURIComponent(project)}`, {
+        method: "POST",
+        body: JSON.stringify({ kind: "proposal", id, event: "created" }),
+      });
+    expect((await broadcast(w.project, "prop_a")).status).toBe(200);
+    expect((await broadcast(`${w.project}-other`, "prop_b")).status).toBe(200);
+    await settle();
+    expect(a.inbox().map((f) => f.id)).toEqual(["prop_a"]);
+    expect(b.inbox().map((f) => f.id)).toEqual(["prop_b"]);
+    a.close();
+    b.close();
   });
 });

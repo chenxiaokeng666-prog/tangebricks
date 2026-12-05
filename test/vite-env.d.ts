@@ -60,7 +60,7 @@ declare module "cloudflare:test" {
     stub: unknown,
     callback: (
       instance: O,
-      state: { storage: { sql: { exec(query: string, ...bindings: unknown[]): unknown }; getAlarm(): Promise<number | null> } },
+      state: { storage: { sql: { exec(query: string, ...bindings: unknown[]): unknown }; getAlarm(): Promise<number | null>; deleteAlarm(): Promise<void> } },
     ) => R | Promise<R>,
   ): Promise<R>;
   /** Runs the Durable Object's scheduled alarm now, if one is set; true when it ran (story 8.3's expiry alarm). */

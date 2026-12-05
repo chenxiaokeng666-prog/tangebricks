@@ -56,6 +56,7 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
       }
     });
     const inboxFrames: Array<Record<string, unknown>> = [];
+    const frameReceivedAt = new Map<string, number>();
     page.on("websocket", (ws) => {
       if (!ws.url().includes(`/api/projects/${PROJECT}/ws`)) return;
       ws.on("framereceived", ({ payload }) => {
@@ -63,7 +64,10 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
           const frame = JSON.parse(String(payload)) as Record<string, unknown>;
           // one entry per event, even if a reconnect left two sockets open for a moment
           const seen = inboxFrames.some((f) => f.id === frame.id && f.event === frame.event && f.at === frame.at);
-          if (frame.type === "inbox" && !seen) inboxFrames.push(frame);
+          if (frame.type === "inbox" && !seen) {
+            inboxFrames.push(frame);
+            frameReceivedAt.set(`${String(frame.id)}:${String(frame.event)}`, Date.now());
+          }
         } catch {
           // not JSON
         }
@@ -105,6 +109,7 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     expect(((state.body.state as { entities: Array<{ name: string }> }).entities ?? []).map((e) => e.name)).toContain("notes");
 
     // 3. The agent deploys: refused with APPROVAL_REQUIRED and remediation; nothing is deployed.
+    const requestedAt = Date.now();
     const refused = await mcp("deploy_apply", { env: "preview" });
     expect(refused.isError).toBe(true);
     expect(refused.json.error.code).toBe("APPROVAL_REQUIRED");
@@ -117,6 +122,7 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     // 4. Alice approves the request in Studio.
     const card = page.getByTestId(`approval-${approvalId}`);
     await expect(card).toBeVisible({ timeout: 5_000 });
+    const cardShownAt = Date.now();
     await expect(card.getByTestId("approval-action")).toContainText("Deploy");
     await expect(card.getByTestId("approval-requested-by")).toContainText("Claude Desktop");
     // It arrived as an inbox frame (ids, event, plain title and risk only), and nothing polls: over 5 s with the
@@ -129,6 +135,12 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
         risk: "normal",
       });
     expect(Object.keys(inboxFrames.find((f) => f.id === approvalId)!).sort()).toEqual(["at", "event", "id", "kind", "project", "risk", "title", "type"]);
+    // Review fix 6: the card came by the frame: between the agent's request and the card, Studio asked for the approvals
+    // list exactly once, and only after the `created` frame arrived (nothing else, such as a reconnect, loaded it).
+    const createdFrameAt = frameReceivedAt.get(`${approvalId}:created`)!;
+    const readsForCard = approvalReads.filter((at) => at >= requestedAt && at <= cardShownAt);
+    expect(readsForCard).toHaveLength(1);
+    expect(readsForCard[0]!).toBeGreaterThanOrEqual(createdFrameAt);
     const readsBefore = approvalReads.length;
     await page.waitForTimeout(5_000);
     expect(approvalReads.length).toBe(readsBefore);

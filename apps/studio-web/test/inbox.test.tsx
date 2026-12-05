@@ -104,9 +104,10 @@ describe("the proposals hook (AD-7)", () => {
     });
     expect(bodies).toEqual(["{}"]);
     expect(client.getQueryData<ProposalRecord[]>(proposalsKey("acme"))?.[0]?.status).toBe("accepted");
-    // and the list is loaded again from the server
-    expect(client.getQueryState(proposalsKey("acme"))?.fetchStatus).toBe("fetching");
+    // story 8.3: the accept itself does not load the list again; the inbox frame it causes does (one request per write)
+    expect(client.getQueryState(proposalsKey("acme"))?.fetchStatus).toBe("idle");
     resolveRefetch();
+    act(() => invalidateProposals(client, "acme"));
     await waitFor(() => expect(client.getQueryState(proposalsKey("acme"))?.fetchStatus).toBe("idle"));
     expect(client.getQueryData<ProposalRecord[]>(proposalsKey("acme"))?.[0]?.status).toBe("accepted");
   });
@@ -175,8 +176,10 @@ describe("the project WebSocket's proposal frames invalidate the list (no pollin
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
   });
 
-  it("a `connected` frame (a socket that came back) marks it stale too, since frames may have been missed", () => {
+  it("a `connected` frame of a socket that came back marks it stale too, since frames may have been missed; the first connect does not (story 8.3)", () => {
     const { client, socket } = mountLive();
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(false);
     act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
   });

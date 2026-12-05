@@ -142,10 +142,95 @@ describe("the project socket's inbox frames reach the approvals and proposals ke
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
   });
 
-  it("a reconnect (`connected`) marks the approvals stale too", () => {
+  it("the first `connected` of a session refetches nothing; a reconnect marks the approvals stale", () => {
     const { client, socket } = mountLive();
     act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    expect(client.getQueryState(approvalsListKey("acme", "pending"))?.isInvalidated).toBe(false);
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
     expect(client.getQueryState(approvalsListKey("acme", "pending"))?.isInvalidated).toBe(true);
+  });
+});
+
+describe("review fix 1: approvals requests, counted (one on first load, one per reconnect, one per decision)", () => {
+  /** Studio with the live socket and the approvals bar; counts the approvals GETs it makes. */
+  function mountStudio(decide: (url: string) => Response = () => json({ project: "acme", approval: approval("apr_1", "approved") })) {
+    let pending = [approval("apr_1")];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST" && url.includes("/approvals/")) {
+        const res = decide(url);
+        if (res.ok) pending = [];
+        return res;
+      }
+      if (url.includes("/approvals")) return json({ approvals: pending });
+      return new Response("{}", { status: 404 });
+    });
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      listeners: Record<string, Array<(event?: unknown) => void>> = {};
+      close = vi.fn();
+      constructor() {
+        sockets.push(this);
+      }
+      addEventListener(type: string, listener: (event?: unknown) => void) {
+        (this.listeners[type] ??= []).push(listener);
+      }
+      emit(data: unknown) {
+        for (const listener of this.listeners.message ?? []) listener({ data: JSON.stringify(data) });
+      }
+    }
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const client = newClient();
+    function Live() {
+      useLiveProjectSync(true, { proposals: false });
+      return <PendingApprovals />;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Live />
+      </QueryClientProvider>,
+    );
+    const gets = () => fetchMock.mock.calls.filter(([url, init]) => String(url).includes("/approvals") && (init?.method ?? "GET") === "GET").length;
+    return { client, socket: sockets[0]!, gets };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+  it("first load: one GET, and the socket's first `connected` adds none", async () => {
+    const { socket, gets } = mountStudio();
+    await screen.findByTestId("approval-apr_1");
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    await settle();
+    expect(gets()).toBe(1);
+  });
+
+  it("reconnect: exactly one more GET", async () => {
+    const { socket, gets } = mountStudio();
+    await screen.findByTestId("approval-apr_1");
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    await waitFor(() => expect(gets()).toBe(2));
+    await settle();
+    expect(gets()).toBe(2);
+  });
+
+  it("a decision: the answer moves the bar at once, and its inbox frame causes the only GET", async () => {
+    const { socket, gets } = mountStudio();
+    fireEvent.click(await screen.findByTestId("approval-approve"));
+    await waitFor(() => expect(screen.queryByTestId("pending-approvals")).toBeNull());
+    await settle();
+    expect(gets()).toBe(1);
+    act(() => socket.emit(frame({ event: "decided" })));
+    await waitFor(() => expect(gets()).toBe(2));
+    await settle();
+    expect(gets()).toBe(2);
+  });
+
+  it("a refused decision (no frame comes) refetches once by itself", async () => {
+    const { gets } = mountStudio(() => json({ error: { code: "APPROVAL_EXPIRED", message: "Approval apr_1 expired." } }, 403));
+    fireEvent.click(await screen.findByTestId("approval-reject"));
+    await waitFor(() => expect(gets()).toBe(2));
+    await settle();
+    expect(gets()).toBe(2);
   });
 });
 
@@ -209,6 +294,22 @@ describe("PendingApprovals reads the approvals hook and never polls", () => {
     renderBar(newClient());
     fireEvent.click(await screen.findByTestId("approval-reject"));
     await waitFor(() => expect(useStudioStore.getState().liveAnnouncement).toContain("Approval apr_1 expired."));
+  });
+
+  it("review fix 7: a decision that lands after a sign-out is not announced", async () => {
+    let answer: (res: Response) => void = () => undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) =>
+      init?.method === "POST" ? new Promise<Response>((resolve) => (answer = resolve)) : json({ approvals: [approval("apr_1")] }),
+    );
+    const client = newClient();
+    renderBar(client);
+    fireEvent.click(await screen.findByTestId("approval-approve"));
+    // the session ends while the decision is on its way
+    act(() => useStudioStore.setState((state) => ({ sessionEpoch: state.sessionEpoch + 1 })));
+    answer(json({ project: "acme", approval: approval("apr_1", "approved") }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(useStudioStore.getState().liveAnnouncement).toBe("");
+    expect(client.getQueryData<Array<{ status: string }>>(approvalsListKey("acme", "pending"))?.[0]?.status).toBe("pending");
   });
 
   it("without a query client (a bare shell in a unit test) it renders nothing and sends nothing", () => {
