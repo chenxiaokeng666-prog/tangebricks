@@ -22,6 +22,24 @@ export const OBJECT_KIND = {
   integration: "Imported API",
 } as const;
 
+/** Story 8.4: the risky filter with nothing to show. */
+export const RISKY_EMPTY = {
+  title: "No risky suggested changes.",
+  body: "Studio marks a change risky when it needs extra care.",
+  action: "Show everything",
+} as const;
+
+/** Story 8.4: a suggested change with no changes in it. */
+export const NO_CHANGES = "This suggestion has no changes. Reject it to clear it from your Inbox.";
+
+/** Story 8.4: the app moved on since the agent based its suggestion on it. */
+export function staleSuggestion(baseRev: number, currentRev: number): { title: string; body: string } {
+  return {
+    title: `Your app changed since the agent suggested this (based on revision ${baseRev}, now revision ${currentRev}).`,
+    body: "Check the changes before accepting.",
+  };
+}
+
 /** What the Inbox says about an accept the server refused. */
 export interface AcceptRefusalCopy {
   /** What happened and what to do, in one or two sentences. */

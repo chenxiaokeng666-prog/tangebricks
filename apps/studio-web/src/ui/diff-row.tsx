@@ -153,6 +153,8 @@ export interface DiffListProps {
    * and describes every checkbox.
    */
   disabledReason?: string;
+  /** The id of visible text elsewhere that already gives `disabledReason` (an action bar's status line); then the list shows no line of its own. */
+  disabledReasonId?: string;
   /** Layout classes only. */
   className?: string;
 }
@@ -175,8 +177,9 @@ function groupChanges(changes: DiffChange[]): DiffGroupData[] {
   return [...groups.values()];
 }
 
-export function DiffList({ label, changes, selectable = false, selected = [], onSelectedChange, disabledReason, className }: DiffListProps) {
-  const reasonId = useId();
+export function DiffList({ label, changes, selectable = false, selected = [], onSelectedChange, disabledReason, disabledReasonId, className }: DiffListProps) {
+  const ownReasonId = useId();
+  const reasonId = disabledReasonId ?? ownReasonId;
   const disabled = selectable && disabledReason ? { reason: disabledReason, reasonId } : undefined;
   const chosen = new Set(selected);
   const set = (ids: string[], on: boolean) => {
@@ -189,7 +192,7 @@ export function DiffList({ label, changes, selectable = false, selected = [], on
   };
   return (
     <div role="group" aria-label={label} data-slot="diff-list" className={cn("flex min-w-0 flex-col gap-3", className)}>
-      {disabled ? (
+      {disabled && !disabledReasonId ? (
         <p id={reasonId} data-slot="diff-list-reason" className="flex items-center gap-2 type-caption text-text-secondary">
           <LockSimpleIcon size={16} aria-hidden="true" className="shrink-0" />
           {disabled.reason}

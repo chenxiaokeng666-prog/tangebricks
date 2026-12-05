@@ -267,6 +267,12 @@ export interface StudioState {
   /** AD-V8: approval requests for destructive actions an MCP agent asked for (deploy, promote, rollback, revert). */
   approvals: ApprovalRequestRecord[];
   activeProposalId: string | null;
+  /**
+   * Story 8.4: a canvas preview opened from Inbox ("Show on canvas"): which suggested change, and whether the way back
+   * to Inbox was just taken (the Inbox then focuses the item's heading once). Only then does the review bar offer
+   * "Back to Inbox".
+   */
+  inboxReview: { proposalId: string; returning: boolean } | null;
   selectedProposalOpIds: string[];
   proposalValidationError: string | null;
   activityFeed: ActivityFeedEventPayload[];
@@ -304,8 +310,12 @@ export interface StudioState {
   toggleProposalOp: (opId: string) => void;
   setAllProposalOpsSelected: (selected: boolean) => void;
   exitProposalReview: () => void;
-  /** Story 8.4: leaves the canvas preview of a suggested change for that item in Inbox (Show on canvas, then back). */
+  /** Story 8.4: Inbox is opening the canvas preview of this suggested change ("Show on canvas"). */
+  openReviewFromInbox: (proposalId: string) => void;
+  /** Story 8.4: leaves the canvas preview for that item in Inbox, replacing the canvas's history entry. */
   returnToInbox: () => void;
+  /** Story 8.4: the Inbox has focused the item it came back to. */
+  finishInboxReturn: () => void;
   acceptActiveProposal: (opIds?: string[]) => Promise<{ ok: true; revision: number } | { ok: false; error: string }>;
   rejectActiveProposal: (reason?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   applyIncomingProposalFrame: (frame: {
@@ -548,6 +558,7 @@ const BASE_STATE = {
   proposalsProject: null as string | null,
   approvals: [] as ApprovalRequestRecord[],
   activeProposalId: null as string | null,
+  inboxReview: null as { proposalId: string; returning: boolean } | null,
   selectedProposalOpIds: [] as string[],
   proposalValidationError: null as string | null,
   activityFeed: [] as ActivityFeedEventPayload[],
@@ -651,6 +662,7 @@ const PROJECT_SCOPED_RESET = {
   approvals: [] as ApprovalRequestRecord[],
   activeProposalId: null as string | null,
   requestedProposalId: null as string | null,
+  inboxReview: null as { proposalId: string; returning: boolean } | null,
   selectedProposalOpIds: [] as string[],
   proposalValidationError: null as string | null,
   canvasVisualDiff: null,
@@ -1889,10 +1901,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       selectedProposalOpIds: [],
       proposalValidationError: null,
       canvasVisualDiff: null,
+      inboxReview: null,
       liveAnnouncement: "Exited Proposal Review mode",
     });
     navigate();
   },
+
+  openReviewFromInbox: (proposalId) => set({ inboxReview: { proposalId, returning: false } }),
+
+  finishInboxReturn: () => set({ inboxReview: null }),
 
   returnToInbox: () => {
     const state = get();
@@ -1906,8 +1923,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeNav: "inbox",
       selection: null,
       view: { ...state.view, inboxItem: proposalId, inboxShow: "pending" },
+      inboxReview: proposalId ? { proposalId, returning: true } : null,
+      liveAnnouncement: "Back in Inbox",
     });
-    navigate();
+    // Replaces the canvas entry, so Back does not step inbox -> canvas -> inbox.
+    navigate({ replace: true });
   },
 
   acceptActiveProposal: async (explicitOpIds) => {

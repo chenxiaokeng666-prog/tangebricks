@@ -29,6 +29,34 @@ export function useReviewSaving(projectId: string, proposalId: string): "accept"
   return accepting > 0 ? "accept" : rejecting > 0 ? "reject" : null;
 }
 
+/**
+ * Story 8.4: the changes chosen in a review of a suggested change, kept for this tab as a draft (not navigation). The key
+ * is the one the canvas preview (store `startProposalReview`, `toggleProposalOp`) reads and writes, so Inbox and the
+ * canvas carry the same choice both ways. Null when there is no draft or none of its ids belong to the item.
+ */
+export function readChosenChanges(projectId: string, proposalId: string, opIds: readonly string[]): string[] | null {
+  try {
+    const raw = typeof window === "undefined" ? null : window.sessionStorage.getItem(draftKey(projectId, proposalId));
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    if (!Array.isArray(parsed)) return null;
+    const valid = opIds.filter((id) => parsed.includes(id));
+    return valid.length > 0 ? valid : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Story 8.4: keeps the chosen changes as the review draft (see readChosenChanges). */
+export function writeChosenChanges(projectId: string, proposalId: string, opIds: readonly string[]): void {
+  try {
+    if (typeof window !== "undefined") window.sessionStorage.setItem(draftKey(projectId, proposalId), JSON.stringify(opIds));
+  } catch {
+    // Storage may be unavailable; the choice then lives only in the page.
+  }
+}
+
+const draftKey = (projectId: string, proposalId: string) => `studio:proposalOps:${projectId}:${proposalId}`;
+
 /** Every suggested change of the project, any status, as the server lists them. */
 export function useProposals(projectId: string | null) {
   return useQuery({

@@ -1,9 +1,16 @@
 import { CheckIcon, GraphIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { changeCount, describeAcceptRefusal } from "../../copy/changes.ts";
+import { NO_CHANGES, changeCount, describeAcceptRefusal, staleSuggestion } from "../../copy/changes.ts";
 import type { NamedWorkflows } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
-import { useAcceptProposal, useAcceptSelectedProposal, useRejectProposal, useReviewSaving } from "../../data/proposals.ts";
+import {
+  readChosenChanges,
+  useAcceptProposal,
+  useAcceptSelectedProposal,
+  useRejectProposal,
+  useReviewSaving,
+  writeChosenChanges,
+} from "../../data/proposals.ts";
 import { useStudioStore } from "../../store.ts";
 import type { ProposalRecord } from "../../types.ts";
 import { ActionBar } from "../../ui/action-bar.tsx";
@@ -25,7 +32,9 @@ import { isPending, outcome, proposalTitle, proposerName, relativeAge, riskTag }
 // in the bar. A refusal from the server (a partial accept that would add a blocking need) shows the copy module's
 // sentences and the code in a collapsed Details (AD-10); the item stays pending. Once the item is accepted or rejected
 // the actions leave, so focus moves to the item's heading (when it would otherwise drop to the page) and a polite live
-// region says what happened.
+// region says what happened. The choice of changes is the review draft the canvas preview shares (Show on canvas and
+// back keep it); the revision named comes from the store, which the project WebSocket's revision frames keep current,
+// and an item based on an older revision says so. Coming back from the canvas focuses the item's heading.
 
 /** What a screen reader hears when a suggested change is accepted or rejected while it is open. */
 export function outcomeSentence(proposal: ProposalRecord): string {
@@ -68,8 +77,11 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
   // switching to another item and back (this component is keyed by the item and remounts).
   const saving = useReviewSaving(project, proposal.proposalId);
   // The revision an accept creates: the one after the project's current revision, once the project has loaded.
+  // The store's revision moves when a revision frame lands, so the label follows without a refetch.
   const currentRevision = useStudioStore((s) => (s.projectState?.project === project ? s.currentRevision : null));
   const nextRevision = currentRevision === null ? null : currentRevision + 1;
+  const returning = useStudioStore((s) => s.inboxReview?.returning === true && s.inboxReview.proposalId === proposal.proposalId);
+  const finishInboxReturn = useStudioStore((s) => s.finishInboxReturn);
 
   const pending = isPending(proposal);
   const done = outcome(proposal);
@@ -81,9 +93,15 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
   const objects = useMemo(() => touchedObjects(rows), [rows]);
   const n = rows.length;
   const allIds = useMemo(() => rows.map((r) => r.id), [rows]);
-  const [chosen, setChosen] = useState<string[]>(allIds);
+  const [chosen, setChosen] = useState<string[]>(() => readChosenChanges(project, proposal.proposalId, allIds) ?? allIds);
+  const choose = (ids: string[]) => {
+    setChosen(ids);
+    writeChosenChanges(project, proposal.proposalId, ids);
+  };
   const chosenInOrder = allIds.filter((id) => chosen.includes(id));
   const allChosen = chosenInOrder.length === n;
+  // The app moved on since the agent based its suggestion on it.
+  const stale = pending && currentRevision !== null && proposal.baseRev < currentRevision ? staleSuggestion(proposal.baseRev, currentRevision) : null;
   const canvasWorkflow = pending && onShowOnCanvas ? canvasWorkflowOf(proposal) : null;
 
   const busy = saving !== null;
@@ -98,13 +116,15 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
   const noneChosenReason = "Choose at least one change to accept.";
   const status = gate.reason
     ? gate.reason
-    : busy
-      ? "Saving your choice."
-      : chosenInOrder.length === 0
-        ? noneChosenReason
-        : n === 1
-          ? "1 change"
-          : `${chosenInOrder.length} of ${n} changes chosen`;
+    : n === 0
+      ? NO_CHANGES
+      : busy
+        ? "Saving your choice."
+        : chosenInOrder.length === 0
+          ? noneChosenReason
+          : n === 1
+            ? "1 change"
+            : `${chosenInOrder.length} of ${n} changes chosen`;
 
   const createdAt = new Date(proposal.createdAt);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -120,6 +140,12 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
     }
     wasPending.current = pending;
   }, [pending, proposal]);
+  // Back from the canvas preview: focus lands on this item's heading (the shell's live region says "Back in Inbox").
+  useEffect(() => {
+    if (!returning) return;
+    headingRef.current?.focus();
+    finishInboxReturn();
+  }, [returning, finishInboxReturn]);
 
   const resetErrors = () => {
     accept.reset();
@@ -195,8 +221,8 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
         </div>
         <div className="flex min-w-0 flex-col gap-1">
           <dt className="type-caption text-text-secondary">Based on</dt>
-          <dd data-testid="inbox-fact-base" className="text-text-primary tabular-nums">
-            Revision {proposal.baseRev}
+          <dd data-testid="inbox-fact-base" data-stale={stale ? "" : undefined} className="text-text-primary tabular-nums">
+            {stale && currentRevision !== null ? `Revision ${proposal.baseRev}, now revision ${currentRevision}` : `Revision ${proposal.baseRev}`}
           </dd>
         </div>
         <div className="flex min-w-0 flex-col items-start gap-1">
@@ -225,6 +251,14 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
         </div>
       ) : null}
 
+      {stale ? (
+        <div data-testid="inbox-detail-stale">
+          <Callout variant="warn" title={stale.title}>
+            {stale.body}
+          </Callout>
+        </div>
+      ) : null}
+
       {pending ? (
         <div data-testid="inbox-detail-callout">
           <Callout variant="info" title="Nothing changes until you accept.">
@@ -245,17 +279,23 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
           ) : null}
         </div>
         <div data-testid="inbox-detail-changes">
-          <DiffList
-            label={`Changes in ${title}`}
-            changes={rows}
-            selectable={pending && n > 1}
-            selected={chosenInOrder}
-            onSelectedChange={(ids) => {
-              resetErrors();
-              setChosen(ids);
-            }}
-            disabledReason={gate.reason ?? undefined}
-          />
+          {n === 0 ? (
+            <p data-testid="inbox-detail-no-changes" className="rounded-md elev-sunk px-4 py-6 type-body text-text-secondary">
+              {NO_CHANGES}
+            </p>
+          ) : (
+            <DiffList
+              label={`Changes in ${title}`}
+              changes={rows}
+              selectable={pending && n > 1}
+              selected={chosenInOrder}
+              // A refusal stays in view while the choice is adjusted; the next accept (or another item) clears it.
+              onSelectedChange={choose}
+              // The reason is said once, in the action bar's status line.
+              disabledReason={gate.reason ?? undefined}
+              disabledReasonId={statusId}
+            />
+          )}
         </div>
       </section>
 
@@ -294,7 +334,7 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
           >
             Reject
           </Button>
-          {allChosen ? (
+          {n === 0 ? null : allChosen ? (
             <Button
               data-testid="inbox-accept-all"
               variant="primary"
@@ -322,7 +362,7 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
                 aria-describedby={statusId}
                 onClick={() => {
                   resetErrors();
-                  setChosen(allIds);
+                  choose(allIds);
                   accept.mutate();
                 }}
               >

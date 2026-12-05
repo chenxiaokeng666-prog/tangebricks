@@ -2,12 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { describeAcceptRefusal } from "../src/copy/changes.ts";
-import { AcceptRefusedError, useAcceptSelectedProposal, useReviewSaving } from "../src/data/proposals.ts";
-import { DEFAULT_VIEW, hrefForState, inboxSearchSchema, viewFromSearch } from "../src/navigation.ts";
+import { createEmptyBlueprint } from "@tangebricks/blueprint";
+import { ProposalReviewBar } from "../src/components/ProposalReviewBar.tsx";
+import { NO_CHANGES, RISKY_EMPTY, describeAcceptRefusal, staleSuggestion } from "../src/copy/changes.ts";
+import { AcceptRefusedError, readChosenChanges, useAcceptSelectedProposal, useReviewSaving, writeChosenChanges } from "../src/data/proposals.ts";
+import { DEFAULT_VIEW, hrefForState, inboxSearchSchema, registerStudioNavigator, viewFromSearch } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { canvasWorkflowOf, changeRows, touchedObjects, valueText } from "../src/pages/inbox/changes.ts";
 import { InboxDetail, acceptLabel } from "../src/pages/inbox/detail.tsx";
+import { InboxPage } from "../src/pages/inbox/index.tsx";
 import { inboxItems, inboxRow, isRisky, riskTag } from "../src/pages/inbox/items.ts";
 import { useStudioStore } from "../src/store.ts";
 import type { ProposalRecord, StudioOrgRole } from "../src/types.ts";
@@ -17,9 +20,19 @@ import type { ProposalRecord, StudioOrgRole } from "../src/types.ts";
 // accept (its plain reasons, the code only in Details), the Risky tag and the risky filter (from the server's risk), the
 // viewer's disabled checkboxes and actions with the reason, Show on canvas, and the way back from the canvas.
 
+// The Inbox page is rendered without a router here: its navigation is a spy.
+const navigateSpy = vi.fn();
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => navigateSpy,
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  navigateSpy.mockReset();
+  // the review draft (the chosen changes) is kept per tab
+  window.sessionStorage.clear();
 });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -45,7 +58,7 @@ function threeChanges(over: Partial<ProposalRecord> = {}): ProposalRecord {
   return {
     proposalId: "prop_3",
     project: "acme",
-    baseRev: 6,
+    baseRev: 13,
     actor: { type: "agent", id: "agent:claude-code", client: "Claude Code" },
     ops: [
       { opId: "op-a", type: "update_node", workflowId: "wf-billing", nodeId: "node-pick", data: { path: "invoice.number" } },
@@ -164,7 +177,8 @@ describe("the detail: plain summary, facts strip, callout, grouped rows and the 
     expect(screen.getByTestId("inbox-detail-summary").textContent).toContain("I read the billing brief.");
     expect(screen.getByTestId("inbox-fact-changes").textContent).toBe("3 changes");
     expect(screen.getByTestId("inbox-fact-objects").textContent).toBe("Invoice Billing Flow workflow, invoices data table");
-    expect(screen.getByTestId("inbox-fact-base").textContent).toBe("Revision 6");
+    expect(screen.getByTestId("inbox-fact-base").textContent).toBe("Revision 13");
+    expect(screen.queryByTestId("inbox-detail-stale")).toBeNull();
     expect(screen.getByTestId("inbox-fact-risk").textContent).toBe("Normal");
     expect(screen.getByTestId("inbox-fact-after").textContent).toBe("Revision 14, not live until you deploy");
     expect(screen.getByTestId("inbox-detail-callout").textContent).toContain("Nothing changes until you accept.");
@@ -241,9 +255,13 @@ describe("the detail: plain summary, facts strip, callout, grouped rows and the 
     // the code is never in the visible sentence
     expect(error.querySelector("[data-slot=callout] p")!.textContent).not.toContain("VALIDATION_FAILED");
     expect(screen.getByTestId("inbox-detail").getAttribute("data-status")).toBe("pending");
-    // changing the choice clears the refusal
+    // review fix: the refusal stays in view while the choice is adjusted...
     fireEvent.click(rowCheckbox(/Pick Invoice Title/));
-    expect(screen.queryByTestId("inbox-detail-error")).toBeNull();
+    expect(screen.getByTestId("inbox-detail-error-reasons").textContent).toBe('The step "Pick Total" isn\x27t connected to the trigger.');
+    // ...and goes on the next accept attempt (this one, of all changes, is refused as a whole)
+    fireEvent.click(screen.getByTestId("inbox-accept-all"));
+    await waitFor(() => expect(screen.getByTestId("inbox-detail-error").textContent).toContain("Accepting these changes would leave your app broken."));
+    expect(screen.getByTestId("inbox-detail-error").textContent).not.toContain("Accepting only the chosen changes");
   });
 
   it("a risky item shows the Risky tag and the server's reasons", () => {
@@ -284,17 +302,19 @@ describe("the detail: plain summary, facts strip, callout, grouped rows and the 
 });
 
 describe("a viewer (AD-13)", () => {
-  it("sees the checkboxes and every action disabled, with the role helper's reason in the bar and above the changes", () => {
+  it("sees the checkboxes and every action disabled, with the role helper's reason said once, in the bar", () => {
     setRole("viewer");
     renderDetail(threeChanges());
     const reason = "Viewers can't accept or reject suggested changes. Ask an owner, admin or builder.";
     for (const box of checkboxes()) expect(box.hasAttribute("data-disabled")).toBe(true);
-    const listReason = screen.getByTestId("inbox-detail-changes").querySelector("[data-slot=diff-list-reason]")!;
-    expect(listReason.textContent).toBe(reason);
-    expect(checkboxes()[0]!.getAttribute("aria-describedby")).toBe(listReason.id);
+    // review fix: no second copy above the changes; every checkbox is described by the bar's status line
+    expect(screen.getByTestId("inbox-detail-changes").querySelector("[data-slot=diff-list-reason]")).toBeNull();
+    // (the buttons keep a hidden copy for their tooltips)
+    expect(screen.getAllByText(reason).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
     const bar = screen.getByRole("region", { name: "Review this suggested change" });
     const status = bar.querySelector("[data-slot=action-bar-status]")!;
     expect(status.textContent).toBe(reason);
+    for (const box of checkboxes()) expect(box.getAttribute("aria-describedby")).toBe(status.id);
     for (const id of ["inbox-accept-all", "inbox-reject"]) {
       const button = screen.getByTestId(id);
       expect(button.getAttribute("aria-disabled")).toBe("true");
@@ -422,5 +442,112 @@ describe("back from the canvas preview to the item in Inbox", () => {
     expect(s.canvasVisualDiff).toBeNull();
     expect(s.view.inboxItem).toBe("prop_3");
     expect(hrefForState(s)).toBe("/p/acme/inbox/prop_3?filter=risky");
+  });
+});
+
+describe("review fixes: the revision from fresh data, the stale base, no changes, the chosen changes kept per tab", () => {
+  beforeEach(() => setRole("builder"));
+
+  it("a revision frame that lands while the item is open moves the label on, and says the app changed since the suggestion", () => {
+    useStudioStore.setState({ projectState: createEmptyBlueprint("acme") });
+    renderDetail(threeChanges());
+    expect(screen.getByTestId("inbox-accept-all").textContent).toBe("Accept all 3 changes as revision 14");
+    expect(screen.queryByTestId("inbox-detail-stale")).toBeNull();
+    act(() => {
+      useStudioStore.getState().applyIncomingRevision({ project: "acme", revision: 14, ops: [], author: { type: "human", id: "usr_2" } });
+    });
+    expect(screen.getByTestId("inbox-accept-all").textContent).toBe("Accept all 3 changes as revision 15");
+    expect(screen.getByTestId("inbox-fact-after").textContent).toBe("Revision 15, not live until you deploy");
+    const base = screen.getByTestId("inbox-fact-base");
+    expect(base.textContent).toBe("Revision 13, now revision 14");
+    expect(base.hasAttribute("data-stale")).toBe(true);
+    const stale = screen.getByTestId("inbox-detail-stale");
+    expect(stale.textContent).toContain("Your app changed since the agent suggested this (based on revision 13, now revision 14).");
+    expect(stale.textContent).toContain("Check the changes before accepting.");
+    expect(staleSuggestion(13, 14)).toEqual({
+      title: "Your app changed since the agent suggested this (based on revision 13, now revision 14).",
+      body: "Check the changes before accepting.",
+    });
+  });
+
+  it("a suggestion with no changes says so and offers only Reject", () => {
+    renderDetail(threeChanges({ ops: [] }));
+    expect(screen.getByTestId("inbox-detail-no-changes").textContent).toBe(NO_CHANGES);
+    expect(screen.queryByTestId("inbox-accept-all")).toBeNull();
+    expect(screen.queryByTestId("inbox-accept-selected")).toBeNull();
+    expect(screen.queryByText(/Accept 0/)).toBeNull();
+    expect(screen.getByTestId("inbox-reject")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Review this suggested change" }).textContent).toContain(NO_CHANGES);
+  });
+
+  it("starts from the chosen changes kept for this tab (the canvas preview's choice) and keeps each new choice there", () => {
+    writeChosenChanges("acme", "prop_3", ["op-a", "op-c"]);
+    renderDetail(threeChanges());
+    expect(rowCheckbox(/Pick Invoice Title/).getAttribute("aria-checked")).toBe("true");
+    expect(rowCheckbox(/Pick Total/).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByTestId("inbox-accept-selected").textContent).toBe("Accept 2 changes as revision 14");
+    fireEvent.click(rowCheckbox(/Pick Invoice Title/));
+    expect(readChosenChanges("acme", "prop_3", ["op-a", "op-b", "op-c"])).toEqual(["op-c"]);
+    expect(window.sessionStorage.getItem("studio:proposalOps:acme:prop_3")).toBe(JSON.stringify(["op-c"]));
+    // a kept choice that names no change of this suggestion is ignored
+    writeChosenChanges("acme", "prop_3", ["op-gone"]);
+    expect(readChosenChanges("acme", "prop_3", ["op-a", "op-b", "op-c"])).toBeNull();
+  });
+
+  it("back from the canvas: the heading takes focus once and the return is done", () => {
+    useStudioStore.setState({ inboxReview: { proposalId: "prop_3", returning: true } });
+    renderDetail(threeChanges());
+    expect(document.activeElement).toBe(screen.getByTestId("inbox-detail-title"));
+    expect(useStudioStore.getState().inboxReview).toBeNull();
+  });
+});
+
+describe("review fixes: Back to Inbox only for a preview opened from Inbox, replacing the canvas entry", () => {
+  beforeEach(() => setRole("builder"));
+
+  it("returnToInbox replaces the history entry, marks the return and says Back in Inbox", () => {
+    const calls: Array<[string, unknown]> = [];
+    const unregister = registerStudioNavigator((href, options) => calls.push([href, options]));
+    try {
+      useStudioStore.setState({ activeNav: "workflows", activeProposalId: "prop_3", inboxReview: { proposalId: "prop_3", returning: false } });
+      useStudioStore.getState().returnToInbox();
+    } finally {
+      unregister();
+    }
+    expect(calls).toEqual([["/p/acme/inbox/prop_3", { replace: true }]]);
+    const s = useStudioStore.getState();
+    expect(s.inboxReview).toEqual({ proposalId: "prop_3", returning: true });
+    expect(s.liveAnnouncement).toBe("Back in Inbox");
+  });
+
+  it("the review bar shows Back to Inbox only when Inbox opened the preview", () => {
+    useStudioStore.setState({ activeNav: "workflows", proposals: [threeChanges()], activeProposalId: "prop_3", selectedProposalOpIds: ["op-a"] });
+    render(<ProposalReviewBar />);
+    expect(screen.queryByTestId("proposal-back-to-inbox")).toBeNull();
+    act(() => useStudioStore.getState().openReviewFromInbox("prop_3"));
+    expect(screen.getByTestId("proposal-back-to-inbox")).toBeTruthy();
+    // a preview of another item drops it
+    act(() => useStudioStore.setState({ activeProposalId: "prop_other" }));
+    expect(screen.queryByTestId("proposal-back-to-inbox")).toBeNull();
+  });
+
+  it("Show on canvas from the Inbox page marks the preview as opened from Inbox", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ proposals: [threeChanges()] }));
+    render(<InboxPage project="acme" itemId="prop_3" show="pending" filter="all" />, { wrapper: withClient(newClient()) });
+    fireEvent.click(await screen.findByTestId("inbox-show-on-canvas"));
+    expect(useStudioStore.getState().inboxReview).toEqual({ proposalId: "prop_3", returning: false });
+    expect(navigateSpy).toHaveBeenCalledWith(expect.objectContaining({ to: "/p/$project/workflows/$workflowId", search: { proposal: "prop_3" } }));
+  });
+
+  it("the risky filter's empty state uses the copy and does not restate the server's risk rules", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ proposals: [threeChanges()] }));
+    render(<InboxPage project="acme" itemId={null} show="pending" filter="risky" />, { wrapper: withClient(newClient()) });
+    expect(await screen.findByText(RISKY_EMPTY.title)).toBeTruthy();
+    expect(screen.getByText(RISKY_EMPTY.body)).toBeTruthy();
+    expect(RISKY_EMPTY).toEqual({
+      title: "No risky suggested changes.",
+      body: "Studio marks a change risky when it needs extra care.",
+      action: "Show everything",
+    });
   });
 });

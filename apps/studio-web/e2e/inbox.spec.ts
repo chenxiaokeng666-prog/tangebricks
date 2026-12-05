@@ -228,9 +228,19 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     );
     await page.getByTestId("inbox-accept-all").click();
     await expect(page.getByTestId("inbox-detail-error")).toContainText("The change would leave the project broken. Fix the issues it lists, then try again.");
-    // story 8.4: the code is only in the collapsed Details, never in the sentence
-    await expect(page.getByTestId("inbox-detail-error").locator("[data-slot=callout] p").first()).not.toContainText("VALIDATION_FAILED");
-    await expect(page.getByTestId("inbox-detail-error").locator("details code")).toBeHidden();
+    // story 8.4: the code is only in the collapsed Details; everything shown outside it is plain words
+    const refusal = page.getByTestId("inbox-detail-error");
+    const shown = await refusal.evaluate((el) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelector("details")?.remove();
+      return copy.textContent ?? "";
+    });
+    expect(shown).toContain("The change would leave the project broken. Fix the issues it lists, then try again.");
+    expect(shown).not.toContain("VALIDATION_FAILED");
+    expect(shown).not.toContain("bad_ref");
+    await expect(refusal.locator("details code")).toBeHidden();
+    await refusal.getByText("Details", { exact: true }).click();
+    await expect(refusal.locator("details code")).toHaveText("VALIDATION_FAILED");
     await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-status", "pending");
     await expect(rows(page).filter({ hasText: "Pick the customer email" })).toHaveCount(1);
     await page.unroute(`**/api/projects/${PROJECT}/proposals/${target}/accept`);
@@ -492,7 +502,13 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await expect(error).toContainText("Accepting only the chosen changes would leave your app broken.", { timeout: 15_000 });
     await expect(page.getByTestId("inbox-detail-error-reasons")).toHaveText(`The step "Pick Amount" isn't connected to the trigger.`);
     // The code is only in the collapsed Details
-    await expect(error.locator("[data-slot=callout] p").first()).not.toContainText("VALIDATION_FAILED");
+    const shown = await error.evaluate((el) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelector("details")?.remove();
+      return copy.textContent ?? "";
+    });
+    expect(shown).not.toContain("VALIDATION_FAILED");
+    expect(shown).not.toContain("orphan_node");
     await expect(error.locator("details code")).toBeHidden();
     await error.getByText("Details", { exact: true }).click();
     await expect(error.locator("details code")).toContainText("VALIDATION_FAILED");
@@ -500,18 +516,63 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await expect(detail(page)).toHaveAttribute("data-status", "pending");
     await expectAxeClean(page);
     await expectNoTells(page);
+    // The reason stays in view while the choice is adjusted.
+    await changeBox(page, /Connection/).click();
+    await expect(changeBox(page, /Connection/)).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("inbox-detail-error-reasons")).toHaveText(`The step "Pick Amount" isn't connected to the trigger.`);
+  });
 
-    // Show on canvas: the canvas opens with the suggestion previewed; Back to Inbox returns to the item.
+  test("Show on canvas carries the chosen changes there and back; Back to Inbox replaces the canvas entry and focuses the item", async ({ page }) => {
+    test.setTimeout(150_000);
+    await signIn(page, `/p/${REVIEW_PROJECT}/overview`);
+    await seedReview();
+    const { id, opIds } = await proposeOps("Number the invoices a third time", threeChangeOps(3));
+    await page.goto(`/p/${REVIEW_PROJECT}/inbox`);
+    await rows(page).filter({ hasText: "Number the invoices a third time" }).click();
+    await expect(detail(page)).toHaveAttribute("data-proposal-id", id, { timeout: 15_000 });
+    const next = Number(((await page.getByTestId("env-chip").getAttribute("data-current-revision")) ?? "r0").slice(1)) + 1;
+
+    // Tick 2 of 3 in Inbox, then Show on canvas: the canvas preview has the same 2.
+    await changeBox(page, /Data table\s*Add/).click();
+    await expect(page.getByTestId("inbox-accept-selected")).toHaveText(`Accept 2 changes as revision ${next}`);
     await page.getByTestId("inbox-show-on-canvas").click();
     await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/workflows/wf-billing`);
     await expect.poll(() => param(page, "proposal")).toBe(id);
     await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("proposal-review-id")).toHaveText(id);
+    await expect(page.getByTestId(`proposal-op-checkbox-${opIds[0]}`)).toBeChecked();
+    await expect(page.getByTestId(`proposal-op-checkbox-${opIds[1]}`)).toBeChecked();
+    await expect(page.getByTestId(`proposal-op-checkbox-${opIds[2]}`)).not.toBeChecked();
+
+    // Back to Inbox: the same 2 are ticked, the heading has focus, the live region says so, and the canvas entry is gone.
     await page.getByTestId("proposal-back-to-inbox").click();
     await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
     expect(param(page, "proposal")).toBeNull();
     await expect(detail(page)).toHaveAttribute("data-proposal-id", id);
     await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
+    await expect(page.getByTestId("inbox-detail-title")).toBeFocused();
+    await expect(page.getByTestId("studio-aria-live-region")).toContainText("Back in Inbox");
+    await expect(changeBox(page, /Data table\s*Add/)).toHaveAttribute("aria-checked", "false");
+    // both workflow rows are ticked (so is their group's select-all); the data table row is not
+    await expect(changeBox(page, /Select all 2 changes in Workflow/)).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("inbox-detail-changes").locator("[data-slot=diff-row]").getByRole("checkbox", { checked: true })).toHaveCount(2);
+    await expect(page.getByTestId("inbox-accept-selected")).toHaveText(`Accept 2 changes as revision ${next}`);
+    // A choice changed on the canvas comes back too.
+    await page.getByTestId("inbox-show-on-canvas").click();
+    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId(`proposal-op-checkbox-${opIds[1]}`).uncheck();
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
+    await expect(page.getByTestId("inbox-accept-selected")).toHaveText(`Accept 1 change as revision ${next}`);
+    // The canvas entry was replaced: Back never steps into the canvas preview again.
+    await page.goBack();
+    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
+    expect(param(page, "proposal")).toBeNull();
+
+    // A preview not opened from Inbox has no Back to Inbox.
+    await page.goto(`/p/${REVIEW_PROJECT}/workflows/wf-billing?proposal=${id}`);
+    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("proposal-back-to-inbox")).toHaveCount(0);
   });
 
   test("a risky item is tagged Risky with its reasons; the risky filter lives in the URL; a viewer can't accept", async ({ page, browser }) => {
@@ -548,17 +609,23 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await expect.poll(() => param(page, "filter")).toBeNull();
     await expect(page.locator(VIEW)).toHaveAttribute("data-filter", "all", { timeout: 15_000 });
 
-    // Viewer: the checkboxes and every action disabled, with the reason said in the bar and above the changes.
+    // Viewer: the checkboxes and every action disabled, with the reason said once, in the bar; the checkboxes point to it.
     const viewerContext = await browser.newContext({ baseURL: "http://127.0.0.1:4173", extraHTTPHeaders: { origin: "http://127.0.0.1:4173" } });
     const viewer = await viewerContext.newPage();
     await signIn(viewer, `/p/${REVIEW_PROJECT}/inbox/${normal.id}`, { email: "viewer@example.com", password: "viewerpass123" });
     await expect(detail(viewer)).toHaveAttribute("data-proposal-id", normal.id, { timeout: 15_000 });
     const reason = "Viewers can't accept or reject suggested changes. Ask an owner, admin or builder.";
     await expect(bar(viewer).locator("[data-slot=action-bar-status]")).toHaveText(reason);
-    await expect(viewer.getByTestId("inbox-detail-changes").locator("[data-slot=diff-list-reason]")).toHaveText(reason);
+    await expect(viewer.getByTestId("inbox-detail-changes").locator("[data-slot=diff-list-reason]")).toHaveCount(0);
+    await expect(viewer.getByText(reason, { exact: true }).filter({ visible: true })).toHaveCount(1);
+    const statusId = await bar(viewer).locator("[data-slot=action-bar-status]").getAttribute("id");
+    expect(statusId).toBeTruthy();
     const boxes = viewer.getByTestId("inbox-detail-changes").getByRole("checkbox");
     await expect(boxes).toHaveCount(5);
-    for (const box of await boxes.all()) await expect(box).toHaveAttribute("data-disabled", "");
+    for (const box of await boxes.all()) {
+      await expect(box).toHaveAttribute("data-disabled", "");
+      await expect(box).toHaveAttribute("aria-describedby", statusId!);
+    }
     await expect(viewer.getByTestId("inbox-accept-all")).toHaveAttribute("aria-disabled", "true");
     await expect(viewer.getByTestId("inbox-reject")).toHaveAttribute("aria-disabled", "true");
     await boxes.first().click({ force: true });

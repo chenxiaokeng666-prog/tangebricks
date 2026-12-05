@@ -1,6 +1,7 @@
 import { RobotIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { RISKY_EMPTY } from "../../copy/changes.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
@@ -50,6 +51,7 @@ export function InboxPage({ project, itemId, show, filter }: InboxPageProps) {
   const now = useNow();
   const userId = useStudioStore((s) => s.user?.id ?? null);
   const environment = useStudioStore((s) => s.view.environment);
+  const openReviewFromInbox = useStudioStore((s) => s.openReviewFromInbox);
   const query = useProposals(project);
   const all = useMemo(() => query.data ?? [], [query.data]);
   const pending = useMemo(() => inboxItems(all, "pending", filter), [all, filter]);
@@ -82,9 +84,9 @@ export function InboxPage({ project, itemId, show, filter }: InboxPageProps) {
   const empty: EmptyStateProps =
     filter === "risky" && all.some((p) => (show === "done" ? p.status !== "pending" : p.status === "pending"))
       ? {
-          title: "Nothing here is marked risky.",
-          body: "Risky changes touch money, remove things, change a catalog version or reach live production.",
-          action: { label: "Show everything", onClick: () => setRiskyOnly(false) },
+          title: RISKY_EMPTY.title,
+          body: RISKY_EMPTY.body,
+          action: { label: RISKY_EMPTY.action, onClick: () => setRiskyOnly(false) },
         }
       : show === "done"
         ? {
@@ -159,14 +161,17 @@ export function InboxPage({ project, itemId, show, filter }: InboxPageProps) {
                 proposal={selected}
                 userId={userId}
                 now={now}
-                onShowOnCanvas={(workflowId) =>
+                onShowOnCanvas={(workflowId) => {
+                  // The review bar offers "Back to Inbox" for a preview opened from here; the chosen changes ride along
+                  // as the review draft the detail keeps.
+                  openReviewFromInbox(selected.proposalId);
                   void navigate({
                     to: "/p/$project/workflows/$workflowId",
                     params: { project, workflowId },
                     // The canvas opens the proposal preview the URL names (`?proposal=`); its review bar leads back here.
                     search: { proposal: selected.proposalId },
-                  })
-                }
+                  });
+                }}
               />
             ) : (
               <p data-testid="inbox-no-selection" className="rounded-md elev-sunk px-4 py-6 type-body text-text-secondary">

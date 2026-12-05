@@ -242,8 +242,15 @@ describe("Accept all and Reject are gated by can() (AD-13)", () => {
     const error = await screen.findByTestId("inbox-detail-error");
     expect(error.textContent).toContain("The change would leave the project broken. Fix the issues it lists, then try again.");
     // story 8.4: the code is only in the collapsed Details, never in the sentence
-    expect(error.querySelector("[data-slot=callout] p")!.textContent).not.toContain("VALIDATION_FAILED");
-    expect(error.querySelector("details")!.open).toBe(false);
+    const details = error.querySelector<HTMLDetailsElement>("[data-slot=callout-details]")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("code")!.textContent).toBe("VALIDATION_FAILED");
+    // everything shown outside the collapsed Details (the title and the body) is plain words, with no code
+    const visible = error.cloneNode(true) as HTMLElement;
+    visible.querySelector("details")!.remove();
+    expect(visible.textContent).toContain("The change would leave the project broken. Fix the issues it lists, then try again.");
+    expect(visible.textContent).not.toContain("VALIDATION_FAILED");
+    expect(visible.textContent).not.toContain("bad_ref");
     expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/projects/acme/proposals/prop_1/accept");
   });
 
