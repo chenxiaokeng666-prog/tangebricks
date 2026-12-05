@@ -123,10 +123,12 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     // Pending list: newest first; each row the title, the agent and change count, and the age.
     await expect(rows(page)).toHaveCount(2, { timeout: 15_000 });
     await expect(rows(page).nth(0)).toContainText("Pick the invoice total and the currency");
-    await expect(rows(page).nth(0)).toContainText("Claude Desktop · 2 changes");
+    // story 8.4: the change count is a tag after the agent
+    await expect(rows(page).nth(0)).toContainText("Claude Desktop");
+    await expect(rows(page).nth(0).locator("[data-slot=list-row-tags]")).toHaveText("2 changes");
     await expect(rows(page).nth(0)).toContainText(/Just now|\d+ min ago/);
     await expect(rows(page).nth(1)).toContainText("Pick the invoice number instead");
-    await expect(rows(page).nth(1)).toContainText("Claude Desktop · 1 change");
+    await expect(rows(page).nth(1).locator("[data-slot=list-row-tags]")).toHaveText("1 change");
     await expect(page.getByRole("tab", { name: /To review/ })).toContainText("2");
 
     // Click: the detail on the right, the raw id in the path.
@@ -137,11 +139,10 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await expect(page.getByTestId("inbox-detail-title")).toHaveText("Pick the invoice total and the currency");
     await expect(page.getByTestId("inbox-detail-summary")).toContainText("The agent read the billing brief.");
     await expect(page.getByTestId("inbox-detail-agent")).toHaveText("Claude Desktop");
-    await expect(page.getByTestId("inbox-detail-changes").getByRole("listitem")).toHaveText([
-      "Change the step node-pick in wf-billing",
-      "Change the step node-pick in wf-billing",
-    ]);
-    await expect(page.getByTestId("inbox-accept-all")).toHaveText("Accept all 2 changes");
+    // story 8.4: the changes are diff rows grouped under the workflow they touch
+    await expect(page.getByTestId("inbox-detail-changes").locator("[data-slot=diff-group]")).toHaveAttribute("aria-label", "Workflow Invoice Billing Flow");
+    await expect(page.getByTestId("inbox-detail-changes").locator("[data-slot=diff-row]")).toHaveCount(2);
+    await expect(page.getByTestId("inbox-accept-all")).toHaveText(/^Accept all 2 changes as revision \d+$/);
 
     // A click on another row adds a history entry: Back returns to the item before.
     await rows(page).nth(1).click();
@@ -227,7 +228,9 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     );
     await page.getByTestId("inbox-accept-all").click();
     await expect(page.getByTestId("inbox-detail-error")).toContainText("The change would leave the project broken. Fix the issues it lists, then try again.");
-    await expect(page.getByTestId("inbox-detail-error")).not.toContainText("VALIDATION_FAILED");
+    // story 8.4: the code is only in the collapsed Details, never in the sentence
+    await expect(page.getByTestId("inbox-detail-error").locator("[data-slot=callout] p").first()).not.toContainText("VALIDATION_FAILED");
+    await expect(page.getByTestId("inbox-detail-error").locator("details code")).toBeHidden();
     await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-status", "pending");
     await expect(rows(page).filter({ hasText: "Pick the customer email" })).toHaveCount(1);
     await page.unroute(`**/api/projects/${PROJECT}/proposals/${target}/accept`);
@@ -259,8 +262,11 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     // Loading, then an error with Retry, then the list.
     let release: () => void = () => undefined;
     const held = new Promise<void>((done) => (release = done));
+    // The list keeps failing until Retry is pressed: a refetch the project WebSocket asks for in between (its
+    // `connected` frame after a navigation) must not mend the list before the test presses Retry.
+    let recovered = false;
     await page.route(`**/api/projects/${PROJECT}/proposals`, async (route) => {
-      if (route.request().method() !== "GET") return route.continue();
+      if (route.request().method() !== "GET" || recovered) return route.continue();
       await held;
       await route.fulfill({ status: 503, json: { error: { code: "REQUEST_FAILED", message: "upstream timeout" } } });
     });
@@ -275,9 +281,12 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await expect(error).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("inbox-no-selection")).toHaveCount(0);
     await expect(page.getByTestId("inbox-detail")).toHaveCount(0);
-    await page.unroute(`**/api/projects/${PROJECT}/proposals`);
-    await error.getByRole("button", { name: "Try again" }).click();
+    const retry = error.getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
+    recovered = true;
+    await retry.click();
     await expect(rows(page).first()).toBeVisible({ timeout: 15_000 });
+    await page.unroute(`**/api/projects/${PROJECT}/proposals`);
   });
 
   test("a viewer sees the actions disabled with the reason; an empty Inbox teaches and links to connecting an agent", async ({ page, browser }) => {
@@ -308,6 +317,252 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await expect(viewer.getByTestId("inbox-accept-all")).toHaveAttribute("aria-disabled", "true");
     await expect(viewer.getByTestId("inbox-reject")).toHaveAttribute("aria-disabled", "true");
     await expect(viewer.getByTestId("inbox-detail").getByText(reason).filter({ visible: true })).toHaveCount(1);
+    await expectAxeClean(viewer);
+    await expectNoTells(viewer);
+    await viewerContext.close();
+  });
+});
+
+// Story 8.4: suggested change review. Every row of the plan's I/O matrix: the review detail (plain summary, facts strip,
+// the "Nothing changes until you accept" callout, rows grouped under their objects with checkboxes), accept selected (2
+// of 3, the bar naming the revision, the item done as Partly accepted), a partial accept that would add a blocking need
+// (refused with its reason, the code in Details, the item still pending), a risky item (the Risky tag in the list and
+// the detail with its reasons), the filters in the URL (reload keeps them, an unknown value is corrected), Show on
+// canvas and back, a viewer (checkboxes and actions disabled with the reason), and the keyboard. Axe and the tells run
+// on the page in the states they are measured in. Its own project, so the 8.1 tests' accepts never move its revision.
+const REVIEW_PROJECT = `inbox-review-${Date.now().toString(36)}`;
+
+let reviewSeeded = false;
+async function seedReview() {
+  if (reviewSeeded) return;
+  const token = await e2eProjectToken(REVIEW_PROJECT);
+  const res = await fetch(`${API}/api/projects/${REVIEW_PROJECT}/ops`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      mode: "apply",
+      summary: "Seed the inbox review project",
+      ops: [
+        {
+          opId: "r-1",
+          type: "add_workflow",
+          workflow: {
+            id: "wf-billing",
+            name: "Invoice Billing Flow",
+            nodes: [
+              { id: "node-trigger", type: "trigger.manual", label: "Manual Trigger", data: {} },
+              { id: "node-pick", type: "transform.pick", label: "Pick Invoice Title", data: { path: "title" } },
+              { id: "node-legacy", type: "transform.pick", label: "Pick Legacy Code", data: { path: "legacy" } },
+            ],
+            edges: [
+              { id: "edge-1", source: "node-trigger", target: "node-pick", sourceHandle: "out", targetHandle: "in" },
+              { id: "edge-2", source: "node-pick", target: "node-legacy", sourceHandle: "out", targetHandle: "in" },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+  expect(res.ok, await res.text()).toBe(true);
+  reviewSeeded = true;
+}
+
+let reviewProposals = 0;
+/** An agent's suggested change with the given ops (their opIds made unique); returns its id and the opIds. */
+async function proposeOps(summary: string, ops: Array<Record<string, unknown>>): Promise<{ id: string; opIds: string[] }> {
+  const token = await e2eProjectToken(REVIEW_PROJECT);
+  const revision = (
+    (await (await fetch(`${API}/api/projects/${REVIEW_PROJECT}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { revision: number }
+  ).revision;
+  reviewProposals += 1;
+  const withIds = ops.map((op, i) => ({ opId: `r-prop-${reviewProposals}-${i}`, ...op }));
+  const res = await fetch(`${API}/mcp`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 8400 + reviewProposals,
+      method: "tools/call",
+      params: { name: "apply_ops", arguments: { project: REVIEW_PROJECT, baseRev: revision, mode: "propose", summary, ops: withIds } },
+    }),
+  });
+  expect(res.status).toBe(200);
+  const rpc = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+  expect(rpc.result.isError, rpc.result.content[0]?.text).not.toBe(true);
+  return { id: (JSON.parse(rpc.result.content[0]!.text) as { proposalId: string }).proposalId, opIds: withIds.map((o) => o.opId) };
+}
+
+/** 3 changes in 2 objects: two to the workflow's steps, one new data table. */
+const threeChangeOps = (n: number) => [
+  { type: "update_node", workflowId: "wf-billing", nodeId: "node-pick", data: { path: `invoice.number${n}` } },
+  { type: "update_node", workflowId: "wf-billing", nodeId: "node-trigger", label: `Start billing ${n}` },
+  { type: "add_entity", entity: { name: `invoices_${n}`, fields: [{ name: "number", type: "text" }] } },
+];
+
+const detail = (page: Page) => page.getByTestId("inbox-detail");
+const bar = (page: Page) => page.getByRole("region", { name: "Review this suggested change" });
+const changeBox = (page: Page, name: RegExp) => page.getByTestId("inbox-detail-changes").getByRole("checkbox", { name });
+
+test.describe("Story 8.4: suggested change review in Inbox", () => {
+  test("the review detail, then accept 2 of 3 changes as the revision the bar names", async ({ page }) => {
+    test.setTimeout(150_000);
+    await signIn(page, `/p/${REVIEW_PROJECT}/overview`);
+    await seedReview();
+    const { id, opIds } = await proposeOps("Number the invoices and store them", threeChangeOps(1));
+
+    await page.goto(`/p/${REVIEW_PROJECT}/inbox/${id}`);
+    await expect(detail(page)).toHaveAttribute("data-proposal-id", id, { timeout: 15_000 });
+    // The plain summary is the server's (AD-9); the facts are what the server gave.
+    await expect(page.getByTestId("inbox-detail-plain-summary")).not.toBeEmpty();
+    await expect(page.getByTestId("inbox-fact-changes")).toHaveText("3 changes");
+    await expect(page.getByTestId("inbox-fact-objects")).toHaveText("Invoice Billing Flow workflow, invoices_1 data table");
+    await expect(page.getByTestId("inbox-fact-risk")).toHaveText("Normal");
+    await expect(page.getByTestId("inbox-detail-callout")).toContainText("Nothing changes until you accept.");
+    const groups = page.getByTestId("inbox-detail-changes").locator("[data-slot=diff-group]");
+    await expect(groups).toHaveCount(2);
+    await expect(groups.nth(0)).toHaveAttribute("aria-label", "Workflow Invoice Billing Flow");
+    await expect(groups.nth(1)).toHaveAttribute("aria-label", "Data table invoices_1");
+    await expect(groups.nth(0).locator("[data-slot=diff-row]")).toHaveCount(2);
+    // The row: the old and the new value
+    await expect(groups.nth(0).locator("[data-slot=diff-row]").nth(0)).toContainText('{"path":"invoice.number1"}');
+
+    const before = Number(((await page.getByTestId("env-chip").getAttribute("data-current-revision")) ?? "r0").slice(1));
+    const next = before + 1;
+    await expect(page.getByTestId("inbox-accept-all")).toHaveText(`Accept all 3 changes as revision ${next}`);
+    await expect(page.getByTestId("inbox-fact-after")).toHaveText(`Revision ${next}, not live until you deploy`);
+    await expectAxeClean(page);
+    await expectNoTells(page);
+
+    // Keyboard: a row's checkbox takes Space; the bar's actions are in the tab order.
+    const tableRow = changeBox(page, /Data table\s*Add/);
+    await tableRow.focus();
+    await page.keyboard.press("Space");
+    await expect(tableRow).toHaveAttribute("aria-checked", "false");
+    await expect(bar(page)).toContainText("2 of 3 changes chosen");
+    const acceptSelected = page.getByTestId("inbox-accept-selected");
+    await expect(acceptSelected).toHaveText(`Accept 2 changes as revision ${next}`);
+    await expect(page.getByTestId("inbox-accept-all")).toHaveText("Accept all 3");
+    await expectAxeClean(page);
+    await expectNoTells(page);
+
+    // The bar is reached with Tab from the changes; Enter accepts the chosen ones.
+    await tableRow.focus();
+    for (let i = 0; i < 10; i += 1) {
+      await page.keyboard.press("Tab");
+      if ((await acceptSelected.evaluate((el) => el === document.activeElement)) === true) break;
+    }
+    await expect(acceptSelected).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(detail(page)).toHaveAttribute("data-status", "partially_accepted", { timeout: 15_000 });
+    await expect(page.getByTestId("inbox-detail-outcome")).toContainText("Partly accepted");
+    await expect(page.getByTestId("inbox-detail-outcome")).toContainText("2 of 3 changes");
+    await expect(page.getByTestId("inbox-detail-outcome")).toContainText(`as revision ${next}`);
+    await expect(page.getByTestId("inbox-detail-announcement")).toHaveText(`Partly accepted. Revision ${next} created.`);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${next}`, { timeout: 15_000 });
+    const listed = (await (await page.request.get(`/api/projects/${REVIEW_PROJECT}/proposals`)).json()) as {
+      proposals: Array<{ proposalId: string; status: string; acceptedOpIds: string[] }>;
+    };
+    expect(listed.proposals.find((p) => p.proposalId === id)).toMatchObject({ status: "partially_accepted", acceptedOpIds: [opIds[0], opIds[1]] });
+    const state = (await (await page.request.get(`/api/projects/${REVIEW_PROJECT}`)).json()) as {
+      state: { entities: Array<{ name: string }>; workflows: Array<{ id: string; nodes: Array<{ id: string; data: Record<string, unknown> }> }> };
+    };
+    expect(state.state.entities.map((e) => e.name)).not.toContain("invoices_1");
+    expect(state.state.workflows[0]!.nodes.find((n) => n.id === "node-pick")!.data.path).toBe("invoice.number1");
+  });
+
+  test("a partial accept that would add a blocking need is refused with its reason, and Show on canvas goes and comes back", async ({ page }) => {
+    test.setTimeout(150_000);
+    await signIn(page, `/p/${REVIEW_PROJECT}/overview`);
+    await seedReview();
+    const { id } = await proposeOps("Pick the invoice amount", [
+      { type: "add_node", workflowId: "wf-billing", node: { id: "node-amount", type: "transform.pick", label: "Pick Amount", data: { path: "amount" } } },
+      {
+        type: "connect_edges",
+        workflowId: "wf-billing",
+        edges: [{ id: "edge-amount", source: "node-pick", target: "node-amount", sourceHandle: "out", targetHandle: "in" }],
+      },
+    ]);
+    await page.goto(`/p/${REVIEW_PROJECT}/inbox/${id}`);
+    await expect(detail(page)).toHaveAttribute("data-proposal-id", id, { timeout: 15_000 });
+
+    // Only the new step, not its connection: it would be a step nothing reaches.
+    await changeBox(page, /Connection/).click();
+    await page.getByTestId("inbox-accept-selected").click();
+    const error = page.getByTestId("inbox-detail-error");
+    await expect(error).toContainText("Accepting only the chosen changes would leave your app broken.", { timeout: 15_000 });
+    await expect(page.getByTestId("inbox-detail-error-reasons")).toHaveText(`The step "Pick Amount" isn't connected to the trigger.`);
+    // The code is only in the collapsed Details
+    await expect(error.locator("[data-slot=callout] p").first()).not.toContainText("VALIDATION_FAILED");
+    await expect(error.locator("details code")).toBeHidden();
+    await error.getByText("Details", { exact: true }).click();
+    await expect(error.locator("details code")).toContainText("VALIDATION_FAILED");
+    await expect(error.locator("details code")).toContainText("orphan_node");
+    await expect(detail(page)).toHaveAttribute("data-status", "pending");
+    await expectAxeClean(page);
+    await expectNoTells(page);
+
+    // Show on canvas: the canvas opens with the suggestion previewed; Back to Inbox returns to the item.
+    await page.getByTestId("inbox-show-on-canvas").click();
+    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/workflows/wf-billing`);
+    await expect.poll(() => param(page, "proposal")).toBe(id);
+    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("proposal-review-id")).toHaveText(id);
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
+    expect(param(page, "proposal")).toBeNull();
+    await expect(detail(page)).toHaveAttribute("data-proposal-id", id);
+    await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
+  });
+
+  test("a risky item is tagged Risky with its reasons; the risky filter lives in the URL; a viewer can't accept", async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    await signIn(page, `/p/${REVIEW_PROJECT}/overview`);
+    await seedReview();
+    const risky = await proposeOps("Remove the legacy step", [{ type: "remove_node", workflowId: "wf-billing", nodeId: "node-legacy" }]);
+    const normal = await proposeOps("Number the invoices again", threeChangeOps(2));
+
+    await page.goto(`/p/${REVIEW_PROJECT}/inbox`);
+    const riskyRow = rows(page).filter({ hasText: "Remove the legacy step" });
+    await expect(riskyRow.locator("[data-slot=list-row-tags] [data-slot=tag]")).toHaveText(["Risky", "1 change"], { timeout: 15_000 });
+    await expect(rows(page).filter({ hasText: "Number the invoices again" }).locator("[data-slot=list-row-tags] [data-slot=tag]")).toHaveText(["3 changes"]);
+    await riskyRow.click();
+    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${risky.id}`);
+    await expect(page.getByTestId("inbox-fact-risk")).toHaveText("Risky");
+    await expect(page.getByTestId("inbox-detail-risk")).toContainText("Review this one with care.");
+    await expect(page.getByTestId("inbox-detail-risk").getByRole("listitem")).not.toHaveCount(0);
+
+    // The filter: a switch that writes ?filter=risky; a reload keeps it.
+    await page.getByRole("switch", { name: "Only risky changes" }).click();
+    await expect.poll(() => param(page, "filter")).toBe("risky");
+    await expect(rows(page).filter({ hasText: "Number the invoices again" })).toHaveCount(0);
+    await expect(riskyRow).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator(VIEW)).toHaveAttribute("data-filter", "risky", { timeout: 15_000 });
+    await expect(page.getByRole("switch", { name: "Only risky changes" })).toHaveAttribute("aria-checked", "true");
+    await expect(riskyRow).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows(page).filter({ hasText: "Number the invoices again" })).toHaveCount(0);
+    await expectAxeClean(page);
+    await expectNoTells(page);
+    // An unknown value is corrected (the param goes).
+    await page.goto(`/p/${REVIEW_PROJECT}/inbox?filter=everything`);
+    await expect.poll(() => param(page, "filter")).toBeNull();
+    await expect(page.locator(VIEW)).toHaveAttribute("data-filter", "all", { timeout: 15_000 });
+
+    // Viewer: the checkboxes and every action disabled, with the reason said in the bar and above the changes.
+    const viewerContext = await browser.newContext({ baseURL: "http://127.0.0.1:4173", extraHTTPHeaders: { origin: "http://127.0.0.1:4173" } });
+    const viewer = await viewerContext.newPage();
+    await signIn(viewer, `/p/${REVIEW_PROJECT}/inbox/${normal.id}`, { email: "viewer@example.com", password: "viewerpass123" });
+    await expect(detail(viewer)).toHaveAttribute("data-proposal-id", normal.id, { timeout: 15_000 });
+    const reason = "Viewers can't accept or reject suggested changes. Ask an owner, admin or builder.";
+    await expect(bar(viewer).locator("[data-slot=action-bar-status]")).toHaveText(reason);
+    await expect(viewer.getByTestId("inbox-detail-changes").locator("[data-slot=diff-list-reason]")).toHaveText(reason);
+    const boxes = viewer.getByTestId("inbox-detail-changes").getByRole("checkbox");
+    await expect(boxes).toHaveCount(5);
+    for (const box of await boxes.all()) await expect(box).toHaveAttribute("data-disabled", "");
+    await expect(viewer.getByTestId("inbox-accept-all")).toHaveAttribute("aria-disabled", "true");
+    await expect(viewer.getByTestId("inbox-reject")).toHaveAttribute("aria-disabled", "true");
+    await boxes.first().click({ force: true });
+    await expect(boxes.first()).toHaveAttribute("aria-checked", "true");
     await expectAxeClean(viewer);
     await expectNoTells(viewer);
     await viewerContext.close();

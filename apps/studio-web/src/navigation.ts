@@ -68,6 +68,8 @@ export interface StudioView {
    */
   inboxItem: string;
   inboxShow: "pending" | "done";
+  /** Inbox page (story 8.4): only the items the server marks risky (`filter=risky`, AD-9). */
+  inboxFilter: "all" | "risky";
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -82,6 +84,7 @@ export const DEFAULT_VIEW: StudioView = {
   newProject: "",
   inboxItem: "",
   inboxShow: "pending",
+  inboxFilter: "all",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -140,10 +143,14 @@ export const workflowsSearchSchema = z.object({
   liveTail: choice(["0"]),
 });
 
-/** Story 8.1 (AD-2): the Inbox's filter. Pending items show by default; `show=done` lists accepted and rejected ones. */
+/**
+ * Story 8.1 (AD-2): the Inbox's filters. Pending items show by default; `show=done` lists accepted and rejected ones.
+ * Story 8.4: `filter=risky` keeps only the items the server marks risky (AD-9). An unknown value is dropped.
+ */
 export const inboxSearchSchema = z.object({
   ...commonSearch,
   show: choice(["done"]),
+  filter: choice(["risky"]),
 });
 
 type OverviewSearch = z.output<typeof overviewSearchSchema>;
@@ -305,6 +312,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
+    view.inboxFilter = search.filter === "risky" ? "risky" : "all";
   }
   return view;
 }
@@ -388,6 +396,7 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "inbox") {
       if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
       put("show", state.view.inboxShow === "done" ? "done" : null);
+      put("filter", state.view.inboxFilter === "risky" ? "risky" : null);
     }
     // AD-2: the environment the page is viewed in, on every project page (the data page puts it after its tab).
     put("env", state.view.environment !== "preview" ? state.view.environment : null);

@@ -228,9 +228,12 @@ describe("Accept all and Reject are gated by can() (AD-13)", () => {
     expect(screen.getByTestId("inbox-detail-agent").textContent).toBe("Claude Desktop");
     expect(screen.getByText("5 min ago")).toBeDefined();
     expect(screen.getByTestId("inbox-detail-title").textContent).toBe("Turn on email");
+    // story 8.4: the changes are diff rows grouped by the object they touch, the marker read as a word
+    const groups = Array.from(screen.getByTestId("inbox-detail-changes").querySelectorAll("[data-slot=diff-group]"));
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Brick Email", "Data table notes"]);
     expect(Array.from(screen.getByTestId("inbox-detail-changes").querySelectorAll("li")).map((li) => li.textContent)).toEqual([
-      "Turn on the email brick",
-      "Remove the notes data table",
+      "+AddedBrickTurn on",
+      "−RemovedData tableRemove",
     ]);
     const accept = screen.getByTestId("inbox-accept-all");
     expect(accept.getAttribute("aria-disabled")).not.toBe("true");
@@ -238,7 +241,9 @@ describe("Accept all and Reject are gated by can() (AD-13)", () => {
     // the refusal: the copy module's sentence, never the raw code
     const error = await screen.findByTestId("inbox-detail-error");
     expect(error.textContent).toContain("The change would leave the project broken. Fix the issues it lists, then try again.");
-    expect(error.textContent).not.toContain("VALIDATION_FAILED");
+    // story 8.4: the code is only in the collapsed Details, never in the sentence
+    expect(error.querySelector("[data-slot=callout] p")!.textContent).not.toContain("VALIDATION_FAILED");
+    expect(error.querySelector("details")!.open).toBe(false);
     expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/projects/acme/proposals/prop_1/accept");
   });
 
@@ -309,9 +314,15 @@ describe("the Inbox's page logic", () => {
     expect(inboxItems(list, "done").map((p) => p.proposalId)).toEqual(["rej", "acc"]);
   });
 
-  it("writes each row: title, agent and change count, age; done rows lead with what happened", () => {
+  it("writes each row: title, agent, a change count tag, age; done rows lead with what happened", () => {
     const now = Date.parse("2026-12-04T10:00:00.000Z");
-    expect(inboxRow(list[1]!, null, now)).toEqual({ id: "new", title: "Turn on email", secondary: "Claude Desktop · 1 change", meta: "1 h ago" });
+    expect(inboxRow(list[1]!, null, now)).toEqual({
+      id: "new",
+      title: "Turn on email",
+      secondary: "Claude Desktop",
+      meta: "1 h ago",
+      tags: [{ status: "neutral", word: "1 change" }],
+    });
     expect(inboxRow(list[3]!, null, now).status).toEqual({ status: "neutral", word: "Rejected" });
     expect(inboxRow(list[2]!, null, now).status).toEqual({ status: "ok", word: "Accepted" });
   });

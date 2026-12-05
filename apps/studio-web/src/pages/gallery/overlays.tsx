@@ -1,5 +1,6 @@
 import {
   ArrowSquareOutIcon,
+  CheckIcon,
   CopyIcon,
   CubeIcon,
   FlowArrowIcon,
@@ -10,9 +11,11 @@ import {
   TableIcon,
   TrashIcon,
   TrayIcon,
+  XIcon,
 } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { ActionBar } from "../../ui/action-bar.tsx";
 import { Button } from "../../ui/button.tsx";
 import { CommandPalette } from "../../ui/command-palette.tsx";
 import type { PaletteGroup, PaletteItem } from "../../ui/command-palette.tsx";
@@ -35,6 +38,21 @@ import { TooltipProvider } from "../../ui/tooltip.tsx";
 // command palette and diff row, each with a trigger per state. Every cell carries `data-testid="gallery-overlays-
 // <component>-<state>"`, which e2e/overlays.spec.ts checks against its list of states. Everything here is sample data
 // held in this file's state: no store, router or API.
+
+function ActionBarDisabledDemo() {
+  const statusId = useId();
+  const reason = "Viewers can't accept or reject suggested changes. Ask an owner, admin or builder.";
+  return (
+    <ActionBar label="Review this suggested change (gallery, disabled)" status={reason} statusId={statusId} className="static">
+      <Button icon={XIcon} disabled disabledReason={reason} reasonPlacement="tooltip" aria-describedby={statusId}>
+        Reject
+      </Button>
+      <Button variant="primary" icon={CheckIcon} disabled disabledReason={reason} reasonPlacement="tooltip" aria-describedby={statusId}>
+        Accept all 3 changes as revision 14
+      </Button>
+    </ActionBar>
+  );
+}
 
 function State({ component, state, label, wide, children }: { component: string; state: string; label: string; wide?: boolean; children: ReactNode }) {
   return (
@@ -527,6 +545,35 @@ export function OverlaysGallery() {
         </State>
         <State component="diff" state="read-only" label="Read-only (History)" wide>
           <DiffList label="Changes in rev_0042" changes={DIFF_CHANGES.slice(3)} />
+        </State>
+        <State component="diff" state="disabled" label="Selectable, disabled with the reason said once (a viewer)" wide>
+          <DiffList
+            label="Changes a viewer reads"
+            changes={DIFF_CHANGES.slice(0, 3)}
+            selectable
+            selected={DIFF_CHANGES.slice(0, 3).map((c) => c.id)}
+            disabledReason="Viewers can't accept or reject suggested changes. Ask an owner, admin or builder."
+          />
+        </State>
+      </Section>
+
+      <Section
+        id="action-bar"
+        title="Floating action bar"
+        note="e3, pinned 20px above the bottom of the scrolling page. A status line, then the actions; the main one names the revision it creates."
+        surface="page"
+      >
+        <State component="action-bar" state="default" label="Some changes chosen" wide>
+          <ActionBar label="Review this suggested change (gallery)" status="2 of 3 changes chosen" className="static">
+            <Button icon={XIcon}>Reject</Button>
+            <Button icon={CheckIcon}>Accept all 3</Button>
+            <Button variant="primary" icon={CheckIcon}>
+              Accept 2 changes as revision 14
+            </Button>
+          </ActionBar>
+        </State>
+        <State component="action-bar" state="disabled" label="Disabled, the status line gives the reason" wide>
+          <ActionBarDisabledDemo />
         </State>
       </Section>
 

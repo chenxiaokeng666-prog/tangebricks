@@ -126,6 +126,20 @@ const INBOX: ListRowItem[] = [
   { id: "prop_77ae", title: "Rename the billing workflow", secondary: "Coding agent", status: { status: "ok", word: "Accepted" }, meta: "2 d ago" },
 ];
 
+const TAGGED: ListRowItem[] = [
+  {
+    id: "prop_5e10",
+    title: "Remove the legacy refunds step",
+    secondary: "Claude Code",
+    meta: "2 min ago",
+    tags: [
+      { status: "danger", word: "Risky" },
+      { status: "neutral", word: "3 changes" },
+    ],
+  },
+  { id: "prop_5e11", title: "Add a due date to invoices", secondary: "Cursor", meta: "1 h ago", tags: [{ status: "neutral", word: "1 change" }] },
+];
+
 const LONG_ITEMS: ListRowItem[] = [
   {
     id: "long",
@@ -346,6 +360,9 @@ export function DisplayGallery() {
         <State component="list-row" state="two-line" label="Two-line, 56px">
           <ListDemo items={INBOX} density="two-line" />
         </State>
+        <State component="list-row" state="tags" label="Two-line, with tags (Risky, change count)">
+          <ListDemo items={TAGGED} density="two-line" />
+        </State>
         <State component="list-row" state="long" label="Long text: one line, full text in a tooltip">
           <ListDemo items={LONG_ITEMS} density="two-line" />
         </State>
@@ -466,6 +483,15 @@ export function DisplayGallery() {
         </State>
         <State component="callout" state="success" label="success, title only">
           <Callout variant="success" title="Preview is up to date with your changes" />
+        </State>
+        <State component="callout" state="details" label="danger, a refusal with its code under Details">
+          <Callout
+            variant="danger"
+            title="Accepting only the chosen changes would leave your app broken."
+            details={"VALIDATION_FAILED\norphan_node at workflows.wf_billing.nodes.n_email"}
+          >
+            Send receipt isn't connected to the trigger.
+          </Callout>
         </State>
       </Section>
 

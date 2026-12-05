@@ -52,17 +52,58 @@ function replaceCached(client: QueryClient, projectId: string, proposal: Proposa
   );
 }
 
+/** One reason the server gave for refusing an accept (a validation issue or a readiness need, with its path). */
+export interface AcceptRefusalIssue {
+  code: string;
+  path: string;
+  message: string;
+}
+
+/**
+ * Story 8.4: an accept the server refused, with the issues it listed. A partial accept that would add a blocking need
+ * comes back as `VALIDATION_FAILED` with that need's code and path, so the page can say which one (AD-10).
+ */
+export class AcceptRefusedError extends StudioApiError {
+  readonly issues: AcceptRefusalIssue[];
+  constructor(status: number, code: string, message: string, issues: AcceptRefusalIssue[] = []) {
+    super(status, code, message);
+    this.name = "AcceptRefusedError";
+    this.issues = issues;
+  }
+}
+
+/** Accepts all changes (`opIds` absent) or the chosen ones; a refusal keeps its wire code and issues (AD-10). */
+async function acceptOrThrow(projectId: string, proposalId: string, opIds?: string[]) {
+  const result = await acceptProjectProposal(projectId, proposalId, opIds);
+  if (!result.ok) {
+    const issues = (result.issues ?? []).map((i) => ({ code: String(i.code ?? ""), path: String(i.path ?? ""), message: String(i.message ?? "") }));
+    throw new AcceptRefusedError(result.status, result.code ?? "REQUEST_FAILED", result.message, issues);
+  }
+  return result;
+}
+
 /** Accepts every change of a suggested change (no op selection: the server applies them all as one revision). */
 export function useAcceptProposal(projectId: string, proposalId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationKey: reviewKey(projectId, proposalId, "accept"),
-    mutationFn: async () => {
-      const result = await acceptProjectProposal(projectId, proposalId);
-      // A refusal keeps its wire code, so the page shows the copy module's sentence for it (AD-10).
-      if (!result.ok) throw new StudioApiError(result.status, result.code ?? "REQUEST_FAILED", result.message);
-      return result;
-    },
+    // A refusal keeps its wire code, so the page shows the copy module's sentence for it (AD-10).
+    mutationFn: () => acceptOrThrow(projectId, proposalId),
+    onSuccess: (result) => replaceCached(client, projectId, result.proposal),
+    onSettled: () => invalidateProposals(client, projectId),
+  });
+}
+
+/**
+ * Story 8.4: accepts only the chosen changes (the existing partial accept, `opIds`). The server applies them as one
+ * revision and marks the item partly accepted, or refuses a choice that would leave the project broken, and the item
+ * then stays pending. It shares Accept all's mutation key, so `useReviewSaving` sees either one saving.
+ */
+export function useAcceptSelectedProposal(projectId: string, proposalId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: reviewKey(projectId, proposalId, "accept"),
+    mutationFn: (opIds: string[]) => acceptOrThrow(projectId, proposalId, opIds),
     onSuccess: (result) => replaceCached(client, projectId, result.proposal),
     onSettled: () => invalidateProposals(client, projectId),
   });

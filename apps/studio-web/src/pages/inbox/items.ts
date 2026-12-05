@@ -3,18 +3,37 @@ import type { ProposalRecord } from "../../types.ts";
 import type { ListRowItem } from "../../ui/list-row.tsx";
 
 // Story 8.1: the Inbox's page logic, kept pure so it is unit tested. Which items a filter shows and in what order
-// (newest first), and what a row says: the title, the agent, the change count and the age.
+// (newest first), and what a row says: the title, the agent, the change count and the age. Story 8.4: the Risky tag
+// and the risky filter, both read from the risk the server put on the item (AD-9; the UI never works risk out).
 
 export type InboxShow = "pending" | "done";
+export type InboxFilter = "all" | "risky";
+
+/** True when the server marked the item risky. */
+export function isRisky(proposal: ProposalRecord): boolean {
+  return proposal.risk?.level === "risky";
+}
+
+/** The risk as a tag: Risky (danger) or Normal; null when the server gave none. */
+export function riskTag(proposal: ProposalRecord): { status: "danger" | "neutral"; word: string } | null {
+  const level = proposal.risk?.level;
+  if (level === "risky") return { status: "danger", word: "Risky" };
+  if (level === "normal") return { status: "neutral", word: "Normal" };
+  return null;
+}
 
 export function isPending(proposal: ProposalRecord): boolean {
   return proposal.status === "pending";
 }
 
-/** The items a filter shows, newest first: pending ones, or (`show=done`) the accepted and rejected ones. */
-export function inboxItems(proposals: readonly ProposalRecord[], show: InboxShow): ProposalRecord[] {
+/**
+ * The items a filter shows, newest first: pending ones, or (`show=done`) the accepted and rejected ones; with
+ * `filter=risky`, only those the server marked risky.
+ */
+export function inboxItems(proposals: readonly ProposalRecord[], show: InboxShow, filter: InboxFilter = "all"): ProposalRecord[] {
   return proposals
     .filter((p) => (show === "done" ? !isPending(p) : isPending(p)))
+    .filter((p) => filter === "all" || isRisky(p))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
 }
 
@@ -60,14 +79,19 @@ export function relativeAge(iso: string, now: number): string {
   return `${Math.floor(elapsed / DAY)} d ago`;
 }
 
-/** A list row: the title, then the agent and the change count, the age at the end; done items lead with what happened. */
+/**
+ * A list row: the title, then the agent; tags for the risk (only when risky) and the change count; the age at the end.
+ * Done items lead with what happened.
+ */
 export function inboxRow(proposal: ProposalRecord, userId: string | null, now: number): ListRowItem {
   const done = outcome(proposal);
+  const risk = riskTag(proposal);
   return {
     id: proposal.proposalId,
     title: proposalTitle(proposal),
-    secondary: `${proposerName(proposal, userId)} · ${changeCount(proposal.ops.length)}`,
+    secondary: proposerName(proposal, userId),
     meta: relativeAge(proposal.createdAt, now),
+    tags: [...(risk && isRisky(proposal) ? [risk] : []), { status: "neutral" as const, word: changeCount(proposal.ops.length) }],
     ...(done ? { status: done } : {}),
   };
 }

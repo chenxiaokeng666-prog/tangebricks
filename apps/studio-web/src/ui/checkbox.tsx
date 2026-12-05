@@ -61,6 +61,11 @@ export interface CheckboxProps extends ChoiceTextProps {
   name?: string;
   value?: string;
   id?: string;
+  /**
+   * The id of visible text elsewhere that already gives `disabledReason` (a list that says it once for all its rows).
+   * The checkbox is then described by that text and shows no reason line of its own.
+   */
+  disabledReasonId?: string;
   /** Layout classes only. */
   className?: string;
 }
@@ -76,6 +81,7 @@ export function Checkbox({
   name,
   value,
   id,
+  disabledReasonId,
   className,
   error,
   showError,
@@ -83,8 +89,11 @@ export function Checkbox({
   const autoId = useId();
   const controlId = id ?? autoId;
   const descriptionId = `${controlId}-description`;
-  const hasText = Boolean(disabledReason ?? description);
-  const { rootProps, describedBy, invalid, shownErrorId } = useChoiceError({ error, showError }, hasText ? descriptionId : undefined);
+  const reasonElsewhere = Boolean(disabledReason && disabledReasonId);
+  const ownReason = reasonElsewhere ? undefined : disabledReason;
+  const hasText = Boolean(ownReason ?? description);
+  const describedIds = [reasonElsewhere ? disabledReasonId : undefined, hasText ? descriptionId : undefined].filter(Boolean).join(" ") || undefined;
+  const { rootProps, describedBy, invalid, shownErrorId } = useChoiceError({ error, showError }, describedIds);
   return (
     <span {...rootProps} data-slot="checkbox" className={cn("flex items-start gap-2", className)}>
       <CheckboxPrimitive.Root
@@ -118,7 +127,7 @@ export function Checkbox({
         descriptionId={descriptionId}
         label={label}
         description={description}
-        disabledReason={disabledReason}
+        disabledReason={ownReason}
         error={shownErrorId ? error : undefined}
         errorId={shownErrorId}
       />

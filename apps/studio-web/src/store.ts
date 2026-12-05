@@ -304,6 +304,8 @@ export interface StudioState {
   toggleProposalOp: (opId: string) => void;
   setAllProposalOpsSelected: (selected: boolean) => void;
   exitProposalReview: () => void;
+  /** Story 8.4: leaves the canvas preview of a suggested change for that item in Inbox (Show on canvas, then back). */
+  returnToInbox: () => void;
   acceptActiveProposal: (opIds?: string[]) => Promise<{ ok: true; revision: number } | { ok: false; error: string }>;
   rejectActiveProposal: (reason?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   applyIncomingProposalFrame: (frame: {
@@ -1888,6 +1890,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       proposalValidationError: null,
       canvasVisualDiff: null,
       liveAnnouncement: "Exited Proposal Review mode",
+    });
+    navigate();
+  },
+
+  returnToInbox: () => {
+    const state = get();
+    const proposalId = state.activeProposalId ?? state.requestedProposalId ?? "";
+    set({
+      activeProposalId: null,
+      requestedProposalId: null,
+      selectedProposalOpIds: [],
+      proposalValidationError: null,
+      canvasVisualDiff: null,
+      activeNav: "inbox",
+      selection: null,
+      view: { ...state.view, inboxItem: proposalId, inboxShow: "pending" },
     });
     navigate();
   },
