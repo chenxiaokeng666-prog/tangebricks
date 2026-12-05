@@ -1,6 +1,8 @@
 import { QueryClientContext } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
+import { invalidateApprovals } from "./data/approvals.ts";
 import { invalidateProposals } from "./data/proposals.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
@@ -31,6 +33,7 @@ type WsFrame =
       project: string;
       proposal: ProposalRecord;
     }
+  | InboxFrame
   | IncomingTelemetryFrame
   | {
       type: "log";
@@ -46,6 +49,28 @@ type WsFrame =
       code: string;
       message: string;
     };
+
+/**
+ * Story 8.3 (AD-8): a suggested change or approval request was created, updated, decided or expired. Ids, the event, a
+ * plain title and the risk level only; the hooks load the item itself.
+ */
+export interface InboxFrame {
+  type: "inbox";
+  project: string;
+  kind: "proposal" | "approval";
+  id: string;
+  event: "created" | "updated" | "decided" | "expired";
+  title?: string;
+  risk?: "risky" | "normal";
+  at: string;
+}
+
+/** Marks the react-query keys an `inbox` frame changes as stale: the proposals or the approvals of the project. */
+export function applyInboxFrame(client: QueryClient | null | undefined, projectId: string, frame: InboxFrame): void {
+  if (frame.project && frame.project !== projectId) return;
+  if (frame.kind === "proposal") invalidateProposals(client, projectId);
+  else if (frame.kind === "approval") invalidateApprovals(client, projectId);
+}
 
 export interface LiveProjectSyncOptions {
   /** Load the project's proposals and activity with its state (default true). The routed Overview frame turns it off. */
@@ -170,8 +195,9 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();
             }
-            // A (re)connected socket may have missed proposal frames while it was down.
+            // A (re)connected socket may have missed inbox frames while it was down.
             invalidateProposals(queryClientRef.current, activeProjectId);
+            invalidateApprovals(queryClientRef.current, activeProjectId);
           } else if (frame.type === "revision") {
             wsRevisionSeen = Math.max(wsRevisionSeen, frame.revision);
             useStudioStore.getState().applyIncomingRevision(frame);
@@ -181,8 +207,10 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             }
             useStudioStore.getState().applyIncomingCatchup(frame.revisions);
           } else if (frame.type === "proposal" && frame.proposal) {
+            // The legacy store only (until stories 8.5 and 8.13): the hooks follow the `inbox` frame of the same write.
             useStudioStore.getState().applyIncomingProposalFrame(frame);
-            invalidateProposals(queryClientRef.current, activeProjectId);
+          } else if (frame.type === "inbox") {
+            applyInboxFrame(queryClientRef.current, activeProjectId, frame);
           } else if (frame.type === "telemetry") {
             useStudioStore.getState().applyIncomingTelemetryFrame(frame);
           } else if (frame.type === "log" && frame.entry) {

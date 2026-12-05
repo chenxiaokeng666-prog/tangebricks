@@ -4,7 +4,7 @@ import { StudioApiError, acceptProjectProposal, listProjectProposals, rejectProj
 import type { ProposalRecord } from "../types.ts";
 
 // Story 8.1 (AD-7): a project's suggested changes (proposals) as server state. One hook module per resource: the list
-// is one react-query key, `['p', projectId, 'proposals']`, and the project WebSocket's `proposal` frames invalidate it
+// is one react-query key, `['p', projectId, 'proposals']`, and the project WebSocket's `inbox` frames invalidate it
 // (useLiveProjectSync), so a change an agent suggests reaches an open Inbox with no polling. Accept all and Reject call
 // the existing studio-api endpoints; the server stays the authority (agent callers are refused there). The store keeps
 // its own copy of the proposals for the legacy review bar until story 8.5 removes it; the Inbox reads only this module.
@@ -38,7 +38,7 @@ export function useProposals(projectId: string | null) {
   });
 }
 
-/** Marks the project's suggested changes stale, so an open Inbox loads them again (a WebSocket `proposal` frame). */
+/** Marks the project's suggested changes stale, so an open Inbox loads them again (a WebSocket `inbox` frame, story 8.3). */
 export function invalidateProposals(client: QueryClient | null | undefined, projectId: string): void {
   if (!client || !projectId) return;
   void client.invalidateQueries({ queryKey: proposalsKey(projectId) });

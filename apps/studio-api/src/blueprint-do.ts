@@ -1,5 +1,7 @@
 import type { DurableObject as CfDurableObject } from "cloudflare:workers";
 import { STUDIO_PREVIEW_WORKSPACE } from "./preview-workspace.ts";
+import { approvalInboxTitle, deliverInboxFrame, emitInboxEvent, inboxFrameOf } from "./inbox-events.ts";
+import type { InboxSocketTarget } from "./inbox-events.ts";
 import { catalog } from "@tangebricks/assembler/catalog";
 
 const DurableObjectBase = (await import("cloudflare:workers")
@@ -35,6 +37,7 @@ import {
   applyOps,
   buildCatalogNodeRegistry,
   buildImportOps,
+  classifyApprovalRisk,
   collectOpTargets,
   computeReadiness,
   computeSemanticDiff,
@@ -1041,7 +1044,21 @@ export function generateBatchSummary(ops: Op[]): string {
   return `${summarizeOp(ops[0]!)} (+${ops.length - 1} more)`;
 }
 
-export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
+/** Story 8.3: how long after an approval expired its `expired` event may still be sent (a late alarm's grace). */
+const APPROVAL_EXPIRY_GRACE_MS = 24 * 60 * 60 * 1000;
+
+/** Story 8.3: an approval row as the expiry sweep reads it from STUDIO_DB. */
+interface ExpiringApprovalRow {
+  id: string;
+  project_id: string;
+  action: string;
+  env: string;
+  target: string;
+  summary_json: string;
+  expires_at: string;
+}
+
+export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements InboxSocketTarget {
   private tablesInitialized = false;
   /** Story 8.2: whether the proposals table has plain_summary_json and risk_json (false until an ALTER confirms it). */
   private proposalColumnsReady = false;
@@ -2215,6 +2232,15 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
   }
 
   private broadcastProposalEvent(action: "created" | "accepted" | "partially_accepted" | "rejected", proposal: ProposalRecord, revision?: number): void {
+    // AD-8: every proposal write sends its Inbox event (ids, plain summary, risk level). The full `proposal` frame below
+    // stays only for the legacy store until stories 8.5 and 8.13 remove its readers.
+    void emitInboxEvent(this, proposal.project, {
+      kind: "proposal",
+      id: proposal.proposalId,
+      event: action === "created" ? "created" : "decided",
+      title: proposal.plainSummary ?? null,
+      risk: proposal.risk?.level ?? null,
+    });
     const payload = JSON.stringify({
       type: "proposal",
       action,
@@ -2549,6 +2575,119 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
         proposal: updatedProposal,
       },
     };
+  }
+
+  /** AD-8 (story 8.3): the sockets an Inbox event for `project` goes to: that project's only. */
+  public inboxSockets(project: string): WebSocket[] {
+    return this.ctx.getWebSockets(project);
+  }
+
+  /** Story 8.3: the DO-local record of approval expiry: the project it watches and the `expired` events already sent. */
+  private ensureApprovalExpiryTables(): void {
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS approval_expiry_watch (
+        project TEXT PRIMARY KEY
+      );
+      CREATE TABLE IF NOT EXISTS approval_expiry_sent (
+        approval_id TEXT PRIMARY KEY,
+        expires_at TEXT NOT NULL,
+        sent_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  /**
+   * Story 8.3: keeps the DO's alarm at the earliest `expires_at` of the project's open (pending, or approved and unused)
+   * approval requests. Called after every approval write's Inbox event and by the alarm itself. Composes with any other
+   * alarm duty: an earlier alarm already set is kept.
+   */
+  public async armApprovalExpiry(project: string, nowMs: number = Date.now()): Promise<number | null> {
+    const db = this.env.STUDIO_DB;
+    if (!db) return null;
+    this.ensureApprovalExpiryTables();
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO approval_expiry_watch (project) VALUES (?)", project);
+    const next = await db
+      .prepare(
+        `SELECT MIN(expires_at) AS next FROM studio_approval_requests
+         WHERE project_id = ? AND status IN ('pending', 'approved') AND consumed_at IS NULL AND expires_at > ?`,
+      )
+      .bind(project, new Date(nowMs).toISOString())
+      .first<{ next: string | null }>();
+    const nextMs = next?.next ? Date.parse(next.next) : Number.NaN;
+    if (!Number.isFinite(nextMs)) return null;
+    await this.scheduleAlarm(nextMs);
+    return nextMs;
+  }
+
+  /** Sets the alarm to `atMs` unless one is already set earlier (every duty re-checks its own time when it fires). */
+  private async scheduleAlarm(atMs: number): Promise<void> {
+    const current = await this.ctx.storage.getAlarm();
+    // An alarm time already past is the one running now (or about to): it is replaced, not kept.
+    if (current === null || current > atMs || current <= Date.now()) await this.ctx.storage.setAlarm(atMs);
+  }
+
+  /**
+   * Story 8.3: sends `expired` once for each approval of the watched project that expired since (within a day's grace),
+   * then re-arms for the next open one. The read side already derives "expired" from `expires_at`; this only announces it.
+   */
+  public async sweepExpiredApprovals(nowMs: number = Date.now()): Promise<string[]> {
+    const db = this.env.STUDIO_DB;
+    if (!db) return [];
+    this.ensureApprovalExpiryTables();
+    const nowIso = new Date(nowMs).toISOString();
+    const graceIso = new Date(nowMs - APPROVAL_EXPIRY_GRACE_MS).toISOString();
+    const projects = this.ctx.storage.sql.exec<{ project: string }>("SELECT project FROM approval_expiry_watch").toArray();
+    const sent: string[] = [];
+    for (const { project } of projects) {
+      const rows = await db
+        .prepare(
+          `SELECT id, project_id, action, env, target, summary_json, expires_at FROM studio_approval_requests
+           WHERE project_id = ? AND status IN ('pending', 'approved') AND consumed_at IS NULL AND expires_at <= ? AND expires_at > ?
+           ORDER BY expires_at ASC LIMIT 200`,
+        )
+        .bind(project, nowIso, graceIso)
+        .all<ExpiringApprovalRow>();
+      for (const row of rows.results ?? []) {
+        // Once per approval: the DO is single-threaded and the marker is written before the event goes out.
+        const inserted = this.ctx.storage.sql.exec(
+          "INSERT OR IGNORE INTO approval_expiry_sent (approval_id, expires_at, sent_at) VALUES (?, ?, ?)",
+          row.id,
+          row.expires_at,
+          nowIso,
+        );
+        if (inserted.rowsWritten === 0) continue;
+        let summary: Record<string, unknown> = {};
+        try {
+          const parsed = JSON.parse(row.summary_json) as unknown;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) summary = parsed as Record<string, unknown>;
+        } catch {
+          summary = {};
+        }
+        await emitInboxEvent(this, project, {
+          kind: "approval",
+          id: row.id,
+          event: "expired",
+          title: approvalInboxTitle(row.action, row.env || null, row.target || null),
+          risk: classifyApprovalRisk({ action: row.action, env: row.env || null, summary }).level,
+        });
+        sent.push(row.id);
+      }
+      // A marker past the grace can never be needed again: its approval is out of the sweep's window.
+      this.ctx.storage.sql.exec("DELETE FROM approval_expiry_sent WHERE expires_at <= ?", graceIso);
+      await this.armApprovalExpiry(project, nowMs);
+    }
+    return sent;
+  }
+
+  /** The DO's alarm: runs every alarm duty (today: approval expiry, story 8.3). Each duty re-arms for its own next time. */
+  async alarm(): Promise<void> {
+    try {
+      await this.sweepExpiredApprovals();
+    } catch (error) {
+      console.error("approval expiry sweep failed:", error instanceof Error ? error.message : error);
+      // Try again in a minute rather than lose the expiry events.
+      await this.scheduleAlarm(Date.now() + 60_000);
+    }
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -3036,6 +3175,25 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
         },
         { status: 200 },
       );
+    }
+
+    if (request.method === "POST" && url.pathname === "/inbox-broadcast") {
+      // AD-8: an Inbox event from studio-api's emitInboxEvent. Only the frame's allowed fields are sent on, to this
+      // project's sockets only. An approval event also re-arms the expiry alarm.
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const frame = inboxFrameOf(project, body);
+      if (!frame) {
+        return Response.json({ error: { code: "INVALID_INBOX_EVENT", message: "Expected kind, id and event" } }, { status: 400 });
+      }
+      const broadcastedCount = deliverInboxFrame(this.inboxSockets(project), frame);
+      if (frame.kind === "approval") {
+        try {
+          await this.armApprovalExpiry(project);
+        } catch (error) {
+          console.error("approval expiry alarm not armed:", error instanceof Error ? error.message : error);
+        }
+      }
+      return Response.json({ ok: true, project, broadcastedCount }, { status: 200 });
     }
 
     if (request.method === "POST" && url.pathname === "/deploy-broadcast") {

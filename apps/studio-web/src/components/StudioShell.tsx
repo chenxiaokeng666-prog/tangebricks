@@ -24,6 +24,7 @@ import { signOutEverywhere } from "../shell/sign-out.ts";
 import { TopBar } from "../shell/top-bar.tsx";
 import { LockIcon } from "@phosphor-icons/react";
 import { readinessCopy, subjectOfIssue } from "../copy/readiness.ts";
+import { useApprovals } from "../data/approvals.ts";
 import { activeRoleOf, can, useCan } from "../data/permissions.ts";
 import { getActiveOrg, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
@@ -110,7 +111,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
   const environment = useStudioStore((s) => s.view.environment);
   const proposals = useStudioStore((s) => s.proposals);
-  const approvals = useStudioStore((s) => s.approvals);
+  // Story 8.3: the approvals hook (refreshed by inbox frames), shared with the pending approvals bar: one request.
+  const approvals = useApprovals(activeProjectId).data ?? [];
   const activeProposalId = useStudioStore((s) => s.activeProposalId);
 
   const selectOrg = useStudioStore((s) => s.selectOrg);

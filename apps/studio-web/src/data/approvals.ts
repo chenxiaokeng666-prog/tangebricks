@@ -1,0 +1,74 @@
+import { QueryClient, QueryClientContext, useMutation, useQueries } from "@tanstack/react-query";
+import type { UseQueryOptions } from "@tanstack/react-query";
+import { useContext } from "react";
+import { decideProjectApproval, fetchProjectApprovals } from "../api.ts";
+import type { ApprovalRequestRecord, ApprovalRequestStatus } from "../api.ts";
+import { useStudioStore } from "../store.ts";
+
+// Story 8.3 (AD-7): a project's approval requests (destructive actions an MCP agent asked for) as server state. One hook
+// module per resource: keys are `['p', projectId, 'approvals', status]`, and the project WebSocket's `inbox` frames of
+// kind approval invalidate them (useLiveProjectSync), as does a socket reconnect. Nothing polls: an approval that is
+// asked for, decided, used or expires reaches open tabs as a frame.
+
+/** The key prefix of every approvals query of a project (what a frame invalidates). */
+export function approvalsKey(projectId: string) {
+  return ["p", projectId, "approvals"] as const;
+}
+
+/** The key of one listing: all approvals, or those with one status. */
+export function approvalsListKey(projectId: string, status: ApprovalRequestStatus | "all") {
+  return [...approvalsKey(projectId), status] as const;
+}
+
+/**
+ * Shells rendered without a query client (some unit tests) observe no query on this client: no request, no data.
+ */
+const IDLE_CLIENT = new QueryClient();
+
+/**
+ * The project's approval requests with `status` (pending by default), newest first, as the server lists them. Signed
+ * out, with no project or without a query client there is no query at all (not even an idle cache entry, so a sign-out
+ * that clears the cache stays cleared while the shell unmounts).
+ */
+export function useApprovals(projectId: string | null, status: ApprovalRequestStatus | "all" = "pending"): { data: ApprovalRequestRecord[] | undefined } {
+  const client = useContext(QueryClientContext);
+  const signedIn = useStudioStore((s) => Boolean(s.user));
+  const active = Boolean(projectId) && signedIn && Boolean(client);
+  const queries: UseQueryOptions<ApprovalRequestRecord[], Error, ApprovalRequestRecord[], ReturnType<typeof approvalsListKey>>[] = active
+    ? [
+        {
+          queryKey: approvalsListKey(projectId ?? "", status),
+          queryFn: () => fetchProjectApprovals(projectId ?? "", status === "all" ? undefined : status),
+        },
+      ]
+    : [];
+  const results = useQueries({ queries }, client ?? IDLE_CLIENT);
+  const result = results[0];
+  return { data: result?.data };
+}
+
+/** Marks the project's approvals stale, so open views load them again (an `inbox` frame, or a reconnect). */
+export function invalidateApprovals(client: QueryClient | null | undefined, projectId: string): void {
+  if (!client || !projectId) return;
+  void client.invalidateQueries({ queryKey: approvalsKey(projectId) });
+}
+
+export type ApprovalDecisionResult = Awaited<ReturnType<typeof decideProjectApproval>>;
+
+/**
+ * Approves or rejects a pending request as the signed-in Studio user (the server refuses agents and viewers). The
+ * listing refreshes when the decision lands; the `inbox` frame it causes refreshes every other open tab.
+ */
+export function useDecideApproval(projectId: string | null, onDecided?: (decision: "approve" | "reject", result: ApprovalDecisionResult) => void) {
+  const client = useContext(QueryClientContext);
+  return useMutation(
+    {
+      mutationKey: [...approvalsKey(projectId ?? ""), "decide"],
+      mutationFn: ({ approvalId, decision }: { approvalId: string; decision: "approve" | "reject" }) =>
+        decideProjectApproval(projectId ?? "", approvalId, decision),
+      onSuccess: (result, { decision }) => onDecided?.(decision, result),
+      onSettled: () => invalidateApprovals(client, projectId ?? ""),
+    },
+    client ?? IDLE_CLIENT,
+  );
+}

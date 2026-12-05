@@ -1308,7 +1308,7 @@ async function gateDestructiveAction(
   binding: ApprovalBinding,
   approvalId: string | undefined,
 ): Promise<Response | null> {
-  const gate = await requireApproval(c.env.STUDIO_DB, caller, binding, approvalId);
+  const gate = await requireApproval(c.env.STUDIO_DB, caller, binding, approvalId, { inbox: c.env });
   if (gate.ok) {
     if (gate.approvalId && gate.consumedAt) {
       approvalLeases.set(c.req.raw, {
@@ -1346,13 +1346,18 @@ async function settleApprovalLease(env: StudioApiEnv, request: Request, failed: 
   if (!lease) return;
   approvalLeases.delete(request);
   if (!failed) return;
-  await releaseApproval(env.STUDIO_DB, lease.caller, {
-    orgId: lease.orgId,
-    projectId: lease.projectId,
-    approvalId: lease.approvalId,
-    consumedAt: lease.consumedAt,
-    reason,
-  });
+  await releaseApproval(
+    env.STUDIO_DB,
+    lease.caller,
+    {
+      orgId: lease.orgId,
+      projectId: lease.projectId,
+      approvalId: lease.approvalId,
+      consumedAt: lease.consumedAt,
+      reason,
+    },
+    { inbox: env },
+  );
 }
 
 /** The Studio routes AD-V8 gates for an MCP token; their consumed approval is released if the action fails. */
@@ -1820,6 +1825,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             summary: await revertApprovalSummary(c.env, targetProject, revertArgs.targetRevision),
           },
           revertArgs.approvalId,
+          { inbox: c.env },
         );
         if (gate.ok && gate.approvalId && gate.consumedAt) {
           mcpRevertLease = { orgId: authzOrgId, projectId: targetProject, approvalId: gate.approvalId, consumedAt: gate.consumedAt };
@@ -1877,7 +1883,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       } catch (error) {
         // AD-V8: a revert that threw after its approval was consumed gives the approval back for the same retry.
         if (mcpRevertLease) {
-          await releaseApproval(c.env.STUDIO_DB, caller, { ...mcpRevertLease, reason: "the revert threw" });
+          await releaseApproval(c.env.STUDIO_DB, caller, { ...mcpRevertLease, reason: "the revert threw" }, { inbox: c.env });
         }
         if (error instanceof ProjectOutOfScopeError) {
           return Response.json(
@@ -1894,7 +1900,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
       // AD-V8: a revert that failed after its approval was consumed gives the approval back for the same retry.
       if (mcpRevertLease && toolResult.isError) {
-        await releaseApproval(c.env.STUDIO_DB, caller, { ...mcpRevertLease, reason: "the revert failed" });
+        await releaseApproval(c.env.STUDIO_DB, caller, { ...mcpRevertLease, reason: "the revert failed" }, { inbox: c.env });
       }
 
       if (mode === "mutate" && authzOrgId !== null) {
@@ -3625,13 +3631,17 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       if (!canMutateProject(authz.role)) {
         return Response.json({ error: { code: "FORBIDDEN_ROLE", message: "Caller lacks mutate permission for project" } }, { status: 403 });
       }
-      const decided = await decideApprovalRequest(c.env.STUDIO_DB, {
-        orgId: authz.orgId,
-        projectId: project,
-        approvalId,
-        decision,
-        userId: caller.userId,
-      });
+      const decided = await decideApprovalRequest(
+        c.env.STUDIO_DB,
+        {
+          orgId: authz.orgId,
+          projectId: project,
+          approvalId,
+          decision,
+          userId: caller.userId,
+        },
+        { inbox: c.env },
+      );
       await recordStudioAuditLog(c.env.STUDIO_DB, {
         orgId: authz.orgId,
         projectId: project,

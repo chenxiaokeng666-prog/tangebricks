@@ -167,9 +167,11 @@ describe("the project WebSocket's proposal frames invalidate the list (no pollin
     return { client, socket: sockets[0]! };
   }
 
-  it("a `proposal` frame marks ['p', project, 'proposals'] stale", () => {
+  it("an `inbox` frame of kind proposal marks ['p', project, 'proposals'] stale; the legacy `proposal` frame does not (story 8.3)", () => {
     const { client, socket } = mountLive();
     act(() => socket.emit({ type: "proposal", action: "created", project: "acme", proposal: proposal({ proposalId: "prop_9" }) }));
+    expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(false);
+    act(() => socket.emit({ type: "inbox", project: "acme", kind: "proposal", id: "prop_9", event: "created", at: "2026-12-05T00:00:00.000Z" }));
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
   });
 

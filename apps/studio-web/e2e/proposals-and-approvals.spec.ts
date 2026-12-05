@@ -5,6 +5,8 @@ import { pickProject } from "./shell-helpers.ts";
 // AD-V8 / R56 ("done when"): an MCP edit becomes a proposal that a person reviews and accepts in Studio before the
 // blueprint changes; an MCP deploy is refused with APPROVAL_REQUIRED until a person approves it in Studio; the retry with
 // the approval id deploys once, and reusing the approval is refused.
+// Story 8.3 (AD-8): the approval reaches the open tab as an `inbox` frame on the project socket; the network log shows no
+// approvals polling (the old bar asked every 2 s).
 // (Named to run after the specs that count Acme's projects or expect no Cloudflare token: it adds a project and connects one.)
 const API = "http://127.0.0.1:8787";
 const PROJECT = "approvals-e2e";
@@ -46,6 +48,27 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
       return { isError: rpc.result.isError === true, json: JSON.parse(rpc.result.content[0]!.text) as Record<string, any> };
     };
 
+    // Story 8.3: every request Studio makes for the approvals list, with its time.
+    const approvalReads: number[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "GET" && /\/api\/projects\/[^/]+\/approvals(\?|$)/.test(new URL(req.url()).pathname + new URL(req.url()).search)) {
+        approvalReads.push(Date.now());
+      }
+    });
+    const inboxFrames: Array<Record<string, unknown>> = [];
+    page.on("websocket", (ws) => {
+      if (!ws.url().includes(`/api/projects/${PROJECT}/ws`)) return;
+      ws.on("framereceived", ({ payload }) => {
+        try {
+          const frame = JSON.parse(String(payload)) as Record<string, unknown>;
+          // one entry per event, even if a reconnect left two sockets open for a moment
+          const seen = inboxFrames.some((f) => f.id === frame.id && f.event === frame.event && f.at === frame.at);
+          if (frame.type === "inbox" && !seen) inboxFrames.push(frame);
+        } catch {
+          // not JSON
+        }
+      });
+    });
     // Alice opens the project in Studio.
     await page.goto(`/?project=${PROJECT}`);
     await page.getByTestId("auth-email-input").fill("alice@example.com");
@@ -75,6 +98,9 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     await expect(page.getByTestId("proposal-review-bar")).toBeVisible();
     await page.getByTestId("proposal-accept-all").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${baseRevision + 1}`, { timeout: 5_000 });
+    await expect
+      .poll(() => inboxFrames.filter((f) => f.kind === "proposal" && f.id === proposed.json.proposalId).map((f) => f.event))
+      .toEqual(["created", "decided"]);
     const state = await e2eOwnerApi(`/api/projects/${PROJECT}`);
     expect(((state.body.state as { entities: Array<{ name: string }> }).entities ?? []).map((e) => e.name)).toContain("notes");
 
@@ -93,13 +119,28 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     await expect(card).toBeVisible({ timeout: 5_000 });
     await expect(card.getByTestId("approval-action")).toContainText("Deploy");
     await expect(card.getByTestId("approval-requested-by")).toContainText("Claude Desktop");
+    // It arrived as an inbox frame (ids, event, plain title and risk only), and nothing polls: over 5 s with the
+    // approvals bar open, Studio does not ask for the list again (the old bar would have asked twice).
+    await expect
+      .poll(() => inboxFrames.find((f) => f.kind === "approval" && f.id === approvalId))
+      .toMatchObject({
+        event: "created",
+        title: "Deploy to preview",
+        risk: "normal",
+      });
+    expect(Object.keys(inboxFrames.find((f) => f.id === approvalId)!).sort()).toEqual(["at", "event", "id", "kind", "project", "risk", "title", "type"]);
+    const readsBefore = approvalReads.length;
+    await page.waitForTimeout(5_000);
+    expect(approvalReads.length).toBe(readsBefore);
     await card.getByTestId("approval-approve").click();
     await expect(card).toHaveCount(0, { timeout: 5_000 });
+    await expect.poll(() => inboxFrames.filter((f) => f.id === approvalId).map((f) => f.event)).toEqual(["created", "decided"]);
 
     // 5. The agent retries with the approval id: the deploy runs once.
     const deployed = await mcp("deploy_apply", { env: "preview", approvalId });
     expect(deployed.isError, JSON.stringify(deployed.json)).toBe(false);
     expect(typeof deployed.json.deploymentId).toBe("string");
+    await expect.poll(() => inboxFrames.filter((f) => f.id === approvalId).map((f) => f.event)).toEqual(["created", "decided", "updated"]);
 
     // 6. Reusing the approval is refused.
     const reused = await mcp("deploy_apply", { env: "preview", approvalId });
