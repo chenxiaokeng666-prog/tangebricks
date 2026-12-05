@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchRevisionDiff, revertProject } from "../api.ts";
-import { invalidateTimeline } from "./timeline.ts";
+import { refreshAfterOwnRevision } from "./timeline.ts";
 
 // Story 8.7 (AD-7): revisions as server state, beside the timeline (src/data/timeline.ts). The semantic diff between two
 // revisions (a row's own change, a compare, what a revert would change) comes from the existing diff endpoint, and a
@@ -35,6 +35,7 @@ export function useRevert(projectId: string) {
   return useMutation({
     mutationKey: ["p", projectId, "revisions", "revert"],
     mutationFn: ({ targetRevision, baseRevision }: RevertRequest) => revertProject(projectId, targetRevision, baseRevision),
-    onSettled: () => invalidateTimeline(client, projectId),
+    // One refresh for the new revision, however its WebSocket frame and this answer interleave; a refusal changes nothing.
+    onSuccess: (result) => refreshAfterOwnRevision(client, projectId, result.revision),
   });
 }

@@ -1,11 +1,12 @@
 import { ArrowCounterClockwiseIcon, ClockCounterClockwiseIcon, FlowArrowIcon } from "@phosphor-icons/react";
 import { summarizeDiff } from "@tangebricks/blueprint";
 import type { PlainSummary } from "@tangebricks/blueprint";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { describeError } from "../../copy/errors.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useRevert, useRevisionDiff } from "../../data/revisions.ts";
+import type { RevertRequest } from "../../data/revisions.ts";
 import type { TimelineChange, TimelineDeploy } from "../../data/timeline.ts";
 import { useStudioStore } from "../../store.ts";
 import { Button } from "../../ui/button.tsx";
@@ -88,35 +89,72 @@ export interface RevisionDetailProps {
   change: TimelineChange;
   /** Every change in the timeline, newest first: the revisions Compare offers. */
   changes: readonly TimelineChange[];
-  /** The newest revision: Undo shows on it only, and a revert is based on it. */
+  /** The newest revision the person sees: Undo shows on it only, and a revert is based on it. */
   latest: number;
   /** The revision compared with this one (`?compare=`), when one is picked. */
   compare: number | null;
   onCompare: (revision: number | null) => void;
   /** A revert made a new revision: the page selects it. */
   onReverted: (revision: number) => void;
+  /** After a conflict: the page reads the timeline again and shows its latest change. Nothing is sent again. */
+  onReviewLatest: () => void;
+  /** The heading takes focus once shown (the revision a revert made, or the latest after a conflict). */
+  focusHeading?: boolean;
+  onHeadingFocused?: () => void;
   userId: string | null;
   now: number;
 }
 
+/** The code a refused request carries (src/api.ts StudioApiError). */
+function codeOf(error: unknown): string | null {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === "string" ? code : null;
+}
+
 /** Rendered with `key={revision}`, so a refusal shown for one change never shows on the next. */
-export function RevisionDetail({ project, change, changes, latest, compare, onCompare, onReverted, userId, now }: RevisionDetailProps) {
+export function RevisionDetail({
+  project,
+  change,
+  changes,
+  latest,
+  compare,
+  onCompare,
+  onReverted,
+  onReviewLatest,
+  focusHeading = false,
+  onHeadingFocused,
+  userId,
+  now,
+}: RevisionDetailProps) {
   const headingId = useId();
   const changedId = useId();
   const compareId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const gate = useCan("edit_blueprint");
   const revert = useRevert(project);
   const isLatest = change.revision === latest;
-  // What going back to this revision changes: the diff from the latest revision to it, named in the confirm.
-  const back = useRevisionDiff(project, isLatest ? null : latest, isLatest ? null : change.revision);
+  // The confirm's base: the latest revision when the person opened it. What it names and what it sends both use it.
+  const [openedAt, setOpenedAt] = useState<number | null>(null);
+  const base = openedAt ?? latest;
+  // A newer revision came in while the confirm was open: the person never saw what going back would undo now.
+  const stale = openedAt !== null && latest !== openedAt;
+  // What going back to this revision changes: the diff from the base to it, named in the confirm.
+  const back = useRevisionDiff(project, isLatest ? null : base, isLatest ? null : change.revision);
   const backSummary = useMemo(() => (back.data ? summarizeDiff(back.data.diff) : null), [back.data]);
-  const [confirming, setConfirming] = useState(false);
-  const [lastRequest, setLastRequest] = useState<number | null>(null);
+  // Exactly what was sent when the person acted; Try again sends it again unchanged, never with a newer base.
+  const [lastRequest, setLastRequest] = useState<RevertRequest | null>(null);
   const failure = revert.error ? describeError(revert.error) : null;
+  const conflict = codeOf(revert.error) === "CONFLICT";
 
-  const run = (targetRevision: number) => {
-    setLastRequest(targetRevision);
-    revert.mutate({ targetRevision, baseRevision: latest }, { onSuccess: (result) => onReverted(result.revision) });
+  useEffect(() => {
+    if (!focusHeading) return;
+    headingRef.current?.focus();
+    onHeadingFocused?.();
+  }, [focusHeading]);
+
+  const run = (request: RevertRequest) => {
+    setLastRequest(request);
+    revert.mutate(request, { onSuccess: (result) => onReverted(result.revision) });
   };
 
   const busy = revert.isPending;
@@ -144,7 +182,13 @@ export function RevisionDetail({ project, change, changes, latest, compare, onCo
           {" · "}
           <span className="tabular-nums">revision {change.revision}</span>
         </Meta>
-        <h2 id={headingId} data-testid="history-detail-title" className="type-h2 text-text-primary">
+        <h2
+          id={headingId}
+          ref={headingRef}
+          tabIndex={-1}
+          data-testid="history-detail-title"
+          className="rounded-xs type-h2 text-text-primary outline-hidden focus-visible:focus-ring"
+        >
           {changeTitle(change)}
         </h2>
         {isLatest ? (
@@ -174,7 +218,18 @@ export function RevisionDetail({ project, change, changes, latest, compare, onCo
           <ErrorState
             sentence={failure.serverMessage && failure.serverMessage !== failure.text ? `${failure.text} ${failure.serverMessage}` : failure.text}
             {...(failure.details ? { details: failure.details } : {})}
-            onRetry={() => (lastRequest !== null ? run(lastRequest) : undefined)}
+            // A conflict means someone changed the project since: sending the same request again would be refused
+            // again, and sending it with the newer base would undo a change the person hasn't seen. So the person
+            // reviews the latest change first. Any other refusal is retried exactly as it was sent.
+            {...(conflict ? { retryLabel: "Review the latest change" } : {})}
+            onRetry={() => {
+              if (conflict) {
+                revert.reset();
+                onReviewLatest();
+              } else if (lastRequest !== null) {
+                run(lastRequest);
+              }
+            }}
             retrying={busy}
           />
         </div>
@@ -189,7 +244,7 @@ export function RevisionDetail({ project, change, changes, latest, compare, onCo
             loading={busy}
             disabled={!gate.allowed || busy}
             disabledReason={disabledReason}
-            onClick={() => run(change.parentRevision)}
+            onClick={() => run({ targetRevision: change.parentRevision, baseRevision: latest })}
           >
             Undo this change
           </Button>
@@ -202,19 +257,31 @@ export function RevisionDetail({ project, change, changes, latest, compare, onCo
               loading={busy}
               disabled={!gate.allowed || busy || workingOut}
               disabledReason={disabledReason}
-              onClick={() => setConfirming(true)}
+              onClick={() => setOpenedAt(latest)}
             >
               Revert to this
             </Button>
             <ConfirmDialog
-              open={confirming}
-              onOpenChange={setConfirming}
+              open={openedAt !== null}
+              onOpenChange={(open) => {
+                if (!open) setOpenedAt(null);
+              }}
               title={`Go back to revision ${change.revision}?`}
-              consequence={revertConsequence(change.revision, latest, backSummary)}
-              confirmLabel={`Revert to revision ${change.revision}`}
+              consequence={
+                stale ? (
+                  <span role="alert" data-testid="history-revert-stale">
+                    Someone made a new change (revision {latest}) while this was open. Close this and choose Revert to this again to see what going back would
+                    change now.
+                  </span>
+                ) : (
+                  revertConsequence(change.revision, base, backSummary)
+                )
+              }
+              confirmLabel={stale ? "Close" : `Revert to revision ${change.revision}`}
               onConfirm={() => {
-                // AD-13: asked again where the confirm acts.
-                if (gate.allowed) run(change.revision);
+                // Only what the person saw is sent: the base the confirm was opened on. A newer revision only closes it.
+                // AD-13: the gate is asked again where the confirm acts.
+                if (!stale && openedAt !== null && gate.allowed) run({ targetRevision: change.revision, baseRevision: openedAt });
               }}
             />
           </>

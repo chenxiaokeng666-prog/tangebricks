@@ -15,17 +15,22 @@ import {
   filterTimeline,
   invalidateTimelineOnFrame,
   mergeTimeline,
+  selectTimeline,
+  TIMELINE_REVISIONS,
   timelineAuthors,
   timelineKey,
   useTimeline,
+  windowTimeline,
 } from "../src/data/timeline.ts";
-import type { TimelineChange } from "../src/data/timeline.ts";
+import type { TimelineChange, TimelineFilters } from "../src/data/timeline.ts";
 import { DEFAULT_VIEW, hrefForState, historySearchSchema, viewFromSearch } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
+import { AuditLogTab } from "../src/pages/history/audit.tsx";
 import { RevisionDetail } from "../src/pages/history/detail.tsx";
 import {
   auditActionWords,
   auditActorName,
+  authorKeyName,
   authorName,
   changeTitle,
   deployOutcome,
@@ -37,6 +42,7 @@ import {
 } from "../src/pages/history/items.ts";
 import { RetentionTab, clampDays, parseRedactKeys } from "../src/pages/history/retention.tsx";
 import { useStudioStore } from "../src/store.ts";
+import { PageHeader } from "../src/ui/page-header.tsx";
 import type { RevisionSummary, StudioOrgRole } from "../src/types.ts";
 import { useLiveProjectSync } from "../src/useLiveProjectSync.ts";
 
@@ -96,29 +102,70 @@ function signInAs(role: StudioOrgRole) {
 }
 
 describe("the timeline hook (AD-7)", () => {
-  it("keys each filtered view ['p', project, 'timeline', filters] under one prefix", () => {
+  const now = Date.parse("2026-12-04T12:00:00.000Z");
+
+  it("caches one list per project under ['p', project, 'timeline']", () => {
     expect(timelineKey("acme")).toEqual(["p", "acme", "timeline"]);
-    expect(timelineKey("acme", {})).toEqual(["p", "acme", "timeline", {}]);
-    expect(timelineKey("acme", { type: "changes", author: undefined })).toEqual(["p", "acme", "timeline", { type: "changes" }]);
   });
 
-  it("merges the revisions and the deploys into one list, newest first, from the existing endpoints", async () => {
+  it("merges the revisions and the deploys into one list, newest first, asking for what the server returns", async () => {
     const urls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       urls.push(String(input));
       if (String(input).includes("/revisions")) return json({ revisions: [rev(3), rev(2), rev(1)], hasMore: false, nextBeforeRevision: null });
       return json({ events: [deployEvent("dep_1", "2026-12-04T10:02:30.000Z")] });
     });
-    const { result } = renderHook(() => useTimeline("acme", {}), { wrapper: withClient(newClient()) });
+    const { result } = renderHook(() => useTimeline("acme", {}, now), { wrapper: withClient(newClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.entries.map((e) => e.id)).toEqual(["rev:3", "deploy:dep_1", "rev:2", "rev:1"]);
-    expect(urls).toEqual(["/api/projects/acme/revisions?limit=200", "/api/projects/acme/activity?type=deploy&limit=200"]);
+    // The server clamps revisions to 100 and reads the newest 100 deployments: the timeline asks for exactly that.
+    expect(TIMELINE_REVISIONS).toBe(100);
+    expect(urls).toEqual(["/api/projects/acme/revisions?limit=100", "/api/projects/acme/activity?type=deploy&limit=100"]);
     expect(result.current.data?.authors.map((a) => a.key)).toEqual(["user:usr_1", "agent:Claude Code"]);
+  });
+
+  it("derives every filter from the one cached list: changing a filter or the clock never refetches", async () => {
+    let requests = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      requests += 1;
+      if (String(input).includes("/revisions")) return json({ revisions: [rev(2), rev(1)], hasMore: false });
+      return json({ events: [deployEvent("dep_1", "2026-11-01T00:00:00.000Z")] });
+    });
+    const client = newClient();
+    const { result, rerender } = renderHook(({ filters, at }) => useTimeline("acme", filters, at), {
+      wrapper: withClient(client),
+      initialProps: { filters: {} as TimelineFilters, at: now },
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(requests).toBe(2);
+    rerender({ filters: { type: "deploys" }, at: now });
+    expect(result.current.data?.entries.map((e) => e.id)).toEqual(["deploy:dep_1"]);
+    // The time filter is worked out at the clock passed in, not when the list was fetched.
+    rerender({ filters: { since: "30d" }, at: Date.parse("2026-11-20T00:00:00.000Z") });
+    expect(result.current.data?.entries.map((e) => e.id)).toEqual(["rev:2", "rev:1", "deploy:dep_1"]);
+    rerender({ filters: { since: "30d" }, at: now });
+    expect(result.current.data?.entries.map((e) => e.id)).toEqual(["rev:2", "rev:1"]);
+    expect(requests).toBe(2);
+    // What is cached has no filter and no time in it.
+    expect(Object.keys(client.getQueryData(timelineKey("acme")) as object).sort()).toEqual(["all", "hasOlder"]);
+  });
+
+  it("keeps the list to the span both sources cover when either has older entries", () => {
+    const changes = [changeEntry(rev(3)), changeEntry(rev(2))];
+    const deploys = [deployEntry(deployEvent("new", "2026-12-04T10:05:00.000Z")), deployEntry(deployEvent("old", "2026-11-01T00:00:00.000Z"))];
+    // Older revisions exist: a deploy older than the oldest revision loaded is not shown beside nothing.
+    expect(windowTimeline(changes, deploys, { changes: true, deploys: false }).all.map((e) => e.id)).toEqual(["deploy:new", "rev:3", "rev:2"]);
+    // Everything loaded: nothing is dropped.
+    const whole = windowTimeline(changes, deploys, { changes: false, deploys: false });
+    expect(whole.all).toHaveLength(4);
+    expect(whole.hasOlder).toBe(false);
+    // Older deploys exist: changes older than the oldest deploy loaded are dropped.
+    expect(windowTimeline(changes, [deploys[0]!], { changes: false, deploys: true }).all.map((e) => e.id)).toEqual(["deploy:new"]);
   });
 
   it("fails with the wire code, so the page shows the copy's sentence, Retry and Details", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ error: { code: "FORBIDDEN_PROJECT", message: "no" } }, 403));
-    const { result } = renderHook(() => useTimeline("acme", {}), { wrapper: withClient(newClient()) });
+    const { result } = renderHook(() => useTimeline("acme", {}, now), { wrapper: withClient(newClient()) });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect((result.current.error as { code?: string }).code).toBe("FORBIDDEN_PROJECT");
   });
@@ -127,7 +174,6 @@ describe("the timeline hook (AD-7)", () => {
     const changes = [changeEntry(rev(2, { author: { type: "agent", id: "agent:tok_1", client: "Claude Code" } })), changeEntry(rev(1))];
     const deploys = [deployEntry(deployEvent("dep_1", "2026-12-01T00:00:00.000Z"))];
     const all = mergeTimeline(changes, deploys);
-    const now = Date.parse("2026-12-04T12:00:00.000Z");
     expect(filterTimeline(all, { type: "changes" }, now).map((e) => e.id)).toEqual(["rev:2", "rev:1"]);
     expect(filterTimeline(all, { type: "deploys" }, now).map((e) => e.id)).toEqual(["deploy:dep_1"]);
     expect(filterTimeline(all, { author: "agent:Claude Code" }, now).map((e) => e.id)).toEqual(["rev:2", "deploy:dep_1"]);
@@ -135,6 +181,26 @@ describe("the timeline hook (AD-7)", () => {
     expect(filterTimeline(all, { since: "7d", type: "deploys" }, now).map((e) => e.id)).toEqual(["deploy:dep_1"]);
     expect(timelineAuthors(all).map((a) => a.key)).toEqual(["agent:Claude Code", "user:usr_1"]);
     expect(authorKeyOf({ type: "human", id: "user:usr_1" })).toBe("user:usr_1");
+    expect(selectTimeline({ all, hasOlder: false }, { author: "user:usr_1" }, now).entries.map((e) => e.id)).toEqual(["rev:1"]);
+  });
+
+  it("gives an agent one author key whether its revision or its deploy (the activity's actor) names it", () => {
+    // A revision as the revisions endpoint has it, and a deploy as the activity endpoint has it, by the same token.
+    const change = changeEntry(rev(2, { author: { type: "agent", id: "mcp_tok_1", client: "Claude Desktop" } }));
+    const deploy = deployEntry(
+      deployEvent("dep_1", "2026-12-04T10:05:00.000Z", {
+        actor: { type: "agent", id: "mcp_tok_1", displayId: "agent:mcp_tok_1", client: "Claude Desktop" },
+      }),
+    );
+    const prefixed = deployEntry(
+      deployEvent("dep_2", "2026-12-04T10:06:00.000Z", { actor: { type: "agent", id: "agent:Claude Desktop", displayId: "agent:Claude Desktop" } }),
+    );
+    expect(new Set([change.authorKey, deploy.authorKey, prefixed.authorKey])).toEqual(new Set(["agent:Claude Desktop"]));
+    expect(timelineAuthors(mergeTimeline([change], [deploy, prefixed]))).toHaveLength(1);
+    // A person: the revision's bare id and the activity's `user:` id are one key too.
+    const person = changeEntry(rev(1, { author: { type: "human", id: "usr_9" } }));
+    const personDeploy = deployEntry(deployEvent("dep_3", "2026-12-04T10:07:00.000Z", { actor: { type: "human", id: "user:usr_9", displayId: "user:usr_9" } }));
+    expect(person.authorKey).toBe(personDeploy.authorKey);
   });
 
   it("never polls: the query has no refetchInterval", async () => {
@@ -142,37 +208,96 @@ describe("the timeline hook (AD-7)", () => {
       String(input).includes("/revisions") ? json({ revisions: [], hasMore: false }) : json({ events: [] }),
     );
     const client = newClient();
-    const { result } = renderHook(() => useTimeline("acme", {}), { wrapper: withClient(client) });
+    const { result } = renderHook(() => useTimeline("acme", {}, now), { wrapper: withClient(client) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    const query = client.getQueryCache().find({ queryKey: timelineKey("acme", {}) })!;
+    const query = client.getQueryCache().find({ queryKey: timelineKey("acme") })!;
     for (const observer of query.observers) expect(observer.options.refetchInterval).toBeFalsy();
   });
 });
 
-describe("the project WebSocket's revision and deploy frames invalidate the timeline", () => {
-  it("marks every filtered timeline and the audit log stale for revision, catchup, deploy and connected frames only", () => {
+describe("the project WebSocket's frames refresh the timeline once", () => {
+  const empty = { all: [], hasOlder: false };
+
+  it("revision and deploy frames mark the timeline and the audit log stale; other frames don't", () => {
     const client = newClient();
     const seed = () => {
-      client.setQueryData(timelineKey("acme", {}), { all: [], entries: [], authors: [], hasOlder: false });
-      client.setQueryData(timelineKey("acme", { type: "deploys" }), { all: [], entries: [], authors: [], hasOlder: false });
+      client.setQueryData(timelineKey("acme"), empty);
       client.setQueryData(auditKey("acme", 50), []);
     };
-    for (const type of ["revision", "catchup", "deploy", "connected"]) {
+    for (const frame of [{ type: "revision", revision: 9 }, { type: "deploy" }, { type: "connected", currentRevision: 9 }]) {
       seed();
-      invalidateTimelineOnFrame(client, "acme", type);
-      expect(client.getQueryState(timelineKey("acme", {}))?.isInvalidated, type).toBe(true);
-      expect(client.getQueryState(timelineKey("acme", { type: "deploys" }))?.isInvalidated, type).toBe(true);
-      expect(client.getQueryState(auditKey("acme", 50))?.isInvalidated, type).toBe(true);
+      invalidateTimelineOnFrame(client, "acme", frame);
+      expect(client.getQueryState(timelineKey("acme"))?.isInvalidated, frame.type).toBe(true);
+      expect(client.getQueryState(auditKey("acme", 50))?.isInvalidated, frame.type).toBe(true);
     }
-    for (const type of ["proposal", "telemetry", "log", undefined]) {
+    for (const frame of [{ type: "catchup", revisions: [] }, { type: "proposal" }, { type: "telemetry" }, { type: "log" }, null, "revision"]) {
       seed();
-      invalidateTimelineOnFrame(client, "acme", type);
-      expect(client.getQueryState(timelineKey("acme", {}))?.isInvalidated, String(type)).toBe(false);
+      invalidateTimelineOnFrame(client, "acme", frame);
+      expect(client.getQueryState(timelineKey("acme"))?.isInvalidated, JSON.stringify(frame)).toBe(false);
     }
-    expect(() => invalidateTimelineOnFrame(null, "acme", "revision")).not.toThrow();
+    expect(() => invalidateTimelineOnFrame(null, "acme", { type: "revision" })).not.toThrow();
   });
 
-  it("the live sync hook calls it for each frame", () => {
+  it("a reconnect (connected, then catchup) loads the timeline once, and not at all before the first load", async () => {
+    let requests = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      requests += 1;
+      return String(input).includes("/revisions") ? json({ revisions: [rev(1)], hasMore: false }) : json({ events: [] });
+    });
+    const client = newClient();
+    // Nothing cached yet: the frames leave the first load to the page.
+    invalidateTimelineOnFrame(client, "acme", { type: "connected", currentRevision: 1 });
+    expect(requests).toBe(0);
+    const { result } = renderHook(() => useTimeline("acme", {}, Date.now()), { wrapper: withClient(client) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(requests).toBe(2);
+    invalidateTimelineOnFrame(client, "acme", { type: "connected", currentRevision: 1 });
+    invalidateTimelineOnFrame(client, "acme", { type: "catchup", revisions: [] });
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    expect(requests).toBe(4);
+  });
+
+  it("the person's own revert refreshes once, whether its revision frame comes before or after the answer", async () => {
+    let requests = 0;
+    let latest = 1;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/revert") && init?.method === "POST") {
+        latest += 1;
+        return json({ revision: latest, semanticHash: "h", readiness: {} });
+      }
+      requests += 1;
+      if (url.includes("/revisions")) return json({ revisions: Array.from({ length: latest }, (_, i) => rev(latest - i)), hasMore: false });
+      return json({ events: [] });
+    });
+    const client = newClient();
+    const { result } = renderHook(() => ({ timeline: useTimeline("acme", {}, Date.now()), revert: useRevert("acme") }), { wrapper: withClient(client) });
+    await waitFor(() => expect(result.current.timeline.isSuccess).toBe(true));
+    const before = requests;
+
+    // The answer first, then the frame: one load.
+    await act(async () => {
+      await result.current.revert.mutateAsync({ targetRevision: 0, baseRevision: 1 });
+    });
+    invalidateTimelineOnFrame(client, "acme", { type: "revision", revision: 2 });
+    await waitFor(() => expect(result.current.timeline.data?.all.some((e) => e.id === "rev:2")).toBe(true));
+    await waitFor(() => expect(result.current.timeline.isFetching).toBe(false));
+    expect(requests - before).toBe(2);
+
+    // The frame first (it loads), then the answer: the answer adds no load.
+    const mid = requests;
+    latest = 3;
+    invalidateTimelineOnFrame(client, "acme", { type: "revision", revision: 3 });
+    await waitFor(() => expect(result.current.timeline.data?.all.some((e) => e.id === "rev:3")).toBe(true));
+    latest = 2;
+    await act(async () => {
+      await result.current.revert.mutateAsync({ targetRevision: 1, baseRevision: 2 });
+    });
+    await waitFor(() => expect(result.current.timeline.isFetching).toBe(false));
+    expect(requests - mid).toBe(2);
+  });
+
+  it("the live sync hook passes each frame to it", () => {
     signInAs("owner");
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
     const sockets: Array<{ emit: (frame: unknown) => void }> = [];
@@ -191,7 +316,7 @@ describe("the project WebSocket's revision and deploy frames invalidate the time
     }
     vi.stubGlobal("WebSocket", FakeSocket);
     const client = newClient();
-    client.setQueryData(timelineKey("acme", {}), { all: [], entries: [], authors: [], hasOlder: false });
+    client.setQueryData(timelineKey("acme"), empty);
     function Live() {
       useLiveProjectSync(true, { proposals: false });
       return null;
@@ -201,9 +326,9 @@ describe("the project WebSocket's revision and deploy frames invalidate the time
         <Live />
       </QueryClientProvider>,
     );
-    expect(client.getQueryState(timelineKey("acme", {}))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(timelineKey("acme"))?.isInvalidated).toBe(false);
     act(() => sockets[0]!.emit({ type: "deploy", project: "acme" }));
-    expect(client.getQueryState(timelineKey("acme", {}))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(timelineKey("acme"))?.isInvalidated).toBe(true);
   });
 });
 
@@ -317,40 +442,46 @@ function withTable(name: string): BlueprintState {
 }
 
 describe("the revision detail", () => {
-  const changes: TimelineChange[] = [changeEntry(rev(3)), changeEntry(rev(2)), changeEntry(rev(1))];
+  const changes: TimelineChange[] = [changeEntry(rev(4)), changeEntry(rev(3)), changeEntry(rev(2)), changeEntry(rev(1))];
 
   function renderDetail(
     role: StudioOrgRole,
     revision: number,
     fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
-    compare: number | null = null,
+    options: { compare?: number | null; latest?: number; focusHeading?: boolean } = {},
   ) {
     signInAs(role);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => fetchImpl(String(input), init));
     const client = newClient();
     const onReverted = vi.fn();
     const onCompare = vi.fn();
+    const onReviewLatest = vi.fn();
+    const onHeadingFocused = vi.fn();
     const change = changes.find((c) => c.revision === revision)!;
-    render(
+    const element = (latest: number) => (
       <RevisionDetail
         project="acme"
         change={change}
-        changes={changes}
-        latest={3}
-        compare={compare}
+        changes={changes.filter((c) => c.revision <= latest)}
+        latest={latest}
+        compare={options.compare ?? null}
         onCompare={onCompare}
         onReverted={onReverted}
+        onReviewLatest={onReviewLatest}
+        focusHeading={options.focusHeading ?? false}
+        onHeadingFocused={onHeadingFocused}
         userId="usr_1"
         now={Date.parse("2026-12-04T10:10:00.000Z")}
-      />,
-      { wrapper: withClient(client) },
+      />
     );
-    return { client, onReverted, onCompare };
+    const view = render(element(options.latest ?? 3), { wrapper: withClient(client) });
+    return { client, onReverted, onCompare, onReviewLatest, onHeadingFocused, setLatest: (latest: number) => view.rerender(element(latest)) };
   }
 
   const addsTable = json({ project: "acme", fromRevision: 2, toRevision: 3, diff: computeSemanticDiff(createEmptyBlueprint("acme"), withTable("invoices")) });
   const removesTable = () =>
     json({ project: "acme", fromRevision: 3, toRevision: 1, diff: computeSemanticDiff(withTable("invoices"), createEmptyBlueprint("acme")) });
+  const revertBodies = (bodies: string[]) => bodies.map((b) => JSON.parse(b) as unknown);
 
   it("shows what the change did in plain words, and Undo on the latest revision", async () => {
     renderDetail("builder", 3, async () => addsTable.clone());
@@ -370,20 +501,50 @@ describe("the revision detail", () => {
     });
     fireEvent.click(screen.getByTestId("history-undo"));
     await waitFor(() => expect(onReverted).toHaveBeenCalledWith(4));
-    expect(JSON.parse(bodies[0]!)).toEqual({ targetRevision: 2, baseRevision: 3 });
+    expect(revertBodies(bodies)).toEqual([{ targetRevision: 2, baseRevision: 3 }]);
   });
 
-  it("a refusal shows the conflict card: the copy's sentence, Try again, and the code under Details", async () => {
-    renderDetail("builder", 3, async (url) =>
-      url.endsWith("/revert") ? json({ error: { code: "CONFLICT", message: "Base revision 3 does not match current revision 4" } }, 409) : addsTable.clone(),
-    );
+  it("a conflict shows the card with Review the latest change: it sends nothing again, even after a newer revision arrives", async () => {
+    const bodies: string[] = [];
+    const { onReviewLatest, setLatest } = renderDetail("builder", 3, async (url, init) => {
+      if (url.endsWith("/revert")) {
+        bodies.push(String(init?.body));
+        return json({ error: { code: "CONFLICT", message: "Base revision 3 does not match current revision 4" } }, 409);
+      }
+      return addsTable.clone();
+    });
     fireEvent.click(screen.getByTestId("history-undo"));
     const card = await screen.findByTestId("history-conflict");
     expect(card?.textContent).toContain("This change wasn't undone.");
     expect(card?.textContent).toContain("Someone else changed the project at the same time.");
     expect(card.getAttribute("data-code")).toBe("CONFLICT: Base revision 3 does not match current revision 4");
     expect(card.querySelector("details")?.textContent).toContain("CONFLICT");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // The teammate's revision 4 reaches the page; the card's action still only asks the page to show it.
+    setLatest(4);
+    fireEvent.click(screen.getByRole("button", { name: "Review the latest change" }));
+    expect(onReviewLatest).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId("history-conflict")).toBeNull());
+    expect(revertBodies(bodies)).toEqual([{ targetRevision: 2, baseRevision: 3 }]);
+  });
+
+  it("any other refusal's Try again sends exactly what was sent, never a newer base", async () => {
+    const bodies: string[] = [];
+    renderDetail("builder", 3, async (url, init) => {
+      if (url.endsWith("/revert")) {
+        bodies.push(String(init?.body));
+        return json({ error: { code: "REQUEST_FAILED", message: "upstream timeout" } }, 503);
+      }
+      return addsTable.clone();
+    });
+    fireEvent.click(screen.getByTestId("history-undo"));
+    await screen.findByTestId("history-conflict");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(revertBodies(bodies)).toEqual([
+      { targetRevision: 2, baseRevision: 3 },
+      { targetRevision: 2, baseRevision: 3 },
+    ]);
   });
 
   it("Revert to this on an older revision asks first, naming what changes", async () => {
@@ -404,7 +565,47 @@ describe("the revision detail", () => {
     expect(bodies).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Revert to revision 1" }));
     await waitFor(() => expect(onReverted).toHaveBeenCalledWith(4));
-    expect(JSON.parse(bodies[0]!)).toEqual({ targetRevision: 1, baseRevision: 3 });
+    expect(revertBodies(bodies)).toEqual([{ targetRevision: 1, baseRevision: 3 }]);
+  });
+
+  it("a newer revision arriving while the confirm is open says so, and sends nothing until it is opened again", async () => {
+    const bodies: string[] = [];
+    const urls: string[] = [];
+    const { setLatest } = renderDetail("builder", 1, async (url, init) => {
+      urls.push(url);
+      if (url.endsWith("/revert")) {
+        bodies.push(String(init?.body));
+        return json({ project: "acme", revision: 5, state: {}, semanticHash: "h", readiness: {} });
+      }
+      if (url.includes("to=1")) return removesTable();
+      return addsTable.clone();
+    });
+    await waitFor(() => expect(screen.getByTestId("history-revert").getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(screen.getByTestId("history-revert"));
+    await screen.findByRole("dialog", { name: "Go back to revision 1?" });
+    setLatest(4);
+    const stale = await screen.findByTestId("history-revert-stale");
+    expect(stale.textContent).toContain("Someone made a new change (revision 4) while this was open.");
+    expect(screen.queryByRole("button", { name: "Revert to revision 1" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(bodies).toEqual([]);
+    // Opened again: it names the change from revision 4 and sends revision 4 as the base.
+    await waitFor(() => expect(screen.getByTestId("history-revert").getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(screen.getByTestId("history-revert"));
+    await screen.findByRole("dialog", { name: "Go back to revision 1?" });
+    expect(urls).toContain("/api/projects/acme/diff?from=4&to=1");
+    fireEvent.click(screen.getByRole("button", { name: "Revert to revision 1" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(revertBodies(bodies)).toEqual([{ targetRevision: 1, baseRevision: 4 }]);
+  });
+
+  it("takes focus on its heading when asked (after a revert), and says it did", async () => {
+    const { onHeadingFocused } = renderDetail("builder", 3, async () => addsTable.clone(), { focusHeading: true });
+    const heading = screen.getByTestId("history-detail-title");
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(heading);
+    expect(onHeadingFocused).toHaveBeenCalledTimes(1);
   });
 
   it("a viewer sees Undo disabled, with the role helper's reason", async () => {
@@ -423,7 +624,7 @@ describe("the revision detail", () => {
         urls.push(url);
         return addsTable.clone();
       },
-      1,
+      { compare: 1 },
     );
     await waitFor(() => expect(screen.getByTestId("history-compare-diff")?.textContent).toContain("Adds the table Invoices."));
     expect(screen.getByTestId("history-compare")?.textContent).toContain("From revision 1 to revision 3");
@@ -443,15 +644,15 @@ describe("the revert request", () => {
     await expect(revertProject("acme", 9, 4)).rejects.toMatchObject({ code: "VALIDATION_FAILED", status: 422, message: "targetRevision 9 must be below 4" });
   });
 
-  it("invalidates the timeline once it settles", async () => {
+  it("refreshes the timeline once it succeeds; a refusal changes nothing", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ project: "acme", revision: 4, state: {}, semanticHash: "h", readiness: {} }));
     const client = newClient();
-    client.setQueryData(timelineKey("acme", {}), { all: [], entries: [], authors: [], hasOlder: false });
+    client.setQueryData(timelineKey("acme"), { all: [], hasOlder: false });
     const { result } = renderHook(() => useRevert("acme"), { wrapper: withClient(client) });
     await act(async () => {
       await result.current.mutateAsync({ targetRevision: 2, baseRevision: 3 });
     });
-    expect(client.getQueryState(timelineKey("acme", {}))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(timelineKey("acme"))?.isInvalidated).toBe(true);
   });
 });
 
@@ -496,5 +697,87 @@ describe("the retention settings, moved in unchanged", () => {
     expect((screen.getByTestId("retention-run-days-input") as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByTestId("retention-settings-save-button").getAttribute("aria-disabled")).toBe("true");
     expect(screen.getAllByText("Viewers can't change data retention. Ask an owner, admin or builder.").length).toBeGreaterThan(0);
+  });
+});
+
+describe("the audit log tab", () => {
+  const entry = (i: number) => ({
+    id: `a${i}`,
+    ts: "2026-12-04T10:00:00.000Z",
+    createdAt: "2026-12-04T10:00:00.000Z",
+    orgId: "org_1",
+    projectId: "acme",
+    actor: "user:usr_1",
+    actorType: "human",
+    actorId: "usr_1",
+    action: "project.ops",
+    targetRef: null,
+    metadata: {},
+    ipHash: "",
+  });
+
+  it("a Show more that fails keeps the entries already shown, with the failure and Try again under them", async () => {
+    signInAs("builder");
+    let failNext = false;
+    const limits: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const limit = new URL(String(input), "http://x").searchParams.get("limit") ?? "";
+      limits.push(limit);
+      if (failNext) return json({ error: { code: "REQUEST_FAILED", message: "upstream timeout" } }, 503);
+      return json({ auditLogs: Array.from({ length: Number(limit) }, (_, i) => entry(i)) });
+    });
+    render(<AuditLogTab project="acme" userId="usr_1" now={Date.parse("2026-12-04T10:10:00.000Z")} />, { wrapper: withClient(newClient()) });
+    await waitFor(() => expect(screen.getAllByTestId("history-audit-entry")).toHaveLength(50));
+    failNext = true;
+    fireEvent.click(screen.getByTestId("history-audit-more"));
+    const inline = await screen.findByTestId("history-audit-more-error");
+    expect(inline.textContent).toContain("Try again");
+    expect(screen.getAllByTestId("history-audit-entry")).toHaveLength(50);
+    expect(screen.queryByTestId("history-audit-more")).toBeNull();
+    failNext = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getAllByTestId("history-audit-entry")).toHaveLength(100));
+    expect(screen.queryByTestId("history-audit-more-error")).toBeNull();
+    expect(limits[0]).toBe("50");
+    expect(limits.at(-1)).toBe("100");
+  });
+});
+
+describe("the page's tabs control a tab panel", () => {
+  it("renders the selected tab's content as a tabpanel labelled by its tab and controlled by it", () => {
+    render(
+      <PageHeader
+        title="History"
+        tabs={{
+          label: "History",
+          value: "audit",
+          onValueChange: () => undefined,
+          items: [
+            { value: "timeline", label: "Timeline" },
+            { value: "audit", label: "Audit log" },
+          ],
+          panel: <p>Audit content</p>,
+        }}
+      />,
+    );
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.textContent).toBe("Audit content");
+    const tab = screen.getByRole("tab", { name: "Audit log" });
+    expect(tab.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
+  });
+
+  it("without a panel, the header is as it was: tabs only", () => {
+    render(<PageHeader title="Inbox" tabs={{ label: "Inbox", value: "a", onValueChange: () => undefined, items: [{ value: "a", label: "A" }] }} />);
+    expect(screen.getByRole("tab", { name: "A" })).toBeTruthy();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+  });
+});
+
+describe("an author named only in the URL", () => {
+  it("is named from its key, so the filter can keep it", () => {
+    expect(authorKeyName("agent:Claude Desktop", "usr_1")).toBe("Claude Desktop");
+    expect(authorKeyName("user:usr_1", "usr_1")).toBe("You");
+    expect(authorKeyName("user:usr_7", "usr_1")).toBe("usr_7");
   });
 });

@@ -1,27 +1,33 @@
 // Story 8.7: History as one timeline. Every row of the plan's I/O matrix: the timeline (changes and deploys in one list,
 // newest first; each row its author, plain title, type and time), the author, type and time filters in the URL (a
-// reload keeps them, an unknown value is dropped), a selected row's plain diff with the selection in the path (a reload
-// restores it; an unknown revision says so), Revert to this on an older revision (a confirm naming what changes, then a
-// new revision at the top), Undo on the latest only, the conflict card when the server refuses, compare any two (the
-// same revision twice is prevented), the audit log tab, a viewer (Revert and Undo disabled with the reason; retention per
-// its gate), the arrow keys, and the loading, error and empty states. Axe and the tells run on the page in each state.
+// reload keeps them; an author the timeline doesn't list is kept and says so; an unknown value is dropped), a selected
+// row's plain diff with the selection in the path (a reload restores it; leading zeros are corrected; an unknown
+// revision says so), Revert to this on an older revision (a confirm naming what changes, then a new revision at the top,
+// its heading focused), Undo on the latest only, a real conflict (a teammate's revision lands between load and Undo:
+// the card offers Review the latest change, nothing is sent again, and the teammate's revision survives), compare any
+// two (the same revision twice is prevented), the audit log tab, a viewer (Revert and Undo disabled with the reason;
+// retention per its gate), the arrow keys, and the loading, error and empty states. Axe and the tells run on the page in
+// each state.
 //
-// The deploys come from the activity endpoint's deploy events. A local deploy needs a Cloudflare account, so this spec
-// answers that one request with a deploy event of its own (the revisions, the diffs and the reverts are the real server).
+// The deploy is real: the agent deploys revision 2 to preview through the deploy endpoint (the e2e backend's deploy
+// client is the in-memory fake), and the timeline reads it from the real activity endpoint.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { e2eProjectToken } from "./project-token.ts";
+import { e2eOwnerApi, e2eProjectToken } from "./project-token.ts";
 import { countTells, measureTells } from "./tells.ts";
 
 const API = "http://127.0.0.1:8787";
-const PROJECT = `history-${Date.now().toString(36)}`;
-const EMPTY_PROJECT = `history-empty-${Date.now().toString(36)}`;
+const STAMP = Date.now().toString(36);
+const PROJECT = `history-${STAMP}`;
+const EMPTY_PROJECT = `history-empty-${STAMP}`;
+const CONFLICT_PROJECT = `history-conflict-${STAMP}`;
 const VIEW = '[data-testid="view-history"]';
 /** The project's activity (the timeline's deploys) and revisions requests, matched by path whatever their query. */
 const ACTIVITY = (url: URL) => url.pathname === `/api/projects/${PROJECT}/activity`;
 const REVISIONS = (url: URL) => url.pathname === `/api/projects/${PROJECT}/revisions`;
-const DEPLOY_ID = "dep_e2e_history";
+/** A Cloudflare token the e2e backend's fake deploy client accepts. */
+const CF_TOKEN = "cf_scoped_valid_token_e2e_story87_8899";
 
 const path = (page: Page) => new URL(page.url()).pathname;
 const param = (page: Page, key: string) => new URL(page.url()).searchParams.get(key);
@@ -36,83 +42,90 @@ async function signIn(page: Page, url: string, who: { email: string; password: s
   await expect(page.getByTestId("studio-shell").or(page.getByTestId("not-found-page"))).toBeVisible({ timeout: 15_000 });
 }
 
+/** A change by Alice (the signed-in page's session). */
+async function humanOps(page: Page, project: string, summary: string, ops: unknown[]) {
+  const res = await page.request.post(`/api/projects/${project}/ops`, { data: { summary, ops } });
+  expect(res.ok(), await res.text()).toBe(true);
+}
+
+/** A change by Claude Desktop (the project's agent token). */
+async function agentOps(project: string, token: string, summary: string, ops: unknown[]) {
+  const res = await fetch(`${API}/api/projects/${project}/ops`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ mode: "apply", summary, ops }),
+  });
+  expect(res.ok, await res.text()).toBe(true);
+}
+
+const table = (opId: string, name: string, field: string) => ({
+  opId,
+  type: "add_entity",
+  entity: { name, workspaceScoped: true, fields: [{ name: field, type: "text", required: true }] },
+});
+
 interface Seeded {
-  /** When revision 2 and revision 3 were made, for a deploy between them. */
-  deployAt: string;
+  /** The deploy of revision 2 to preview, made by Claude Desktop. */
+  deployId: string;
 }
 
 let seeded: Seeded | null = null;
 /**
  * The spec's project in Acme (so the seeded viewer sees it too): Alice adds the invoices table (r1), Claude Desktop adds
- * a workflow (r2), Alice adds the customers table (r3). An empty project beside it.
+ * a workflow (r2) and deploys it to preview, Alice adds the customers table (r3). An empty project beside it.
  */
 async function seed(page: Page): Promise<Seeded> {
   if (seeded) return seeded;
   await e2eProjectToken(EMPTY_PROJECT);
   const token = await e2eProjectToken(PROJECT);
-  const human = async (summary: string, ops: unknown[]) => {
-    const res = await page.request.post(`/api/projects/${PROJECT}/ops`, { data: { summary, ops } });
-    expect(res.ok(), await res.text()).toBe(true);
-  };
-  await human("Add the invoices table", [
-    { opId: "h-1", type: "add_entity", entity: { name: "invoices", workspaceScoped: true, fields: [{ name: "title", type: "text", required: true }] } },
+  // The bricks that handle the tables, so the project is ready to deploy.
+  await humanOps(page, PROJECT, "Add the invoices table", [
+    table("h-1", "invoices", "title"),
+    { opId: "h-1b", type: "enable_brick", brickId: "multi-workspace", config: {} },
+    { opId: "h-1c", type: "enable_brick", brickId: "dynamic-entities", config: {} },
   ]);
-  const agent = await fetch(`${API}/api/projects/${PROJECT}/ops`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      mode: "apply",
-      summary: "Add the billing workflow",
-      ops: [
-        {
-          opId: "h-2",
-          type: "add_workflow",
-          workflow: {
-            id: "wf-billing",
-            name: "Invoice Billing Flow",
-            nodes: [{ id: "node-trigger", type: "trigger.manual", label: "Manual Trigger", data: {} }],
-            edges: [],
-          },
-        },
-      ],
-    }),
-  });
-  expect(agent.ok, await agent.text()).toBe(true);
-  // A deploy of revision 2, between revision 2 and revision 3.
-  await new Promise((done) => setTimeout(done, 1_100));
-  const deployAt = new Date().toISOString();
-  await new Promise((done) => setTimeout(done, 1_100));
-  await human("Add the customers table", [
-    { opId: "h-3", type: "add_entity", entity: { name: "customers", workspaceScoped: true, fields: [{ name: "email", type: "text", required: true }] } },
-  ]);
-  seeded = { deployAt };
-  return seeded;
-}
-
-/** Answers the timeline's deploy request with one deploy of revision 2 to production, by Alice. */
-async function stubDeploys(page: Page, at: string) {
-  await page.route(ACTIVITY, (route) =>
-    route.fulfill({
-      json: {
-        project: PROJECT,
-        total: 1,
-        filters: { author: "all", type: "deploy", window: "all" },
-        events: [
-          {
-            id: `deploy_${DEPLOY_ID}`,
-            type: "deploy",
-            action: "environment.deploy",
-            project: PROJECT,
-            revision: 2,
-            timestamp: at,
-            actor: { type: "human", id: "alice-deployer", displayId: "user:alice-deployer" },
-            summary: "Deployed r2 to production [succeeded]",
-            details: { deployId: DEPLOY_ID, env: "production", status: "succeeded" },
-          },
-        ],
+  await agentOps(PROJECT, token, "Add the billing workflow", [
+    {
+      opId: "h-2",
+      type: "add_workflow",
+      workflow: {
+        id: "wf-billing",
+        name: "Invoice Billing Flow",
+        nodes: [{ id: "node-trigger", type: "trigger.manual", label: "Manual Trigger", data: {} }],
+        edges: [],
       },
-    }),
-  );
+    },
+  ]);
+  // A real deploy of revision 2 to preview, by the agent, between revision 2 and revision 3.
+  const orgs = (await e2eOwnerApi("/api/orgs", undefined, "GET")).body as { orgs?: Array<{ id: string; slug?: string }> };
+  const acme = orgs.orgs?.find((o) => o.slug === "acme") ?? orgs.orgs?.[0];
+  expect(acme, "Alice's org").toBeTruthy();
+  const saved = await e2eOwnerApi(`/api/orgs/${acme!.id}/cloudflare-tokens/verify-and-save`, {
+    token: CF_TOKEN,
+    accountName: "E2E Story 8.7 Account",
+    projectId: PROJECT,
+  });
+  expect(saved.status, JSON.stringify(saved.body)).toBeLessThan(300);
+  await new Promise((done) => setTimeout(done, 1_100));
+  // An agent's deploy waits for a person's approval (AD-V8): the agent asks, Alice approves, the agent deploys.
+  const deploy = (body: Record<string, unknown>) =>
+    fetch(`${API}/api/projects/${PROJECT}/environments/preview/deploy`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const asked = (await (await deploy({})).json()) as { error?: { code?: string; approvalId?: string } };
+  expect(asked.error?.code, JSON.stringify(asked)).toBe("APPROVAL_REQUIRED");
+  const approved = await e2eOwnerApi(`/api/projects/${PROJECT}/approvals/${asked.error!.approvalId}/approve`, {});
+  expect(approved.status, JSON.stringify(approved.body)).toBeLessThan(300);
+  const deployed = await deploy({ approvalId: asked.error!.approvalId });
+  const deployBody = (await deployed.json()) as { deployId?: string; revision?: number };
+  expect(deployed.ok, JSON.stringify(deployBody)).toBe(true);
+  expect(deployBody.revision).toBe(2);
+  await new Promise((done) => setTimeout(done, 1_100));
+  await humanOps(page, PROJECT, "Add the customers table", [table("h-3", "customers", "email")]);
+  seeded = { deployId: String(deployBody.deployId) };
+  return seeded;
 }
 
 const list = (page: Page) => page.locator(VIEW).getByRole("listbox", { name: "Changes and deploys" });
@@ -144,8 +157,7 @@ test.describe("Story 8.7: History as one timeline", () => {
   test("one timeline; filter by author; revert to an earlier revision; undo; compare two; the audit log; reload on a row", async ({ page }) => {
     test.setTimeout(180_000);
     await signIn(page, `/p/${PROJECT}/overview`);
-    const { deployAt } = await seed(page);
-    await stubDeploys(page, deployAt);
+    const { deployId } = await seed(page);
 
     // The sidebar's History item opens the page.
     await page.goto(`/p/${PROJECT}/overview`);
@@ -153,40 +165,53 @@ test.describe("Story 8.7: History as one timeline", () => {
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/history`);
     await expect(page.getByTestId("sidebar-item-history")).toHaveAttribute("aria-current", "page");
 
-    // One list, newest first: each row its plain title, type, author, revision and age.
+    // One list, newest first: each row its plain title, type, author, revision and age. The deploy is the real one.
     await expect(rows(page)).toHaveCount(4, { timeout: 15_000 });
     await expect(rows(page).nth(0)).toContainText("Add the customers data table");
     await expect(rows(page).nth(0)).toContainText("Change · You · revision 3");
     await expect(rows(page).nth(0)).toContainText(/Just now|\d+ min ago/);
-    await expect(rows(page).nth(1)).toContainText("Deployed revision 2 to production");
-    await expect(rows(page).nth(1)).toContainText("Deploy · alice-deployer");
+    await expect(rows(page).nth(1)).toContainText("Deployed revision 2 to preview");
+    await expect(rows(page).nth(1)).toContainText("Deploy · Claude Desktop");
     await expect(rows(page).nth(2)).toContainText("Add the Invoice Billing Flow workflow");
     await expect(rows(page).nth(2)).toContainText("Change · Claude Desktop · revision 2");
     await expect(rows(page).nth(3)).toContainText("Add the invoices data table");
+    // The timeline's content is the tab panel the Timeline tab controls.
+    const panel = page.locator(VIEW).getByRole("tabpanel");
+    await expect(panel).toHaveAttribute("aria-labelledby", (await page.locator(VIEW).getByRole("tab", { name: "Timeline" }).getAttribute("id")) ?? "");
     await expectAxeClean(page);
     await expectNoTells(page);
 
-    // Filter by author: the URL holds it, a reload keeps it.
-    await pick(page, "Author", "Claude Desktop");
+    // Filter by author: the agent's revision and its deploy are one author (one entry in the filter); the URL holds it,
+    // a reload keeps it.
+    await page.locator(VIEW).getByRole("combobox", { name: "Author" }).click();
+    await expect(page.getByRole("option", { name: "Claude Desktop", exact: true })).toHaveCount(1);
+    await page.getByRole("option", { name: "Claude Desktop", exact: true }).click();
     await expect.poll(() => param(page, "author")).toBe("agent:Claude Desktop");
-    await expect(rows(page)).toHaveCount(1);
-    await expect(rows(page).nth(0)).toContainText("revision 2");
+    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page).nth(0)).toContainText("Deployed revision 2 to preview");
+    await expect(rows(page).nth(1)).toContainText("revision 2");
     await page.reload();
-    await expect(rows(page)).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows(page)).toHaveCount(2, { timeout: 15_000 });
     await expect(page.locator(VIEW).getByRole("combobox", { name: "Author" })).toContainText("Claude Desktop");
-    // An author the timeline does not know is dropped from the URL.
+    // An author the timeline doesn't list is kept, and says so; an unknown value is dropped.
     await page.goto(`/p/${PROJECT}/history?author=agent%3ANobody&since=bogus`);
-    await expect(rows(page)).toHaveCount(4, { timeout: 15_000 });
+    const empty = page.locator(`${VIEW} [data-slot="empty-state"]`);
+    await expect(empty).toContainText("Nobody has no changes or deploys in the history.", { timeout: 15_000 });
+    await expect.poll(() => new URL(page.url()).search).toBe("?author=agent%3ANobody");
+    await expect(page.locator(VIEW).getByRole("combobox", { name: "Author" })).toContainText("Nobody");
+    await empty.getByRole("button", { name: "Clear filters" }).click();
     await expect.poll(() => new URL(page.url()).search).toBe("");
+    await expect(rows(page)).toHaveCount(4, { timeout: 15_000 });
 
     // Type: deploys only; the deploy row is selected by `?deploy=`, and leads to its revision.
     await pick(page, "Type", "Deploys");
     await expect.poll(() => param(page, "type")).toBe("deploys");
     await expect(rows(page)).toHaveCount(1);
     await rows(page).nth(0).click();
-    await expect.poll(() => param(page, "deploy")).toBe(DEPLOY_ID);
+    await expect.poll(() => param(page, "deploy")).toBe(deployId);
     await expect(page.getByTestId("history-detail")).toHaveAttribute("data-kind", "deploy");
-    await expect(page.getByTestId("history-detail-title")).toHaveText("Deployed revision 2 to production");
+    await expect(page.getByTestId("history-detail-title")).toHaveText("Deployed revision 2 to preview");
+    await expect(page.getByTestId("history-detail-author")).toHaveText("Claude Desktop");
     await page.getByTestId("history-show-revision").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/history/2`);
     expect(param(page, "deploy")).toBeNull();
@@ -198,13 +223,15 @@ test.describe("Story 8.7: History as one timeline", () => {
     await pick(page, "Time", "Any time");
     await expect.poll(() => param(page, "since")).toBeNull();
 
-    // The selected row's plain diff; Undo is not offered on an older revision.
-    await revisionRow(page, 1).click();
+    // A revision written with leading zeros is the same revision: the path is corrected.
+    await page.goto(`/p/${PROJECT}/history/0001`);
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/history/1`);
+
+    // The selected row's plain diff; Undo is not offered on an older revision.
     await expect(page.getByTestId("history-detail-diff")).toContainText("Adds the table Invoices", { timeout: 15_000 });
     await expect(page.getByTestId("history-undo")).toHaveCount(0);
 
-    // Revert to this: a confirm naming what changes, then a new revision at the top, selected.
+    // Revert to this: a confirm naming what changes, then a new revision at the top, selected, its heading focused.
     const before = await envRevision(page);
     expect(before).toBe(3);
     await page.getByTestId("history-revert").click();
@@ -216,6 +243,7 @@ test.describe("Story 8.7: History as one timeline", () => {
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r4", { timeout: 15_000 });
     await expect(rows(page).nth(0)).toContainText("Went back to revision 1", { timeout: 15_000 });
     await expect(page.getByTestId("history-detail")).toHaveAttribute("data-revision", "4");
+    await expect(page.getByTestId("history-detail-title")).toBeFocused();
     await expect(page.getByTestId("history-announcement")).toHaveText("Revision 4 created.");
     const state = (await (await page.request.get(`/api/projects/${PROJECT}`)).json()) as { state: { entities: Array<{ name: string }> } };
     expect(state.state.entities.map((e) => e.name)).toEqual(["invoices"]);
@@ -225,6 +253,8 @@ test.describe("Story 8.7: History as one timeline", () => {
     await expect.poll(() => path(page), { timeout: 15_000 }).toBe(`/p/${PROJECT}/history/5`);
     await expect(rows(page).nth(0)).toContainText("Went back to revision 3", { timeout: 15_000 });
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r5", { timeout: 15_000 });
+    await expect(page.getByTestId("history-detail-title")).toBeFocused();
+    await expect(page.getByTestId("history-announcement")).toHaveText("Revision 5 created.");
 
     // Compare any two: the same revision is not offered; one in the URL is dropped.
     await page.locator(VIEW).getByRole("combobox", { name: "Compare with" }).click();
@@ -266,40 +296,75 @@ test.describe("Story 8.7: History as one timeline", () => {
     const audit = page.getByTestId("history-audit");
     await expect(audit.locator('[data-action="project.revert"]').first()).toContainText("Went back to an earlier revision", { timeout: 15_000 });
     await expect(audit.locator('[data-action="project.revert"]').first()).toContainText("project.revert");
+    const auditTab = page.locator(VIEW).getByRole("tab", { name: "Audit log" });
+    await expect(page.locator(VIEW).getByRole("tabpanel")).toHaveAttribute("aria-labelledby", (await auditTab.getAttribute("id")) ?? "");
     await page.reload();
     await expect(page.getByTestId("history-audit")).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator(VIEW).getByRole("tab", { name: "Audit log" })).toHaveAttribute("aria-selected", "true");
+    await expect(auditTab).toHaveAttribute("aria-selected", "true");
     await expectAxeClean(page);
     await expectNoTells(page);
   });
 
-  test("a refused revert shows the conflict card; the loading and error states; the empty history teaches", async ({ page }) => {
+  test("a real conflict: a teammate's revision lands between load and Undo; nothing is sent again and the teammate's revision survives", async ({ page }) => {
     test.setTimeout(150_000);
-    await signIn(page, `/p/${PROJECT}/overview`);
-    const { deployAt } = await seed(page);
-    await stubDeploys(page, deployAt);
+    await signIn(page, `/p/${CONFLICT_PROJECT}/overview`);
+    const token = await e2eProjectToken(CONFLICT_PROJECT);
+    await humanOps(page, CONFLICT_PROJECT, "Add the invoices table", [table("c-1", "invoices", "title")]);
+    await humanOps(page, CONFLICT_PROJECT, "Add the customers table", [table("c-2", "customers", "email")]);
 
-    // A refusal: the conflict card with the copy's sentence and the code under Details; nothing changes.
-    await page.goto(`/p/${PROJECT}/history`);
-    await expect(rows(page).first()).toBeVisible({ timeout: 15_000 });
-    await rows(page).nth(0).click();
-    await expect(page.getByTestId("history-undo")).toBeVisible();
-    const latest = await envRevision(page);
-    await page.route(`**/api/projects/${PROJECT}/revert`, (route) =>
-      route.fulfill({ status: 409, json: { error: { code: "CONFLICT", message: `Base revision ${latest} does not match current revision ${latest + 1}` } } }),
-    );
+    // This tab's live updates are held back while the teammate commits, so it still shows revision 2 when the person
+    // presses Undo: the server sees a stale base and refuses. Nothing about the refusal is stubbed.
+    let hold = false;
+    await page.routeWebSocket(/\/api\/projects\/[^/]+\/ws/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        if (!hold) ws.send(message);
+      });
+    });
+    const reverts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === `/api/projects/${CONFLICT_PROJECT}/revert`) reverts.push(request.postData() ?? "");
+    });
+
+    await page.goto(`/p/${CONFLICT_PROJECT}/history/2`);
+    await expect(page.getByTestId("history-undo")).toBeVisible({ timeout: 15_000 });
+    hold = true;
+    await agentOps(CONFLICT_PROJECT, token, "Add the receipts table", [table("c-3", "receipts", "amount")]);
+
     await page.getByTestId("history-undo").click();
     const card = page.getByTestId("history-conflict");
-    await expect(card).toContainText("This change wasn't undone.");
-    await expect(card).toContainText("Someone else changed the project at the same time. Review the latest version, then make your change again.");
-    await expect(card.getByText("CONFLICT", { exact: false })).toBeHidden();
-    await card.getByText("Details").click();
-    await expect(card.locator("details code")).toContainText("CONFLICT");
-    await expect(card.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(card).toContainText("This change wasn't undone.", { timeout: 15_000 });
+    await expect(card).toContainText("Someone else changed the project at the same time.");
+    await expect(card).toHaveAttribute("data-code", /^CONFLICT/);
+    await expect(card.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expectAxeClean(page);
     await expectNoTells(page);
-    await page.unroute(`**/api/projects/${PROJECT}/revert`);
-    expect(await envRevision(page)).toBe(latest);
+
+    // Review the latest change: the timeline is read again and the teammate's revision is shown, focused. Nothing is sent.
+    hold = false;
+    await card.getByRole("button", { name: "Review the latest change" }).click();
+    await expect.poll(() => path(page), { timeout: 15_000 }).toBe(`/p/${CONFLICT_PROJECT}/history/3`);
+    await expect(page.getByTestId("history-detail")).toHaveAttribute("data-revision", "3");
+    await expect(page.getByTestId("history-detail-author")).toHaveText("Claude Desktop");
+    await expect(page.getByTestId("history-detail-title")).toBeFocused();
+    await expect(page.getByTestId("history-announcement")).toHaveText("Revision 3 is the latest change.");
+    await expect(page.getByTestId("history-conflict")).toHaveCount(0);
+    expect(reverts.map((body) => JSON.parse(body) as unknown)).toEqual([{ targetRevision: 1, baseRevision: 2 }]);
+
+    // The teammate's revision survives: it is still the latest, and its table is in the project.
+    const revisions = (await (await page.request.get(`/api/projects/${CONFLICT_PROJECT}/revisions?limit=5`)).json()) as {
+      revisions: Array<{ revision: number; author: { client?: string } }>;
+    };
+    expect(revisions.revisions[0]).toMatchObject({ revision: 3, author: { client: "Claude Desktop" } });
+    const state = (await (await page.request.get(`/api/projects/${CONFLICT_PROJECT}`)).json()) as { state: { entities: Array<{ name: string }> } };
+    expect(state.state.entities.map((e) => e.name).sort()).toEqual(["customers", "invoices", "receipts"]);
+  });
+
+  test("the loading and error states; the empty history teaches", async ({ page }) => {
+    test.setTimeout(150_000);
+    await signIn(page, `/p/${PROJECT}/overview`);
+    await seed(page);
 
     // Loading, then an error with Retry and Details, then the list.
     let release: () => void = () => undefined;

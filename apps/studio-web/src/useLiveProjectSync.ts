@@ -168,7 +168,7 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
           // Story 8.7 (AD-7): revision and deploy frames make History load its timeline again.
-          invalidateTimelineOnFrame(queryClientRef.current, activeProjectId, frame.type);
+          invalidateTimelineOnFrame(queryClientRef.current, activeProjectId, frame);
           if (frame.type === "connected") {
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();

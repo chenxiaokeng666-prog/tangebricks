@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import type { Op } from "@tangebricks/blueprint";
 import { fetchActivityEvents, fetchRevisionHistory } from "../api.ts";
 import type { ActivityFeedEventPayload } from "../api.ts";
@@ -7,15 +8,16 @@ import type { RevisionSummary } from "../types.ts";
 
 // Story 8.7 (AD-7; EXPERIENCE.md History): a project's history as one timeline. The changes (revisions, from the
 // revisions endpoint, with their ops) and the deploys (the activity endpoint's deploy events) are merged into one list,
-// newest first. The key is `['p', projectId, 'timeline', filters]`; the filters (author, type, time) are applied to the
-// merged list, so every filtered view also knows the full list (the author choices, a selected row a filter hides). No
-// polling: the project WebSocket's `revision` and `deploy` frames invalidate every timeline key
+// newest first, and cached once per project under `['p', projectId, 'timeline']`. The filters (author, type, time) are
+// derived from that one cached list when it is read (`select`), with the clock the caller passes, so a filter change
+// never refetches and no time is baked into the cache; every filtered view also knows the full list (the author
+// choices, a selected row a filter hides). No polling: the project WebSocket's frames invalidate it
 // (`invalidateTimelineOnFrame`). History reads it, and Overview's Recent activity reuses it (story 8.8).
 
-/** The newest revisions the timeline loads (the server pages revisions; older ones are not listed). */
-const TIMELINE_REVISIONS = 200;
-/** The newest deploys the timeline loads. */
-const TIMELINE_DEPLOYS = 200;
+/** The most revisions the server returns in one request: blueprint-do clamps `limit` to 100. */
+export const TIMELINE_REVISIONS = 100;
+/** The most deploys the activity endpoint returns: it reads the newest 100 deployments. */
+const TIMELINE_DEPLOYS = 100;
 
 export interface TimelineActor {
   type: "human" | "agent";
@@ -67,15 +69,19 @@ export interface TimelineFilters {
   since?: TimelineSince;
 }
 
-export interface Timeline {
-  /** Every entry loaded, newest first. */
+/** What is cached: the merged list, unfiltered. */
+export interface TimelineData {
+  /** Every entry loaded, newest first: only from the span both the revisions and the deploys cover. */
   all: TimelineEntry[];
+  /** True when the project has history older than the entries loaded. */
+  hasOlder: boolean;
+}
+
+export interface Timeline extends TimelineData {
   /** The entries the filters keep, newest first. */
   entries: TimelineEntry[];
   /** Everyone who appears in the timeline, in order of their newest entry. */
   authors: Array<{ key: string; actor: TimelineActor }>;
-  /** True when the project has revisions older than the ones loaded. */
-  hasOlder: boolean;
 }
 
 /** The author filter's key: an agent by its name, a person by their id. */
@@ -163,60 +169,107 @@ export function timelineAuthors(entries: readonly TimelineEntry[]): Timeline["au
   return [...seen.entries()].map(([key, actor]) => ({ key, actor }));
 }
 
+/**
+ * The merged list, kept to the span both sources cover. When the server has older revisions than the ones returned (or
+ * returned as many deploys as it reads), an entry older than the oldest one loaded from that source is dropped, so the
+ * list never shows deploys with no changes around them (or the reverse).
+ */
+export function windowTimeline(
+  changes: readonly TimelineChange[],
+  deploys: readonly TimelineDeploy[],
+  older: { changes: boolean; deploys: boolean },
+): TimelineData {
+  const oldest = (entries: readonly TimelineEntry[]) => (entries.length > 0 ? Math.min(...entries.map(timeOf)) : null);
+  const floors = [older.changes ? oldest(changes) : null, older.deploys ? oldest(deploys) : null].filter((t): t is number => t !== null);
+  const floor = floors.length > 0 ? Math.max(...floors) : null;
+  const all = mergeTimeline(changes, deploys).filter((e) => floor === null || timeOf(e) >= floor);
+  return { all, hasOlder: older.changes || older.deploys };
+}
+
 /** Loads the newest revisions and deploys and merges them. Either request failing fails the timeline. */
-async function loadTimeline(projectId: string): Promise<Pick<Timeline, "all" | "hasOlder">> {
+async function loadTimeline(projectId: string): Promise<TimelineData> {
   const [page, deploys] = await Promise.all([
     fetchRevisionHistory(projectId, { limit: TIMELINE_REVISIONS }),
     fetchActivityEvents(projectId, { type: "deploy", limit: TIMELINE_DEPLOYS }),
   ]);
-  const changes = page.revisions.map(changeEntry);
   const shipped = deploys.filter((e) => e.type === "deploy").map(deployEntry);
-  return { all: mergeTimeline(changes, shipped), hasOlder: page.hasMore };
+  return windowTimeline(page.revisions.map(changeEntry), shipped, { changes: page.hasMore, deploys: shipped.length >= TIMELINE_DEPLOYS });
 }
 
-/** The filters as the key holds them: only the ones set, so `{}` and `{ type: undefined }` share a key. */
-function keyFilters(filters: TimelineFilters): TimelineFilters {
-  return {
-    ...(filters.author ? { author: filters.author } : {}),
-    ...(filters.type ? { type: filters.type } : {}),
-    ...(filters.since ? { since: filters.since } : {}),
-  };
+/** `['p', projectId, 'timeline']`: one cached list per project, whatever the filters. */
+export function timelineKey(projectId: string) {
+  return ["p", projectId, "timeline"] as const;
 }
 
-/** `['p', projectId, 'timeline', filters]`; without filters, the prefix every timeline key shares. */
-export function timelineKey(projectId: string, filters?: TimelineFilters) {
-  return filters ? (["p", projectId, "timeline", keyFilters(filters)] as const) : (["p", projectId, "timeline"] as const);
+/** The filtered view of the cached list, at `now` (the caller's clock, so the time filter moves with it). */
+export function selectTimeline(data: TimelineData, filters: TimelineFilters, now: number): Timeline {
+  return { ...data, entries: filterTimeline(data.all, filters, now), authors: timelineAuthors(data.all) };
 }
 
-/** The project's timeline, filtered. While a new filter loads, the last list stays on screen. */
-export function useTimeline(projectId: string | null, filters: TimelineFilters = {}) {
+/** The project's timeline, filtered at `now`. One request pair per project: a filter is applied to the cached list. */
+export function useTimeline(projectId: string | null, filters: TimelineFilters, now: number) {
+  const { author, type, since } = filters;
+  const select = useCallback(
+    (data: TimelineData) => selectTimeline(data, { ...(author ? { author } : {}), ...(type ? { type } : {}), ...(since ? { since } : {}) }, now),
+    [author, type, since, now],
+  );
   return useQuery({
-    queryKey: timelineKey(projectId ?? "", filters),
-    queryFn: async (): Promise<Timeline> => {
-      const { all, hasOlder } = await loadTimeline(projectId ?? "");
-      return { all, entries: filterTimeline(all, filters, Date.now()), authors: timelineAuthors(all), hasOlder };
-    },
+    queryKey: timelineKey(projectId ?? ""),
+    queryFn: () => loadTimeline(projectId ?? ""),
     enabled: Boolean(projectId),
-    placeholderData: keepPreviousData,
+    select,
   });
 }
 
-/** Marks every timeline of the project stale (each filter's), so an open History loads it again. */
-export function invalidateTimeline(client: QueryClient | null | undefined, projectId: string): void {
-  if (!client || !projectId) return;
-  void client.invalidateQueries({ queryKey: timelineKey(projectId) });
+/** The audit log's prefix (src/data/audit.ts), kept here so a frame refreshes both. */
+const auditPrefix = (projectId: string) => ["p", projectId, "audit"] as const;
+
+/** Revisions this tab made itself (a revert), per project: their `revision` frame needs no second refresh. */
+const ownRevisions = new Map<string, Set<number>>();
+
+function hasRevision(client: QueryClient, projectId: string, revision: number): boolean {
+  const data = client.getQueryData<TimelineData>(timelineKey(projectId));
+  return Boolean(data?.all.some((e) => e.kind === "change" && e.revision === revision));
 }
 
-/** The WebSocket frames that change the history: a new revision (live or caught up), a deploy, a reconnect. */
-const TIMELINE_FRAMES = new Set(["revision", "catchup", "deploy", "connected"]);
+/** Refreshes the timeline and the audit log; `join` joins a load already in flight instead of restarting it. */
+function refresh(client: QueryClient, projectId: string, join: boolean): void {
+  const options = join ? { cancelRefetch: false } : {};
+  void client.invalidateQueries({ queryKey: timelineKey(projectId) }, options);
+  void client.invalidateQueries({ queryKey: auditPrefix(projectId) }, options);
+}
 
 /**
- * The project WebSocket's frame handler calls this with each frame's type (useLiveProjectSync): a frame that changes
- * the history invalidates the timeline and the audit log. Kept apart from the handler's branches, so it is one line
- * there.
+ * The person's own change made `revision`: the timeline is refreshed once. When its `revision` frame already refreshed
+ * it, nothing more happens; when the frame comes after, it is skipped (`invalidateTimelineOnFrame`). A load in flight
+ * is joined, never restarted.
  */
-export function invalidateTimelineOnFrame(client: QueryClient | null | undefined, projectId: string, frameType: unknown): void {
-  if (!client || !projectId || typeof frameType !== "string" || !TIMELINE_FRAMES.has(frameType)) return;
-  invalidateTimeline(client, projectId);
-  void client.invalidateQueries({ queryKey: ["p", projectId, "audit"] });
+export function refreshAfterOwnRevision(client: QueryClient, projectId: string, revision: number): void {
+  if (hasRevision(client, projectId, revision)) return;
+  const mine = ownRevisions.get(projectId) ?? new Set<number>();
+  mine.add(revision);
+  ownRevisions.set(projectId, mine);
+  refresh(client, projectId, true);
+}
+
+/**
+ * The project WebSocket's frame handler calls this with each frame (useLiveProjectSync); kept apart from the handler's
+ * branches, so it is one line there. A new revision or a deploy refreshes the timeline and the audit log. A reconnect
+ * (`connected`) refreshes them once, joining a load already in flight; its `catchup` frame only lists revisions the
+ * server had when it sent `connected`, so it adds nothing. The `revision` frame of this tab's own revert is skipped:
+ * the revert already refreshed.
+ */
+export function invalidateTimelineOnFrame(client: QueryClient | null | undefined, projectId: string, frame: unknown): void {
+  if (!client || !projectId || typeof frame !== "object" || frame === null) return;
+  const { type, revision } = frame as { type?: unknown; revision?: unknown };
+  if (type === "revision") {
+    if (typeof revision === "number" && ownRevisions.get(projectId)?.delete(revision)) return;
+    refresh(client, projectId, false);
+  } else if (type === "deploy") {
+    refresh(client, projectId, false);
+  } else if (type === "connected") {
+    // Nothing cached yet: the first load is still to come (or in flight), and it reads the current history.
+    if (client.getQueryData(timelineKey(projectId)) === undefined) return;
+    refresh(client, projectId, true);
+  }
 }

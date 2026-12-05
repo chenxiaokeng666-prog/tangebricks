@@ -38,6 +38,12 @@ export function authorName(actor: TimelineActor, userId: string | null): string 
   return userId !== null && id === userId ? "You" : id;
 }
 
+/** Who an author key (`agent:<name>`, `user:<id>`) names, for an author in the URL the loaded timeline doesn't list. */
+export function authorKeyName(key: string, userId: string | null): string {
+  if (key.startsWith("agent:")) return authorName({ type: "agent", id: key }, userId);
+  return authorName({ type: "human", id: key }, userId);
+}
+
 const REVERT = /^Revert to (?:revision |r)(\d+)\b/;
 
 /** A change's plain title: what it does, from its ops ("Add the invoices data table and 1 more change"). */

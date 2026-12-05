@@ -1,5 +1,6 @@
 import { ArrowDownIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { StudioAuditLogEntry } from "../../api.ts";
 import { describeError } from "../../copy/errors.ts";
 import { AUDIT_MAX, AUDIT_PAGE, useAuditLog } from "../../data/audit.ts";
 import { Button } from "../../ui/button.tsx";
@@ -22,24 +23,30 @@ export interface AuditLogTabProps {
 export function AuditLogTab({ project, userId, now }: AuditLogTabProps) {
   const [limit, setLimit] = useState(AUDIT_PAGE);
   const query = useAuditLog(project, limit);
-  const entries = query.data ?? [];
+  // The last page that loaded: a "Show more" that fails keeps it on screen, with the failure under it.
+  const [kept, setKept] = useState<StudioAuditLogEntry[] | null>(null);
+  useEffect(() => {
+    if (query.data) setKept(query.data);
+  }, [query.data]);
   const failure = query.isError ? describeError(query.error) : null;
+  const moreFailed = failure !== null && kept !== null && kept.length > 0 && limit > AUDIT_PAGE;
+  const entries = query.data ?? (moreFailed ? kept : null) ?? [];
   // A full page may have more behind it; the server returns at most AUDIT_MAX.
   const more = entries.length >= limit && limit < AUDIT_MAX;
 
+  const retry = (
+    <ErrorState
+      sentence={failure?.text ?? ""}
+      {...(failure?.details ? { details: failure.details } : {})}
+      onRetry={() => void query.refetch()}
+      retrying={query.isFetching}
+    />
+  );
+
   let body;
-  if (failure) {
-    body = (
-      <div className="rounded-md elev-sunk px-4 py-6">
-        <ErrorState
-          sentence={failure.text}
-          {...(failure.details ? { details: failure.details } : {})}
-          onRetry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      </div>
-    );
-  } else if (query.isPending) {
+  if (failure && !moreFailed) {
+    body = <div className="rounded-md elev-sunk px-4 py-6">{retry}</div>;
+  } else if (query.isPending && !moreFailed) {
     body = (
       <div className="rounded-md elev-sunk p-1">
         <Loading label="Loading the audit log" className="gap-px">
@@ -91,7 +98,11 @@ export function AuditLogTab({ project, userId, now }: AuditLogTabProps) {
     <section aria-label="Audit log" data-testid="history-audit" className="flex min-w-0 flex-col gap-4">
       <p className="type-body text-text-secondary">Every privileged action on this project, newest first. Entries can't be changed or removed.</p>
       {body}
-      {more && !failure ? (
+      {moreFailed ? (
+        <div role="alert" data-testid="history-audit-more-error" className="rounded-md elev-sunk px-4 py-3">
+          {retry}
+        </div>
+      ) : more && !failure ? (
         <Button
           data-testid="history-audit-more"
           icon={ArrowDownIcon}
