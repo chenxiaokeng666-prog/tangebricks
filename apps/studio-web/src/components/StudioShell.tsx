@@ -85,9 +85,9 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
     case "connected":
       return <ConnectedProjectsView />;
     case "history":
-      return <HistoryAndLedgerView />;
     case "inbox":
-      // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself.
+      // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
+      // src/pages/history).
       return null;
   }
 }

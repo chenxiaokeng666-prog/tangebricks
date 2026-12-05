@@ -250,13 +250,18 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     const revAfterAiDiff = aiDiffPayload.revision;
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${revAfterAiDiff}`);
 
-    // Open History & AI Change Ledger and click Compare on Canvas between revBeforeAiDiff and revAfterAiDiff
+    // Open History, compare revAfterAiDiff with revBeforeAiDiff (story 8.7) and show the comparison on the canvas
     await page.getByTestId("sidebar-item-history").click();
     await expect(page.getByTestId("view-history")).toBeVisible();
-
-    await page.getByTestId("diff-from-select").selectOption(String(revBeforeAiDiff));
-    await page.getByTestId("diff-to-select").selectOption(String(revAfterAiDiff));
-    await page.getByTestId("compare-on-canvas-button").click();
+    await page
+      .getByTestId("view-history")
+      .getByRole("option")
+      .filter({ has: page.getByText(new RegExp(`· revision ${revAfterAiDiff}$`)) })
+      .click();
+    await expect(page.getByTestId("history-detail")).toHaveAttribute("data-revision", String(revAfterAiDiff));
+    await page.getByTestId("view-history").getByRole("combobox", { name: "Compare with" }).click();
+    await page.getByRole("option", { name: new RegExp(`^Revision ${revBeforeAiDiff}:`) }).click();
+    await page.getByTestId("history-compare-on-canvas").click();
 
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await expect(page.getByTestId("canvas-visual-diff-banner")).toBeVisible();

@@ -132,11 +132,6 @@
       "small-text": 29,
       "tracked-caps": 7
     },
-    "/p/$project/history": {
-      "emoji": 3,
-      "small-text": 19,
-      "tracked-caps": 1
-    },
     "/p/$project/overview": {
       "emoji": 5,
       "mixed-radius": 3,

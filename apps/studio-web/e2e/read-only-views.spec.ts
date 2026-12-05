@@ -106,12 +106,15 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
     await page.getByTestId("canvas-node-node-pick").dispatchEvent("click");
     await expect(page.getByTestId("inspector-node-id")).toHaveText("node-pick");
 
-    // 5. History View & Semantic Diff Drawer
+    // 5. History: one timeline (story 8.7); a revision's row shows what it changed in plain words
     await page.getByTestId("sidebar-item-history").click();
     await expect(page.getByTestId("view-history")).toBeVisible();
-    await expect(page.getByTestId("ledger-entry-2")).toBeVisible();
-    await page.getByTestId("view-diff-rev-2").click();
-    await expect(page.getByTestId("semantic-diff-viewer")).toBeVisible();
-    await expect(page.getByTestId("semantic-diff-range")).toHaveText("r1 → r2");
+    const revisionTwo = page
+      .getByTestId("view-history")
+      .getByRole("option")
+      .filter({ has: page.getByText(/· revision 2$/) });
+    await revisionTwo.click();
+    await expect(page.getByTestId("history-detail")).toHaveAttribute("data-revision", "2");
+    await expect(page.getByTestId("history-detail-diff")).toBeVisible({ timeout: 15_000 });
   });
 });

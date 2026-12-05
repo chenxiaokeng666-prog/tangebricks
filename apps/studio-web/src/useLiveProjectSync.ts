@@ -4,6 +4,7 @@ import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
 import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
 import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
+import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
 import { connection } from "./sync-status.ts";
@@ -201,6 +202,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
         connection.frame();
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
+          // Story 8.7 (AD-7): revision and deploy frames make History load its timeline again.
+          invalidateTimelineOnFrame(queryClientRef.current, activeProjectId, frame);
           if (frame.type === "connected") {
             const reconnect = connectedBefore;
             connectedBefore = true;
