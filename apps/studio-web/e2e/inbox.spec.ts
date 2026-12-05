@@ -522,7 +522,7 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await expect(page.getByTestId("inbox-detail-error-reasons")).toHaveText(`The step "Pick Amount" isn't connected to the trigger.`);
   });
 
-  test("Show on canvas carries the chosen changes there and back; Back to Inbox replaces the canvas entry and focuses the item", async ({ page }) => {
+  test("Show on canvas carries the chosen changes there and back; Back to Inbox goes back to the item's entry and focuses it", async ({ page }) => {
     test.setTimeout(150_000);
     await signIn(page, `/p/${REVIEW_PROJECT}/overview`);
     await seedReview();
@@ -564,12 +564,13 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await page.getByTestId("proposal-back-to-inbox").click();
     await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
     await expect(page.getByTestId("inbox-accept-selected")).toHaveText(`Accept 1 change as revision ${next}`);
-    // The canvas entry was replaced: Back never steps into the canvas preview again.
+    // Back to Inbox went back in history to the item's own entry, so there is no second Inbox entry: browser Back now
+    // leaves the item for the list it was opened from.
     await page.goBack();
-    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
+    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox`);
     expect(param(page, "proposal")).toBeNull();
 
-    // A preview not opened from Inbox has no Back to Inbox.
+    // A preview not opened from Inbox (here, loaded straight from its URL) has no Back to Inbox.
     await page.goto(`/p/${REVIEW_PROJECT}/workflows/wf-billing?proposal=${id}`);
     await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("proposal-back-to-inbox")).toHaveCount(0);

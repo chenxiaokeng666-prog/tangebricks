@@ -495,29 +495,61 @@ describe("review fixes: the revision from fresh data, the stale base, no changes
   });
 
   it("back from the canvas: the heading takes focus once and the return is done", () => {
-    useStudioStore.setState({ inboxReview: { proposalId: "prop_3", returning: true } });
+    useStudioStore.setState({ inboxReview: { proposalId: "prop_3", returning: true, inboxEntry: null } });
     renderDetail(threeChanges());
     expect(document.activeElement).toBe(screen.getByTestId("inbox-detail-title"));
     expect(useStudioStore.getState().inboxReview).toBeNull();
   });
 });
 
-describe("review fixes: Back to Inbox only for a preview opened from Inbox, replacing the canvas entry", () => {
+describe("review fixes: Back to Inbox only for a preview opened from Inbox, without a second Inbox entry", () => {
   beforeEach(() => setRole("builder"));
+  afterEach(() => window.history.replaceState(null, ""));
 
-  it("returnToInbox replaces the history entry, marks the return and says Back in Inbox", () => {
+  /** Runs returnToInbox with the history at entry `here`; returns the router navigations and the history.back calls. */
+  function returnAt(here: number | null, inboxEntry: number | null) {
+    window.history.replaceState(here === null ? null : { __TSR_index: here }, "");
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
     const calls: Array<[string, unknown]> = [];
     const unregister = registerStudioNavigator((href, options) => calls.push([href, options]));
     try {
-      useStudioStore.setState({ activeNav: "workflows", activeProposalId: "prop_3", inboxReview: { proposalId: "prop_3", returning: false } });
+      useStudioStore.setState({ activeNav: "workflows", activeProposalId: "prop_3", inboxReview: { proposalId: "prop_3", returning: false, inboxEntry } });
       useStudioStore.getState().returnToInbox();
     } finally {
       unregister();
     }
-    expect(calls).toEqual([["/p/acme/inbox/prop_3", { replace: true }]]);
+    return { calls, backs: back.mock.calls.length };
+  }
+
+  it("Show on canvas records the Inbox item's history entry", () => {
+    window.history.replaceState({ __TSR_index: 4 }, "");
+    useStudioStore.getState().openReviewFromInbox("prop_3");
+    expect(useStudioStore.getState().inboxReview).toEqual({ proposalId: "prop_3", returning: false, inboxEntry: 4 });
+  });
+
+  it("returnToInbox goes back when the canvas entry is right on the Inbox item's, marks the return and says Back in Inbox", () => {
+    const { calls, backs } = returnAt(5, 4);
+    expect(backs).toBe(1);
+    expect(calls).toEqual([]);
     const s = useStudioStore.getState();
-    expect(s.inboxReview).toEqual({ proposalId: "prop_3", returning: true });
+    expect(s.inboxReview).toEqual({ proposalId: "prop_3", returning: true, inboxEntry: null });
     expect(s.liveAnnouncement).toBe("Back in Inbox");
+    expect(s.activeProposalId).toBeNull();
+    expect(s.view.inboxItem).toBe("prop_3");
+  });
+
+  it("otherwise (more entries pushed since, or no recorded entry) it replaces the canvas entry", () => {
+    for (const [here, entry] of [
+      [7, 4],
+      [5, null],
+      [null, 4],
+    ] as const) {
+      const { calls, backs } = returnAt(here, entry);
+      expect(backs).toBe(0);
+      expect(calls).toEqual([["/p/acme/inbox/prop_3", { replace: true }]]);
+      expect(useStudioStore.getState().liveAnnouncement).toBe("Back in Inbox");
+      vi.restoreAllMocks();
+    }
   });
 
   it("the review bar shows Back to Inbox only when Inbox opened the preview", () => {
@@ -535,7 +567,7 @@ describe("review fixes: Back to Inbox only for a preview opened from Inbox, repl
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ proposals: [threeChanges()] }));
     render(<InboxPage project="acme" itemId="prop_3" show="pending" filter="all" />, { wrapper: withClient(newClient()) });
     fireEvent.click(await screen.findByTestId("inbox-show-on-canvas"));
-    expect(useStudioStore.getState().inboxReview).toEqual({ proposalId: "prop_3", returning: false });
+    expect(useStudioStore.getState().inboxReview).toMatchObject({ proposalId: "prop_3", returning: false });
     expect(navigateSpy).toHaveBeenCalledWith(expect.objectContaining({ to: "/p/$project/workflows/$workflowId", search: { proposal: "prop_3" } }));
   });
 
