@@ -2,6 +2,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
 import { invalidateProposals } from "./data/proposals.ts";
+import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
 import { connection } from "./sync-status.ts";
@@ -166,6 +167,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
         connection.frame();
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
+          // Story 8.7 (AD-7): revision and deploy frames make History load its timeline again.
+          invalidateTimelineOnFrame(queryClientRef.current, activeProjectId, frame.type);
           if (frame.type === "connected") {
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();

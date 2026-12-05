@@ -3171,3 +3171,80 @@ export function proposeIntegrationImport(
 ): Promise<{ project: string; proposalId: string; status: string; revision?: number; proposal?: ProposalRecord; preview: IntegrationImportPreview }> {
   return postIntegrationImport(project, "proposal", body);
 }
+
+// ============================================================================
+// Story 8.7 — History as one timeline: the reads and the revert the History page's hooks (src/data/) use. Unlike the
+// legacy fetchers above, a refusal is thrown with its wire code (AD-10), so the page shows a sentence, Retry and Details.
+// ============================================================================
+
+const projectPath = (project: string) => `/api/projects/${encodeURIComponent(project)}`;
+
+/** One page of a project's revisions, newest first, as the server pages them (`beforeRevision` asks for older ones). */
+export interface RevisionHistoryPage {
+  revisions: RevisionSummary[];
+  hasMore: boolean;
+  nextBeforeRevision: number | null;
+}
+
+export async function fetchRevisionHistory(project: string, params: { limit?: number; beforeRevision?: number } = {}): Promise<RevisionHistoryPage> {
+  const search = new URLSearchParams();
+  if (params.limit !== undefined) search.set("limit", String(params.limit));
+  if (params.beforeRevision !== undefined) search.set("beforeRevision", String(params.beforeRevision));
+  const qs = search.toString();
+  const res = await studioFetch(`${projectPath(project)}/revisions${qs ? `?${qs}` : ""}`, { credentials: "include" });
+  const data = await readJsonOrThrow<Partial<RevisionHistoryPage>>(res, "Failed to load the project's revisions");
+  return { revisions: data.revisions ?? [], hasMore: data.hasMore === true, nextBeforeRevision: data.nextBeforeRevision ?? null };
+}
+
+/** The project's activity feed, filtered as the server filters it (`type` takes a comma-separated list). */
+export async function fetchActivityEvents(
+  project: string,
+  filters: { type?: string; author?: string; window?: string; limit?: number } = {},
+): Promise<ActivityFeedEventPayload[]> {
+  const search = new URLSearchParams();
+  if (filters.type) search.set("type", filters.type);
+  if (filters.author) search.set("author", filters.author);
+  if (filters.window) search.set("window", filters.window);
+  if (filters.limit !== undefined) search.set("limit", String(filters.limit));
+  const qs = search.toString();
+  const res = await studioFetch(`${projectPath(project)}/activity${qs ? `?${qs}` : ""}`, { credentials: "include" });
+  const data = await readJsonOrThrow<Partial<ProjectActivityFeedResponse>>(res, "Failed to load the project's activity");
+  return data.events ?? [];
+}
+
+/** The semantic diff between two revisions of the project. */
+export async function fetchRevisionDiff(project: string, fromRevision: number, toRevision: number): Promise<SemanticDiffPayload> {
+  const res = await studioFetch(`${projectPath(project)}/diff?from=${fromRevision}&to=${toRevision}`, { credentials: "include" });
+  return readJsonOrThrow<SemanticDiffPayload>(res, `Failed to load the changes between revisions ${fromRevision} and ${toRevision}`);
+}
+
+/** The newest `limit` entries of the project's audit log (the server pages by limit only, at most 500). */
+export async function fetchAuditLogPage(project: string, params: { limit: number }): Promise<StudioAuditLogEntry[]> {
+  const res = await studioFetch(`${projectPath(project)}/audit-logs?limit=${params.limit}`, { credentials: "include" });
+  const data = await readJsonOrThrow<Partial<StudioAuditLogsResponse>>(res, "Failed to load the audit log");
+  return data.auditLogs ?? data.entries ?? [];
+}
+
+/**
+ * Makes a new revision that puts the project back the way it was at `targetRevision` (the existing revert endpoint).
+ * `baseRevision` is the latest revision the person saw: when someone changed the project since, the server refuses with
+ * CONFLICT. A refusal keeps its wire code; a validation refusal's issue messages are its message.
+ */
+export function revertProject(project: string, targetRevision: number, baseRevision: number): Promise<CommitOpsResponse> {
+  return trackSave(async () => {
+    const res = await studioFetch(`${projectPath(project)}/revert`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ targetRevision, baseRevision }),
+    });
+    const data = (await res.json().catch(() => null)) as
+      (CommitOpsResponse & { error?: { code?: string; message?: string; issues?: Array<{ message?: string }> } }) | null;
+    if (!res.ok || !data) {
+      const issues = data?.error?.issues?.map((issue) => issue.message).filter((m): m is string => Boolean(m)) ?? [];
+      const message = issues.length > 0 ? issues.join("; ") : (data?.error?.message ?? `Revert to revision ${targetRevision} failed (${res.status})`);
+      throw new StudioApiError(res.status, data?.error?.code ?? "REQUEST_FAILED", message);
+    }
+    return data;
+  });
+}
