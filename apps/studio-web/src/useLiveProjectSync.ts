@@ -2,8 +2,8 @@ import { QueryClientContext } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
-import { invalidateApprovals } from "./data/approvals.ts";
-import { invalidateProposals } from "./data/proposals.ts";
+import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
+import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
 import { connection } from "./sync-status.ts";
@@ -70,6 +70,14 @@ export function applyInboxFrame(client: QueryClient | null | undefined, projectI
   if (frame.project && frame.project !== projectId) return;
   if (frame.kind === "proposal") invalidateProposals(client, projectId);
   else if (frame.kind === "approval") invalidateApprovals(client, projectId);
+}
+
+/** The first connect's catch-up: marks the inbox keys stale, joining (never cancelling) a fetch already in flight. */
+function catchUpInbox(client: QueryClient | null | undefined, projectId: string): void {
+  if (!client || !projectId) return;
+  for (const queryKey of [proposalsKey(projectId), approvalsKey(projectId)]) {
+    void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  }
 }
 
 export interface LiveProjectSyncOptions {
@@ -199,11 +207,15 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();
             }
-            // A socket that came back may have missed inbox frames while it was down. The first connect of this
-            // session does not refetch: the views have just loaded (story 8.3 review fix 1).
+            // A socket that came back may have missed inbox frames while it was down: refetch. On the first connect
+            // of this session, an inbox event may have landed between the first load and the socket opening: refetch
+            // too, but join a first load still in flight rather than cancel it (one GET then, two only when the
+            // first load had already finished; story 8.3 review).
             if (reconnect) {
               invalidateProposals(queryClientRef.current, activeProjectId);
               invalidateApprovals(queryClientRef.current, activeProjectId);
+            } else {
+              catchUpInbox(queryClientRef.current, activeProjectId);
             }
           } else if (frame.type === "revision") {
             wsRevisionSeen = Math.max(wsRevisionSeen, frame.revision);

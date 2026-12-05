@@ -176,10 +176,8 @@ describe("the project WebSocket's proposal frames invalidate the list (no pollin
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
   });
 
-  it("a `connected` frame of a socket that came back marks it stale too, since frames may have been missed; the first connect does not (story 8.3)", () => {
+  it("a `connected` frame marks it stale too, since frames may have been missed (the first one joins a load in flight; story 8.3)", () => {
     const { client, socket } = mountLive();
-    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
-    expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(false);
     act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
   });

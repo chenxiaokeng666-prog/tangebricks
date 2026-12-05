@@ -142,27 +142,39 @@ describe("the project socket's inbox frames reach the approvals and proposals ke
     expect(client.getQueryState(proposalsKey("acme"))?.isInvalidated).toBe(true);
   });
 
-  it("the first `connected` of a session refetches nothing; a reconnect marks the approvals stale", () => {
+  it("the first `connected` of a session (a catch-up) marks the approvals stale too", () => {
     const { client, socket } = mountLive();
-    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
-    expect(client.getQueryState(approvalsListKey("acme", "pending"))?.isInvalidated).toBe(false);
     act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
     expect(client.getQueryState(approvalsListKey("acme", "pending"))?.isInvalidated).toBe(true);
   });
 });
 
-describe("review fix 1: approvals requests, counted (one on first load, one per reconnect, one per decision)", () => {
-  /** Studio with the live socket and the approvals bar; counts the approvals GETs it makes. */
-  function mountStudio(decide: (url: string) => Response = () => json({ project: "acme", approval: approval("apr_1", "approved") })) {
-    let pending = [approval("apr_1")];
+describe("review fix 1: approvals requests, counted (first load and first connect, reconnect, decision)", () => {
+  /**
+   * Studio with the live socket and the approvals bar; counts the approvals GETs it makes. `holdFirstLoad` keeps the
+   * first GET open until `releaseFirstLoad`; `server.pending` is what the server lists when each GET starts.
+   */
+  function mountStudio(
+    decide: (url: string) => Response = () => json({ project: "acme", approval: approval("apr_1", "approved") }),
+    options: { holdFirstLoad?: boolean; initial?: Array<ReturnType<typeof approval>> } = {},
+  ) {
+    const server = { pending: options.initial ?? [approval("apr_1")] };
+    let releaseFirstLoad: () => void = () => undefined;
+    const firstLoadHeld = options.holdFirstLoad ? new Promise<void>((resolve) => (releaseFirstLoad = resolve)) : null;
+    let loads = 0;
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (init?.method === "POST" && url.includes("/approvals/")) {
         const res = decide(url);
-        if (res.ok) pending = [];
+        if (res.ok) server.pending = [];
         return res;
       }
-      if (url.includes("/approvals")) return json({ approvals: pending });
+      if (url.includes("/approvals")) {
+        loads += 1;
+        const listed = server.pending;
+        if (loads === 1 && firstLoadHeld) await firstLoadHeld;
+        return json({ approvals: listed });
+      }
       return new Response("{}", { status: 404 });
     });
     const sockets: FakeSocket[] = [];
@@ -191,26 +203,50 @@ describe("review fix 1: approvals requests, counted (one on first load, one per 
       </QueryClientProvider>,
     );
     const gets = () => fetchMock.mock.calls.filter(([url, init]) => String(url).includes("/approvals") && (init?.method ?? "GET") === "GET").length;
-    return { client, socket: sockets[0]!, gets };
+    return { client, socket: sockets[0]!, gets, server, releaseFirstLoad: () => releaseFirstLoad() };
   }
   const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-  it("first load: one GET, and the socket's first `connected` adds none", async () => {
+  it("the socket connects while the first load is in flight: one GET in all (the catch-up joins it)", async () => {
+    const { socket, gets, releaseFirstLoad } = mountStudio(undefined, { holdFirstLoad: true });
+    await waitFor(() => expect(gets()).toBe(1));
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    releaseFirstLoad();
+    await screen.findByTestId("approval-apr_1");
+    await settle();
+    expect(gets()).toBe(1);
+  });
+
+  it("the socket connects after the first load finished: one catch-up GET (two in all)", async () => {
     const { socket, gets } = mountStudio();
     await screen.findByTestId("approval-apr_1");
     act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    await waitFor(() => expect(gets()).toBe(2));
     await settle();
-    expect(gets()).toBe(1);
+    expect(gets()).toBe(2);
+  });
+
+  it("an approval asked for between the first load and the socket opening shows up", async () => {
+    const { socket, gets, server } = mountStudio(undefined, { initial: [] });
+    await waitFor(() => expect(gets()).toBe(1));
+    await settle();
+    expect(screen.queryByTestId("pending-approvals")).toBeNull();
+    // the agent asks now: its inbox frame went out before this socket was open
+    server.pending = [approval("apr_late")];
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    await screen.findByTestId("approval-apr_late");
   });
 
   it("reconnect: exactly one more GET", async () => {
     const { socket, gets } = mountStudio();
     await screen.findByTestId("approval-apr_1");
     act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
-    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
     await waitFor(() => expect(gets()).toBe(2));
     await settle();
-    expect(gets()).toBe(2);
+    act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
+    await waitFor(() => expect(gets()).toBe(3));
+    await settle();
+    expect(gets()).toBe(3);
   });
 
   it("a decision: the answer moves the bar at once, and its inbox frame causes the only GET", async () => {
