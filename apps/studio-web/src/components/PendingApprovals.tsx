@@ -1,4 +1,6 @@
-import { useEffect } from "react";
+import { errorCopy, errorText } from "../copy/errors.ts";
+import { useApprovals, useDecideApproval } from "../data/approvals.ts";
+import type { ApprovalDecisionResult } from "../data/approvals.ts";
 import { useCan } from "../data/permissions.ts";
 import { useStudioStore } from "../store.ts";
 import type { ApprovalRequestRecord } from "../api.ts";
@@ -7,8 +9,9 @@ import { describeRestoreWindow } from "./RollbackModal.tsx";
 // AD-V8: destructive actions an MCP agent asked for (deploy, promote, rollback, revert, sandbox deploy, promote to your
 // account) wait here until an editor approves or rejects them. Approving does not run the action: the agent retries with
 // the approval id, so the run stays attributed to the agent and the audit log shows who approved it.
-
-const POLL_MS = 2000;
+//
+// Story 8.3 (AD-7, AD-8): the list is the approvals react-query hook, refreshed by the project socket's `inbox` frames
+// and on reconnect. Nothing polls.
 
 const ACTION_LABELS: Record<ApprovalRequestRecord["action"], string> = {
   deploy: "Deploy",
@@ -150,20 +153,20 @@ function dataRestoreOf(approval: ApprovalRequestRecord, now: number): { sentence
   return { sentence, retentionWarning: typeof restore.retentionWarning === "string" ? restore.retentionWarning : null };
 }
 
+/** What the decision says to assistive technology: the copy's sentence for a refusal, then the server's own message. */
+function decisionAnnouncement(decision: "approve" | "reject", result: ApprovalDecisionResult): string {
+  if (!result.ok) return result.message ? `${errorCopy(result.code, { withDetails: false }).sentence} ${result.message}` : errorText(result.code);
+  return `${decision === "approve" ? "Approved" : "Rejected"} the agent's ${result.approval.action.replace(/_/g, " ")} request`;
+}
+
 export function PendingApprovals() {
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
-  const approvals = useStudioStore((s) => s.approvals);
-  const loadProjectApprovals = useStudioStore((s) => s.loadProjectApprovals);
-  const decideApproval = useStudioStore((s) => s.decideApproval);
+  const setLiveAnnouncement = useStudioStore((s) => s.setLiveAnnouncement);
+  const approvals = useApprovals(activeProjectId).data ?? [];
+  const decide = useDecideApproval(activeProjectId, (decision, result) => setLiveAnnouncement(decisionAnnouncement(decision, result)));
+  const decideApproval = (approvalId: string, decision: "approve" | "reject") => decide.mutate({ approvalId, decision });
   // AD-13: approving and rejecting agent requests follows the role helper.
   const decideGate = useCan("approve_requests");
-
-  useEffect(() => {
-    if (!activeProjectId) return;
-    void loadProjectApprovals();
-    const timer = window.setInterval(() => void loadProjectApprovals(), POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [activeProjectId, loadProjectApprovals]);
 
   const pending = approvals.filter((a) => a.status === "pending");
   if (pending.length === 0) return null;
@@ -242,7 +245,7 @@ export function PendingApprovals() {
                 <button
                   type="button"
                   data-testid="approval-approve"
-                  onClick={() => void decideApproval(approval.approvalId, "approve")}
+                  onClick={() => decideApproval(approval.approvalId, "approve")}
                   className="px-3 py-1 rounded bg-emerald-400 text-slate-950 font-bold hover:bg-emerald-300 transition"
                 >
                   Approve
@@ -250,7 +253,7 @@ export function PendingApprovals() {
                 <button
                   type="button"
                   data-testid="approval-reject"
-                  onClick={() => void decideApproval(approval.approvalId, "reject")}
+                  onClick={() => decideApproval(approval.approvalId, "reject")}
                   className="px-3 py-1 rounded bg-surface-base border border-rose-400/60 text-rose-200 font-bold hover:bg-rose-900/60 transition"
                 >
                   Reject

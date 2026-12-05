@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { E2E_MCP_TOKEN } from "./global-setup.ts";
 
 test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & Unified Activity Feed (Real Backend)", () => {
-  test("renders added/modified/removed visual diff across Canvas + Bricks + Entities + Inspector, enforces per-op dependency validation, commits partial accept, rejects a second proposal, survives F5 reload, and filters Unified Activity Feed by human vs agent", async ({
+  test("renders added/modified/removed visual diff across Canvas + Bricks + Entities + Inspector, enforces per-op dependency validation, commits partial accept, rejects a second proposal, survives F5 reload, and filters the History timeline by author", async ({
     page,
   }) => {
     await page.goto("/");
@@ -262,6 +262,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     const proposalPayload2 = JSON.parse(mcpRpc2.result.content[0]!.text) as {
       proposalId: string;
     };
+    expect(proposalPayload2.proposalId).toBeTruthy();
 
     // Enter review for Proposal #2, inspect Bricks diff + Entities diff, then Reject it
     await expect(page.getByTestId("pending-proposals-banner")).toBeVisible();
@@ -281,25 +282,20 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus2}`);
 
-    // 10. Navigate to History & Activity Feed view and verify proposal statuses + Unified Activity Feed author filters
+    // 10. History is one timeline (story 8.7; proposal statuses live in the Inbox now): filtering by an author keeps
+    // only that author's entries, and filtering by everyone brings the rest back.
     await page.getByTestId("sidebar-item-history").click();
-    await expect(page.getByTestId("history-proposals-section")).toBeVisible();
-    await expect(page.getByTestId(`proposal-status-badge-${proposalPayload1.proposalId}`)).toContainText("partially accepted");
-    await expect(page.getByTestId(`proposal-status-badge-${proposalPayload2.proposalId}`)).toContainText("rejected");
-
-    const activityFeed = page.getByTestId("unified-activity-feed");
-    await expect(activityFeed).toBeVisible();
-
-    // Filter by AI Agents only -> shows agent proposals & commits, 0 human events
-    await page.getByTestId("activity-author-filter-agents").click();
-    const agentEvents = activityFeed.locator('[data-actor-type="agent"]');
-    await expect(agentEvents.first()).toBeVisible();
-    await expect(activityFeed.locator('[data-actor-type="human"]')).toHaveCount(0);
-
-    // Filter by Humans only -> shows human commits & reviews, 0 agent events
-    await page.getByTestId("activity-author-filter-humans").click();
-    const humanEvents = activityFeed.locator('[data-actor-type="human"]');
-    await expect(humanEvents.first()).toBeVisible();
-    await expect(activityFeed.locator('[data-actor-type="agent"]')).toHaveCount(0);
+    await expect(page.getByTestId("view-history")).toBeVisible();
+    const timeline = page.getByTestId("view-history").getByRole("listbox", { name: "Changes and deploys" });
+    await expect(timeline.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
+    const everyone = await timeline.getByRole("option").count();
+    await page.getByTestId("view-history").getByRole("combobox", { name: "Author" }).click();
+    await page.getByRole("option", { name: "Claude Desktop", exact: true }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("author")).toBe("agent:Claude Desktop");
+    await expect(timeline.getByRole("option").first()).toBeVisible();
+    for (const text of await timeline.getByRole("option").allTextContents()) expect(text).toContain("Claude Desktop");
+    await page.getByTestId("view-history").getByRole("combobox", { name: "Author" }).click();
+    await page.getByRole("option", { name: "Anyone", exact: true }).click();
+    await expect(timeline.getByRole("option")).toHaveCount(everyone);
   });
 });

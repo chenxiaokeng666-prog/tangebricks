@@ -1,7 +1,10 @@
 import { QueryClientContext } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
-import { invalidateProposals } from "./data/proposals.ts";
+import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
+import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
+import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
 import { connection } from "./sync-status.ts";
@@ -31,6 +34,7 @@ type WsFrame =
       project: string;
       proposal: ProposalRecord;
     }
+  | InboxFrame
   | IncomingTelemetryFrame
   | {
       type: "log";
@@ -46,6 +50,36 @@ type WsFrame =
       code: string;
       message: string;
     };
+
+/**
+ * Story 8.3 (AD-8): a suggested change or approval request was created, updated, decided or expired. Ids, the event, a
+ * plain title and the risk level only; the hooks load the item itself.
+ */
+export interface InboxFrame {
+  type: "inbox";
+  project: string;
+  kind: "proposal" | "approval";
+  id: string;
+  event: "created" | "updated" | "decided" | "expired";
+  title?: string;
+  risk?: "risky" | "normal";
+  at: string;
+}
+
+/** Marks the react-query keys an `inbox` frame changes as stale: the proposals or the approvals of the project. */
+export function applyInboxFrame(client: QueryClient | null | undefined, projectId: string, frame: InboxFrame): void {
+  if (frame.project && frame.project !== projectId) return;
+  if (frame.kind === "proposal") invalidateProposals(client, projectId);
+  else if (frame.kind === "approval") invalidateApprovals(client, projectId);
+}
+
+/** The first connect's catch-up: marks the inbox keys stale, joining (never cancelling) a fetch already in flight. */
+function catchUpInbox(client: QueryClient | null | undefined, projectId: string): void {
+  if (!client || !projectId) return;
+  for (const queryKey of [proposalsKey(projectId), approvalsKey(projectId)]) {
+    void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  }
+}
 
 export interface LiveProjectSyncOptions {
   /** Load the project's proposals and activity with its state (default true). The routed Overview frame turns it off. */
@@ -101,6 +135,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
     let wsRevisionSeen = -1;
+    // Whether a socket of this session has connected before: only a later `connected` is a reconnect.
+    let connectedBefore = false;
 
     const syncLatestFromHttp = () => {
       Promise.all([fetchProjectDetail(activeProjectId).catch(() => null), fetchProjectRevisions(activeProjectId).catch(() => [])]).then(([detail, revs]) => {
@@ -166,12 +202,24 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
         connection.frame();
         try {
           const frame = JSON.parse(String(event.data)) as WsFrame;
+          // Story 8.7 (AD-7): revision and deploy frames make History load its timeline again.
+          invalidateTimelineOnFrame(queryClientRef.current, activeProjectId, frame);
           if (frame.type === "connected") {
+            const reconnect = connectedBefore;
+            connectedBefore = true;
             if (typeof frame.currentRevision === "number" && frame.currentRevision > useStudioStore.getState().currentRevision) {
               syncLatestFromHttp();
             }
-            // A (re)connected socket may have missed proposal frames while it was down.
-            invalidateProposals(queryClientRef.current, activeProjectId);
+            // A socket that came back may have missed inbox frames while it was down: refetch. On the first connect
+            // of this session, an inbox event may have landed between the first load and the socket opening: refetch
+            // too, but join a first load still in flight rather than cancel it (one GET then, two only when the
+            // first load had already finished; story 8.3 review).
+            if (reconnect) {
+              invalidateProposals(queryClientRef.current, activeProjectId);
+              invalidateApprovals(queryClientRef.current, activeProjectId);
+            } else {
+              catchUpInbox(queryClientRef.current, activeProjectId);
+            }
           } else if (frame.type === "revision") {
             wsRevisionSeen = Math.max(wsRevisionSeen, frame.revision);
             useStudioStore.getState().applyIncomingRevision(frame);
@@ -181,8 +229,10 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             }
             useStudioStore.getState().applyIncomingCatchup(frame.revisions);
           } else if (frame.type === "proposal" && frame.proposal) {
+            // The legacy store only (until stories 8.5 and 8.13): the hooks follow the `inbox` frame of the same write.
             useStudioStore.getState().applyIncomingProposalFrame(frame);
-            invalidateProposals(queryClientRef.current, activeProjectId);
+          } else if (frame.type === "inbox") {
+            applyInboxFrame(queryClientRef.current, activeProjectId, frame);
           } else if (frame.type === "telemetry") {
             useStudioStore.getState().applyIncomingTelemetryFrame(frame);
           } else if (frame.type === "log" && frame.entry) {

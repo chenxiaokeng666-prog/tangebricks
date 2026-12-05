@@ -70,6 +70,17 @@ export interface StudioView {
   inboxShow: "pending" | "done";
   /** Inbox page (story 8.4): only the items the server marks risky (`filter=risky`, AD-9). */
   inboxFilter: "all" | "risky";
+  /**
+   * History page (story 8.7): the tab (`tab=audit|retention`), the timeline's filters (`author`, `type`, `since`), the
+   * revision compared with the selected one (`compare`) and the selected deploy (`deploy`). Kept here so a navigation the
+   * store asks for on History (the environment chip, the palette) keeps them.
+   */
+  historyTab: "timeline" | "audit" | "retention";
+  historyAuthor: string;
+  historyType: "" | "changes" | "deploys";
+  historySince: "" | "24h" | "7d" | "30d";
+  historyCompare: string;
+  historyDeploy: string;
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -85,6 +96,12 @@ export const DEFAULT_VIEW: StudioView = {
   inboxItem: "",
   inboxShow: "pending",
   inboxFilter: "all",
+  historyTab: "timeline",
+  historyAuthor: "",
+  historyType: "",
+  historySince: "",
+  historyCompare: "",
+  historyDeploy: "",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -153,12 +170,34 @@ export const inboxSearchSchema = z.object({
   filter: choice(["risky"]),
 });
 
+/** A revision number (digits only); anything else is omitted. */
+const revisionNumber = z
+  .unknown()
+  .optional()
+  .transform((v): string | undefined => (typeof v === "string" && /^\d{1,9}$/.test(v) ? String(Number(v)) : undefined));
+
+/**
+ * Story 8.7 (AD-2): History. The selected revision is the path (`/history/$revision`); a selected deploy is `deploy`
+ * (its deploy id), because a deploy is not a revision of its own. The tab (the timeline by default), the timeline's
+ * filters and the revision compared with the selected one are the search.
+ */
+export const historySearchSchema = z.object({
+  ...commonSearch,
+  tab: choice(["timeline", "audit", "retention"], "timeline"),
+  author: text,
+  type: choice(["changes", "deploys"]),
+  since: choice(["24h", "7d", "30d"]),
+  compare: revisionNumber,
+  deploy: text,
+});
+
 type OverviewSearch = z.output<typeof overviewSearchSchema>;
 type DataSearch = z.output<typeof dataSearchSchema>;
 type WorkflowsSearch = z.output<typeof workflowsSearchSchema>;
 type InboxSearch = z.output<typeof inboxSearchSchema>;
+export type HistorySearch = z.output<typeof historySearchSchema>;
 /** Every page's search, as one bag of optional strings. */
-export type StudioSearch = Partial<Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch, string>>;
+export type StudioSearch = Partial<Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch | keyof HistorySearch, string>>;
 
 const SIGN_IN_PATH = "/sign-in";
 
@@ -313,6 +352,13 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
     view.inboxFilter = search.filter === "risky" ? "risky" : "all";
+  } else if (nav === "history") {
+    view.historyTab = search.tab === "audit" || search.tab === "retention" ? search.tab : "timeline";
+    view.historyAuthor = search.author ?? "";
+    view.historyType = search.type === "changes" || search.type === "deploys" ? search.type : "";
+    view.historySince = search.since === "24h" || search.since === "7d" || search.since === "30d" ? search.since : "";
+    view.historyCompare = search.compare ?? "";
+    view.historyDeploy = search.deploy ?? "";
   }
   return view;
 }
@@ -393,6 +439,12 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("liveTail", logs.liveTail ? null : "0");
     } else if (nav === "history") {
       if (selection?.kind === "revision") path = `${base}/history/${enc(selection.id)}`;
+      put("tab", state.view.historyTab !== "timeline" ? state.view.historyTab : null);
+      put("author", state.view.historyAuthor);
+      put("type", state.view.historyType);
+      put("since", state.view.historySince);
+      put("compare", selection?.kind === "revision" ? state.view.historyCompare : null);
+      put("deploy", selection?.kind === "revision" ? null : state.view.historyDeploy);
     } else if (nav === "inbox") {
       if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
       put("show", state.view.inboxShow === "done" ? "done" : null);

@@ -17,6 +17,8 @@ import type { D1Like } from "@tangebricks/sdk";
 import { recordStudioAuditLog } from "./auth.ts";
 import type { StudioCaller } from "./auth.ts";
 import { STUDIO_APPROVAL_REQUESTS_DDL } from "./blueprint-do.ts";
+import { approvalInboxTitle, emitInboxEvent } from "./inbox-events.ts";
+import type { InboxDoTarget, InboxEventName } from "./inbox-events.ts";
 
 type ApprovalAction = "deploy" | "promote" | "rollback" | "revert" | "sandbox_deploy" | "promote_to_byoc" | "import";
 
@@ -100,6 +102,26 @@ export interface ApprovalErrorBody {
 
 export type RequireApprovalResult =
   { ok: true; approvalId: string | null; consumedAt?: string } | { ok: false; status: 403 | 404 | 409; body: ApprovalErrorBody };
+
+/** Story 8.3: what an approval write may be given: the time, and where its Inbox event goes (none in unit use). */
+export interface ApprovalWriteOptions {
+  now?: Date;
+  /** AD-8: the env whose Blueprint DO carries the project's sockets. Without it, no Inbox event is sent. */
+  inbox?: InboxDoTarget | null;
+}
+
+/** AD-8: the Inbox event of one approval write: ids, the event, the one-line action and the risk level only. */
+async function emitApprovalEvent(options: ApprovalWriteOptions, row: ApprovalRow, event: InboxEventName, nowMs: number): Promise<void> {
+  if (!options.inbox) return;
+  const record = toRecord(row, nowMs);
+  await emitInboxEvent(options.inbox, row.project_id, {
+    kind: "approval",
+    id: row.id,
+    event,
+    title: approvalInboxTitle(record.action, record.env, record.target),
+    risk: record.risk.level,
+  });
+}
 
 async function ensureApprovalSchema(db: D1Like): Promise<void> {
   await db.batch(STUDIO_APPROVAL_REQUESTS_DDL.map((sql) => db.prepare(sql)));
@@ -254,8 +276,9 @@ export async function requireApproval(
   caller: StudioCaller,
   binding: ApprovalBinding,
   approvalId: string | undefined,
-  now: Date = new Date(),
+  options: ApprovalWriteOptions = {},
 ): Promise<RequireApprovalResult> {
+  const now = options.now ?? new Date();
   if (caller.kind === "session") return { ok: true, approvalId: null };
   await ensureApprovalSchema(db);
 
@@ -330,6 +353,9 @@ export async function requireApproval(
           new Date(nowMs + APPROVAL_TTL_MS).toISOString(),
         )
         .run();
+      // AD-8: a new request reaches open Studio tabs at once (a reused one is already there).
+      const created = await readApprovalRow(db, binding.orgId, binding.projectId, id);
+      if (created) await emitApprovalEvent(options, created, "created", nowMs);
     }
     await audit("project.approval.request", "pending", { approvalId: id, reused });
     // Story 1.19: a deploy that would generate secrets says which (names only) in its summary and here.
@@ -407,6 +433,7 @@ export async function requireApproval(
     return refuse(409, "APPROVAL_USED", `Approval ${row.id} was already used; an approval is single-use.`, newRequest);
   }
   await audit("project.approval.consume", "succeeded", { approvalId: row.id });
+  await emitApprovalEvent(options, { ...row, status: "consumed", consumed_at: nowIso }, "updated", nowMs);
   return { ok: true, approvalId: row.id, consumedAt: nowIso };
 }
 
@@ -419,6 +446,7 @@ export async function releaseApproval(
   db: D1Like,
   caller: StudioCaller,
   input: { orgId: string; projectId: string; approvalId: string; consumedAt: string; reason: string },
+  options: ApprovalWriteOptions = {},
 ): Promise<boolean> {
   await ensureApprovalSchema(db);
   const released = await db
@@ -438,6 +466,11 @@ export async function releaseApproval(
     status: ok ? "succeeded" : "refused",
     details: { approvalId: input.approvalId, reason: input.reason },
   });
+  if (ok) {
+    // AD-8: the approval is usable again (approved, not consumed).
+    const released = await readApprovalRow(db, input.orgId, input.projectId, input.approvalId);
+    if (released) await emitApprovalEvent(options, released, "updated", (options.now ?? new Date()).getTime());
+  }
   return ok;
 }
 
@@ -488,8 +521,9 @@ export async function decideApprovalRequest(
     decision: "approved" | "rejected";
     userId: string;
   },
-  now: Date = new Date(),
+  options: ApprovalWriteOptions = {},
 ): Promise<DecideApprovalResult> {
+  const now = options.now ?? new Date();
   await ensureApprovalSchema(db);
   const nowIso = now.toISOString();
   const row = await readApprovalRow(db, input.orgId, input.projectId, input.approvalId);
@@ -557,7 +591,9 @@ export async function decideApprovalRequest(
     };
   }
   const fresh = await readApprovalRow(db, input.orgId, input.projectId, row.id);
-  return { ok: true, approval: toRecord(fresh ?? row, now.getTime()) };
+  const decidedRow = fresh ?? { ...row, status: input.decision, decided_by_user: input.userId, decided_at: nowIso };
+  await emitApprovalEvent(options, decidedRow, "decided", now.getTime());
+  return { ok: true, approval: toRecord(decidedRow, now.getTime()) };
 }
 
 /** AD-V8: approving, rejecting or accepting is a human's action. An MCP token is refused whatever its scopes. */
