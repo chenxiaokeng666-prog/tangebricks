@@ -5,8 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { ProposalReviewBar } from "../src/components/ProposalReviewBar.tsx";
 import { NO_CHANGES, RISKY_EMPTY, describeAcceptRefusal, staleSuggestion } from "../src/copy/changes.ts";
-import { AcceptRefusedError, readChosenChanges, useAcceptSelectedProposal, useReviewSaving, writeChosenChanges } from "../src/data/proposals.ts";
-import { DEFAULT_VIEW, hrefForState, inboxSearchSchema, registerStudioNavigator, viewFromSearch } from "../src/navigation.ts";
+import {
+  AcceptRefusedError,
+  proposalsKey,
+  readChosenChanges,
+  useAcceptSelectedProposal,
+  useProposals,
+  useReviewSaving,
+  writeChosenChanges,
+} from "../src/data/proposals.ts";
+import { DEFAULT_VIEW, hrefForState, inboxSearchSchema, registerStudioHistory, registerStudioNavigator, viewFromSearch } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { canvasWorkflowOf, changeRows, touchedObjects, valueText } from "../src/pages/inbox/changes.ts";
 import { InboxDetail, acceptLabel } from "../src/pages/inbox/detail.tsx";
@@ -395,6 +403,40 @@ describe("accept selected through the proposals hook (AD-7)", () => {
     expect(error.code).toBe("VALIDATION_FAILED");
     expect(error.issues).toEqual([{ code: "orphan_node", path: "workflows.w.nodes.n", message: "m" }]);
   });
+
+  it("story 8.3's one GET per decision: a success loads nothing itself (the inbox frame does), a refusal loads the list once", async () => {
+    let refuse = false;
+    let gets = 0;
+    const partly = threeChanges({ proposalId: "prop_1", status: "partially_accepted", acceptedRev: 14, acceptedOpIds: ["op-a"] });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/accept")) {
+        return refuse
+          ? json({ error: { code: "VALIDATION_FAILED", message: "m", issues: [{ code: "orphan_node", path: "workflows.w.nodes.n", message: "m" }] } }, 422)
+          : json({ revision: 14, state: {}, semanticHash: "h", readiness: {}, proposal: partly });
+      }
+      gets += 1;
+      return json({ proposals: [threeChanges({ proposalId: "prop_1" })] });
+    });
+    const client = newClient();
+    const { result } = renderHook(() => ({ list: useProposals("acme"), accept: useAcceptSelectedProposal("acme", "prop_1") }), {
+      wrapper: withClient(client),
+    });
+    await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+    expect(gets).toBe(1);
+    await act(async () => {
+      await result.current.accept.mutateAsync(["op-a"]);
+    });
+    // the server's copy is in the cache at once, and no request was made for it
+    expect(client.getQueryData<ProposalRecord[]>(proposalsKey("acme"))?.[0]?.status).toBe("partially_accepted");
+    expect(client.getQueryState(proposalsKey("acme"))?.fetchStatus).toBe("idle");
+    expect(gets).toBe(1);
+    refuse = true;
+    await act(async () => {
+      await result.current.accept.mutateAsync(["op-a"]).catch(() => undefined);
+    });
+    await waitFor(() => expect(client.getQueryState(proposalsKey("acme"))?.fetchStatus).toBe("idle"));
+    expect(gets).toBe(2);
+  });
 });
 
 describe("the refusal copy (AD-10)", () => {
@@ -504,12 +546,16 @@ describe("review fixes: the revision from fresh data, the stale base, no changes
 
 describe("review fixes: Back to Inbox only for a preview opened from Inbox, without a second Inbox entry", () => {
   beforeEach(() => setRole("builder"));
-  afterEach(() => window.history.replaceState(null, ""));
+  /** The router's history, faked at entry `here` (AD-1: the store goes through the router, never window.history). */
+  function fakeHistory(here: number | null) {
+    const back = vi.fn();
+    const unregister = registerStudioHistory({ index: () => here, back });
+    return { back, unregister };
+  }
 
-  /** Runs returnToInbox with the history at entry `here`; returns the router navigations and the history.back calls. */
+  /** Runs returnToInbox with the history at entry `here`; returns the router navigations and the Back calls. */
   function returnAt(here: number | null, inboxEntry: number | null) {
-    window.history.replaceState(here === null ? null : { __TSR_index: here }, "");
-    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    const history = fakeHistory(here);
     const calls: Array<[string, unknown]> = [];
     const unregister = registerStudioNavigator((href, options) => calls.push([href, options]));
     try {
@@ -517,13 +563,15 @@ describe("review fixes: Back to Inbox only for a preview opened from Inbox, with
       useStudioStore.getState().returnToInbox();
     } finally {
       unregister();
+      history.unregister();
     }
-    return { calls, backs: back.mock.calls.length };
+    return { calls, backs: history.back.mock.calls.length };
   }
 
   it("Show on canvas records the Inbox item's history entry", () => {
-    window.history.replaceState({ __TSR_index: 4 }, "");
+    const history = fakeHistory(4);
     useStudioStore.getState().openReviewFromInbox("prop_3");
+    history.unregister();
     expect(useStudioStore.getState().inboxReview).toEqual({ proposalId: "prop_3", returning: false, inboxEntry: 4 });
   });
 

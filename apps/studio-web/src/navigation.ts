@@ -526,6 +526,33 @@ export function registerStudioNavigator(next: Navigator): () => void {
   };
 }
 
+/** Story 8.4: the router's history position and its Back, for "Back to Inbox" (AD-1: never `window.history`). */
+export interface StudioHistory {
+  /** The index of the current history entry; null when the router has none. */
+  index: () => number | null;
+  back: () => void;
+}
+
+let studioHistory: StudioHistory | null = null;
+
+/** Registers the router's history; returns the function that removes it. */
+export function registerStudioHistory(next: StudioHistory): () => void {
+  studioHistory = next;
+  return () => {
+    if (studioHistory === next) studioHistory = null;
+  };
+}
+
+/** The current history entry's index; null until a router registers. */
+export function studioHistoryIndex(): number | null {
+  return studioHistory?.index() ?? null;
+}
+
+/** Steps back one history entry through the router. */
+export function studioHistoryBack(): void {
+  studioHistory?.back();
+}
+
 /** Asks the router for the URL of `state`. A state that names no project (or org) does not navigate. */
 export function navigateStudio(state: StudioNavigationState, options: StudioNavigateOptions = {}): void {
   const href = hrefForState(state);

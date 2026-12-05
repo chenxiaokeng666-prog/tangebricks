@@ -118,7 +118,8 @@ export function useAcceptProposal(projectId: string, proposalId: string) {
     // A refusal keeps its wire code, so the page shows the copy module's sentence for it (AD-10).
     mutationFn: () => acceptOrThrow(projectId, proposalId),
     onSuccess: (result) => replaceCached(client, projectId, result.proposal),
-    onSettled: () => invalidateProposals(client, projectId),
+    // Story 8.3 review fix 1: the inbox frame of the write refetches; only a failure (no frame) refetches here.
+    onError: () => invalidateProposals(client, projectId),
   });
 }
 

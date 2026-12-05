@@ -72,7 +72,7 @@ import type {
   WorkflowDefinition,
 } from "./types.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
-import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
+import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, studioHistoryBack, studioHistoryIndex, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
 import { connection, onPendingSavesChange, pendingSaveCount, syncStatusOf } from "./sync-status.ts";
 
@@ -622,13 +622,6 @@ function computeProposalReviewPreview(
 }
 
 /** Story 7.8: asks the router (through the bridge in navigation.ts) for the URL of what the store now shows. */
-/** The router's index of the current history entry (TanStack history keeps it in the entry's state); null without one. */
-function historyIndex(): number | null {
-  if (typeof window === "undefined") return null;
-  const index = (window.history.state as { __TSR_index?: unknown } | null)?.__TSR_index;
-  return typeof index === "number" ? index : null;
-}
-
 function navigate(options?: StudioNavigateOptions): void {
   navigateStudio(useStudioStore.getState(), options);
 }
@@ -1877,7 +1870,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   // Called before Inbox pushes the canvas entry, so the current entry is the Inbox item's.
-  openReviewFromInbox: (proposalId) => set({ inboxReview: { proposalId, returning: false, inboxEntry: historyIndex() } }),
+  openReviewFromInbox: (proposalId) => set({ inboxReview: { proposalId, returning: false, inboxEntry: studioHistoryIndex() } }),
 
   finishInboxReturn: () => set({ inboxReview: null }),
 
@@ -1885,7 +1878,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const state = get();
     const proposalId = state.activeProposalId ?? state.requestedProposalId ?? "";
     const from = state.inboxReview;
-    const here = historyIndex();
+    const here = studioHistoryIndex();
     const backToEntry = from !== null && from.proposalId === proposalId && from.inboxEntry !== null && here !== null && here === from.inboxEntry + 1;
     set({
       activeProposalId: null,
@@ -1901,7 +1894,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     });
     // The canvas entry sits right on the Inbox item's: go back to it (the router follows the popstate), so Back then
     // leaves the item. Anything else (more entries pushed on the canvas, a reload) replaces the canvas entry instead.
-    if (backToEntry) window.history.back();
+    if (backToEntry) studioHistoryBack();
     else navigate({ replace: true });
   },
 
