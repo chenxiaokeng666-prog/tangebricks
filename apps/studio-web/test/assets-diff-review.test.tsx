@@ -1,14 +1,28 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { computeSemanticDiff } from "@tangebricks/blueprint";
 import type { BlueprintState, ProposalRecord } from "@tangebricks/blueprint";
 import { HistoryAndLedgerView } from "../src/components/HistoryAndLedgerView.tsx";
 import { PendingApprovals } from "../src/components/PendingApprovals.tsx";
+import { approvalsListKey } from "../src/data/approvals.ts";
 import { ProposalReviewBar } from "../src/components/ProposalReviewBar.tsx";
 import { useStudioStore } from "../src/store.ts";
 
 // Story 3.1: a change to the public page files (static assets, served without the access key) must be visible to the
 // person who approves it: every file with its size and hash, the changed lines, and a banner asking for a code review.
+
+/** Story 8.3: renders the approvals bar over a query client that already holds the project's pending approvals. */
+function renderPendingApprovals(approvals: unknown[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  useStudioStore.setState({ activeProjectId: "acme-saas" });
+  client.setQueryData(approvalsListKey("acme-saas", "pending"), approvals);
+  return render(
+    <QueryClientProvider client={client}>
+      <PendingApprovals />
+    </QueryClientProvider>,
+  );
+}
 
 const BASE: BlueprintState = {
   project: "ref-app",
@@ -97,31 +111,28 @@ describe("story 3.1: the public page files in review", () => {
   });
 
   test("an approval summary lists the public files and asks for a code review", () => {
-    useStudioStore.setState({
-      approvals: [
-        {
-          id: "apr_1",
-          action: "import",
-          status: "pending",
-          blueprintRev: 3,
-          createdAt: new Date().toISOString(),
-          requestedBy: { tokenId: "tok_1", clientName: "claude-code" },
-          summary: {
-            mode: "replace",
-            diff: {
-              isEmpty: false,
-              assets: {
-                added: [{ path: "evil.js", size: 22, sha256: "a".repeat(64) }],
-                removed: [],
-                changed: [{ path: "index.html", size: 70, before: "b".repeat(64), after: "c".repeat(64) }],
-                requiresHumanApproval: true,
-              },
+    renderPendingApprovals([
+      {
+        id: "apr_1",
+        action: "import",
+        status: "pending",
+        blueprintRev: 3,
+        createdAt: new Date().toISOString(),
+        requestedBy: { tokenId: "tok_1", clientName: "claude-code" },
+        summary: {
+          mode: "replace",
+          diff: {
+            isEmpty: false,
+            assets: {
+              added: [{ path: "evil.js", size: 22, sha256: "a".repeat(64) }],
+              removed: [],
+              changed: [{ path: "index.html", size: 70, before: "b".repeat(64), after: "c".repeat(64) }],
+              requiresHumanApproval: true,
             },
           },
         },
-      ] as unknown as ReturnType<typeof useStudioStore.getState>["approvals"],
-    });
-    render(<PendingApprovals />);
+      },
+    ]);
     const text = document.body.textContent ?? "";
     expect(text).toContain("Public page files change — review the code");
     expect(text).toContain("public file +evil.js");

@@ -6,8 +6,6 @@ import {
   deleteProjectSecret,
   fetchProjectActivity,
   fetchProjectProposals,
-  fetchProjectApprovals,
-  decideProjectApproval,
   fetchProjectRevisionState,
   fetchProjectRunDetail,
   fetchProjectRuns,
@@ -24,7 +22,6 @@ import {
 } from "./api.ts";
 import type {
   ActivityFeedEventPayload,
-  ApprovalRequestRecord,
   CommitOpsError,
   PinnedNodeOutputRecord,
   RunHistoryFilterParams,
@@ -74,7 +71,6 @@ import type {
   SyncStatus,
   WorkflowDefinition,
 } from "./types.ts";
-import { errorCopy, errorText } from "./copy/errors.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
@@ -264,8 +260,6 @@ export interface StudioState {
   proposals: ProposalRecord[];
   /** The project `proposals` was loaded for (null before the first load): an id the URL names is judged against it. */
   proposalsProject: string | null;
-  /** AD-V8: approval requests for destructive actions an MCP agent asked for (deploy, promote, rollback, revert). */
-  approvals: ApprovalRequestRecord[];
   activeProposalId: string | null;
   selectedProposalOpIds: string[];
   proposalValidationError: string | null;
@@ -298,8 +292,6 @@ export interface StudioState {
   setAuthUnreachable: (unreachable: boolean) => void;
 
   loadProjectProposals: (status?: ProposalStatus) => Promise<ProposalRecord[]>;
-  loadProjectApprovals: () => Promise<ApprovalRequestRecord[]>;
-  decideApproval: (approvalId: string, decision: "approve" | "reject") => Promise<void>;
   startProposalReview: (proposalId: string, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   toggleProposalOp: (opId: string) => void;
   setAllProposalOpsSelected: (selected: boolean) => void;
@@ -544,7 +536,6 @@ const BASE_STATE = {
   activeReplayRun: null as ActiveRunReplayState | null,
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
-  approvals: [] as ApprovalRequestRecord[],
   activeProposalId: null as string | null,
   selectedProposalOpIds: [] as string[],
   proposalValidationError: null as string | null,
@@ -645,8 +636,6 @@ const PROJECT_SCOPED_RESET = {
   runHistoryDrawerOpen: false,
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
-  // The Inbox count reads these, so another project's approvals must not show for a moment after a switch.
-  approvals: [] as ApprovalRequestRecord[],
   activeProposalId: null as string | null,
   requestedProposalId: null as string | null,
   selectedProposalOpIds: [] as string[],
@@ -1706,36 +1695,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       liveAnnouncement: "Exited Canvas Visual Diff mode",
     });
     navigate();
-  },
-
-  loadProjectApprovals: async () => {
-    const epoch = sessionOf();
-    const current = get();
-    const project = current.activeProjectId ?? current.projectState?.project;
-    if (!project) return [];
-    const list = await fetchProjectApprovals(project, "pending");
-    if (ended(epoch)) return [];
-    const now = get();
-    if ((now.activeProjectId ?? now.projectState?.project) === project) set({ approvals: list });
-    return list;
-  },
-
-  decideApproval: async (approvalId, decision) => {
-    const epoch = sessionOf();
-    const current = get();
-    const project = current.activeProjectId ?? current.projectState?.project;
-    if (!project) return;
-    const decided = await decideProjectApproval(project, approvalId, decision);
-    if (ended(epoch)) return;
-    if (!decided.ok) {
-      // The copy's sentence, then the server's own message (an announcement has no Details to hold it).
-      set({ liveAnnouncement: decided.message ? `${errorCopy(decided.code, { withDetails: false }).sentence} ${decided.message}` : errorText(decided.code) });
-    } else {
-      set({
-        liveAnnouncement: `${decision === "approve" ? "Approved" : "Rejected"} the agent's ${decided.approval.action.replace(/_/g, " ")} request`,
-      });
-    }
-    await get().loadProjectApprovals();
   },
 
   loadProjectProposals: async (status) => {
