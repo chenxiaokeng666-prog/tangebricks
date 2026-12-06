@@ -2,7 +2,7 @@
 
 # Outbound Developer Webhooks
 
-`@tangebricks/outbound-webhooks` · version 1.0.0 · beta tier · developer
+`@tangebricks/outbound-webhooks` · version 2.0.0 · beta tier · developer
 
 > Customer webhook subscriptions, HMAC signing, and replay.
 
@@ -32,7 +32,7 @@ No secrets.
 
 ## Conformance
 
-Behaviour test `bricks/outbound-webhooks/test/outbound.test.ts`: executed and passed; 8 tests run, 0 skipped, 62 assertions. The checks are described in the [brick conformance kit](../brick-conformance-kit.md).
+Behaviour test `bricks/outbound-webhooks/test/outbound.test.ts`: executed and passed; 11 tests run, 0 skipped, 91 assertions. The checks are described in the [brick conformance kit](../brick-conformance-kit.md).
 
 Skipped conformance checks: none.
 
