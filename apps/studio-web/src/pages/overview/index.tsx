@@ -8,11 +8,12 @@ import { useEnvironments } from "../../data/environments.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { useReadinessIssues } from "../../data/readiness.ts";
-import { useSandbox } from "../../data/sandbox.ts";
+import { useSandbox, useTryYourApp, useTryYourAppState } from "../../data/sandbox.ts";
 import { isBlankProject } from "../../data/templates.ts";
 import { useTimeline } from "../../data/timeline.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
 import { openDeploy } from "../../shell/open-deploy.ts";
+import { sandboxSampleRequestPath } from "../../api.ts";
 import { inboxCount } from "../../shell/sidebar-items.ts";
 import { useStudioStore } from "../../store.ts";
 import type { StudioValidationIssue } from "../../types.ts";
@@ -28,6 +29,8 @@ import type { ContentItem } from "./contents.tsx";
 import { RECENT_ACTIVITY, activityRow, choseStartEmpty, deployEnvOf, deployState, fixTarget, isEmptyProject, nextAction, rememberStartEmpty } from "./state.ts";
 import { StatusPanel } from "./status.tsx";
 import { TemplatePicker } from "./templates.tsx";
+import { TryYourApp } from "./try.tsx";
+import { tryView } from "./try-state.ts";
 
 // Story 8.8 (EXPERIENCE.md Overview; AD-2, AD-7, AD-10, AD-13): Overview for a project with content. It tells a builder
 // where the app stands and what to do next: a status sentence with one next action (a blocking issue, then Inbox items,
@@ -47,6 +50,18 @@ function useNow(): number {
     const timer = setInterval(() => setNow(Date.now()), AGE_TICK_MS);
     return () => clearInterval(timer);
   }, []);
+  return now;
+}
+
+/** A one-second display clock while `active` (a running step's elapsed time); it fetches nothing. */
+function useTicking(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
   return now;
 }
 
@@ -90,7 +105,17 @@ export function OverviewPage({ project }: { project: string }) {
   const needLastDeploy =
     environments.isSuccess &&
     (envSandbox === undefined || (envSandbox === null && !environments.data.environments.some((e) => typeof e.deployedRev === "number")));
-  const sandbox = useSandbox(project, orgId, needLastDeploy);
+  // Story 8.11: Try your app reads the latest sandbox deploy while nothing runs in preview or production (the sandbox is
+  // where the app is tried); the deploy's frames keep the same entry current whether or not it was read.
+  const trying = environments.isSuccess && !environments.data.environments.some((e) => typeof e.deployedRev === "number");
+  const sandbox = useSandbox(project, orgId, needLastDeploy || trying);
+  const tryRequest = useTryYourAppState(project);
+  const startTry = useTryYourApp(project, orgId);
+  const lastDeploy = sandbox.data?.lastDeploy ?? null;
+  const tickActive = Boolean(tryRequest?.pending) || lastDeploy?.status === "running";
+  const tickNow = useTicking(tickActive);
+  const tryState = useMemo(() => tryView(lastDeploy, tryRequest, tickNow), [lastDeploy, tryRequest, tickNow]);
+  const tryRunning = tryState?.phase === "starting" || tryState?.phase === "running";
   const timeline = useTimeline(project, {}, now);
 
   const editGate = useCan("edit_blueprint");
@@ -108,7 +133,8 @@ export function OverviewPage({ project }: { project: string }) {
   const deploys = useMemo(() => {
     if (!deployLoaded || !environments.data) return null;
     const summary = envSandbox !== undefined ? envSandbox : (sandbox.data?.sandbox ?? null);
-    return deployState(environments.data.environments, summary, needLastDeploy && (sandbox.data?.lastDeploy ?? null) !== null);
+    // Story 8.11: only a sandbox deploy that succeeded counts as tried; after a failed one, Try your app is still next.
+    return deployState(environments.data.environments, summary, needLastDeploy && sandbox.data?.lastDeploy?.status === "succeeded");
   }, [deployLoaded, environments.data, envSandbox, needLastDeploy, sandbox.data]);
   const action = nextAction({ blocking: blocking.length, inbox, latestRevision, deploys });
   // The action waits for what it depends on: a blocking issue is known at once; Inbox items (suggested changes and
@@ -130,6 +156,25 @@ export function OverviewPage({ project }: { project: string }) {
   const showNeeds = () => document.getElementById("overview-attention-title")?.scrollIntoView({ block: "start" });
   const openInbox = () => void navigate({ to: "/p/$project/inbox", params: { project }, search });
   const openHistory = () => void navigate({ to: "/p/$project/history", params: { project }, search });
+  const openConnections = () => void navigate({ to: "/p/$project/connections", params: { project }, search });
+  // Story 8.11: Try your app starts the sandbox deploy here; focus moves to the section that shows it.
+  const tryReason = deployGate.reason ?? (tryRunning ? "Studio is trying your app now." : null);
+  const [focusTry, setFocusTry] = useState(false);
+  const startTrying = () => {
+    if (tryReason !== null) return;
+    startTry.mutate({
+      previousDeployId: lastDeploy?.deployId ?? null,
+      lastTryMs: lastDeploy?.status === "succeeded" ? lastDeploy.durationMs : null,
+    });
+    setFocusTry(true);
+  };
+  useEffect(() => {
+    if (!focusTry) return;
+    const heading = document.getElementById("overview-try-title");
+    if (!heading) return;
+    heading.focus();
+    setFocusTry(false);
+  });
 
   const primary = (() => {
     switch (action.kind) {
@@ -138,7 +183,7 @@ export function OverviewPage({ project }: { project: string }) {
       case "review":
         return { onClick: openInbox, disabledReason: reviewGate.reason };
       case "try":
-        return { onClick: () => openDeploy({ project }), disabledReason: deployGate.reason };
+        return { onClick: startTrying, disabledReason: tryReason };
       case "deploy":
         return { onClick: () => openDeploy({ project, envName: deployEnvOf(action.live) }), disabledReason: deployGate.reason };
       default:
@@ -186,6 +231,14 @@ export function OverviewPage({ project }: { project: string }) {
     if (id.startsWith("rev:")) void navigate({ to: "/p/$project/history/$revision", params: { project, revision: id.slice(4) }, search });
     else if (id.startsWith("deploy:")) void navigate({ to: "/p/$project/history", params: { project }, search: { ...search, deploy: id.slice(7) } });
   };
+
+  // Story 8.11: the section shows this tab's try while it runs or when it was refused; otherwise only while the sandbox is
+  // where the app is tried (nothing deployed to preview or production): a try that runs, failed or stopped, and a
+  // finished one while the sandbox is live.
+  const showTry =
+    tryState !== null &&
+    (Boolean(tryRequest?.pending) || tryState.phase === "refused" || (trying && (tryState.phase !== "done" || deploys?.live?.env === "sandbox")));
+  const sampleTable = projectState?.entities?.[0]?.name ?? null;
 
   const header = <PageHeader titleRef={titleRef} title="Overview" description="Where your app stands and what to do next." />;
 
@@ -254,6 +307,17 @@ export function OverviewPage({ project }: { project: string }) {
         primary={primary}
         onSeeHistory={openHistory}
       />
+      {showTry && tryState ? (
+        <TryYourApp
+          view={tryState}
+          lastTryMs={tryRequest?.lastTryMs ?? null}
+          samplePath={sampleTable ? sandboxSampleRequestPath(project, sampleTable) : null}
+          sampleTable={sampleTable}
+          onRetry={startTrying}
+          retryReason={tryReason}
+          onOpenConnections={openConnections}
+        />
+      ) : null}
       {proposals.isError || approvals.isError ? (
         <div data-testid="overview-inbox-error">
           <Callout

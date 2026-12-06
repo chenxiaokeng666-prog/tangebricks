@@ -12695,6 +12695,64 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     );
   });
 
+  // Story 8.11: Try your app's sample request. The hosted sandbox runs inside this Worker (SandboxDispatchPlatform), and
+  // its own address (`https://<id>.sandbox.projectx.dev`) does not resolve, so Studio reaches the sandbox app through
+  // this route: a GET of one of the app's declared data tables, forwarded to the sandbox app's data route
+  // (`/data/<table>`), answered as the app answers it, with secret columns blanked as the data browser does. Read access
+  // to the project, as for every other sandbox read.
+  app.get("/api/projects/:project/sandbox/app/data/:entity", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+
+    const project = c.req.param("project");
+    if (!PROJECT_SLUG_PATTERN.test(project)) {
+      return c.json({ error: { code: "INVALID_PROJECT_SLUG", message: `Invalid project slug "${project}"` } }, 400);
+    }
+
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+
+    const authz = await authorizeProjectAccess(db, resolved.caller, project, "read", c.req.query("orgId") ?? c.req.header("x-org-id"));
+    if (!authz.ok) {
+      return c.json({ error: authz.error }, authz.status);
+    }
+
+    const entity = c.req.param("entity");
+    const description = await describeProjectEnvironmentData(c.env, project);
+    const table = entityTableName({ name: entity });
+    if (!description.declaredEntities.includes(entity) || !description.entityTables.has(table)) {
+      return c.json({ error: { code: "TABLE_NOT_FOUND", message: `The app declares no data table named "${entity}".` } }, 404);
+    }
+
+    const active = await db
+      .prepare("SELECT sandbox_id FROM studio_sandboxes WHERE project_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
+      .bind(project)
+      .first<{ sandbox_id: string }>();
+    if (!active) {
+      return c.json({ error: { code: "SANDBOX_NOT_FOUND", message: "The project has no running sandbox." } }, 404);
+    }
+
+    const answer = await studioSandboxPlatform.dispatchRequest(
+      new Request(`https://${active.sandbox_id}.sandbox.projectx.dev/data/${encodeURIComponent(table)}`, {
+        method: "GET",
+        headers: { "x-px-sandbox-id": active.sandbox_id },
+      }),
+    );
+    const body = (await answer.json().catch(() => null)) as { rows?: unknown } | null;
+    if (body === null) {
+      return c.json({ error: { code: "SANDBOX_NOT_FOUND", message: "The sandbox app did not answer." } }, 502);
+    }
+    if (answer.ok && Array.isArray(body.rows)) {
+      const secret = new Set(description.secretColumns);
+      body.rows = (body.rows as Array<Record<string, unknown>>).map((row) =>
+        Object.fromEntries(Object.entries(row).map(([column, value]) => [column, secret.has(column) && value !== null ? "[redacted]" : value])),
+      );
+    }
+    return c.json(body, answer.status as 200);
+  });
+
   const DeploySandboxBodySchema = z
     .object({
       orgId: z.string().min(1).max(128).optional(),

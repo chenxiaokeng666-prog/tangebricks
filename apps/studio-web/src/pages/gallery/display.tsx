@@ -167,6 +167,7 @@ const FAILED: ProgressStep[] = [
     sentence: "Cloudflare refused the upload.",
     why: "The API token can't edit Workers on this account.",
     fix: { label: "Update the API token", onClick: () => undefined },
+    details: "TOKEN_PERMISSION_MISSING: workers_scripts:edit",
     elapsedMs: 9_000,
   },
   { id: "try", title: "Send a test request", state: "waiting", sentence: "Studio calls your app once it is live." },

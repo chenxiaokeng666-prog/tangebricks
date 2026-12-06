@@ -448,6 +448,44 @@ describe("ProgressSteps", () => {
     expect(writeText).toHaveBeenCalledWith("curl https://app.example.dev");
     await waitFor(() => expect(screen.getByText("Copied.")).toBeTruthy());
   });
+
+  it("story 8.11: a failure's code waits under Details, its fix can be disabled with the reason, and the result takes a lead and extra content", () => {
+    const { container, rerender } = render(
+      <ProgressSteps
+        label="Try"
+        steps={[
+          {
+            id: "s",
+            title: "Start your app",
+            state: "failed",
+            sentence: "Start your app didn't finish.",
+            why: "The sandbox hit one of its free limits.",
+            fix: { label: "Try again", onClick: () => undefined, disabledReason: "Viewers can't deploy." },
+            details: "SANDBOX_QUOTA_EXCEEDED",
+          },
+        ]}
+      />,
+    );
+    const details = container.querySelector('[data-slot="progress-details"]') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("SANDBOX_QUOTA_EXCEEDED");
+    expect(screen.getByRole("button", { name: /Try again/ }).getAttribute("aria-disabled")).toBe("true");
+
+    rerender(
+      <ProgressSteps
+        label="Try"
+        steps={[{ id: "t", title: "Try", state: "done", sentence: "It answered." }]}
+        result={{
+          url: "https://app.example.dev/data",
+          sampleRequest: "GET https://app.example.dev/data",
+          lead: "Your app's data answers at",
+          extra: <p>Send it here.</p>,
+        }}
+      />,
+    );
+    expect(container.querySelector('[data-slot="progress-result"]')?.textContent).toContain("Your app's data answers at");
+    expect(screen.getByText("Send it here.")).toBeTruthy();
+  });
 });
 
 describe("ErrorState", () => {

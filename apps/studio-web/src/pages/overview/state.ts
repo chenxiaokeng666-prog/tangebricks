@@ -32,7 +32,7 @@ export interface DeployState {
   liveUnknown: boolean;
 }
 
-type SandboxSummary = Pick<StudioSandboxSummaryPayload, "status" | "revision">;
+type SandboxSummary = Pick<StudioSandboxSummaryPayload, "status" | "revision"> & { deployedRev?: number };
 
 /**
  * The revision a running sandbox serves: a number, null when it serves nothing (none, expired or promoted), or
@@ -40,7 +40,9 @@ type SandboxSummary = Pick<StudioSandboxSummaryPayload, "status" | "revision">;
  */
 function sandboxRevision(sandbox: SandboxSummary | null): number | null | "unknown" {
   if (!sandbox || sandbox.status !== "active") return null;
-  return typeof sandbox.revision === "number" && Number.isInteger(sandbox.revision) && sandbox.revision > 0 ? sandbox.revision : "unknown";
+  // Story 8.11: studio-api's summary names it `deployedRev`; `revision` is read too, for a payload that sends it.
+  const revision = typeof sandbox.revision === "number" ? sandbox.revision : sandbox.deployedRev;
+  return typeof revision === "number" && Number.isInteger(revision) && revision > 0 ? revision : "unknown";
 }
 
 function deployedRevision(environments: ReadonlyArray<Pick<ProjectDeployEnvironmentRecord, "envName" | "deployedRev">>, env: "production" | "preview") {

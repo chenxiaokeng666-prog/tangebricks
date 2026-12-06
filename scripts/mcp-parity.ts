@@ -295,6 +295,12 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     rationale: "Promote hosted sandbox build artifact to BYOC Cloudflare account preserving buildHash",
   },
   {
+    method: "GET",
+    path: "/api/projects/:project/sandbox/app/data/:entity",
+    category: "human_only_custody_or_transport",
+    rationale: "Story 8.11: Try your app's sample request, run from Studio against the sandbox app (a read of one declared data table)",
+  },
+  {
     method: "POST",
     path: "/api/admin/sandboxes/prune",
     category: "human_only_custody_or_transport",
