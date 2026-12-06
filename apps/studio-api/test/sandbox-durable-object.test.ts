@@ -128,7 +128,7 @@ describe("Story 8.15: the hosted sandbox in a Durable Object", () => {
     expect(worker?.versionId).toBe(deployed.versionId);
     expect(worker?.buildHash).toBe(artifact.buildHash);
     const db = await isolateB.getDatabase(sandboxId);
-    expect(db?.appliedMigrations.map((m) => m.name)).toEqual(artifact.migrations?.map((m) => m.name));
+    expect(db?.appliedMigrations.map((m) => m.name)).toEqual((artifact.migrations as Array<{ name: string }>).map((m) => m.name));
     expect(Object.keys(db?.graphs ?? {}).length).toBeGreaterThan(0);
 
     // A redeploy of the same build through B is a no-op: it reads A's state.
@@ -221,7 +221,7 @@ describe("Story 8.15: the hosted sandbox in a Durable Object", () => {
     });
     expect(rebuilt.versionId).toBe(deployed.versionId);
     expect(rebuilt.secretNames).toEqual(["STRIPE_SECRET_KEY"]);
-    expect(rebuilt.pxConnKey).toBe(deployed.bindings.PX_CONN_KEY);
+    expect(rebuilt.pxConnKey).toBe(deployed.bindings?.PX_CONN_KEY);
     expect(rebuilt.migrations).toBe(artifact.migrations?.length);
     expect(rebuilt.tables).toBeGreaterThan(0);
     expect(rebuilt.requests).toBe(3);
@@ -323,7 +323,9 @@ describe("Story 8.15: the hosted sandbox in a Durable Object", () => {
 
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     expect(await platform.getSandbox(sandboxId)).toBeNull();
-    expect(await runInDurableObject(stub, (_instance, state) => state.storage.get("state:count"))).toBeUndefined();
+    expect(
+      await runInDurableObject(stub, (_instance, state) => (state.storage as unknown as { get(key: string): Promise<unknown> }).get("state:count")),
+    ).toBeUndefined();
   });
 });
 
