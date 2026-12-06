@@ -301,6 +301,12 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     rationale: "Story 8.11: Try your app's sample request, run from Studio against the sandbox app (a read of one declared data table)",
   },
   {
+    method: "GET",
+    path: "/api/projects/:project/sandbox/app/data",
+    category: "human_only_custody_or_transport",
+    rationale: "Story 8.11: the data tables Try your app's sample request can read (it picks the first)",
+  },
+  {
     method: "POST",
     path: "/api/admin/sandboxes/prune",
     category: "human_only_custody_or_transport",

@@ -98,6 +98,8 @@ test.describe("Story 8.11: Try your app", () => {
     // The sample request: the app's usage_ledgers table, copyable, and Send request answers its JSON.
     const request = section(page).locator('[data-slot="sample-request"]');
     await expect(request).toHaveText(`GET http://127.0.0.1:4173/api/projects/${project}/sandbox/app/data/usage_ledgers`);
+    await expect(section(page)).toContainText("Studio reads your app's usage_ledgers table at");
+    await expect(page.getByTestId("overview-try-announcer")).toHaveText(/^Your app is running in the sandbox\. Done in /);
     await section(page).getByRole("button", { name: "Copy request" }).click();
     await expect(
       section(page)
@@ -112,7 +114,7 @@ test.describe("Story 8.11: Try your app", () => {
     const direct = await page.request.get(`/api/projects/${project}/sandbox/app/data/usage_ledgers`);
     expect(direct.status()).toBe(200);
     expect(direct.headers()["content-type"]).toContain("application/json");
-    expect(await direct.json()).toMatchObject({ ok: true, table: "ent_usage_ledgers", rows: [] });
+    expect(await direct.json()).toEqual({ ok: true, table: "ent_usage_ledgers", rows: [], truncated: false });
     await expectAxeClean(page);
     await expectNoTells(page);
 

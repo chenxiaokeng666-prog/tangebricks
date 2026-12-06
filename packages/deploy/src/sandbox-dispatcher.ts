@@ -1266,7 +1266,14 @@ export class SandboxDispatchPlatform {
                       headers: { "content-type": "application/json" },
                     });
                   }
-                  const rowsRes = await db.d1Binding.prepare(`SELECT * FROM "${tableName}"`).all();
+                  // Story 8.11: a read may name one workspace and a row limit (1-100); without them it reads every row.
+                  const limitParam = Number(url.searchParams.get("limit"));
+                  const limit = Number.isInteger(limitParam) && limitParam >= 1 && limitParam <= 100 ? limitParam : null;
+                  const workspaceId = url.searchParams.get("workspaceId");
+                  const select = db.d1Binding.prepare(
+                    `SELECT * FROM "${tableName}"${workspaceId !== null ? ` WHERE "workspace_id" = ?` : ""}${limit !== null ? ` LIMIT ${limit}` : ""}`,
+                  );
+                  const rowsRes = await (workspaceId !== null ? select.bind(workspaceId) : select).all();
                   return new Response(
                     JSON.stringify({
                       ok: true,

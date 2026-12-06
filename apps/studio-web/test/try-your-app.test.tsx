@@ -6,7 +6,7 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } fr
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SandboxLastDeployPayload } from "../src/api.ts";
-import { applySandboxDeployFrame, invalidateSandboxOnFrame, nextLastDeploy, sandboxKey } from "../src/data/sandbox.ts";
+import { applySandboxDeployFrame, invalidateSandboxOnFrame, mergeLastDeploy, nextLastDeploy, sandboxKey } from "../src/data/sandbox.ts";
 import { OverviewPage } from "../src/pages/overview/index.tsx";
 import { deployState } from "../src/pages/overview/state.ts";
 import { STOPPED_AFTER_MS, failureCopy, measured, stepCopy, tryLine, tryView } from "../src/pages/overview/try-state.ts";
@@ -244,6 +244,12 @@ interface Api {
   /** The deploy request's answer; it waits for `deployGate` first. */
   deploy?: Response;
   deployGate?: Promise<void>;
+  /** The sandbox read waits for this first. */
+  sandboxGate?: Promise<void>;
+  /** The entities the sample request can read (GET .../sandbox/app/data). */
+  tables?: string[];
+  /** The sample request's answer. */
+  sample?: Response;
 }
 
 function mockApi(api: Api = {}) {
@@ -253,9 +259,14 @@ function mockApi(api: Api = {}) {
       if (api.deployGate) await api.deployGate;
       return api.deploy ?? json({ ok: true, deployId: "sbxdep_0002", revision: 3 });
     }
-    if (url.includes("/sandbox/app/data/")) return json({ ok: true, table: "ent_usage_ledgers", rows: [] });
+    if (url.includes("/sandbox/app/data/")) return api.sample ?? json({ ok: true, table: "ent_usage_ledgers", rows: [], truncated: false });
+    if (url.includes("/sandbox/app/data"))
+      return json({ ok: true, tables: (api.tables ?? ["usage_ledgers"]).map((entity) => ({ entity, table: `ent_${entity}` })) });
     if (url.includes("/environments")) return json({ environments: api.environments ?? [], sandbox: api.sandbox ?? null });
-    if (url.includes("/sandbox")) return json({ sandbox: api.sandbox ?? null, lastDeploy: api.lastDeploy ?? null });
+    if (url.includes("/sandbox")) {
+      if (api.sandboxGate) await api.sandboxGate;
+      return json({ sandbox: api.sandbox ?? null, lastDeploy: api.lastDeploy ?? null });
+    }
     if (url.includes("/proposals")) return json({ proposals: [] });
     if (url.includes("/approvals")) return json({ approvals: [] });
     if (url.includes("/revisions")) return json({ revisions: [], hasMore: false });
@@ -327,7 +338,7 @@ describe("Try your app on Overview", () => {
     expect(items.map((li) => li.getAttribute("data-state"))).toEqual(["done", "running"]);
     expect(items[0]?.textContent).toContain("Build your app");
     expect(items[0]?.textContent).toContain("0:00");
-    expect(within(section()).getByRole("status").textContent).toContain("Now: Add your data tables.");
+    expect(screen.getByTestId("overview-try-announcer").textContent).toContain("Now: Add your data tables.");
 
     act(() => {
       applySandboxDeployFrame(client, "acme", stepDone(2, "data_schema", 213, 280));
@@ -348,8 +359,11 @@ describe("Try your app on Overview", () => {
     open();
     await waitFor(() => expect(phaseOf()).toBe("done"));
     expect(within(section()).getByTestId("try-line").textContent).toBe("Your app is running in the sandbox. Done in 2.4 seconds.");
+    await waitFor(() => expect(section().querySelector('[data-slot="sample-request"]')).not.toBeNull());
     const request = section().querySelector('[data-slot="sample-request"]')?.textContent ?? "";
     expect(request).toMatch(/^GET http.*\/api\/projects\/acme\/sandbox\/app\/data\/usage_ledgers$/);
+    expect(section().textContent).toContain("Studio reads your app's usage_ledgers table at");
+    expect(section().textContent).toContain("This is a Studio address");
     fireEvent.click(within(section()).getByTestId("try-send-request"));
     await waitFor(() => expect(within(section()).getByTestId("try-response").getAttribute("data-status")).toBe("200"));
     expect(within(section()).getByTestId("try-response").textContent).toContain('"table": "ent_usage_ledgers"');
@@ -432,12 +446,15 @@ describe("Try your app on Overview", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/p/acme/connections"));
   });
 
-  it("reads a running deploy with no activity for two minutes as stopped, offering Try again", async () => {
+  it("reads a running deploy that has not moved for two minutes on this computer's clock as stopped, offering Try again", async () => {
     signInAs("owner");
-    vi.useFakeTimers({ toFake: ["Date"], now: T0 + STOPPED_AFTER_MS + 5000 });
+    // The server's times say the step began long ago, but this tab only just read it: it counts from now.
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 + 10 * STOPPED_AFTER_MS });
     mockApi({ lastDeploy: running([row(1, "build", "running", 0)]) });
     renderPage();
-    await waitFor(() => expect(phaseOf()).toBe("stopped"));
+    await waitFor(() => expect(phaseOf()).toBe("running"));
+    vi.setSystemTime(T0 + 11 * STOPPED_AFTER_MS + 5000);
+    await waitFor(() => expect(phaseOf()).toBe("stopped"), { timeout: 3000 });
     expect(within(section()).getByTestId("try-line").textContent).toContain("Studio lost track of this try");
     expect(within(section()).getByRole("button", { name: /Try again/ })).toBeTruthy();
   });
@@ -451,5 +468,179 @@ describe("Try your app on Overview", () => {
     expect(action.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(action);
     expect(deployCalls(spy)).toBe(0);
+  });
+});
+
+// Review fixes (story 8.11 review).
+
+describe("a read answered while frames arrive", () => {
+  it("keeps the steps and the end the frames brought: a read of the same deploy never puts a finished step back to running", () => {
+    const cached = replay([
+      started(),
+      stepStarted(1, "build", 0),
+      stepDone(1, "build", 0, 213),
+      stepStarted(2, "data_schema", 213),
+      stepDone(2, "data_schema", 213, 280),
+      finished(2396),
+    ])!;
+    // The read began before step 2 finished and answers after the frames above arrived.
+    const fetched = running([row(1, "build", "succeeded", 0, 213), row(2, "data_schema", "running", 213)]);
+    const merged = mergeLastDeploy(fetched, cached, T0 + 5000)!;
+    expect(merged.status).toBe("succeeded");
+    expect(merged.durationMs).toBe(2396);
+    expect(merged.steps.map((s) => s.status)).toEqual(["succeeded", "succeeded"]);
+    // A newer deploy in the cache stays; a newer one in the read replaces it; a read with nothing new keeps seenAt.
+    expect(mergeLastDeploy({ ...fetched, deployId: "sbxdep_0001" }, cached, T0)).toBe(cached);
+    expect(mergeLastDeploy({ ...fetched, deployId: "sbxdep_0003" }, cached, T0 + 9)).toMatchObject({ deployId: "sbxdep_0003", seenAt: T0 + 9 });
+    const quiet = mergeLastDeploy(cached, { ...cached, seenAt: T0 + 1 }, T0 + 99)!;
+    expect(quiet.seenAt).toBe(T0 + 1);
+    expect(mergeLastDeploy(fetched, null, T0 + 7)?.seenAt).toBe(T0 + 7);
+  });
+
+  it("on the page: frames that arrive between a read's start and its answer stay", async () => {
+    signInAs("owner");
+    let answer!: () => void;
+    mockApi({
+      lastDeploy: running([row(1, "build", "succeeded", 0, 213), row(2, "data_schema", "running", 213)]),
+      sandbox: { sandboxId: "sbx-acme", status: "active", deployedRev: 3 },
+      sandboxGate: new Promise<void>((resolve) => (answer = resolve)),
+    });
+    const { client } = renderPage();
+    await waitFor(() => expect(screen.getByTestId("overview-status")).toBeTruthy());
+    act(() => {
+      for (const f of [
+        started(),
+        stepStarted(1, "build", 0),
+        stepDone(1, "build", 0, 213),
+        stepStarted(2, "data_schema", 213),
+        stepDone(2, "data_schema", 213, 280),
+        finished(2396),
+      ])
+        applySandboxDeployFrame(client, "acme", f);
+    });
+    await waitFor(() => expect(phaseOf()).toBe("done"));
+    answer();
+    await waitFor(() => expect(client.getQueryState(sandboxKey("acme"))?.fetchStatus).toBe("idle"));
+    expect(phaseOf()).toBe("done");
+    expect(client.getQueryData<{ lastDeploy: SandboxLastDeployPayload }>(sandboxKey("acme"))?.lastDeploy.steps.map((s) => s.status)).toEqual([
+      "succeeded",
+      "succeeded",
+    ]);
+  });
+});
+
+describe("times on this computer's clock", () => {
+  it("measures a running step and the stopped rule from when frames arrived here, whatever the server's clock says", () => {
+    const HOUR = 3_600_000;
+    // This computer's clock is an hour ahead of the server's.
+    let deploy: SandboxLastDeployPayload | null = null;
+    for (const [f, received] of [
+      [started(), T0 + HOUR],
+      [stepStarted(1, "build", 0), T0 + HOUR],
+      [stepDone(1, "build", 0, 213), T0 + HOUR + 213],
+      [stepStarted(2, "worker_bundle", 213), T0 + HOUR + 213],
+    ] as const)
+      deploy = nextLastDeploy(deploy, f, received) ?? deploy;
+    expect(deploy?.offsetMs).toBe(HOUR);
+    expect(deploy?.seenAt).toBe(T0 + HOUR + 213);
+    const view = tryView(deploy, null, T0 + HOUR + 1213);
+    expect(view?.phase).toBe("running");
+    expect(view?.steps[1]?.elapsedMs).toBe(1000);
+    expect(tryView(deploy, null, T0 + HOUR + 213 + STOPPED_AFTER_MS + 1)?.phase).toBe("stopped");
+
+    // An hour behind: still running a second in, and stopped two minutes after the last frame arrived.
+    let behind: SandboxLastDeployPayload | null = null;
+    for (const f of [started(), stepStarted(1, "build", 0)]) behind = nextLastDeploy(behind, f, T0 - HOUR) ?? behind;
+    expect(tryView(behind, null, T0 - HOUR + 1000)?.steps[0]?.elapsedMs).toBe(1000);
+    expect(tryView(behind, null, T0 - HOUR + STOPPED_AFTER_MS + 1)?.phase).toBe("stopped");
+  });
+});
+
+describe("Try your app on Overview, after review", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+  });
+
+  it("starts one deploy for a double click", async () => {
+    signInAs("owner");
+    let open!: () => void;
+    const spy = mockApi({ deployGate: new Promise<void>((resolve) => (open = resolve)) });
+    renderPage();
+    await waitFor(() => expect(nextActionOf()).toBe("try"));
+    const action = screen.getByTestId("overview-next-action");
+    act(() => {
+      action.click();
+      action.click();
+    });
+    await waitFor(() => expect(phaseOf()).toBe("starting"));
+    expect(deployCalls(spy)).toBe(1);
+    open();
+  });
+
+  it("announces the first line from a live region that was there before the try began", async () => {
+    signInAs("owner");
+    let open!: () => void;
+    mockApi({ deployGate: new Promise<void>((resolve) => (open = resolve)) });
+    renderPage();
+    await waitFor(() => expect(nextActionOf()).toBe("try"));
+    const announcer = screen.getByTestId("overview-try-announcer");
+    expect(announcer.getAttribute("role")).toBe("status");
+    expect(announcer.getAttribute("aria-live")).toBe("polite");
+    expect(announcer.textContent).toBe("");
+    fireEvent.click(screen.getByTestId("overview-next-action"));
+    await waitFor(() => expect(announcer.textContent).toBe("Starting the sandbox."));
+    expect(screen.getByTestId("overview-try-announcer")).toBe(announcer);
+    open();
+  });
+
+  it("stops the one-second clock once the try is no longer running", async () => {
+    signInAs("owner");
+    const realSet = globalThis.setInterval;
+    const realClear = globalThis.clearInterval;
+    const ticking = new Set<unknown>();
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+      const id = realSet(fn, ms);
+      if (ms === 1000) ticking.add(id);
+      return id;
+    }) as typeof setInterval);
+    vi.spyOn(globalThis, "clearInterval").mockImplementation(((id: Parameters<typeof clearInterval>[0]) => {
+      ticking.delete(id);
+      realClear(id);
+    }) as typeof clearInterval);
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 + 1000 });
+    mockApi({ lastDeploy: running([row(1, "build", "running", 0)]), sandbox: { sandboxId: "sbx-acme", status: "active", deployedRev: 3 } });
+    const { client } = renderPage();
+    await waitFor(() => expect(phaseOf()).toBe("running"));
+    expect(ticking.size).toBe(1);
+    act(() => {
+      applySandboxDeployFrame(client, "acme", stepDone(1, "build", 0, 213));
+      applySandboxDeployFrame(client, "acme", finished(300));
+    });
+    await waitFor(() => expect(phaseOf()).toBe("done"));
+    expect(ticking.size).toBe(0);
+
+    // A stopped try does not tick either.
+    cleanup();
+    mockApi({ lastDeploy: running([row(1, "build", "running", 0)]) });
+    renderPage();
+    await waitFor(() => expect(phaseOf()).toBe("running"));
+    vi.setSystemTime(T0 + 1000 + STOPPED_AFTER_MS + 5000);
+    await waitFor(() => expect(phaseOf()).toBe("stopped"), { timeout: 3000 });
+    await waitFor(() => expect(ticking.size).toBe(0));
+  });
+
+  it("reads the first table the server can serve, and says a table newer than the sandbox needs a deploy", async () => {
+    signInAs("owner");
+    useStudioStore.setState({ projectState: { ...blueprint, entities: [{ name: "drafts", fields: [] }, ...blueprint.entities] } as BlueprintState });
+    mockApi({
+      lastDeploy: { ...running([row(1, "build", "succeeded", 0, 80)]), status: "succeeded", durationMs: 900 },
+      sandbox: { sandboxId: "sbx-acme", status: "active", deployedRev: 3 },
+      tables: ["usage_ledgers"],
+      sample: json({ error: { code: "SANDBOX_OUT_OF_DATE", message: "no table" } }, 409),
+    });
+    renderPage();
+    await waitFor(() => expect(section().querySelector('[data-slot="sample-request"]')?.textContent ?? "").toMatch(/\/sandbox\/app\/data\/usage_ledgers$/));
+    fireEvent.click(within(section()).getByTestId("try-send-request"));
+    await waitFor(() => expect(within(section()).getByTestId("try-response-error").textContent).toContain("Deploy again to try the new table."));
   });
 });

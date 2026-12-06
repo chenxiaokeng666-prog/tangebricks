@@ -8,7 +8,7 @@ import { useEnvironments } from "../../data/environments.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { useReadinessIssues } from "../../data/readiness.ts";
-import { useSandbox, useTryYourApp, useTryYourAppState } from "../../data/sandbox.ts";
+import { useSandbox, useSandboxAppTables, useTryYourApp, useTryYourAppState } from "../../data/sandbox.ts";
 import { isBlankProject } from "../../data/templates.ts";
 import { useTimeline } from "../../data/timeline.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
@@ -30,7 +30,7 @@ import { RECENT_ACTIVITY, activityRow, choseStartEmpty, deployEnvOf, deployState
 import { StatusPanel } from "./status.tsx";
 import { TemplatePicker } from "./templates.tsx";
 import { TryYourApp } from "./try.tsx";
-import { tryView } from "./try-state.ts";
+import { tryAnnouncement, tryIsLive, tryView } from "./try-state.ts";
 
 // Story 8.8 (EXPERIENCE.md Overview; AD-2, AD-7, AD-10, AD-13): Overview for a project with content. It tells a builder
 // where the app stands and what to do next: a status sentence with one next action (a blocking issue, then Inbox items,
@@ -53,16 +53,21 @@ function useNow(): number {
   return now;
 }
 
-/** A one-second display clock while `active` (a running step's elapsed time); it fetches nothing. */
-function useTicking(active: boolean): number {
+/**
+ * A one-second display clock (a running step's elapsed time) that ticks only while `isActive(now)` holds: once the try is
+ * stopped, finished or failed it stops. It fetches nothing.
+ */
+function useTicking<T>(read: (now: number) => T, isActive: (value: T) => boolean): T {
   const [now, setNow] = useState(() => Date.now());
+  const value = read(now);
+  const active = isActive(value);
   useEffect(() => {
     if (!active) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [active]);
-  return now;
+  return value;
 }
 
 function errorProps(error: unknown, retry: () => void, retrying: boolean): ErrorStateProps {
@@ -112,10 +117,8 @@ export function OverviewPage({ project }: { project: string }) {
   const tryRequest = useTryYourAppState(project);
   const startTry = useTryYourApp(project, orgId);
   const lastDeploy = sandbox.data?.lastDeploy ?? null;
-  const tickActive = Boolean(tryRequest?.pending) || lastDeploy?.status === "running";
-  const tickNow = useTicking(tickActive);
-  const tryState = useMemo(() => tryView(lastDeploy, tryRequest, tickNow), [lastDeploy, tryRequest, tickNow]);
-  const tryRunning = tryState?.phase === "starting" || tryState?.phase === "running";
+  const tryState = useTicking((tickNow) => tryView(lastDeploy, tryRequest, tickNow), tryIsLive);
+  const tryRunning = tryIsLive(tryState);
   const timeline = useTimeline(project, {}, now);
 
   const editGate = useCan("edit_blueprint");
@@ -160,12 +163,22 @@ export function OverviewPage({ project }: { project: string }) {
   // Story 8.11: Try your app starts the sandbox deploy here; focus moves to the section that shows it.
   const tryReason = deployGate.reason ?? (tryRunning ? "Studio is trying your app now." : null);
   const [focusTry, setFocusTry] = useState(false);
+  // A second press before the first request's state shows (a double click) starts nothing: the ref holds until it settles.
+  const startingTry = useRef(false);
   const startTrying = () => {
-    if (tryReason !== null) return;
-    startTry.mutate({
-      previousDeployId: lastDeploy?.deployId ?? null,
-      lastTryMs: lastDeploy?.status === "succeeded" ? lastDeploy.durationMs : null,
-    });
+    if (tryReason !== null || startingTry.current || startTry.isPending) return;
+    startingTry.current = true;
+    startTry.mutate(
+      {
+        previousDeployId: lastDeploy?.deployId ?? null,
+        lastTryMs: lastDeploy?.status === "succeeded" ? lastDeploy.durationMs : null,
+      },
+      {
+        onSettled: () => {
+          startingTry.current = false;
+        },
+      },
+    );
     setFocusTry(true);
   };
   useEffect(() => {
@@ -238,7 +251,9 @@ export function OverviewPage({ project }: { project: string }) {
   const showTry =
     tryState !== null &&
     (Boolean(tryRequest?.pending) || tryState.phase === "refused" || (trying && (tryState.phase !== "done" || deploys?.live?.env === "sandbox")));
-  const sampleTable = projectState?.entities?.[0]?.name ?? null;
+  // The sample request reads the first data table the server can serve (in the blueprint's order).
+  const appTables = useSandboxAppTables(project, orgId, showTry && tryState?.phase === "done");
+  const sampleTable = appTables.data?.[0]?.entity ?? null;
 
   const header = <PageHeader titleRef={titleRef} title="Overview" description="Where your app stands and what to do next." />;
 
@@ -296,6 +311,10 @@ export function OverviewPage({ project }: { project: string }) {
   return (
     <div data-testid="view-overview" data-state="content" className="flex min-w-0 flex-col gap-8">
       {header}
+      {/* Story 8.11: always here, so the try's first line ("Starting the sandbox.") is announced as it appears. */}
+      <p role="status" aria-live="polite" data-testid="overview-try-announcer" className="sr-only">
+        {showTry ? tryAnnouncement(tryState, tryRequest?.lastTryMs ?? null) : ""}
+      </p>
       <StatusPanel
         action={action}
         firstIssue={firstIssue}

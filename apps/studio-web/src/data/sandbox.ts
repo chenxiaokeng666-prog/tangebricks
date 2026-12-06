@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { fetchProjectSandbox, startSandboxDeploy } from "../api.ts";
+import { fetchProjectSandbox, fetchSandboxAppTables, startSandboxDeploy } from "../api.ts";
 import type { ProjectSandboxPayload, SandboxLastDeployPayload, SandboxLastDeployStepPayload } from "../api.ts";
 import { environmentsKey, isDeployOutcomeFrame } from "./environments.ts";
 
@@ -26,11 +26,34 @@ function tryYourAppKey(projectId: string) {
   return ["p", projectId, "sandbox", "deploy"] as const;
 }
 
-/** The project's sandbox summary and latest sandbox deploy (null when there never was one), when `enabled`. */
+/**
+ * The project's sandbox summary and latest sandbox deploy (null when there never was one), when `enabled`. A read that
+ * answers while frames of the same deploy arrive is merged with what they put in the cache (`mergeLastDeploy`), so a
+ * read that started before a step finished never puts that step back to running.
+ */
 export function useSandbox(projectId: string | null, orgId?: string | null, enabled = true) {
+  const client = useQueryClient();
   return useQuery({
     queryKey: sandboxKey(projectId ?? ""),
-    queryFn: () => fetchProjectSandbox(projectId ?? "", orgId ?? undefined),
+    queryFn: async () => {
+      const fetched = await fetchProjectSandbox(projectId ?? "", orgId ?? undefined);
+      const cached = client.getQueryData<ProjectSandboxPayload>(sandboxKey(projectId ?? ""))?.lastDeploy ?? null;
+      return { ...fetched, lastDeploy: mergeLastDeploy(fetched.lastDeploy, cached, Date.now()) };
+    },
+    enabled: Boolean(projectId) && enabled,
+  });
+}
+
+/** `['p', projectId, 'sandbox', 'app-tables']`: under the sandbox key, so whatever refreshes the sandbox refreshes it. */
+function sandboxAppTablesKey(projectId: string) {
+  return ["p", projectId, "sandbox", "app-tables"] as const;
+}
+
+/** Story 8.11: the app's data tables Try your app's sample request can read (`GET .../sandbox/app/data`), when `enabled`. */
+export function useSandboxAppTables(projectId: string, orgId?: string | null, enabled = true) {
+  return useQuery({
+    queryKey: sandboxAppTablesKey(projectId),
+    queryFn: () => fetchSandboxAppTables(projectId, orgId ?? undefined),
     enabled: Boolean(projectId) && enabled,
   });
 }
@@ -50,17 +73,41 @@ function upsertStep(steps: SandboxLastDeployStepPayload[], step: SandboxLastDepl
   return [...others, step].sort((a, b) => a.stepOrder - b.stepOrder);
 }
 
+/** The server time a frame carries (its finish, failure or start), in ms, or null. */
+function frameTime(frame: Frame): number | null {
+  for (const value of [frame.finishedAt, frame.failedAt, frame.startedAt]) {
+    const ms = typeof value === "string" ? Date.parse(value) : NaN;
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+
 /**
- * One sandbox deploy frame applied to the latest-deploy record. Null when the frame belongs to an older deploy than the
- * one recorded (deploy ids are time-ordered UUIDv7s), which then stays as it is.
+ * One sandbox deploy frame, received at `receivedAt` (this computer's clock), applied to the latest-deploy record. Null
+ * when the frame belongs to an older deploy than the one recorded (deploy ids are time-ordered UUIDv7s), which then
+ * stays as it is. The record notes when it last moved here (`seenAt`) and, from the deploy's first frame received, how
+ * far this computer's clock is from the server's (`offsetMs`), so times shown here never depend on the two agreeing.
  */
-export function nextLastDeploy(current: SandboxLastDeployPayload | null, frame: Frame): SandboxLastDeployPayload | null {
+export function nextLastDeploy(current: SandboxLastDeployPayload | null, frame: Frame, receivedAt: number = Date.now()): SandboxLastDeployPayload | null {
   const deployId = frame.deployId as string;
   if (current && current.deployId !== deployId && current.deployId > deployId) return null;
-  const base: SandboxLastDeployPayload =
-    current && current.deployId === deployId
-      ? current
-      : { deployId, status: "running", startedAt: str(frame.startedAt), finishedAt: null, failedAt: null, durationMs: null, errorCode: null, steps: [] };
+  const same = current && current.deployId === deployId ? current : null;
+  const serverMs = frameTime(frame);
+  const offsetMs = same?.offsetMs ?? (serverMs !== null ? receivedAt - serverMs : undefined);
+  const base: SandboxLastDeployPayload = {
+    ...(same ?? {
+      deployId,
+      status: "running",
+      startedAt: str(frame.startedAt),
+      finishedAt: null,
+      failedAt: null,
+      durationMs: null,
+      errorCode: null,
+      steps: [],
+    }),
+    seenAt: receivedAt,
+    ...(offsetMs !== undefined ? { offsetMs } : {}),
+  };
   const step = (frame.step ?? {}) as Frame;
   const stepOrder = num(frame.stepOrder);
   switch (frame.event) {
@@ -69,7 +116,7 @@ export function nextLastDeploy(current: SandboxLastDeployPayload | null, frame: 
     case "step_started":
       if (stepOrder === null) return base;
       // A finish that arrived first (frames are ordered, but a read may already hold it) is kept.
-      if (base.steps.some((s) => s.stepOrder === stepOrder && s.finishedAt !== null)) return base;
+      if (base.steps.some((s) => s.stepOrder === stepOrder && s.status !== "running")) return base;
       return {
         ...base,
         steps: upsertStep(base.steps, {
@@ -121,6 +168,46 @@ export function nextLastDeploy(current: SandboxLastDeployPayload | null, frame: 
   }
 }
 
+/** A step that ended (done, skipped or failed) is further along than one still running. */
+const ended = (step: Pick<SandboxLastDeployStepPayload, "status">) => step.status !== "running";
+
+/**
+ * A read's latest deploy (`fetched`, answered at `receivedAt`) merged with the cached one (`cached`, which frames may
+ * have moved on while the read was in flight). A newer deploy in the cache stays; for the same deploy, each step keeps
+ * whichever of the two entries got further (an ended step is never put back to running) and an ended deploy stays
+ * ended. `seenAt` moves to `receivedAt` only when the read showed progress the cache did not have.
+ */
+export function mergeLastDeploy(
+  fetched: SandboxLastDeployPayload | null,
+  cached: SandboxLastDeployPayload | null,
+  receivedAt: number,
+): SandboxLastDeployPayload | null {
+  if (!fetched) return cached;
+  if (!cached || fetched.deployId > cached.deployId) return { ...fetched, seenAt: receivedAt };
+  if (cached.deployId > fetched.deployId) return cached;
+  const orders = [...new Set([...fetched.steps, ...cached.steps].map((s) => s.stepOrder))].sort((a, b) => a - b);
+  const steps = orders.map((order) => {
+    const read = fetched.steps.find((s) => s.stepOrder === order);
+    const held = cached.steps.find((s) => s.stepOrder === order);
+    if (!read) return held as SandboxLastDeployStepPayload;
+    if (!held) return read;
+    return ended(held) && !ended(read) ? held : read;
+  });
+  const deploy = cached.status !== "running" && fetched.status === "running" ? { ...fetched, ...pickEnd(cached) } : fetched;
+  const moved = deploy.status !== cached.status || steps.length !== cached.steps.length || steps.filter(ended).length !== cached.steps.filter(ended).length;
+  return {
+    ...deploy,
+    steps,
+    seenAt: moved ? receivedAt : (cached.seenAt ?? receivedAt),
+    ...(cached.offsetMs !== undefined ? { offsetMs: cached.offsetMs } : {}),
+  };
+}
+
+function pickEnd(deploy: SandboxLastDeployPayload) {
+  const { status, finishedAt, failedAt, durationMs, errorCode } = deploy;
+  return { status, finishedAt, failedAt, durationMs, errorCode };
+}
+
 /**
  * The project WebSocket's frame handler calls this with each frame (useLiveProjectSync): a sandbox deploy's frame
  * patches the cached latest deploy, so its progress shows as it happens, wherever the person is in Studio.
@@ -130,7 +217,7 @@ export function applySandboxDeployFrame(client: QueryClient | null | undefined, 
   const typed = frame as Frame;
   if (!isSandboxDeployFrame(typed)) return;
   client.setQueryData<ProjectSandboxPayload>(sandboxKey(projectId), (old) => {
-    const next = nextLastDeploy(old?.lastDeploy ?? null, typed);
+    const next = nextLastDeploy(old?.lastDeploy ?? null, typed, Date.now());
     if (next === null) return old;
     return { project: old?.project ?? projectId, orgId: old?.orgId ?? "", sandbox: old?.sandbox ?? null, lastDeploy: next };
   });

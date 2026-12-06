@@ -15,7 +15,7 @@ import type { TryView } from "./try-state.ts";
 // sandbox deploy's real steps, as the server reported them (8.10's frames and read), each waiting, running, done or
 // failed with one sentence and its time; on success the address of the app's data and a sample request to copy, which
 // Send request runs from Studio and answers with the JSON; on failure what happened, why and a fix. The only times are
-// measured ones. A live region says where the try stands.
+// measured ones. The Overview's live region (always there, so the first line is announced) says where the try stands.
 
 export interface TryYourAppProps {
   view: TryView;
@@ -42,7 +42,11 @@ function SendRequest({ path }: { path: string }) {
       </Button>
       {answer ? (
         <div data-testid="try-response" data-status={answer.status} className="flex w-full min-w-0 flex-col gap-2">
-          <p className="type-caption text-text-secondary tabular-nums">{`Your app answered with status ${answer.status}:`}</p>
+          <p className="type-caption text-text-secondary tabular-nums">
+            {(answer.body as { truncated?: unknown } | null)?.truncated === true
+              ? `Your app answered with status ${answer.status}. The table has more rows; this shows the first 20:`
+              : `Your app answered with status ${answer.status}:`}
+          </p>
           <CodeBlock label="The app's answer" code={JSON.stringify(answer.body, null, 2)} />
         </div>
       ) : null}
@@ -80,8 +84,6 @@ export function TryYourApp({ view, lastTryMs, samplePath, sampleTable, onRetry, 
   );
   const url = samplePath ? new URL(samplePath, document.baseURI).href : null;
   const line = tryLine(view, lastTryMs);
-  const running = steps.find((s) => s.state === "running");
-  const announcement = running ? `${line} Now: ${running.title}.` : line;
 
   return (
     <section
@@ -111,9 +113,6 @@ export function TryYourApp({ view, lastTryMs, samplePath, sampleTable, onRetry, 
       <p data-testid="try-line" className="type-body text-text-secondary">
         {line}
       </p>
-      <p role="status" aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
       {view.phase === "refused" ? (
         <div data-testid="try-refused">
           <Callout
@@ -137,12 +136,13 @@ export function TryYourApp({ view, lastTryMs, samplePath, sampleTable, onRetry, 
             ? {
                 result: {
                   url,
-                  lead: `Your app's ${sampleTable ?? "data"} table answers at`,
+                  lead: `Studio reads your app's ${sampleTable ?? "data"} table at`,
                   sampleRequest: `GET ${url}`,
                   extra: (
                     <>
                       <p className="type-caption text-text-secondary">
-                        The request runs as you, in this browser, so you don't enter any credentials. Send it here, or open the address in a new tab.
+                        This is a Studio address: it reads your sandbox app as you, with this browser's sign-in, so it works here and in a new tab of this
+                        browser but not from other tools. It shows up to 20 rows of one workspace, without secret columns.
                       </p>
                       <SendRequest path={samplePath} />
                     </>

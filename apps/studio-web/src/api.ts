@@ -1110,6 +1110,12 @@ export interface SandboxLastDeployPayload {
   durationMs: number | null;
   errorCode: string | null;
   steps: SandboxLastDeployStepPayload[];
+  /**
+   * Story 8.11, client only (never sent): when this tab last saw the deploy move (a frame, or a read that showed new
+   * progress), on this computer's clock; and this computer's clock minus the server's, from the first frame it received.
+   */
+  seenAt?: number;
+  offsetMs?: number;
 }
 
 export interface ProjectSandboxPayload {
@@ -1141,6 +1147,20 @@ export async function startSandboxDeploy(project: string, orgId?: string): Promi
     body: JSON.stringify(orgId ? { orgId } : {}),
   });
   return readJsonOrThrow<{ deployId: string; revision: number }>(res, "The sandbox deploy didn't finish");
+}
+
+/** Story 8.11: a data table Try your app's sample request can read: the entity's name and its table. */
+export interface SandboxAppTablePayload {
+  entity: string;
+  table: string;
+}
+
+/** Story 8.11: the app's data tables the sample request can read, in the blueprint's order. */
+export async function fetchSandboxAppTables(project: string, orgId?: string): Promise<SandboxAppTablePayload[]> {
+  const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox/app/data${qs}`, { credentials: "include" });
+  const data = await readJsonOrThrow<{ tables?: SandboxAppTablePayload[] }>(res, "Failed to load the app's data tables");
+  return Array.isArray(data.tables) ? data.tables : [];
 }
 
 /** Story 8.11: the path of Try your app's sample request: a read of one of the app's data tables in its sandbox. */

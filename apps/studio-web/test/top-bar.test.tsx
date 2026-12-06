@@ -88,6 +88,8 @@ describe("the environment chip's words", () => {
     // the sandbox summary may come without a revision; the old badge read that as the first, and so does the chip
     const unnumbered = { ...SANDBOX, revision: undefined as unknown as number };
     expect(summarizeEnvironment("sandbox", envs, unnumbered, 12).liveRevision).toBe(1);
+    // story 8.11: studio-api's summary names it deployedRev (and sends no revision); the chip reads that
+    expect(summarizeEnvironment("sandbox", envs, { ...unnumbered, deployedRev: 7 }, 12)).toMatchObject({ liveRevision: 7, changes: "5 changes not live yet" });
     expect(changesNotLive(0)).toBe("Up to date");
   });
 

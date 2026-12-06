@@ -6,7 +6,11 @@ import { errorCopy } from "../../copy/errors.ts";
 // words, how long things took (only measured times), and what a failure says and offers. Nothing here invents a step:
 // the list is the steps the server reported, in its order.
 
-/** A running deploy whose last reported activity is this old reads as stopped (8.10 measured ~2.4 s for a first try). */
+/**
+ * A running deploy that has not moved for this long reads as stopped (8.10 measured ~2.4 s for a first try). It is
+ * measured on this computer's clock from when this tab last saw it move, so a clock that differs from the server's
+ * neither stops a deploy early nor keeps a dead one running.
+ */
 export const STOPPED_AFTER_MS = 120_000;
 
 type TryPhase = "starting" | "running" | "done" | "failed" | "refused" | "stopped";
@@ -119,6 +123,8 @@ function lastActivity(deploy: SandboxLastDeployPayload): number | null {
 }
 
 function toSteps(deploy: SandboxLastDeployPayload, now: number, phase: TryPhase): TryStep[] {
+  // A running step's elapsed time is on this computer's clock: its server start moved by the measured clock offset.
+  const offset = deploy.offsetMs ?? 0;
   return deploy.steps.map((step) => {
     const failed = step.status === "failed" || (phase !== "running" && step.status === "running");
     const state: TryStep["state"] = failed ? "failed" : step.status === "running" ? "running" : "done";
@@ -128,7 +134,7 @@ function toSteps(deploy: SandboxLastDeployPayload, now: number, phase: TryPhase)
       state === "done"
         ? (step.durationMs ?? undefined)
         : state === "running" && started !== null
-          ? Math.max(0, now - started)
+          ? Math.max(0, now - (started + offset))
           : started !== null && time(deploy.failedAt) !== null
             ? Math.max(0, (time(deploy.failedAt) as number) - started)
             : undefined;
@@ -169,7 +175,8 @@ export function tryView(deploy: SandboxLastDeployPayload | null, request: TryReq
     const steps = toSteps(deploy, now, "failed");
     return { phase: "failed", steps, durationMs: null, errorCode: deploy.errorCode, failedStep: steps.find((s) => s.state === "failed")?.title ?? null };
   }
-  const last = lastActivity(deploy);
+  const activity = lastActivity(deploy);
+  const last = deploy.seenAt ?? (activity !== null ? activity + (deploy.offsetMs ?? 0) : null);
   if (last !== null && now - last > STOPPED_AFTER_MS) {
     return { phase: "stopped", steps: toSteps(deploy, now, "stopped"), durationMs: null, errorCode: null, failedStep: null };
   }
@@ -205,6 +212,19 @@ export function tryLine(view: TryView, lastTryMs: number | null): string {
     case "stopped":
       return "Studio lost track of this try: the server stopped reporting its steps before it finished.";
   }
+}
+
+/** What the Overview's live region says about the try: its line, and the step running now. Empty with nothing to say. */
+export function tryAnnouncement(view: TryView | null, lastTryMs: number | null): string {
+  if (!view) return "";
+  const line = tryLine(view, lastTryMs);
+  const running = view.steps.find((s) => s.state === "running");
+  return running ? `${line} Now: ${running.title}.` : line;
+}
+
+/** Whether the try is still moving (so the display clock ticks); a stopped, finished or failed try does not. */
+export function tryIsLive(view: TryView | null): boolean {
+  return view?.phase === "starting" || view?.phase === "running";
 }
 
 /** What a failure says (why) and what its fix button does: open Connections for a payment key, otherwise try again. */
