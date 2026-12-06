@@ -290,6 +290,51 @@ const STUDIO_CONNECTED_PROJECTS_DDL: readonly string[] = [
 const STUDIO_PROJECT_PURGES_DDL =
   "CREATE TABLE IF NOT EXISTS studio_project_purges (project_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, requested_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)";
 
+/**
+ * Story fix/reused-project-slug-state: slugs left with project state by org deletes made before purges existed (rows
+ * under a slug that has no projects row) get a purge marker, once per isolate and database. Migration 0009 did the same
+ * once, over the audit log too. The marker makes the slug claimable only through project create, which purges it.
+ */
+const PROJECT_PURGE_BACKFILL_SOURCES: ReadonlyArray<{ table: string; column: string }> = [
+  { table: "studio_secret_vault", column: "project_id" },
+  { table: "studio_connections_metadata", column: "project_id" },
+  { table: "studio_sandboxes", column: "project_id" },
+  { table: "sandbox_deploys", column: "project_id" },
+  { table: "project_environments", column: "project_id" },
+  { table: "project_deployments", column: "project_id" },
+  { table: "studio_builds", column: "project_id" },
+  { table: "mcp_builds", column: "project" },
+];
+const projectPurgeMarkersBackfilled = new WeakSet<object>();
+
+async function backfillProjectPurgeMarkersOnce(db: D1Like): Promise<void> {
+  if (projectPurgeMarkersBackfilled.has(db)) return;
+  const nowIso = new Date().toISOString();
+  let done = true;
+  for (const { table, column } of PROJECT_PURGE_BACKFILL_SOURCES) {
+    try {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO studio_project_purges (project_id, org_id, requested_at)
+           SELECT DISTINCT ${column}, 'unknown', ? FROM ${table} WHERE ${column} NOT IN (SELECT project_id FROM projects)`,
+        )
+        .bind(nowIso)
+        .run();
+    } catch (error) {
+      if (!isMissingTableError(error)) {
+        done = false;
+        console.error(`purge marker backfill from ${table} failed:`, error instanceof Error ? error.message : error);
+      }
+    }
+  }
+  if (done) projectPurgeMarkersBackfilled.add(db);
+}
+
+function isMissingTableError(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
+  return /no such table/i.test(message);
+}
+
 export const STUDIO_API_MIGRATION_SQL = `
 CREATE TABLE IF NOT EXISTS "user" (
   "id" text NOT NULL PRIMARY KEY,
@@ -969,6 +1014,7 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     ...STUDIO_APPROVAL_REQUESTS_DDL.map((sql) => db.prepare(sql)),
     ...STUDIO_CONNECTED_PROJECTS_DDL.map((sql) => db.prepare(sql)),
     db.prepare(STUDIO_PROJECT_PURGES_DDL),
+    db.prepare("CREATE INDEX IF NOT EXISTS studio_audit_log_project_idx ON studio_audit_log(project_id, org_id)"),
   ]);
   await db
     .prepare("ALTER TABLE projects ADD COLUMN org_id TEXT NOT NULL DEFAULT 'org_default'")
@@ -996,6 +1042,7 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
   await hashLegacySessionTokensOnce(db);
   await db.prepare("CREATE INDEX IF NOT EXISTS studio_mcp_tokens_org_project_idx ON studio_mcp_tokens(org_id, project_id)").run();
   await ensureTelemetryTables(db);
+  await backfillProjectPurgeMarkersOnce(db);
 }
 
 function summarizeOp(op: Op): string {
@@ -2784,19 +2831,25 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
     if (request.method === "POST" && url.pathname === "/purge") {
       const body = (await request.json().catch(() => ({}))) as { project?: string; claimedByOrgId?: string | null };
       const targetProject = body.project ?? project;
+      // The callback never throws (a throw there resets the object): a failure is answered as a 503.
       return this.ctx.blockConcurrencyWhile(async () => {
-        const db = this.env.STUDIO_DB;
-        if (db) {
-          const row = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(targetProject).first<{ org_id: string }>();
-          if (row && row.org_id !== (body.claimedByOrgId ?? undefined)) {
-            return Response.json(
-              { error: { code: "PROJECT_STILL_EXISTS", message: `Project "${targetProject}" exists; its state is not purged` } },
-              { status: 409 },
-            );
+        try {
+          const db = this.env.STUDIO_DB;
+          if (db) {
+            const row = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(targetProject).first<{ org_id: string }>();
+            if (row && row.org_id !== (body.claimedByOrgId ?? undefined)) {
+              return Response.json(
+                { error: { code: "PROJECT_STILL_EXISTS", message: `Project "${targetProject}" exists; its state is not purged` } },
+                { status: 409 },
+              );
+            }
           }
+          await this.purgeAllState();
+          return Response.json({ ok: true, project: targetProject }, { status: 200 });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return Response.json({ error: { code: "PURGE_FAILED", message } }, { status: 503 });
         }
-        await this.purgeAllState();
-        return Response.json({ ok: true, project: targetProject }, { status: 200 });
       });
     }
 
