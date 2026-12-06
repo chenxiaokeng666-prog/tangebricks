@@ -31,7 +31,7 @@ export interface InboxArrival {
 }
 
 /** An in-context ask under the stack: a sentence, a button that allows, and one that declines. */
-export interface InboxPopupAsk {
+interface InboxPopupAsk {
   text: string;
   allowLabel: string;
   declineLabel: string;
