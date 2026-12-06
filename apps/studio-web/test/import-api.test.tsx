@@ -1,10 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { computeSemanticDiff } from "@tangebricks/blueprint";
-import type { BlueprintState, ProjectIntegration, ProposalRecord } from "@tangebricks/blueprint";
+import type { BlueprintState, ProjectIntegration } from "@tangebricks/blueprint";
 import { ImportApiDialog } from "../src/components/ImportApiDialog.tsx";
 import { IntegrationsDiffSection } from "../src/components/IntegrationsDiffSection.tsx";
-import { ProposalReviewBar } from "../src/components/ProposalReviewBar.tsx";
 import { BricksView } from "../src/components/BricksView.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { getCatalogNodeDefinition, getEffectiveNodePorts, getPaletteCatalogItems } from "../src/types.ts";
@@ -122,26 +121,6 @@ describe("story 6.13: import your own API in Studio", () => {
     expect(card.textContent).toContain("https://specs.example/petstore.json");
     expect(screen.getByTestId("integration-op-int:petstore.listPets").textContent).toContain("GET /pets");
     expect(screen.getByTestId("integration-acknowledged-petstore").textContent).toContain("PAGINATION_UNMODELLED");
-  });
-
-  test("a proposal that imports an API shows the section in the review bar", () => {
-    const proposal: ProposalRecord = {
-      proposalId: "prop_import_1",
-      project: "imp-app",
-      baseRev: 1,
-      actor: { type: "agent", id: "agent:claude-code", client: "claude-code" },
-      ops: [{ opId: "op-import", type: "set_integration", app: "petstore", integration: RECORD }],
-      summary: "Import API petstore",
-      status: "pending",
-      diff: computeSemanticDiff(BASE, WITH_IMPORT),
-      proposedState: WITH_IMPORT,
-      proposedReadiness: { ready: true, needs: [] } as unknown as ProposalRecord["proposedReadiness"],
-      createdAt: "2026-12-01T00:00:00.000Z",
-    };
-    useStudioStore.setState({ proposals: [proposal] });
-    useStudioStore.getState().startProposalReview("prop_import_1");
-    render(<ProposalReviewBar />);
-    expect(screen.getByTestId("diff-section-integrations")).toBeTruthy();
   });
 
   test("the bricks view lists imported APIs as Imported cards and opens the dialog; a viewer cannot import", () => {

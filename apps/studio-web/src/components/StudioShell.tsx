@@ -10,6 +10,7 @@ import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { OfflineBanner } from "../shell/offline-banner.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
+import { ProposalPreviewStrip } from "../shell/proposal-preview-strip.tsx";
 import { inboxCount } from "../shell/sidebar-items.ts";
 import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } from "../shell/sidebar-memory.ts";
 import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
@@ -17,7 +18,7 @@ import { signOutEverywhere } from "../shell/sign-out.ts";
 import { TopBar } from "../shell/top-bar.tsx";
 import { LockIcon, PlusIcon } from "@phosphor-icons/react";
 import { readinessCopy, subjectOfIssue } from "../copy/readiness.ts";
-import { useApprovals } from "../data/approvals.ts";
+import { useApprovalClock, useApprovals } from "../data/approvals.ts";
 import { activeRoleOf, can, useCan } from "../data/permissions.ts";
 import { getActiveOrg, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
@@ -35,8 +36,6 @@ import { DeployPlanModal } from "./DeployPlanModal.tsx";
 import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { EntitiesView } from "./EntitiesView.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
-import { ProposalReviewBar } from "./ProposalReviewBar.tsx";
-import { PendingApprovals } from "./PendingApprovals.tsx";
 import { RightDock } from "./RightDock.tsx";
 import { WorkflowCanvasView } from "./WorkflowCanvasView.tsx";
 
@@ -101,9 +100,14 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
   const environment = useStudioStore((s) => s.view.environment);
   const proposals = useStudioStore((s) => s.proposals);
-  // Story 8.3: the approvals hook (refreshed by inbox frames), shared with the pending approvals bar: one request.
-  const approvals = useApprovals(activeProjectId).data ?? [];
+  // Story 8.3: the approvals hook (refreshed by inbox frames). Story 8.5: only the pending requests (the listing the
+  // Inbox's pending view shares); the count drops a request the moment it expires, and says so when the listing failed.
+  const approvalsQuery = useApprovals(activeProjectId, "pending");
+  const approvals = useMemo(() => approvalsQuery.data ?? [], [approvalsQuery.data]);
+  const approvalsNow = useApprovalClock(approvals);
   const activeProposalId = useStudioStore((s) => s.activeProposalId);
+  const returnToInbox = useStudioStore((s) => s.returnToInbox);
+  const exitProposalReview = useStudioStore((s) => s.exitProposalReview);
 
   const selectOrg = useStudioStore((s) => s.selectOrg);
   const selectProject = useStudioStore((s) => s.selectProject);
@@ -238,7 +242,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   // Story 7.13: the sidebar links through the router. The unit tests render the shell without one, and get no sidebar.
   const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
   const sidebarCollapsed = useSidebarCollapsed();
-  const pendingInboxCount = inboxCount(proposals, approvals);
+  const pendingInboxCount = inboxCount(proposals, approvals, approvalsNow);
   // The last place visited on each page of this project, in this tab (sidebar-memory.ts).
   useRememberedPlacesVersion();
   const sidebarOrg = activeOrg?.id ?? activeOrgId ?? "";
@@ -480,6 +484,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             }}
             shownPage={children !== undefined ? activeNav : null}
             inboxCount={pendingInboxCount}
+            inboxCountUnknown={approvalsQuery.error !== null}
             collapsed={sidebarCollapsed}
             places={sidebarPlaces}
           />
@@ -531,11 +536,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             </div>
           )}
 
-          {/* Draft-Branch Proposal Visual Diff Review Bar / Pending Proposals Banner (Story 7.2) */}
-          <ProposalReviewBar />
-
-          {/* AD-V8: destructive actions an MCP agent asked for, waiting for an editor's approval */}
-          <PendingApprovals />
+          {/* Story 8.5: a suggested change previewed on the canvas; it is accepted or rejected only in Inbox */}
+          {activeProposalId ? <ProposalPreviewStrip onBack={returnToInbox} onExit={exitProposalReview} /> : null}
 
           {/* Action Error Alert Banner */}
           {actionError && (

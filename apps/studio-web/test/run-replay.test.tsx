@@ -108,7 +108,6 @@ describe("Run History Drawer, Historical Revision Replay & Run Replay Inspector"
       activeNav: "workflows",
       activeWorkflowId: "wf_checkout",
       rightDockOpen: true,
-      rightDockTab: "inspector",
     });
   });
 

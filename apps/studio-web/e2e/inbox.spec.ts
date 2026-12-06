@@ -100,6 +100,16 @@ async function expectAxeClean(page: Page) {
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
+/** Story 8.5: axe over the whole page (the canvas preview strip sits outside the Inbox view). */
+async function expectAxeCleanPage(page: Page) {
+  await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+  const axe = await new AxeBuilder({ page })
+    .include('[data-testid="proposal-preview-strip"]')
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+}
+
 async function expectNoTells(page: Page) {
   const findings = await measureTells(page, VIEW);
   expect(countTells(findings), findings.map((f) => `${f.tell} ${f.signature} "${f.sample}"`).join("\n")).toEqual({});
@@ -309,7 +319,10 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await page.goto(`/p/${EMPTY_PROJECT}/inbox`);
     const empty = page.locator(`${VIEW} [data-slot="empty-state"]`);
     await expect(empty).toContainText("Your coding agent's suggested changes wait here for your review.", { timeout: 15_000 });
-    await expect(empty).toContainText("Connect a coding agent and ask it for a change. Nothing changes in your app until you accept it.");
+    // (story 8.5: the Inbox holds approval requests too, so it says what approving is for)
+    await expect(empty).toContainText(
+      "Connect a coding agent and ask it for a change. Nothing changes in your app until you accept it, and nothing ships until you approve it.",
+    );
     await expectAxeClean(page);
     await expectNoTells(page);
     await empty.getByRole("button", { name: "Connect your coding agent" }).click();
@@ -523,6 +536,13 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
   });
 
   test("Show on canvas carries the chosen changes there and back; Back to Inbox goes back to the item's entry and focuses it", async ({ page }) => {
+    /** The changes the canvas preview shows (story 8.5: the strip has no checkboxes; the store holds the choice). */
+    const previewed = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __STUDIO_STORE__?: { getState: () => { selectedProposalOpIds: string[] } } }).__STUDIO_STORE__?.getState()
+            .selectedProposalOpIds ?? null,
+      );
     test.setTimeout(150_000);
     await signIn(page, `/p/${REVIEW_PROJECT}/overview`);
     await seedReview();
@@ -538,18 +558,18 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await page.getByTestId("inbox-show-on-canvas").click();
     await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/workflows/wf-billing`);
     await expect.poll(() => param(page, "proposal")).toBe(id);
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("proposal-review-id")).toHaveText(id);
-    await expect(page.getByTestId(`proposal-op-checkbox-${opIds[0]}`)).toBeChecked();
-    await expect(page.getByTestId(`proposal-op-checkbox-${opIds[1]}`)).toBeChecked();
-    await expect(page.getByTestId(`proposal-op-checkbox-${opIds[2]}`)).not.toBeChecked();
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(previewed).toEqual([opIds[0], opIds[1]]);
+    // Story 8.5: nothing is accepted or rejected on the canvas
+    await expect(page.getByTestId("proposal-preview-strip").getByRole("button")).toHaveText(["Back to Inbox", "Exit preview"]);
+    await expectAxeCleanPage(page);
 
     // Back to Inbox: the same 2 are ticked, the heading has focus, the live region says so, and the canvas entry is gone.
     await page.getByTestId("proposal-back-to-inbox").click();
     await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
     expect(param(page, "proposal")).toBeNull();
     await expect(detail(page)).toHaveAttribute("data-proposal-id", id);
-    await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
+    await expect(page.getByTestId("proposal-preview-strip")).toHaveCount(0);
     await expect(page.getByTestId("inbox-detail-title")).toBeFocused();
     await expect(page.getByTestId("studio-aria-live-region")).toContainText("Back in Inbox");
     await expect(changeBox(page, /Data table\s*Add/)).toHaveAttribute("aria-checked", "false");
@@ -557,10 +577,12 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await expect(changeBox(page, /Select all 2 changes in Workflow/)).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("inbox-detail-changes").locator("[data-slot=diff-row]").getByRole("checkbox", { checked: true })).toHaveCount(2);
     await expect(page.getByTestId("inbox-accept-selected")).toHaveText(`Accept 2 changes as revision ${next}`);
-    // A choice changed on the canvas comes back too.
+    // A choice changed in Inbox reaches the canvas the next time.
+    await changeBox(page, /Changed\s*Step\s*Start billing|Changed\s*Step\s*Manual Trigger/).click();
+    await expect(page.getByTestId("inbox-accept-selected")).toHaveText(`Accept 1 change as revision ${next}`);
     await page.getByTestId("inbox-show-on-canvas").click();
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId(`proposal-op-checkbox-${opIds[1]}`).uncheck();
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(previewed).toEqual([opIds[0]]);
     await page.getByTestId("proposal-back-to-inbox").click();
     await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
     await expect(page.getByTestId("inbox-accept-selected")).toHaveText(`Accept 1 change as revision ${next}`);
@@ -570,10 +592,19 @@ test.describe("Story 8.4: suggested change review in Inbox", () => {
     await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox`);
     expect(param(page, "proposal")).toBeNull();
 
-    // A preview not opened from Inbox (here, loaded straight from its URL) has no Back to Inbox.
+    // Story 8.5: a preview not opened from Inbox (here, loaded straight from its URL) leads there too, since the item
+    // is accepted or rejected only in Inbox; Exit preview ends it and stays on the canvas.
     await page.goto(`/p/${REVIEW_PROJECT}/workflows/wf-billing?proposal=${id}`);
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("proposal-back-to-inbox")).toHaveCount(0);
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("proposal-exit-preview").click();
+    await expect(page.getByTestId("proposal-preview-strip")).toHaveCount(0);
+    await expect.poll(() => param(page, "proposal")).toBeNull();
+    expect(path(page)).toBe(`/p/${REVIEW_PROJECT}/workflows/wf-billing`);
+    await page.goto(`/p/${REVIEW_PROJECT}/workflows/wf-billing?proposal=${id}`);
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect.poll(() => path(page)).toBe(`/p/${REVIEW_PROJECT}/inbox/${id}`);
+    await expect(detail(page)).toHaveAttribute("data-proposal-id", id);
   });
 
   test("a risky item is tagged Risky with its reasons; the risky filter lives in the URL; a viewer can't accept", async ({ page, browser }) => {

@@ -200,7 +200,6 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
       activeNav: "workflows",
       activeWorkflowId: "wf_payment",
       rightDockOpen: false,
-      rightDockTab: "inspector",
       selection: null,
       projectState: {
         schemaVersion: 2,
@@ -360,7 +359,6 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
         workflowId: "wf_payment",
       });
       expect(state.rightDockOpen).toBe(true);
-      expect(state.rightDockTab).toBe("inspector");
     });
 
     // Clear filters and verify Live Tail appends incoming WebSocket log frames

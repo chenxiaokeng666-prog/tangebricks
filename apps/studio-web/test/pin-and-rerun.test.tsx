@@ -63,7 +63,6 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
       activeWorkflowId: "wf_orders",
       selection: { kind: "node", id: "step_trigger", workflowId: "wf_orders" },
       rightDockOpen: true,
-      rightDockTab: "inspector",
     });
   });
 

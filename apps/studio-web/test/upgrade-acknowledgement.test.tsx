@@ -3,25 +3,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovalRequestRecord, DeployPlanPayload, EnvironmentDeploymentRecordPayload } from "../src/api.ts";
 import { DeployPlanModal } from "../src/components/DeployPlanModal.tsx";
-import { PendingApprovals } from "../src/components/PendingApprovals.tsx";
-import { approvalsListKey } from "../src/data/approvals.ts";
 import { RollbackModal } from "../src/components/RollbackModal.tsx";
 import { majorUpgradesOf, mergeAcknowledgements } from "../src/components/UpgradeAcknowledgement.tsx";
+import { ApprovalDetail } from "../src/pages/inbox/approval-detail.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
 
 // Story 6.2: Studio refuses a major brick upgrade nobody acknowledged (UPGRADE_MAJOR_REQUIRES_ACK). The deploy plan,
 // deploy, promote and rollback UIs show each brick's move and send the refused action again with the acknowledgements;
-// the approval UI shows the majors an agent's request acknowledges.
+// the approval UI (story 8.5: the request's Inbox detail) shows the majors an agent's request acknowledges.
 
-/** Story 8.3: renders the approvals bar over a query client that already holds the project's pending approvals. */
-function renderPendingApprovals(approvals: unknown[]) {
+/** Story 8.5: renders an approval request's Inbox detail (it replaced the approvals bar). */
+function renderApproval(approval: ApprovalRequestRecord) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   useStudioStore.setState({ activeProjectId: "acme-saas" });
-  client.setQueryData(approvalsListKey("acme-saas", "pending"), approvals);
   return render(
     <QueryClientProvider client={client}>
-      <PendingApprovals />
+      <ApprovalDetail project="acme-saas" approval={approval} now={Date.now()} />
     </QueryClientProvider>,
   );
 }
@@ -267,7 +265,7 @@ describe("major upgrade acknowledgement (story 6.2)", () => {
         acknowledgedMajors: [{ acknowledge: "brick-a@2", brick: "brick-a", from: "1.4.0", to: "2.0.0" }, { acknowledge: "brick-z@9" }],
       },
     } as unknown as ApprovalRequestRecord;
-    renderPendingApprovals([approval]);
+    renderApproval(approval);
     const block = screen.getByTestId("approval-acknowledged-majors");
     expect(block.textContent).toContain("brick-a: 1.4.0 → 2.0.0 (major)");
     expect(block.textContent).toContain("brick-z@9 (no major in this plan)");
@@ -285,7 +283,7 @@ describe("major upgrade acknowledgement (story 6.2)", () => {
       requestedBy: { tokenId: "tok_1", clientName: "claude-code", userId: null },
       summary: { acknowledgeUpgrades: ["brick-a@2", "brick-a@2", "brick-b@4"] },
     } as unknown as ApprovalRequestRecord;
-    renderPendingApprovals([approval]);
+    renderApproval(approval);
     const items = Array.from(screen.getByTestId("approval-acknowledged-majors").querySelectorAll("li")).map((li) => li.textContent);
     expect(items).toEqual(["brick-a@2 (details not recorded)", "brick-b@4 (details not recorded)"]);
   });

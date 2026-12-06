@@ -21,10 +21,9 @@ test.describe("Story 2.7: Live WebSocket Sync (p95 <= 2,000 ms), Author Badges, 
     await pickProject(page, "live-sync-proj");
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
-    // Enable Follow AI toggle and open AI Change Ledger tab in Right Dock
+    // Enable Follow AI (story 8.5: the Right Dock's AI change ledger tab is gone; History holds the changes)
     await page.getByTestId("follow-ai-toggle").click();
     await expect(page.getByTestId("follow-ai-toggle")).toHaveAttribute("aria-pressed", "true");
-    await page.getByTestId("right-dock-tab-ledger").click();
 
     const mutations: Array<{
       step: number;
@@ -319,10 +318,11 @@ test.describe("Story 2.7: Live WebSocket Sync (p95 <= 2,000 ms), Author Badges, 
     await expect(page.getByTestId("canvas-node-node-out")).toHaveAttribute("data-highlighted", "true");
     await expect(page.getByTestId("node-author-badge-node-out")).toContainText("agent:Claude Desktop");
 
-    // Verify AI Change Ledger in Right Dock has all 10 revisions with agent:Claude Desktop badge
-    await page.getByTestId("right-dock-tab-ledger").click();
-    await expect(page.getByTestId("right-dock-ledger-panel")).toBeVisible();
-    await expect(page.getByTestId("ledger-entry-10")).toBeVisible();
-    await expect(page.getByTestId("ledger-author-badge-10")).toContainText("agent:Claude Desktop");
+    // History's timeline has all 10 revisions, by Claude Desktop (story 8.5: the Right Dock's ledger tab is gone)
+    await page.getByTestId("sidebar-item-history").click();
+    const timeline = page.getByTestId("view-history").getByRole("listbox", { name: "Changes and deploys" });
+    await expect(timeline.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
+    await expect(timeline.getByRole("option").first()).toContainText("Claude Desktop");
+    await expect.poll(() => timeline.getByRole("option").filter({ hasText: "Claude Desktop" }).count()).toBeGreaterThanOrEqual(10);
   });
 });

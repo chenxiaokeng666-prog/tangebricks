@@ -1,5 +1,5 @@
-import { plainName, plainStepName } from "@tangebricks/blueprint";
-import type { Op } from "@tangebricks/blueprint";
+import { computeSemanticDiff, normalizeBlueprintState, plainName, plainStepName } from "@tangebricks/blueprint";
+import type { AssetsDiff, IntegrationsDiff, Op } from "@tangebricks/blueprint";
 import { OBJECT_KIND } from "../../copy/changes.ts";
 import type { ProposalRecord } from "../../types.ts";
 import type { DiffChange } from "../../ui/diff-row.tsx";
@@ -18,6 +18,27 @@ function workflowsOf(proposal: ProposalRecord): Workflowish[] {
   const list = Array.isArray(state.workflows) ? (state.workflows as Workflowish[]) : [];
   const removed = Array.isArray(proposal.diff?.workflows?.removed) ? (proposal.diff.workflows.removed as Workflowish[]) : [];
   return [...list, ...removed];
+}
+
+/**
+ * Story 8.5 (review fix 1): the public page files and imported APIs a suggestion changes, for the code review before
+ * Accept: from the server's semantic diff, or, when the record carries none, worked out from the project's state now to
+ * the proposed state (as the canvas preview does). Nothing when it changes neither.
+ */
+export function codeReviewOf(proposal: ProposalRecord, base: unknown): { assets?: AssetsDiff; integrations?: IntegrationsDiff } {
+  const touches = (proposal.ops ?? []).some((op) => op.type === "set_assets" || op.type === "set_integration");
+  if (!touches) return {};
+  if (proposal.diff) return { assets: proposal.diff.assets, integrations: proposal.diff.integrations };
+  if (!base || !proposal.proposedState) return {};
+  try {
+    const diff = computeSemanticDiff(
+      normalizeBlueprintState(base as Parameters<typeof normalizeBlueprintState>[0]),
+      normalizeBlueprintState(proposal.proposedState as Parameters<typeof normalizeBlueprintState>[0]),
+    );
+    return { assets: diff.assets, integrations: diff.integrations };
+  } catch {
+    return {};
+  }
 }
 
 /** A value on one line when it is short, else indented over several lines (the row then expands into a diff). */

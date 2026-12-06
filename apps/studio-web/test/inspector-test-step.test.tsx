@@ -66,7 +66,6 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
       projectState: structuredClone(TEST_BLUEPRINT),
       catalog: DEFAULT_CATALOG,
       rightDockOpen: true,
-      rightDockTab: "inspector",
       activeWorkflowId: "wf_order_created",
       selection: {
         kind: "node",

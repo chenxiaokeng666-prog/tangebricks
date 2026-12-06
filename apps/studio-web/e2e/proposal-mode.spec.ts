@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { E2E_MCP_TOKEN } from "./global-setup.ts";
 
 test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & Unified Activity Feed (Real Backend)", () => {
-  test("renders added/modified/removed visual diff across Canvas + Bricks + Entities + Inspector, enforces per-op dependency validation, commits partial accept, rejects a second proposal, survives F5 reload, and filters the History timeline by author", async ({
+  test("renders added/modified/removed visual diff across Canvas + Bricks + Entities + Inspector, refuses a broken partial accept in Inbox, commits a partial accept, rejects a second proposal, survives F5 reload, and filters the History timeline by author", async ({
     page,
   }) => {
     await page.goto("/");
@@ -141,16 +141,14 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     expect(proposalPayload1.status).toBe("pending");
     expect(proposalPayload1.revision).toBe(rPlus1);
 
-    // 4. Mainline revision badge remains while proposal is pending, and WS broadcast surfaces Pending Proposals Banner
+    // 4. Mainline revision badge remains while proposal is pending, and the WS broadcast puts it in the sidebar's count
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
-    await expect(page.getByTestId("pending-proposals-banner")).toBeVisible({
-      timeout: 5000,
-    });
+    await expect(page.getByTestId("sidebar-item-inbox")).toHaveAccessibleName(/^Inbox,? [1-9]\d* to review$/, { timeout: 5000 });
 
-    // 5. Click "Review Visual Diff" -> enters Visual Diff Review Mode
-    await page.getByTestId("review-latest-proposal-button").click();
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible();
-    await expect(page.getByTestId("proposal-accept-selected")).toContainText("Accept selected (4/4)");
+    // 5. Story 8.5: the canvas preview opens from its URL (Inbox's Show on canvas leads here too) with the slim strip
+    await page.goto(`/p/acme-saas/workflows/wf-billing?proposal=${proposalPayload1.proposalId}`);
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("proposal-preview-strip")).toContainText("Previewing a suggested change");
 
     // Verify added node (+ Added), modified node (~ Changed), and removed node (- Removed) on canvas
     const addedNode = page.getByTestId("canvas-node-node-added");
@@ -190,29 +188,33 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible();
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("diff-badge-added-node-added")).toHaveText("+ Added");
+    // the canvas offers no accept or reject: that happens in Inbox
+    await expect(page.getByTestId("proposal-preview-strip").getByRole("button")).toHaveText(["Back to Inbox", "Exit preview"]);
 
-    // 7. Per-op dependency guard: deselect `prop-add-node` while keeping `prop-connect-edge`
-    await page.getByTestId("proposal-op-checkbox-prop-add-node").uncheck();
-    await expect(page.getByTestId("proposal-validation-error")).toBeVisible();
-    await expect(page.getByTestId("proposal-validation-error")).toContainText('references missing target node "node-added"');
-    await expect(page.getByTestId("proposal-validation-error")).toContainText("422 VALIDATION_FAILED");
-    await expect(page.getByTestId("proposal-accept-selected")).toBeDisabled();
+    // 7. Per-op dependency guard, in Inbox (story 8.5): accepting the connection without the step it targets is refused
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", proposalPayload1.proposalId, { timeout: 15_000 });
+    const changeBox = (name: RegExp) => page.getByTestId("inbox-detail-changes").getByRole("checkbox", { name });
+    await changeBox(/Added\s*Step\s*Calculate Invoice Tax/).click();
+    await page.getByTestId("inbox-accept-selected").click();
+    await expect(page.getByTestId("inbox-detail-error")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-status", "pending");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
 
-    // 8. Re-select `prop-add-node` and deselect `prop-remove-node` (keep `node-legacy`) -> Accept selected (3/4)
-    await page.getByTestId("proposal-op-checkbox-prop-add-node").check();
-    await page.getByTestId("proposal-op-checkbox-prop-remove-node").uncheck();
-    await expect(page.getByTestId("proposal-validation-error")).toHaveCount(0);
-    await expect(page.getByTestId("proposal-accept-selected")).toBeEnabled();
-    await expect(page.getByTestId("proposal-accept-selected")).toContainText("Accept selected (3/4)");
+    // 8. Re-select the added step and leave out the removal (keep `node-legacy`): 3 of 4 accepted
+    await changeBox(/Added\s*Step\s*Calculate Invoice Tax/).click();
+    await changeBox(/Removed\s*Step\s*Legacy Audit Node/).click();
+    await expect(page.getByTestId("inbox-accept-selected")).toContainText("Accept 3 changes");
+    await page.getByTestId("inbox-accept-selected").click();
 
-    await page.getByTestId("proposal-accept-selected").click();
-
-    // Mainline revision advances, review bar closes, and both `node-added` and `node-legacy` are on mainline canvas
+    // Mainline revision advances, and both `node-added` and `node-legacy` are on the mainline canvas
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus2}`);
-    await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
-    await expect(page.getByTestId("canvas-node-node-added")).toBeVisible();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-status", "partially_accepted");
+    await page.goto("/p/acme-saas/workflows/wf-billing");
+    await expect(page.getByTestId("proposal-preview-strip")).toHaveCount(0);
+    await expect(page.getByTestId("canvas-node-node-added")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("canvas-node-node-legacy")).toBeVisible();
 
     // 9. Agent submits Proposal #2 modifying Bricks + Entities (`configure_brick: credit-wallet`, `add_entity: audit_logs`)
@@ -264,22 +266,21 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     };
     expect(proposalPayload2.proposalId).toBeTruthy();
 
-    // Enter review for Proposal #2, inspect Bricks diff + Entities diff, then Reject it
-    await expect(page.getByTestId("pending-proposals-banner")).toBeVisible();
-    await page.getByTestId("review-latest-proposal-button").click();
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible();
-
-    // Jump to Bricks Diff view and verify `diff-badge-brick-changed-credit-wallet`
-    await page.getByTestId("proposal-jump-bricks").click();
+    // Preview Proposal #2 on the Bricks page, then the Data page (the preview rides along), then Reject it in Inbox
+    await page.goto(`/p/acme-saas/bricks?proposal=${proposalPayload2.proposalId}`);
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("diff-badge-brick-changed-credit-wallet").first()).toBeVisible();
 
-    // Jump to Entities Diff view and verify `diff-badge-entity-added-audit_logs`
-    await page.getByTestId("proposal-jump-entities").click();
+    await page.getByTestId("sidebar-item-data").click();
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible();
     await expect(page.getByTestId("diff-badge-entity-added-audit_logs")).toBeVisible();
 
-    // Reject Proposal #2 -> mainline rev stays unchanged
-    await page.getByTestId("proposal-reject").click();
-    await expect(page.getByTestId("proposal-review-bar")).toHaveCount(0);
+    // Reject Proposal #2 in Inbox -> mainline rev stays unchanged
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", proposalPayload2.proposalId, { timeout: 15_000 });
+    await expect(page.getByTestId("proposal-preview-strip")).toHaveCount(0);
+    await page.getByTestId("inbox-reject").click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-status", "rejected");
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus2}`);
 
     // 10. History is one timeline (story 8.7; proposal statuses live in the Inbox now): filtering by an author keeps

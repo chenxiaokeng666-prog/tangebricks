@@ -90,6 +90,7 @@ const DISPLAY_STATES: Record<string, string[]> = {
   skeleton: ["shapes", "loading", "slow"],
   "progress-steps": ["running", "failed", "done"],
   "error-state": ["default", "details", "retrying"],
+  "bound-plan": ["full", "not-recorded"],
   "fix-it": ["default"],
 };
 

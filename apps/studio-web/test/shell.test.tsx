@@ -200,7 +200,7 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     expect(screen.queryByTestId("studio-sidebar")).toBeNull();
   });
 
-  it("4. toggles Right Dock tabs between Inspector and AI Change Ledger and supports collapsing/expanding (AC 4, AC 6)", () => {
+  it("4. the Right Dock holds the Inspector only (story 8.5) and supports collapsing/expanding (AC 4, AC 6)", () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
       orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
@@ -222,10 +222,9 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
 
     expect(screen.getByTestId("right-dock-inspector-panel")).toBeDefined();
 
-    // Switch to AI Change Ledger tab
-    fireEvent.click(screen.getByTestId("right-dock-tab-ledger"));
-    expect(screen.getByTestId("right-dock-ledger-panel")).toBeDefined();
-    expect(screen.getByTestId("ledger-entry-2").textContent).toContain("agent:claude-desktop");
+    // Story 8.5: the dock holds the Inspector only; the AI change ledger tab is gone (agent work is reviewed in Inbox)
+    expect(screen.queryByTestId("right-dock-tab-ledger")).toBeNull();
+    expect(screen.queryByTestId("right-dock-ledger-panel")).toBeNull();
 
     // Collapse Right Dock
     fireEvent.click(screen.getByTestId("right-dock-toggle"));
