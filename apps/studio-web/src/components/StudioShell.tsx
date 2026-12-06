@@ -22,7 +22,7 @@ import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } fr
 import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
 import { signOutEverywhere } from "../shell/sign-out.ts";
 import { TopBar } from "../shell/top-bar.tsx";
-import { LockIcon } from "@phosphor-icons/react";
+import { LockIcon, PlusIcon } from "@phosphor-icons/react";
 import { readinessCopy, subjectOfIssue } from "../copy/readiness.ts";
 import { useApprovals } from "../data/approvals.ts";
 import { activeRoleOf, can, useCan } from "../data/permissions.ts";
@@ -30,8 +30,10 @@ import { getActiveOrg, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
 import type { StudioNavTab } from "../types.ts";
 import { CommandPalette } from "../ui/command-palette.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
 import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
+import { OPEN_DEPLOY_EVENT } from "../shell/open-deploy.ts";
 import { BricksView } from "./BricksView.tsx";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
@@ -39,7 +41,6 @@ import { DeployPlanModal } from "./DeployPlanModal.tsx";
 import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { EntitiesView } from "./EntitiesView.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
-import { OverviewBackendMap } from "./OverviewBackendMap.tsx";
 import { ProposalReviewBar } from "./ProposalReviewBar.tsx";
 import { PendingApprovals } from "./PendingApprovals.tsx";
 import { RightDock } from "./RightDock.tsx";
@@ -68,12 +69,6 @@ export interface StudioShellProps {
 /** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
 export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   switch (nav) {
-    case "overview":
-      return (
-        <div data-testid="view-overview">
-          <OverviewBackendMap />
-        </div>
-      );
     case "bricks":
       return <BricksView />;
     case "data":
@@ -84,10 +79,11 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
       return <ConnectionsView />;
     case "connected":
       return <ConnectedProjectsView />;
+    case "overview":
     case "history":
     case "inbox":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
-      // src/pages/history).
+      // src/pages/history) and Overview (story 8.8, src/pages/overview).
       return null;
   }
 }
@@ -419,6 +415,15 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     })();
   };
 
+  // Story 8.8: Overview's next action ("Try your app", "Deploy n changes") opens this same deploy entry point.
+  const handleDeployRef = useRef(handleDeploy);
+  handleDeployRef.current = handleDeploy;
+  useEffect(() => {
+    const onOpenDeploy = () => handleDeployRef.current();
+    window.addEventListener(OPEN_DEPLOY_EVENT, onOpenDeploy);
+    return () => window.removeEventListener(OPEN_DEPLOY_EVENT, onOpenDeploy);
+  }, []);
+
   return (
     <div data-testid="studio-shell" className="min-h-screen bg-surface-base text-text-primary flex flex-col">
       {/* Story 7.7: the top bar spans the window. Story 7.13: under it, the sidebar beside the main area, with no minimum width. */}
@@ -676,8 +681,19 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
                   renderOverview ? (
                     renderOverview()
                   ) : (
-                    <div data-testid="view-overview">
-                      <OverviewBackendMap />
+                    // Story 8.8: the routed Overview is src/pages/overview; the store-driven shell (no project yet, or
+                    // the unit tests) shows only how to start one.
+                    <div data-testid="view-overview" data-state="no-project" className="rounded-md elev-sunk">
+                      <EmptyState
+                        title="Pick a project to see where it stands."
+                        body="Choose one in the project switcher at the top, or start a new one."
+                        action={{
+                          label: "New project",
+                          icon: PlusIcon,
+                          onClick: () => void handleCreateProject(),
+                          ...(createProjectGate.reason ? { disabledReason: createProjectGate.reason } : {}),
+                        }}
+                      />
                     </div>
                   )
                 ) : activeNav === "bricks" ? (

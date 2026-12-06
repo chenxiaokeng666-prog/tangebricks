@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { pickProject } from "./shell-helpers.ts";
+import { importTemplate, pickProject } from "./shell-helpers.ts";
 
-test.describe("Story 8.1 — Starter templates, layout coordinate persistence, and onboarding funnel E2E", () => {
-  test("creates an empty project, renders all 4 starter template buttons in overview-empty-state, loads stripe-discord-ops at rev=1, and renders workflow nodes on the React Flow canvas", async ({
-    page,
-  }) => {
+// Story 8.8: the Overview's preset buttons are gone (story 8.9 brings back a template picker). An empty project's
+// Overview shows a minimal placeholder that leads to Bricks; a template applied through the import endpoint shows up in
+// What's in your app, and its pre-laid-out workflow renders on the canvas.
+test.describe("Starter templates, layout coordinate persistence, and the onboarding funnel", () => {
+  test("an empty project shows the placeholder; stripe-discord-ops applied at rev 1 fills What's in your app and the canvas", async ({ page }) => {
     await page.goto("/");
 
     // Sign in as owner
@@ -14,7 +15,6 @@ test.describe("Story 8.1 — Starter templates, layout coordinate persistence, a
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
-    // Select the empty project seeded in E2E or create a new empty project via API
     const emptyProjectSlug = `onboarding-tpl-${Date.now().toString(36).slice(-5)}`;
     const createRes = await page.request.post("/api/projects", {
       data: {
@@ -28,19 +28,19 @@ test.describe("Story 8.1 — Starter templates, layout coordinate persistence, a
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, emptyProjectSlug);
 
-    // 1. Verify overview-empty-state renders all 4 one-click starter template buttons
-    await expect(page.getByTestId("overview-empty-state")).toBeVisible();
-    await expect(page.getByTestId("load-preset-ai-credits-saas")).toBeVisible();
-    await expect(page.getByTestId("load-preset-b2b-workspace-app")).toBeVisible();
-    await expect(page.getByTestId("load-preset-marketplace")).toBeVisible();
-    await expect(page.getByTestId("load-preset-stripe-discord-ops")).toBeVisible();
+    // 1. The empty project's placeholder: what to do first, and a way to Bricks
+    const empty = page.getByTestId("overview-empty-state");
+    await expect(empty).toBeVisible();
+    await expect(empty.getByRole("button", { name: "Open Bricks" })).toBeVisible();
 
-    // 2. Click load-preset-stripe-discord-ops and verify Backend Map populates immediately
-    await page.getByTestId("load-preset-stripe-discord-ops").click();
-    await expect(page.getByTestId("overview-backend-map")).toBeVisible();
-    await expect(page.getByTestId("backend-map-brick-card-webhook-gateway")).toBeVisible();
-    await expect(page.getByTestId("backend-map-brick-card-integration-connections")).toBeVisible();
-    await expect(page.getByTestId("backend-map-entity-card-payment_events")).toBeVisible();
+    // 2. Apply stripe-discord-ops: What's in your app lists its bricks and data table
+    await importTemplate(page, emptyProjectSlug, "stripe-discord-ops");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
+    await expect(page.getByTestId("overview-contents")).toBeVisible();
+    // seven bricks, five of them named, and a link to all of them
+    await expect(page.getByTestId("overview-contents-bricks")).toHaveAttribute("data-count", "7");
+    await expect(page.getByTestId("overview-contents-bricks").getByRole("link", { name: "View all 7 bricks" })).toBeVisible();
+    await expect(page.getByTestId("overview-tables-payment_events")).toBeVisible();
 
     // 3. Navigate to Workflows view and verify pre-laid-out nodes render on React Flow canvas
     await page.getByTestId("sidebar-item-workflows").click();

@@ -45,3 +45,28 @@ export async function closeMenu(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 }
+
+/**
+ * Story 8.8: applies a starter template to a project the way the old Overview's preset buttons did (the import endpoint,
+ * with the template's own blueprint from src/types.ts, loaded from the dev server), then reloads so Studio shows it. The
+ * template picker comes back on Overview with story 8.9.
+ */
+export async function importTemplate(page: Page, project: string, template: string): Promise<void> {
+  const status = await page.evaluate(
+    async ({ project, template }) => {
+      const typesModule = "/src/types.ts";
+      const { PRESET_BLUEPRINTS } = (await import(/* @vite-ignore */ typesModule)) as { PRESET_BLUEPRINTS: Record<string, Record<string, unknown>> };
+      const res = await fetch(`/api/projects/${encodeURIComponent(project)}/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ bundle: { ...PRESET_BLUEPRINTS[template], project }, mode: "replace", templateId: template }),
+      });
+      return res.status;
+    },
+    { project, template },
+  );
+  expect(status).toBe(200);
+  await page.reload();
+  await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+}

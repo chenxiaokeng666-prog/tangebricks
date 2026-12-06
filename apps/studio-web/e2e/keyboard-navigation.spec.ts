@@ -17,7 +17,7 @@ async function signInViaKeyboard(page: Page) {
   }
 
   await expect(shell).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("overview-backend-map")).toBeVisible({
+  await expect(page.getByTestId("overview-contents")).toBeVisible({
     timeout: 15_000,
   });
 }

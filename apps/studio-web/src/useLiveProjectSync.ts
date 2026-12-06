@@ -4,6 +4,8 @@ import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
 import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
 import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
+import { invalidateEnvironmentsOnFrame } from "./data/environments.ts";
+import { invalidateSandboxOnFrame } from "./data/sandbox.ts";
 import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
@@ -204,6 +206,9 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
           const frame = JSON.parse(String(event.data)) as WsFrame;
           // Story 8.7 (AD-7): revision and deploy frames make History load its timeline again.
           invalidateTimelineOnFrame(queryClientRef.current, activeProjectId, frame);
+          // Story 8.8: deploy outcome frames make Overview load the environments and the sandbox again.
+          invalidateEnvironmentsOnFrame(queryClientRef.current, activeProjectId, frame);
+          invalidateSandboxOnFrame(queryClientRef.current, activeProjectId, frame);
           if (frame.type === "connected") {
             const reconnect = connectedBefore;
             connectedBefore = true;
