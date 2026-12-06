@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 import type { Page } from "@playwright/test";
-import { closeMenu, currentProject, environmentLabel, importTemplate, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
+import { closeMenu, currentProject, environmentLabel, newProject, openEnvironmentMenu, pickTemplate } from "./shell-helpers.ts";
 
 async function signInAsAlice(page: Page) {
   await page.goto("/");
@@ -33,17 +33,18 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
 
     // 1. Create a fresh empty project so no Cloudflare token is connected
     await newProject(page);
-    await expect(page.getByTestId("overview-empty-state")).toBeVisible({
+    await expect(page.getByTestId("overview-templates")).toBeVisible({
       timeout: 10_000,
     });
 
     const projectSlug = await currentProject(page);
     expect(projectSlug).toBeTruthy();
 
-    // 2. Load the ai-credits-saas starter template (story 8.8: through the import endpoint until 8.9's picker); the
-    // Overview then shows what's in the app
-    await importTemplate(page, projectSlug, "ai-credits-saas");
+    // 2. Pick the AI credits SaaS starter template on the empty project's Overview (story 8.9); the Overview then shows
+    // what's in the app
+    await pickTemplate(page, "AI Credits SaaS");
     await expect(page.getByTestId("overview-contents")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     // 3. Click Top Bar Deploy button without a connected Cloudflare account
     await page.getByTestId("deploy-button").click();

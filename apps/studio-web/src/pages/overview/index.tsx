@@ -1,6 +1,6 @@
 import { CubeIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { describeError } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useApprovals } from "../../data/approvals.ts";
@@ -9,6 +9,7 @@ import { useCan } from "../../data/permissions.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { useReadinessIssues } from "../../data/readiness.ts";
 import { useSandbox } from "../../data/sandbox.ts";
+import { isBlankProject } from "../../data/templates.ts";
 import { useTimeline } from "../../data/timeline.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
 import { openDeploy } from "../../shell/open-deploy.ts";
@@ -24,15 +25,18 @@ import { RecentActivity } from "./activity.tsx";
 import { NeedsAttention } from "./attention.tsx";
 import { WhatsInYourApp } from "./contents.tsx";
 import type { ContentItem } from "./contents.tsx";
-import { RECENT_ACTIVITY, activityRow, deployEnvOf, deployState, fixTarget, isEmptyProject, nextAction } from "./state.ts";
+import { RECENT_ACTIVITY, activityRow, choseStartEmpty, deployEnvOf, deployState, fixTarget, isEmptyProject, nextAction, rememberStartEmpty } from "./state.ts";
 import { StatusPanel } from "./status.tsx";
+import { TemplatePicker } from "./templates.tsx";
 
 // Story 8.8 (EXPERIENCE.md Overview; AD-2, AD-7, AD-10, AD-13): Overview for a project with content. It tells a builder
 // where the app stands and what to do next: a status sentence with one next action (a blocking issue, then Inbox items,
 // then never tried, then changes not live, then nothing), the revision rail, Needs attention with Fix jumps, What's in
 // your app and Recent activity. Everything comes from react-query hooks and store selectors in src/data/, which the
-// project WebSocket keeps fresh (Overview handles no frames of its own and never polls). An empty project shows a
-// minimal placeholder until story 8.9's template picker replaces it.
+// project WebSocket keeps fresh (Overview handles no frames of its own and never polls). An empty project shows story
+// 8.9's template picker ("What are you building?") when it is blank, or, once the person chose "Start empty" this session
+// (or when it holds something a template would overwrite), a teaching
+// empty state that leads to Bricks.
 
 /** How often the ages ("5 min ago") are worked out again; a clock, not a data poll. */
 const AGE_TICK_MS = 30_000;
@@ -61,6 +65,19 @@ export function OverviewPage({ project }: { project: string }) {
   const catalog = useStudioStore((s) => s.catalog);
   const latestRevision = useStudioStore((s) => s.currentRevision);
   const jumpToValidationIssue = useStudioStore((s) => s.jumpToValidationIssue);
+  // Story 8.9: "Start empty" for this project, this session (state.ts keeps it in sessionStorage).
+  const [startEmpty, setStartEmpty] = useState<{ project: string; chosen: boolean }>(() => ({ project, chosen: choseStartEmpty(project) }));
+  const startedEmpty = startEmpty.project === project ? startEmpty.chosen : choseStartEmpty(project);
+  // Review fix 4: which view shows, and where focus goes when it is replaced: the content Overview's title after a
+  // template goes in, the picker's after its Undo, the empty state's page title after Start empty.
+  const view = !projectState ? "loading" : isBlankProject(projectState) && !startedEmpty ? "picker" : isEmptyProject(projectState) ? "empty" : "content";
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [focusWanted, setFocusWanted] = useState<"picker" | "empty" | "content" | null>(null);
+  useEffect(() => {
+    if (focusWanted === null || focusWanted !== view) return;
+    titleRef.current?.focus();
+    setFocusWanted(null);
+  }, [focusWanted, view]);
 
   const issues = useReadinessIssues();
   const proposals = useProposals(project);
@@ -170,7 +187,7 @@ export function OverviewPage({ project }: { project: string }) {
     else if (id.startsWith("deploy:")) void navigate({ to: "/p/$project/history", params: { project }, search: { ...search, deploy: id.slice(7) } });
   };
 
-  const header = <PageHeader title="Overview" description="Where your app stands and what to do next." />;
+  const header = <PageHeader titleRef={titleRef} title="Overview" description="Where your app stands and what to do next." />;
 
   if (!projectState) {
     return (
@@ -184,8 +201,27 @@ export function OverviewPage({ project }: { project: string }) {
     );
   }
 
-  // Story 8.9 replaces this placeholder with the template picker.
-  if (isEmptyProject(projectState)) {
+  // Review fix 1: the picker's import replaces the whole blueprint, so it shows only for a blank project. One with
+  // integrations, secret bindings, assets, an identity or a name but no bricks, tables or workflows gets the empty state.
+  if (view === "picker") {
+    return (
+      <TemplatePicker
+        project={project}
+        search={search}
+        orgId={orgId}
+        titleRef={titleRef}
+        onStartEmpty={() => {
+          rememberStartEmpty(project);
+          setStartEmpty({ project, chosen: true });
+          setFocusWanted("empty");
+        }}
+        onApplied={() => setFocusWanted("content")}
+        onUndone={() => setFocusWanted("picker")}
+      />
+    );
+  }
+
+  if (view === "empty") {
     return (
       <div data-testid="view-overview" data-state="empty" className="flex min-w-0 flex-col gap-6">
         {header}

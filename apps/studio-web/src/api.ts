@@ -3140,3 +3140,63 @@ export function revertProject(project: string, targetRevision: number, baseRevis
     return data;
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 8.9: starter templates (`GET /api/templates`) and applying one to a project through the import endpoint.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A starter template as the server lists it: what Studio's template cards show. */
+export interface StarterTemplate {
+  id: string;
+  name: string;
+  /** The preset's own description (long and technical). */
+  description: string;
+  /** What you get, in one line of plain words; older servers may not send it. */
+  summary?: string;
+  /** The brick ids it turns on, in order. */
+  bricks: string[];
+  entities: string[];
+  workflows: string[];
+  /** The template's blueprint, as the server builds it. */
+  blueprint?: BlueprintState;
+}
+
+/** The starter templates, in the server's order. */
+export async function fetchStarterTemplates(): Promise<StarterTemplate[]> {
+  const res = await studioFetch("/api/templates", { credentials: "include" });
+  const data = await readJsonOrThrow<{ templates?: StarterTemplate[] }>(res, "Failed to load the templates");
+  return data.templates ?? [];
+}
+
+/** What the import endpoint answers: the one new revision the template made. */
+export interface ApplyTemplateResult {
+  project: string;
+  revision: number;
+  parentRevision?: number;
+  state: BlueprintState;
+  readiness?: ReadinessResult;
+}
+
+/**
+ * Applies a template's blueprint to the project through the import endpoint, as the old Overview's preset buttons did
+ * (mode "replace", with the template id for the onboarding funnel). The server makes exactly one revision. A refusal
+ * keeps its wire code; a validation refusal's issue messages are its message.
+ */
+export function applyTemplate(project: string, blueprint: BlueprintState, templateId: string): Promise<ApplyTemplateResult> {
+  return trackSave(async () => {
+    const res = await studioFetch(`${projectPath(project)}/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ bundle: { ...blueprint, project }, mode: "replace", templateId }),
+    });
+    const data = (await res.json().catch(() => null)) as
+      (ApplyTemplateResult & { error?: { code?: string; message?: string; issues?: Array<{ message?: string }> } }) | null;
+    if (!res.ok || !data) {
+      const issues = data?.error?.issues?.map((issue) => issue.message).filter((m): m is string => Boolean(m)) ?? [];
+      const message = issues.length > 0 ? issues.join("; ") : (data?.error?.message ?? `Adding the template failed (${res.status})`);
+      throw new StudioApiError(res.status, data?.error?.code ?? "REQUEST_FAILED", message);
+    }
+    return data;
+  });
+}

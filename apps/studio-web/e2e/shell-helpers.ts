@@ -47,26 +47,11 @@ export async function closeMenu(page: Page): Promise<void> {
 }
 
 /**
- * Story 8.8: applies a starter template to a project the way the old Overview's preset buttons did (the import endpoint,
- * with the template's own blueprint from src/types.ts, loaded from the dev server), then reloads so Studio shows it. The
- * template picker comes back on Overview with story 8.9.
+ * Story 8.9: picks a starter template on an empty project's Overview ("What are you building?"), the way a person
+ * does: the template's card applies it as one revision. Waits for the picker first; the caller checks what follows.
  */
-export async function importTemplate(page: Page, project: string, template: string): Promise<void> {
-  const status = await page.evaluate(
-    async ({ project, template }) => {
-      const typesModule = "/src/types.ts";
-      const { PRESET_BLUEPRINTS } = (await import(/* @vite-ignore */ typesModule)) as { PRESET_BLUEPRINTS: Record<string, Record<string, unknown>> };
-      const res = await fetch(`/api/projects/${encodeURIComponent(project)}/import`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ bundle: { ...PRESET_BLUEPRINTS[template], project }, mode: "replace", templateId: template }),
-      });
-      return res.status;
-    },
-    { project, template },
-  );
-  expect(status).toBe(200);
-  await page.reload();
-  await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+export async function pickTemplate(page: Page, name: string): Promise<void> {
+  const card = page.getByTestId("overview-templates").getByRole("button", { name, exact: true });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.click();
 }

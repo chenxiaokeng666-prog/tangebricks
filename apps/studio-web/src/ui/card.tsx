@@ -11,6 +11,7 @@ import { Tooltip } from "./tooltip.tsx";
 // cards, environment cards). An e1 panel, 6px radius, a hairline ring and no shadow, with no icon-on-top layout. The
 // whole card is one click target (an invisible button over the card, named by the title) plus at most one explicit
 // action above it. Hover brightens the light (e2), never lifts. Its detail sits in a sunk well: raised holds sunk.
+// A disabled card (story 8.9) keeps its tab stop, marked aria-disabled, and says why in a line of text inside it.
 
 export interface CardProps {
   /** One line; a long title is cut off with the full text in a tooltip. */
@@ -24,6 +25,11 @@ export interface CardProps {
   onOpen?: () => void;
   /** The one explicit action ("Use template"), placed above the card's click target. */
   action?: { label: string; icon?: Icon; onClick: () => void };
+  /**
+   * Disables the card's click and its action, and shows why as text in the card (a viewer, a change in flight). The
+   * card stays focusable, so the reason is read with it.
+   */
+  disabledReason?: string | null;
   /** Skeletons in the card's own layout while its data loads; a plain message is added after 10s. */
   loading?: boolean;
   /** When the slow-loading message appears; 10s by default. */
@@ -34,9 +40,25 @@ export interface CardProps {
   className?: string;
 }
 
-export function Card({ title, description, meta, children, onOpen, action, loading = false, slowAfterMs, headingLevel = 3, className }: CardProps) {
+export function Card({
+  title,
+  description,
+  meta,
+  children,
+  onOpen,
+  action,
+  disabledReason,
+  loading = false,
+  slowAfterMs,
+  headingLevel = 3,
+  className,
+}: CardProps) {
   const titleId = useId();
   const descriptionId = useId();
+  const reasonId = useId();
+  const disabled = Boolean(disabledReason);
+  const open = onOpen && !disabled ? onOpen : undefined;
+  const describedBy = [description ? descriptionId : null, disabled ? reasonId : null].filter(Boolean).join(" ") || undefined;
   const [titleElement, setTitleElement] = useState<HTMLSpanElement | null>(null);
   const truncated = useTruncated(titleElement, title);
 
@@ -57,7 +79,8 @@ export function Card({ title, description, meta, children, onOpen, action, loadi
     <div
       data-slot="card"
       data-interactive={onOpen ? "" : undefined}
-      className={cn("relative flex min-w-0 flex-col gap-3 rounded-md p-4 elev-1", onOpen && cn("hover:elev-2", HOVER_MOTION), className)}
+      data-disabled={onOpen && disabled ? "" : undefined}
+      className={cn("relative flex min-w-0 flex-col gap-3 rounded-md p-4 elev-1", open && cn("hover:elev-2", HOVER_MOTION), className)}
     >
       {onOpen ? (
         <Tooltip content={title} disabled={!truncated}>
@@ -65,9 +88,10 @@ export function Card({ title, description, meta, children, onOpen, action, loadi
             type="button"
             data-slot="card-open"
             aria-labelledby={titleId}
-            aria-describedby={description ? descriptionId : undefined}
-            onClick={onOpen}
-            className={cn("absolute inset-0 cursor-pointer rounded-md", FOCUS_RING)}
+            aria-describedby={describedBy}
+            aria-disabled={disabled || undefined}
+            onClick={open}
+            className={cn("absolute inset-0 rounded-md", open ? "cursor-pointer" : "cursor-not-allowed", FOCUS_RING)}
           />
         </Tooltip>
       ) : null}
@@ -88,14 +112,26 @@ export function Card({ title, description, meta, children, onOpen, action, loadi
         {meta ? (
           // Above the card's click target, like the action, so a cut-off tag still shows its tooltip on hover. A click
           // on it still opens the card; it is not a second target (no role, no tab stop).
-          <div data-slot="card-meta" onClick={onOpen} className={cn("relative z-10 flex shrink-0 items-center", onOpen && "cursor-pointer")}>
+          <div data-slot="card-meta" onClick={open} className={cn("relative z-10 flex shrink-0 items-center", open && "cursor-pointer")}>
             {meta}
           </div>
         ) : null}
       </div>
       {children ? <div className="min-w-0 rounded elev-sunk p-2">{children}</div> : null}
+      {disabled ? (
+        <p id={reasonId} data-slot="card-disabled-reason" className="type-caption text-text-secondary">
+          {disabledReason}
+        </p>
+      ) : null}
       {action ? (
-        <Button size="dense" icon={action.icon} onClick={action.onClick} className="relative z-10 self-start">
+        <Button
+          size="dense"
+          icon={action.icon}
+          onClick={action.onClick}
+          disabled={disabled}
+          disabledReason={disabledReason ?? ""}
+          className="relative z-10 self-start"
+        >
           {action.label}
         </Button>
       ) : null}

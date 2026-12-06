@@ -338,6 +338,17 @@ export function DisplayGallery() {
             <span className="type-caption text-text-secondary">Bricks: Data, Email, Webhooks</span>
           </Card>
         </State>
+        <State component="card" state="disabled" label="Disabled, with the reason as text">
+          <Card
+            title="AI credits SaaS"
+            description="Sign-in, workspaces, credits, plans and usage metering"
+            onOpen={() => undefined}
+            disabledReason="Viewers can't apply templates. Ask an owner, admin or builder."
+            className="w-full"
+          >
+            <span className="type-caption text-text-secondary">Bricks: Sign-in, Workspaces, Credit wallet</span>
+          </Card>
+        </State>
         <State component="card" state="static" label="Summary only, no click">
           <Card title="Production" description="Live at revision 41." meta={<Tag status="ok">Up to date</Tag>} className="w-full" />
         </State>

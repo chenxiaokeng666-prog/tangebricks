@@ -472,6 +472,9 @@ describe("the detail", () => {
 });
 
 describe("the page: approvals in the list, the kind filter, an unknown id", () => {
+  // The fixtures expire at NOW + 3h20m; pin the clock so the page tests do not depend on the hour they run.
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
+
   function mockLists(proposals: ProposalRecord[], approvals: ApprovalRequestRecord[]) {
     return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);

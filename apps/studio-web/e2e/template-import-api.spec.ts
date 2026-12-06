@@ -1,12 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { importTemplate, pickProject } from "./shell-helpers.ts";
+import { pickProject, pickTemplate } from "./shell-helpers.ts";
 
-// Story 8.8: the Overview's preset buttons are gone (story 8.9 brings back a template picker). An empty project's
-// Overview shows a minimal placeholder that leads to Bricks; a template applied through the import endpoint shows up in
-// What's in your app, and its pre-laid-out workflow renders on the canvas. The template goes in through the API, not
-// the UI, so this is not the onboarding path a person takes: that returns with story 8.9's template picker.
-test.describe("A starter template applied through the import API, with its layout kept", () => {
-  test("an empty project shows the placeholder; stripe-discord-ops applied at rev 1 fills What's in your app and the canvas", async ({ page }) => {
+// A starter template applied to an empty project keeps its layout. Story 8.9: the template goes in the way a person
+// applies it, from the empty project's Overview ("What are you building?"), which applies it through the import
+// endpoint as one revision; it shows up in What's in your app, and its pre-laid-out workflow renders on the canvas.
+test.describe("A starter template applied from the empty project's Overview, with its layout kept", () => {
+  test("an empty project shows the template picker; stripe-discord-ops applied at rev 1 fills What's in your app and the canvas", async ({ page }) => {
     await page.goto("/");
 
     // Sign in as owner
@@ -29,13 +28,15 @@ test.describe("A starter template applied through the import API, with its layou
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, emptyProjectSlug);
 
-    // 1. The empty project's placeholder: what to do first, and a way to Bricks
-    const empty = page.getByTestId("overview-empty-state");
-    await expect(empty).toBeVisible();
-    await expect(empty.getByRole("button", { name: "Open Bricks" })).toBeVisible();
+    // 1. The empty project's Overview asks what you are building, with the starter templates
+    await expect(page.getByRole("heading", { level: 1, name: "What are you building?" })).toBeVisible({ timeout: 15_000 });
 
-    // 2. Apply stripe-discord-ops: What's in your app lists its bricks and data table
-    await importTemplate(page, emptyProjectSlug, "stripe-discord-ops");
+    // 2. Apply stripe-discord-ops from its card: What's in your app lists its bricks and data table
+    await pickTemplate(page, "Stripe + Discord Ops & Google Calendar Sync");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1", { timeout: 15_000 });
+    // A reload reads the project from the server: what follows proves the template and its layout were stored there.
+    await page.reload();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
     await expect(page.getByTestId("overview-contents")).toBeVisible();
     // seven bricks, five of them named, and a link to all of them
