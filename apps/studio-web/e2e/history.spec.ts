@@ -321,8 +321,11 @@ test.describe("Story 8.7: History as one timeline", () => {
     await humanOps(page, CONFLICT_PROJECT, "Add the customers table", [table("c-2", "customers", "email")]);
 
     // This tab's live updates are held back while the teammate commits, so it still shows revision 2 when the person
-    // presses Undo: the server sees a stale base and refuses. Nothing about the refusal is stubbed.
-    let hold = false;
+    // presses Undo: the server sees a stale base and refuses. Nothing about the refusal is stubbed. They are held from the
+    // page's first frame: a `connected` frame let through just before the hold starts a timeline reload, and when that
+    // reload is answered after the teammate's commit the tab learns revision 3 anyway and Undo turns into Revert under
+    // the click (seen on CI's Linux runner, where the frame often arrives late).
+    let hold = true;
     await page.routeWebSocket(/\/api\/projects\/[^/]+\/ws/, (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((message) => server.send(message));
@@ -337,7 +340,6 @@ test.describe("Story 8.7: History as one timeline", () => {
 
     await page.goto(`/p/${CONFLICT_PROJECT}/history/2`);
     await expect(page.getByTestId("history-undo")).toBeVisible({ timeout: 15_000 });
-    hold = true;
     await agentOps(CONFLICT_PROJECT, token, "Add the receipts table", [table("c-3", "receipts", "amount")]);
 
     await page.getByTestId("history-undo").click();
