@@ -469,6 +469,25 @@ describe("Toast", () => {
     await waitFor(() => expect(message.isConnected).toBe(false));
   });
 
+  it("story 8.9: a toast's own control renders live in place of Undo, and its dismiss closes the toast", async () => {
+    const user = userEvent.setup();
+    render(<Toaster />);
+    act(() => {
+      toast("Added AI credits SaaS", {
+        undo: () => undefined,
+        action: (dismiss) => (
+          <button type="button" onClick={dismiss}>
+            Open History
+          </button>
+        ),
+      });
+    });
+    const message = await screen.findByText("Added AI credits SaaS");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open History" }));
+    await waitFor(() => expect(message.isConnected).toBe(false));
+  });
+
   it("lasts 5s, and pauses while the pointer is over it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<Toaster />);

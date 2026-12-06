@@ -12,7 +12,7 @@ const OVERLAY_STATES: Record<string, string[]> = {
   inspector: ["default"],
   sheet: ["default"],
   dialog: ["confirm", "destructive", "data-loss"],
-  toast: ["undo", "plain", "error"],
+  toast: ["undo", "action", "plain", "error"],
   inbox: ["one", "queued", "ask", "below-preview", "reviewed"],
   palette: ["default"],
   diff: ["selectable", "read-only", "disabled"],

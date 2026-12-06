@@ -1,4 +1,5 @@
 import {
+  ArrowCounterClockwiseIcon,
   ArrowSquareOutIcon,
   CheckIcon,
   CopyIcon,
@@ -502,6 +503,22 @@ export function OverlaysGallery() {
       <Section id="toast" title="Toast" note="Bottom right, for your own actions. 5s, paused while the pointer is over it.">
         <State component="toast" state="undo" label="Reversible, with Undo">
           <Button onClick={() => toast("Step deleted", { undo: () => toast("Step restored") })}>Delete a step</Button>
+        </State>
+        <State component="toast" state="action" label="With its own control (Undo, then a link once superseded)">
+          <Button
+            onClick={() =>
+              toast("Added AI credits SaaS", {
+                description: "Your app now has its bricks, data tables and workflows.",
+                action: (dismiss) => (
+                  <Button variant="secondary" size="dense" icon={ArrowCounterClockwiseIcon} onClick={dismiss}>
+                    Undo
+                  </Button>
+                ),
+              })
+            }
+          >
+            Add a template
+          </Button>
         </State>
         <State component="toast" state="plain" label="Result">
           <Button onClick={() => toast("Saved Parse the invoice", { description: "Preview has 1 change not live yet." })}>Save a step</Button>

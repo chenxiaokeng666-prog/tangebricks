@@ -3,7 +3,7 @@
 // today's sandbox deploy entry point), changes not live (the rail and "Deploy n changes") and all good (a quiet
 // secondary action only); Needs attention with a Fix per issue; What's in your app linking to each page; Recent
 // activity opening History, and its error inline with Retry; a viewer (the action disabled with the reason); and an empty
-// project's placeholder. Axe (no unreachable scroll region: the old <pre> is gone) and the tells run on the page.
+// project's placeholder after Start empty (its template picker is story 8.9's overview-empty.spec.ts). Axe (no unreachable scroll region: the old <pre> is gone) and the tells run on the page.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
@@ -277,8 +277,9 @@ test.describe("Story 8.8: Overview for a project with content", () => {
     await expectNoTells(viewer);
     await viewerContext.close();
 
-    // An empty project: a minimal placeholder that says what to do first and leads to Bricks.
+    // An empty project, once Start empty was chosen (story 8.9): a minimal placeholder that leads to Bricks.
     await page.goto(`/p/${EMPTY_PROJECT}/overview`);
+    await page.getByRole("button", { name: "Start empty" }).click();
     const empty = page.getByTestId("overview-empty-state");
     await expect(empty).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("overview-status")).toHaveCount(0);
