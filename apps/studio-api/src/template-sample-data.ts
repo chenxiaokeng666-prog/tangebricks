@@ -5,7 +5,9 @@
 // The rules:
 //   - Rows hold only the entity's declared fields and must fit them (validateSampleRows); id, workspace_id and the times
 //     are added when they are written. Every row goes into one workspace, STUDIO_PREVIEW_WORKSPACE.
-//   - A project is a template project when a template was applied to it (studio_project_templates in STUDIO_DB).
+//   - A project is a template project when a template was applied to it (studio_project_templates in STUDIO_DB), for
+//     its org, and its blueprint still descends from the revision the template made (an Undo below it ends that).
+//   - Row ids are fixed and UUID-shaped (sampleRowId), so a relation column can point at a sample row.
 //   - A table is seeded once in the life of a sandbox database: only when it has no marker (px_sample_data, in the
 //     sandbox database itself) and no rows. Its rows and its marker are written in one batch. A table that already has
 //     rows is marked and never seeded, so the person's own data always wins; deleting sample rows is never undone.
@@ -155,31 +157,92 @@ export function validateSampleRows(entity: SampleEntity, rows: readonly SampleRo
 
 // --- Which projects are template projects (STUDIO_DB) ---
 
-/** Records the template a project's blueprint now comes from; null clears it (the blueprint was replaced by another). */
-export async function recordProjectTemplate(db: D1Like, project: string, templateId: string | null, revision: number | null, nowIso: string): Promise<void> {
+export interface ProjectTemplateRecord {
+  templateId: string;
+  /** The blueprint revision the template's import made; seeding needs the current blueprint to still descend from it. */
+  revision: number | null;
+}
+
+/**
+ * Records the template a project's blueprint now comes from, for this org; null clears it (the blueprint was replaced
+ * by something else, or the project was made again blank).
+ */
+export async function recordProjectTemplate(
+  db: D1Like,
+  project: string,
+  orgId: string,
+  templateId: string | null,
+  revision: number | null,
+  nowIso: string,
+): Promise<void> {
   if (templateId === null) {
     await db.prepare("DELETE FROM studio_project_templates WHERE project_id = ?").bind(project).run();
     return;
   }
   await db
     .prepare(
-      `INSERT INTO studio_project_templates (project_id, template_id, revision, applied_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(project_id) DO UPDATE SET template_id = excluded.template_id, revision = excluded.revision, applied_at = excluded.applied_at`,
+      `INSERT INTO studio_project_templates (project_id, org_id, template_id, revision, applied_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(project_id) DO UPDATE SET org_id = excluded.org_id, template_id = excluded.template_id, revision = excluded.revision, applied_at = excluded.applied_at`,
     )
-    .bind(project, templateId, revision, nowIso)
+    .bind(project, orgId, templateId, revision, nowIso)
     .run();
 }
 
-export async function loadProjectTemplate(db: D1Like, project: string): Promise<string | null> {
+/** The project's template, only when it was recorded for this org (a slug deleted and made again elsewhere is not it). */
+export async function loadProjectTemplate(db: D1Like, project: string, orgId: string): Promise<ProjectTemplateRecord | null> {
   const row = await db
-    .prepare("SELECT template_id FROM studio_project_templates WHERE project_id = ? LIMIT 1")
-    .bind(project)
-    .first<{ template_id: string }>()
+    .prepare("SELECT template_id, revision FROM studio_project_templates WHERE project_id = ? AND org_id = ? LIMIT 1")
+    .bind(project, orgId)
+    .first<{ template_id: string; revision: number | null }>()
     .catch(() => null);
-  return row?.template_id && templateSampleData(row.template_id) ? row.template_id : null;
+  if (!row?.template_id || !templateSampleData(row.template_id)) return null;
+  return { templateId: row.template_id, revision: typeof row.revision === "number" ? row.revision : null };
+}
+
+/** One revision as the Blueprint DO lists it: its parent, and its summary (a revert says "Revert to revision N"). */
+export interface RevisionLink {
+  revision: number;
+  parentRevision: number;
+  summary: string;
+}
+
+/**
+ * Whether the blueprint at `currentRevision` still descends from `templateRevision`: walking back from the current
+ * revision, each revision leads to its parent, and a revert ("Revert to revision N") leads to N. Undoing the template
+ * (a revert below it) or a history that cannot be followed means it no longer does.
+ */
+export function descendsFromRevision(links: ReadonlyMap<number, RevisionLink>, currentRevision: number, templateRevision: number): boolean {
+  let at = currentRevision;
+  for (let guard = 0; guard < 10_000; guard += 1) {
+    if (at === templateRevision) return true;
+    if (at < templateRevision) return false;
+    const link = links.get(at);
+    if (!link) return false;
+    const revert = /^Revert to revision (\d+)$/.exec(link.summary.trim());
+    at = revert ? Number(revert[1]) : link.parentRevision;
+  }
+  return false;
 }
 
 // --- Seeding a sandbox database ---
+
+/**
+ * A sample row's id: a fixed UUID-shaped id from the template, entity and position, so it is the same on every sandbox
+ * and fits a relation column (36 characters).
+ */
+export function sampleRowId(templateId: string, entity: string, index: number): string {
+  const fnv = (text: string) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0");
+  };
+  const key = `${templateId}:${entity}:${index}`;
+  const hex = `${fnv(`a:${key}`)}${fnv(`b:${key}`)}${fnv(`c:${key}`)}${fnv(`d:${key}`)}`;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 export interface SampleSeedOutcome {
   action: "create" | "unchanged";
@@ -189,17 +252,41 @@ export interface SampleSeedOutcome {
   rowsAdded: number;
 }
 
-type TableResult = { table: string; entity: string; kind: "added"; rows: number } | { table: string; entity: string; kind: "already" | "had-rows" | "no-fit" };
+type TableResult =
+  | { table: string; entity: string; kind: "added"; rows: number }
+  | { table: string; entity: string; kind: "already" | "had-rows" | "kept-yours" | "no-fit" }
+  | { table: string; entity: string; kind: "columns"; missing: string[] };
 
-function failureReason(error: unknown): string {
+const errorCode = (error: unknown) => {
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  if (code === "SANDBOX_STORAGE_CAP_EXCEEDED") return "the sandbox database is full";
-  return "the sandbox database refused them";
+  return typeof code === "string" ? code : "";
+};
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error ?? ""));
+
+/** The guard the marker's insert carries: rows_added turns NULL (and the batch fails) when the table has rows. */
+const MARKER_GUARD_FAILED = new RegExp(`NOT NULL constraint failed: ${SAMPLE_DATA_MARKER_TABLE}\\.rows_added`, "i");
+
+/** The step's sentence for a failure. Only an error that can clear (a full database, no answer) promises a retry. */
+function failureSummary(error: unknown, entity: string): string {
+  if (MARKER_GUARD_FAILED.test(errorMessage(error))) {
+    return `${entity} got rows of its own while Studio was adding the sample rows, so none were added.`;
+  }
+  if (errorCode(error) === "SANDBOX_STORAGE_CAP_EXCEEDED") {
+    return "Sample data wasn't added because the sandbox database is full. Your app works without it; make room and deploy again to add it.";
+  }
+  if (/constraint|no such (table|column)|datatype mismatch|has no column/i.test(errorMessage(error))) {
+    return "Sample data wasn't added because the sandbox database refused the rows. Your app works without it.";
+  }
+  return "Sample data wasn't added because the sandbox database didn't answer. Your app works without it; deploy again to try once more.";
 }
 
 /**
  * Writes the template's sample rows into a sandbox database's empty, never-seeded tables. `readDb` is the database's raw
  * binding, `writeDb` its guarded one (the storage cap applies). Never throws.
+ *
+ * Each table's marker is the first write of the batch and carries a guard: if the table has any row by the time the
+ * batch runs (a write that landed after the count), the marker's insert fails and, the batch being one transaction on
+ * the sandbox's Durable Object, nothing of it stays.
  */
 export async function seedSandboxSampleData(params: {
   templateId: string;
@@ -212,6 +299,7 @@ export async function seedSandboxSampleData(params: {
   if (!sample) {
     return { action: "unchanged", status: "skipped", summary: "This template has no sample rows.", rowsAdded: 0 };
   }
+  let seedingEntity = "";
   try {
     await params.readDb
       .prepare(
@@ -219,18 +307,15 @@ export async function seedSandboxSampleData(params: {
       )
       .run();
     // Read whole (it holds one row per seeded table) and compared here: the tests' in-memory database ignores WHERE.
-    const marked = new Set(
-      ((await params.readDb.prepare(`SELECT "table_name" FROM "${SAMPLE_DATA_MARKER_TABLE}"`).all<{ table_name: unknown }>()).results ?? [])
-        .map((r) => r.table_name)
-        .filter((name): name is string => typeof name === "string"),
-    );
+    const marked = new Map<string, number>();
+    for (const r of (
+      await params.readDb.prepare(`SELECT "table_name", "rows_added" FROM "${SAMPLE_DATA_MARKER_TABLE}"`).all<{ table_name: unknown; rows_added: unknown }>()
+    ).results ?? []) {
+      if (typeof r.table_name === "string") marked.set(r.table_name, Number(r.rows_added ?? 0));
+    }
 
     const results: TableResult[] = [];
     const writes = [];
-    const marker = (table: string, rowsAdded: number) =>
-      params.writeDb
-        .prepare(`INSERT INTO "${SAMPLE_DATA_MARKER_TABLE}" ("table_name", "template_id", "rows_added", "seeded_at") VALUES (?1, ?2, ?3, ?4)`)
-        .bind(table, params.templateId, rowsAdded, params.nowIso);
     for (const [entityName, rows] of Object.entries(sample.tables)) {
       const table = entityTableName({ name: entityName });
       const entity = params.entities.find((e) => e.name === entityName);
@@ -239,26 +324,50 @@ export async function seedSandboxSampleData(params: {
         continue;
       }
       if (marked.has(table)) {
-        results.push({ table, entity: entityName, kind: "already" });
+        results.push({ table, entity: entityName, kind: marked.get(table)! > 0 ? "already" : "kept-yours" });
+        continue;
+      }
+      // The table as it is in the sandbox (an older one may lack a column the blueprint declares now).
+      const columns = new Set(
+        ((await params.readDb.prepare(`PRAGMA table_info("${table}")`).all<{ name: unknown }>()).results ?? []).map((c) => String(c.name)),
+      );
+      const needed = ["id", "workspace_id", ...new Set(rows.flatMap((row) => Object.keys(row)))];
+      const missing = needed.filter((column) => !columns.has(column));
+      if (missing.length > 0) {
+        results.push({ table, entity: entityName, kind: "columns", missing });
         continue;
       }
       const count = await params.readDb.prepare(`SELECT COUNT(*) AS cnt FROM "${table}"`).first<{ cnt?: number }>();
       if (Number(count?.cnt ?? 0) > 0) {
-        writes.push(marker(table, 0));
+        writes.push(
+          params.writeDb
+            .prepare(`INSERT INTO "${SAMPLE_DATA_MARKER_TABLE}" ("table_name", "template_id", "rows_added", "seeded_at") VALUES (?1, ?2, ?3, ?4)`)
+            .bind(table, params.templateId, 0, params.nowIso),
+        );
         results.push({ table, entity: entityName, kind: "had-rows" });
         continue;
       }
+      seedingEntity ||= entityName;
+      writes.push(
+        params.writeDb
+          .prepare(
+            `INSERT INTO "${SAMPLE_DATA_MARKER_TABLE}" ("table_name", "template_id", "rows_added", "seeded_at") VALUES (?1, ?2, (SELECT CASE WHEN EXISTS (SELECT 1 FROM "${table}") THEN NULL ELSE ?3 END), ?4)`,
+          )
+          .bind(table, params.templateId, rows.length, params.nowIso),
+      );
       rows.forEach((row, index) => {
-        const id = `sample-${entityName.replace(/_/g, "-")}-${String(index + 1).padStart(2, "0")}`;
-        const columns = ["id", "workspace_id", ...Object.keys(row)];
-        const values = [id, sample.workspaceId, ...Object.values(row).map((v) => (typeof v === "boolean" ? (v ? 1 : 0) : v))];
+        const cols = ["id", "workspace_id", ...Object.keys(row)];
+        const values = [
+          sampleRowId(params.templateId, entityName, index),
+          sample.workspaceId,
+          ...Object.values(row).map((v) => (typeof v === "boolean" ? (v ? 1 : 0) : v)),
+        ];
         writes.push(
           params.writeDb
-            .prepare(`INSERT INTO "${table}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map((_, i) => `?${i + 1}`).join(", ")})`)
+            .prepare(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(", ")})`)
             .bind(...values),
         );
       });
-      writes.push(marker(table, rows.length));
       results.push({ table, entity: entityName, kind: "added", rows: rows.length });
     }
     // Rows and markers together: on the sandbox's Durable Object a batch is one transaction, so a refusal leaves nothing.
@@ -278,19 +387,17 @@ export async function seedSandboxSampleData(params: {
     const summary =
       first?.kind === "already"
         ? "The sample rows were added on the first deploy, so your data is left as it is."
-        : first?.kind === "had-rows"
-          ? `${first.entity} already has rows, so no sample rows were added.`
-          : "This version of your app has no table the template's sample rows fit, so none were added.";
+        : first?.kind === "kept-yours"
+          ? `${first.entity} already had your rows, so no sample rows were added.`
+          : first?.kind === "had-rows"
+            ? `${first.entity} already has rows, so no sample rows were added.`
+            : first?.kind === "columns"
+              ? `The sandbox's ${first.entity} table has no ${first.missing.join(", ")} column, so no sample rows were added.`
+              : "This version of your app has no table the template's sample rows fit, so none were added.";
     return { action: "unchanged", status: "skipped", summary, rowsAdded: 0 };
   } catch (error) {
     // The error's name and code only: a database message can quote the values it refused.
-    const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-    console.error("sandbox sample data was not added:", error instanceof Error ? error.name : "error", typeof code === "string" ? code : "");
-    return {
-      action: "unchanged",
-      status: "skipped",
-      summary: `Sample data wasn't added because ${failureReason(error)}. Your app works without it; deploy again to try once more.`,
-      rowsAdded: 0,
-    };
+    console.error("sandbox sample data was not added:", error instanceof Error ? error.name : "error", errorCode(error));
+    return { action: "unchanged", status: "skipped", summary: failureSummary(error, seedingEntity || "The table"), rowsAdded: 0 };
   }
 }

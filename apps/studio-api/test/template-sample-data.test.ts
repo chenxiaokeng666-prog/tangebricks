@@ -20,7 +20,21 @@ import approvalsSql from "../migrations/0006_approval_requests.sql?raw";
 import { app, ensureStudioD1Schema, getStudioSandboxPlatform, resetStudioDeployTestState } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import { STUDIO_PREVIEW_WORKSPACE } from "../src/preview-workspace.ts";
-import { SAMPLE_DATA_MARKER_TABLE, STARTER_TEMPLATE_SAMPLE_DATA, seedSandboxSampleData, validateSampleRows } from "../src/template-sample-data.ts";
+import {
+  SAMPLE_DATA_MARKER_TABLE,
+  STARTER_TEMPLATE_SAMPLE_DATA,
+  descendsFromRevision,
+  sampleRowId,
+  seedSandboxSampleData,
+  validateSampleRows,
+} from "../src/template-sample-data.ts";
+import type { RevisionLink } from "../src/template-sample-data.ts";
+import { DurableSandboxPlatform } from "../src/sandbox-do.ts";
+import type { SandboxDoNamespace } from "../src/sandbox-do.ts";
+import { entityDdl, parseEntities } from "@tangebricks/sdk";
+import { toSdkEntity } from "@tangebricks/blueprint";
+import type { EntityDefinition } from "@tangebricks/blueprint";
+import picker from "../../studio-web/src/presets-data.json";
 import { STARTER_TEMPLATES } from "../src/templates.ts";
 import { isSecretColumnName } from "../../../packages/deploy/src/worker/data-browser.ts";
 
@@ -185,7 +199,7 @@ describe("Story 8.12: the first sandbox deploy of a template project writes its 
     expect(read.rows.map((r) => r.title).sort()).toEqual([...AI_CREDITS_TITLES].sort());
     for (const row of read.rows) {
       expect(row.workspace_id).toBe(STUDIO_PREVIEW_WORKSPACE);
-      expect(String(row.id)).toMatch(/^sample-usage-ledgers-\d\d$/);
+      expect(String(row.id)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
     }
 
     const again = await deploy(w);
@@ -201,14 +215,15 @@ describe("Story 8.12: the first sandbox deploy of a template project writes its 
     const w = await templateProject("edited");
     const first = await deploy(w);
     const db = sandboxDb(first.deployed.sandboxId as string);
-    await db.rawD1.prepare('DELETE FROM "ent_usage_ledgers" WHERE "id" = ?1').bind("sample-usage-ledgers-01").run();
-    await db.rawD1.prepare('UPDATE "ent_usage_ledgers" SET "title" = ?1 WHERE "id" = ?2').bind("Renamed by me", "sample-usage-ledgers-02").run();
+    const [id1, id2] = [sampleRowId("ai-credits-saas", "usage_ledgers", 0), sampleRowId("ai-credits-saas", "usage_ledgers", 1)];
+    await db.rawD1.prepare('DELETE FROM "ent_usage_ledgers" WHERE "id" = ?1').bind(id1).run();
+    await db.rawD1.prepare('UPDATE "ent_usage_ledgers" SET "title" = ?1 WHERE "id" = ?2').bind("Renamed by me", id2).run();
 
     await deploy(w);
     const rows = (await sample(w)).rows;
     expect(rows).toHaveLength(AI_CREDITS_TITLES.length - 1);
-    expect(rows.find((r) => r.id === "sample-usage-ledgers-01")).toBeUndefined();
-    expect(rows.find((r) => r.id === "sample-usage-ledgers-02")?.title).toBe("Renamed by me");
+    expect(rows.find((r) => r.id === id1)).toBeUndefined();
+    expect(rows.find((r) => r.id === id2)?.title).toBe("Renamed by me");
   });
 
   it("adds nothing to a table that already has rows, and never seeds it later", async () => {
@@ -225,10 +240,11 @@ describe("Story 8.12: the first sandbox deploy of a template project writes its 
 
     const second = await deploy(w);
     expect(second.sampleStep).toMatchObject({ status: "skipped", summary: "usage_ledgers already has rows, so no sample rows were added." });
-    // Emptied by the person afterwards: still not seeded (the marker says it was considered).
+    // Emptied by the person afterwards: still not seeded, and the step says why (review 8.12, fix 6: the marker's
+    // rows_added is 0, so it was the person's rows, not sample rows, that were there).
     await db.rawD1.prepare('DELETE FROM "ent_usage_ledgers"').run();
     const third = await deploy(w);
-    expect(third.sampleStep?.summary).toBe("The sample rows were added on the first deploy, so your data is left as it is.");
+    expect(third.sampleStep?.summary).toBe("usage_ledgers already had your rows, so no sample rows were added.");
     expect((await sample(w)).rows).toEqual([]);
   });
 
@@ -250,15 +266,27 @@ describe("Story 8.12: the first sandbox deploy of a template project writes its 
     expect(refused).toEqual({
       action: "unchanged",
       status: "skipped",
-      summary: "Sample data wasn't added because the sandbox database is full. Your app works without it; deploy again to try once more.",
+      summary: "Sample data wasn't added because the sandbox database is full. Your app works without it; make room and deploy again to add it.",
       rowsAdded: 0,
     });
     expect((await db.rawD1.prepare(`SELECT * FROM "${SAMPLE_DATA_MARKER_TABLE}"`).all()).results ?? []).toEqual([]);
     expect((await sample(w)).rows).toEqual([]);
 
-    const broken: D1Like = { ...full, batch: async () => Promise.reject(new Error("no such table")) } as unknown as D1Like;
-    const other = await seedSandboxSampleData({ templateId: "ai-credits-saas", entities, readDb: db.rawD1, writeDb: broken, nowIso: new Date().toISOString() });
-    expect(other.summary).toBe("Sample data wasn't added because the sandbox database refused them. Your app works without it; deploy again to try once more.");
+    // Review 8.12, fix 3: only an error that can clear promises a retry.
+    const seedWith = (batchError: Error) =>
+      seedSandboxSampleData({
+        templateId: "ai-credits-saas",
+        entities,
+        readDb: db.rawD1,
+        writeDb: { ...full, batch: async () => Promise.reject(batchError) } as unknown as D1Like,
+        nowIso: new Date().toISOString(),
+      });
+    expect((await seedWith(new Error("CHECK constraint failed: title"))).summary).toBe(
+      "Sample data wasn't added because the sandbox database refused the rows. Your app works without it.",
+    );
+    expect((await seedWith(new Error("Network connection lost."))).summary).toBe(
+      "Sample data wasn't added because the sandbox database didn't answer. Your app works without it; deploy again to try once more.",
+    );
 
     // The deploy after a refusal tries again.
     const retried = await deploy(w);
@@ -296,7 +324,7 @@ describe("Story 8.12: only template projects' sandboxes are seeded", () => {
     const picked = await call(`/api/projects/${project}/import`, {
       token: w.token,
       headers: w.headers,
-      body: { bundle: { ...bundle, metadata: { ...bundle.metadata, description: "picked" } }, mode: "replace", templateId: "ai-credits-saas" },
+      body: { bundle, mode: "replace", templateId: "ai-credits-saas" },
     });
     expect(picked.status, picked.text).toBe(200);
     expect((await deploy({ ...w, project })).sampleStep).toMatchObject({ status: "succeeded" });
@@ -331,5 +359,311 @@ describe("Story 8.12: only template projects' sandboxes are seeded", () => {
     expect((steps.results ?? []).map((s) => s.step_name)).not.toContain("sample_data");
     // No sandbox was made, so there is nothing to read.
     expect((await call(`/api/projects/${w.project}/sandbox/app/data/usage_ledgers`, { token: w.token, headers: w.headers })).status).toBe(404);
+  });
+});
+
+const doNamespace = (env as unknown as { SANDBOX_DO: SandboxDoNamespace }).SANDBOX_DO;
+
+/** A sandbox database in its Durable Object (DO SQLite, each batch one transaction), with the template's table. */
+async function doSandbox(label: string, extraEntities: EntityDefinition[] = []) {
+  const tag = `${label}-${crypto.randomUUID().slice(0, 8)}`;
+  const platform = new DurableSandboxPlatform(doNamespace, `sbx-sd-do-${tag}`);
+  const db = await platform.ensureDatabase(`sbx-sd-do-${tag}`);
+  const entities = [...STARTER_TEMPLATES["ai-credits-saas"].state.entities, ...extraEntities] as EntityDefinition[];
+  const parsed = parseEntities(entities.map(toSdkEntity), new Set(), "free", { skipRelationTargets: true });
+  if (!parsed.ok) throw new Error("entities did not parse");
+  for (const entity of parsed.entities) await db.rawD1.exec(entityDdl(entity));
+  return { db, entities };
+}
+
+const countOf = async (db: D1Like, table: string) => Number((await db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).first<{ n: number }>())?.n ?? 0);
+
+describe("Story 8.12 review fixes", () => {
+  it("fix 1: a slug deleted with its org and made again blank in another org is not a template project", async () => {
+    const a = await owner("org-a");
+    const project = `sbx-sd-reuse-${counter}`;
+    expect((await call("/api/projects", { token: a.token, headers: a.headers, body: { project, orgId: a.orgId, templateId: "ai-credits-saas" } })).status).toBe(
+      201,
+    );
+    const deleted = await app.fetch(
+      new Request(`https://example.test/api/orgs/${a.orgId}`, { method: "DELETE", headers: { authorization: `Bearer ${a.token}` } }),
+      TEST_ENV,
+    );
+    expect(deleted.status, await deleted.text()).toBe(200);
+    expect(await studioDb.prepare("SELECT COUNT(*) AS n FROM studio_project_templates WHERE project_id = ?").bind(project).first()).toEqual({ n: 0 });
+
+    const b = await owner("org-b");
+    expect((await call(`/api/orgs/${b.orgId}/projects`, { token: b.token, body: { project } })).status).toBe(201);
+    // The slug's Blueprint DO still holds the old blueprint (a blank create does not reset it), so the project declares a
+    // usage_ledgers table the template's rows would fit: only the cleared, org-scoped record keeps them out.
+    const deployedB = await deploy({ ...b, project });
+    expect(deployedB.sampleStep).toBeNull();
+    expect(deployedB.steps.map((st) => st.stepName)).toContain("data_schema");
+    expect((await sample({ ...b, project })).rows).toEqual([]);
+
+    // The record is also scoped by org when it is read: a row left under another org is not this project's template.
+    await studioDb
+      .prepare("INSERT INTO studio_project_templates (project_id, org_id, template_id, revision, applied_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(project, a.orgId, "ai-credits-saas", 1, new Date().toISOString())
+      .run();
+    expect((await deploy({ ...b, project })).sampleStep).toBeNull();
+  });
+
+  it("fix 1: a blank create clears an earlier template record of that slug", async () => {
+    const w = await templateProject("blank-again");
+    expect((await call(`/api/orgs/${w.orgId}/projects`, { token: w.token, body: { project: w.project } })).status).toBe(201);
+    expect(await studioDb.prepare("SELECT COUNT(*) AS n FROM studio_project_templates WHERE project_id = ?").bind(w.project).first()).toEqual({ n: 0 });
+  });
+
+  it("fix 2: after the template's Undo, an own entity of the same name gets no sample rows", async () => {
+    const w = await owner("undo");
+    const project = `sbx-sd-undo-${counter}`;
+    expect((await call(`/api/orgs/${w.orgId}/projects`, { token: w.token, body: { project } })).status).toBe(201);
+    const bundle = { ...STARTER_TEMPLATES["ai-credits-saas"].bundle, project };
+    const applied = await call(`/api/projects/${project}/import`, {
+      token: w.token,
+      headers: w.headers,
+      body: { bundle, mode: "replace", templateId: "ai-credits-saas" },
+    });
+    expect(applied.status, applied.text).toBe(200);
+    const templateRevision = applied.body.revision as number;
+    const undone = await call(`/api/projects/${project}/revert`, { token: w.token, headers: w.headers, body: { targetRevision: templateRevision - 1 } });
+    expect(undone.status, undone.text).toBe(200);
+    const own = await call(`/api/projects/${project}/ops`, {
+      token: w.token,
+      headers: w.headers,
+      body: {
+        ops: [
+          { opId: "u-ent", type: "enable_brick", brickId: "dynamic-entities", config: {} },
+          {
+            opId: "u-own",
+            type: "add_entity",
+            entity: {
+              name: "usage_ledgers",
+              fields: [
+                { name: "title", type: "text", required: true },
+                { name: "status", type: "enum", values: ["active", "archived"] },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(own.status, own.text).toBe(200);
+    const deployed = await deploy({ ...w, project });
+    expect(deployed.sampleStep).toBeNull();
+    expect((await sample({ ...w, project })).rows).toEqual([]);
+  });
+
+  it("fix 2: the revision walk follows parents and reverts", () => {
+    const links = new Map<number, RevisionLink>(
+      [
+        { revision: 3, parentRevision: 2, summary: "Import" },
+        { revision: 4, parentRevision: 3, summary: "Add a field" },
+        { revision: 5, parentRevision: 4, summary: "Revert to revision 2" },
+        { revision: 6, parentRevision: 5, summary: "Revert to revision 4" },
+      ].map((l) => [l.revision, l]),
+    );
+    expect(descendsFromRevision(links, 4, 3)).toBe(true);
+    expect(descendsFromRevision(links, 5, 3)).toBe(false);
+    expect(descendsFromRevision(links, 6, 3)).toBe(true);
+    expect(descendsFromRevision(links, 2, 3)).toBe(false);
+    expect(descendsFromRevision(new Map(), 9, 3)).toBe(false);
+  });
+
+  it("fix 3: an older sandbox table missing a column gets no sample rows, with its own sentence and no retry promise", async () => {
+    const w = await templateProject("old-table");
+    const first = await deploy(w);
+    const db = sandboxDb(first.deployed.sandboxId as string);
+    await db.rawD1.prepare(`DELETE FROM "${SAMPLE_DATA_MARKER_TABLE}"`).run();
+    await db.rawD1.prepare('DROP TABLE "ent_usage_ledgers"').run();
+    await db.rawD1
+      .prepare(
+        'CREATE TABLE "ent_usage_ledgers" ("id" TEXT PRIMARY KEY, "workspace_id" TEXT NOT NULL, "title" TEXT NOT NULL, "created_at" TEXT, "updated_at" TEXT)',
+      )
+      .run();
+    const second = await deploy(w);
+    expect(second.sampleStep).toMatchObject({
+      status: "skipped",
+      summary: "The sandbox's usage_ledgers table has no status column, so no sample rows were added.",
+    });
+    expect(second.sampleStep!.summary).not.toMatch(/deploy again/);
+    expect((await sample(w)).rows).toEqual([]);
+  });
+
+  it("fix 4: sample row ids are fixed, UUID-shaped and unique, so a relation can point at one", async () => {
+    const ids = STARTER_TEMPLATE_SAMPLE_DATA["ai-credits-saas"].tables.usage_ledgers!.map((_, i) => sampleRowId("ai-credits-saas", "usage_ledgers", i));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toHaveLength(36);
+    expect(sampleRowId("ai-credits-saas", "usage_ledgers", 0)).toBe(ids[0]);
+
+    const invoices: EntityDefinition = {
+      name: "invoices",
+      workspaceScoped: true,
+      fields: [
+        { name: "title", type: "text", required: true, maxLength: 200 },
+        { name: "ledger", type: "relation", relation: "usage_ledgers", required: false },
+      ],
+    } as EntityDefinition;
+    const { db, entities } = await doSandbox("relation", [invoices]);
+    const seeded = await seedSandboxSampleData({
+      templateId: "ai-credits-saas",
+      entities,
+      readDb: db.rawD1,
+      writeDb: db.d1Binding,
+      nowIso: new Date().toISOString(),
+    });
+    expect(seeded.status).toBe("succeeded");
+    await db.rawD1
+      .prepare('INSERT INTO "ent_invoices" ("id", "workspace_id", "title", "ledger") VALUES (?1, ?2, ?3, ?4)')
+      .bind(crypto.randomUUID(), STUDIO_PREVIEW_WORKSPACE, "Invoice for the Starter plan", ids[0])
+      .run();
+    expect(await countOf(db.rawD1, "ent_invoices")).toBe(1);
+  });
+
+  it("fix 5: on the sandbox's Durable Object, a row refused mid-batch leaves no rows and no marker", async () => {
+    const { db, entities } = await doSandbox("mid-batch");
+    // The third sample row ("Ben Okafor bought ...") breaks this table's own rule; rows 1-2 and the marker go first.
+    await db.rawD1.exec('DROP TABLE "ent_usage_ledgers"');
+    await db.rawD1.exec(
+      `CREATE TABLE "ent_usage_ledgers" ("id" TEXT PRIMARY KEY, "workspace_id" TEXT NOT NULL, "title" TEXT NOT NULL CHECK ("title" NOT LIKE 'Ben%'), "status" TEXT, "created_at" TEXT NOT NULL DEFAULT (datetime('now')), "updated_at" TEXT NOT NULL DEFAULT (datetime('now')))`,
+    );
+    const refused = await seedSandboxSampleData({
+      templateId: "ai-credits-saas",
+      entities,
+      readDb: db.rawD1,
+      writeDb: db.d1Binding,
+      nowIso: new Date().toISOString(),
+    });
+    expect(refused).toMatchObject({
+      status: "skipped",
+      rowsAdded: 0,
+      summary: "Sample data wasn't added because the sandbox database refused the rows. Your app works without it.",
+    });
+    expect(await countOf(db.rawD1, "ent_usage_ledgers")).toBe(0);
+    expect(await countOf(db.rawD1, SAMPLE_DATA_MARKER_TABLE)).toBe(0);
+  });
+
+  it("fix 7: a row written after the count and before the batch is not joined by sample rows", async () => {
+    const { db, entities } = await doSandbox("race");
+    // The person's write lands right after Studio counted the table empty.
+    const racing: D1Like = {
+      ...db.rawD1,
+      prepare: (sql: string) => {
+        const stmt = db.rawD1.prepare(sql);
+        if (!/COUNT\(\*\)/.test(sql)) return stmt;
+        return {
+          ...stmt,
+          first: async <T>() => {
+            const counted = await stmt.first<T>();
+            await db.rawD1
+              .prepare('INSERT INTO "ent_usage_ledgers" ("id", "workspace_id", "title", "status") VALUES (?1, ?2, ?3, ?4)')
+              .bind(crypto.randomUUID(), "ws_team", "Written by the app", "active")
+              .run();
+            return counted;
+          },
+        } as typeof stmt;
+      },
+    } as D1Like;
+    const outcome = await seedSandboxSampleData({
+      templateId: "ai-credits-saas",
+      entities,
+      readDb: racing,
+      writeDb: db.d1Binding,
+      nowIso: new Date().toISOString(),
+    });
+    expect(outcome).toMatchObject({
+      status: "skipped",
+      rowsAdded: 0,
+      summary: "usage_ledgers got rows of its own while Studio was adding the sample rows, so none were added.",
+    });
+    const rows = (await db.rawD1.prepare('SELECT "title" FROM "ent_usage_ledgers"').all<{ title: string }>()).results ?? [];
+    expect(rows.map((r) => r.title)).toEqual(["Written by the app"]);
+    expect(await countOf(db.rawD1, SAMPLE_DATA_MARKER_TABLE)).toBe(0);
+    // The next try sees the person's row and leaves the table to them.
+    const next = await seedSandboxSampleData({
+      templateId: "ai-credits-saas",
+      entities,
+      readDb: db.rawD1,
+      writeDb: db.d1Binding,
+      nowIso: new Date().toISOString(),
+    });
+    expect(next.summary).toBe("usage_ledgers already has rows, so no sample rows were added.");
+  });
+
+  it("fix 8: the picker's bundle is recorded; a bundle naming a template it is not is not; a metadata.source bundle never lands", async () => {
+    const w = await owner("match");
+    const project = `sbx-sd-match-${counter}`;
+    expect((await call(`/api/orgs/${w.orgId}/projects`, { token: w.token, body: { project } })).status).toBe(201);
+    const recorded = async () =>
+      ((await studioDb.prepare("SELECT template_id FROM studio_project_templates WHERE project_id = ?").bind(project).first<{ template_id: string }>()) ?? null)
+        ?.template_id ?? null;
+
+    // Studio's picker sends its own copy of the preset (studio-web presets-data.json): it is the template.
+    const pickerBundle = { ...(picker as Record<string, Record<string, unknown>>)["ai-credits-saas"], project };
+    const viaPicker = await call(`/api/projects/${project}/import`, {
+      token: w.token,
+      headers: w.headers,
+      body: { bundle: pickerBundle, mode: "replace", templateId: "ai-credits-saas" },
+    });
+    expect(viaPicker.status, viaPicker.text).toBe(200);
+    expect(await recorded()).toBe("ai-credits-saas");
+
+    // Named, but the bundle is another template's: not recorded (the record goes).
+    const other = { ...STARTER_TEMPLATES.marketplace.bundle, project };
+    const mismatch = await call(`/api/projects/${project}/import`, {
+      token: w.token,
+      headers: w.headers,
+      body: { bundle: other, mode: "replace", templateId: "ai-credits-saas" },
+    });
+    expect(mismatch.status, mismatch.text).toBe(200);
+    expect(await recorded()).toBeNull();
+
+    // metadata.source "presets/<id>": the bundle schema refuses the key, so such an import never lands and the record
+    // it would set or clear is left as it was.
+    expect(
+      (
+        await call(`/api/projects/${project}/import`, {
+          token: w.token,
+          headers: w.headers,
+          body: { bundle: pickerBundle, mode: "replace", templateId: "ai-credits-saas" },
+        })
+      ).status,
+    ).toBe(200);
+    const sourced = { ...other, metadata: { ...(other.metadata as Record<string, unknown>), source: "presets/marketplace" } };
+    const bySource = await call(`/api/projects/${project}/import`, { token: w.token, headers: w.headers, body: { bundle: sourced, mode: "replace" } });
+    expect(bySource.status).toBe(422);
+    expect(await recorded()).toBe("ai-credits-saas");
+  });
+
+  it("fix 9: a create-with-template whose Blueprint DO import fails records nothing", async () => {
+    const w = await owner("import-fails");
+    const project = `sbx-sd-fail-${counter}`;
+    const failingEnv: StudioApiEnv = {
+      ...TEST_ENV,
+      BLUEPRINT_DO: {
+        ...rawEnv.BLUEPRINT_DO,
+        idFromName: (name: string) => rawEnv.BLUEPRINT_DO.idFromName(name),
+        get: (id: DurableObjectId) => {
+          const real = rawEnv.BLUEPRINT_DO.get(id);
+          return {
+            fetch: (input: Request | string | URL, init?: RequestInit) =>
+              String(input).includes("/import")
+                ? Promise.resolve(Response.json({ error: { code: "BROKEN" } }, { status: 500 }))
+                : real.fetch(input as Request, init),
+          };
+        },
+      } as unknown as StudioApiEnv["BLUEPRINT_DO"],
+    };
+    const res = await app.fetch(
+      new Request("https://example.test/api/projects", {
+        method: "POST",
+        headers: { authorization: `Bearer ${w.token}`, "content-type": "application/json", "x-org-id": w.orgId },
+        body: JSON.stringify({ project, orgId: w.orgId, templateId: "ai-credits-saas" }),
+      }),
+      failingEnv,
+    );
+    await res.text();
+    expect(await studioDb.prepare("SELECT COUNT(*) AS n FROM studio_project_templates WHERE project_id = ?").bind(project).first()).toEqual({ n: 0 });
   });
 });

@@ -179,7 +179,8 @@ import type {
   TokenResolver,
 } from "./security/token-vault.ts";
 import { STARTER_TEMPLATES, getStarterTemplate, instantiateStarterTemplateForProject, listStarterTemplates } from "./templates.ts";
-import { loadProjectTemplate, recordProjectTemplate, seedSandboxSampleData } from "./template-sample-data.ts";
+import { descendsFromRevision, loadProjectTemplate, recordProjectTemplate, seedSandboxSampleData } from "./template-sample-data.ts";
+import type { RevisionLink } from "./template-sample-data.ts";
 import type { StarterTemplateDescriptor, StarterTemplateId } from "./templates.ts";
 import {
   BETA_PARTNER_TYPES,
@@ -2655,9 +2656,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             action: "import",
             target: parsedBody.data.mode ?? "create",
             blueprintRev: currentSnapshot?.revision ?? 0,
-            planFingerprint: await sha256Hex(JSON.stringify(parsedBody.data.bundle)),
+            // Story 8.12 review: a named template is part of what is approved (it decides the sandbox's sample rows).
+            planFingerprint: await sha256Hex(
+              JSON.stringify(
+                parsedBody.data.templateId !== undefined ? { bundle: parsedBody.data.bundle, templateId: parsedBody.data.templateId } : parsedBody.data.bundle,
+              ),
+            ),
             summary: {
               mode: parsedBody.data.mode ?? "create",
+              ...(parsedBody.data.templateId !== undefined ? { templateId: parsedBody.data.templateId } : {}),
               fromRevision: currentSnapshot?.revision ?? 0,
               importedSemanticHash: parsedBundle.semanticHash,
               diff: summarizeSemanticDiff(computeSemanticDiff(currentSnapshot?.state ?? createEmptyBlueprint(project), parsedBundle.state)),
@@ -2700,12 +2707,23 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         explicitTemplate ??
         getStarterTemplate(sourceStr.startsWith("presets/") ? sourceStr.slice("presets/".length) : sourceStr) ??
         (typeof bundleRec.project === "string" ? getStarterTemplate(bundleRec.project) : undefined);
-      // Story 8.12: the template this blueprint now comes from (only one the caller named), for its sandbox sample rows.
-      // An import that names none replaced the blueprint with something else, so the record goes.
+      // Story 8.12: the template this blueprint now comes from, for its sandbox sample rows: the one the caller named, or
+      // the preset the bundle says it came from (metadata.source "presets/<id>"), and only when the bundle is that
+      // template (the same semantic hash, or that preset source). Anything else replaced the blueprint, so the record goes.
+      const sourceTemplate = sourceStr.startsWith("presets/") ? getStarterTemplate(sourceStr.slice("presets/".length)) : null;
+      const candidate = explicitTemplate ?? sourceTemplate ?? null;
+      let recordedTemplate: string | null = null;
+      if (candidate) {
+        const imported = parseBlueprintBundle(parsedBody.data.bundle, { targetProject: project, catalog });
+        const reference = parseBlueprintBundle({ ...candidate.bundle, project }, { targetProject: project, catalog });
+        const sameBlueprint = imported.ok && reference.ok && imported.semanticHash === reference.semanticHash;
+        if (sameBlueprint || sourceTemplate?.id === candidate.id) recordedTemplate = candidate.id;
+      }
       await recordProjectTemplate(
         c.env.STUDIO_DB,
         project,
-        explicitTemplate?.id ?? null,
+        authz.orgId,
+        recordedTemplate,
         typeof resultBody.revision === "number" ? resultBody.revision : null,
         new Date().toISOString(),
       ).catch((error: unknown) => console.error("project template not recorded:", error instanceof Error ? error.message : error));
@@ -12861,6 +12879,37 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     return c.json({ ok: true, table, rows: shaped.rows, truncated: shaped.truncated }, 200);
   });
 
+  /**
+   * Story 8.12 review: whether the blueprint at `currentRevision` still descends from the revision a template's import
+   * made, read from the Blueprint DO's revision log (a revert below it, such as the template's Undo, ends that). A record
+   * with no revision, a current revision below it or a log that cannot be read all mean no.
+   */
+  async function blueprintStillFromTemplate(
+    stub: { fetch: (input: string, init?: RequestInit) => Promise<Response> },
+    project: string,
+    currentRevision: number,
+    templateRevision: number | null,
+  ): Promise<boolean> {
+    if (templateRevision === null || currentRevision < templateRevision) return false;
+    const links = new Map<number, RevisionLink>();
+    let before: number | null = null;
+    for (let page = 0; page < 50; page += 1) {
+      const query = new URLSearchParams({ project, limit: "100", ...(before !== null ? { beforeRevision: String(before) } : {}) });
+      const res = await stub.fetch(`http://blueprint-do/revisions?${query}`, { method: "GET" }).catch(() => null);
+      if (!res?.ok) return false;
+      const body = (await res.json().catch(() => null)) as {
+        revisions?: Array<{ revision: number; parentRevision: number; summary: string }>;
+        hasMore?: boolean;
+      } | null;
+      const revisions = body?.revisions ?? [];
+      for (const r of revisions) links.set(r.revision, { revision: r.revision, parentRevision: r.parentRevision, summary: r.summary ?? "" });
+      const lowest = revisions.length > 0 ? Math.min(...revisions.map((r) => r.revision)) : null;
+      if (lowest === null || lowest <= templateRevision || !body?.hasMore) break;
+      before = lowest;
+    }
+    return descendsFromRevision(links, currentRevision, templateRevision);
+  }
+
   const DeploySandboxBodySchema = z
     .object({
       orgId: z.string().min(1).max(128).optional(),
@@ -13352,7 +13401,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
           // Story 8.12: a template project's sandbox gets the template's sample rows, once per table in the life of its
           // database (template-sample-data.ts). Seeding never fails the deploy; a refusal is this step's own summary.
-          const sampleTemplateId = await loadProjectTemplate(db, project);
+          const sampleTemplate = await loadProjectTemplate(db, project, authz.orgId);
+          const sampleTemplateId =
+            sampleTemplate && (await blueprintStillFromTemplate(stub, project, current.revision, sampleTemplate.revision)) ? sampleTemplate.templateId : null;
           if (sampleTemplateId) {
             const sampleStep = reporter.begin("sample_data", "sample_data", sampleTemplateId);
             sampleStep.start(clock());
