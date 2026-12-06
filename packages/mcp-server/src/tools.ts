@@ -72,6 +72,17 @@ export interface ToolContext {
   reviewRequired?: boolean;
   /** AD-V8 / AD-S10: whether the project has a live production deployment, so a direct edit would reach production. */
   hasLiveProduction?: (project: string) => Promise<boolean>;
+  /**
+   * Where standalone test_workflow takes its run id and clock. Only the token budget harness sets them (fixed ids and
+   * time, so its measured answers are the same on every run); everywhere else a run id is random and the clock real.
+   */
+  runSources?: StandaloneRunSources;
+}
+
+/** A standalone run's id and time sources (see ToolContext.runSources). */
+export interface StandaloneRunSources {
+  newRunId: () => string;
+  nowIso: () => string;
 }
 
 export interface ToolResult {
@@ -1920,10 +1931,10 @@ const testWorkflow: Tool = {
     }
     const runProject = standaloneProject(ctx, args);
     await ensureStandaloneTelemetryTables(db);
-    const now = new Date().toISOString();
+    const now = ctx.runSources?.nowIso() ?? new Date().toISOString();
     // A random id (crypto.randomUUID), shortened to keep tool pages small; written with INSERT, so a collision fails
     // instead of replacing another run.
-    const runId = `run_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
+    const runId = ctx.runSources?.newRunId() ?? `run_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
     const safeInput = scrubMcpSecrets(args.input ?? {});
 
     const steps: Array<{
