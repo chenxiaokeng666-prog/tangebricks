@@ -76,7 +76,7 @@ const IDLE_CLIENT = new QueryClient();
  * unit tests render without a query client: then, signed out or with no project, there is no query at all. The
  * sidebar count and the notifications read it, so both move with the `inbox` frames that refresh the key.
  */
-export function useProposalList(projectId: string | null): { data: ProposalRecord[] | undefined } {
+export function useProposalList(projectId: string | null): { data: ProposalRecord[] | undefined; isError: boolean } {
   const client = useContext(QueryClientContext);
   const signedIn = useStudioStore((s) => Boolean(s.user));
   const active = Boolean(projectId) && signedIn && Boolean(client);
@@ -84,7 +84,8 @@ export function useProposalList(projectId: string | null): { data: ProposalRecor
     ? [{ queryKey: proposalsKey(projectId ?? ""), queryFn: () => listProjectProposals(projectId ?? "") }]
     : [];
   const results = useQueries({ queries }, client ?? IDLE_CLIENT);
-  return { data: results[0]?.data };
+  // Story 8.6 review fix 3: a failed listing is said, so the count is marked unknown rather than under-counted.
+  return { data: results[0]?.data, isError: results[0]?.isError ?? false };
 }
 
 /** Marks the project's suggested changes stale, so an open Inbox loads them again (a WebSocket `inbox` frame, story 8.3). */

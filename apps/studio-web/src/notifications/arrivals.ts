@@ -22,6 +22,8 @@ export interface Arrival {
   agent: string;
   /** The item's plain title, as its Inbox row shows it. */
   title: string;
+  /** An approval request's action ("deploy"), for the wording a viewer reads. */
+  action?: string;
 }
 
 /** Remembers, for one project, which pending items this tab has seen. */
@@ -65,7 +67,13 @@ export function proposalArrival(proposal: ProposalRecord, userId: string | null)
 
 /** An approval request as an arrival. */
 export function approvalArrival(approval: ApprovalRequestRecord): Arrival {
-  return { kind: "approval", id: approval.approvalId, agent: requesterName(approval), title: approvalTitle(approval.action, approval.env, approval.target) };
+  return {
+    kind: "approval",
+    id: approval.approvalId,
+    agent: requesterName(approval),
+    title: approvalTitle(approval.action, approval.env, approval.target),
+    action: approval.action,
+  };
 }
 
 /** What the browser allows: its Notification permission, or "unsupported" where there is no Notification API. */
@@ -144,13 +152,37 @@ export function showBrowserNotification(project: string, arrival: Arrival, headl
   }
 }
 
+/** How many frames focusInboxList waits for the Inbox's list to render. */
+const FOCUS_FRAMES = 30;
+
 /**
  * After Review opens the item, focus goes to the Inbox's list (where the item is selected, and the arrow keys move on),
- * so it is not left on the page body where the pressed card was.
+ * so it is not left on the page body where the pressed card was. The page may still be rendering: it tries again on
+ * each frame for a while, then settles for the Inbox's heading (made focusable for this).
  */
-export function focusInboxList(): void {
+export function focusInboxList(frames: number = FOCUS_FRAMES): void {
   if (typeof window === "undefined") return;
-  window.requestAnimationFrame(() => {
-    document.querySelector<HTMLElement>('[data-testid="view-inbox"] [role="listbox"]')?.focus();
-  });
+  let left = frames;
+  const attempt = () => {
+    const list = document.querySelector<HTMLElement>('[data-testid="view-inbox"] [role="listbox"]');
+    if (list) {
+      list.focus();
+      return;
+    }
+    left -= 1;
+    if (left > 0) {
+      window.requestAnimationFrame(attempt);
+      return;
+    }
+    const heading = document.querySelector<HTMLElement>('[data-testid="view-inbox"] h1');
+    if (!heading) return;
+    if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+    heading.focus();
+  };
+  window.requestAnimationFrame(attempt);
+}
+
+/** Where focus goes when the pop-up stack gives it back and the element it came from is gone: the sidebar's Inbox. */
+export function sidebarInboxLink(): HTMLElement | null {
+  return typeof document === "undefined" ? null : document.querySelector<HTMLElement>('[data-testid="sidebar-item-inbox"]');
 }

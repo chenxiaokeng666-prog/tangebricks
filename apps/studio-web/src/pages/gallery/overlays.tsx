@@ -412,6 +412,7 @@ export function OverlaysGallery() {
   const arrivalCount = useRef(0);
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [belowPreview, setBelowPreview] = useState(false);
   const [askAnswer, setAskAnswer] = useState<string | null>(null);
   const [paletteChoice, setPaletteChoice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>(["c1"]);
@@ -534,6 +535,11 @@ export function OverlaysGallery() {
             {askAnswer ?? "Not answered yet."}
           </p>
         </State>
+        <State component="inbox" state="below-preview" label="Under the top bar, and under the preview strip while one shows">
+          <Button aria-pressed={belowPreview} onClick={() => setBelowPreview((on) => !on)}>
+            {belowPreview ? "Place under the top bar" : "Place under the preview strip"}
+          </Button>
+        </State>
         <State component="inbox" state="reviewed" label="Last reviewed">
           <p role="status" className="type-caption text-text-secondary">
             {reviewed ?? "Nothing reviewed yet."}
@@ -600,6 +606,7 @@ export function OverlaysGallery() {
           remove(id);
         }}
         onDismiss={remove}
+        belowPreview={belowPreview}
         ask={
           asking && arrivals.length > 0
             ? {

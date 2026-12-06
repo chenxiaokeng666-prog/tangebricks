@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovalRequestRecord } from "../src/api.ts";
 import { arrivalAnnouncement, arrivalHeadline } from "../src/copy/notifications.ts";
 import { useProposalList } from "../src/data/proposals.ts";
-import { ArrivalTracker, approvalArrival, proposalArrival, shouldAsk, shouldNotifyBrowser } from "../src/notifications/arrivals.ts";
+import { ArrivalTracker, approvalArrival, focusInboxList, proposalArrival, shouldAsk, shouldNotifyBrowser } from "../src/notifications/arrivals.ts";
 import { InboxNotifications } from "../src/notifications/inbox-notifications.tsx";
 import type { InboxNotificationsProps } from "../src/notifications/inbox-notifications.tsx";
 import { inboxCount } from "../src/shell/sidebar-items.ts";
@@ -147,7 +147,13 @@ describe("which items are new (the arrival tracker)", () => {
     expect(proposalArrival(proposal("p1"), "usr_1")).toEqual({ kind: "proposal", id: "p1", agent: "Claude Code", title: "Turn on email p1" });
     expect(proposalArrival(proposal("p2", { actor: { type: "human", id: "usr_1" } } as Partial<ProposalRecord>), "usr_1")).toBeNull();
     expect(proposalArrival(proposal("p3", { actor: { type: "human", id: "usr_2" } } as Partial<ProposalRecord>), "usr_1")?.agent).toBe("usr_2");
-    expect(approvalArrival(approval("apr_1"))).toEqual({ kind: "approval", id: "apr_1", agent: "claude-code", title: "Deploy to production" });
+    expect(approvalArrival(approval("apr_1"))).toEqual({
+      kind: "approval",
+      id: "apr_1",
+      agent: "claude-code",
+      title: "Deploy to production",
+      action: "deploy",
+    });
   });
 
   it("says it in plain words", () => {
@@ -391,5 +397,179 @@ describe("the sidebar count follows inbox frames", () => {
     render(<Count />);
     expect(screen.getByTestId("count").textContent).toBe("none");
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("review fixes", () => {
+  it("1: the stack sits under the top bar, and under the preview strip while a suggested change is previewed", () => {
+    const { update } = setup();
+    update({ proposals: [proposal("p1")] });
+    expect(stack()!.className).toContain("top-inbox-popup-top");
+    expect(stack()!.className).not.toContain("top-inbox-popup-top-preview");
+    update({ previewing: true });
+    expect(stack()!.className).toContain("top-inbox-popup-top-preview");
+  });
+
+  it("2: the last card dismissed from the keyboard gives focus back to where it came from, else to the sidebar's Inbox", () => {
+    const outside = document.createElement("button");
+    outside.textContent = "Somewhere on the page";
+    document.body.append(outside);
+    const inboxLink = document.createElement("a");
+    inboxLink.href = "#inbox";
+    inboxLink.setAttribute("data-testid", "sidebar-item-inbox");
+    document.body.append(inboxLink);
+    try {
+      FakeNotification.permission = "granted";
+      const { update } = setup();
+      update({ proposals: [proposal("p1")] });
+      outside.focus();
+      const dismiss = screen.getByRole("button", { name: "Dismiss: Turn on email p1" });
+      dismiss.focus();
+      fireEvent.click(dismiss);
+      expect(stack()).toBeNull();
+      expect(document.activeElement).toBe(outside);
+
+      // the element it came from is gone: the sidebar's Inbox link
+      update({ proposals: [proposal("p1"), proposal("p2")] });
+      outside.focus();
+      const next = screen.getByRole("button", { name: "Dismiss: Turn on email p2" });
+      next.focus();
+      outside.remove();
+      fireEvent.click(next);
+      expect(document.activeElement).toBe(inboxLink);
+    } finally {
+      outside.remove();
+      inboxLink.remove();
+    }
+  });
+
+  it("2: both ask buttons give focus back to where it came from", async () => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      const { update } = setup();
+      update({ proposals: [proposal("p1")] });
+      outside.focus();
+      const notNow = screen.getByRole("button", { name: "Not now" });
+      notNow.focus();
+      fireEvent.click(notNow);
+      expect(document.activeElement).toBe(outside);
+      cleanup();
+      window.localStorage.clear();
+      document.body.append(outside);
+      const again = setup();
+      again.update({ proposals: [proposal("p2")] });
+      outside.focus();
+      const allow = screen.getByRole("button", { name: "Turn on notifications" });
+      allow.focus();
+      fireEvent.click(allow);
+      expect(document.activeElement).toBe(outside);
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Turn on notifications" })).toBeNull());
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it("3: a failed proposals listing is said (isError), so the count is marked unknown", async () => {
+    useStudioStore.getState().resetStore({
+      user: { id: "usr_1", email: "alice@example.com", name: "Alice" },
+      orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
+      activeOrgId: "org_1",
+      activeProjectId: "acme",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: { code: "INTERNAL", message: "down" } }), { status: 500 })),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Probe() {
+      const { isError } = useProposalList("acme");
+      return <span data-testid="state">{isError ? "error" : "ok"}</span>;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("state").textContent).toBe("error"));
+  });
+
+  it("4: two arrivals in one answer, and two with the same words, are each announced", () => {
+    const { update } = setup();
+    update({ proposals: [proposal("p1"), proposal("p2")] });
+    const lines = () => Array.from(announcer().querySelectorAll("p")).map((p) => p.textContent);
+    expect(lines()).toEqual([
+      "New in Inbox: Claude Code suggests a change. Turn on email p1.",
+      "New in Inbox: Claude Code suggests a change. Turn on email p2.",
+    ]);
+    update({ proposals: [proposal("p1"), proposal("p2"), proposal("p3", { summary: "Same words" }), proposal("p4", { summary: "Same words" })] });
+    expect(lines().slice(-2)).toEqual(["New in Inbox: Claude Code suggests a change. Same words.", "New in Inbox: Claude Code suggests a change. Same words."]);
+    expect(announcer().getAttribute("aria-relevant")).toBe("additions");
+  });
+
+  it("5: a browser notification closes when its card is dismissed, its item is decided, or the tab is seen again", () => {
+    FakeNotification.permission = "granted";
+    const { update } = setup();
+    hidden = true;
+    update({ proposals: [proposal("p1"), proposal("p2"), proposal("p3")] });
+    const [n1, n2, n3] = FakeNotification.shown;
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss: Turn on email p1" }));
+    expect(n1!.closed).toBe(true);
+    update({ proposals: [proposal("p1"), proposal("p2", { status: "rejected" }), proposal("p3")] });
+    expect(n2!.closed).toBe(true);
+    expect(n3!.closed).toBe(false);
+    hidden = false;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(n3!.closed).toBe(true);
+  });
+
+  it("6: focusInboxList waits frames for the list, then settles for the Inbox heading", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    const run = () => frames.splice(0).forEach((cb) => cb(0));
+    const view = document.createElement("div");
+    view.setAttribute("data-testid", "view-inbox");
+    view.innerHTML = "<h1>Inbox</h1>";
+    document.body.append(view);
+    try {
+      focusInboxList(5);
+      run();
+      run();
+      const list = document.createElement("div");
+      list.setAttribute("role", "listbox");
+      list.tabIndex = 0;
+      view.append(list);
+      run();
+      expect(document.activeElement).toBe(list);
+      list.remove();
+      focusInboxList(3);
+      run();
+      run();
+      run();
+      const heading = view.querySelector("h1")!;
+      expect(heading.getAttribute("tabindex")).toBe("-1");
+      expect(document.activeElement).toBe(heading);
+    } finally {
+      view.remove();
+    }
+  });
+
+  it("7: someone who cannot approve reads approval arrivals without a promise to act", () => {
+    expect(arrivalHeadline("approval", "claude-code", { canApprove: false, action: "deploy" })).toBe("claude-code's deploy needs approval");
+    expect(arrivalHeadline("approval", "claude-code", { canApprove: false, action: "something_new" })).toBe("claude-code's request needs approval");
+    expect(arrivalHeadline("proposal", "claude-code", { canApprove: false })).toBe("claude-code suggests a change");
+    FakeNotification.permission = "granted";
+    const { update } = setup({ canApprove: false });
+    hidden = true;
+    update({ approvals: [approval("apr_1")] });
+    expect(within(stack()!).getByText("claude-code's deploy needs approval")).toBeTruthy();
+    expect(announcer().textContent).toBe("New in Inbox: claude-code's deploy needs approval. Deploy to production.");
+    expect(FakeNotification.shown[0]!.title).toBe("claude-code's deploy needs approval");
   });
 });

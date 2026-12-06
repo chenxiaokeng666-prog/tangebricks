@@ -16,6 +16,7 @@ import {
   shouldAsk,
   shouldNotifyBrowser,
   showBrowserNotification,
+  sidebarInboxLink,
   writeAskDeclined,
 } from "./arrivals.ts";
 import type { Arrival, BrowserPermission } from "./arrivals.ts";
@@ -44,23 +45,65 @@ export interface InboxNotificationsProps {
   onInboxPage: boolean;
   /** Opens the item in Inbox (`/p/$project/inbox/$itemId`). */
   onReview: (itemId: string) => void;
+  /** The signed-in person can approve requests (`can("approve_requests")`); a viewer's approval arrivals promise nothing. */
+  canApprove?: boolean;
+  /** A suggested-change preview strip is shown under the top bar: the stack sits under it. */
+  previewing?: boolean;
 }
 
-export function InboxNotifications({ project, proposals, approvals, now, userId, onInboxPage, onReview }: InboxNotificationsProps) {
+/** How many past announcements stay in the live region (only additions are read; older lines drop off). */
+const ANNOUNCEMENTS_KEPT = 5;
+
+export function InboxNotifications({
+  project,
+  proposals,
+  approvals,
+  now,
+  userId,
+  onInboxPage,
+  onReview,
+  canApprove = true,
+  previewing = false,
+}: InboxNotificationsProps) {
   const [cards, setCards] = useState<Arrival[]>([]);
-  const [announcement, setAnnouncement] = useState("");
+  // Review fix 4: each announcement is its own line, added to the region, so two in one batch or two with the same
+  // words are each read.
+  const [announcements, setAnnouncements] = useState<Array<{ key: number; text: string }>>([]);
+  const announceSeq = useRef(0);
+  // Review fix 5: the browser notification shown for each item, closed when its card leaves or the tab is seen again.
+  const notices = useRef(new Map<string, { kind: Arrival["kind"]; notice: Notification }>());
+  const closeNotice = useCallback((id: string) => {
+    const shown = notices.current.get(id);
+    if (!shown) return;
+    notices.current.delete(id);
+    try {
+      shown.notice.close();
+    } catch {
+      // Already gone.
+    }
+  }, []);
   const [permission, setPermission] = useState<BrowserPermission>(() => browserPermission());
   const [declined, setDeclined] = useState(() => readAskDeclined());
   const trackerRef = useRef<{ project: string | null; tracker: ArrivalTracker }>({ project, tracker: new ArrivalTracker() });
-  const latest = useRef({ onInboxPage, onReview, userId, project });
-  latest.current = { onInboxPage, onReview, userId, project };
+  const latest = useRef({ onInboxPage, onReview, userId, project, canApprove });
+  latest.current = { onInboxPage, onReview, userId, project, canApprove };
 
   // A new project starts a new baseline and drops the last project's cards.
   if (trackerRef.current.project !== project) trackerRef.current = { project, tracker: new ArrivalTracker() };
   useEffect(() => {
     setCards([]);
-    setAnnouncement("");
+    setAnnouncements([]);
   }, [project]);
+  // Seen again: the tab's own pop-ups take over from the browser notifications.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      for (const id of notices.current.keys()) closeNotice(id);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [closeNotice]);
   // Opening the Inbox is acting on what the cards pointed to: they are cleared, not brought back on leaving.
   useEffect(() => {
     if (onInboxPage) setCards([]);
@@ -68,18 +111,24 @@ export function InboxNotifications({ project, proposals, approvals, now, userId,
 
   const arrive = useCallback((fresh: Arrival[]) => {
     if (fresh.length === 0) return;
-    const { onInboxPage: inInbox, project: current } = latest.current;
-    setAnnouncement(fresh.map((a) => arrivalAnnouncement(a.kind, a.agent, a.title)).join(" "));
+    const { onInboxPage: inInbox, project: current, canApprove: approver } = latest.current;
+    const lines = fresh.map((a) => ({
+      key: ++announceSeq.current,
+      text: arrivalAnnouncement(a.kind, a.agent, a.title, { canApprove: approver, action: a.action }),
+    }));
+    setAnnouncements((list) => [...list, ...lines].slice(-ANNOUNCEMENTS_KEPT));
     if (!inInbox) setCards((list) => [...list.filter((c) => !fresh.some((a) => a.id === c.id)), ...fresh]);
     const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
     // Read the permission now: it may have changed in the browser's settings since the page loaded.
     const allowed = browserPermission();
     if (current && shouldNotifyBrowser(hidden, allowed)) {
       for (const a of fresh) {
-        showBrowserNotification(current, a, arrivalHeadline(a.kind, a.agent), () => {
+        const notice = showBrowserNotification(current, a, arrivalHeadline(a.kind, a.agent, { canApprove: approver, action: a.action }), () => {
+          notices.current.delete(a.id);
           setCards((list) => list.filter((c) => c.id !== a.id));
           latest.current.onReview(a.id);
         });
+        if (notice) notices.current.set(a.id, { kind: a.kind, notice });
       }
     }
   }, []);
@@ -116,7 +165,21 @@ export function InboxNotifications({ project, proposals, approvals, now, userId,
     return !known || waiting.ids.has(`${c.kind}:${c.id}`);
   });
 
-  const remove = useCallback((id: string) => setCards((list) => list.filter((c) => c.id !== id)), []);
+  // A browser notification whose item no longer waits (decided or expired anywhere) is closed.
+  useEffect(() => {
+    for (const [id, { kind }] of notices.current) {
+      const known = kind === "proposal" ? waiting.proposalsKnown : waiting.approvalsKnown;
+      if (known && !waiting.ids.has(`${kind}:${id}`)) closeNotice(id);
+    }
+  }, [waiting, closeNotice]);
+
+  const remove = useCallback(
+    (id: string) => {
+      closeNotice(id);
+      setCards((list) => list.filter((c) => c.id !== id));
+    },
+    [closeNotice],
+  );
   const review = useCallback(
     (id: string) => {
       remove(id);
@@ -125,7 +188,9 @@ export function InboxNotifications({ project, proposals, approvals, now, userId,
     [remove],
   );
 
-  const items: InboxArrival[] = onInboxPage ? [] : shown.map((c) => ({ id: c.id, agent: arrivalHeadline(c.kind, c.agent), title: c.title }));
+  const items: InboxArrival[] = onInboxPage
+    ? []
+    : shown.map((c) => ({ id: c.id, agent: arrivalHeadline(c.kind, c.agent, { canApprove, action: c.action }), title: c.title }));
   const ask =
     items.length > 0 && shouldAsk(permission, declined)
       ? {
@@ -144,9 +209,13 @@ export function InboxNotifications({ project, proposals, approvals, now, userId,
 
   return (
     <>
-      {items.length > 0 ? <InboxPopups items={items} onReview={review} onDismiss={remove} announce={false} ask={ask} /> : null}
-      <div role="status" aria-live="polite" aria-atomic="true" data-testid="inbox-announcer" className="sr-only">
-        {announcement}
+      {items.length > 0 ? (
+        <InboxPopups items={items} onReview={review} onDismiss={remove} announce={false} ask={ask} belowPreview={previewing} fallbackFocus={sidebarInboxLink} />
+      ) : null}
+      <div role="status" aria-live="polite" aria-relevant="additions" aria-atomic="false" data-testid="inbox-announcer" className="sr-only">
+        {announcements.map((line) => (
+          <p key={line.key}>{line.text}</p>
+        ))}
       </div>
     </>
   );

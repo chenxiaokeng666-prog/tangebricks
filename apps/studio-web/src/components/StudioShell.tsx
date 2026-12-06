@@ -195,6 +195,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const createProjectGate = useCan("create_project");
   const byocGate = useCan("move_sandbox_to_byoc");
   const connectGate = useCan("manage_connections");
+  const approveGate = useCan("approve_requests");
 
   const orgProjects = projects.filter((p) => !activeOrg || p.orgId === activeOrg.id);
   const displayProjectName = projectState?.project ?? activeProjectId ?? orgProjects[0]?.project ?? "unselected-project";
@@ -489,7 +490,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             }}
             shownPage={children !== undefined ? activeNav : null}
             inboxCount={pendingInboxCount}
-            inboxCountUnknown={approvalsQuery.error !== null}
+            inboxCountUnknown={approvalsQuery.error !== null || proposalsQuery.isError}
             collapsed={sidebarCollapsed}
             places={sidebarPlaces}
           />
@@ -759,6 +760,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           now={approvalsNow}
           userId={user?.id ?? null}
           onInboxPage={children !== undefined && activeNav === "inbox"}
+          canApprove={approveGate.allowed}
+          previewing={Boolean(activeProposalId)}
           onReview={(itemId) => {
             void router
               .navigate({

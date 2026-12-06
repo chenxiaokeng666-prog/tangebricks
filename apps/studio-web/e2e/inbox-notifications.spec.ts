@@ -95,10 +95,16 @@ async function propose(summary: string): Promise<string> {
 async function installNotificationStandIn(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as {
-      __notify: { shown: Array<{ title: string; body?: string; tag?: string }>; requests: number; permission: NotificationPermission; hidden: boolean };
+      __notify: {
+        shown: Array<{ title: string; body?: string; tag?: string }>;
+        closed: string[];
+        requests: number;
+        permission: NotificationPermission;
+        hidden: boolean;
+      };
       Notification: unknown;
     };
-    w.__notify = { shown: [], requests: 0, permission: "default", hidden: false };
+    w.__notify = { shown: [], closed: [], requests: 0, permission: "default", hidden: false };
     const record = w.__notify;
     class StandIn {
       static get permission() {
@@ -110,11 +116,15 @@ async function installNotificationStandIn(page: Page) {
         return Promise.resolve(record.permission);
       }
       onclick: (() => void) | null = null;
+      tag: string;
       constructor(title: string, options: { body?: string; tag?: string } = {}) {
+        this.tag = options.tag ?? "";
         record.shown.push({ title, body: options.body, tag: options.tag });
         (w as unknown as { __lastNotification: StandIn }).__lastNotification = this;
       }
-      close() {}
+      close() {
+        record.closed.push(this.tag);
+      }
     }
     w.Notification = StandIn;
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (record.hidden ? "hidden" : "visible") });
@@ -122,7 +132,7 @@ async function installNotificationStandIn(page: Page) {
   });
 }
 
-type NotifyRecord = { shown: Array<{ title: string; body?: string; tag?: string }>; requests: number; permission: string; hidden: boolean };
+type NotifyRecord = { shown: Array<{ title: string; body?: string; tag?: string }>; closed: string[]; requests: number; permission: string; hidden: boolean };
 const notifyRecord = (page: Page) => page.evaluate(() => (window as unknown as { __notify: NotifyRecord }).__notify);
 const setHidden = (page: Page, hidden: boolean) =>
   page.evaluate((value) => {
@@ -178,6 +188,8 @@ test.describe("Story 8.6: in-tab notifications", () => {
     await expect(cards).toHaveCount(1, { timeout: 15_000 });
     await expect(cards.first()).toContainText("Claude Desktop suggests a change");
     await expect(cards.first()).toContainText("Pick the invoice title");
+    // Under the top bar, so its controls stay reachable.
+    expect((await stack.boundingBox())!.y).toBeGreaterThanOrEqual(64);
     await expect(inbox.locator('[data-slot="count-badge"]')).toHaveText("2 to review");
     await expect(page.getByTestId("inbox-announcer")).toHaveText("New in Inbox: Claude Desktop suggests a change. Pick the invoice title.");
     expect((await notifyRecord(page)).shown).toEqual([]);
@@ -203,7 +215,9 @@ test.describe("Story 8.6: in-tab notifications", () => {
     // The pop-up waits for the person too, and the count moved.
     await expect(cards).toHaveCount(2);
     await expect(inbox.locator('[data-slot="count-badge"]')).toHaveText("3 to review");
+    // Seen again: the browser notification is closed; the pop-up stays.
     await setHidden(page, false);
+    await expect.poll(async () => (await notifyRecord(page)).closed).toEqual([`tangebricks:${PROJECT}:${secondId}`]);
 
     // Dismiss closes a card; Review opens the item in Inbox.
     await cards

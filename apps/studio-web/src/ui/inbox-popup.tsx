@@ -18,6 +18,11 @@ import { ENTER_MOTION, cn } from "./lib/utils.ts";
 // turns the stack's off (`announce={false}`), so an arrival is read once. The optional `ask` is a last card under the
 // stack that asks, in context, to turn on browser notifications: its buttons call back, and the page asks the browser
 // only from that click.
+//
+// Story 8.6 review: the stack sits under the top bar (`inbox-popup-top`), and also under the suggested-change preview
+// strip while one is shown (`belowPreview`), so it never covers their controls; the Toaster keeps the bottom right.
+// When the last card is acted on from the keyboard, or an ask button is pressed, focus goes back to where it was before
+// it entered the stack (or to `fallbackFocus`), never to the page body.
 
 /** How many cards show at once (component-specs 13). */
 const INBOX_POPUP_LIMIT = 3;
@@ -48,6 +53,10 @@ export interface InboxPopupsProps {
   announce?: boolean;
   /** An ask shown as the last card, such as turning on browser notifications. */
   ask?: InboxPopupAsk | null;
+  /** A suggested-change preview strip shows under the top bar: the stack sits under it too. */
+  belowPreview?: boolean;
+  /** Where focus goes when the stack gives it back and the element it came from is gone. */
+  fallbackFocus?: () => HTMLElement | null;
 }
 
 function InboxPopupCard({ item, onReview, onDismiss }: { item: InboxArrival; onReview: (id: string) => void; onDismiss: (id: string) => void }) {
@@ -85,7 +94,7 @@ function InboxPopupCard({ item, onReview, onDismiss }: { item: InboxArrival; onR
   );
 }
 
-function InboxPopupAskCard({ ask }: { ask: InboxPopupAsk }) {
+function InboxPopupAskCard({ ask, onAct }: { ask: InboxPopupAsk; onAct: () => void }) {
   const textId = useId();
   return (
     <div data-slot="inbox-popup-ask" role="group" aria-labelledby={textId} className={cn("flex min-w-0 flex-col gap-3 rounded-md p-3 elev-3", ENTER_MOTION)}>
@@ -98,10 +107,24 @@ function InboxPopupAskCard({ ask }: { ask: InboxPopupAsk }) {
         </p>
       </div>
       <div className="flex items-center justify-end gap-2">
-        <Button variant="ghost" size="dense" onClick={ask.onDecline}>
+        <Button
+          variant="ghost"
+          size="dense"
+          onClick={() => {
+            onAct();
+            ask.onDecline();
+          }}
+        >
           {ask.declineLabel}
         </Button>
-        <Button variant="secondary" size="dense" onClick={ask.onAllow}>
+        <Button
+          variant="secondary"
+          size="dense"
+          onClick={() => {
+            onAct();
+            ask.onAllow();
+          }}
+        >
           {ask.allowLabel}
         </Button>
       </div>
@@ -109,16 +132,31 @@ function InboxPopupAskCard({ ask }: { ask: InboxPopupAsk }) {
   );
 }
 
-export function InboxPopups({ items, onReview, onDismiss, announce = true, ask = null }: InboxPopupsProps) {
+export function InboxPopups({ items, onReview, onDismiss, announce = true, ask = null, belowPreview = false, fallbackFocus }: InboxPopupsProps) {
   const shown = items.slice(-INBOX_POPUP_LIMIT).reverse();
   const waiting = items.length - shown.length;
   const stackRef = useRef<HTMLElement>(null);
   // The position of a card acted on from inside the stack, whose place gets the focus once the page removes it.
   const refocusAt = useRef<number | null>(null);
+  // The element focus came from when it entered the stack.
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const focusInside = () => Boolean(stackRef.current && stackRef.current.contains(document.activeElement));
+  const giveFocusBack = () => {
+    const from = cameFrom.current;
+    cameFrom.current = null;
+    const target = from && from.isConnected && from !== document.body ? from : (fallbackFocus?.() ?? null);
+    target?.focus();
+  };
   const acted = (callback: (id: string) => void) => (id: string) => {
-    const stack = stackRef.current;
-    if (stack && stack.contains(document.activeElement)) refocusAt.current = shown.findIndex((item) => item.id === id);
+    if (focusInside()) {
+      // The last card leaves with the stack: focus goes back before it unmounts.
+      if (items.length <= 1) giveFocusBack();
+      else refocusAt.current = shown.findIndex((item) => item.id === id);
+    }
     callback(id);
+  };
+  const askActed = () => {
+    if (focusInside()) giveFocusBack();
   };
   useLayoutEffect(() => {
     const at = refocusAt.current;
@@ -136,7 +174,14 @@ export function InboxPopups({ items, onReview, onDismiss, announce = true, ask =
       aria-live={announce ? "polite" : undefined}
       aria-relevant={announce ? "additions" : undefined}
       data-slot="inbox-popups"
-      className="fixed top-5 right-5 z-40 flex w-inbox-popup-width max-w-full flex-col gap-2"
+      onFocus={(event) => {
+        const from = event.relatedTarget;
+        if (from instanceof HTMLElement && !event.currentTarget.contains(from)) cameFrom.current = from;
+      }}
+      className={cn(
+        "fixed right-5 z-40 flex w-inbox-popup-width max-w-full flex-col gap-2",
+        belowPreview ? "top-inbox-popup-top-preview" : "top-inbox-popup-top",
+      )}
     >
       <ol className="flex flex-col gap-2">
         {shown.map((item) => (
@@ -148,7 +193,7 @@ export function InboxPopups({ items, onReview, onDismiss, announce = true, ask =
           {waiting === 1 ? "1 more waiting in Inbox" : `${waiting} more waiting in Inbox`}
         </p>
       ) : null}
-      {ask ? <InboxPopupAskCard ask={ask} /> : null}
+      {ask ? <InboxPopupAskCard ask={ask} onAct={askActed} /> : null}
     </section>
   );
 }
