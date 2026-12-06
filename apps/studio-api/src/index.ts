@@ -108,6 +108,8 @@ import {
 } from "./auth.ts";
 import type { StudioAuditLogInput, StudioAuthSession, StudioAuthUser, StudioCaller, StudioMcpScope, StudioOrgRole, StudioOrgRoleInput } from "./auth.ts";
 import { BlueprintDO, STUDIO_API_MIGRATION_SQL, ensureStudioD1Schema, generateBatchSummary } from "./blueprint-do.ts";
+import { SandboxDO, selectSandboxPlatform } from "./sandbox-do.ts";
+import type { SandboxPlatform } from "../../../packages/deploy/src/sandbox-dispatcher.ts";
 import type {
   AcceptProposalInput,
   ApplyBatchOutcome,
@@ -586,6 +588,12 @@ const runtimeRegistry = buildRegistryFromCatalog(shippedCatalog);
 export const defaultStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(shippedCatalog);
 const productionStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(shippedCatalog, { environment: "production" });
 
+/** PX_ENVIRONMENT "test" or "development": where test hooks such as a caller-set clock are honoured. */
+function isTestOrDevelopmentEnvironment(environment: string | undefined): boolean {
+  const value = (environment ?? "").trim().toLowerCase();
+  return value === "test" || value === "development";
+}
+
 /**
  * The executors for one request. The default map is built with the request's `PX_ENVIRONMENT`, and any map
  * (including one passed to `createStudioApiApp`) is refused when it holds a placeholder in production.
@@ -635,6 +643,7 @@ export interface StudioApiAppOptions {
 
 export {
   BlueprintDO,
+  SandboxDO,
   CLOUDFLARE_API_TOKENS_DASHBOARD_URL,
   DeployTokenVaultError,
   STARTER_TEMPLATES,
@@ -985,10 +994,20 @@ function getIntegrationOAuthConfig(appSlug: string): {
 }
 
 const studioProjectAssembleCounts = new Map<string, number>();
-let studioSandboxPlatform = new SandboxDispatchPlatform();
+/** The in-memory hosted sandbox platform: tests and local harnesses only (PX_SANDBOX_PLATFORM=memory), see below. */
+let studioMemorySandboxPlatform = new SandboxDispatchPlatform();
 
+/** Test-only: the in-memory platform the suite runs on (PX_SANDBOX_PLATFORM=memory in vitest.workers.config.ts). */
 export function getStudioSandboxPlatform(): SandboxDispatchPlatform {
-  return studioSandboxPlatform;
+  return studioMemorySandboxPlatform;
+}
+
+/**
+ * Story 8.15: the hosted sandbox platform for a project. In a deployed Studio each project sandbox is its own Durable
+ * Object (SANDBOX_DO), so every isolate reaches the same sandbox; the in-memory platform is for tests only.
+ */
+export function studioSandboxPlatformFor(env: Pick<StudioApiEnv, "SANDBOX_DO" | "PX_SANDBOX_PLATFORM" | "PX_ENVIRONMENT">, project: string): SandboxPlatform {
+  return selectSandboxPlatform(env, project, () => studioMemorySandboxPlatform);
 }
 
 export interface StudioSandboxSummary {
@@ -1030,7 +1049,8 @@ export async function pruneExpiredSandboxes(
   db: D1Like,
   options?: {
     now?: number | string | Date;
-    platform?: SandboxDispatchPlatform;
+    /** A platform, or the platform of each row's project (Studio: its Durable Objects). Default: the in-memory one. */
+    platform?: SandboxPlatform | ((project: string) => SandboxPlatform);
   },
 ): Promise<PruneExpiredSandboxesResult> {
   await ensureStudioD1Schema(db);
@@ -1044,11 +1064,9 @@ export async function pruneExpiredSandboxes(
           : Date.now();
   const effectiveNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
   const nowIso = new Date(effectiveNowMs).toISOString();
-  const platform = options?.platform ?? studioSandboxPlatform;
-  const targetDriver = new HostedSandboxTarget({
-    platform,
-    now: () => effectiveNowMs,
-  });
+  const platformOption = options?.platform ?? studioMemorySandboxPlatform;
+  const platformFor = (project: string): SandboxPlatform => (typeof platformOption === "function" ? platformOption(project) : platformOption);
+  const driverFor = (project: string) => new HostedSandboxTarget({ platform: platformFor(project), now: () => effectiveNowMs });
 
   const rowsRes = await db
     .prepare(
@@ -1073,7 +1091,7 @@ export async function pruneExpiredSandboxes(
     const expMs = Date.parse(row.expires_at);
     if (Number.isFinite(expMs) && expMs <= effectiveNowMs) {
       seenSandboxIds.add(row.sandbox_id);
-      await targetDriver.destroy({
+      await driverFor(row.project_id).destroy({
         type: "platform-sandbox",
         sandboxId: row.sandbox_id,
         dispatchNamespace: row.dispatch_namespace || "px-sandboxes",
@@ -1109,12 +1127,14 @@ export async function pruneExpiredSandboxes(
     }
   }
 
-  // Also check any in-memory platform sandboxes that might not have been persisted or were created directly on platform
-  for (const worker of platform.listActiveSandboxes()) {
+  // Also check any in-memory platform sandboxes that might not have been persisted or were created directly on platform.
+  // (A Durable Object platform lists none: each sandbox is its own object, and its DO deletes it a day after expiry.)
+  const listed = typeof platformOption === "function" ? [] : await platformOption.listActiveSandboxes();
+  for (const worker of listed) {
     if (seenSandboxIds.has(worker.sandboxId)) continue;
     const expMs = Date.parse(worker.expiresAt);
     if (Number.isFinite(expMs) && expMs <= effectiveNowMs) {
-      await targetDriver.destroy({
+      await driverFor(worker.projectId).destroy({
         type: "platform-sandbox",
         sandboxId: worker.sandboxId,
         dispatchNamespace: worker.dispatchNamespace || "px-sandboxes",
@@ -1145,7 +1165,12 @@ export async function pruneExpiredSandboxes(
   };
 }
 
-async function loadProjectSandboxSummary(db: D1Like, project: string, nowMs: number = Date.now()): Promise<StudioSandboxSummary | null> {
+async function loadProjectSandboxSummary(
+  db: D1Like,
+  project: string,
+  platformFor: () => SandboxPlatform,
+  nowMs: number = Date.now(),
+): Promise<StudioSandboxSummary | null> {
   await ensureStudioD1Schema(db);
   const row = await db
     .prepare(
@@ -1183,14 +1208,16 @@ async function loadProjectSandboxSummary(db: D1Like, project: string, nowMs: num
   let d1RowsUsed = Number(row.d1_rows_used ?? 0);
   let d1BytesUsed = Number(row.d1_bytes_used ?? 0);
 
-  const liveRecord = studioSandboxPlatform.getSandbox(row.sandbox_id);
-  if (liveRecord?.worker) {
-    dailyRequestsUsed = Math.max(dailyRequestsUsed, studioSandboxPlatform.getDailyRequestCount(row.sandbox_id, nowMs));
-  }
-  if (liveRecord?.d1) {
-    const stats = await liveRecord.d1.d1Binding.getStorageStats();
-    d1RowsUsed = Math.max(d1RowsUsed, stats.totalRows);
-    d1BytesUsed = Math.max(d1BytesUsed, stats.totalBytes);
+  // Story 8.15: one call to the sandbox's platform (its Durable Object in a deployed Studio) for its live usage.
+  if (row.status === "active") {
+    const usage = await platformFor().getSandboxUsage(row.sandbox_id, nowMs);
+    if (usage.hasWorker) {
+      dailyRequestsUsed = Math.max(dailyRequestsUsed, usage.dailyRequestsUsed);
+    }
+    if (usage.storage) {
+      d1RowsUsed = Math.max(d1RowsUsed, usage.storage.totalRows);
+      d1BytesUsed = Math.max(d1BytesUsed, usage.storage.totalBytes);
+    }
   }
 
   const expMs = Date.parse(row.expires_at);
@@ -1240,7 +1267,7 @@ export function getProjectAssembleCount(project: string, revision?: number): num
 export function resetStudioDeployTestState(options?: { createSandboxD1?: (sandboxId: string, dbName: string) => D1Like }): void {
   resetStudioFakeControlPlanes();
   studioProjectAssembleCounts.clear();
-  studioSandboxPlatform = new SandboxDispatchPlatform(options?.createSandboxD1 ? { createD1: options.createSandboxD1 } : undefined);
+  studioMemorySandboxPlatform = new SandboxDispatchPlatform(options?.createSandboxD1 ? { createD1: options.createSandboxD1 } : undefined);
 }
 
 function getBlueprintStub(env: StudioApiEnv, project: string): DurableObjectStub {
@@ -5211,7 +5238,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 1.17: trimmed; `default` (the project-shared bucket) or one of the project's own preview workspaces.
     const connectionWorkspace = await resolveConnectionWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
       project,
       requested: c.req.query("workspaceId") ?? rawBody.workspaceId,
     });
@@ -5913,7 +5940,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 1.17: the stored workspace is trimmed and must be `default` or one of the project's own preview workspaces.
     const connectionWorkspace = await resolveConnectionWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
       project,
       requested: data.workspaceId,
     });
@@ -7131,7 +7158,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 1.17: the workspace is one of the project's own preview workspaces, checked before anything is signed.
     const rehearsalWorkspace = await resolveProjectPreviewWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
       project,
       requested: rawBody.workspaceId,
     });
@@ -7447,7 +7474,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 1.17: the workspace is one of the project's own preview workspaces, checked before anything is signed.
     const runWorkspace = await resolveProjectPreviewWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
       project,
       requested: rawBody.workspaceId,
     });
@@ -9879,7 +9906,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       enrichedEnvironments.push(await enrichEnvironmentWithDriftAndHistory(db, project, envRec, currentHashes, c.env));
     }
 
-    const sandbox = await loadProjectSandboxSummary(db, project);
+    const sandbox = await loadProjectSandboxSummary(db, project, () => studioSandboxPlatformFor(c.env, project));
 
     return c.json(
       {
@@ -12646,7 +12673,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     };
     const nowInput = rawBody.now !== undefined ? rawBody.now : (c.req.query("now") ?? undefined);
 
-    const result = await pruneExpiredSandboxes(db, nowInput !== undefined ? { now: nowInput } : {});
+    const result = await pruneExpiredSandboxes(db, {
+      ...(nowInput !== undefined ? { now: nowInput } : {}),
+      platform: (project: string) => studioSandboxPlatformFor(c.env, project),
+    });
 
     return c.json(result, 200);
   });
@@ -12680,7 +12710,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const nowQuery = c.req.query("now");
     const nowMs = nowQuery && Number.isFinite(Date.parse(nowQuery)) ? Date.parse(nowQuery) : Date.now();
-    const sandbox = await loadProjectSandboxSummary(db, project, nowMs);
+    const sandbox = await loadProjectSandboxSummary(db, project, () => studioSandboxPlatformFor(c.env, project), nowMs);
     // Story 8.10: the latest sandbox deploy's steps with their times, and the deploy's own start, finish and duration.
     const lastDeploy = await loadSandboxLastDeploy(db, project);
 
@@ -12763,7 +12793,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       .prepare("SELECT sandbox_id FROM studio_sandboxes WHERE project_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
       .bind(project)
       .first<{ sandbox_id: string }>();
-    const sandboxDb = active ? (studioSandboxPlatform.getSandbox(active.sandbox_id)?.d1?.rawD1 ?? null) : null;
+    const sandboxPlatform = studioSandboxPlatformFor(c.env, project);
+    const sandboxDb = active ? ((await sandboxPlatform.getDatabaseBindings(active.sandbox_id))?.rawD1 ?? null) : null;
     if (!active || !sandboxDb) {
       return c.json({ error: { code: "SANDBOX_NOT_FOUND", message: "The project has no running sandbox." } }, 404);
     }
@@ -12795,7 +12826,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const query = new URLSearchParams({ workspaceId, limit: String(SANDBOX_SAMPLE_ROW_LIMIT + 1) });
     let answer: Response;
     try {
-      answer = await studioSandboxPlatform.dispatchRequest(
+      answer = await sandboxPlatform.dispatchRequest(
         new Request(`https://${active.sandbox_id}.sandbox.projectx.dev/data/${encodeURIComponent(table)}?${query}`, {
           method: "GET",
           headers: { "x-px-sandbox-id": active.sandbox_id },
@@ -12906,12 +12937,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
 
+    // Review 8.15 (finding 1): a caller's clock and expiry are test hooks, honoured only in test or development. Elsewhere
+    // the sandbox's day and its 7-day expiry come from the real clock, so no caller can keep a sandbox alive for ever.
+    const callerClockAllowed = isTestOrDevelopmentEnvironment(c.env.PX_ENVIRONMENT);
+    const callerNow = callerClockAllowed ? bodyData?.now : undefined;
+    const callerExpiresAt = callerClockAllowed ? bodyData?.expiresAt : undefined;
     const nowMs =
-      typeof bodyData?.now === "number"
-        ? bodyData.now
-        : typeof bodyData?.now === "string" && Number.isFinite(Date.parse(bodyData.now))
-          ? Date.parse(bodyData.now)
-          : Date.now();
+      typeof callerNow === "number" ? callerNow : typeof callerNow === "string" && Number.isFinite(Date.parse(callerNow)) ? Date.parse(callerNow) : Date.now();
     const nowIso = new Date(nowMs).toISOString();
 
     // Check existing secrets in studio_secret_vault for live payment credentials
@@ -13151,7 +13183,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
     const dispatchNamespace = bodyData?.dispatchNamespace ?? existingActiveSandbox?.dispatch_namespace ?? "px-sandboxes";
     const createdAt = existingActiveSandbox?.created_at ?? nowIso;
-    const expiresAt = bodyData?.expiresAt ?? new Date(nowMs + SANDBOX_TTL_MS).toISOString();
+    const expiresAt = callerExpiresAt ?? new Date(nowMs + SANDBOX_TTL_MS).toISOString();
 
     const workflows: Array<{ name: string; className: string }> = [];
     const graphs: Record<string, string> = {};
@@ -13177,8 +13209,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       expiresAt,
     };
 
+    const sandboxPlatform = studioSandboxPlatformFor(c.env, project);
     const sandboxDriver = new HostedSandboxTarget({
-      platform: studioSandboxPlatform,
+      platform: sandboxPlatform,
       now: () => nowMs,
       clock,
     });
@@ -13215,8 +13248,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             secrets: sandboxSecretsDigest,
             // The caller's own expiry and clock (a default expiry is derived from the time of each request, so only an
             // explicit one is bound).
-            expiresAt: bodyData?.expiresAt ?? null,
-            now: bodyData?.now ?? null,
+            expiresAt: callerExpiresAt ?? null,
+            now: callerNow ?? null,
           }),
         ),
         summary: {
@@ -13224,8 +13257,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           buildHash,
           sandboxId,
           secretNames: Object.keys(bodyData?.secrets ?? {}).sort(),
-          expiresAt: bodyData?.expiresAt ?? `default (${Math.round(SANDBOX_TTL_MS / 3_600_000)} h after the deploy)`,
-          ...(bodyData?.now !== undefined ? { clock: String(bodyData.now) } : {}),
+          expiresAt: callerExpiresAt ?? `default (${Math.round(SANDBOX_TTL_MS / 3_600_000)} h after the deploy)`,
+          ...(callerNow !== undefined ? { clock: String(callerNow) } : {}),
         },
       },
       bodyData?.approvalId,
@@ -13292,12 +13325,12 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         );
 
         // Story 17: the project's schema is applied to the sandbox D1 only, never to STUDIO_DB.
-        const liveProvisionedSandbox = studioSandboxPlatform.getSandbox(sandboxId);
-        if (liveProvisionedSandbox?.d1) {
+        const liveProvisionedSandbox = await sandboxPlatform.getDatabaseBindings(sandboxId);
+        if (liveProvisionedSandbox) {
           const schemaStep = reporter.begin("data_schema", "data_schema", applyResult.databaseName);
           schemaStep.start(clock());
           const dataDescription = await describeProjectEnvironmentData(c.env, project);
-          await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.d1.rawD1, dataDescription);
+          await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.rawD1, dataDescription);
           const statements = dataDescription.schemaSql.length;
           reporter.finish(
             schemaStep.stepOrder,
@@ -13371,7 +13404,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           request: c.req.raw,
         });
 
-        const summary = await loadProjectSandboxSummary(db, project, nowMs);
+        const summary = await loadProjectSandboxSummary(db, project, () => studioSandboxPlatformFor(c.env, project), nowMs);
 
         response = {
           ok: true,
@@ -13507,7 +13540,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     // Find the active (or latest) sandbox for this project
-    const sandboxSummary = await loadProjectSandboxSummary(db, project);
+    const sandboxSummary = await loadProjectSandboxSummary(db, project, () => studioSandboxPlatformFor(c.env, project));
     if (!sandboxSummary) {
       return c.json(
         {
@@ -13693,7 +13726,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Step 5: Retire and destroy the ephemeral HostedSandboxTarget resources
     const nowIso = new Date().toISOString();
     const sandboxDriver = new HostedSandboxTarget({
-      platform: studioSandboxPlatform,
+      platform: studioSandboxPlatformFor(c.env, project),
     });
     await sandboxDriver.destroy({
       type: "platform-sandbox",
@@ -15292,6 +15325,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
    * no active sandbox, has no data store Studio can reach, so callers answer 503 NOT_CONFIGURED.
    */
   async function resolveProjectDataStore(
+    env: StudioApiEnv,
     db: D1Like,
     project: string,
     orgId: string,
@@ -15304,12 +15338,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       .first<{ sandbox_id: string }>()
       .catch(() => null);
     if (!activeSbx) return null;
-    const sbxRec = studioSandboxPlatform.getSandbox(activeSbx.sandbox_id);
-    if (!sbxRec?.d1) return null;
+    // Only the database's bindings: no Worker record, code or secrets cross from the sandbox's DO (review 8.15).
+    const sbxDb = await studioSandboxPlatformFor(env, project).getDatabaseBindings(activeSbx.sandbox_id);
+    if (!sbxDb) return null;
     return {
       sandboxId: activeSbx.sandbox_id,
-      d1: sbxRec.d1.d1Binding,
-      rawD1: sbxRec.d1.rawD1,
+      d1: sbxDb.d1Binding,
+      rawD1: sbxDb.rawD1,
     };
   }
 
@@ -15319,7 +15354,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
    */
   async function resolveRunDataDb(env: StudioApiEnv, db: D1Like, project: string, orgId: string, envName: DeployEnvName): Promise<D1Like | null> {
     if (env.DB) return env.DB as D1Like;
-    const store = await resolveProjectDataStore(db, project, orgId, envName);
+    const store = await resolveProjectDataStore(env, db, project, orgId, envName);
     if (!store) return null;
     await applyProjectEnvironmentDataSchema(store.rawD1, await describeProjectEnvironmentData(env, project));
     return store.d1;
@@ -15358,7 +15393,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return signingSecretNotConfigured();
     }
     // Story 17: the data browser reads the project's own data store and never falls back to STUDIO_DB.
-    const dataStore = await resolveProjectDataStore(params.db, params.project, params.orgId, params.envName);
+    const dataStore = await resolveProjectDataStore(params.env, params.db, params.project, params.orgId, params.envName);
     if (!dataStore) {
       return projectDataStoreNotConfigured(params.project, params.envName);
     }
@@ -15940,7 +15975,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
 
-    const dataStore = await resolveProjectDataStore(db, project, authz.orgId, parsedEnvName.data);
+    const dataStore = await resolveProjectDataStore(c.env, db, project, authz.orgId, parsedEnvName.data);
     if (!dataStore) {
       return projectDataStoreNotConfigured(project, parsedEnvName.data);
     }

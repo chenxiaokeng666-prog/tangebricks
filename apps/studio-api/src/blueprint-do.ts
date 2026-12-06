@@ -76,6 +76,10 @@ export interface StudioApiEnv {
   PX_ENVIRONMENT?: string;
   /** "fake" deploys to the in-memory Cloudflare fake (tests only; refused in production). Absent: the real Cloudflare client. */
   PX_DEPLOY_CLIENT?: string;
+  /** Story 8.15: the hosted sandboxes, one Durable Object (SandboxDO) per project sandbox. Required unless PX_SANDBOX_PLATFORM=memory. */
+  SANDBOX_DO?: DurableObjectNamespace;
+  /** "memory" runs hosted sandboxes in one isolate's memory (tests and local harnesses only; refused outside test/development). */
+  PX_SANDBOX_PLATFORM?: string;
   /** Comma-separated user ids of platform operators; only they may use `/api/admin/*` (story 16). */
   PX_PLATFORM_OPERATORS?: string;
   /** Comma-separated origins allowed to call with credentials (CORS, CSRF, WebSocket); unset = same origin only. */

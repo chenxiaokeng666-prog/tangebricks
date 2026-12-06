@@ -13,7 +13,7 @@ const OVERLAY_STATES: Record<string, string[]> = {
   sheet: ["default"],
   dialog: ["confirm", "destructive", "data-loss"],
   toast: ["undo", "action", "plain", "error"],
-  inbox: ["one", "queued", "reviewed"],
+  inbox: ["one", "queued", "ask", "below-preview", "reviewed"],
   palette: ["default"],
   diff: ["selectable", "read-only", "disabled"],
   "action-bar": ["default", "disabled"],
@@ -331,7 +331,8 @@ test.describe("overlays", () => {
     await expect(stack).toContainText("1 more waiting in Inbox");
     const top = (await cards.first().boundingBox())!;
     expect(top.x + top.width).toBeGreaterThan(1440 - 40);
-    expect(top.y).toBeLessThan(40);
+    // Story 8.6 review: under the 52px top bar (12px below it), never over its controls.
+    await expect.poll(async () => (await cards.first().boundingBox())!.y).toBe(64);
     await expect(cards.first()).toContainText("Added a step to parse-invoice");
     await expectNoTells(page, "toast and Inbox pop-ups open");
     await expectAxeClean(page);
@@ -351,6 +352,27 @@ test.describe("overlays", () => {
         .first()
         .getByRole("button", { name: /^Dismiss/ })
         .click();
+    await expect(cards).toHaveCount(0);
+
+    // Story 8.6: the first arrival can carry an ask (turning on browser notifications) as the stack's last card.
+    await cell(page, "inbox", "ask").getByRole("button", { name: "Simulate the first agent change" }).click();
+    const ask = stack.locator("[data-slot=inbox-popup-ask]");
+    await expect(cards).toHaveCount(1);
+    await expect(ask).toContainText("Get a browser notification when an agent needs you and this tab is in the background.");
+    await expectNoTells(page, "Inbox pop-up with the notification ask");
+    await expectAxeClean(page);
+    await ask.getByRole("button", { name: "Not now" }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(cell(page, "inbox", "ask").getByRole("status")).toHaveText("Not now.");
+    // Under the preview strip while one shows (37px more).
+    await cell(page, "inbox", "below-preview").getByRole("button", { name: "Place under the preview strip" }).click();
+    await expect.poll(async () => (await cards.first().boundingBox())!.y).toBe(101);
+    await cell(page, "inbox", "below-preview").getByRole("button", { name: "Place under the top bar" }).click();
+    await expect.poll(async () => (await cards.first().boundingBox())!.y).toBe(64);
+    await cards
+      .first()
+      .getByRole("button", { name: /^Dismiss/ })
+      .click();
     await expect(cards).toHaveCount(0);
   });
 
