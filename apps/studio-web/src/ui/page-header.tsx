@@ -1,5 +1,5 @@
 import { Tabs } from "@base-ui/react/tabs";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 
 // Page header (component-specs 8): the title in Inter Display, a one-line description for beginners (a page may hide
@@ -24,11 +24,16 @@ export interface PageHeaderProps {
    * rendered under the header as the tab panel the tabs control (`role="tabpanel"`, labelled by its tab).
    */
   tabs?: { label: string; items: PageHeaderTab[]; value: string; onValueChange: (value: string) => void; panel?: ReactNode };
+  /**
+   * Story 8.9: a ref to the title, which then takes focus from code (tabindex -1, with the focus ring), so a page can
+   * move focus to it when its content is replaced.
+   */
+  titleRef?: Ref<HTMLHeadingElement>;
   /** Layout classes only. */
   className?: string;
 }
 
-export function PageHeader({ title, description, actions, tabs, className }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, tabs, titleRef, className }: PageHeaderProps) {
   const list = tabs ? (
     <Tabs.List aria-label={tabs.label} activateOnFocus className="flex min-w-0 gap-1 border-b border-border-1">
       {tabs.items.map((tab) => (
@@ -53,7 +58,13 @@ export function PageHeader({ title, description, actions, tabs, className }: Pag
     <header data-slot="page-header" className={cn("flex min-w-0 flex-col gap-4", className)}>
       <div className="flex min-w-0 items-start justify-between gap-6">
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="type-h1 text-text-primary">{title}</h1>
+          <h1
+            ref={titleRef}
+            tabIndex={titleRef ? -1 : undefined}
+            className={cn("type-h1 text-text-primary", titleRef && "rounded-xs outline-hidden focus-visible:focus-ring")}
+          >
+            {title}
+          </h1>
           {description ? <p className="type-body text-text-secondary">{description}</p> : null}
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}

@@ -3,10 +3,13 @@
 // exactly one revision, its bricks show in What's in your app with "Try your app" next, and the toast's Undo goes back
 // to the empty picker; once a newer revision lands the toast offers History instead of Undo; Start empty leads to
 // Bricks and lasts the session; a template list that fails and an import that is refused stay inline; a viewer sees the
-// cards disabled with the reason. Axe and the tells run on the picker.
+// cards disabled with the reason. Axe and the tells run on the picker. Review fixes: a project with only an imported
+// integration gets no picker and keeps the integration; Connect your coding agent opens the setup; focus follows the page;
+// the template's toast stays until dismissed.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
+import { IMPORTED_RECORD } from "./import-api-stubs.ts";
 import { e2eAgentOpsWithReview, e2eProjectToken } from "./project-token.ts";
 import { pickTemplate } from "./shell-helpers.ts";
 import { countTells, measureTells } from "./tells.ts";
@@ -80,8 +83,12 @@ test.describe("Story 8.9: Overview for an empty project", () => {
     await pickTemplate(page, "AI Credits SaaS");
     const toast = page.locator('[data-slot="toast"]').filter({ hasText: "Added AI Credits SaaS" });
     await expect(toast).toBeVisible({ timeout: 15_000 });
-    await toast.hover(); // a toast pauses while the pointer is over it
     await expect(view).toHaveAttribute("data-state", "content");
+    // Focus moves to the content Overview's title.
+    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeFocused();
+    // The toast stays until dismissed (well past the usual 5s).
+    await page.waitForTimeout(6_000);
+    await expect(toast).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
     expect(await serverRevisions(page, project)).toEqual([1]);
     await expect(page.getByTestId("overview-contents-bricks")).toHaveAttribute("data-count", "10");
@@ -92,6 +99,7 @@ test.describe("Story 8.9: Overview for an empty project", () => {
     // Undo: back to the revision before, and to the empty picker.
     await toast.getByRole("button", { name: "Undo" }).click();
     await expect(view).toHaveAttribute("data-state", "picker", { timeout: 15_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "What are you building?" })).toBeFocused();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r2");
     expect(await serverRevisions(page, project)).toEqual([2, 1]);
     await expect(toast).toHaveCount(0);
@@ -105,7 +113,6 @@ test.describe("Story 8.9: Overview for an empty project", () => {
     await pickTemplate(page, "B2B Workspace App");
     const toast = page.locator('[data-slot="toast"]').filter({ hasText: "Added B2B Workspace App" });
     await expect(toast).toBeVisible({ timeout: 15_000 });
-    await toast.hover();
     await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
 
     // An agent changes the project: the template's revision is no longer the latest.
@@ -129,20 +136,33 @@ test.describe("Story 8.9: Overview for an empty project", () => {
     expect(await serverRevisions(page, project)).toEqual([2, 1]);
   });
 
-  test("Start empty leads to Bricks and lasts the session; Connect your coding agent goes to the Agents stand-in", async ({ page }) => {
+  test("Start empty leads to Bricks and lasts the session; Connect your coding agent opens the connection setup", async ({ page }) => {
     test.setTimeout(120_000);
     const project = await emptyProject();
     await signIn(page, `/p/${project}/overview`);
     await expect(page.locator(VIEW)).toHaveAttribute("data-state", "picker", { timeout: 15_000 });
 
-    // Connect your coding agent: where the sidebar's Agents item goes (Overview, until the Agents page ships).
+    // Connect your coding agent: a dialog with this project's connection setup (token request, MCP address, client config).
     await page.getByRole("button", { name: "Connect your coding agent" }).click();
-    await expect.poll(() => path(page)).toBe(`/p/${project}/overview`);
+    const dialog = page.getByRole("dialog", { name: "Connect your coding agent" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("connect-agent-setup")).toContainText(`"projectId": "${project}"`);
+    await expect(dialog.getByRole("region", { name: "Claude Code command" })).toContainText(
+      "claude mcp add --transport http tangebricks http://127.0.0.1:4173/mcp",
+    );
+    const axe = await new AxeBuilder({ page }).include('[data-slot="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+    const tells = await measureTells(page, '[data-slot="dialog"]');
+    expect(countTells(tells), tells.map((f) => `${f.tell} ${f.signature} "${f.sample}"`).join("\n")).toEqual({});
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Connect your coding agent" })).toBeFocused();
 
-    // Start empty: the empty Overview that points to Bricks, kept across a reload in this session.
+    // Start empty: the empty Overview that points to Bricks, kept across a reload in this session; focus on its title.
     await page.getByRole("button", { name: "Start empty" }).click();
     const empty = page.getByTestId("overview-empty-state");
     await expect(empty).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeFocused();
     await expect(page.getByTestId("overview-templates")).toHaveCount(0);
     await expectAxeClean(page);
     await expectNoTells(page);
@@ -193,6 +213,24 @@ test.describe("Story 8.9: Overview for an empty project", () => {
     await expectAxeClean(page);
     await expectNoTells(page);
     expect(await serverRevisions(page, project)).toEqual([]);
+  });
+
+  test("a project with only an imported integration gets no template picker and keeps the integration", async ({ page }) => {
+    test.setTimeout(120_000);
+    const project = await emptyProject();
+    const res = await e2eAgentOpsWithReview(project, {
+      summary: "Import API petstore",
+      ops: [{ opId: `ov-empty-int-${RUN}`, type: "set_integration", app: "petstore", integration: IMPORTED_RECORD }],
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    await signIn(page, `/p/${project}/overview`);
+    await expect(page.locator(VIEW)).toHaveAttribute("data-state", "empty", { timeout: 15_000 });
+    await expect(page.getByTestId("overview-empty-state")).toBeVisible();
+    await expect(page.getByTestId("overview-templates")).toHaveCount(0);
+    const detail = await page.request.get(`/api/projects/${project}`);
+    const body = (await detail.json()) as { revision: number; state: { integrations?: Record<string, unknown> } };
+    expect(Object.keys(body.state.integrations ?? {})).toEqual(["petstore"]);
+    expect(body.revision).toBe(1);
   });
 
   test("a viewer sees the template cards disabled with the reason", async ({ browser }) => {

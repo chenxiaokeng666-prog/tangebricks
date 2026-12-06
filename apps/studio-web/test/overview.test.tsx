@@ -13,7 +13,7 @@ import {
 import { sortIssues } from "../src/data/readiness.ts";
 import { StudioShell } from "../src/components/StudioShell.tsx";
 import { invalidateSandboxOnFrame, sandboxKey } from "../src/data/sandbox.ts";
-import { templateBlueprint } from "../src/data/templates.ts";
+import { PROJECT_MOVED, isBlankProject, takeOwnRevision, templateBlueprint } from "../src/data/templates.ts";
 import type { TimelineChange, TimelineDeploy } from "../src/data/timeline.ts";
 import { OverviewPage } from "../src/pages/overview/index.tsx";
 import {
@@ -38,7 +38,7 @@ import type { OpenDeployDetail } from "../src/shell/open-deploy.ts";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
 import type { BlueprintState, StudioOrgRole, StudioValidationIssue } from "../src/types.ts";
-import { Toaster, dismissToast } from "../src/ui/toast.tsx";
+import { TOAST_DURATION, Toaster, dismissToast } from "../src/ui/toast.tsx";
 import { useLiveProjectSync } from "../src/useLiveProjectSync.ts";
 
 // Story 8.8: Overview for a project with content, its units. The next action's fixed priority over every combination,
@@ -809,6 +809,26 @@ describe("Story 8.9: the template picker's logic", () => {
     expect(templateExtras({ entities: [], workflows: [] })).toBe("");
   });
 
+  it("review fix 1: counts as blank only what a template's replace would wipe nothing of", () => {
+    const blank = { project: "acme", identity: "stub", bricks: [], entities: [], workflows: [], secretRefs: [], metadata: {} };
+    expect(isBlankProject(blank)).toBe(true);
+    expect(isBlankProject({ ...blank, metadata: { layout: {}, viewport: { x: 0, y: 0, zoom: 1 }, catalogVersion: "1" } } as never)).toBe(true);
+    expect(isBlankProject(null)).toBe(false);
+    for (const filled of [
+      { bricks: [{ id: "core-auth" }] },
+      { entities: [{ name: "t" }] },
+      { workflows: [{ id: "w" }] },
+      { secretRefs: [{ ref: "sec_1" }] },
+      { integrations: { petstore: {} } },
+      { assets: { "index.html": "<p>hi</p>" } },
+      { identity: "core-auth" },
+      { metadata: { displayName: "My app" } },
+      { metadata: { description: "Notes" } },
+    ]) {
+      expect(isBlankProject({ ...blank, ...filled } as never), JSON.stringify(filled)).toBe(false);
+    }
+  });
+
   it("imports the blueprint the old preset buttons sent, else the server's", () => {
     expect(templateBlueprint({ id: "ai-credits-saas" })).toBe(PRESET_BLUEPRINTS["ai-credits-saas"]);
     const server = { ...blueprint, project: "new-one" } as BlueprintState;
@@ -846,14 +866,22 @@ describe("Story 8.9: an empty project's Overview", () => {
   interface PickerApi {
     templatesFail?: boolean;
     importStatus?: number;
+    /** The revisions list fails (the store update after a change then waits for the frame). */
+    revisionsFail?: boolean;
+    /** What the project read just before the import answers, instead of the server's own revision and state. */
+    detail?: { revision?: number; state?: BlueprintState };
   }
 
   function mockPickerApi(api: PickerApi = {}) {
     const calls: Array<{ url: string; body: unknown }> = [];
     let revision = 0;
+    let serverState: BlueprintState = empty;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (init?.method === "POST") calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith("/api/projects/acme")) {
+        return json({ project: "acme", revision: api.detail?.revision ?? revision, state: api.detail?.state ?? serverState, semanticHash: "h" });
+      }
       if (url.endsWith("/api/templates")) {
         if (api.templatesFail) return json({ error: { code: "INTERNAL_ERROR", message: "boom" } }, 500);
         return json({ templates: TEMPLATES });
@@ -861,13 +889,16 @@ describe("Story 8.9: an empty project's Overview", () => {
       if (url.endsWith("/import")) {
         if (api.importStatus) return json({ error: { code: "VALIDATION_FAILED", issues: [{ code: "X", message: "The bundle is broken" }] } }, api.importStatus);
         revision += 1;
+        serverState = applied;
         return json({ project: "acme", revision, parentRevision: revision - 1, state: applied, readiness: { ready: true, needs: [] } });
       }
       if (url.endsWith("/revert")) {
         revision += 1;
+        serverState = empty;
         return json({ project: "acme", revision, parentRevision: revision - 1, state: empty, semanticHash: "h", readiness: { ready: true, needs: [] } });
       }
       if (url.includes("/revisions?limit=50")) {
+        if (api.revisionsFail) return json({ error: { code: "INTERNAL_ERROR", message: "boom" } }, 500);
         return json({
           revisions: Array.from({ length: revision }, (_, i) => ({
             revision: revision - i,
@@ -937,9 +968,21 @@ describe("Story 8.9: an empty project's Overview", () => {
         .map((li) => li.textContent),
     ).toEqual(["multi-workspace", "Sign-in", "credit-wallet"]);
     expect(screen.queryByTestId("overview-status")).toBeNull();
-    // Connect your coding agent goes where the sidebar's Agents item goes (a stand-in for the Agents page).
+    // Review fix 3: Connect your coding agent opens the connection setup, with this project's values; never a no-op.
     fireEvent.click(screen.getByRole("button", { name: "Connect your coding agent" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/p/acme/overview"));
+    const dialog = await screen.findByRole("dialog", { name: "Connect your coding agent" });
+    const setup = within(dialog).getByTestId("connect-agent-setup");
+    expect(setup.textContent).toContain("POST /api/orgs/org_1/mcp-tokens");
+    expect(setup.textContent).toContain('"projectId": "acme"');
+    expect(within(dialog).getByRole("region", { name: "Claude Code command" }).textContent).toMatch(
+      /^claude mcp add --transport http tangebricks http:\/\/[^ ]+\/mcp --header "Authorization: Bearer \$STUDIO_MCP_TOKEN"$/,
+    );
+    expect(within(dialog).getByRole("region", { name: "MCP client config" }).textContent).toContain("Bearer ${STUDIO_MCP_TOKEN}");
+    expect(setup.textContent).not.toMatch(/px_mcp_/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.state.location.pathname).toBe("/p/acme/overview");
+    expect(state()).toBe("picker");
   });
 
   it("Start empty shows the empty Overview that leads to Bricks, and the choice lasts the session", async () => {
@@ -1030,5 +1073,141 @@ describe("Story 8.9: an empty project's Overview", () => {
     expect(document.getElementById(ids[ids.length - 1] ?? "")?.textContent).toBe("Viewers can't apply templates. Ask an owner, admin or builder.");
     fireEvent.click(card);
     expect(calls).toHaveLength(0);
+  });
+
+  // Review fix 1: the picker never offers to replace something a template would wipe.
+  it("does not offer the picker for a project with only an imported integration, and keeps the integration", async () => {
+    const withIntegration = { ...empty, integrations: { petstore: { app: "petstore" } } } as unknown as BlueprintState;
+    signInAs("owner", withIntegration, 1);
+    const calls = mockPickerApi();
+    renderWithToaster();
+    expect(await screen.findByTestId("overview-empty-state")).toBeDefined();
+    expect(screen.queryByTestId("overview-templates")).toBeNull();
+    expect(calls.filter((c) => c.url.endsWith("/import"))).toHaveLength(0);
+    expect(useStudioStore.getState().projectState?.integrations).toEqual({ petstore: { app: "petstore" } });
+  });
+
+  it("refuses in plain words, with no import, when the project moved or filled since the picker showed it", async () => {
+    signInAs("owner", empty, 0);
+    const calls = mockPickerApi({ detail: { revision: 3 } });
+    renderWithToaster();
+    fireEvent.click(await screen.findByRole("button", { name: "AI Credits SaaS" }));
+    const error = await screen.findByTestId("overview-template-error");
+    expect(error.textContent).toContain(PROJECT_MOVED);
+    expect(error.querySelector("details")).toBeNull();
+    expect(calls.filter((c) => c.url.endsWith("/import"))).toHaveLength(0);
+    cleanup();
+    vi.restoreAllMocks();
+
+    signInAs("owner", empty, 0);
+    const filled = mockPickerApi({
+      detail: { revision: 0, state: { ...empty, secretRefs: [{ targetKind: "brick", targetId: "x", secretName: "K", ref: "sec_1" }] } as never },
+    });
+    renderWithToaster();
+    fireEvent.click(await screen.findByRole("button", { name: "AI Credits SaaS" }));
+    expect((await screen.findByTestId("overview-template-error")).textContent).toContain(PROJECT_MOVED);
+    expect(filled.filter((c) => c.url.endsWith("/import"))).toHaveLength(0);
+  });
+
+  // Review fix 2: a store update that can't happen never turns a done change into an error.
+  it("an apply whose revisions list fails still succeeds: no error, no second apply, and the frame brings the content", async () => {
+    signInAs("owner", empty, 0);
+    const calls = mockPickerApi({ revisionsFail: true });
+    renderWithToaster();
+    fireEvent.click(await screen.findByRole("button", { name: "AI Credits SaaS" }));
+    expect(await screen.findByText("Added AI Credits SaaS")).toBeDefined();
+    expect(screen.queryByTestId("overview-template-error")).toBeNull();
+    // The store waits for the frame: the cards stay disabled, so no second template can go in.
+    const other = screen.getByRole("button", { name: "B2B Workspace App" });
+    expect(other.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(other);
+    expect(calls.filter((c) => c.url.endsWith("/import"))).toHaveLength(1);
+    act(() => {
+      useStudioStore.getState().applyIncomingRevision({
+        type: "revision",
+        project: "acme",
+        revision: 1,
+        parentRevision: 0,
+        author: { type: "human", id: "usr_1" },
+        ops: [{ opId: "o1", type: "add_workflow", workflow: { id: "wf-1", name: "Charge credits", nodes: [], edges: [] } }],
+      } as never);
+    });
+    await waitFor(() => expect(state()).toBe("content"));
+  });
+
+  it("an Undo whose revisions list fails still goes back, with no error toast", async () => {
+    signInAs("owner", empty, 0);
+    const calls = mockPickerApi();
+    renderWithToaster();
+    fireEvent.click(await screen.findByRole("button", { name: "AI Credits SaaS" }));
+    await waitFor(() => expect(state()).toBe("content"));
+    vi.restoreAllMocks();
+    const failing = mockPickerApi({ revisionsFail: true });
+    fireEvent.click(await screen.findByTestId("overview-template-undo"));
+    await waitFor(() => expect(failing.filter((c) => c.url.endsWith("/revert"))).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText("Added AI Credits SaaS")).toBeNull());
+    expect(screen.queryByText(/Couldn't undo/)).toBeNull();
+    expect(calls.filter((c) => c.url.endsWith("/revert"))).toHaveLength(0);
+  });
+
+  it("applies a revision once, whether its frame arrives before or after the store takes it", async () => {
+    const frame = {
+      type: "revision",
+      project: "acme",
+      revision: 1,
+      parentRevision: 0,
+      author: { type: "human", id: "usr_1" },
+      ops: [{ opId: "o1", type: "add_workflow", workflow: { id: "wf-1", name: "Charge credits", nodes: [], edges: [] } }],
+    } as never;
+    const result = { revision: 1, state: { ...empty, workflows: [{ id: "wf-1", name: "Charge credits", nodes: [], edges: [] }] } as unknown as BlueprintState };
+
+    // The frame first, then the answer.
+    signInAs("owner", empty, 0);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ revisions: [{ revision: 1, parentRevision: 0, author: { type: "human", id: "usr_1" }, summary: "", semanticHash: "h", createdAt: "", ops: [] }] }),
+    );
+    useStudioStore.getState().applyIncomingRevision(frame);
+    await takeOwnRevision("acme", result);
+    expect(useStudioStore.getState().projectState?.workflows).toHaveLength(1);
+    useStudioStore.getState().applyIncomingRevision(frame);
+    expect(useStudioStore.getState().projectState?.workflows).toHaveLength(1);
+
+    // The answer first, then the frame.
+    signInAs("owner", empty, 0);
+    await takeOwnRevision("acme", result);
+    expect(useStudioStore.getState()).toMatchObject({ currentRevision: 1 });
+    useStudioStore.getState().applyIncomingRevision(frame);
+    expect(useStudioStore.getState().projectState?.workflows).toHaveLength(1);
+  });
+
+  // Review fix 4: focus follows the page.
+  it("moves focus to the content Overview's title after apply, the picker's after Undo, and the page title after Start empty", async () => {
+    signInAs("owner", empty, 0);
+    mockPickerApi();
+    renderWithToaster();
+    fireEvent.click(await screen.findByRole("button", { name: "AI Credits SaaS" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Overview" })));
+    fireEvent.click(await screen.findByTestId("overview-template-undo"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "What are you building?" })));
+    fireEvent.click(screen.getByRole("button", { name: "Start empty" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Overview" })));
+    expect(screen.getByTestId("overview-empty-state")).toBeDefined();
+  });
+
+  // Review fix 5: the template's toast stays until dismissed.
+  it("keeps the Added toast past the usual 5s, until its close button", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signInAs("owner", empty, 0);
+    mockPickerApi();
+    renderWithToaster();
+    fireEvent.click(await screen.findByRole("button", { name: "AI Credits SaaS" }));
+    const message = await screen.findByText("Added AI Credits SaaS");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TOAST_DURATION * 3);
+    });
+    expect(message.isConnected).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByText("Added AI Credits SaaS")).toBeNull());
+    vi.useRealTimers();
   });
 });

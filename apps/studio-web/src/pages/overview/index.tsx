@@ -1,6 +1,6 @@
 import { CubeIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { describeError } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useApprovals } from "../../data/approvals.ts";
@@ -9,10 +9,11 @@ import { useCan } from "../../data/permissions.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { useReadinessIssues } from "../../data/readiness.ts";
 import { useSandbox } from "../../data/sandbox.ts";
+import { isBlankProject } from "../../data/templates.ts";
 import { useTimeline } from "../../data/timeline.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
 import { openDeploy } from "../../shell/open-deploy.ts";
-import { inboxCount, sidebarTarget } from "../../shell/sidebar-items.ts";
+import { inboxCount } from "../../shell/sidebar-items.ts";
 import { useStudioStore } from "../../store.ts";
 import type { StudioValidationIssue } from "../../types.ts";
 import { Callout } from "../../ui/callout.tsx";
@@ -33,7 +34,8 @@ import { TemplatePicker } from "./templates.tsx";
 // then never tried, then changes not live, then nothing), the revision rail, Needs attention with Fix jumps, What's in
 // your app and Recent activity. Everything comes from react-query hooks and store selectors in src/data/, which the
 // project WebSocket keeps fresh (Overview handles no frames of its own and never polls). An empty project shows story
-// 8.9's template picker ("What are you building?"), or, once the person chose "Start empty" this session, a teaching
+// 8.9's template picker ("What are you building?") when it is blank, or, once the person chose "Start empty" this session
+// (or when it holds something a template would overwrite), a teaching
 // empty state that leads to Bricks.
 
 /** How often the ages ("5 min ago") are worked out again; a clock, not a data poll. */
@@ -66,6 +68,16 @@ export function OverviewPage({ project }: { project: string }) {
   // Story 8.9: "Start empty" for this project, this session (state.ts keeps it in sessionStorage).
   const [startEmpty, setStartEmpty] = useState<{ project: string; chosen: boolean }>(() => ({ project, chosen: choseStartEmpty(project) }));
   const startedEmpty = startEmpty.project === project ? startEmpty.chosen : choseStartEmpty(project);
+  // Review fix 4: which view shows, and where focus goes when it is replaced: the content Overview's title after a
+  // template goes in, the picker's after its Undo, the empty state's page title after Start empty.
+  const view = !projectState ? "loading" : isBlankProject(projectState) && !startedEmpty ? "picker" : isEmptyProject(projectState) ? "empty" : "content";
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [focusWanted, setFocusWanted] = useState<"picker" | "empty" | "content" | null>(null);
+  useEffect(() => {
+    if (focusWanted === null || focusWanted !== view) return;
+    titleRef.current?.focus();
+    setFocusWanted(null);
+  }, [focusWanted, view]);
 
   const issues = useReadinessIssues();
   const proposals = useProposals(project);
@@ -174,7 +186,7 @@ export function OverviewPage({ project }: { project: string }) {
     else if (id.startsWith("deploy:")) void navigate({ to: "/p/$project/history", params: { project }, search: { ...search, deploy: id.slice(7) } });
   };
 
-  const header = <PageHeader title="Overview" description="Where your app stands and what to do next." />;
+  const header = <PageHeader titleRef={titleRef} title="Overview" description="Where your app stands and what to do next." />;
 
   if (!projectState) {
     return (
@@ -188,22 +200,27 @@ export function OverviewPage({ project }: { project: string }) {
     );
   }
 
-  if (isEmptyProject(projectState) && !startedEmpty) {
+  // Review fix 1: the picker's import replaces the whole blueprint, so it shows only for a blank project. One with
+  // integrations, secret bindings, assets, an identity or a name but no bricks, tables or workflows gets the empty state.
+  if (view === "picker") {
     return (
       <TemplatePicker
         project={project}
         search={search}
-        // Connecting an agent lives on the Agents page, a stand-in until epic 11: go where the sidebar's Agents item goes.
-        onConnectAgent={() => navigateToTarget(navigate, sidebarTarget("agents", { project, org: orgId ?? "", env }))}
+        orgId={orgId}
+        titleRef={titleRef}
         onStartEmpty={() => {
           rememberStartEmpty(project);
           setStartEmpty({ project, chosen: true });
+          setFocusWanted("empty");
         }}
+        onApplied={() => setFocusWanted("content")}
+        onUndone={() => setFocusWanted("picker")}
       />
     );
   }
 
-  if (isEmptyProject(projectState)) {
+  if (view === "empty") {
     return (
       <div data-testid="view-overview" data-state="empty" className="flex min-w-0 flex-col gap-6">
         {header}

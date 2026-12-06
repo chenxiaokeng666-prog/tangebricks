@@ -39,7 +39,7 @@ export interface ToastOptions {
   /**
    * The toast's own control in place of Undo, rendered live for the toast's lifetime, so it can follow the page's state
    * (story 8.9: Undo while the change is the latest, then a link to History). Build it from `ui/` (a dense Button or a
-   * Link); `dismiss` closes the toast.
+   * Link); `dismiss` closes the toast. Such a toast stays until dismissed (its close button, or `dismiss`).
    */
   action?: (dismiss: () => void) => ReactNode;
 }
@@ -96,9 +96,14 @@ function ToastCard({ id, message, description, undo, undoLabel = "Undo", tone = 
   );
 }
 
-/** Shows a toast for the result of the user's own action; returns its id. */
+/**
+ * Shows a toast for the result of the user's own action; returns its id. A toast with its own `action` (story 8.9 review:
+ * a template's Undo) stays until it is dismissed, with its close button; every other toast lasts TOAST_DURATION.
+ */
 export function toast(message: string, options: ToastOptions = {}): string | number {
-  return sonnerToast.custom((id) => <ToastCard id={id} message={message} {...options} />, { duration: TOAST_DURATION });
+  return sonnerToast.custom((id) => <ToastCard id={id} message={message} {...options} />, {
+    duration: options.action ? Number.POSITIVE_INFINITY : TOAST_DURATION,
+  });
 }
 
 /** Closes one toast, or every toast. */

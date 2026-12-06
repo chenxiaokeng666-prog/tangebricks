@@ -1,5 +1,6 @@
 import { ArrowCounterClockwiseIcon, FileIcon, RobotIcon } from "@phosphor-icons/react";
 import { useState } from "react";
+import type { Ref } from "react";
 import type { StarterTemplate } from "../../api.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useCan } from "../../data/permissions.ts";
@@ -12,6 +13,7 @@ import { ErrorState } from "../../ui/error-state.tsx";
 import { Link } from "../../ui/link.tsx";
 import { PageHeader } from "../../ui/page-header.tsx";
 import { toast } from "../../ui/toast.tsx";
+import { ConnectAgentDialog } from "./connect-agent.tsx";
 import { brickNames, templateExtras } from "./state.ts";
 
 // Story 8.9 (EXPERIENCE.md Overview, empty project; J1): "What are you building?" An empty project offers the starter
@@ -19,33 +21,55 @@ import { brickNames, templateExtras } from "./state.ts";
 // "Connect your coding agent" and "Start empty". Picking a template applies it as one revision through the import
 // endpoint; a toast says "Added <name>" with Undo, which goes back to the revision before for as long as the template's
 // revision is the latest, and becomes a link to History once something newer lands (never a silent multi-revert).
+// Review fixes: the picker shows only for a blank project (index.tsx, data/templates.ts `isBlankProject`), and the apply
+// re-reads the project first; "Connect your coding agent" opens the connection setup; focus moves with the page.
 
 type Search = { env?: "production" | "sandbox" };
 
 export interface TemplatePickerProps {
   project: string;
   search: Search;
-  onConnectAgent: () => void;
+  orgId: string | null;
+  /** The page title's ref, so the page can move focus to it. */
+  titleRef?: Ref<HTMLHeadingElement>;
   onStartEmpty: () => void;
+  /** A template went in (the content Overview follows). */
+  onApplied: () => void;
+  /** The template's Undo went through (the picker comes back). */
+  onUndone: () => void;
 }
 
-export function TemplatePicker({ project, search, onConnectAgent, onStartEmpty }: TemplatePickerProps) {
+export function TemplatePicker({ project, search, orgId, titleRef, onStartEmpty, onApplied, onUndone }: TemplatePickerProps) {
   const templates = useTemplates();
   const apply = useApplyTemplate(project);
   const gate = useCan("apply_template");
   const catalog = useStudioStore((s) => s.catalog);
+  const currentRevision = useStudioStore((s) => s.currentRevision);
   // What was picked last: the card that shows "Adding", and what Try again sends again.
   const [picked, setPicked] = useState<StarterTemplate | null>(null);
+  // The revision a template made, until the store shows it: no second template can go in meanwhile.
+  const [applied, setApplied] = useState<number | null>(null);
+  const [connecting, setConnecting] = useState(false);
 
   const pick = async (template: StarterTemplate) => {
     setPicked(template);
     try {
-      const result = await apply.mutateAsync(template);
+      const result = await apply.mutateAsync({ template, seenRevision: useStudioStore.getState().currentRevision });
+      setApplied(result.revision);
+      onApplied();
       const before = result.parentRevision ?? result.revision - 1;
       toast(`Added ${template.name}`, {
         description: "Your app now has its bricks, data tables and workflows.",
         action: (dismiss) => (
-          <TemplateUndo project={project} search={search} revision={result.revision} before={before} name={template.name} dismiss={dismiss} />
+          <TemplateUndo
+            project={project}
+            search={search}
+            revision={result.revision}
+            before={before}
+            name={template.name}
+            dismiss={dismiss}
+            onUndone={onUndone}
+          />
         ),
       });
     } catch {
@@ -54,11 +78,13 @@ export function TemplatePicker({ project, search, onConnectAgent, onStartEmpty }
   };
 
   const failure = apply.error ? describeError(apply.error) : null;
-  const busyReason = apply.isPending && picked ? `Studio is adding ${picked.name}.` : null;
+  const opening = applied !== null && currentRevision < applied;
+  const busyReason = picked && (apply.isPending || opening) ? `Studio is adding ${picked.name}.` : null;
 
   return (
     <div data-testid="view-overview" data-state="picker" className="flex min-w-0 flex-col gap-6">
       <PageHeader
+        titleRef={titleRef}
         title="What are you building?"
         description="Start from a template. It adds the bricks, data tables and workflows that kind of app needs, as one change you can undo."
       />
@@ -133,13 +159,14 @@ export function TemplatePicker({ project, search, onConnectAgent, onStartEmpty }
       </section>
 
       <section aria-label="Other ways to start" className="flex min-w-0 flex-wrap items-center gap-3">
-        <Button icon={RobotIcon} onClick={onConnectAgent} data-testid="overview-connect-agent">
+        <Button icon={RobotIcon} onClick={() => setConnecting(true)} data-testid="overview-connect-agent">
           Connect your coding agent
         </Button>
         <Button icon={FileIcon} onClick={onStartEmpty} data-testid="overview-start-empty">
           Start empty
         </Button>
       </section>
+      <ConnectAgentDialog open={connecting} onOpenChange={setConnecting} project={project} orgId={orgId} />
     </div>
   );
 }
@@ -153,13 +180,14 @@ interface TemplateUndoProps {
   before: number;
   name: string;
   dismiss: () => void;
+  onUndone: () => void;
 }
 
 /**
  * The toast's control. Undo while the template's revision is still the latest; once something newer lands, a link to
  * History, where the person can see what came after it and choose. A refused Undo says why in its own toast.
  */
-function TemplateUndo({ project, search, revision, before, name, dismiss }: TemplateUndoProps) {
+function TemplateUndo({ project, search, revision, before, name, dismiss, onUndone }: TemplateUndoProps) {
   const latest = useStudioStore((s) => (s.activeProjectId === project ? s.currentRevision : null));
   const revert = useRevert(project);
   // Superseded: a newer revision landed (or another project is open). Before the store has caught up with the
@@ -182,14 +210,18 @@ function TemplateUndo({ project, search, revision, before, name, dismiss }: Temp
       loading={revert.isPending}
       data-testid="overview-template-undo"
       onClick={async () => {
+        let result;
         try {
-          const result = await revert.mutateAsync({ targetRevision: before, baseRevision: revision });
-          await takeOwnRevision(project, result);
-          dismiss();
+          result = await revert.mutateAsync({ targetRevision: before, baseRevision: revision });
         } catch (error) {
           dismiss();
           toast(`Couldn't undo adding ${name}`, { description: describeError(error).text, tone: "error" });
+          return;
         }
+        // The revert happened: updating the store never fails it (the frame brings it otherwise).
+        await takeOwnRevision(project, result);
+        dismiss();
+        onUndone();
       }}
     >
       Undo

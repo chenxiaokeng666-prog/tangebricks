@@ -33,6 +33,10 @@ test.describe("A starter template applied from the empty project's Overview, wit
 
     // 2. Apply stripe-discord-ops from its card: What's in your app lists its bricks and data table
     await pickTemplate(page, "Stripe + Discord Ops & Google Calendar Sync");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1", { timeout: 15_000 });
+    // A reload reads the project from the server: what follows proves the template and its layout were stored there.
+    await page.reload();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
     await expect(page.getByTestId("overview-contents")).toBeVisible();
     // seven bricks, five of them named, and a link to all of them
