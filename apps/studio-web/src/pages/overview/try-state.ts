@@ -43,7 +43,8 @@ export interface TryView {
   failedStep: string | null;
 }
 
-const COPY: Record<string, { title: string; running: string; done: string; skipped: string }> = {
+/** A step's copy. With `serverSummary`, a finished step says the server's own sentence (it says what was found). */
+const COPY: Record<string, { title: string; running: string; done: string; skipped: string; serverSummary?: true }> = {
   build: {
     title: "Build your app",
     running: "Studio turns your bricks, data tables and workflows into one app.",
@@ -86,6 +87,15 @@ const COPY: Record<string, { title: string; running: string; done: string; skipp
     done: "Your data tables are ready.",
     skipped: "Your app declares no data tables, so there was nothing to add.",
   },
+  // Story 8.12: a template's sample rows, written on the sandbox's first deploy. Whether they were added, left alone
+  // (your data comes first) or refused, the server's summary says which and why.
+  sample_data: {
+    title: "Add sample data",
+    running: "Studio adds the template's sample rows to your app's data.",
+    done: "The template's sample rows are in your app.",
+    skipped: "No sample rows were added.",
+    serverSummary: true,
+  },
 };
 
 /** A step name Studio has no copy for, read as words ("cron_triggers" becomes "Cron triggers"). */
@@ -105,6 +115,8 @@ export function stepCopy(step: Pick<SandboxLastDeployStepPayload, "stepName" | "
   }
   const fill = (text: string) => text.replace("{name}", name);
   if (step.status === "running") return { title: copy.title, sentence: fill(copy.running) };
+  const summary = step.summary?.trim();
+  if (copy.serverSummary && summary && (step.status === "skipped" || step.status === "succeeded")) return { title: copy.title, sentence: summary };
   if (step.status === "skipped") return { title: copy.title, sentence: fill(copy.skipped) };
   if (step.status === "failed") return { title: copy.title, sentence: `${copy.title} didn't finish.` };
   return { title: copy.title, sentence: fill(copy.done) };

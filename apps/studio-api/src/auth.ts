@@ -11,6 +11,7 @@ import { ensureStudioD1Schema } from "./blueprint-do.ts";
 import type { AuthorAttribution, StudioApiEnv } from "./blueprint-do.ts";
 import { recordStudioOnboardingEvent } from "./security/token-vault.ts";
 import { instantiateStarterTemplateForProject } from "./templates.ts";
+import { recordProjectTemplate } from "./template-sample-data.ts";
 
 export type StudioOrgRole = "owner" | "admin" | "builder" | "viewer";
 export type StudioOrgRoleInput = StudioOrgRole | "editor";
@@ -1911,6 +1912,13 @@ export function createStudioAuthAndOrgRoutes(): Hono<{ Bindings: StudioApiEnv }>
           body: JSON.stringify({ project: projectSlug, orgId }),
         });
       }
+    }
+
+    // Story 8.12: a project made from a template gets the template's sample rows on its first sandbox deploy.
+    if (templateInst) {
+      await recordProjectTemplate(db, projectSlug, templateInst.templateId, initialRevision, nowIso).catch((error: unknown) =>
+        console.error("project template not recorded:", error instanceof Error ? error.message : error),
+      );
     }
 
     const effectiveSource = templateInst ? "template" : parsed.success && parsed.data.source ? parsed.data.source : "blank";

@@ -179,6 +179,7 @@ import type {
   TokenResolver,
 } from "./security/token-vault.ts";
 import { STARTER_TEMPLATES, getStarterTemplate, instantiateStarterTemplateForProject, listStarterTemplates } from "./templates.ts";
+import { loadProjectTemplate, recordProjectTemplate, seedSandboxSampleData } from "./template-sample-data.ts";
 import type { StarterTemplateDescriptor, StarterTemplateId } from "./templates.ts";
 import {
   BETA_PARTNER_TYPES,
@@ -2699,6 +2700,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         explicitTemplate ??
         getStarterTemplate(sourceStr.startsWith("presets/") ? sourceStr.slice("presets/".length) : sourceStr) ??
         (typeof bundleRec.project === "string" ? getStarterTemplate(bundleRec.project) : undefined);
+      // Story 8.12: the template this blueprint now comes from (only one the caller named), for its sandbox sample rows.
+      // An import that names none replaced the blueprint with something else, so the record goes.
+      await recordProjectTemplate(
+        c.env.STUDIO_DB,
+        project,
+        explicitTemplate?.id ?? null,
+        typeof resultBody.revision === "number" ? resultBody.revision : null,
+        new Date().toISOString(),
+      ).catch((error: unknown) => console.error("project template not recorded:", error instanceof Error ? error.message : error));
       await recordStudioOnboardingEvent(c.env.STUDIO_DB, {
         orgId: authz.orgId,
         projectId: project,
@@ -13339,6 +13349,22 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
               : { action: "unchanged", status: "skipped", summary: "The app declares no data tables" },
             clock(),
           );
+
+          // Story 8.12: a template project's sandbox gets the template's sample rows, once per table in the life of its
+          // database (template-sample-data.ts). Seeding never fails the deploy; a refusal is this step's own summary.
+          const sampleTemplateId = await loadProjectTemplate(db, project);
+          if (sampleTemplateId) {
+            const sampleStep = reporter.begin("sample_data", "sample_data", sampleTemplateId);
+            sampleStep.start(clock());
+            const seeded = await seedSandboxSampleData({
+              templateId: sampleTemplateId,
+              entities: current.state.entities ?? [],
+              readDb: liveProvisionedSandbox.rawD1,
+              writeDb: liveProvisionedSandbox.d1Binding,
+              nowIso: new Date(clock()).toISOString(),
+            });
+            reporter.finish(sampleStep.stepOrder, { action: seeded.action, status: seeded.status, summary: seeded.summary }, clock());
+          }
         }
 
         await db
