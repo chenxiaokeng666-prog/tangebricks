@@ -22,7 +22,7 @@ export interface StructuredLogsFilterState {
   liveTail: boolean;
 }
 
-export const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
+const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
   env: "preview",
   level: "all",
   workspaceId: "",
@@ -36,7 +36,6 @@ export const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
 
 type DataSubTab = "schema" | "browser" | "ledger";
 type RunsDrawerTab = "runs" | "logs";
-type HealthWindow = "1h" | "24h" | "7d";
 
 /** The environments a page can be viewed in (AD-2: `?env=`, Preview when omitted). */
 type StudioEnvironment = "preview" | "production" | "sandbox";
@@ -57,9 +56,6 @@ export interface StudioView {
   drawerTab: RunsDrawerTab;
   /** Workflows page: the structured logs facets (`logEnv`, `logLevel`, ...). */
   logFilters: StructuredLogsFilterState;
-  /** Overview page: the backend health panel (`healthEnv`, `healthWindow`). */
-  healthEnv: "preview" | "production";
-  healthWindow: HealthWindow;
   /** Any page: the slug the "+ New Project" button uses (`newProject`). */
   newProject: string;
   /**
@@ -92,8 +88,6 @@ export const DEFAULT_VIEW: StudioView = {
   browserTable: "",
   drawerTab: "runs",
   logFilters: DEFAULT_LOG_FILTERS,
-  healthEnv: "preview",
-  healthWindow: "1h",
   newProject: "",
   inboxItem: "",
   inboxShow: "pending",
@@ -135,11 +129,8 @@ const commonSearch = {
 
 export const pageSearchSchema = z.object(commonSearch);
 
-export const overviewSearchSchema = z.object({
-  ...commonSearch,
-  healthEnv: choice(["preview", "production"], "preview"),
-  healthWindow: choice(["1h", "24h", "7d"], "1h"),
-});
+/** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
+export const overviewSearchSchema = z.object(commonSearch);
 
 export const dataSearchSchema = z.object({
   ...commonSearch,
@@ -332,10 +323,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     environment: env === "production" || env === "sandbox" ? env : "preview",
     newProject: search.newProject ?? "",
   };
-  if (nav === "overview") {
-    view.healthEnv = search.healthEnv === "production" ? "production" : "preview";
-    view.healthWindow = search.healthWindow === "24h" || search.healthWindow === "7d" ? search.healthWindow : "1h";
-  } else if (nav === "data") {
+  if (nav === "data") {
     view.dataTab = search.tab === "browser" || search.tab === "ledger" ? search.tab : "schema";
     view.browserWorkspace = search.ws ?? "";
     view.browserTable = search.browse ?? "";
@@ -412,10 +400,7 @@ export function hrefForState(state: StudioNavigationState): string | null {
     const base = `/p/${enc(state.activeProjectId)}`;
     const selection = state.selection;
     path = `${base}/${nav}`;
-    if (nav === "overview") {
-      put("healthEnv", state.view.healthEnv === "production" ? "production" : null);
-      put("healthWindow", state.view.healthWindow !== "1h" ? state.view.healthWindow : null);
-    } else if (nav === "bricks") {
+    if (nav === "bricks") {
       if (selection?.kind === "brick") path = `${base}/bricks/${enc(selection.id)}`;
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;

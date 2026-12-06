@@ -88,12 +88,13 @@ test("Story 7.10: errors and readiness needs read as sentences on every page; no
   await expectNoBareCodes(page, "the environment menu");
   await closeMenu(page);
 
-  // Overview's readiness list: sentences, the code only under Details (its data-testid keeps the code).
+  // Overview's Needs attention (story 8.8): sentences with one Fix each, the code only under Details (its data-testid
+  // keeps the code).
   await page.getByTestId("sidebar-item-overview").click();
   await expect(page.getByTestId("view-overview")).toBeVisible();
   const brickNeed = page.getByTestId("readiness-need-MISSING_CAPABILITY_PROVIDER").first();
-  await expect(brickNeed).toContainText("The checkout-gateway brick needs another brick that provides");
-  await expect(brickNeed.getByRole("button")).toContainText("Open the brick");
+  await expect(brickNeed).toContainText("The checkout-gateway brick needs another brick.");
+  await expect(brickNeed.getByRole("button", { name: "Fix" })).toBeVisible();
   await expect(brickNeed.locator("details")).not.toHaveAttribute("open", "");
   await expect(page.getByTestId("readiness-need-no_trigger")).toContainText('The workflow "Empty" has no trigger.');
 

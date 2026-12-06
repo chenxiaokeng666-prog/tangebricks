@@ -387,7 +387,8 @@ export interface StudioState {
   setIssuesDrawerOpen: (open: boolean) => void;
   toggleIssuesDrawer: () => void;
   setHighlightedInspectorField: (field: string | null) => void;
-  jumpToValidationIssue: (issue: StudioValidationIssue) => void;
+  /** `navigate: false` when the caller opens the issue's page through the router itself (Overview's Fix, story 8.8). */
+  jumpToValidationIssue: (issue: StudioValidationIssue, options?: { navigate?: boolean }) => void;
   setDirtyTarget: (dirty: DirtyTargetState | null) => void;
   setPendingConflict: (conflict: PendingConflictState | null) => void;
   resolvePendingConflict: (
@@ -606,6 +607,12 @@ function computeProposalReviewPreview(
 }
 
 /** Story 7.8: asks the router (through the bridge in navigation.ts) for the URL of what the store now shows. */
+/** The same thing selected: the same kind and id (and workflow, for a step, when both name one). */
+function sameSelectedThing(a: StudioSelection | null, b: StudioSelection | null): boolean {
+  if (!a || !b) return a === b;
+  return a.kind === b.kind && a.id === b.id && (!a.workflowId || !b.workflowId || a.workflowId === b.workflowId);
+}
+
 function navigate(options?: StudioNavigateOptions): void {
   navigateStudio(useStudioStore.getState(), options);
 }
@@ -818,6 +825,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   selectItem: (selection, navigateTo, options) => {
     set((state) => ({
       selection,
+      // Story 8.8 review fix 4: a field highlighted by a Fix belongs to what was selected then; another selection clears it.
+      ...(sameSelectedThing(state.selection, selection) ? {} : { highlightedInspectorField: null }),
       rightDockOpen: selection ? true : state.rightDockOpen,
       activeNav: navigateTo ?? state.activeNav,
       activeWorkflowId:
@@ -869,7 +878,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setHighlightedInspectorField: (highlightedInspectorField) => set({ highlightedInspectorField }),
 
-  jumpToValidationIssue: (issue) => {
+  jumpToValidationIssue: (issue, options) => {
     set((state) => ({
       issuesDrawerOpen: false,
       activeNav: issue.nav,
@@ -880,7 +889,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       workflowNodeSearch: issue.nodeId ?? "",
       liveAnnouncement: `Jumped to validation issue: ${issue.message}`,
     }));
-    navigate();
+    if (options?.navigate !== false) navigate();
   },
 
   setDirtyTarget: (dirtyTarget) => set({ dirtyTarget }),

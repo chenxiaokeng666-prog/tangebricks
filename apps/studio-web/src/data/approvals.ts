@@ -86,9 +86,13 @@ export interface ApprovalsResult {
   data: ApprovalRequestRecord[] | undefined;
   /** Story 8.5: the listing has answered, or there is no listing to wait for (signed out, no project, no client). */
   ready: boolean;
-  /** Still loading the first answer. */
+  /** Still loading the first answer (story 8.5's name). */
   loading: boolean;
-  /** The listing failed (and holds no earlier answer to show). */
+  /** Story 8.8: still loading the first answer; no query, no wait (Overview's next action waits on it). */
+  isPending: boolean;
+  /** Story 8.8: the listing failed (Overview says "Studio couldn't check your Inbox."). */
+  isError: boolean;
+  /** The listing's failure, or null. */
   error: Error | null;
   /** Loading again (a Retry in flight). */
   fetching: boolean;
@@ -120,11 +124,14 @@ export function useApprovals(projectId: string | null, status: ApprovalRequestSt
     : [];
   const results = useQueries({ queries }, client ?? IDLE_CLIENT);
   const result = results[0];
+  const pending = Boolean(result?.isPending && result.fetchStatus !== "idle");
   return {
     data: result?.data,
     ready: !result || result.isSuccess || result.isError,
-    loading: Boolean(result?.isPending && result.fetchStatus !== "idle"),
-    error: result?.isError && result.data === undefined ? result.error : null,
+    loading: pending,
+    isPending: pending,
+    isError: result?.isError ?? false,
+    error: result?.isError ? result.error : null,
     fetching: Boolean(result?.isFetching),
     refetch: () => void result?.refetch(),
   };

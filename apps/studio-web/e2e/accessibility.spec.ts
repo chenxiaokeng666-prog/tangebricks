@@ -93,15 +93,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(page.getByTestId("env-menu-readiness")).toContainText(/Ready|issue/i);
     await closeMenu(page);
 
-    // 1. Overview (Backend Map)
+    // 1. Overview (story 8.8: status, Needs attention, What's in your app, Recent activity; the backend map and its
+    // outline view are gone)
     await page.getByTestId("sidebar-item-overview").click();
     await expect(page.getByTestId("view-overview")).toBeVisible();
-    await assertZeroCriticalOrSeriousAxeViolations(page, "1. Overview (Backend Map)");
-
-    // 2. Overview (Accessible Outline View)
-    await page.getByTestId("backend-map-outline-toggle").click();
-    await expect(page.getByTestId("backend-map-outline-region")).toBeVisible();
-    await assertZeroCriticalOrSeriousAxeViolations(page, "2. Overview (Outline View)");
+    await expect(page.getByTestId("overview-contents")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "1. Overview");
 
     // 3. Bricks Catalog & Inspector
     await page.getByTestId("sidebar-item-bricks").click();

@@ -23,8 +23,9 @@ import type { Counts } from "../../../scripts/lib/ui-baseline.ts";
 import { TELLS, countTells, measureTells } from "./tells.ts";
 import type { TellFinding } from "./tells.ts";
 
-// Story 8.7: History is a new page now (src/pages/history), measured below with no baseline entry.
-const LEGACY_NAV = ["overview", "bricks", "data", "workflows", "connections", "connected"] as const;
+// Story 8.7: History is a new page now (src/pages/history), measured below with no baseline entry; so is Overview
+// (story 8.8, src/pages/overview).
+const LEGACY_NAV = ["bricks", "data", "workflows", "connections", "connected"] as const;
 
 // The same two revisions global-setup commits to acme-saas, committed to this spec's own project (see below).
 const SEED_REVISIONS: Array<{ author: Record<string, string>; summary: string; ops: Op[] }> = [
@@ -166,6 +167,16 @@ const KEY_PAGES: KeyPage[] = [
       await page.goto(`/p/${project}/inbox`);
       await expect(page.getByTestId("view-inbox")).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('[data-testid="view-inbox"] [data-slot="list"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  // Story 8.8: Overview, a new page. Its legacy baseline entry is gone, so any tell on it fails.
+  {
+    key: "/p/$project/overview",
+    async open(page, { project }) {
+      await page.goto(`/p/${project}/overview`);
+      await expect(page.getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[data-testid="overview-status"]:not([data-next-action="loading"])')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[data-testid="overview-activity"] [data-slot="list"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
     },
   },
   // Story 8.7: History, a new page. Its legacy baseline entry is gone, so any tell on it fails.

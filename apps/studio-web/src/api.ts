@@ -214,53 +214,6 @@ export async function createOrgProject(
   };
 }
 
-/** Story 7.9: a save outside the store's commit path, so Studio shows Saving while it is in flight. */
-export function importProjectBundle(...args: Parameters<typeof importProjectBundleRequest>): ReturnType<typeof importProjectBundleRequest> {
-  return trackSave(() => importProjectBundleRequest(...args));
-}
-
-async function importProjectBundleRequest(
-  project: string,
-  blueprint: BlueprintState,
-  mode: "create" | "replace" = "replace",
-  templateId?: string,
-): Promise<{
-  project: string;
-  revision: number;
-  state: BlueprintState;
-  semanticHash?: string;
-  readiness?: ReadinessResult;
-}> {
-  const bundle = {
-    ...blueprint,
-    project,
-  };
-  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/import`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({
-      bundle,
-      mode,
-      ...(templateId ? { templateId } : {}),
-    }),
-  });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
-      message?: string;
-    } | null;
-    throw new Error(err?.error?.message ?? err?.message ?? `Failed to import preset (${res.status})`);
-  }
-  return (await res.json()) as {
-    project: string;
-    revision: number;
-    state: BlueprintState;
-    semanticHash?: string;
-    readiness?: ReadinessResult;
-  };
-}
-
 export async function fetchProjectDetail(project: string): Promise<{
   project: string;
   revision: number;
@@ -1129,6 +1082,49 @@ export async function fetchProjectEnvironments(
     environments: ProjectDeployEnvironmentRecord[];
     sandbox?: StudioSandboxSummaryPayload | null;
   };
+}
+
+/** Story 8.10: one step of the latest sandbox deploy, with its recorded times (null on rows written before them). */
+interface SandboxLastDeployStepPayload {
+  stepOrder: number;
+  stepName: string;
+  resourceKind: string;
+  resourceName: string;
+  action: string;
+  status: string;
+  summary: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+}
+
+/** Story 8.10: the project's latest sandbox deploy (`lastDeploy` of `GET /api/projects/:project/sandbox`). */
+interface SandboxLastDeployPayload {
+  deployId: string;
+  status: "succeeded" | "failed" | "running";
+  startedAt: string | null;
+  finishedAt: string | null;
+  failedAt: string | null;
+  durationMs: number | null;
+  errorCode: string | null;
+  steps: SandboxLastDeployStepPayload[];
+}
+
+export interface ProjectSandboxPayload {
+  project: string;
+  orgId: string;
+  /** The sandbox now running (or expired, or promoted), if the project ever had one. */
+  sandbox: StudioSandboxSummaryPayload | null;
+  /** The latest sandbox deploy, or null when none was ever recorded. */
+  lastDeploy: SandboxLastDeployPayload | null;
+}
+
+/** Story 8.8: the project's sandbox summary and its latest recorded sandbox deploy; a refusal keeps its code (AD-10). */
+export async function fetchProjectSandbox(project: string, orgId?: string): Promise<ProjectSandboxPayload> {
+  const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox${qs}`, { credentials: "include" });
+  const data = await readJsonOrThrow<Partial<ProjectSandboxPayload>>(res, "Failed to load the project's sandbox");
+  return { project: data.project ?? project, orgId: data.orgId ?? orgId ?? "", sandbox: data.sandbox ?? null, lastDeploy: data.lastDeploy ?? null };
 }
 
 /** Story 6.1: one brick's move from the environment's deployed version to the catalog's. */
@@ -2406,107 +2402,6 @@ export async function fetchEnvironmentLogs(
 // CP6 Story 6.4 — Backend Health & Metrics Panel API Client
 // ============================================================================
 
-export type HealthWindowPayload = "1h" | "24h" | "7d";
-
-interface BrickHealthMetricPayload {
-  brickId: string;
-  routePrefix: string;
-  requestCount: number;
-  error4xxCount: number;
-  error5xxCount: number;
-  errorRatePercent: number;
-  p50Ms: number;
-  p95Ms: number;
-  p99Ms: number;
-}
-
-interface QueueHealthMetricPayload {
-  queueName: string;
-  depth: number;
-  dlqCount: number;
-  updatedAt: string;
-}
-
-interface TopFailingWorkflowMetricPayload {
-  workflowId: string;
-  failedCount: number;
-  lastFailedRunId: string | null;
-}
-
-interface HealthTimeSeriesBucketPayload {
-  bucketTs: string;
-  requestCount: number;
-  error5xxCount: number;
-  p95Ms: number;
-  failedRuns: number;
-}
-
-export interface EnvironmentHealthSummaryPayload {
-  ok: boolean;
-  project?: string;
-  envName?: "preview" | "production";
-  env: string;
-  window: HealthWindowPayload;
-  generatedAt: string;
-  requestCount: number;
-  requestsPerMinute: number;
-  error4xxCount: number;
-  error5xxCount: number;
-  errorRatePercent: number;
-  latencyP50Ms: number;
-  latencyP95Ms: number;
-  latencyP99Ms: number;
-  d1: {
-    queryCount: number;
-    p50Ms: number;
-    p95Ms: number;
-    errorCount: number;
-  };
-  workflows: {
-    totalRuns: number;
-    succeededRuns: number;
-    failedRuns: number;
-    successRatePercent: number;
-    topFailingWorkflows: TopFailingWorkflowMetricPayload[];
-  };
-  queues: QueueHealthMetricPayload[];
-  perBrick: BrickHealthMetricPayload[];
-  series: HealthTimeSeriesBucketPayload[];
-  analyticsReconciliation?: {
-    source: "d1-sovereign" | "cloudflare-graphql+d1";
-    cloudflareRequests?: number;
-    cloudflareErrors?: number;
-    cloudflareP95Ms?: number;
-    deltaPercent?: number;
-  };
-}
-
-export async function fetchEnvironmentHealth(
-  project: string,
-  envName: "preview" | "production",
-  params: {
-    window?: HealthWindowPayload;
-    now?: string;
-    orgId?: string;
-  } = {},
-): Promise<EnvironmentHealthSummaryPayload> {
-  const search = new URLSearchParams();
-  search.set("window", params.window ?? "1h");
-  if (params.now) search.set("now", params.now);
-  if (params.orgId) search.set("orgId", params.orgId);
-
-  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/health?${search.toString()}`, {
-    credentials: "include",
-  });
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string; code?: string };
-    } | null;
-    throw new Error(errBody?.error?.message ?? `Failed to load backend health metrics (${res.status})`);
-  }
-  return (await res.json()) as EnvironmentHealthSummaryPayload;
-}
-
 // ============================================================================
 // CP7 Story 7.2 — Draft-Branch Proposal Mode & Unified Activity Feed API Client
 // ============================================================================
@@ -2890,11 +2785,14 @@ export interface ApprovalRequestRecord {
   risk?: InboxRisk;
 }
 
-/** Story 8.5 (review fix 2): a listing that fails throws (a `StudioApiError`), so the Inbox can say so and retry. */
+/**
+ * Story 8.5 (review fix 2) and 8.8 (review fix 2): a listing that fails throws (a `StudioApiError`), so the Inbox can
+ * say so and retry, and Overview can say the Inbox wasn't checked. One behaviour for every caller.
+ */
 export async function fetchProjectApprovals(project: string, status?: ApprovalRequestStatus): Promise<ApprovalRequestRecord[]> {
   const qs = status ? `?status=${encodeURIComponent(status)}` : "";
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals${qs}`, { credentials: "include" });
-  const data = await readJsonOrThrow<{ approvals?: ApprovalRequestRecord[] } | null>(res, "Failed to load approval requests");
+  const data = await readJsonOrThrow<{ approvals?: ApprovalRequestRecord[] } | null>(res, "Failed to load the approval requests");
   return data?.approvals ?? [];
 }
 
