@@ -293,3 +293,52 @@ export function isEmptyProject(state: { bricks?: readonly unknown[]; entities?: 
   if (!state) return false;
   return (state.bricks?.length ?? 0) === 0 && (state.entities?.length ?? 0) === 0 && (state.workflows?.length ?? 0) === 0;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 8.9: an empty project's template picker, and "Start empty".
+
+const START_EMPTY_KEY = "tangebricks:overview-start-empty";
+
+function startEmptyProjects(): string[] {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(START_EMPTY_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether the person chose "Start empty" for this project in this browser tab's session. Kept in sessionStorage (a
+ * preference of this session, not navigation and not the server's): a reload keeps the choice, a new session shows the
+ * template picker again.
+ */
+export function choseStartEmpty(project: string): boolean {
+  return startEmptyProjects().includes(project);
+}
+
+/** Remembers "Start empty" for this project for the rest of the session. Without storage, the page's state holds it. */
+export function rememberStartEmpty(project: string): void {
+  try {
+    const projects = startEmptyProjects();
+    if (!projects.includes(project)) globalThis.sessionStorage?.setItem(START_EMPTY_KEY, JSON.stringify([...projects, project]));
+  } catch {
+    // Storage is full or blocked: the choice lasts as long as the page.
+  }
+}
+
+/** A template card's brick strip: the bricks it turns on, by their catalog names. */
+export function brickNames(bricks: readonly string[], catalog: Record<string, { ui?: { displayName?: string } } | undefined>): string[] {
+  return bricks.map((id) => catalog[id]?.ui?.displayName ?? id);
+}
+
+/** "1 data table and 2 workflows": what else a template adds besides its bricks; empty when nothing. */
+export function templateExtras(template: { entities: readonly string[]; workflows: readonly string[] }): string {
+  const parts: string[] = [];
+  const tables = template.entities.length;
+  const flows = template.workflows.length;
+  if (tables > 0) parts.push(`${tables} ${tables === 1 ? "data table" : "data tables"}`);
+  if (flows > 0) parts.push(`${flows} ${flows === 1 ? "workflow" : "workflows"}`);
+  return parts.join(" and ");
+}

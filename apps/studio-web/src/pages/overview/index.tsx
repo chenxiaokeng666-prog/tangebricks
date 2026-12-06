@@ -12,7 +12,7 @@ import { useSandbox } from "../../data/sandbox.ts";
 import { useTimeline } from "../../data/timeline.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
 import { openDeploy } from "../../shell/open-deploy.ts";
-import { inboxCount } from "../../shell/sidebar-items.ts";
+import { inboxCount, sidebarTarget } from "../../shell/sidebar-items.ts";
 import { useStudioStore } from "../../store.ts";
 import type { StudioValidationIssue } from "../../types.ts";
 import { Callout } from "../../ui/callout.tsx";
@@ -24,15 +24,17 @@ import { RecentActivity } from "./activity.tsx";
 import { NeedsAttention } from "./attention.tsx";
 import { WhatsInYourApp } from "./contents.tsx";
 import type { ContentItem } from "./contents.tsx";
-import { RECENT_ACTIVITY, activityRow, deployEnvOf, deployState, fixTarget, isEmptyProject, nextAction } from "./state.ts";
+import { RECENT_ACTIVITY, activityRow, choseStartEmpty, deployEnvOf, deployState, fixTarget, isEmptyProject, nextAction, rememberStartEmpty } from "./state.ts";
 import { StatusPanel } from "./status.tsx";
+import { TemplatePicker } from "./templates.tsx";
 
 // Story 8.8 (EXPERIENCE.md Overview; AD-2, AD-7, AD-10, AD-13): Overview for a project with content. It tells a builder
 // where the app stands and what to do next: a status sentence with one next action (a blocking issue, then Inbox items,
 // then never tried, then changes not live, then nothing), the revision rail, Needs attention with Fix jumps, What's in
 // your app and Recent activity. Everything comes from react-query hooks and store selectors in src/data/, which the
-// project WebSocket keeps fresh (Overview handles no frames of its own and never polls). An empty project shows a
-// minimal placeholder until story 8.9's template picker replaces it.
+// project WebSocket keeps fresh (Overview handles no frames of its own and never polls). An empty project shows story
+// 8.9's template picker ("What are you building?"), or, once the person chose "Start empty" this session, a teaching
+// empty state that leads to Bricks.
 
 /** How often the ages ("5 min ago") are worked out again; a clock, not a data poll. */
 const AGE_TICK_MS = 30_000;
@@ -61,6 +63,9 @@ export function OverviewPage({ project }: { project: string }) {
   const catalog = useStudioStore((s) => s.catalog);
   const latestRevision = useStudioStore((s) => s.currentRevision);
   const jumpToValidationIssue = useStudioStore((s) => s.jumpToValidationIssue);
+  // Story 8.9: "Start empty" for this project, this session (state.ts keeps it in sessionStorage).
+  const [startEmpty, setStartEmpty] = useState<{ project: string; chosen: boolean }>(() => ({ project, chosen: choseStartEmpty(project) }));
+  const startedEmpty = startEmpty.project === project ? startEmpty.chosen : choseStartEmpty(project);
 
   const issues = useReadinessIssues();
   const proposals = useProposals(project);
@@ -183,7 +188,21 @@ export function OverviewPage({ project }: { project: string }) {
     );
   }
 
-  // Story 8.9 replaces this placeholder with the template picker.
+  if (isEmptyProject(projectState) && !startedEmpty) {
+    return (
+      <TemplatePicker
+        project={project}
+        search={search}
+        // Connecting an agent lives on the Agents page, a stand-in until epic 11: go where the sidebar's Agents item goes.
+        onConnectAgent={() => navigateToTarget(navigate, sidebarTarget("agents", { project, org: orgId ?? "", env }))}
+        onStartEmpty={() => {
+          rememberStartEmpty(project);
+          setStartEmpty({ project, chosen: true });
+        }}
+      />
+    );
+  }
+
   if (isEmptyProject(projectState)) {
     return (
       <div data-testid="view-overview" data-state="empty" className="flex min-w-0 flex-col gap-6">

@@ -89,6 +89,27 @@ describe("Card", () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
+  it("story 8.9: disabled keeps its tab stop, opens nothing and says why as text it is described by", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const onAction = vi.fn();
+    const reason = "Viewers can't apply templates. Ask an owner, admin or builder.";
+    render(
+      <Card title="AI credits SaaS" description="Sign-in" onOpen={onOpen} action={{ label: "Use template", onClick: onAction }} disabledReason={reason} />,
+    );
+    const open = screen.getByRole("button", { name: "AI credits SaaS" });
+    expect(open.getAttribute("aria-disabled")).toBe("true");
+    const described = (open.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(described).toEqual(["Sign-in", reason]);
+    await user.click(open);
+    await user.keyboard("{Enter}");
+    expect(onOpen).not.toHaveBeenCalled();
+    // Still a tab stop (aria-disabled, not disabled), so the reason is read with it.
+    expect(open.hasAttribute("disabled")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Use template" }));
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
   it("without onOpen it is a summary with no button; loading shows skeletons in a busy region", () => {
     const { rerender } = render(<Card title="Production" description="Live at revision 41." />);
     expect(screen.queryByRole("button")).toBeNull();

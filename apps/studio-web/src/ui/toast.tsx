@@ -1,4 +1,5 @@
 import { ArrowCounterClockwiseIcon, CheckCircleIcon, WarningOctagonIcon, XIcon } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import { Toaster as SonnerToaster, toast as sonnerToast } from "sonner";
 import { Button } from "./button.tsx";
 import { cn } from "./lib/utils.ts";
@@ -35,6 +36,12 @@ export interface ToastOptions {
   undoLabel?: string;
   /** A failed action: a danger icon instead of the check. */
   tone?: "success" | "error";
+  /**
+   * The toast's own control in place of Undo, rendered live for the toast's lifetime, so it can follow the page's state
+   * (story 8.9: Undo while the change is the latest, then a link to History). Build it from `ui/` (a dense Button or a
+   * Link); `dismiss` closes the toast.
+   */
+  action?: (dismiss: () => void) => ReactNode;
 }
 
 /** The Toaster: render it once, at the app root (or in the gallery). */
@@ -55,7 +62,7 @@ export function Toaster() {
   );
 }
 
-function ToastCard({ id, message, description, undo, undoLabel = "Undo", tone = "success" }: ToastOptions & { id: string | number; message: string }) {
+function ToastCard({ id, message, description, undo, undoLabel = "Undo", tone = "success", action }: ToastOptions & { id: string | number; message: string }) {
   const Icon = tone === "error" ? WarningOctagonIcon : CheckCircleIcon;
   return (
     <div className="w-full">
@@ -65,7 +72,12 @@ function ToastCard({ id, message, description, undo, undoLabel = "Undo", tone = 
           <p className="type-body text-text-primary">{message}</p>
           {description ? <p className="type-caption text-text-secondary">{description}</p> : null}
         </div>
-        {undo ? (
+        {action ? (
+          <div data-slot="toast-action" className="flex shrink-0 items-center">
+            {action(() => sonnerToast.dismiss(id))}
+          </div>
+        ) : null}
+        {undo && !action ? (
           <Button
             variant="secondary"
             size="dense"

@@ -81,7 +81,7 @@ const ERROR_CELLS: Record<string, string> = {
 const DISPLAY_STATES: Record<string, string[]> = {
   tag: ["ok", "warn", "danger", "info", "neutral", "long"],
   "count-badge": ["hidden", "zero", "count", "capped"],
-  card: ["default", "action", "static", "long-title", "loading"],
+  card: ["default", "action", "disabled", "static", "long-title", "loading"],
   "list-row": ["compact", "two-line", "tags", "long", "empty", "loading", "loading-slow", "error"],
   "page-header": ["default", "tabs", "title-only"],
   table: ["default", "loading", "loading-slow", "empty", "error", "read-only"],
