@@ -20,7 +20,7 @@ import { isSecretColumnName } from "../../../packages/deploy/src/worker/data-bro
 import { STUDIO_PREVIEW_WORKSPACE } from "./preview-workspace.ts";
 import type { StarterTemplateId } from "./templates.ts";
 
-export type SampleValue = string | number | boolean;
+type SampleValue = string | number | boolean;
 export type SampleRow = Record<string, SampleValue>;
 
 export interface TemplateSampleData {
@@ -96,12 +96,12 @@ export const STARTER_TEMPLATE_SAMPLE_DATA: Record<StarterTemplateId, TemplateSam
   },
 };
 
-export function templateSampleData(templateId: string): TemplateSampleData | null {
+function templateSampleData(templateId: string): TemplateSampleData | null {
   return Object.prototype.hasOwnProperty.call(STARTER_TEMPLATE_SAMPLE_DATA, templateId) ? STARTER_TEMPLATE_SAMPLE_DATA[templateId as StarterTemplateId] : null;
 }
 
 /** The part of an entity declaration the checks read. */
-export interface SampleEntityField {
+interface SampleEntityField {
   name: string;
   type: string;
   required?: boolean;
