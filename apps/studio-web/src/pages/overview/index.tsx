@@ -84,7 +84,8 @@ export function OverviewPage({ project }: { project: string }) {
   const search = env ? { env } : {};
 
   const blocking = issues.filter((i) => i.severity === "error");
-  const inbox = inboxCount(proposals.data ?? [], approvals.data ?? []);
+  // Story 8.5: by the same status now as the Inbox and the sidebar (an expired request is not to review).
+  const inbox = inboxCount(proposals.data ?? [], approvals.data ?? [], now);
   const deployLoaded = environments.isSuccess && (!needLastDeploy || sandbox.isSuccess);
   const deployFailed = environments.isError || (needLastDeploy && sandbox.isError);
   const deploys = useMemo(() => {

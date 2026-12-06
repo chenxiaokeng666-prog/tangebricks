@@ -19,6 +19,9 @@ test.describe("Story 2.14: Connected projects", () => {
       accountId: ACCOUNT_ID,
       accountName: "E2E Analytics",
       token: CF_TOKEN,
+      // As the Connected screen saves it (saveAnalyticsToken): analytics only, so it never becomes a deploy token for
+      // another spec's new project while this one runs.
+      scopes: ["analytics:read"],
     });
     expect(token.status).toBe(201);
     const tokenRef = String(token.body.tokenRef);
@@ -115,6 +118,9 @@ test.describe("Story 2.14: Connected projects", () => {
       accountId: ACCOUNT_ID,
       accountName: "E2E Analytics",
       token: CF_TOKEN,
+      // As the Connected screen saves it (saveAnalyticsToken): analytics only, so it never becomes a deploy token for
+      // another spec's new project while this one runs.
+      scopes: ["analytics:read"],
     });
     expect(token.status).toBe(201);
     const tokenRef = String(token.body.tokenRef);

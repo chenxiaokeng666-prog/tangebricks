@@ -1,12 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
+import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 
 test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Verifier (Real Backend)", () => {
+  // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
+  test.afterEach(releaseAcmeCloudflareTokens);
+
   test("verifies Connect Cloudflare wizard UI, missing-permission error diagnostics, valid least-privilege token connection, computed styles, F5 reload persistence of preview & production targets, and zero plaintext token leakage", async ({
     page,
   }) => {
     const MISSING_WORKERS_TOKEN = "cf_missing_workers_edit_e2e_9911";
     const VALID_CANARY_TOKEN = "cf_valid_least_priv_e2e_canary_8842";
+    // No deploy token in Acme while this runs, so the new project has no Cloudflare target.
+    await holdAcmeCloudflareTokens({ clean: true });
 
     await page.goto("/");
 

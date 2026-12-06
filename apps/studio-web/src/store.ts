@@ -1,7 +1,6 @@
 import { computeSemanticDiff, createEmptyBlueprint, evaluateProposalSelection, normalizeBlueprintState, semanticHash } from "@tangebricks/blueprint";
 import { create } from "zustand";
 import {
-  acceptProjectProposal,
   commitProjectOps,
   deleteProjectSecret,
   fetchProjectActivity,
@@ -12,7 +11,6 @@ import {
   fetchProjectSecrets,
   fetchWorkflowPins,
   pinWorkflowNodeOutput,
-  rejectProjectProposal,
   rerunWorkflowFromNode,
   revertProjectToRevision,
   runNodeTestStep,
@@ -62,7 +60,6 @@ import type {
   StudioNavTab,
   StudioOrg,
   StudioProjectSummary,
-  StudioRightDockTab,
   StudioSecretMetadata,
   StudioSecretUsedByTarget,
   StudioSelection,
@@ -213,7 +210,6 @@ export interface StudioState {
   integrations: Record<string, { manifest: CatalogIntegrationManifest; nodes?: CatalogNodeDefinition[] }>;
   activeNav: StudioNavTab;
   rightDockOpen: boolean;
-  rightDockTab: StudioRightDockTab;
   selection: StudioSelection | null;
   commandPaletteOpen: boolean;
   /** Story 7.9: Saved, Saving or Offline. Derived only by refreshSyncStatus (below); nothing sets it directly. */
@@ -268,7 +264,6 @@ export interface StudioState {
    */
   inboxReview: { proposalId: string; returning: boolean; inboxEntry: number | null } | null;
   selectedProposalOpIds: string[];
-  proposalValidationError: string | null;
   activityFeed: ActivityFeedEventPayload[];
   activityAuthorFilter: string;
   activityTypeFilter: string;
@@ -299,8 +294,6 @@ export interface StudioState {
 
   loadProjectProposals: (status?: ProposalStatus) => Promise<ProposalRecord[]>;
   startProposalReview: (proposalId: string, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
-  toggleProposalOp: (opId: string) => void;
-  setAllProposalOpsSelected: (selected: boolean) => void;
   exitProposalReview: () => void;
   /** Story 8.4: Inbox is opening the canvas preview of this suggested change ("Show on canvas"). */
   openReviewFromInbox: (proposalId: string) => void;
@@ -311,8 +304,6 @@ export interface StudioState {
   returnToInbox: () => void;
   /** Story 8.4: the Inbox has focused the item it came back to. */
   finishInboxReturn: () => void;
-  acceptActiveProposal: (opIds?: string[]) => Promise<{ ok: true; revision: number } | { ok: false; error: string }>;
-  rejectActiveProposal: (reason?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   applyIncomingProposalFrame: (frame: {
     type: "proposal";
     action: "created" | "accepted" | "partially_accepted" | "rejected";
@@ -374,7 +365,6 @@ export interface StudioState {
   setActiveNav: (nav: StudioNavTab) => void;
   setRightDockOpen: (open: boolean) => void;
   toggleRightDock: () => void;
-  setRightDockTab: (tab: StudioRightDockTab) => void;
   /** Selects an object (and opens it in the inspector); `replace` for an automatic selection the user did not make. */
   selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -499,7 +489,6 @@ const BASE_STATE = {
   integrations: DEFAULT_INTEGRATIONS,
   activeNav: "overview" as StudioNavTab,
   rightDockOpen: true,
-  rightDockTab: "inspector" as StudioRightDockTab,
   selection: null as StudioSelection | null,
   commandPaletteOpen: false,
   syncStatus: "Saved" as SyncStatus,
@@ -555,7 +544,6 @@ const BASE_STATE = {
   activeProposalId: null as string | null,
   inboxReview: null as { proposalId: string; returning: boolean; inboxEntry: number | null } | null,
   selectedProposalOpIds: [] as string[],
-  proposalValidationError: null as string | null,
   activityFeed: [] as ActivityFeedEventPayload[],
   activityAuthorFilter: "all",
   activityTypeFilter: "all",
@@ -573,7 +561,6 @@ function computeProposalReviewPreview(
   catalog: Record<string, CatalogBrickManifest>,
 ): {
   canvasVisualDiff: CanvasVisualDiffState;
-  validationError: string | null;
 } {
   const normBase = normalizeBlueprintState(baseState as Parameters<typeof normalizeBlueprintState>[0]);
   if (selectedOpIds.length === 0) {
@@ -586,7 +573,6 @@ function computeProposalReviewPreview(
         fromState: baseState,
         toState: baseState,
       },
-      validationError: "Select at least 1 operation to accept.",
     };
   }
   const catalogLike = toBlueprintCatalog(catalog);
@@ -600,11 +586,10 @@ function computeProposalReviewPreview(
         fromState: baseState,
         toState: evalRes.state as unknown as BlueprintState,
       },
-      validationError: null,
     };
   }
 
-  // Fallback to full proposal state for canvas visualization while surfacing the 422 validation error
+  // A choice the blueprint refuses (the Inbox's accept says why): the canvas shows the whole suggestion instead
   const fullRes = evaluateProposalSelection(normBase, proposal.ops, undefined, catalogLike);
   const toState = fullRes.ok ? (fullRes.state as unknown as BlueprintState) : baseState;
   const diff = fullRes.ok
@@ -618,7 +603,6 @@ function computeProposalReviewPreview(
       fromState: baseState,
       toState,
     },
-    validationError: evalRes.error.issues.map((i) => i.message).join("; "),
   };
 }
 
@@ -663,7 +647,6 @@ const PROJECT_SCOPED_RESET = {
   requestedProposalId: null as string | null,
   inboxReview: null as { proposalId: string; returning: boolean; inboxEntry: number | null } | null,
   selectedProposalOpIds: [] as string[],
-  proposalValidationError: null as string | null,
   canvasVisualDiff: null,
 } satisfies Partial<StudioState>;
 
@@ -695,7 +678,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (!sameSelection(currentSelection, route.selection)) {
         patch.selection = route.selection;
         patch.rightDockOpen = true;
-        patch.rightDockTab = "inspector";
       }
       const workflowId = route.selection.kind === "workflow" ? route.selection.id : route.selection.kind === "node" ? route.selection.workflowId : undefined;
       if (workflowId && workflowId !== state.activeWorkflowId) patch.activeWorkflowId = workflowId;
@@ -715,7 +697,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (proposal !== activeProposalId) {
       if (proposal !== requestedProposalId) patch.requestedProposalId = proposal;
       if (activeProposalId && !proposal) {
-        Object.assign(patch, { activeProposalId: null, selectedProposalOpIds: [], proposalValidationError: null, canvasVisualDiff: null });
+        Object.assign(patch, { activeProposalId: null, selectedProposalOpIds: [], canvasVisualDiff: null });
       }
     } else if (requestedProposalId !== null) {
       patch.requestedProposalId = null;
@@ -840,19 +822,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   toggleRightDock: () => set((state) => ({ rightDockOpen: !state.rightDockOpen })),
 
-  setRightDockTab: (rightDockTab) =>
-    set({
-      rightDockTab,
-      rightDockOpen: true,
-    }),
-
   selectItem: (selection, navigateTo, options) => {
     set((state) => ({
       selection,
       // Story 8.8 review fix 4: a field highlighted by a Fix belongs to what was selected then; another selection clears it.
       ...(sameSelectedThing(state.selection, selection) ? {} : { highlightedInspectorField: null }),
       rightDockOpen: selection ? true : state.rightDockOpen,
-      rightDockTab: selection ? "inspector" : state.rightDockTab,
       activeNav: navigateTo ?? state.activeNav,
       activeWorkflowId:
         selection?.kind === "workflow" ? selection.id : selection?.kind === "node" && selection.workflowId ? selection.workflowId : state.activeWorkflowId,
@@ -910,7 +885,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeWorkflowId: issue.workflowId ?? state.activeWorkflowId,
       selection: issue.selection,
       rightDockOpen: true,
-      rightDockTab: "inspector",
       highlightedInspectorField: issue.fieldKey ?? null,
       workflowNodeSearch: issue.nodeId ?? "",
       liveAnnouncement: `Jumped to validation issue: ${issue.message}`,
@@ -1391,7 +1365,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         activeNav: "workflows",
         activeWorkflowId: detail.run.workflowId,
         rightDockOpen: true,
-        rightDockTab: "inspector",
         ...(targetSelectNodeId
           ? {
               selection: {
@@ -1461,7 +1434,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         activeNav: "workflows",
         activeWorkflowId: fallbackWfId,
         rightDockOpen: true,
-        rightDockTab: "inspector",
         ...(selectedNode
           ? {
               selection: {
@@ -1717,7 +1689,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       canvasVisualDiff: null,
       activeProposalId: null,
       selectedProposalOpIds: [],
-      proposalValidationError: null,
       liveAnnouncement: "Exited Canvas Visual Diff mode",
     });
     navigate();
@@ -1771,7 +1742,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
     }
 
-    const { canvasVisualDiff, validationError } = computeProposalReviewPreview(baseState, proposal, initialOpIds, state.catalog);
+    const { canvasVisualDiff } = computeProposalReviewPreview(baseState, proposal, initialOpIds, state.catalog);
 
     const wfDiff = canvasVisualDiff.diff.workflows;
     const hasWorkflowChanges = wfDiff.added.length > 0 || wfDiff.updated.length > 0 || wfDiff.removed.length > 0;
@@ -1798,71 +1769,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeProposalId: proposalId,
       requestedProposalId: null,
       selectedProposalOpIds: initialOpIds,
-      proposalValidationError: validationError,
       canvasVisualDiff,
       activeNav: targetNav,
       activeWorkflowId: affectedWfId,
       selection: nextSelection,
-      ...(firstUpdatedNode ? { rightDockOpen: true, rightDockTab: "inspector" } : {}),
+      ...(firstUpdatedNode ? { rightDockOpen: true } : {}),
       liveAnnouncement: `Reviewing draft proposal ${proposalId}: ${proposal.summary}`,
     });
     navigate(options);
-  },
-
-  toggleProposalOp: (opId) => {
-    const state = get();
-    if (!state.activeProposalId) return;
-    const proposal = state.proposals.find((p) => p.proposalId === state.activeProposalId);
-    if (!proposal) return;
-    const project = state.activeProjectId ?? state.projectState?.project ?? proposal.project;
-    const baseState = state.projectState ?? createEmptyBlueprint(project);
-
-    const exists = state.selectedProposalOpIds.includes(opId);
-    const nextSelected = exists
-      ? state.selectedProposalOpIds.filter((id) => id !== opId)
-      : proposal.ops.map((o) => o.opId).filter((id) => id === opId || state.selectedProposalOpIds.includes(id));
-
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem(`studio:proposalOps:${project}:${proposal.proposalId}`, JSON.stringify(nextSelected));
-      } catch {
-        // Ignore storage errors
-      }
-    }
-
-    const { canvasVisualDiff, validationError } = computeProposalReviewPreview(baseState, proposal, nextSelected, state.catalog);
-
-    set({
-      selectedProposalOpIds: nextSelected,
-      proposalValidationError: validationError,
-      canvasVisualDiff,
-    });
-  },
-
-  setAllProposalOpsSelected: (selected) => {
-    const state = get();
-    if (!state.activeProposalId) return;
-    const proposal = state.proposals.find((p) => p.proposalId === state.activeProposalId);
-    if (!proposal) return;
-    const project = state.activeProjectId ?? state.projectState?.project ?? proposal.project;
-    const baseState = state.projectState ?? createEmptyBlueprint(project);
-    const nextSelected = selected ? proposal.ops.map((o) => o.opId) : [];
-
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem(`studio:proposalOps:${project}:${proposal.proposalId}`, JSON.stringify(nextSelected));
-      } catch {
-        // Ignore storage errors
-      }
-    }
-
-    const { canvasVisualDiff, validationError } = computeProposalReviewPreview(baseState, proposal, nextSelected, state.catalog);
-
-    set({
-      selectedProposalOpIds: nextSelected,
-      proposalValidationError: validationError,
-      canvasVisualDiff,
-    });
   },
 
   exitProposalReview: () => {
@@ -1870,7 +1784,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeProposalId: null,
       requestedProposalId: null,
       selectedProposalOpIds: [],
-      proposalValidationError: null,
       canvasVisualDiff: null,
       inboxReview: null,
       liveAnnouncement: "Exited Proposal Review mode",
@@ -1893,7 +1806,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeProposalId: null,
       requestedProposalId: null,
       selectedProposalOpIds: [],
-      proposalValidationError: null,
       canvasVisualDiff: null,
       activeNav: "inbox",
       selection: null,
@@ -1905,118 +1817,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     // leaves the item. Anything else (more entries pushed on the canvas, a reload) replaces the canvas entry instead.
     if (backToEntry) studioHistoryBack();
     else navigate({ replace: true });
-  },
-
-  acceptActiveProposal: async (explicitOpIds) => {
-    const epoch = sessionOf();
-    const state = get();
-    const proposalId = state.activeProposalId;
-    const project = state.activeProjectId ?? state.projectState?.project;
-    if (!project || !proposalId) {
-      return { ok: false, error: "No active proposal selected." };
-    }
-    const proposal = state.proposals.find((p) => p.proposalId === proposalId);
-    const opIdsToApply = explicitOpIds ?? (proposal && state.selectedProposalOpIds.length === proposal.ops.length ? undefined : state.selectedProposalOpIds);
-
-    set({ isMutating: true, mutationError: null });
-    const res = await acceptProjectProposal(project, proposalId, opIdsToApply);
-    if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
-    if (!res.ok) {
-      set({
-        isMutating: false,
-        proposalValidationError: res.message,
-        mutationError: res.message,
-      });
-      return { ok: false, error: res.message };
-    }
-
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.removeItem(`studio:proposalOps:${project}:${proposalId}`);
-      } catch {
-        // Ignore
-      }
-    }
-
-    set((prev) => {
-      const updatedProposals = prev.proposals.map((p) => (p.proposalId === proposalId ? res.proposal : p));
-      const newRev: RevisionSummary = {
-        revision: res.revision,
-        parentRevision: Math.max(0, res.revision - 1),
-        author: res.proposal.reviewedBy ?? {
-          type: "human",
-          id: prev.user?.id ?? "user",
-        },
-        summary: `Accept proposal ${proposalId}: ${res.proposal.summary}`,
-        semanticHash: res.semanticHash,
-        createdAt: new Date().toISOString(),
-        ops: res.proposal.ops as unknown as Array<Record<string, unknown>>,
-      };
-      const nextRevisions = [newRev, ...prev.revisions.filter((r) => r.revision !== newRev.revision)].sort((a, b) => b.revision - a.revision);
-
-      return {
-        isMutating: false,
-        mutationError: null,
-        proposalValidationError: null,
-        activeProposalId: null,
-        selectedProposalOpIds: [],
-        canvasVisualDiff: null,
-        currentRevision: res.revision,
-        projectState: res.state,
-        readiness: res.readiness,
-        revisions: nextRevisions,
-        proposals: updatedProposals,
-        secrets: reconcileSecretsWithBlueprint(prev.secrets, res.state),
-        liveAnnouncement: `Accepted proposal ${proposalId} into revision r${res.revision}`,
-      };
-    });
-    navigate();
-
-    void get().loadProjectActivity();
-    return { ok: true, revision: res.revision };
-  },
-
-  rejectActiveProposal: async (reason) => {
-    const epoch = sessionOf();
-    const state = get();
-    const proposalId = state.activeProposalId;
-    const project = state.activeProjectId ?? state.projectState?.project;
-    if (!project || !proposalId) {
-      return { ok: false, error: "No active proposal selected." };
-    }
-
-    set({ isMutating: true, mutationError: null });
-    try {
-      const res = await rejectProjectProposal(project, proposalId, reason);
-      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
-      if (typeof window !== "undefined") {
-        try {
-          window.sessionStorage.removeItem(`studio:proposalOps:${project}:${proposalId}`);
-        } catch {
-          // Ignore
-        }
-      }
-
-      set((prev) => ({
-        isMutating: false,
-        mutationError: null,
-        proposalValidationError: null,
-        activeProposalId: null,
-        selectedProposalOpIds: [],
-        canvasVisualDiff: null,
-        proposals: prev.proposals.map((p) => (p.proposalId === proposalId ? res.proposal : p)),
-        liveAnnouncement: `Rejected proposal ${proposalId}`,
-      }));
-      navigate();
-
-      void get().loadProjectActivity();
-      return { ok: true };
-    } catch (err) {
-      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
-      const msg = err instanceof Error ? err.message : "Failed to reject proposal";
-      set({ isMutating: false, mutationError: msg });
-      return { ok: false, error: msg };
-    }
   },
 
   applyIncomingProposalFrame: (frame) => {
@@ -2035,7 +1835,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           ? {
               activeProposalId: null,
               selectedProposalOpIds: [],
-              proposalValidationError: null,
               canvasVisualDiff: null,
             }
           : {}),
@@ -2615,12 +2414,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           : (nextProjectState.workflows[0]?.id ?? null);
       let nextNodeSearch = state.workflowNodeSearch;
       let nextRightDockOpen = state.rightDockOpen;
-      let nextRightDockTab = state.rightDockTab;
 
       if (state.followAi && authorInfo.isAgent && targets.length > 0) {
         const primary = targets[targets.length - 1]!;
         nextRightDockOpen = true;
-        nextRightDockTab = "inspector";
         if (primary.kind === "brick") {
           nextNav = "bricks";
           nextSelection = { kind: "brick", id: primary.id };
@@ -2658,7 +2455,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         activeWorkflowId: nextWorkflowId,
         workflowNodeSearch: nextNodeSearch,
         rightDockOpen: nextRightDockOpen,
-        rightDockTab: nextRightDockTab,
         pendingConflict: nextPendingConflict,
       };
     });

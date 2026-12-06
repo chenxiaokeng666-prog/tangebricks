@@ -14,9 +14,14 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
-    // Create a dedicated empty project for brick editing E2E
+    // Create a dedicated empty project for brick editing E2E. Its name is the next free "project-N": other specs add
+    // projects to Acme too, so the spec reads the name it was given instead of assuming how many came before.
+    const switcher = page.getByTestId("project-switcher");
+    const before = (await switcher.getAttribute("data-project")) ?? "";
     await newProject(page);
-    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "project-3");
+    await expect(switcher).not.toHaveAttribute("data-project", before);
+    await expect(switcher).toHaveAttribute("data-project", /^project-\d+$/);
+    const project = (await switcher.getAttribute("data-project")) ?? "";
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
 
     // Navigate to Bricks view
@@ -147,7 +152,7 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     // 8. Reload page (F5) and verify all enabled bricks and configured settings persist from BlueprintDO
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "project-3");
+    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", project);
 
     await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("enabled-brick-card-credit-wallet")).toBeVisible();

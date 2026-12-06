@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
-import { ProposalReviewBar } from "../src/components/ProposalReviewBar.tsx";
+import { ProposalPreviewStrip } from "../src/shell/proposal-preview-strip.tsx";
 import { NO_CHANGES, RISKY_EMPTY, describeAcceptRefusal, staleSuggestion } from "../src/copy/changes.ts";
 import {
   AcceptRefusedError,
@@ -544,7 +544,7 @@ describe("review fixes: the revision from fresh data, the stale base, no changes
   });
 });
 
-describe("review fixes: Back to Inbox only for a preview opened from Inbox, without a second Inbox entry", () => {
+describe("review fixes: Back to Inbox without a second Inbox entry", () => {
   beforeEach(() => setRole("builder"));
   /** The router's history, faked at entry `here` (AD-1: the store goes through the router, never window.history). */
   function fakeHistory(here: number | null) {
@@ -600,15 +600,17 @@ describe("review fixes: Back to Inbox only for a preview opened from Inbox, with
     }
   });
 
-  it("the review bar shows Back to Inbox only when Inbox opened the preview", () => {
-    useStudioStore.setState({ activeNav: "workflows", proposals: [threeChanges()], activeProposalId: "prop_3", selectedProposalOpIds: ["op-a"] });
-    render(<ProposalReviewBar />);
-    expect(screen.queryByTestId("proposal-back-to-inbox")).toBeNull();
-    act(() => useStudioStore.getState().openReviewFromInbox("prop_3"));
-    expect(screen.getByTestId("proposal-back-to-inbox")).toBeTruthy();
-    // a preview of another item drops it
-    act(() => useStudioStore.setState({ activeProposalId: "prop_other" }));
-    expect(screen.queryByTestId("proposal-back-to-inbox")).toBeNull();
+  it("story 8.5: the preview strip offers Back to Inbox and Exit preview, and nothing to accept or reject", () => {
+    const onBack = vi.fn();
+    const onExit = vi.fn();
+    render(<ProposalPreviewStrip onBack={onBack} onExit={onExit} />);
+    const strip = screen.getByTestId("proposal-preview-strip");
+    expect(strip.textContent).toContain("Previewing a suggested change");
+    fireEvent.click(screen.getByTestId("proposal-back-to-inbox"));
+    fireEvent.click(screen.getByTestId("proposal-exit-preview"));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(Array.from(strip.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Back to Inbox", "Exit preview"]);
   });
 
   it("Show on canvas from the Inbox page marks the preview as opened from Inbox", async () => {

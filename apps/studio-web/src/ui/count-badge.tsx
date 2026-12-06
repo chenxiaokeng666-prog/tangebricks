@@ -11,6 +11,8 @@ export interface CountBadgeProps {
   showZero?: boolean;
   /** What is counted, for screen readers ("items to review"); read after the number. */
   label?: string;
+  /** Part of the count could not be read: "<count>+", or "?" when nothing was counted; never hidden. */
+  unknown?: boolean;
   /** Layout classes only. */
   className?: string;
 }
@@ -21,8 +23,13 @@ export function formatCount(count: number, max = 99): string {
   return whole > max ? `${max}+` : String(whole);
 }
 
-export function CountBadge({ count, max = 99, showZero = false, label, className }: CountBadgeProps) {
-  if (Math.max(0, Math.floor(count)) === 0 && !showZero) return null;
+/** The text of a count that is partly unknown: "<count>+", or "?" when nothing was counted. */
+export function formatUnknownCount(count: number, max = 99): string {
+  return Math.max(0, Math.floor(count)) > 0 ? `${formatCount(count, max)}+` : "?";
+}
+
+export function CountBadge({ count, max = 99, showZero = false, label, unknown = false, className }: CountBadgeProps) {
+  if (Math.max(0, Math.floor(count)) === 0 && !showZero && !unknown) return null;
   return (
     <span
       data-slot="count-badge"
@@ -31,7 +38,7 @@ export function CountBadge({ count, max = 99, showZero = false, label, className
         className,
       )}
     >
-      {formatCount(count, max)}
+      {unknown ? formatUnknownCount(count, max) : formatCount(count, max)}
       {label ? <span className="sr-only"> {label}</span> : null}
     </span>
   );

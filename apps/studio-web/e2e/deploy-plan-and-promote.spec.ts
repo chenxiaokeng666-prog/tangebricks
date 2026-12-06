@@ -1,10 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 import type { Page } from "@playwright/test";
 import { MAJORS, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 import { MARKUP_NOTES, MINOR, PATCH, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 import { closeMenu, openEnvironmentMenu } from "./shell-helpers.ts";
 
 test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Guard & Stub-Identity Blocker (Real Backend)", () => {
+  // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
+  test.afterEach(releaseAcmeCloudflareTokens);
+
   test("verifies first-time create plan, SQL preview, noop repeat plan, production stub-identity blocker + switch to core-auth, inline secret addition, destructive migration confirmation guard, computed styles, and F5 reload persistence", async ({
     page,
   }) => {
@@ -25,25 +29,8 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
 
-    // Clean up any org deploy tokens so this test starts from a clean, deterministic BYOC state
-    await page.evaluate(async () => {
-      const orgsRes = await fetch("/api/orgs", { credentials: "include" });
-      if (!orgsRes.ok) return;
-      const { orgs } = (await orgsRes.json()) as { orgs: Array<{ id: string }> };
-      for (const org of orgs ?? []) {
-        const tokensRes = await fetch(`/api/orgs/${encodeURIComponent(org.id)}/cloudflare-tokens`, {
-          credentials: "include",
-        });
-        if (!tokensRes.ok) continue;
-        const { tokens } = (await tokensRes.json()) as { tokens: Array<{ tokenRef: string }> };
-        for (const t of tokens ?? []) {
-          await fetch(`/api/orgs/${encodeURIComponent(org.id)}/cloudflare-tokens/${encodeURIComponent(t.tokenRef)}`, {
-            method: "DELETE",
-            credentials: "include",
-          });
-        }
-      }
-    });
+    // Start from a clean, deterministic BYOC state: no deploy token in Acme, and none saved by another spec meanwhile.
+    await holdAcmeCloudflareTokens({ clean: true });
 
     // 2. Connect Cloudflare token on acme-saas via Guided Wizard
     await page.getByTestId("sidebar-item-connections").click();

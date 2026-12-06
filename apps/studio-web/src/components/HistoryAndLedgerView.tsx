@@ -547,7 +547,7 @@ export function SameObjectConflictCard() {
   );
 }
 
-export function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }: ChangeLedgerProps) {
+function ChangeLedgerFeed({ compact = false, onFocusObject, onViewDiff }: ChangeLedgerProps) {
   const revisions = useStudioStore((s) => s.revisions);
   const isMutating = useStudioStore((s) => s.isMutating);
   // AD-13: the role helper decides who may change the project.

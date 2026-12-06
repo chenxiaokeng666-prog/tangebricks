@@ -1,13 +1,18 @@
+import type { ApprovalRequestRecord } from "../../api.ts";
 import { changeCount } from "../../copy/changes.ts";
 import type { ProposalRecord } from "../../types.ts";
 import type { ListRowItem } from "../../ui/list-row.tsx";
+import { approvalRow, isApprovalPending } from "./approvals.ts";
 
 // Story 8.1: the Inbox's page logic, kept pure so it is unit tested. Which items a filter shows and in what order
 // (newest first), and what a row says: the title, the agent, the change count and the age. Story 8.4: the Risky tag
-// and the risky filter, both read from the risk the server put on the item (AD-9; the UI never works risk out).
+// and the risky filter, both read from the risk the server put on the item (AD-9; the UI never works risk out). Story
+// 8.5: approval requests join the list (`inboxEntries`), and the kind filter keeps all, only suggestions or only
+// approvals.
 
 export type InboxShow = "pending" | "done";
 export type InboxFilter = "all" | "risky";
+export type InboxKind = "all" | "suggestions" | "approvals";
 
 /** True when the server marked the item risky. */
 export function isRisky(proposal: ProposalRecord): boolean {
@@ -94,4 +99,55 @@ export function inboxRow(proposal: ProposalRecord, userId: string | null, now: n
     tags: [...(risk && isRisky(proposal) ? [risk] : []), { status: "neutral" as const, word: changeCount(proposal.ops.length) }],
     ...(done ? { status: done } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 8.5: suggested changes and approval requests in one list.
+
+/** One Inbox item: a suggested change or an approval request. */
+export type InboxEntry =
+  | { kind: "proposal"; id: string; createdAt: string; proposal: ProposalRecord }
+  | { kind: "approval"; id: string; createdAt: string; approval: ApprovalRequestRecord };
+
+const proposalEntry = (proposal: ProposalRecord): InboxEntry => ({ kind: "proposal", id: proposal.proposalId, createdAt: proposal.createdAt, proposal });
+const approvalEntry = (approval: ApprovalRequestRecord): InboxEntry => ({ kind: "approval", id: approval.approvalId, createdAt: approval.createdAt, approval });
+
+/**
+ * The items a view shows, newest first: suggested changes and approval requests (or one kind of them), pending ones or
+ * (`show=done`) those decided, used or expired; with `filter=risky`, only those the server marked risky. A pending
+ * request whose expiry has passed (`now`) counts as done.
+ */
+export function inboxEntries(
+  proposals: readonly ProposalRecord[],
+  approvals: readonly ApprovalRequestRecord[],
+  show: InboxShow,
+  filter: InboxFilter,
+  kind: InboxKind,
+  now: number,
+): InboxEntry[] {
+  const entries: InboxEntry[] = [];
+  if (kind !== "approvals") entries.push(...inboxItems(proposals, show, filter).map(proposalEntry));
+  if (kind !== "suggestions") {
+    for (const a of approvals) {
+      if ((show === "done") === isApprovalPending(a, now)) continue;
+      if (filter === "risky" && a.risk?.level !== "risky") continue;
+      entries.push(approvalEntry(a));
+    }
+  }
+  return entries.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+}
+
+/** The selected item among every item (any status), by its raw server id: approval requests first, then suggestions. */
+export function findEntry(proposals: readonly ProposalRecord[], approvals: readonly ApprovalRequestRecord[], id: string): InboxEntry | null {
+  const approval = approvals.find((a) => a.approvalId === id);
+  if (approval) return approvalEntry(approval);
+  const proposal = proposals.find((p) => p.proposalId === id);
+  return proposal ? proposalEntry(proposal) : null;
+}
+
+/** A row of the mixed list: the kind joins the agent on the second line. */
+export function entryRow(entry: InboxEntry, userId: string | null, now: number): ListRowItem {
+  if (entry.kind === "approval") return approvalRow(entry.approval, now, relativeAge);
+  const row = inboxRow(entry.proposal, userId, now);
+  return { ...row, secondary: `${row.secondary ?? ""} · Suggested change` };
 }

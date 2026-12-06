@@ -19,7 +19,7 @@ import {
   brickSecretNames,
 } from "../types.ts";
 import type { CatalogSettingDefinition } from "../types.ts";
-import { ChangeLedgerFeed, SameObjectConflictCard } from "./HistoryAndLedgerView.tsx";
+import { SameObjectConflictCard } from "./HistoryAndLedgerView.tsx";
 import { plainMaturityReason } from "./tier-blockers.ts";
 
 function BrickInspectorDetail({ brickId }: { brickId: string }) {
@@ -2202,12 +2202,10 @@ function NodeInspectorDetail({ nodeId, workflowId }: { nodeId: string; workflowI
 
 export function RightDock() {
   const open = useStudioStore((s) => s.rightDockOpen);
-  const tab = useStudioStore((s) => s.rightDockTab);
   const selection = useStudioStore((s) => s.selection);
   const projectState = useStudioStore((s) => s.projectState);
   const revisions = useStudioStore((s) => s.revisions);
   const toggleRightDock = useStudioStore((s) => s.toggleRightDock);
-  const setRightDockTab = useStudioStore((s) => s.setRightDockTab);
 
   if (!open) {
     return (
@@ -2317,28 +2315,8 @@ export function RightDock() {
   return (
     <aside aria-label="Right Dock" data-testid="right-dock" className="w-80 shrink-0 bg-surface-raised border-l border-border flex flex-col">
       <div className="h-10 px-3 border-b border-border flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            data-testid="right-dock-tab-inspector"
-            onClick={() => setRightDockTab("inspector")}
-            className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-              tab === "inspector" ? "bg-surface-control text-accent" : "text-text-muted hover:text-text-secondary"
-            }`}
-          >
-            Inspector
-          </button>
-          <button
-            type="button"
-            data-testid="right-dock-tab-ledger"
-            onClick={() => setRightDockTab("ledger")}
-            className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-              tab === "ledger" ? "bg-surface-control text-accent" : "text-text-muted hover:text-text-secondary"
-            }`}
-          >
-            AI Change Ledger
-          </button>
-        </div>
+        {/* Story 8.5: the Inspector is the dock's only panel; the change ledger tab left for Inbox and History */}
+        <span className="type-label text-text-primary">Inspector</span>
 
         <button
           type="button"
@@ -2353,27 +2331,20 @@ export function RightDock() {
       </div>
 
       <div className="flex-1 overflow-y-auto p-3">
-        {tab === "inspector" ? (
-          <div data-testid="right-dock-inspector-panel" className="space-y-3">
-            <SameObjectConflictCard />
-            {!selection ? (
-              <div data-testid="inspector-empty" className="p-4 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
-                Select a brick, entity, workflow, node, or revision to inspect its read-only configuration and schema.
-              </div>
-            ) : selection.kind === "brick" ? (
-              <BrickInspectorDetail brickId={selection.id} />
-            ) : selection.kind === "entity" ? (
-              renderEntityInspector(selection.id)
-            ) : (
-              renderWorkflowOrNodeInspector()
-            )}
-          </div>
-        ) : (
-          <div data-testid="right-dock-ledger-panel" className="space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted mb-2">Recent Changesets ({revisions.length})</div>
-            <ChangeLedgerFeed compact />
-          </div>
-        )}
+        <div data-testid="right-dock-inspector-panel" className="space-y-3">
+          <SameObjectConflictCard />
+          {!selection ? (
+            <div data-testid="inspector-empty" className="p-4 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
+              Select a brick, entity, workflow, node, or revision to inspect its read-only configuration and schema.
+            </div>
+          ) : selection.kind === "brick" ? (
+            <BrickInspectorDetail brickId={selection.id} />
+          ) : selection.kind === "entity" ? (
+            renderEntityInspector(selection.id)
+          ) : (
+            renderWorkflowOrNodeInspector()
+          )}
+        </div>
       </div>
     </aside>
   );

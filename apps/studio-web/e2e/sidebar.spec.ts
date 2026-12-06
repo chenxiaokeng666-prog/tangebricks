@@ -232,10 +232,11 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     const inbox = page.getByTestId("sidebar-item-inbox");
     await expect(inbox.locator('[data-slot="count-badge"]')).toHaveText("4 to review", { timeout: 15_000 });
     await expect(inbox).toHaveAccessibleName("Inbox 4 to review");
-    // Inbox opens its own page, listing the pending suggested changes, and is the current item there
+    // Inbox opens its own page, listing the pending suggested changes and (story 8.5) the approval request, and is the
+    // current item there
     await inbox.click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox`);
-    await expect(page.getByTestId("view-inbox").getByRole("option")).toHaveCount(3, { timeout: 15_000 });
+    await expect(page.getByTestId("view-inbox").getByRole("option")).toHaveCount(4, { timeout: 15_000 });
     expect(await currentItems(page)).toEqual(["sidebar-item-inbox"]);
 
     // 120 to review: 99+
@@ -390,9 +391,9 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       await page.goto(url);
       await expect(page.getByTestId("studio-sidebar")).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('[data-testid^="view-"]').first()).toBeVisible({ timeout: 15_000 });
-      // the project's pages show the review bar and the count; Connected apps is the org's page, outside the project
+      // the project's pages show the preview strip (story 8.5) and the count; Connected apps is the org's page, outside the project
       if (url.startsWith("/p/")) {
-        await expect(page.getByTestId("proposal-review-bar"), url).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByTestId("proposal-preview-strip"), url).toBeVisible({ timeout: 15_000 });
         await expect(page.getByTestId("sidebar-item-inbox"), url).toHaveAccessibleName(/^Inbox\s*, \d+ to review$/);
       }
       await page.waitForTimeout(300);

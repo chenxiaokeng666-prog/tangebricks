@@ -117,7 +117,6 @@ describe("Story 2.6: Revision History, Semantic Diff Viewer, and AI Change Ledge
       projectState: PRESET_BLUEPRINTS["ai-credits-saas"]!,
       revisions: SAMPLE_REVISIONS,
       rightDockOpen: true,
-      rightDockTab: "ledger",
     });
   });
 

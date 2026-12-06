@@ -130,7 +130,6 @@ describe("Structured Data-Pill Picker and Dynamic Data-Driven Ports", () => {
       activeNav: "workflows",
       activeWorkflowId: "wf-invoice-email",
       rightDockOpen: true,
-      rightDockTab: "inspector",
       selection: {
         kind: "node",
         id: "trig_invoice",

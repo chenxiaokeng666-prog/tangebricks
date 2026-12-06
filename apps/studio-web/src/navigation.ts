@@ -66,6 +66,8 @@ export interface StudioView {
   inboxShow: "pending" | "done";
   /** Inbox page (story 8.4): only the items the server marks risky (`filter=risky`, AD-9). */
   inboxFilter: "all" | "risky";
+  /** Inbox page (story 8.5): which kind of item shows (`kind=suggestions|approvals`; all when omitted). */
+  inboxKind: "all" | "suggestions" | "approvals";
   /**
    * History page (story 8.7): the tab (`tab=audit|retention`), the timeline's filters (`author`, `type`, `since`), the
    * revision compared with the selected one (`compare`) and the selected deploy (`deploy`). Kept here so a navigation the
@@ -90,6 +92,7 @@ export const DEFAULT_VIEW: StudioView = {
   inboxItem: "",
   inboxShow: "pending",
   inboxFilter: "all",
+  inboxKind: "all",
   historyTab: "timeline",
   historyAuthor: "",
   historyType: "",
@@ -153,12 +156,14 @@ export const workflowsSearchSchema = z.object({
 
 /**
  * Story 8.1 (AD-2): the Inbox's filters. Pending items show by default; `show=done` lists accepted and rejected ones.
- * Story 8.4: `filter=risky` keeps only the items the server marks risky (AD-9). An unknown value is dropped.
+ * Story 8.4: `filter=risky` keeps only the items the server marks risky (AD-9). Story 8.5: `kind=suggestions` or
+ * `kind=approvals` keeps one kind of item; `all` is the default and is omitted. An unknown value is dropped.
  */
 export const inboxSearchSchema = z.object({
   ...commonSearch,
   show: choice(["done"]),
   filter: choice(["risky"]),
+  kind: choice(["all", "suggestions", "approvals"], "all"),
 });
 
 /** A revision number (digits only); anything else is omitted. */
@@ -340,6 +345,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
     view.inboxFilter = search.filter === "risky" ? "risky" : "all";
+    view.inboxKind = search.kind === "suggestions" || search.kind === "approvals" ? search.kind : "all";
   } else if (nav === "history") {
     view.historyTab = search.tab === "audit" || search.tab === "retention" ? search.tab : "timeline";
     view.historyAuthor = search.author ?? "";
@@ -434,6 +440,7 @@ export function hrefForState(state: StudioNavigationState): string | null {
       if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
       put("show", state.view.inboxShow === "done" ? "done" : null);
       put("filter", state.view.inboxFilter === "risky" ? "risky" : null);
+      put("kind", state.view.inboxKind !== "all" ? state.view.inboxKind : null);
     }
     // AD-2: the environment the page is viewed in, on every project page (the data page puts it after its tab).
     put("env", state.view.environment !== "preview" ? state.view.environment : null);

@@ -5,6 +5,7 @@ import { MAJORS, ROLL_FORWARD_TARGET, stubAcknowledgingApproval, stubMajorUpgrad
 import { MINOR, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 import { IMPORTED_RECORD, stubImportApi } from "./import-api-stubs.ts";
 import { ROLLBACK_TARGET, SHOWN_LOSS_WINDOW, stubDataRestoreApproval, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
+import { e2eOwnerApi } from "./project-token.ts";
 import { closeMenu, openEnvironmentMenu, pickProject } from "./shell-helpers.ts";
 
 async function signInAsAlice(page: Page) {
@@ -175,8 +176,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
       createdAt: new Date().toISOString(),
     };
     // Any refetch of the proposals list (the shell reloads it) answers with this proposal, so the review stays open.
+    // The proposed blueprint is acme-saas's own with the change (story 8.5: the Inbox reads its code review from it).
+    const live = ((await e2eOwnerApi("/api/projects/acme-saas")).body.state ?? {}) as Record<string, unknown>;
     await page.route("**/api/projects/acme-saas/proposals*", (route) =>
-      route.request().method() === "GET" ? route.fulfill({ json: { proposals: [proposal] } }) : route.continue(),
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { proposals: [{ ...proposal, proposedState: { ...live, assets: proposal.ops[0]!.assets } }] } })
+        : route.continue(),
     );
 
     // The project's state loads after the project is selected; on a slow runner it may not be there yet when the shell
@@ -216,16 +221,22 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
       { proposal, baseAssets },
     );
 
-    const section = page.getByTestId("diff-section-assets");
-    await expect(section).toBeVisible();
-    await expect(page.getByTestId("assets-review-banner")).toBeVisible();
+    // Story 8.5: the canvas preview keeps only the slim strip; the change is reviewed in its Inbox detail.
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Preview of a suggested change to the public page files");
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", "prop_a11y_assets", { timeout: 15_000 });
+    await expect(page.getByTestId("inbox-detail-changes")).toContainText("Static files");
+    await expect(page.getByTestId("inbox-detail-changes")).toContainText("2 files");
+    // review fix 1: story 3.1's code review is in the detail, before Accept: every file, its lines and the banner
+    await expect(page.getByTestId("inbox-detail-code").getByTestId("assets-review-banner")).toBeVisible();
     await expect(page.getByTestId("asset-added-app.js")).toBeVisible();
-    await expect(section).toContainText("index.html");
-    await expect(section).toContainText("old.css");
-    await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review with a public page files diff");
+    await expect(page.getByTestId("diff-section-assets")).toContainText("index.html");
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Inbox review of a suggested change to the public page files");
   });
 
-  // Story 6.13: the Import API dialog (with a previewed report) and a proposal importing an API pass the audit.
+  // Story 6.13: the Import API dialog (with a previewed report) and a proposal importing an API pass the audit (story
+  // 8.5: its preview strip and its Inbox detail).
   test("Story 6.13 import API: the dialog, its report and the imported-API diff pass the axe-core audit", async ({ page }) => {
     await stubImportApi(page);
     await signInAsAlice(page);
@@ -261,8 +272,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
       proposedReadiness: { ready: true, needs: [] },
       createdAt: new Date().toISOString(),
     };
+    // The proposed blueprint is acme-saas's own with the change (story 8.5: the Inbox reads its code review from it).
+    const live = ((await e2eOwnerApi("/api/projects/acme-saas")).body.state ?? {}) as Record<string, unknown>;
     await page.route("**/api/projects/acme-saas/proposals*", (route) =>
-      route.request().method() === "GET" ? route.fulfill({ json: { proposals: [proposal] } }) : route.continue(),
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { proposals: [{ ...proposal, proposedState: { ...live, integrations: { petstore: IMPORTED_RECORD } } }] } })
+        : route.continue(),
     );
     await page.evaluate(
       ({ proposal, record }) => {
@@ -287,9 +302,14 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
       },
       { proposal, record: IMPORTED_RECORD },
     );
-    await expect(page.getByTestId("diff-section-integrations")).toBeVisible();
-    await expect(page.getByTestId("integrations-review-banner")).toBeVisible();
-    await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review importing an API");
+    // Story 8.5: the canvas preview keeps only the slim strip; the change is reviewed in its Inbox detail.
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Preview of a suggested change importing an API");
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", "prop_a11y_import", { timeout: 15_000 });
+    await expect(page.getByTestId("inbox-detail-changes")).toContainText("Petstore");
+    await expect(page.getByTestId("inbox-detail-code").getByTestId("integration-added-petstore")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Inbox review of a suggested change importing an API");
   });
 
   // Story 6.2: the major-upgrade acknowledgement (deploy plan and rollback) and the approval that lists acknowledged
@@ -299,7 +319,8 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await stubAcknowledgingApproval(page);
     await signInAsAlice(page);
 
-    // the approval of an agent's deploy names each acknowledged major
+    // the approval of an agent's deploy names each acknowledged major (story 8.5: in its Inbox detail)
+    await page.goto("/p/acme-saas/inbox/apr_e2e_6_2");
     const approval = page.getByTestId("approval-acknowledged-majors");
     await expect(approval).toBeVisible({ timeout: 15_000 });
     for (const m of MAJORS) await expect(approval).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
@@ -350,6 +371,8 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await stubDataRestoreApproval(page);
     await signInAsAlice(page);
 
+    // story 8.5: the request is reviewed in its Inbox detail
+    await page.goto("/p/acme-saas/inbox/apr_e2e_6_4");
     const approval = page.getByTestId("approval-data-restore");
     await expect(approval).toBeVisible({ timeout: 15_000 });
     await expect(approval).toContainText(SHOWN_LOSS_WINDOW);
