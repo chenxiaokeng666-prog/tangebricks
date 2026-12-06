@@ -145,7 +145,7 @@ test("Try your app on the deployed Studio: a new template project shows each ste
   await expect(response).toHaveAttribute("data-status", "200", { timeout: 30_000 });
   await expect(response).toContainText('"table": "ent_usage_ledgers"');
   const direct = await page.request.get(samplePath);
-  expect(direct.status()).toBe(200);
+  expect(direct.status(), await direct.text()).toBe(200);
   expect(direct.headers()["content-type"]).toContain("application/json");
   const body = (await direct.json()) as { ok?: boolean; table?: string; rows?: unknown[] };
   expect(body).toMatchObject({ ok: true, table: "ent_usage_ledgers" });
