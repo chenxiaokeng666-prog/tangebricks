@@ -44,6 +44,7 @@ import type {
   SandboxDispatcherEnv,
   SandboxErrorCode,
   SandboxGuardrailCode,
+  SandboxPlatform,
   SandboxStorageCapOptions,
   SandboxStorageStats,
   SandboxWorkerRecord,
@@ -80,6 +81,7 @@ export type {
   SandboxDispatcherEnv,
   SandboxErrorCode,
   SandboxGuardrailCode,
+  SandboxPlatform,
   SandboxStorageCapOptions,
   SandboxStorageStats,
   SandboxWorkerRecord,
@@ -2496,7 +2498,8 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
 }
 
 export interface HostedSandboxProvisionerOptions {
-  platform?: SandboxDispatchPlatform;
+  /** The in-memory SandboxDispatchPlatform by default; Studio passes its Durable Object backed platform (story 8.15). */
+  platform?: SandboxPlatform;
   byocProvisioner?: DeployProvisioner;
   now?: () => number;
   /**
@@ -2509,7 +2512,7 @@ export interface HostedSandboxProvisionerOptions {
 export type HostedSandboxProvisioner = DeployProvisioner;
 
 export function createHostedSandboxProvisioner(options?: HostedSandboxProvisionerOptions): DeployProvisioner {
-  const platform = options?.platform ?? defaultSandboxDispatchPlatform;
+  const platform: SandboxPlatform = options?.platform ?? defaultSandboxDispatchPlatform;
   if (options?.now) {
     platform.setNow(options.now);
   }
@@ -2548,8 +2551,8 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const target = PlatformSandboxDeployTargetSchema.parse(normalizedInput.target);
       const { scriptName, databaseName } = deriveEnvironmentResourceNames(normalizedInput.project || target.projectId || "project", target);
 
-      const existingRecord = platform.getWorker(target.dispatchNamespace, target.sandboxId);
-      const existingDb = platform.getDatabase(target.sandboxId);
+      const existingRecord = await platform.getWorker(target.dispatchNamespace, target.sandboxId);
+      const existingDb = await platform.getDatabase(target.sandboxId);
       const existingScript = toExistingScriptState(existingRecord);
       const envState = normalizedInput.envState;
       const dbExists = envState?.databaseExists !== undefined ? envState.databaseExists : Boolean(existingDb) || Boolean(existingRecord?.buildHash);
@@ -2606,8 +2609,8 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
         assertNoLivePaymentCredential(secName, secVal);
       }
 
-      const existingRecord = platform.getWorker(target.dispatchNamespace, target.sandboxId);
-      const existingDb = platform.getDatabase(target.sandboxId);
+      const existingRecord = await platform.getWorker(target.dispatchNamespace, target.sandboxId);
+      const existingDb = await platform.getDatabase(target.sandboxId);
       const existingScript = toExistingScriptState(existingRecord);
       const hadExistingDatabase = Boolean(existingDb);
       const appliedMigrationNames = new AppliedMigrationSet([
@@ -2744,6 +2747,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
 
         existingRecord.buildHash = input.buildHash;
         existingRecord.graphHash = nextGraphHash;
+        await platform.updateWorkerHashes(target.dispatchNamespace, target.sandboxId, { buildHash: input.buildHash, graphHash: nextGraphHash });
 
         await finishHotApply(
           "hot_apply_graphs",
@@ -2862,6 +2866,11 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
         record.buildHash = input.buildHash;
         record.codeHash = nextCodeHash;
         record.graphHash = nextGraphHash;
+        await platform.updateWorkerHashes(target.dispatchNamespace, target.sandboxId, {
+          buildHash: input.buildHash,
+          codeHash: nextCodeHash,
+          graphHash: nextGraphHash,
+        });
         await finishWorker("unchanged", "skipped", `Sandbox Worker ${scriptName} unchanged (${record.versionId})`);
       }
 
@@ -2885,6 +2894,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
         );
       } else if (graphChanged && graphEntries.length === 0) {
         dbRecord.graphHash = nextGraphHash;
+        await platform.setDatabaseGraphHash(target.sandboxId, nextGraphHash);
       }
 
       if (input.schedules && input.schedules.length > 0 && (graphChanged || !hadExistingDatabase)) {
@@ -2895,7 +2905,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const existingSecrets = new Set(Object.keys(existingRecord?.secrets ?? {}));
       for (const [secName, secVal] of Object.entries(input.secrets ?? {})) {
         if (!existingSecrets.has(secName)) {
-          platform.putSecret(target.dispatchNamespace, target.sandboxId, secName, secVal);
+          await platform.putSecret(target.dispatchNamespace, target.sandboxId, secName, secVal);
           appliedActions.push({
             kind: "secret",
             name: secName,
@@ -2950,7 +2960,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const normalized = normalizePutGraphCallArguments(inputOrTargetOrGraphs, graphsOrTarget, schedulesArg, optionsArg);
       const target = PlatformSandboxDeployTargetSchema.parse(normalized.target);
       const dbRecord = await platform.ensureDatabase(target.sandboxId);
-      const existingWorker = platform.getWorker(target.dispatchNamespace, target.sandboxId);
+      const existingWorker = await platform.getWorker(target.dispatchNamespace, target.sandboxId);
 
       const graphMap: Record<string, string> =
         normalized.graphs && Object.keys(normalized.graphs).length > 0
@@ -2969,6 +2979,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
 
       if (existingWorker && normalized.graphHash) {
         existingWorker.graphHash = normalized.graphHash;
+        await platform.updateWorkerHashes(target.dispatchNamespace, target.sandboxId, { graphHash: normalized.graphHash });
       }
 
       let schedulesUpdatedCount = 0;
@@ -3006,7 +3017,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
     ): Promise<ProvisionerPutSecretResult> {
       const input = normalizePutSecretCallArguments(inputOrTarget, secretNameArg, secretValueArg, optionsArg);
       const target = PlatformSandboxDeployTargetSchema.parse(input.target);
-      const res = platform.putSecret(target.dispatchNamespace, target.sandboxId, input.secretName, input.secretValue);
+      const res = await platform.putSecret(target.dispatchNamespace, target.sandboxId, input.secretName, input.secretValue);
       return {
         target,
         scriptName: target.sandboxId,
@@ -3054,7 +3065,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
       const input = normalizeDestroyCallArguments(inputOrTarget, optionsArg);
       const target = PlatformSandboxDeployTargetSchema.parse(input.target);
       const { scriptName, databaseName } = deriveEnvironmentResourceNames(input.project || target.projectId || "project", target);
-      platform.destroySandbox(target.dispatchNamespace, target.sandboxId);
+      await platform.destroySandbox(target.dispatchNamespace, target.sandboxId);
       return {
         target,
         scriptName,
@@ -3067,7 +3078,7 @@ export function createHostedSandboxProvisioner(options?: HostedSandboxProvisione
 }
 
 export class HostedSandboxTarget implements DeployProvisioner {
-  readonly platform: SandboxDispatchPlatform;
+  readonly platform: SandboxPlatform;
   private readonly provisioner: DeployProvisioner;
 
   constructor(options?: HostedSandboxProvisionerOptions) {
