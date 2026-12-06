@@ -58,21 +58,17 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
 
     await pickProject(page, "acme-saas");
 
-    // 1. Overview & Backend Map
-    await expect(page.getByTestId("overview-backend-map")).toBeVisible();
-    await expect(page.getByTestId("backend-map-brick-card-credit-wallet")).toBeVisible();
-    await expect(page.getByTestId("backend-map-entity-card-invoices")).toBeVisible();
-    await expect(page.getByTestId("backend-map-workflow-card-wf-billing")).toBeVisible();
+    // 1. Overview: What's in your app (story 8.8 replaced the backend map and its outline view)
+    await expect(page.getByTestId("overview-contents")).toBeVisible();
+    await expect(page.getByTestId("overview-bricks-credit-wallet")).toBeVisible();
+    await expect(page.getByTestId("overview-tables-invoices")).toBeVisible();
+    await expect(page.getByTestId("overview-workflows-wf-billing")).toBeVisible();
 
     // Verify F5 page reload keeps user signed in and restores the active project (AC 5)
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await expect(page.getByTestId("overview-backend-map")).toBeVisible();
-    await expect(page.getByTestId("backend-map-brick-card-credit-wallet")).toBeVisible();
-
-    // Toggle Accessible Outline View on Backend Map
-    await page.getByTestId("backend-map-outline-toggle").click();
-    await expect(page.getByRole("region", { name: "Backend Map Outline" })).toBeVisible();
+    await expect(page.getByTestId("overview-contents")).toBeVisible();
+    await expect(page.getByTestId("overview-bricks-credit-wallet")).toBeVisible();
 
     // 2. Bricks View & Maturity Badges (Production, Beta, Experimental)
     await page.getByTestId("sidebar-item-bricks").click();

@@ -69,8 +69,9 @@ test.describe("Overview route", () => {
     await page.goto("/p/acme-saas/overview");
     await expect(page.getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
 
-    const brick = page.locator('[data-testid^="backend-map-nav-brick-"]').first();
-    const brickId = ((await brick.getAttribute("data-testid")) ?? "").replace("backend-map-nav-brick-", "");
+    // Story 8.8: What's in your app links each brick to its own page.
+    const brick = page.getByTestId("overview-contents-bricks").locator('a[href*="/bricks/"]').first();
+    const brickId = decodeURIComponent(((await brick.getAttribute("href")) ?? "").split("/bricks/")[1] ?? "");
     await brick.click();
     await expect(page.getByTestId("sidebar-item-bricks")).toHaveAttribute("aria-current", "page");
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/acme-saas/bricks/${brickId}`);

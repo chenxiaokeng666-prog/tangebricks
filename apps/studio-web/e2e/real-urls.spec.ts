@@ -149,13 +149,10 @@ test.describe("real URLs", () => {
     await expect(page.getByTestId("run-history-drawer")).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(() => param(page, "drawer")).toBeNull();
 
-    // Backend health window.
+    // Story 8.8: the Overview's old health panel params are unknown now, and dropped from the URL.
     await page.goto(`/p/${PROJECT}/overview?healthWindow=24h`);
-    await expect.poll(() => storeState(page, "view.healthWindow"), { timeout: 15_000 }).toBe("24h");
-    await page.getByTestId("health-window-7d").click();
-    await expect.poll(() => param(page, "healthWindow")).toBe("7d");
-    await page.reload();
-    await expect.poll(() => storeState(page, "view.healthWindow"), { timeout: 15_000 }).toBe("7d");
+    await expect(page.getByTestId("view-overview")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => param(page, "healthWindow")).toBeNull();
   });
 
   test("a proposal review is ?proposal= on the current page; reload restores it, closing removes it, an unknown id is dropped", async ({ page }) => {

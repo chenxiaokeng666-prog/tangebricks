@@ -48,13 +48,12 @@ function navState(patch: Partial<StudioNavigationState> = {}): StudioNavigationS
 
 describe("search schemas", () => {
   it("drops an invalid value, a default value and an unknown param", () => {
-    expect(overviewSearchSchema.parse({ healthEnv: "staging", healthWindow: "1h", nav: "data", project: "x" })).toEqual({
+    // Story 8.8: the Overview's old health panel params are unknown now, and dropped like any other.
+    expect(overviewSearchSchema.parse({ healthEnv: "production", healthWindow: "24h", env: "preview", nav: "data", project: "x" })).toEqual({
       proposal: undefined,
       newProject: undefined,
-      healthEnv: undefined,
-      healthWindow: undefined,
+      env: undefined,
     });
-    expect(overviewSearchSchema.parse({ healthEnv: "production", healthWindow: "24h" })).toMatchObject({ healthEnv: "production", healthWindow: "24h" });
     expect(dataSearchSchema.parse({ tab: "records", env: "preview", ws: "", browse: "invoices" })).toMatchObject({
       tab: undefined,
       env: undefined,
@@ -131,14 +130,13 @@ describe("the URL of the store's state", () => {
       dataTab: "browser" as const,
       browserWorkspace: "ws_1",
       browserTable: "invoices",
-      healthWindow: "7d" as const,
       logFilters: { ...DEFAULT_VIEW.logFilters, level: "error" as const, brickId: "credit-wallet", liveTail: false },
       drawerTab: "logs" as const,
     };
     expect(hrefForState(navState({ activeNav: "data", view: { ...view, environment: "production" } }))).toBe(
       "/p/acme-saas/data?tab=browser&env=production&ws=ws_1&browse=invoices",
     );
-    expect(hrefForState(navState({ activeNav: "overview", view }))).toBe("/p/acme-saas/overview?healthWindow=7d");
+    expect(hrefForState(navState({ activeNav: "overview", view }))).toBe("/p/acme-saas/overview");
     expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
       "/p/acme-saas/workflows?drawer=logs&logLevel=error&logBrick=credit-wallet&liveTail=0",
     );

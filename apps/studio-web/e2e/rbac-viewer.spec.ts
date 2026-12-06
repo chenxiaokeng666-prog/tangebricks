@@ -31,7 +31,7 @@ test.describe("Story 2.7: Viewer Role Read-Only Enforcement & Live Sync", () => 
     await expect(page.getByTestId("new-project-button")).toContainText("Viewers can't create projects.");
     await closeMenu(page);
     await expect(page.getByTestId("deploy-button")).toBeDisabled();
-    await expect(page.getByText("Viewers can't deploy. Ask an owner, admin or builder.")).toBeVisible();
+    await expect(page.getByTestId("studio-topbar").getByText("Viewers can't deploy. Ask an owner, admin or builder.")).toBeVisible();
 
     // Select acme-saas project and verify read-only navigation across all views
     await pickProject(page, "acme-saas");

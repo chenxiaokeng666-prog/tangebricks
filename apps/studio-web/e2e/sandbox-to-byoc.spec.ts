@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { closeMenu, currentProject, environmentLabel, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
+import { closeMenu, currentProject, environmentLabel, importTemplate, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
 
 async function signInAsAlice(page: Page) {
   await page.goto("/");
@@ -53,11 +53,10 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     const projectSlug = await currentProject(page);
     expect(projectSlug).toBeTruthy();
 
-    // 2. Load the ai-credits-saas starter template
-    await page.getByTestId("load-preset-ai-credits-saas").click();
-    await expect(page.getByTestId("overview-backend-map")).toBeVisible({
-      timeout: 15_000,
-    });
+    // 2. Load the ai-credits-saas starter template (story 8.8: through the import endpoint until 8.9's picker); the
+    // Overview then shows what's in the app
+    await importTemplate(page, projectSlug, "ai-credits-saas");
+    await expect(page.getByTestId("overview-contents")).toBeVisible({ timeout: 15_000 });
 
     // 3. Click Top Bar Deploy button without a connected Cloudflare account
     await page.getByTestId("deploy-button").click();

@@ -265,7 +265,7 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       expect(label, id).toEqual([]);
     }
     await expect(nav.getByText("Build", { exact: true })).toHaveClass(/sr-only/);
-    await expect(page.getByRole("link", { name: "Bricks" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bricks", exact: true })).toBeVisible();
     // the count is a dot, read with the name
     const inbox = page.getByTestId("sidebar-item-inbox");
     await expect(inbox.locator('[data-slot="nav-count-dot"]')).toBeVisible({ timeout: 15_000 });
@@ -368,7 +368,6 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     const pages = [
       `/p/${PROJECT}/overview`,
-      `/p/${PROJECT}/overview?healthWindow=24h`,
       `/p/${PROJECT}/bricks`,
       `/p/${PROJECT}/bricks/multi-workspace`,
       `/p/${PROJECT}/data/invoices`,
