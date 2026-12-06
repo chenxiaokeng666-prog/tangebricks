@@ -43,19 +43,27 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/**
- * Whether focus is held by `layer`: inside it, or on one of Base UI's focus guards around it (jsdom does not run the
- * guards' redirect the way a browser does; the browser test checks the real wrap).
- */
+/** Whether focus is held by `layer`: on an element inside it. */
 function held(layer: Element, el: Element): boolean {
-  return layer.contains(el) || (el.tagName === "SPAN" && el.getAttribute("data-type") === "inside");
+  return layer.contains(el);
 }
 
-/** Presses Tab `count` times and returns the focused element after each press. */
+/** Base UI's focus guards: the invisible spans around a modal layer that send Tab back to its other end. */
+function isFocusGuard(el: Element | null): boolean {
+  return el?.hasAttribute("data-base-ui-focus-guard") ?? false;
+}
+
+/**
+ * Presses Tab `count` times and returns the focused element after each press. When a press lands on one of Base UI's
+ * focus guards, the guard moves focus to the layer's other end on the next animation frame; this waits for that move
+ * (as a person's next key press would) and returns where focus ended up, never the guard itself. Pressing again before
+ * the frame would Tab on from the guard, a race a fast run loses and a slow one wins.
+ */
 async function tabs(user: ReturnType<typeof userEvent.setup>, count: number, shift = false) {
   const seen: Element[] = [];
   for (let i = 0; i < count; i++) {
     await user.keyboard(shift ? "{Shift>}{Tab}{/Shift}" : "{Tab}");
+    await waitFor(() => expect(isFocusGuard(document.activeElement)).toBe(false));
     seen.push(document.activeElement!);
   }
   return seen;
