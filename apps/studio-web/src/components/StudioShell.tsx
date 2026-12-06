@@ -19,6 +19,9 @@ import { TopBar } from "../shell/top-bar.tsx";
 import { LockIcon, PlusIcon } from "@phosphor-icons/react";
 import { readinessCopy, subjectOfIssue } from "../copy/readiness.ts";
 import { useApprovalClock, useApprovals } from "../data/approvals.ts";
+import { useProposalList } from "../data/proposals.ts";
+import { focusInboxList } from "../notifications/arrivals.ts";
+import { InboxNotifications } from "../notifications/inbox-notifications.tsx";
 import { activeRoleOf, can, useCan } from "../data/permissions.ts";
 import { getActiveOrg, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
@@ -99,7 +102,9 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const issuesDrawerOpen = useStudioStore((s) => s.issuesDrawerOpen);
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
   const environment = useStudioStore((s) => s.view.environment);
-  const proposals = useStudioStore((s) => s.proposals);
+  // Story 8.6: the sidebar count and the notifications read the proposals hook, which `inbox` frames refresh (AD-7, AD-8).
+  const proposalsQuery = useProposalList(activeProjectId);
+  const proposals = useMemo(() => proposalsQuery.data ?? [], [proposalsQuery.data]);
   // Story 8.3: the approvals hook (refreshed by inbox frames). Story 8.5: only the pending requests (the listing the
   // Inbox's pending view shares); the count drops a request the moment it expires, and says so when the listing failed.
   const approvalsQuery = useApprovals(activeProjectId, "pending");
@@ -190,6 +195,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const createProjectGate = useCan("create_project");
   const byocGate = useCan("move_sandbox_to_byoc");
   const connectGate = useCan("manage_connections");
+  const approveGate = useCan("approve_requests");
 
   const orgProjects = projects.filter((p) => !activeOrg || p.orgId === activeOrg.id);
   const displayProjectName = projectState?.project ?? activeProjectId ?? orgProjects[0]?.project ?? "unselected-project";
@@ -484,7 +490,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             }}
             shownPage={children !== undefined ? activeNav : null}
             inboxCount={pendingInboxCount}
-            inboxCountUnknown={approvalsQuery.error !== null}
+            inboxCountUnknown={approvalsQuery.error !== null || proposalsQuery.isError}
             collapsed={sidebarCollapsed}
             places={sidebarPlaces}
           />
@@ -744,6 +750,29 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
 
       {/* Toasts for the results of the user's own actions (story 7.14: a sign-out that did not happen) */}
       <Toaster />
+
+      {/* Story 8.6: in-tab notifications for new Inbox items (pop-ups, the live region, the browser notification) */}
+      {router && activeProjectId ? (
+        <InboxNotifications
+          project={activeProjectId}
+          proposals={proposalsQuery.data}
+          approvals={approvalsQuery.data}
+          now={approvalsNow}
+          userId={user?.id ?? null}
+          onInboxPage={children !== undefined && activeNav === "inbox"}
+          canApprove={approveGate.allowed}
+          previewing={Boolean(activeProposalId)}
+          onReview={(itemId) => {
+            void router
+              .navigate({
+                to: "/p/$project/inbox/$itemId",
+                params: { project: activeProjectId, itemId },
+                search: environment === "preview" ? {} : { env: environment },
+              })
+              .then(() => focusInboxList());
+          }}
+        />
+      ) : null}
 
       {/* Pre-deploy Plan & Diff Modal triggered from Top Bar Deploy button */}
       {/* Story 6.3: the upgrade review, from the environment chip's menu (story 7.7); it continues to the deploy plan (preview first) */}

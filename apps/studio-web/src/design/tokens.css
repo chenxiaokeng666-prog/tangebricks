@@ -108,6 +108,8 @@
   --spacing-sheet-max: 720px;
   --spacing-dialog-max: 480px;
   --spacing-inbox-popup-width: 360px;
+  --spacing-inbox-popup-top: 64px;
+  --spacing-inbox-popup-top-preview: 101px;
   --spacing-palette-width: 600px;
   --spacing-palette-list-height: 360px;
   --spacing-code-block-height: 320px;
