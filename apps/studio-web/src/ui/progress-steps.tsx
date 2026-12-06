@@ -1,7 +1,8 @@
 import { CheckCircleIcon, CircleDashedIcon, CopyIcon, WrenchIcon, XCircleIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Button } from "./button.tsx";
-import { cn } from "./lib/utils.ts";
+import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 import { ExternalLink } from "./link.tsx";
 import { StatusDot, Tag } from "./tag.tsx";
 import type { Status } from "./tag.tsx";
@@ -32,7 +33,9 @@ export type ProgressStep = StepBase &
         /** Why it failed ("The Stripe key was rejected."). */
         why: string;
         /** The action that fixes it ("Update the Stripe key"). */
-        fix: { label: string; onClick: () => void };
+        fix: { label: string; onClick: () => void; disabledReason?: string | null };
+        /** The raw code, collapsed under "Details" (AD-10: never shown on its own). */
+        details?: string;
       }
   );
 
@@ -40,8 +43,11 @@ export interface ProgressStepsProps {
   /** What the steps are for, for screen readers ("Deploy to preview"). */
   label: string;
   steps: ProgressStep[];
-  /** Shown on success: the app's URL and a request to try it with. */
-  result?: { url: string; sampleRequest: string };
+  /**
+   * Shown on success: the app's URL and a request to try it with. `lead` replaces "Your app is live at" before the URL;
+   * `extra` follows the copy button (such as a way to run the request).
+   */
+  result?: { url: string; sampleRequest: string; lead?: string; extra?: ReactNode };
   /** Layout classes only. */
   className?: string;
 }
@@ -75,7 +81,7 @@ function StepIcon({ state }: { state: StepState }) {
   return <CircleDashedIcon size={20} aria-hidden="true" className="shrink-0 text-text-muted" />;
 }
 
-function SampleRequest({ url, sampleRequest }: { url: string; sampleRequest: string }) {
+function SampleRequest({ url, sampleRequest, lead = "Your app is live at", extra }: NonNullable<ProgressStepsProps["result"]>) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (reset.current && clearTimeout(reset.current)), []);
@@ -92,7 +98,7 @@ function SampleRequest({ url, sampleRequest }: { url: string; sampleRequest: str
   return (
     <div data-slot="progress-result" className="flex min-w-0 flex-col gap-3 rounded-md elev-sunk p-3">
       <p className="type-body text-text-primary">
-        Your app is live at <ExternalLink href={url}>{url}</ExternalLink>
+        {lead} <ExternalLink href={url}>{url}</ExternalLink>
       </p>
       <div className="flex min-w-0 flex-col gap-2">
         <p className="type-caption text-text-secondary">Try it with this request:</p>
@@ -108,6 +114,7 @@ function SampleRequest({ url, sampleRequest }: { url: string; sampleRequest: str
           {copied === "copied" ? "Copied." : copied === "failed" ? "Select the request and press Ctrl+C to copy it." : ""}
         </span>
       </div>
+      {extra}
     </div>
   );
 }
@@ -139,9 +146,23 @@ export function ProgressSteps({ label, steps, result, className }: ProgressSteps
                 {step.state === "failed" ? (
                   <div data-slot="progress-failure" className="mt-1 flex min-w-0 flex-col items-start gap-2">
                     <p className="type-body text-text-primary">{step.why}</p>
-                    <Button size="dense" icon={WrenchIcon} onClick={step.fix.onClick}>
+                    <Button
+                      size="dense"
+                      icon={WrenchIcon}
+                      onClick={step.fix.onClick}
+                      disabled={Boolean(step.fix.disabledReason)}
+                      disabledReason={step.fix.disabledReason ?? ""}
+                    >
                       {step.fix.label}
                     </Button>
+                    {step.details ? (
+                      <details data-slot="progress-details" className="min-w-0 type-caption text-text-secondary">
+                        <summary className={cn("w-fit cursor-pointer rounded-xs select-none hover:text-text-primary", HOVER_MOTION, FOCUS_RING)}>
+                          Details
+                        </summary>
+                        <code className="mt-2 block rounded elev-sunk px-2 py-1 type-mono break-all text-text-secondary">{step.details}</code>
+                      </details>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -149,7 +170,7 @@ export function ProgressSteps({ label, steps, result, className }: ProgressSteps
           );
         })}
       </ol>
-      {result && allDone ? <SampleRequest url={result.url} sampleRequest={result.sampleRequest} /> : null}
+      {result && allDone ? <SampleRequest {...result} /> : null}
     </div>
   );
 }

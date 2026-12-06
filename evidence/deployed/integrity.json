@@ -324,6 +324,11 @@
       "runTimestamp": "2026-12-03T23:04:10.631Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-try-your-app-result.json": {
+      "sha256": "b983f96bd272eb09bdff649440b3a694560b427c923637aad2aa84c556543006",
+      "runTimestamp": "2026-12-06T19:51:56.199Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-upgrade-drill-result.json": {
       "sha256": "331ac47c0f213ee5dfed05742744e59068e64e5a46fc6a35305e996ca11a90b9",
       "runTimestamp": "2026-12-01T08:15:58.719Z",

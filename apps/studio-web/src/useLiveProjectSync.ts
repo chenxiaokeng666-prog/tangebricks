@@ -5,7 +5,7 @@ import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from 
 import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
 import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, invalidateEnvironmentsOnFrame } from "./data/environments.ts";
-import { invalidateDeployStateOnUpdate, invalidateSandboxOnFrame } from "./data/sandbox.ts";
+import { applySandboxDeployFrame, invalidateDeployStateOnUpdate, invalidateSandboxOnFrame } from "./data/sandbox.ts";
 import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
@@ -218,6 +218,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
           // Story 8.8: deploy outcome frames make Overview load the environments and the sandbox again.
           invalidateEnvironmentsOnFrame(queryClientRef.current, activeProjectId, frame);
           invalidateSandboxOnFrame(queryClientRef.current, activeProjectId, frame);
+          // Story 8.11: a sandbox deploy's frames are its progress in the sandbox entry (Try your app).
+          applySandboxDeployFrame(queryClientRef.current, activeProjectId, frame);
           if (frame.type === "connected") {
             const reconnect = connectedBefore;
             connectedBefore = true;

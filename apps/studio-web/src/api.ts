@@ -1051,6 +1051,8 @@ export interface StudioSandboxSummaryPayload {
   codeHash: string;
   graphHash: string;
   revision: number;
+  /** Story 8.11: what studio-api's summary actually names the revision it runs (`revision` is not sent). */
+  deployedRev?: number;
   createdAt: string;
   expiresAt: string;
   remainingDays: number;
@@ -1085,7 +1087,7 @@ export async function fetchProjectEnvironments(
 }
 
 /** Story 8.10: one step of the latest sandbox deploy, with its recorded times (null on rows written before them). */
-interface SandboxLastDeployStepPayload {
+export interface SandboxLastDeployStepPayload {
   stepOrder: number;
   stepName: string;
   resourceKind: string;
@@ -1099,7 +1101,7 @@ interface SandboxLastDeployStepPayload {
 }
 
 /** Story 8.10: the project's latest sandbox deploy (`lastDeploy` of `GET /api/projects/:project/sandbox`). */
-interface SandboxLastDeployPayload {
+export interface SandboxLastDeployPayload {
   deployId: string;
   status: "succeeded" | "failed" | "running";
   startedAt: string | null;
@@ -1108,6 +1110,12 @@ interface SandboxLastDeployPayload {
   durationMs: number | null;
   errorCode: string | null;
   steps: SandboxLastDeployStepPayload[];
+  /**
+   * Story 8.11, client only (never sent): when this tab last saw the deploy move (a frame, or a read that showed new
+   * progress), on this computer's clock; and this computer's clock minus the server's, from the first frame it received.
+   */
+  seenAt?: number;
+  offsetMs?: number;
 }
 
 export interface ProjectSandboxPayload {
@@ -1125,6 +1133,46 @@ export async function fetchProjectSandbox(project: string, orgId?: string): Prom
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox${qs}`, { credentials: "include" });
   const data = await readJsonOrThrow<Partial<ProjectSandboxPayload>>(res, "Failed to load the project's sandbox");
   return { project: data.project ?? project, orgId: data.orgId ?? orgId ?? "", sandbox: data.sandbox ?? null, lastDeploy: data.lastDeploy ?? null };
+}
+
+/**
+ * Story 8.11: starts a sandbox deploy for Try your app. Resolves when the deploy has finished (its steps arrive on the
+ * project socket meanwhile); a refusal or a failure keeps its code (AD-10).
+ */
+export async function startSandboxDeploy(project: string, orgId?: string): Promise<{ deployId: string; revision: number }> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox/deploy`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(orgId ? { orgId } : {}),
+  });
+  return readJsonOrThrow<{ deployId: string; revision: number }>(res, "The sandbox deploy didn't finish");
+}
+
+/** Story 8.11: a data table Try your app's sample request can read: the entity's name and its table. */
+export interface SandboxAppTablePayload {
+  entity: string;
+  table: string;
+}
+
+/** Story 8.11: the app's data tables the sample request can read, in the blueprint's order. */
+export async function fetchSandboxAppTables(project: string, orgId?: string): Promise<SandboxAppTablePayload[]> {
+  const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox/app/data${qs}`, { credentials: "include" });
+  const data = await readJsonOrThrow<{ tables?: SandboxAppTablePayload[] }>(res, "Failed to load the app's data tables");
+  return Array.isArray(data.tables) ? data.tables : [];
+}
+
+/** Story 8.11: the path of Try your app's sample request: a read of one of the app's data tables in its sandbox. */
+export function sandboxSampleRequestPath(project: string, table: string): string {
+  return `/api/projects/${encodeURIComponent(project)}/sandbox/app/data/${encodeURIComponent(table)}`;
+}
+
+/** Story 8.11: runs Try your app's sample request and answers its status and JSON; a refusal keeps its code (AD-10). */
+export async function runSandboxSampleRequest(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await studioFetch(path, { credentials: "include" });
+  const body = await readJsonOrThrow<unknown>(res, "The sample request didn't get an answer");
+  return { status: res.status, body };
 }
 
 /** Story 6.1: one brick's move from the environment's deployed version to the catalog's. */

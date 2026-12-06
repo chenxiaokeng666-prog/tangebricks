@@ -295,6 +295,7 @@ export {
   StudioDeployClientConfigError,
 };
 export type { StudioDeployClientEnv, StudioDeployOptions };
+import { SANDBOX_SAMPLE_ROW_LIMIT, sandboxSampleRows } from "./sandbox-sample.ts";
 import { handleDataBrowserRequest, isImmutableLedgerTable, workspaceHasBrowsableData } from "../../../packages/deploy/src/worker/data-browser.ts";
 import type {
   BlueprintDriftReport,
@@ -12725,6 +12726,131 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     );
   });
 
+  // Story 8.11: Try your app's sample request. The hosted sandbox runs inside this Worker (SandboxDispatchPlatform), and
+  // its own address (`https://<id>.sandbox.projectx.dev`) does not resolve, so Studio reaches the sandbox app through
+  // these routes. Read access to the project, as for every other sandbox read.
+  //
+  //   GET .../sandbox/app/data          -> the app's data tables this route can read, in the blueprint's order
+  //   GET .../sandbox/app/data/:entity  -> one workspace's rows of that table, read through the sandbox app's data route
+  //
+  // Like the Data Browser, a read covers one workspace (`?workspaceId=`, else the first workspace with rows in the
+  // table, by id), drops every secret column (the Data Browser's rule: its name patterns plus the brick-declared secret
+  // fields, any case) and shows at most SANDBOX_SAMPLE_ROW_LIMIT rows, with `truncated` when there are more. The answer
+  // is only `{ ok, table, rows, truncated }`.
+  /** A running sandbox deploy younger than this refuses another one (8.10 measured ~2.4 s for a first deploy). */
+  const SANDBOX_DEPLOY_RUNNING_MS = 120_000;
+  const SANDBOX_SAMPLE_WORKSPACE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+  /** The declared entities whose tables Studio builds (and so the sandbox has, once deployed), in declaration order. */
+  function sandboxReadableEntities(description: ProjectEnvironmentDataDescription): Array<{ entity: string; table: string }> {
+    const readable: Array<{ entity: string; table: string }> = [];
+    for (const entity of description.declaredEntities) {
+      const table = entityTableName({ name: entity });
+      if (description.entityTables.has(table) && !readable.some((r) => r.table === table)) readable.push({ entity, table });
+    }
+    return readable;
+  }
+
+  async function authorizeSandboxAppRead(c: Context<{ Bindings: StudioApiEnv }>) {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) return { ok: false as const, response: c.json({ error: resolved.error }, 401) };
+    const project = c.req.param("project") ?? "";
+    if (!PROJECT_SLUG_PATTERN.test(project)) {
+      return { ok: false as const, response: c.json({ error: { code: "INVALID_PROJECT_SLUG", message: `Invalid project slug "${project}"` } }, 400) };
+    }
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+    const authz = await authorizeProjectAccess(db, resolved.caller, project, "read", c.req.query("orgId") ?? c.req.header("x-org-id"));
+    if (!authz.ok) return { ok: false as const, response: c.json({ error: authz.error }, authz.status) };
+    return { ok: true as const, project, db };
+  }
+
+  app.get("/api/projects/:project/sandbox/app/data", async (c) => {
+    const access = await authorizeSandboxAppRead(c);
+    if (!access.ok) return access.response;
+    const description = await describeProjectEnvironmentData(c.env, access.project);
+    return c.json({ ok: true, tables: sandboxReadableEntities(description) }, 200);
+  });
+
+  app.get("/api/projects/:project/sandbox/app/data/:entity", async (c) => {
+    const access = await authorizeSandboxAppRead(c);
+    if (!access.ok) return access.response;
+    const { project, db } = access;
+
+    const entity = c.req.param("entity");
+    const description = await describeProjectEnvironmentData(c.env, project);
+    const readable = sandboxReadableEntities(description).find((r) => r.entity === entity);
+    if (!readable) {
+      return c.json({ error: { code: "TABLE_NOT_FOUND", message: `The app declares no data table named "${entity}".` } }, 404);
+    }
+    const table = readable.table;
+    const requestedWorkspace = c.req.query("workspaceId");
+    if (requestedWorkspace !== undefined && !SANDBOX_SAMPLE_WORKSPACE_PATTERN.test(requestedWorkspace)) {
+      return c.json({ error: { code: "VALIDATION_FAILED", message: "workspaceId must be 1-128 letters, digits, dots, colons, dashes or underscores." } }, 422);
+    }
+
+    const active = await db
+      .prepare("SELECT sandbox_id FROM studio_sandboxes WHERE project_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
+      .bind(project)
+      .first<{ sandbox_id: string }>();
+    const sandboxPlatform = studioSandboxPlatformFor(c.env, project);
+    const sandboxDb = active ? ((await sandboxPlatform.getDatabaseBindings(active.sandbox_id))?.rawD1 ?? null) : null;
+    if (!active || !sandboxDb) {
+      return c.json({ error: { code: "SANDBOX_NOT_FOUND", message: "The project has no running sandbox." } }, 404);
+    }
+
+    // A table the blueprint declares now but the running sandbox was deployed without: the sandbox is out of date. The
+    // names and workspaces are compared here, not in SQL, because the sandbox's in-memory database reads only plain
+    // selects (it ignores a name filter, ORDER BY and LIMIT).
+    const tables = await sandboxDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();
+    if (!(tables.results ?? []).some((t) => t.name === table)) {
+      return c.json(
+        { error: { code: "SANDBOX_OUT_OF_DATE", message: `The running sandbox has no "${entity}" table yet; deploy again to try the new table.` } },
+        409,
+      );
+    }
+    let workspaceId = requestedWorkspace ?? null;
+    if (workspaceId === null) {
+      const seen = await sandboxDb
+        .prepare(`SELECT DISTINCT "workspace_id" AS workspace_id FROM "${table}"`)
+        .all<{ workspace_id: unknown }>()
+        .catch(() => ({ results: [] as Array<{ workspace_id: unknown }> }));
+      const ids = (seen.results ?? []).map((r) => r.workspace_id).filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+      workspaceId = ids.length > 0 ? ids.reduce((min, id) => (id < min ? id : min)) : null;
+    }
+    if (workspaceId === null) {
+      // No workspace has a row yet, so there is nothing to read.
+      return c.json({ ok: true, table, rows: [], truncated: false }, 200);
+    }
+
+    const query = new URLSearchParams({ workspaceId, limit: String(SANDBOX_SAMPLE_ROW_LIMIT + 1) });
+    let answer: Response;
+    try {
+      answer = await sandboxPlatform.dispatchRequest(
+        new Request(`https://${active.sandbox_id}.sandbox.projectx.dev/data/${encodeURIComponent(table)}?${query}`, {
+          method: "GET",
+          headers: { "x-px-sandbox-id": active.sandbox_id },
+        }),
+      );
+    } catch {
+      return c.json({ error: { code: "SANDBOX_APP_UNREADABLE", message: "The sandbox app failed while reading the table." } }, 502);
+    }
+    const body = (await answer.json().catch(() => null)) as { ok?: unknown; rows?: unknown; error?: { code?: unknown; message?: unknown } } | null;
+    if (body === null || typeof body !== "object") {
+      return c.json({ error: { code: "SANDBOX_APP_UNREADABLE", message: "The sandbox app answered without JSON." } }, 502);
+    }
+    if (!answer.ok) {
+      const code = typeof body.error?.code === "string" ? body.error.code : "SANDBOX_APP_UNREADABLE";
+      const message = typeof body.error?.message === "string" ? body.error.message : "The sandbox app refused the read.";
+      return c.json({ error: { code, message } }, (answer.status >= 400 && answer.status < 600 ? answer.status : 502) as 502);
+    }
+    if (!Array.isArray(body.rows)) {
+      return c.json({ error: { code: "SANDBOX_APP_UNREADABLE", message: "The sandbox app's answer has no rows." } }, 502);
+    }
+    const shaped = sandboxSampleRows(body.rows as Array<Record<string, unknown>>, description.secretColumns);
+    return c.json({ ok: true, table, rows: shaped.rows, truncated: shaped.truncated }, 200);
+  });
+
   const DeploySandboxBodySchema = z
     .object({
       orgId: z.string().min(1).max(128).optional(),
@@ -12788,6 +12914,27 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     );
     if (!authz.ok) {
       return c.json({ error: authz.error }, authz.status);
+    }
+
+    // Story 8.11: one sandbox deploy at a time per project. A deploy recorded as running that started less than
+    // SANDBOX_DEPLOY_RUNNING_MS ago refuses this one; an older one is treated as stopped (its Worker went away).
+    const runningDeploy = await db
+      .prepare(
+        `SELECT deploy_id, started_at FROM sandbox_deploys
+         WHERE project_id = ? AND status = 'running' AND deploy_id LIKE 'sbxdep\\_%' ESCAPE '\\'
+         ORDER BY started_at DESC LIMIT 1`,
+      )
+      .bind(project)
+      .first<{ deploy_id: string; started_at: string }>()
+      .catch(() => null);
+    if (runningDeploy) {
+      const startedMs = Date.parse(runningDeploy.started_at);
+      if (Number.isFinite(startedMs) && clock() - startedMs < SANDBOX_DEPLOY_RUNNING_MS) {
+        return c.json(
+          { error: { code: "SANDBOX_DEPLOY_RUNNING", message: "A sandbox deploy of this project is already running.", deployId: runningDeploy.deploy_id } },
+          409,
+        );
+      }
     }
 
     // Review 8.15 (finding 1): a caller's clock and expiry are test hooks, honoured only in test or development. Elsewhere
@@ -13147,53 +13294,56 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         }),
     });
     reporter.deployStarted(buildStartedMs);
-    let response: Record<string, unknown>;
-    try {
-      reporter.completed("build", "build", buildHash, buildOutcome, buildStartedMs, buildFinishedMs);
-      const applyResult = await sandboxDriver.apply(
-        {
-          project,
-          actor: resolved.caller.author.id,
-          deployId,
-          buildHash,
-          codeHash,
-          graphHash,
-          bundle: {
-            code: bundleCode,
-            sha256: codeHash,
+    // Story 8.11: the deploy runs under waitUntil, so it finishes (and reports every step) even when the person reloads
+    // or leaves and the request's connection closes; this request still waits for it and answers as before.
+    const deployWork = (async (): Promise<Record<string, unknown>> => {
+      let response: Record<string, unknown>;
+      try {
+        reporter.completed("build", "build", buildHash, buildOutcome, buildStartedMs, buildFinishedMs);
+        const applyResult = await sandboxDriver.apply(
+          {
+            project,
+            actor: resolved.caller.author.id,
+            deployId,
+            buildHash,
+            codeHash,
+            graphHash,
+            bundle: {
+              code: bundleCode,
+              sha256: codeHash,
+            },
+            migrations: allMigrations,
+            cronTriggers,
+            workflows,
+            graphs,
+            schedules: cronTriggers,
+            secrets: configuredSecretValues,
+            onStepStart: (step) => reporter.provisionerStepStarted(step),
+            onStep: (step) => reporter.provisionerStepFinished(step, clock()),
           },
-          migrations: allMigrations,
-          cronTriggers,
-          workflows,
-          graphs,
-          schedules: cronTriggers,
-          secrets: configuredSecretValues,
-          onStepStart: (step) => reporter.provisionerStepStarted(step),
-          onStep: (step) => reporter.provisionerStepFinished(step, clock()),
-        },
-        sandboxTarget,
-      );
-
-      // Story 17: the project's schema is applied to the sandbox D1 only, never to STUDIO_DB.
-      const liveProvisionedSandbox = await sandboxPlatform.getDatabaseBindings(sandboxId);
-      if (liveProvisionedSandbox) {
-        const schemaStep = reporter.begin("data_schema", "data_schema", applyResult.databaseName);
-        schemaStep.start(clock());
-        const dataDescription = await describeProjectEnvironmentData(c.env, project);
-        await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.rawD1, dataDescription);
-        const statements = dataDescription.schemaSql.length;
-        reporter.finish(
-          schemaStep.stepOrder,
-          statements > 0
-            ? { action: "update", status: "succeeded", summary: `Applied the app's data tables to the sandbox database (${statements} statements)` }
-            : { action: "unchanged", status: "skipped", summary: "The app declares no data tables" },
-          clock(),
+          sandboxTarget,
         );
-      }
 
-      await db
-        .prepare(
-          `INSERT INTO studio_sandboxes (
+        // Story 17: the project's schema is applied to the sandbox D1 only, never to STUDIO_DB.
+        const liveProvisionedSandbox = await sandboxPlatform.getDatabaseBindings(sandboxId);
+        if (liveProvisionedSandbox) {
+          const schemaStep = reporter.begin("data_schema", "data_schema", applyResult.databaseName);
+          schemaStep.start(clock());
+          const dataDescription = await describeProjectEnvironmentData(c.env, project);
+          await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.rawD1, dataDescription);
+          const statements = dataDescription.schemaSql.length;
+          reporter.finish(
+            schemaStep.stepOrder,
+            statements > 0
+              ? { action: "update", status: "succeeded", summary: `Applied the app's data tables to the sandbox database (${statements} statements)` }
+              : { action: "unchanged", status: "skipped", summary: "The app declares no data tables" },
+            clock(),
+          );
+        }
+
+        await db
+          .prepare(
+            `INSERT INTO studio_sandboxes (
            sandbox_id, project_id, org_id, dispatch_namespace, build_hash, code_hash, graph_hash,
            deployed_rev, preview_url, status, daily_requests_used, d1_rows_used, d1_bytes_used,
            created_at, expires_at, destroyed_at
@@ -13210,94 +13360,102 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
            expires_at = excluded.expires_at,
            destroyed_at = NULL
          WHERE studio_sandboxes.project_id = excluded.project_id`,
-        )
-        .bind(sandboxId, project, authz.orgId, dispatchNamespace, buildHash, codeHash, graphHash, current.revision, applyResult.url, createdAt, expiresAt)
-        .run();
+          )
+          .bind(sandboxId, project, authz.orgId, dispatchNamespace, buildHash, codeHash, graphHash, current.revision, applyResult.url, createdAt, expiresAt)
+          .run();
 
-      await recordStudioOnboardingEvent(db, {
-        orgId: authz.orgId,
-        projectId: project,
-        actorId: resolved.caller.author.id,
-        step: "first_preview_deploy_succeeded",
-        metadata: {
-          deployId,
-          sandboxId,
-          revision: current.revision,
-          buildHash,
-          workerUrl: applyResult.url,
-          targetType: "platform-sandbox",
-        },
-        createdAt: nowIso,
-        onlyOncePerProject: true,
-      });
+        await recordStudioOnboardingEvent(db, {
+          orgId: authz.orgId,
+          projectId: project,
+          actorId: resolved.caller.author.id,
+          step: "first_preview_deploy_succeeded",
+          metadata: {
+            deployId,
+            sandboxId,
+            revision: current.revision,
+            buildHash,
+            workerUrl: applyResult.url,
+            targetType: "platform-sandbox",
+          },
+          createdAt: nowIso,
+          onlyOncePerProject: true,
+        });
 
-      await recordStudioAuditLog(db, {
-        orgId: authz.orgId,
-        projectId: project,
-        actorType: resolved.caller.author.type,
-        actorId: resolved.caller.author.id,
-        action: "sandbox.deploy",
-        status: "succeeded",
-        targetRef: sandboxId,
-        details: {
+        await recordStudioAuditLog(db, {
+          orgId: authz.orgId,
+          projectId: project,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "sandbox.deploy",
+          status: "succeeded",
+          targetRef: sandboxId,
+          details: {
+            deployId,
+            sandboxId,
+            dispatchNamespace,
+            revision: current.revision,
+            buildHash,
+            codeHash,
+            graphHash,
+            previewUrl: applyResult.url,
+            expiresAt,
+            reusedCachedBuild,
+          },
+          request: c.req.raw,
+        });
+
+        const summary = await loadProjectSandboxSummary(db, project, () => studioSandboxPlatformFor(c.env, project), nowMs);
+
+        response = {
+          ok: true,
           deployId,
+          project,
+          orgId: authz.orgId,
           sandboxId,
           dispatchNamespace,
+          target: sandboxTarget,
           revision: current.revision,
           buildHash,
           codeHash,
           graphHash,
-          previewUrl: applyResult.url,
-          expiresAt,
           reusedCachedBuild,
-        },
-        request: c.req.raw,
-      });
-
-      const summary = await loadProjectSandboxSummary(db, project, () => studioSandboxPlatformFor(c.env, project), nowMs);
-
-      response = {
-        ok: true,
-        deployId,
-        project,
-        orgId: authz.orgId,
-        sandboxId,
-        dispatchNamespace,
-        target: sandboxTarget,
-        revision: current.revision,
-        buildHash,
-        codeHash,
-        graphHash,
-        reusedCachedBuild,
-        assembleCount,
-        previewUrl: applyResult.url,
-        url: applyResult.url,
-        versionId: applyResult.versionId,
-        databaseId: applyResult.databaseId,
-        createdAt,
-        expiresAt,
-        remainingDays: summary?.remainingDays ?? SANDBOX_TTL_DAYS,
-        quotas: summary?.quotas ?? {
-          dailyRequestLimit: SANDBOX_DAILY_REQUEST_LIMIT,
-          dailyRequestsUsed: 0,
-          d1MaxRows: SANDBOX_D1_MAX_ROWS,
-          d1RowsUsed: 0,
-          d1MaxBytes: SANDBOX_D1_MAX_BYTES,
-          d1BytesUsed: 0,
-        },
-        // Story 8.10: each step also carries its number in the frames and lastDeploy (the build is step 1 there).
-        steps: applyResult.steps.map((step) => ({ ...step, reportedStepOrder: reporter.reportedStepOrder(step.stepOrder) })),
-        deployment: applyResult,
-        sandbox: summary,
-      };
-      // Everything that can fail is done: only now is the deploy finished.
-      await reporter.deployFinished({ action: applyResult.action, url: applyResult.url, finishedMs: clock() });
-    } catch (error) {
-      // The failure frame names the step that was running (none when it failed after the last step); the request still
-      // answers exactly as before.
-      await reporter.deployFailed(error, clock());
-      throw error;
+          assembleCount,
+          previewUrl: applyResult.url,
+          url: applyResult.url,
+          versionId: applyResult.versionId,
+          databaseId: applyResult.databaseId,
+          createdAt,
+          expiresAt,
+          remainingDays: summary?.remainingDays ?? SANDBOX_TTL_DAYS,
+          quotas: summary?.quotas ?? {
+            dailyRequestLimit: SANDBOX_DAILY_REQUEST_LIMIT,
+            dailyRequestsUsed: 0,
+            d1MaxRows: SANDBOX_D1_MAX_ROWS,
+            d1RowsUsed: 0,
+            d1MaxBytes: SANDBOX_D1_MAX_BYTES,
+            d1BytesUsed: 0,
+          },
+          // Story 8.10: each step also carries its number in the frames and lastDeploy (the build is step 1 there).
+          steps: applyResult.steps.map((step) => ({ ...step, reportedStepOrder: reporter.reportedStepOrder(step.stepOrder) })),
+          deployment: applyResult,
+          sandbox: summary,
+        };
+        // Everything that can fail is done: only now is the deploy finished.
+        await reporter.deployFinished({ action: applyResult.action, url: applyResult.url, finishedMs: clock() });
+      } catch (error) {
+        // The failure frame names the step that was running (none when it failed after the last step); the request still
+        // answers exactly as before.
+        await reporter.deployFailed(error, clock());
+        throw error;
+      }
+      return response;
+    })();
+    try {
+      c.executionCtx.waitUntil(deployWork.catch(() => undefined));
+    } catch {
+      // No execution context (a direct app.fetch in tests): the request itself waits for the deploy below.
     }
+    const response = await deployWork;
 
     return c.json(response, 200);
   });

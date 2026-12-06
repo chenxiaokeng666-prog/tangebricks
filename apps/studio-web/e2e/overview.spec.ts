@@ -1,6 +1,6 @@
 // Story 8.8: Overview for a project with content. Every row of the plan's I/O matrix: the next action moving through a
-// blocking issue (Fix lands on its field), Inbox items waiting (Review leads to Inbox), never tried (Try your app opens
-// today's sandbox deploy entry point), changes not live (the rail and "Deploy n changes") and all good (a quiet
+// blocking issue (Fix lands on its field), Inbox items waiting (Review leads to Inbox), never tried (Try your app runs
+// the sandbox deploy on the page, story 8.11), changes not live (the rail and "Deploy n changes") and all good (a quiet
 // secondary action only); Needs attention with a Fix per issue; What's in your app linking to each page; Recent
 // activity opening History, and its error inline with Retry; a viewer (the action disabled with the reason); and an empty
 // project's placeholder after Start empty (its template picker is story 8.9's overview-empty.spec.ts). Axe (no unreachable scroll region: the old <pre> is gone) and the tells run on the page.
@@ -173,20 +173,13 @@ test.describe("Story 8.8: Overview for a project with content", () => {
       expect(rejected.status, JSON.stringify(rejected.body)).toBe(200);
     }
 
-    // 3. Never tried (no sandbox deploy, no blockers, empty Inbox): "Try your app" opens today's deploy entry point.
+    // 3. Never tried (no sandbox deploy, no blockers, empty Inbox): "Try your app" runs the sandbox deploy right here
+    // (story 8.11; try-your-app.spec.ts covers its steps, result and failures).
     await page.goto(`/p/${PROJECT}/overview`);
     await expect(nextAction(page)).toHaveAttribute("data-next-action", "try", { timeout: 15_000 });
     await expect(page.getByTestId("overview-next-action")).toHaveText("Try your app");
     await page.getByTestId("overview-next-action").click();
-    const sandboxChoice = page.getByTestId("zero-credential-deploy-modal");
-    const deployPlan = page.getByTestId("deploy-plan-modal");
-    await expect(sandboxChoice.or(deployPlan)).toBeVisible({ timeout: 15_000 });
-    if (await sandboxChoice.isVisible()) {
-      await expect(page.getByTestId("deploy-instant-sandbox-button")).toBeVisible();
-      await page.getByTestId("close-zero-cred-modal").click();
-    } else {
-      await page.getByTestId("close-deploy-plan-modal").click();
-    }
+    await expect(page.getByTestId("overview-try")).toHaveAttribute("data-phase", /^(done|failed)$/, { timeout: 30_000 });
 
     // 4. Changes not live: preview runs three revisions behind the latest; the rail says so, and the action deploys them.
     const latest = await latestRevision(page);

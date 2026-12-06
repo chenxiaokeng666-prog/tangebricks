@@ -657,6 +657,53 @@ describe("Story 8.15: Studio's sandbox routes reach the sandbox's Durable Object
     expect(after.status).toBe(503);
   });
 
+  it("Story 8.11: Try your app's sample request reaches the DO's sandbox app from either isolate, every time, capped at 20 rows of one workspace", async () => {
+    const { token, orgId, project, headers } = await studioProjectReadyToDeploy(isolateOne, DO_ENV);
+    const deploy = await call(isolateOne, `/api/projects/${project}/sandbox/deploy`, { token, headers, body: { orgId } });
+    expect(deploy.status, deploy.text).toBe(200);
+    const now = new Date().toISOString();
+    const seed = await call(isolateTwo, `/api/projects/${project}/environments/preview/data/seed`, {
+      token,
+      body: {
+        orgId,
+        tables: {
+          ent_orders: [
+            { id: "b1", workspace_id: "workspace_B", title: "B", created_at: now, updated_at: now },
+            ...Array.from({ length: 25 }, (_, i) => ({
+              id: `a${String(i).padStart(2, "0")}`,
+              workspace_id: "workspace_A",
+              title: `A${i}`,
+              created_at: now,
+              updated_at: now,
+            })),
+          ],
+        },
+      },
+    });
+    expect(seed.status, seed.text).toBe(200);
+
+    const listed = await call(isolateTwo, `/api/projects/${project}/sandbox/app/data`, { token, headers });
+    expect(listed.body.tables).toEqual([{ entity: "orders", table: "ent_orders" }]);
+    const reads = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => call(i % 2 === 0 ? isolateOne : isolateTwo, `/api/projects/${project}/sandbox/app/data/orders`, { token, headers })),
+    );
+    for (const read of reads) {
+      expect(read.status, read.text).toBe(200);
+      expect(Object.keys(read.body).sort()).toEqual(["ok", "rows", "table", "truncated"]);
+      expect(read.body).toMatchObject({ ok: true, table: "ent_orders", truncated: true });
+      expect(read.body.rows).toHaveLength(20);
+      for (const row of read.body.rows as Array<{ workspace_id: string }>) expect(row.workspace_id).toBe("workspace_A");
+    }
+    const other = await call(isolateTwo, `/api/projects/${project}/sandbox/app/data/orders?workspaceId=workspace_B`, { token, headers });
+    expect(other.body).toMatchObject({ ok: true, truncated: false, rows: [expect.objectContaining({ id: "b1" })] });
+    // The data route reads at most the limit at the source (real SQLite in the DO).
+    const sandboxId = deploy.body.sandboxId as string;
+    const direct = await new DurableSandboxPlatform(namespace, project).dispatchRequest(
+      new Request(`https://${sandboxId}.sandbox.projectx.dev/data/ent_orders?workspaceId=workspace_A&limit=21`, { headers: { "x-px-sandbox-id": sandboxId } }),
+    );
+    expect(((await direct.json()) as { rows: unknown[] }).rows).toHaveLength(21);
+  });
+
   it("ignores a caller's clock and expiry outside test/development: a far-future `now` still gets the real-clock TTL and alarm (review 8.15, finding 1)", async () => {
     const PROD_ENV: StudioApiEnv = { ...DO_ENV, PX_ENVIRONMENT: "production" };
     const farFuture = "2125-01-01T00:00:00.000Z";

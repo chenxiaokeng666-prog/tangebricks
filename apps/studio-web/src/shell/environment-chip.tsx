@@ -23,7 +23,7 @@ export interface EnvironmentSummary {
 type EnvironmentRecord = Pick<ProjectDeployEnvironmentRecord, "envName" | "deployedRev" | "driftReport">;
 type SandboxRecord = Pick<
   StudioSandboxSummaryPayload,
-  "status" | "revision" | "remainingDays" | "previewUrl" | "buildHash" | "dailyRequestCount" | "dailyRequestLimit" | "d1RowCount" | "d1RowLimit"
+  "status" | "revision" | "deployedRev" | "remainingDays" | "previewUrl" | "buildHash" | "dailyRequestCount" | "dailyRequestLimit" | "d1RowCount" | "d1RowLimit"
 >;
 
 /** "3 changes not live yet", "1 change not live yet" or "Up to date". */
@@ -32,9 +32,12 @@ export function changesNotLive(count: number): string {
   return `${count} ${count === 1 ? "change" : "changes"} not live yet`;
 }
 
-/** The sandbox's revision, read as the old top bar's badge read it: a summary without one counts as the first. */
+/**
+ * The sandbox's revision: `deployedRev`, as studio-api's summary names it (story 8.11), else `revision`; a summary with
+ * neither counts as the first, as the old top bar's badge read it.
+ */
 function sandboxRevision(sandbox: SandboxRecord): number {
-  return sandbox.revision || 1;
+  return sandbox.deployedRev || sandbox.revision || 1;
 }
 
 /** The revision live in an environment, or null when nothing is live there. */

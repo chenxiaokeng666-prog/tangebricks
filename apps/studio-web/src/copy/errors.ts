@@ -173,6 +173,9 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   SANDBOX_QUOTA_EXCEEDED: SANDBOX_LIMIT,
   SANDBOX_STORAGE_CAP_EXCEEDED: SANDBOX_LIMIT,
   SANDBOX_OUTBOUND_RATE_LIMITED: SANDBOX_LIMIT,
+  SANDBOX_OUT_OF_DATE: { sentence: "The running sandbox doesn't have this table yet.", fix: "Deploy again to try the new table." },
+  SANDBOX_APP_UNREADABLE: { sentence: "The sandbox app's answer couldn't be read.", fix: "Try again, or deploy again if it keeps happening." },
+  SANDBOX_DEPLOY_RUNNING: { sentence: "A sandbox deploy of this project is already running.", fix: "Wait for it to finish, then try again." },
   SANDBOX_SSRF_BLOCKED: { sentence: "The sandbox can only call public https addresses.", fix: "Use a public https URL." },
   EGRESS_TIMEOUT: { sentence: "An outside service took too long to answer.", fix: "Try again, or check that the service is up." },
 
