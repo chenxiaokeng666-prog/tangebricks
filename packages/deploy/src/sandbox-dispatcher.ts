@@ -285,7 +285,8 @@ export function wrapSandboxD1WithStorageCap(underlyingDb: D1Like, options: Sandb
     if (simulatedRows === null) {
       try {
         const tablesRes = await underlyingDb
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'")
+          // `_` is a LIKE wildcard: escaped, so only the real sqlite_ and _cf_ tables are left out (not, say, xcfy_items).
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'")
           .all<{ name: string }>();
         let sum = 0;
         for (const tbl of tablesRes.results ?? []) {
@@ -321,8 +322,10 @@ export function wrapSandboxD1WithStorageCap(underlyingDb: D1Like, options: Sandb
     }
   }
 
+  const underlyingOf = new WeakMap<D1Statement, { stmt: D1Statement; sql: string }>();
+
   function wrapStatement(stmt: D1Statement, sql: string): D1Statement {
-    return {
+    const wrapped: D1Statement = {
       bind(...values: unknown[]): D1Statement {
         return wrapStatement(stmt.bind(...values), sql);
       },
@@ -339,6 +342,8 @@ export function wrapSandboxD1WithStorageCap(underlyingDb: D1Like, options: Sandb
         return stmt.all<T>();
       },
     };
+    underlyingOf.set(wrapped, { stmt, sql });
+    return wrapped;
   }
 
   return {
@@ -350,6 +355,13 @@ export function wrapSandboxD1WithStorageCap(underlyingDb: D1Like, options: Sandb
       return underlyingDb.prepare(sql).run();
     },
     async batch<T = unknown>(statements: D1Statement[]): Promise<D1Result<T>[]> {
+      // Story 8.15: the cap is checked for every write first, then the batch runs as one underlying batch, so a database
+      // that runs a batch in one transaction (the sandbox's Durable Object) keeps all of it or none of it.
+      const underlying = statements.map((s) => underlyingOf.get(s));
+      if (underlying.every((u) => u !== undefined)) {
+        for (const u of underlying) await assertWithinStorageCap(u!.sql);
+        return (await underlyingDb.batch(underlying.map((u) => u!.stmt))) as unknown as D1Result<T>[];
+      }
       const results: D1Result<T>[] = [];
       for (const s of statements) {
         results.push((await s.run()) as unknown as D1Result<T>);
@@ -854,6 +866,21 @@ export interface DispatchNamespaceBinding {
 
 type MaybePromise<T> = T | Promise<T>;
 
+/** A sandbox database's name and its two D1 bindings (raw, and guarded by the storage cap). */
+export interface SandboxDatabaseBindings {
+  name: string;
+  sandboxId: string;
+  rawD1: D1Like;
+  d1Binding: GuardedSandboxD1;
+}
+
+/** Sandbox ids are bare: `px_sbx_` names a sandbox's database, so an id that starts with it would be ambiguous. */
+export function assertSandboxIdIsBare(sandboxId: string): void {
+  if (sandboxId.startsWith("px_sbx_")) {
+    throw new Error(`Sandbox id "${sandboxId}" must not start with "px_sbx_" (that prefix names a sandbox's database).`);
+  }
+}
+
 export interface SandboxPutWorkerInput {
   dispatchNamespace: string;
   sandboxId: string;
@@ -888,6 +915,11 @@ export interface SandboxPlatform {
   getWorker(dispatchNamespace: string, sandboxId: string): MaybePromise<SandboxWorkerRecord | null>;
   getDatabase(sandboxIdOrDbName: string): MaybePromise<SandboxDatabaseRecord | null>;
   getSandbox(sandboxId: string): MaybePromise<{ worker: SandboxWorkerRecord | null; d1: SandboxDatabaseRecord | null } | null>;
+  /**
+   * The sandbox database's bindings only (no Worker record, code or secrets): for callers that read or write its data.
+   * Null when the sandbox has no database.
+   */
+  getDatabaseBindings(sandboxId: string): MaybePromise<SandboxDatabaseBindings | null>;
   getSandboxUsage(sandboxId: string, nowMs?: number): MaybePromise<SandboxUsage>;
   listActiveSandboxes(): MaybePromise<SandboxWorkerRecord[]>;
   ensureDatabase(sandboxId: string): Promise<SandboxDatabaseRecord>;
@@ -1059,7 +1091,14 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     return this.databases.get(normalized) ?? null;
   }
 
-  async ensureDatabase(sandboxId: string): Promise<SandboxDatabaseRecord> {
+  getDatabaseBindings(sandboxId: string): SandboxDatabaseBindings | null {
+    const db = this.getDatabase(sandboxId);
+    return db ? { name: db.name, sandboxId: db.sandboxId, rawD1: db.rawD1, d1Binding: db.d1Binding } : null;
+  }
+
+  /** `nowMs` (story 8.15): the caller's time for this call, instead of the platform's clock. */
+  async ensureDatabase(sandboxId: string, nowMs?: number): Promise<SandboxDatabaseRecord> {
+    assertSandboxIdIsBare(sandboxId);
     const dbName = `px_sbx_${sandboxId}`;
     const existing = this.databases.get(dbName);
     if (existing) {
@@ -1091,14 +1130,14 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
       schedules: [],
       d1Binding: guarded,
       rawD1,
-      createdAt: new Date(this.nowFn()).toISOString(),
+      createdAt: new Date(nowMs ?? this.nowFn()).toISOString(),
     };
     this.databases.set(dbName, record);
     return record;
   }
 
-  async applyMigration(sandboxId: string, migration: { name: string; sql: string; sha256: string }): Promise<void> {
-    const db = await this.ensureDatabase(sandboxId);
+  async applyMigration(sandboxId: string, migration: { name: string; sql: string; sha256: string }, nowMs?: number): Promise<void> {
+    const db = await this.ensureDatabase(sandboxId, nowMs);
     // keyed: a migration that only moved to a new counter (a brick added one before it) has already run
     if (db.appliedMigrations.some((m) => migrationKey(m.name) === migrationKey(migration.name))) {
       return;
@@ -1109,7 +1148,7 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
       name: migration.name,
       sql: migration.sql,
       sha256: migration.sha256,
-      appliedAt: new Date(this.nowFn()).toISOString(),
+      appliedAt: new Date(nowMs ?? this.nowFn()).toISOString(),
     });
   }
 
@@ -1120,10 +1159,11 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     graphId: string,
     graphJson: string,
     graphHash?: string,
+    nowMs?: number,
   ): Promise<{ graphId: string; updatedAt: string }> {
-    const db = await this.ensureDatabase(sandboxId);
+    const db = await this.ensureDatabase(sandboxId, nowMs);
     this.mutatingOps += 1;
-    const updatedAt = new Date(this.nowFn()).toISOString();
+    const updatedAt = new Date(nowMs ?? this.nowFn()).toISOString();
     db.graphs[storedGraphKey(workspaceId, graphId)] = { graph: graphJson, updatedAt, workspaceId };
     if (graphHash !== undefined) {
       db.graphHash = graphHash;
@@ -1135,25 +1175,26 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     return { graphId, updatedAt };
   }
 
-  async putScheduleRows(sandboxId: string, schedules: Array<Record<string, unknown>>): Promise<{ count: number; updatedAt: string }> {
-    const db = await this.ensureDatabase(sandboxId);
+  async putScheduleRows(sandboxId: string, schedules: Array<Record<string, unknown>>, nowMs?: number): Promise<{ count: number; updatedAt: string }> {
+    const db = await this.ensureDatabase(sandboxId, nowMs);
     this.mutatingOps += 1;
     db.schedules = [...schedules];
     return {
       count: schedules.length,
-      updatedAt: new Date(this.nowFn()).toISOString(),
+      updatedAt: new Date(nowMs ?? this.nowFn()).toISOString(),
     };
   }
 
-  async putWorker(input: SandboxPutWorkerInput): Promise<SandboxWorkerRecord> {
+  async putWorker(input: SandboxPutWorkerInput, nowMs?: number): Promise<SandboxWorkerRecord> {
+    assertSandboxIdIsBare(input.sandboxId);
     for (const [secName, secVal] of Object.entries(input.secrets ?? {})) {
       assertNoLivePaymentCredential(secName, secVal);
     }
-    const db = await this.ensureDatabase(input.sandboxId);
+    const db = await this.ensureDatabase(input.sandboxId, nowMs);
     this.mutatingOps += 1;
     const key = `${input.dispatchNamespace}:${input.sandboxId}`;
     const existing = this.workers.get(key);
-    const nowIso = new Date(this.nowFn()).toISOString();
+    const nowIso = new Date(nowMs ?? this.nowFn()).toISOString();
     const createdAt = existing?.createdAt ?? nowIso;
     const expiresAt = existing?.expiresAt ?? new Date(Date.parse(createdAt) + SANDBOX_TTL_MS).toISOString();
     const versionId = `sbx_ver_${this.versionCounter++}_${input.codeHash.slice(0, 8)}`;
@@ -1188,7 +1229,7 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     return record;
   }
 
-  putSecret(dispatchNamespace: string, sandboxId: string, secretName: string, secretValue: string): SandboxWorkerRecord {
+  putSecret(dispatchNamespace: string, sandboxId: string, secretName: string, secretValue: string, nowMs?: number): SandboxWorkerRecord {
     assertNoLivePaymentCredential(secretName, secretValue);
     const key = `${dispatchNamespace}:${sandboxId}`;
     const existing = this.workers.get(key);
@@ -1197,7 +1238,7 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     }
     this.mutatingOps += 1;
     existing.secrets[secretName] = secretValue;
-    existing.updatedAt = new Date(this.nowFn()).toISOString();
+    existing.updatedAt = new Date(nowMs ?? this.nowFn()).toISOString();
     return existing;
   }
 

@@ -587,6 +587,12 @@ const runtimeRegistry = buildRegistryFromCatalog(shippedCatalog);
 export const defaultStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(shippedCatalog);
 const productionStudioRuntimeExecutors: Executors = buildExecutorsFromCatalog(shippedCatalog, { environment: "production" });
 
+/** PX_ENVIRONMENT "test" or "development": where test hooks such as a caller-set clock are honoured. */
+function isTestOrDevelopmentEnvironment(environment: string | undefined): boolean {
+  const value = (environment ?? "").trim().toLowerCase();
+  return value === "test" || value === "development";
+}
+
 /**
  * The executors for one request. The default map is built with the request's `PX_ENVIRONMENT`, and any map
  * (including one passed to `createStudioApiApp`) is refused when it holds a placeholder in production.
@@ -12784,12 +12790,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
 
+    // Review 8.15 (finding 1): a caller's clock and expiry are test hooks, honoured only in test or development. Elsewhere
+    // the sandbox's day and its 7-day expiry come from the real clock, so no caller can keep a sandbox alive for ever.
+    const callerClockAllowed = isTestOrDevelopmentEnvironment(c.env.PX_ENVIRONMENT);
+    const callerNow = callerClockAllowed ? bodyData?.now : undefined;
+    const callerExpiresAt = callerClockAllowed ? bodyData?.expiresAt : undefined;
     const nowMs =
-      typeof bodyData?.now === "number"
-        ? bodyData.now
-        : typeof bodyData?.now === "string" && Number.isFinite(Date.parse(bodyData.now))
-          ? Date.parse(bodyData.now)
-          : Date.now();
+      typeof callerNow === "number" ? callerNow : typeof callerNow === "string" && Number.isFinite(Date.parse(callerNow)) ? Date.parse(callerNow) : Date.now();
     const nowIso = new Date(nowMs).toISOString();
 
     // Check existing secrets in studio_secret_vault for live payment credentials
@@ -13029,7 +13036,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
     const dispatchNamespace = bodyData?.dispatchNamespace ?? existingActiveSandbox?.dispatch_namespace ?? "px-sandboxes";
     const createdAt = existingActiveSandbox?.created_at ?? nowIso;
-    const expiresAt = bodyData?.expiresAt ?? new Date(nowMs + SANDBOX_TTL_MS).toISOString();
+    const expiresAt = callerExpiresAt ?? new Date(nowMs + SANDBOX_TTL_MS).toISOString();
 
     const workflows: Array<{ name: string; className: string }> = [];
     const graphs: Record<string, string> = {};
@@ -13094,8 +13101,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             secrets: sandboxSecretsDigest,
             // The caller's own expiry and clock (a default expiry is derived from the time of each request, so only an
             // explicit one is bound).
-            expiresAt: bodyData?.expiresAt ?? null,
-            now: bodyData?.now ?? null,
+            expiresAt: callerExpiresAt ?? null,
+            now: callerNow ?? null,
           }),
         ),
         summary: {
@@ -13103,8 +13110,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           buildHash,
           sandboxId,
           secretNames: Object.keys(bodyData?.secrets ?? {}).sort(),
-          expiresAt: bodyData?.expiresAt ?? `default (${Math.round(SANDBOX_TTL_MS / 3_600_000)} h after the deploy)`,
-          ...(bodyData?.now !== undefined ? { clock: String(bodyData.now) } : {}),
+          expiresAt: callerExpiresAt ?? `default (${Math.round(SANDBOX_TTL_MS / 3_600_000)} h after the deploy)`,
+          ...(callerNow !== undefined ? { clock: String(callerNow) } : {}),
         },
       },
       bodyData?.approvalId,
@@ -13168,12 +13175,12 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
 
       // Story 17: the project's schema is applied to the sandbox D1 only, never to STUDIO_DB.
-      const liveProvisionedSandbox = await sandboxPlatform.getSandbox(sandboxId);
-      if (liveProvisionedSandbox?.d1) {
+      const liveProvisionedSandbox = await sandboxPlatform.getDatabaseBindings(sandboxId);
+      if (liveProvisionedSandbox) {
         const schemaStep = reporter.begin("data_schema", "data_schema", applyResult.databaseName);
         schemaStep.start(clock());
         const dataDescription = await describeProjectEnvironmentData(c.env, project);
-        await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.d1.rawD1, dataDescription);
+        await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.rawD1, dataDescription);
         const statements = dataDescription.schemaSql.length;
         reporter.finish(
           schemaStep.stepOrder,
@@ -15173,12 +15180,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       .first<{ sandbox_id: string }>()
       .catch(() => null);
     if (!activeSbx) return null;
-    const sbxRec = await studioSandboxPlatformFor(env, project).getSandbox(activeSbx.sandbox_id);
-    if (!sbxRec?.d1) return null;
+    // Only the database's bindings: no Worker record, code or secrets cross from the sandbox's DO (review 8.15).
+    const sbxDb = await studioSandboxPlatformFor(env, project).getDatabaseBindings(activeSbx.sandbox_id);
+    if (!sbxDb) return null;
     return {
       sandboxId: activeSbx.sandbox_id,
-      d1: sbxRec.d1.d1Binding,
-      rawD1: sbxRec.d1.rawD1,
+      d1: sbxDb.d1Binding,
+      rawD1: sbxDb.rawD1,
     };
   }
 

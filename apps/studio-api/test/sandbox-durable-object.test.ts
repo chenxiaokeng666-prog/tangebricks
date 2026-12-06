@@ -329,6 +329,178 @@ describe("Story 8.15: the hosted sandbox in a Durable Object", () => {
   });
 });
 
+// --- Review 8.15 fixes ------------------------------------------------------------------------------------------------
+
+type SqlExec = { exec(q: string, ...b: unknown[]): { toArray(): Array<Record<string, unknown>> } };
+
+async function tableNames(project: string, sandboxId: string, like: string): Promise<string[]> {
+  return runInDurableObject(stubOf(project, sandboxId), (_instance, state) =>
+    (state.storage.sql as unknown as SqlExec)
+      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? ORDER BY name", like)
+      .toArray()
+      .map((r) => String(r.name)),
+  );
+}
+
+describe("Story 8.15 review: the sandbox DO's fixes", () => {
+  it("a migration that fails on its third statement leaves nothing applied, and the fixed redeploy succeeds (finding 2)", async () => {
+    const { project, sandboxId } = names("migfail");
+    const platform = new DurableSandboxPlatform(namespace, project);
+    const artifact = await presetArtifact();
+    const presetMigrations = artifact.migrations as Array<{ name: string; sql: string; sha256: string }>;
+    const failing = {
+      name: "9100_px_mig.sql",
+      sql: "CREATE TABLE px_mig_a (id TEXT);\nCREATE TABLE px_mig_b (id TEXT);\nINSERT INTO px_mig_missing (id) VALUES ('x');",
+      sha256: "sha256_failing",
+    };
+    const broken = { ...artifact, migrations: [...presetMigrations, failing] } as DeployBuildArtifactInput;
+    await expect(new HostedSandboxTarget({ platform }).apply(broken, target(project, sandboxId))).rejects.toThrow(/no such table/);
+    expect(await tableNames(project, sandboxId, "px_mig_%")).toEqual([]);
+    const afterFailure = await platform.getDatabase(sandboxId);
+    expect(afterFailure?.appliedMigrations.map((m) => m.name)).not.toContain(failing.name);
+
+    const fixed = {
+      ...failing,
+      sql: "CREATE TABLE px_mig_a (id TEXT);\nCREATE TABLE px_mig_b (id TEXT);\nCREATE TABLE px_mig_c (id TEXT);",
+      sha256: "sha256_fixed",
+    };
+    const redeployed = await new HostedSandboxTarget({ platform }).apply(
+      { ...artifact, buildHash: `${artifact.buildHash}-fixed`, migrations: [...presetMigrations, fixed] } as DeployBuildArtifactInput,
+      target(project, sandboxId),
+    );
+    expect(redeployed.action).not.toBe("noop");
+    expect(await tableNames(project, sandboxId, "px_mig_%")).toEqual(["px_mig_a", "px_mig_b", "px_mig_c"]);
+    expect((await platform.getDatabase(sandboxId))?.appliedMigrations.map((m) => m.name)).toContain(fixed.name);
+  });
+
+  it("a batch that fails part way leaves none of its rows, raw or guarded (finding 2)", async () => {
+    const { project, sandboxId } = names("batch");
+    const platform = new DurableSandboxPlatform(namespace, project);
+    const db = await platform.ensureDatabase(sandboxId);
+    await db.rawD1.prepare("CREATE TABLE px_batch (id TEXT PRIMARY KEY)").run();
+    for (const d1 of [db.rawD1, db.d1Binding]) {
+      const insert = (id: string) => d1.prepare("INSERT INTO px_batch (id) VALUES (?)").bind(id);
+      await expect(d1.batch([insert("a"), insert("b"), insert("a")])).rejects.toThrow(/UNIQUE/);
+      expect(await db.rawD1.prepare("SELECT COUNT(*) AS n FROM px_batch").first()).toEqual({ n: 0 });
+    }
+    const ok = await db.d1Binding.batch([
+      db.d1Binding.prepare("INSERT INTO px_batch (id) VALUES (?)").bind("x"),
+      db.d1Binding.prepare("INSERT INTO px_batch (id) VALUES (?)").bind("y"),
+    ]);
+    expect(ok.map((r) => r.meta.changes)).toEqual([1, 1]);
+  });
+
+  it("Studio's database-only read carries no Worker code or secrets; the Worker read carries neither code nor secret values (finding 3)", async () => {
+    const { project, sandboxId } = names("light");
+    const platform = new DurableSandboxPlatform(namespace, project);
+    await new HostedSandboxTarget({ platform }).apply(
+      { ...(await presetArtifact()), secrets: { OPENAI_API_KEY: "sk-test-light-secret-value" } } as DeployBuildArtifactInput,
+      target(project, sandboxId),
+    );
+    const stub = stubOf(project, sandboxId) as unknown as { call(op: unknown, nowMs: number): Promise<{ ok: boolean; value: unknown }> };
+    const handle = await stub.call({ op: "getDatabaseHandle", sandboxId }, Date.now());
+    expect(handle).toEqual({ ok: true, value: { name: `px_sbx_${sandboxId}`, sandboxId } });
+
+    const bindings = await platform.getDatabaseBindings(sandboxId);
+    expect(Object.keys(bindings!).sort()).toEqual(["d1Binding", "name", "rawD1", "sandboxId"]);
+    expect(await bindings!.rawD1.prepare("SELECT 1 AS one").first()).toEqual({ one: 1 });
+    expect(await platform.getDatabaseBindings(`${sandboxId}-none`)).toBeNull();
+
+    for (const raw of [
+      await stub.call({ op: "getWorker", dispatchNamespace: "px-sandbox-preview", sandboxId }, Date.now()),
+      await stub.call({ op: "getSandbox", sandboxId }, Date.now()),
+    ]) {
+      const text = JSON.stringify(raw);
+      expect(text).not.toContain("sk-test-light-secret-value");
+      expect(text).not.toContain("export default");
+    }
+    const worker = await platform.getWorker("px-sandbox-preview", sandboxId);
+    expect(worker?.secrets).toEqual({ OPENAI_API_KEY: "" });
+    expect(worker?.code).toBe("");
+    // The sandbox itself still has both.
+    const inside = await runInDurableObject(stubOf(project, sandboxId), (instance) => platformInside(instance).getWorker("px-sandbox-preview", sandboxId));
+    expect(inside?.secrets.OPENAI_API_KEY).toBe("sk-test-light-secret-value");
+    expect(inside?.code.length).toBeGreaterThan(0);
+  });
+
+  it("refuses sandbox ids that start with px_sbx_, and still finds a database by its px_sbx_ name (finding 7)", async () => {
+    const { project, sandboxId } = names("prefix");
+    const platform = new DurableSandboxPlatform(namespace, project);
+    await expect(platform.ensureDatabase(`px_sbx_${sandboxId}`)).rejects.toThrow(/must not start with "px_sbx_"/);
+    await expect(
+      platform.putWorker({
+        dispatchNamespace: "px-sandbox-preview",
+        sandboxId: `px_sbx_${sandboxId}`,
+        projectId: project,
+        code: "",
+        buildHash: "b",
+        codeHash: "c",
+        graphHash: "g",
+      }),
+    ).rejects.toThrow(/must not start with "px_sbx_"/);
+    await expect(getStudioSandboxPlatform().ensureDatabase(`px_sbx_${sandboxId}`)).rejects.toThrow(/must not start with "px_sbx_"/);
+    await platform.ensureDatabase(sandboxId);
+    expect((await platform.getDatabase(`px_sbx_${sandboxId}`))?.sandboxId).toBe(sandboxId);
+  });
+
+  it("two interleaved calls each keep their own time (finding 8)", async () => {
+    const { project, sandboxId } = names("clock");
+    await new DurableSandboxPlatform(namespace, project).ensureDatabase(sandboxId);
+    const t1 = Date.parse("2026-12-01T00:00:00.000Z");
+    const t2 = Date.parse("2026-12-03T00:00:00.000Z");
+    const graphs = await runInDurableObject(stubOf(project, sandboxId), async (instance) => {
+      const rpc = instance as unknown as { call(op: unknown, nowMs: number): Promise<{ ok: boolean; value: unknown }> };
+      const put = (graphId: string, nowMs: number) => rpc.call({ op: "putStoredGraph", sandboxId, workspaceId: "__app__", graphId, graphJson: "{}" }, nowMs);
+      const results = await Promise.all([put("g1", t1), put("g2", t2), put("g3", t1)]);
+      return results.map((r) => (r.value as { updatedAt: string }).updatedAt);
+    });
+    expect(graphs).toEqual([new Date(t1).toISOString(), new Date(t2).toISOString(), new Date(t1).toISOString()]);
+  });
+
+  it("after a teardown, an alarm deletes the leftover request count at the end of the next UTC day; a new deploy replaces it (finding 9)", async () => {
+    const { project, sandboxId } = names("leftover");
+    const platform = new DurableSandboxPlatform(namespace, project);
+    const worker = {
+      dispatchNamespace: "px-sandbox-preview",
+      sandboxId,
+      projectId: project,
+      code: "export default {}",
+      buildHash: "b",
+      codeHash: "c",
+      graphHash: "g",
+    };
+    await platform.putWorker(worker);
+    expect((await platform.dispatchRequest(sandboxRequest(sandboxId, "/health"))).status).toBe(200);
+    await platform.destroySandbox("px-sandbox-preview", sandboxId);
+    const stub = stubOf(project, sandboxId);
+    const day = 24 * 60 * 60 * 1000;
+    const alarm = await runInDurableObject(stub, (_instance, state) => state.storage.getAlarm());
+    expect(alarm).toBe((Math.floor(Date.now() / day) + 2) * day);
+    expect((await platform.getSandboxUsage(sandboxId)).dailyRequestsUsed).toBe(1);
+
+    // A new deploy before then sets the sandbox's own expiry instead.
+    await platform.putWorker(worker);
+    expect(await runInDurableObject(stub, (_instance, state) => state.storage.getAlarm())).toBeGreaterThan(Date.now() + SANDBOX_TTL_MS);
+    await platform.destroySandbox("px-sandbox-preview", sandboxId);
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(
+      await runInDurableObject(stub, (_instance, state) => (state.storage as unknown as { get(key: string): Promise<unknown> }).get("daily")),
+    ).toBeUndefined();
+    expect((await platform.getSandboxUsage(sandboxId)).dailyRequestsUsed).toBe(0);
+  });
+
+  it("counts a table whose name only looks like _cf_ under LIKE's wildcards, such as xcfy_items (finding 10)", async () => {
+    const { project, sandboxId } = names("like");
+    const platform = new DurableSandboxPlatform(namespace, project);
+    const db = await platform.ensureDatabase(sandboxId);
+    const before = (await db.d1Binding.getStorageStats()).totalRows;
+    await db.rawD1.prepare("CREATE TABLE xcfy_items (id TEXT)").run();
+    await db.rawD1.batch(["a", "b", "c"].map((id) => db.rawD1.prepare("INSERT INTO xcfy_items (id) VALUES (?)").bind(id)));
+    expect((await db.d1Binding.getStorageStats()).totalRows).toBe(before + 3);
+  });
+});
+
 // --- Studio's routes on the DO platform -------------------------------------------------------------------------------
 
 type App = { fetch: (request: Request, env: StudioApiEnv) => Response | Promise<Response> };
@@ -338,7 +510,7 @@ const isolateTwo = createStudioApiApp();
 async function call(
   app: App,
   path: string,
-  options: { token?: string; body?: unknown; headers?: Record<string, string> } = {},
+  options: { token?: string; body?: unknown; headers?: Record<string, string>; env?: StudioApiEnv } = {},
 ): Promise<{ status: number; text: string; body: Record<string, any> }> {
   const headers = new Headers(options.headers);
   if (options.token) headers.set("authorization", `Bearer ${options.token}`);
@@ -347,7 +519,10 @@ async function call(
     headers.set("content-type", "application/json");
     rawBody = JSON.stringify(options.body);
   }
-  const res = await app.fetch(new Request(`https://example.test${path}`, { method: rawBody !== undefined ? "POST" : "GET", headers, body: rawBody }), DO_ENV);
+  const res = await app.fetch(
+    new Request(`https://example.test${path}`, { method: rawBody !== undefined ? "POST" : "GET", headers, body: rawBody }),
+    options.env ?? DO_ENV,
+  );
   const text = await res.text();
   let body: Record<string, any> = {};
   try {
@@ -356,6 +531,56 @@ async function call(
     body = {};
   }
   return { status: res.status, text, body };
+}
+
+/** A signed-up owner, an org and a project with an entity and its auth secrets: ready for a sandbox deploy. */
+async function studioProjectReadyToDeploy(app: App, env: StudioApiEnv) {
+  seq += 1;
+  const tag = `${seq}-${crypto.randomUUID().slice(0, 6)}`;
+  const signup = await call(app, "/api/auth/signup", { env, body: { email: `do-${tag}@example.com`, password: "OwnerPassword123!", displayName: "DO" } });
+  expect(signup.status, signup.text).toBe(201);
+  const token = signup.body.token as string;
+  const org = await call(app, "/api/orgs", { env, token, body: { name: "DO Org", slug: `do-${tag}` } });
+  const orgId = org.body.id as string;
+  const project = `sbx-do-route-${tag}`;
+  const headers = { "x-org-id": orgId };
+  expect((await call(app, `/api/orgs/${orgId}/projects`, { env, token, body: { project } })).status).toBe(201);
+  const seeded = await call(app, `/api/projects/${project}/ops`, {
+    env,
+    token,
+    headers,
+    body: {
+      ops: [
+        { opId: "s-ws", type: "enable_brick", brickId: "multi-workspace", config: {} },
+        { opId: "s-auth", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
+        { opId: "s-ent", type: "enable_brick", brickId: "dynamic-entities", config: {} },
+        { opId: "s-id", type: "set_identity", identity: "stub" },
+        {
+          opId: "s-orders",
+          type: "add_entity",
+          entity: { name: "orders", workspaceScoped: true, fields: [{ name: "title", type: "text", required: true }] },
+        },
+      ],
+    },
+  });
+  expect(seeded.status, seeded.text).toBe(200);
+  for (const secName of ["BETTER_AUTH_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
+    const secret = await call(app, `/api/projects/${project}/secrets`, {
+      env,
+      token,
+      headers,
+      body: {
+        ref: `sec_${project.replace(/-/g, "_")}_${secName.toLowerCase()}`,
+        kind: "brick_secret",
+        label: secName,
+        appOrBrick: "core-auth",
+        value: `test_only_${secName.toLowerCase()}_value_12345`,
+        bindTarget: { targetKind: "brick", targetId: "core-auth", secretName: secName },
+      },
+    });
+    expect(secret.status, secret.text).toBe(200);
+  }
+  return { token, orgId, project, headers };
 }
 
 describe("Story 8.15: Studio's sandbox routes reach the sandbox's Durable Object", () => {
@@ -373,50 +598,7 @@ describe("Story 8.15: Studio's sandbox routes reach the sandbox's Durable Object
   });
 
   it("deploy, sandbox summary, data seed and data reads go to the DO from two app instances; teardown through the reaper", async () => {
-    seq += 1;
-    const tag = `${seq}-${crypto.randomUUID().slice(0, 6)}`;
-    const signup = await call(isolateOne, "/api/auth/signup", { body: { email: `do-${tag}@example.com`, password: "OwnerPassword123!", displayName: "DO" } });
-    expect(signup.status, signup.text).toBe(201);
-    const token = signup.body.token as string;
-    const org = await call(isolateOne, "/api/orgs", { token, body: { name: "DO Org", slug: `do-${tag}` } });
-    const orgId = org.body.id as string;
-    const project = `sbx-do-route-${tag}`;
-    const headers = { "x-org-id": orgId };
-    expect((await call(isolateOne, `/api/orgs/${orgId}/projects`, { token, body: { project } })).status).toBe(201);
-    const seeded = await call(isolateOne, `/api/projects/${project}/ops`, {
-      token,
-      headers,
-      body: {
-        ops: [
-          { opId: "s-ws", type: "enable_brick", brickId: "multi-workspace", config: {} },
-          { opId: "s-auth", type: "enable_brick", brickId: "core-auth", config: { authProfile: "paid" } },
-          { opId: "s-ent", type: "enable_brick", brickId: "dynamic-entities", config: {} },
-          { opId: "s-id", type: "set_identity", identity: "stub" },
-          {
-            opId: "s-orders",
-            type: "add_entity",
-            entity: { name: "orders", workspaceScoped: true, fields: [{ name: "title", type: "text", required: true }] },
-          },
-        ],
-      },
-    });
-    expect(seeded.status, seeded.text).toBe(200);
-    for (const secName of ["BETTER_AUTH_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
-      const secret = await call(isolateOne, `/api/projects/${project}/secrets`, {
-        token,
-        headers,
-        body: {
-          ref: `sec_${project.replace(/-/g, "_")}_${secName.toLowerCase()}`,
-          kind: "brick_secret",
-          label: secName,
-          appOrBrick: "core-auth",
-          value: `test_only_${secName.toLowerCase()}_value_12345`,
-          bindTarget: { targetKind: "brick", targetId: "core-auth", secretName: secName },
-        },
-      });
-      expect(secret.status, secret.text).toBe(200);
-    }
-
+    const { token, orgId, project, headers } = await studioProjectReadyToDeploy(isolateOne, DO_ENV);
     const deploy = await call(isolateOne, `/api/projects/${project}/sandbox/deploy`, { token, headers, body: { orgId } });
     expect(deploy.status, deploy.text).toBe(200);
     const sandboxId = deploy.body.sandboxId as string;
@@ -473,6 +655,49 @@ describe("Story 8.15: Studio's sandbox routes reach the sandbox's Durable Object
     expect(await new DurableSandboxPlatform(namespace, project).getSandbox(sandboxId)).toBeNull();
     const after = await call(isolateTwo, `/api/projects/${project}/environments/preview/data/tables?workspaceId=${ws}&orgId=${orgId}`, { token });
     expect(after.status).toBe(503);
+  });
+
+  it("ignores a caller's clock and expiry outside test/development: a far-future `now` still gets the real-clock TTL and alarm (review 8.15, finding 1)", async () => {
+    const PROD_ENV: StudioApiEnv = { ...DO_ENV, PX_ENVIRONMENT: "production" };
+    const farFuture = "2125-01-01T00:00:00.000Z";
+    const { token, orgId, project, headers } = await studioProjectReadyToDeploy(isolateOne, PROD_ENV);
+    const before = Date.now();
+    const deploy = await call(isolateOne, `/api/projects/${project}/sandbox/deploy`, {
+      env: PROD_ENV,
+      token,
+      headers,
+      body: { orgId, now: farFuture, expiresAt: farFuture },
+    });
+    const after = Date.now();
+    expect(deploy.status, deploy.text).toBe(200);
+    const sandboxId = deploy.body.sandboxId as string;
+    const within = (ms: number, offset: number) => {
+      expect(ms).toBeGreaterThanOrEqual(before + offset);
+      expect(ms).toBeLessThanOrEqual(after + offset);
+    };
+    // Studio's row, the sandbox's own record and the DO's deletion alarm all follow the real clock.
+    within(Date.parse(deploy.body.expiresAt as string), SANDBOX_TTL_MS);
+    const row = await studioDb.prepare("SELECT expires_at FROM studio_sandboxes WHERE sandbox_id = ?").bind(sandboxId).first<{ expires_at: string }>();
+    expect(row?.expires_at).toBe(deploy.body.expiresAt);
+    const worker = await new DurableSandboxPlatform(namespace, project).getWorker(deploy.body.dispatchNamespace as string, sandboxId);
+    within(Date.parse(worker!.expiresAt), SANDBOX_TTL_MS);
+    within((await runInDurableObject(stubOf(project, sandboxId), (_instance, state) => state.storage.getAlarm()))!, SANDBOX_TTL_MS + SANDBOX_EXPIRED_GRACE_MS);
+    // Requests after the real 7 days are refused, whatever the deploy said.
+    const late = await new DurableSandboxPlatform(namespace, project).dispatchRequest(sandboxRequest(sandboxId, "/health"), {
+      now: after + SANDBOX_TTL_MS + 1,
+    });
+    expect(late.status).toBe(410);
+
+    // In test, the same body is still honoured (the suites' pinned clocks rely on it).
+    const testProject = await studioProjectReadyToDeploy(isolateOne, DO_ENV);
+    const pinned = await call(isolateOne, `/api/projects/${testProject.project}/sandbox/deploy`, {
+      token: testProject.token,
+      headers: testProject.headers,
+      body: { orgId: testProject.orgId, now: "2026-12-01T00:00:00.000Z", expiresAt: farFuture },
+    });
+    expect(pinned.status, pinned.text).toBe(200);
+    expect(pinned.body.expiresAt).toBe(farFuture);
+    expect(pinned.body.createdAt).toBe("2026-12-01T00:00:00.000Z");
   });
 });
 

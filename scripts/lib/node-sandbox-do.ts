@@ -6,12 +6,30 @@ import { SandboxDO } from "../../apps/studio-api/src/sandbox-do.ts";
 // the real SandboxDO class over node:sqlite (its SQL storage) and a Map (its key-value storage). Calls reach the object
 // directly, as RPC does in workerd. Alarms are recorded, never fired: a local run ends long before a sandbox expires.
 
+/**
+ * A real Durable Object's `sql.exec` refuses transaction control and attaching databases (transactions go through
+ * `ctx.storage.transactionSync`); this stand-in refuses them too, so code that works here works on Cloudflare.
+ */
+const REFUSED_SQL = /^(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|ATTACH|DETACH)\b/i;
+
+function leadingKeywordOf(query: string): string {
+  return query.replace(/^(?:\s+|--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)*/, "");
+}
+
+export interface NodeSandboxNamespaceOptions {
+  /** Called on every key-value write (put) and delete of any object's storage: tests count writes with it. */
+  onStorageWrite?: (objectName: string, key: string, kind: "put" | "delete") => void;
+}
+
 interface NodeSandboxObject {
   instance: SandboxDO;
   sqlite: DatabaseSync;
 }
 
-export function createNodeSandboxDurableObjectNamespace(): { namespace: DurableObjectNamespace; closeAll(): void } {
+export function createNodeSandboxDurableObjectNamespace(options: NodeSandboxNamespaceOptions = {}): {
+  namespace: DurableObjectNamespace;
+  closeAll(): void;
+} {
   const objects = new Map<string, NodeSandboxObject>();
 
   const objectFor = (name: string): SandboxDO => {
@@ -23,6 +41,9 @@ export function createNodeSandboxDurableObjectNamespace(): { namespace: DurableO
     let txDepth = 0;
     const sql = {
       exec(query: string, ...bindings: unknown[]) {
+        if (REFUSED_SQL.test(leadingKeywordOf(query))) {
+          throw new Error(`not authorized: a Durable Object's sql.exec refuses "${leadingKeywordOf(query).split(/\s/)[0]}" (use ctx.storage.transactionSync)`);
+        }
         const rows = sqlite
           .prepare(query)
           .all(...(bindings as SQLInputValue[]))
@@ -58,9 +79,11 @@ export function createNodeSandboxDurableObjectNamespace(): { namespace: DurableO
           return kv.has(key) ? (structuredClone(kv.get(key)) as T) : undefined;
         },
         async put(key: string, value: unknown): Promise<void> {
+          options.onStorageWrite?.(name, key, "put");
           kv.set(key, structuredClone(value));
         },
         async delete(key: string): Promise<boolean> {
+          options.onStorageWrite?.(name, key, "delete");
           return kv.delete(key);
         },
         async deleteAll(): Promise<void> {

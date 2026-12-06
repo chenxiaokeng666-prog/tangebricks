@@ -1,9 +1,16 @@
 import type { DurableObject as CfDurableObject } from "cloudflare:workers";
 import { splitStatements } from "@tangebricks/sdk";
 import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
-import { SandboxDispatchPlatform, SandboxGuardrailError, extractSandboxIdFromRequest } from "../../../packages/deploy/src/sandbox-dispatcher.ts";
+import {
+  SANDBOX_TTL_MS,
+  SandboxDispatchPlatform,
+  SandboxGuardrailError,
+  assertSandboxIdIsBare,
+  extractSandboxIdFromRequest,
+} from "../../../packages/deploy/src/sandbox-dispatcher.ts";
 import type {
   GuardedSandboxD1,
+  SandboxDatabaseBindings,
   SandboxDatabaseRecord,
   SandboxPlatform,
   SandboxPlatformState,
@@ -36,14 +43,19 @@ const DurableObjectBase = (await import("cloudflare:workers")
 /** After a sandbox's 7-day expiry it answers SANDBOX_EXPIRED for one more day; then its DO deletes everything it holds. */
 export const SANDBOX_EXPIRED_GRACE_MS = 24 * 60 * 60 * 1000;
 const STATE_CHUNK_CHARS = 400_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * When a sandbox's DO deletes it: a day after its expiry, measured on the real clock (a caller's pinned clock may put
- * expiry in the past, which must not delete a sandbox at once).
+ * When a new sandbox's DO deletes it: its 7-day TTL plus a day's grace, on the DO's own real clock. A caller's clock
+ * (pinned, or far in the future) never moves it (review 8.15, finding 1).
  */
-function sandboxExpiryAlarmAt(expiresAt: string, realNowMs: number): number {
-  const expiresMs = Date.parse(expiresAt);
-  return Math.max(Number.isFinite(expiresMs) ? expiresMs : 0, realNowMs) + SANDBOX_EXPIRED_GRACE_MS;
+function sandboxExpiryAlarmAt(realNowMs: number): number {
+  return realNowMs + SANDBOX_TTL_MS + SANDBOX_EXPIRED_GRACE_MS;
+}
+
+/** The end of the next UTC day: when a torn-down sandbox's leftover request count can no longer be read. */
+function endOfNextUtcDay(realNowMs: number): number {
+  return (Math.floor(realNowMs / DAY_MS) + 2) * DAY_MS;
 }
 const PAGE_SIZE = 4096;
 
@@ -63,6 +75,9 @@ interface SqlStorageLike {
   exec(query: string, ...bindings: unknown[]): SqlCursorLike;
   readonly databaseSize?: number;
 }
+
+/** `ctx.storage.transactionSync`: runs the closure in one SQLite transaction, rolled back if it throws. */
+type TransactionSync = <T>(closure: () => T) => T;
 
 type SqlMode = "first" | "all" | "run";
 
@@ -84,9 +99,14 @@ function isOnlyComments(statement: string): boolean {
 /**
  * A D1Like over a Durable Object's SQL storage. A statement without bindings may hold several statements (migrations
  * do); `PRAGMA page_count`/`page_size` are answered from the storage's size, which is what the storage cap measures.
+ * Each run and each batch is one transaction (review 8.15, finding 2): a migration or a batch that fails part way leaves
+ * nothing behind, as on D1.
  */
-function createSqlStorageD1(sql: SqlStorageLike): D1Like {
+function createSqlStorageD1(sql: SqlStorageLike, transactionSync: TransactionSync): D1Like {
   function execute(query: string, params: unknown[], mode: SqlMode): D1Result {
+    return transactionSync(() => executeIn(query, params, mode));
+  }
+  function executeIn(query: string, params: unknown[], mode: SqlMode): D1Result {
     const trimmed = query.trim();
     if (/^PRAGMA\s+page_count\b/i.test(trimmed)) {
       return { results: [{ page_count: Math.ceil(Number(sql.databaseSize ?? 0) / PAGE_SIZE) }], success: true, meta: { changes: 0 } };
@@ -125,11 +145,12 @@ function createSqlStorageD1(sql: SqlStorageLike): D1Like {
   return {
     prepare: (query) => statement(query),
     async batch(statements) {
-      return statements.map((stmt) => {
+      const entries = statements.map((stmt) => {
         const entry = known.get(stmt);
         if (!entry) throw new Error("batch was given a statement this database did not prepare");
-        return execute(entry.query, entry.params, "run");
+        return entry;
       });
+      return transactionSync(() => entries.map((entry) => executeIn(entry.query, entry.params, "run")));
     },
     async exec(query) {
       return execute(query, [], "run");
@@ -148,6 +169,7 @@ type SqlTarget = "raw" | "guarded";
 export type SandboxDoOp =
   | { op: "getWorker"; dispatchNamespace: string; sandboxId: string }
   | { op: "getDatabase"; sandboxId: string }
+  | { op: "getDatabaseHandle"; sandboxId: string }
   | { op: "getSandbox"; sandboxId: string }
   | { op: "getSandboxUsage"; sandboxId: string; atMs?: number }
   | { op: "ensureDatabase"; sandboxId: string }
@@ -172,10 +194,15 @@ export interface SandboxDoRpc {
   dispatch(request: Request, nowMs: number, dispatchNamespace?: string): Promise<Response>;
 }
 
+/**
+ * A Worker record as Studio receives it (review 8.15, finding 3): without its code and with its secrets' values blanked
+ * (their names stay: the provisioner binds only the ones missing). The connection and telemetry keys stay: the
+ * provisioner reports them as the deploy's bindings. The code and secret values never leave the DO.
+ */
 function plainWorker(record: SandboxWorkerRecord | null): PlainWorker | null {
   if (!record) return null;
-  const { customHandler: _handler, ...rest } = record;
-  return structuredClone(rest);
+  const { customHandler: _handler, code: _code, secrets, ...rest } = record;
+  return { ...structuredClone(rest), code: "", secrets: Object.fromEntries(Object.keys(secrets).map((name) => [name, ""])) };
 }
 
 function plainDatabase(record: SandboxDatabaseRecord | null): PlainDatabase | null {
@@ -209,9 +236,38 @@ function unwrapEnvelope<T>(envelope: Envelope): T {
 // ---------------------------------------------------------------------------------------------------------------------
 // The Durable Object.
 
+/**
+ * A sandbox's state split for storage (review 8.15, finding 4): the small records (one snapshot, written on every change)
+ * and the large texts, each under its own key and written only when it changed: the Worker's code, each applied
+ * migration's SQL and each stored graph.
+ */
+function splitSandboxState(state: SandboxPlatformState): { snapshot: SandboxPlatformState; blobs: Map<string, string> } {
+  const blobs = new Map<string, string>();
+  const worker = state.worker ? { ...state.worker, code: "" } : null;
+  if (state.worker) blobs.set("code", state.worker.code);
+  const database = state.database
+    ? {
+        ...state.database,
+        appliedMigrations: state.database.appliedMigrations.map((m, i) => {
+          blobs.set(`migration:${i}`, m.sql);
+          return { ...m, sql: "" };
+        }),
+        graphs: Object.fromEntries(
+          Object.entries(state.database.graphs).map(([key, g]) => {
+            blobs.set(`graph:${key}`, g.graph);
+            return [key, { ...g, graph: "" }];
+          }),
+        ),
+      }
+    : null;
+  return { snapshot: { ...state, worker, database }, blobs };
+}
+
 export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRpc {
   private platform: SandboxDispatchPlatform;
   private readonly ready: Promise<void>;
+  /** The large texts as last written to storage, by blob name: one is written again only when it changed. */
+  private written = new Map<string, string>();
 
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env);
@@ -221,15 +277,51 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
 
   private freshPlatform(): SandboxDispatchPlatform {
     // A new D1Like object per database, over the one SQL storage this DO has (memoised schema checks are per object).
-    return new SandboxDispatchPlatform({ createD1: () => createSqlStorageD1(this.ctx.storage.sql as unknown as SqlStorageLike) });
+    // The platform's own clock is the real one; every call passes its caller's time explicitly (review 8.15, finding 8),
+    // so two interleaved calls never read each other's time.
+    const storage = this.ctx.storage;
+    return new SandboxDispatchPlatform({
+      createD1: () => createSqlStorageD1(storage.sql as unknown as SqlStorageLike, (closure) => storage.transactionSync(closure)),
+    });
+  }
+
+  private async readChunked(prefix: string): Promise<string | undefined> {
+    const count = await this.ctx.storage.get<number>(`${prefix}:count`);
+    if (typeof count !== "number" || count <= 0) return undefined;
+    let text = "";
+    for (let i = 0; i < count; i += 1) text += (await this.ctx.storage.get<string>(`${prefix}:${i}`)) ?? "";
+    return text;
+  }
+
+  private async writeChunked(prefix: string, text: string): Promise<void> {
+    const previous = (await this.ctx.storage.get<number>(`${prefix}:count`)) ?? 0;
+    const chunks = Math.max(1, Math.ceil(text.length / STATE_CHUNK_CHARS));
+    for (let i = 0; i < chunks; i += 1) await this.ctx.storage.put(`${prefix}:${i}`, text.slice(i * STATE_CHUNK_CHARS, (i + 1) * STATE_CHUNK_CHARS));
+    for (let i = chunks; i < previous; i += 1) await this.ctx.storage.delete(`${prefix}:${i}`);
+    await this.ctx.storage.put(`${prefix}:count`, chunks);
+  }
+
+  private async deleteChunked(prefix: string): Promise<void> {
+    const previous = (await this.ctx.storage.get<number>(`${prefix}:count`)) ?? 0;
+    for (let i = 0; i < previous; i += 1) await this.ctx.storage.delete(`${prefix}:${i}`);
+    await this.ctx.storage.delete(`${prefix}:count`);
   }
 
   private async load(): Promise<void> {
-    const count = await this.ctx.storage.get<number>("state:count");
-    if (typeof count === "number" && count > 0) {
-      let json = "";
-      for (let i = 0; i < count; i += 1) json += (await this.ctx.storage.get<string>(`state:${i}`)) ?? "";
-      this.platform.importSandboxState(JSON.parse(json) as SandboxPlatformState);
+    const json = await this.readChunked("state");
+    if (json !== undefined) {
+      const state = JSON.parse(json) as SandboxPlatformState;
+      const blob = async (name: string): Promise<string> => {
+        const text = (await this.readChunked(`blob:${name}`)) ?? "";
+        this.written.set(name, text);
+        return text;
+      };
+      if (state.worker) state.worker.code = await blob("code");
+      if (state.database) {
+        for (const [i, migration] of state.database.appliedMigrations.entries()) migration.sql = await blob(`migration:${i}`);
+        for (const [key, graph] of Object.entries(state.database.graphs)) graph.graph = await blob(`graph:${key}`);
+      }
+      this.platform.importSandboxState(state);
     }
     const daily = await this.ctx.storage.get<Array<[string, number]>>("daily");
     if (Array.isArray(daily)) {
@@ -240,35 +332,33 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
   /** Writes the sandbox's records (not its SQL data, which SQLite keeps) after a change. */
   private async persist(sandboxId: string): Promise<void> {
     const state = this.platform.exportSandboxState(sandboxId);
-    const previous = (await this.ctx.storage.get<number>("state:count")) ?? 0;
     if (!state) {
-      for (let i = 0; i < previous; i += 1) await this.ctx.storage.delete(`state:${i}`);
-      await this.ctx.storage.delete("state:count");
+      await this.deleteChunked("state");
+      for (const name of this.written.keys()) await this.deleteChunked(`blob:${name}`);
+      this.written.clear();
       return;
     }
-    const json = JSON.stringify(state);
-    const chunks = Math.max(1, Math.ceil(json.length / STATE_CHUNK_CHARS));
-    for (let i = 0; i < chunks; i += 1) await this.ctx.storage.put(`state:${i}`, json.slice(i * STATE_CHUNK_CHARS, (i + 1) * STATE_CHUNK_CHARS));
-    for (let i = chunks; i < previous; i += 1) await this.ctx.storage.delete(`state:${i}`);
-    await this.ctx.storage.put("state:count", chunks);
+    const { snapshot, blobs } = splitSandboxState(state);
+    for (const [name, text] of blobs) {
+      if (this.written.get(name) === text) continue;
+      await this.writeChunked(`blob:${name}`, text);
+      this.written.set(name, text);
+    }
+    await this.writeChunked("state", JSON.stringify(snapshot));
   }
 
   /** Today's and yesterday's request counts only: older days can never be read again. */
   private async persistDailyCounts(sandboxId: string, nowMs: number): Promise<void> {
     const state = this.platform.exportSandboxState(sandboxId);
-    const keep = new Set([0, 1].map((d) => `${sandboxId}:${new Date(nowMs - d * 86_400_000).toISOString().slice(0, 10)}`));
+    const keep = new Set([0, 1].map((d) => `${sandboxId}:${new Date(nowMs - d * DAY_MS).toISOString().slice(0, 10)}`));
     const counts = (state?.dailyRequestCounts ?? []).filter(([key]) => keep.has(key));
     if (counts.length > 0) await this.ctx.storage.put("daily", counts);
-  }
-
-  private async scheduleExpiry(record: SandboxWorkerRecord): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) !== null) return;
-    await this.ctx.storage.setAlarm(sandboxExpiryAlarmAt(record.expiresAt, Date.now()));
   }
 
   private async wipe(): Promise<void> {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.written = new Map();
     this.platform = this.freshPlatform();
   }
 
@@ -280,7 +370,6 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
 
   async call(op: SandboxDoOp, nowMs: number): Promise<Envelope> {
     await this.ready;
-    this.platform.setNow(() => nowMs);
     try {
       return { ok: true, value: await this.run(op, nowMs) };
     } catch (error) {
@@ -295,6 +384,10 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
         return plainWorker(p.getWorker(op.dispatchNamespace, op.sandboxId));
       case "getDatabase":
         return plainDatabase(p.getDatabase(op.sandboxId));
+      case "getDatabaseHandle": {
+        const db = p.getDatabase(op.sandboxId);
+        return db ? { name: db.name, sandboxId: db.sandboxId } : null;
+      }
       case "getSandbox": {
         const found = p.getSandbox(op.sandboxId);
         return found ? { worker: plainWorker(found.worker), d1: plainDatabase(found.d1) } : null;
@@ -302,32 +395,39 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
       case "getSandboxUsage":
         return p.getSandboxUsage(op.sandboxId, op.atMs ?? nowMs);
       case "ensureDatabase": {
-        const db = await p.ensureDatabase(op.sandboxId);
+        const db = await p.ensureDatabase(op.sandboxId, nowMs);
         await this.persist(op.sandboxId);
         return plainDatabase(db);
       }
       case "applyMigration":
-        await p.applyMigration(op.sandboxId, op.migration);
-        await this.persist(op.sandboxId);
+        try {
+          await p.applyMigration(op.sandboxId, op.migration, nowMs);
+        } finally {
+          // A migration that failed rolled back and is not recorded; the database it may have created first is kept.
+          await this.persist(op.sandboxId);
+        }
         return null;
       case "putStoredGraph": {
-        const stored = await p.putStoredGraph(op.sandboxId, op.workspaceId, op.graphId, op.graphJson, op.graphHash);
+        const stored = await p.putStoredGraph(op.sandboxId, op.workspaceId, op.graphId, op.graphJson, op.graphHash, nowMs);
         await this.persist(op.sandboxId);
         return stored;
       }
       case "putScheduleRows": {
-        const result = await p.putScheduleRows(op.sandboxId, op.schedules);
+        const result = await p.putScheduleRows(op.sandboxId, op.schedules, nowMs);
         await this.persist(op.sandboxId);
         return result;
       }
       case "putWorker": {
-        const record = await p.putWorker(op.input);
+        const isNew = p.getWorker(op.input.dispatchNamespace, op.input.sandboxId) === null;
+        const record = await p.putWorker(op.input, nowMs);
         await this.persist(op.input.sandboxId);
-        await this.scheduleExpiry(record);
+        // A new sandbox's deletion is set from the real clock; a redeploy keeps the first one (the TTL is not renewed).
+        // A new sandbox also replaces a torn-down one's leftover-count cleanup.
+        if (isNew || (await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(sandboxExpiryAlarmAt(Date.now()));
         return plainWorker(record);
       }
       case "putSecret": {
-        const record = p.putSecret(op.dispatchNamespace, op.sandboxId, op.secretName, op.secretValue);
+        const record = p.putSecret(op.dispatchNamespace, op.sandboxId, op.secretName, op.secretValue, nowMs);
         await this.persist(op.sandboxId);
         return plainWorker(record);
       }
@@ -341,12 +441,14 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
         return null;
       case "destroySandbox": {
         const removed = p.destroySandbox(op.dispatchNamespace, op.sandboxId);
-        // The day's request count outlives a teardown, as it does in the in-memory platform.
+        // The day's request count outlives a teardown, as it does in the in-memory platform, until the end of the next
+        // UTC day (review 8.15, finding 9); then an alarm deletes it.
         const daily = p.exportSandboxState(op.sandboxId)?.dailyRequestCounts ?? (await this.ctx.storage.get<Array<[string, number]>>("daily")) ?? [];
         await this.wipe();
         if (daily.length > 0) {
           this.platform.importSandboxState({ sandboxId: op.sandboxId, worker: null, database: null, versionCounter: 0, dailyRequestCounts: daily });
           await this.ctx.storage.put("daily", daily);
+          await this.ctx.storage.setAlarm(endOfNextUtcDay(Date.now()));
         }
         return removed;
       }
@@ -358,13 +460,14 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
         return bound.run();
       }
       case "sqlBatch": {
+        // One batch, one transaction: a statement that fails leaves none of the batch's rows (review 8.15, finding 2).
         const db = this.database(op.sandboxId, op.target);
-        const results: D1Result[] = [];
-        for (const s of op.statements) {
-          const statement = db.prepare(s.query);
-          results.push(await (s.params.length > 0 ? statement.bind(...s.params) : statement).run());
-        }
-        return results;
+        return db.batch(
+          op.statements.map((s) => {
+            const statement = db.prepare(s.query);
+            return s.params.length > 0 ? statement.bind(...s.params) : statement;
+          }),
+        );
       }
       case "storageStats": {
         const db = this.database(op.sandboxId, "guarded");
@@ -381,7 +484,6 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
   /** A request to the sandbox app, through the platform's guardrails (expiry, daily quota) and its app routes. */
   async dispatch(request: Request, nowMs: number, dispatchNamespace?: string): Promise<Response> {
     await this.ready;
-    this.platform.setNow(() => nowMs);
     try {
       return await this.platform.dispatchRequest(request, { now: nowMs, ...(dispatchNamespace ? { dispatchNamespace } : {}) });
     } catch (error) {
@@ -394,7 +496,10 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
     }
   }
 
-  /** The 7-day sandbox has been expired for a day: everything it held is deleted. */
+  /**
+   * The 7-day sandbox has been expired for a day, or a torn-down sandbox's request count can no longer be read:
+   * everything this object holds is deleted.
+   */
   async alarm(): Promise<void> {
     await this.ready;
     await this.wipe();
@@ -410,6 +515,7 @@ export interface SandboxDoNamespace {
   get(id: DurableObjectId): unknown;
 }
 
+/** getDatabase takes a sandbox id or its database's name (`px_sbx_<id>`); sandbox ids never start with the prefix. */
 function sandboxIdOf(sandboxIdOrDbName: string): string {
   return sandboxIdOrDbName.startsWith("px_sbx_") ? sandboxIdOrDbName.slice("px_sbx_".length) : sandboxIdOrDbName;
 }
@@ -436,6 +542,7 @@ export class DurableSandboxPlatform implements SandboxPlatform {
   }
 
   private stub(sandboxId: string): SandboxDoRpc {
+    assertSandboxIdIsBare(sandboxId);
     return this.namespace.get(this.namespace.idFromName(sandboxDurableObjectName(this.project, sandboxId))) as SandboxDoRpc;
   }
 
@@ -490,6 +597,12 @@ export class DurableSandboxPlatform implements SandboxPlatform {
   async getDatabase(sandboxIdOrDbName: string): Promise<SandboxDatabaseRecord | null> {
     const sandboxId = sandboxIdOf(sandboxIdOrDbName);
     return this.withDatabase(sandboxId, await this.call<PlainDatabase | null>(sandboxId, { op: "getDatabase", sandboxId }));
+  }
+
+  /** The light read (review 8.15, finding 3): the database's name and bindings, no records, code or secrets. */
+  async getDatabaseBindings(sandboxId: string): Promise<SandboxDatabaseBindings | null> {
+    const handle = await this.call<{ name: string; sandboxId: string } | null>(sandboxId, { op: "getDatabaseHandle", sandboxId });
+    return handle ? { ...handle, rawD1: this.remoteD1(sandboxId, "raw"), d1Binding: this.remoteD1(sandboxId, "guarded") } : null;
   }
 
   async getSandbox(sandboxId: string): Promise<{ worker: SandboxWorkerRecord | null; d1: SandboxDatabaseRecord | null } | null> {
