@@ -292,7 +292,6 @@ export interface StudioProjectSummary {
 }
 
 export type StudioNavTab = "overview" | "bricks" | "data" | "workflows" | "inbox" | "connections" | "history" | "connected";
-export type StudioRightDockTab = "inspector" | "ledger";
 /** Story 7.9: what the environment chip and the offline banner say (sync-status.ts derives it). */
 export type SyncStatus = "Saved" | "Saving" | "Offline";
 

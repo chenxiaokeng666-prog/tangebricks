@@ -7,6 +7,7 @@ import { pickProject } from "./shell-helpers.ts";
 // the approval id deploys once, and reusing the approval is refused.
 // Story 8.3 (AD-8): the approval reaches the open tab as an `inbox` frame on the project socket; the network log shows no
 // approvals polling (the old bar asked every 2 s).
+// Story 8.5: both are reviewed in Inbox (the proposal review bar and the approvals bar are gone).
 // (Named to run after the specs that count Acme's projects or expect no Cloudflare token: it adds a project and connects one.)
 const API = "http://127.0.0.1:8787";
 const PROJECT = "approvals-e2e";
@@ -81,6 +82,10 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, PROJECT);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${baseRevision}`);
+    // Alice keeps the Inbox open (story 8.5: suggestions and approval requests are reviewed there).
+    await page.getByTestId("sidebar-item-inbox").click();
+    await expect(page.getByTestId("view-inbox")).toBeVisible();
+    const rows = page.getByTestId("view-inbox").getByRole("option");
 
     // 1. The agent edits without a mode: a pending proposal; the live blueprint does not change.
     const proposed = await mcp("apply_ops", {
@@ -94,13 +99,14 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     });
     expect(proposed.isError).toBe(false);
     expect(proposed.json.status).toBe("pending");
-    await expect(page.getByTestId("pending-proposals-banner")).toBeVisible({ timeout: 5_000 });
+    const suggestion = rows.filter({ hasText: "Suggested change" });
+    await expect(suggestion).toHaveCount(1, { timeout: 5_000 });
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${baseRevision}`);
 
-    // 2. Alice reviews the diff and accepts (merges) it: the blueprint now has the change.
-    await page.getByTestId("review-latest-proposal-button").click();
-    await expect(page.getByTestId("proposal-review-bar")).toBeVisible();
-    await page.getByTestId("proposal-accept-all").click();
+    // 2. Alice reviews the diff in Inbox and accepts (merges) it: the blueprint now has the change.
+    await suggestion.click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", proposed.json.proposalId as string);
+    await page.getByTestId("inbox-accept-all").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${baseRevision + 1}`, { timeout: 5_000 });
     await expect
       .poll(() => inboxFrames.filter((f) => f.kind === "proposal" && f.id === proposed.json.proposalId).map((f) => f.event))
@@ -119,14 +125,14 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     const previewBefore = ((before.body.environments as Array<{ envName: string; deployedRev: number | null }>) ?? []).find((e) => e.envName === "preview");
     expect(previewBefore?.deployedRev ?? null).toBeNull();
 
-    // 4. Alice approves the request in Studio.
-    const card = page.getByTestId(`approval-${approvalId}`);
-    await expect(card).toBeVisible({ timeout: 5_000 });
+    // 4. Alice approves the request in Studio: it arrives in the open Inbox, and she opens it.
+    const card = rows.filter({ hasText: "Approval request" });
+    await expect(card).toHaveCount(1, { timeout: 5_000 });
     const cardShownAt = Date.now();
-    await expect(card.getByTestId("approval-action")).toContainText("Deploy");
-    await expect(card.getByTestId("approval-requested-by")).toContainText("Claude Desktop");
+    await expect(card).toContainText("Deploy to preview");
+    await expect(card).toContainText("Claude Desktop");
     // It arrived as an inbox frame (ids, event, plain title and risk only), and nothing polls: over 5 s with the
-    // approvals bar open, Studio does not ask for the list again (the old bar would have asked twice).
+    // Inbox open, Studio does not ask for the list again (the old bar would have asked twice).
     await expect
       .poll(() => inboxFrames.find((f) => f.kind === "approval" && f.id === approvalId))
       .toMatchObject({
@@ -144,7 +150,16 @@ test.describe("AD-V8: agent proposals and approvals for destructive actions", ()
     const readsBefore = approvalReads.length;
     await page.waitForTimeout(5_000);
     expect(approvalReads.length).toBe(readsBefore);
-    await card.getByTestId("approval-approve").click();
+    await card.click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${PROJECT}/inbox/${approvalId}`);
+    const detail = page.getByTestId("approval-detail");
+    await expect(detail).toHaveAttribute("data-approval-id", approvalId);
+    await expect(page.getByTestId("approval-detail-sentence")).toHaveText(`Claude Desktop asks to deploy revision ${baseRevision + 1} to preview.`);
+    await expect(detail.getByRole("region", { name: "The plan this request is bound to" })).toBeVisible();
+    // Opening it read nothing again: the listing is the one the Inbox already holds.
+    expect(approvalReads.length).toBe(readsBefore);
+    await page.getByTestId("approval-approve").click();
+    await expect(detail).toHaveAttribute("data-status", "approved", { timeout: 5_000 });
     await expect(card).toHaveCount(0, { timeout: 5_000 });
     await expect.poll(() => inboxFrames.filter((f) => f.id === approvalId).map((f) => f.event)).toEqual(["created", "decided"]);
 

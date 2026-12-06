@@ -219,16 +219,18 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
       { proposal, baseAssets },
     );
 
-    const section = page.getByTestId("diff-section-assets");
-    await expect(section).toBeVisible();
-    await expect(page.getByTestId("assets-review-banner")).toBeVisible();
-    await expect(page.getByTestId("asset-added-app.js")).toBeVisible();
-    await expect(section).toContainText("index.html");
-    await expect(section).toContainText("old.css");
-    await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review with a public page files diff");
+    // Story 8.5: the canvas preview keeps only the slim strip; the change is reviewed in its Inbox detail.
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Preview of a suggested change to the public page files");
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", "prop_a11y_assets", { timeout: 15_000 });
+    await expect(page.getByTestId("inbox-detail-changes")).toContainText("Static files");
+    await expect(page.getByTestId("inbox-detail-changes")).toContainText("2 files");
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Inbox review of a suggested change to the public page files");
   });
 
-  // Story 6.13: the Import API dialog (with a previewed report) and a proposal importing an API pass the audit.
+  // Story 6.13: the Import API dialog (with a previewed report) and a proposal importing an API pass the audit (story
+  // 8.5: its preview strip and its Inbox detail).
   test("Story 6.13 import API: the dialog, its report and the imported-API diff pass the axe-core audit", async ({ page }) => {
     await stubImportApi(page);
     await signInAsAlice(page);
@@ -290,9 +292,13 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
       },
       { proposal, record: IMPORTED_RECORD },
     );
-    await expect(page.getByTestId("diff-section-integrations")).toBeVisible();
-    await expect(page.getByTestId("integrations-review-banner")).toBeVisible();
-    await assertZeroCriticalOrSeriousAxeViolations(page, "Proposal review importing an API");
+    // Story 8.5: the canvas preview keeps only the slim strip; the change is reviewed in its Inbox detail.
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Preview of a suggested change importing an API");
+    await page.getByTestId("proposal-back-to-inbox").click();
+    await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", "prop_a11y_import", { timeout: 15_000 });
+    await expect(page.getByTestId("inbox-detail-changes")).toContainText("Petstore");
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Inbox review of a suggested change importing an API");
   });
 
   // Story 6.2: the major-upgrade acknowledgement (deploy plan and rollback) and the approval that lists acknowledged
@@ -302,7 +308,8 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await stubAcknowledgingApproval(page);
     await signInAsAlice(page);
 
-    // the approval of an agent's deploy names each acknowledged major
+    // the approval of an agent's deploy names each acknowledged major (story 8.5: in its Inbox detail)
+    await page.goto("/p/acme-saas/inbox/apr_e2e_6_2");
     const approval = page.getByTestId("approval-acknowledged-majors");
     await expect(approval).toBeVisible({ timeout: 15_000 });
     for (const m of MAJORS) await expect(approval).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
@@ -353,6 +360,8 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await stubDataRestoreApproval(page);
     await signInAsAlice(page);
 
+    // story 8.5: the request is reviewed in its Inbox detail
+    await page.goto("/p/acme-saas/inbox/apr_e2e_6_4");
     const approval = page.getByTestId("approval-data-restore");
     await expect(approval).toBeVisible({ timeout: 15_000 });
     await expect(approval).toContainText(SHOWN_LOSS_WINDOW);

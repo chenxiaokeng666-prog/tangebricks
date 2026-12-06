@@ -1,6 +1,7 @@
 import { ArrowSquareOutIcon, CopyIcon, DownloadSimpleIcon, PlusIcon, RocketLaunchIcon, TableIcon, TrashIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { BoundPlan } from "../../ui/bound-plan.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
 import { Card } from "../../ui/card.tsx";
@@ -576,6 +577,32 @@ export function DisplayGallery() {
         </State>
         <State component="error-state" state="retrying" label="Retrying">
           <ErrorState sentence="The logs didn't load because the request timed out." onRetry={() => undefined} retrying />
+        </State>
+      </Section>
+
+      <Section id="bound-plan" title="Bound plan" note="Read-only: what the plan creates, changes and removes, and its SQL. Nothing recorded says so.">
+        <State component="bound-plan" state="full" label="A deploy with a destructive migration" wide>
+          <BoundPlan
+            label="Sample bound plan"
+            facts={[
+              { label: "Environment", value: "Production" },
+              { label: "Revision", value: "Revision 42" },
+            ]}
+            creates={[{ kind: "Data table", name: "invoices" }]}
+            changes={[
+              { kind: "Workflow", name: "wf-billing" },
+              { kind: "Public file", name: "index.html", detail: "2.1 KB" },
+            ]}
+            removes={[]}
+            sql={[
+              { name: "0003_drop_legacy.sql", sql: "DROP TABLE legacy;", meta: "18 B", destructive: true },
+              { name: "0004_add_due.sql", sql: null, meta: "51 B · sha256 3f2a9c41d0e2", destructive: false },
+            ]}
+            className="w-full"
+          />
+        </State>
+        <State component="bound-plan" state="not-recorded" label="Nothing recorded" wide>
+          <BoundPlan label="Sample plan with nothing recorded" creates={null} changes={null} removes={null} sql={null} className="w-full" />
         </State>
       </Section>
 

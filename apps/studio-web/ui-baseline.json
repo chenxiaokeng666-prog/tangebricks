@@ -62,15 +62,8 @@
       "arbitrary-value": 20,
       "off-scale-radius": 11
     },
-    "src/components/PendingApprovals.tsx": {
-      "arbitrary-value": 4
-    },
-    "src/components/ProposalReviewBar.tsx": {
-      "arbitrary-value": 12,
-      "off-scale-height": 1
-    },
     "src/components/RightDock.tsx": {
-      "arbitrary-value": 118,
+      "arbitrary-value": 117,
       "off-scale-height": 1,
       "off-scale-radius": 5,
       "raw-color": 5

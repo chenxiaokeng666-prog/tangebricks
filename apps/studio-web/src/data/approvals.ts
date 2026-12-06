@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientContext, useMutation, useQueries } from "@tanstack/react-query";
+import { QueryClient, QueryClientContext, useMutation, useMutationState, useQueries } from "@tanstack/react-query";
 import type { UseQueryOptions } from "@tanstack/react-query";
 import { useContext } from "react";
 import { decideProjectApproval, fetchProjectApprovals } from "../api.ts";
@@ -30,7 +30,17 @@ const IDLE_CLIENT = new QueryClient();
  * out, with no project or without a query client there is no query at all (not even an idle cache entry, so a sign-out
  * that clears the cache stays cleared while the shell unmounts).
  */
-export function useApprovals(projectId: string | null, status: ApprovalRequestStatus | "all" = "pending"): { data: ApprovalRequestRecord[] | undefined } {
+export interface ApprovalsResult {
+  data: ApprovalRequestRecord[] | undefined;
+  /** Story 8.5: the listing has answered, or there is no listing to wait for (signed out, no project, no client). */
+  ready: boolean;
+  /** Still loading the first answer. */
+  loading: boolean;
+  /** Loads the listing again (the Inbox's Retry). */
+  refetch: () => void;
+}
+
+export function useApprovals(projectId: string | null, status: ApprovalRequestStatus | "all" = "pending"): ApprovalsResult {
   const client = useContext(QueryClientContext);
   const signedIn = useStudioStore((s) => Boolean(s.user));
   const active = Boolean(projectId) && signedIn && Boolean(client);
@@ -44,7 +54,12 @@ export function useApprovals(projectId: string | null, status: ApprovalRequestSt
     : [];
   const results = useQueries({ queries }, client ?? IDLE_CLIENT);
   const result = results[0];
-  return { data: result?.data };
+  return {
+    data: result?.data,
+    ready: !result || result.isSuccess || result.isError,
+    loading: Boolean(result?.isPending && result.fetchStatus !== "idle"),
+    refetch: () => void result?.refetch(),
+  };
 }
 
 /** Marks the project's approvals stale, so open views load them again (an `inbox` frame, or a reconnect). */
@@ -55,7 +70,7 @@ export function invalidateApprovals(client: QueryClient | null | undefined, proj
 
 export type ApprovalDecisionResult = Awaited<ReturnType<typeof decideProjectApproval>>;
 
-/** Puts the server's answer for one approval into every cached listing of the project, so the bar moves at once. */
+/** Puts the server's answer for one approval into every cached listing of the project, so the Inbox moves it at once. */
 function replaceCachedApproval(client: QueryClient, projectId: string, approval: ApprovalRequestRecord): void {
   client.setQueriesData<ApprovalRequestRecord[]>({ queryKey: approvalsKey(projectId) }, (list) => {
     if (!Array.isArray(list)) return list;
@@ -100,4 +115,19 @@ export function useDecideApproval(projectId: string | null, onDecided?: (decisio
     },
     client ?? IDLE_CLIENT,
   );
+}
+
+/**
+ * Story 8.5: the ids of the requests whose decision is still saving, read from the query client's mutation cache (not a
+ * component), so a request opened again while its decision saves still shows it saving.
+ */
+export function useDecidingApprovals(projectId: string | null): string[] {
+  const client = useContext(QueryClientContext);
+  return useMutationState(
+    {
+      filters: { mutationKey: [...approvalsKey(projectId ?? ""), "decide"], status: "pending" },
+      select: (mutation) => (mutation.state.variables as { approvalId?: string } | undefined)?.approvalId ?? "",
+    },
+    client ?? IDLE_CLIENT,
+  ).filter((id) => id.length > 0);
 }

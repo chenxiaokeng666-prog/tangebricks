@@ -1,15 +1,35 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PendingApprovals } from "../src/components/PendingApprovals.tsx";
-import { approvalsKey, approvalsListKey, invalidateApprovals } from "../src/data/approvals.ts";
+import type { ApprovalRequestRecord } from "../src/api.ts";
+import { approvalsKey, approvalsListKey, invalidateApprovals, useApprovals } from "../src/data/approvals.ts";
 import { proposalsKey } from "../src/data/proposals.ts";
+import { ApprovalDetail } from "../src/pages/inbox/approval-detail.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { applyInboxFrame, useLiveProjectSync } from "../src/useLiveProjectSync.ts";
 import type { InboxFrame } from "../src/useLiveProjectSync.ts";
 
 // Story 8.3 (AD-7, AD-8): `inbox` frames on the project socket invalidate the matching react-query keys; the approvals
-// list is a react-query hook refreshed by those frames and on reconnect, and nothing polls it any more.
+// list is a react-query hook refreshed by those frames and on reconnect, and nothing polls it any more. Story 8.5: the
+// approvals bar is gone; the Inbox reads every request of the project (`status` all) and decides one in its detail.
+
+/** The Inbox's approval requests: the listing the Inbox reads, each request's detail (with Approve and Reject). */
+function InboxApprovals() {
+  const project = useStudioStore((s) => s.activeProjectId);
+  const approvals = useApprovals(project, "all").data ?? [];
+  return (
+    <>
+      {approvals.map((a: ApprovalRequestRecord) => (
+        <div key={a.approvalId} data-testid={`approval-${a.approvalId}`}>
+          <ApprovalDetail project={project ?? ""} approval={a} now={Date.now()} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** The request's status as its detail shows it. */
+const shownStatus = (id: string) => screen.getByTestId(`approval-${id}`).querySelector("[data-testid=approval-detail]")?.getAttribute("data-status");
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -151,7 +171,7 @@ describe("the project socket's inbox frames reach the approvals and proposals ke
 
 describe("review fix 1: approvals requests, counted (first load and first connect, reconnect, decision)", () => {
   /**
-   * Studio with the live socket and the approvals bar; counts the approvals GETs it makes. `holdFirstLoad` keeps the
+   * Studio with the live socket and the Inbox's approval requests; counts the approvals GETs it makes. `holdFirstLoad` keeps the
    * first GET open until `releaseFirstLoad`; `server.pending` is what the server lists when each GET starts.
    */
   function mountStudio(
@@ -166,7 +186,7 @@ describe("review fix 1: approvals requests, counted (first load and first connec
       const url = String(input);
       if (init?.method === "POST" && url.includes("/approvals/")) {
         const res = decide(url);
-        if (res.ok) server.pending = [];
+        if (res.ok) server.pending = server.pending.map((a) => ({ ...a, status: url.endsWith("/approve") ? "approved" : "rejected" }));
         return res;
       }
       if (url.includes("/approvals")) {
@@ -195,7 +215,7 @@ describe("review fix 1: approvals requests, counted (first load and first connec
     const client = newClient();
     function Live() {
       useLiveProjectSync(true, { proposals: false });
-      return <PendingApprovals />;
+      return <InboxApprovals />;
     }
     render(
       <QueryClientProvider client={client}>
@@ -230,7 +250,7 @@ describe("review fix 1: approvals requests, counted (first load and first connec
     const { socket, gets, server } = mountStudio(undefined, { initial: [] });
     await waitFor(() => expect(gets()).toBe(1));
     await settle();
-    expect(screen.queryByTestId("pending-approvals")).toBeNull();
+    expect(screen.queryByTestId("approval-apr_late")).toBeNull();
     // the agent asks now: its inbox frame went out before this socket was open
     server.pending = [approval("apr_late")];
     act(() => socket.emit({ type: "connected", project: "acme", currentRevision: 0 }));
@@ -249,10 +269,10 @@ describe("review fix 1: approvals requests, counted (first load and first connec
     expect(gets()).toBe(3);
   });
 
-  it("a decision: the answer moves the bar at once, and its inbox frame causes the only GET", async () => {
+  it("a decision: the answer moves the request at once, and its inbox frame causes the only GET", async () => {
     const { socket, gets } = mountStudio();
     fireEvent.click(await screen.findByTestId("approval-approve"));
-    await waitFor(() => expect(screen.queryByTestId("pending-approvals")).toBeNull());
+    await waitFor(() => expect(shownStatus("apr_1")).toBe("approved"));
     await settle();
     expect(gets()).toBe(1);
     act(() => socket.emit(frame({ event: "decided" })));
@@ -270,11 +290,11 @@ describe("review fix 1: approvals requests, counted (first load and first connec
   });
 });
 
-describe("PendingApprovals reads the approvals hook and never polls", () => {
-  function renderBar(client: QueryClient) {
+describe("the Inbox's approval requests read the approvals hook and never poll", () => {
+  function renderInbox(client: QueryClient) {
     return render(
       <QueryClientProvider client={client}>
-        <PendingApprovals />
+        <InboxApprovals />
       </QueryClientProvider>,
     );
   }
@@ -282,76 +302,73 @@ describe("PendingApprovals reads the approvals hook and never polls", () => {
   it("loads once, sends no request while time passes, and loads again on an inbox frame's invalidation", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ approvals: [approval("apr_1")] }));
     const client = newClient();
-    renderBar(client);
+    renderInbox(client);
     await screen.findByTestId("approval-apr_1");
     // (spied once the first load is shown: the testing library's own waiting uses intervals)
     const setIntervalSpy = vi.spyOn(window, "setInterval");
     const approvalCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).includes("/approvals")).length;
     expect(approvalCalls()).toBe(1);
-    expect(String(fetchMock.mock.calls[0]![0])).toContain("/api/projects/acme/approvals?status=pending");
+    expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/projects/acme/approvals");
     // the old bar asked every 2 s: no interval now, and no further request
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(setIntervalSpy).not.toHaveBeenCalled();
     expect(approvalCalls()).toBe(1);
-    const query = client.getQueryCache().find({ queryKey: approvalsListKey("acme", "pending") })!;
+    const query = client.getQueryCache().find({ queryKey: approvalsListKey("acme", "all") })!;
     for (const observer of query.observers) expect(observer.options.refetchInterval).toBeFalsy();
 
-    // a frame says it was decided elsewhere: one reload, and the bar empties
-    fetchMock.mockImplementation(async () => json({ approvals: [] }));
+    // a frame says it was decided elsewhere: one reload, and the request reads Approved
+    fetchMock.mockImplementation(async () => json({ approvals: [approval("apr_1", "approved")] }));
     act(() => applyInboxFrame(client, "acme", frame({ event: "decided" })));
-    await waitFor(() => expect(screen.queryByTestId("pending-approvals")).toBeNull());
+    await waitFor(() => expect(shownStatus("apr_1")).toBe("approved"));
     expect(approvalCalls()).toBe(2);
   });
 
-  it("approve posts the decision, announces it, and reloads the list", async () => {
-    let decided = false;
+  it("approve posts the decision, says so, and moves the request at once", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
-      if (init?.method === "POST" && url.endsWith("/approvals/apr_1/approve")) {
-        decided = true;
-        return json({ project: "acme", approval: { ...approval("apr_1", "approved") } });
-      }
-      return json({ approvals: decided ? [] : [approval("apr_1")] });
+      if (init?.method === "POST" && url.endsWith("/approvals/apr_1/approve")) return json({ project: "acme", approval: approval("apr_1", "approved") });
+      return json({ approvals: [approval("apr_1")] });
     });
-    const client = newClient();
-    renderBar(client);
+    renderInbox(newClient());
     fireEvent.click(await screen.findByTestId("approval-approve"));
-    await waitFor(() => expect(screen.queryByTestId("pending-approvals")).toBeNull());
+    await waitFor(() => expect(shownStatus("apr_1")).toBe("approved"));
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/approvals/apr_1/approve") && init?.method === "POST")).toBe(true);
-    expect(useStudioStore.getState().liveAnnouncement).toBe("Approved the agent's deploy request");
+    expect(screen.getByTestId("approval-detail-announcement").textContent).toBe("Approved. Your agent can run it now.");
   });
 
-  it("a refused decision is announced with the copy's sentence", async () => {
+  it("a refused decision shows the copy's sentence, with the code only in Details; the request stays", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) =>
       init?.method === "POST"
         ? json({ error: { code: "APPROVAL_EXPIRED", message: "Approval apr_1 expired." } }, 403)
         : json({ approvals: [approval("apr_1")] }),
     );
-    renderBar(newClient());
+    renderInbox(newClient());
     fireEvent.click(await screen.findByTestId("approval-reject"));
-    await waitFor(() => expect(useStudioStore.getState().liveAnnouncement).toContain("Approval apr_1 expired."));
+    const error = await screen.findByTestId("approval-detail-error");
+    expect(error.textContent).toContain("This approval request expired. Ask the agent to request it again.");
+    expect(error.querySelector("details code")?.textContent).toBe("APPROVAL_EXPIRED: Approval apr_1 expired.");
+    expect(shownStatus("apr_1")).toBe("pending");
   });
 
-  it("review fix 7: a decision that lands after a sign-out is not announced", async () => {
+  it("review fix 7: a decision that lands after a sign-out changes nothing", async () => {
     let answer: (res: Response) => void = () => undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) =>
       init?.method === "POST" ? new Promise<Response>((resolve) => (answer = resolve)) : json({ approvals: [approval("apr_1")] }),
     );
     const client = newClient();
-    renderBar(client);
+    renderInbox(client);
     fireEvent.click(await screen.findByTestId("approval-approve"));
     // the session ends while the decision is on its way
     act(() => useStudioStore.setState((state) => ({ sessionEpoch: state.sessionEpoch + 1 })));
     answer(json({ project: "acme", approval: approval("apr_1", "approved") }));
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(useStudioStore.getState().liveAnnouncement).toBe("");
-    expect(client.getQueryData<Array<{ status: string }>>(approvalsListKey("acme", "pending"))?.[0]?.status).toBe("pending");
+    expect(client.getQueryData<Array<{ status: string }>>(approvalsListKey("acme", "all"))?.[0]?.status).toBe("pending");
   });
 
-  it("without a query client (a bare shell in a unit test) it renders nothing and sends nothing", () => {
+  it("without a query client (a bare shell in a unit test) the hook sends nothing", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ approvals: [approval("apr_1")] }));
-    render(<PendingApprovals />);
-    expect(screen.queryByTestId("pending-approvals")).toBeNull();
+    render(<InboxApprovals />);
+    expect(screen.queryByTestId("approval-apr_1")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

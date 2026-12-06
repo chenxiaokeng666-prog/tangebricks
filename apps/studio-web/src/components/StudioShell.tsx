@@ -17,6 +17,7 @@ import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { OfflineBanner } from "../shell/offline-banner.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
+import { ProposalPreviewStrip } from "../shell/proposal-preview-strip.tsx";
 import { inboxCount } from "../shell/sidebar-items.ts";
 import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } from "../shell/sidebar-memory.ts";
 import { Sidebar, useSidebarCollapsed } from "../shell/sidebar.tsx";
@@ -40,8 +41,6 @@ import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { EntitiesView } from "./EntitiesView.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { OverviewBackendMap } from "./OverviewBackendMap.tsx";
-import { ProposalReviewBar } from "./ProposalReviewBar.tsx";
-import { PendingApprovals } from "./PendingApprovals.tsx";
 import { RightDock } from "./RightDock.tsx";
 import { WorkflowCanvasView } from "./WorkflowCanvasView.tsx";
 
@@ -111,9 +110,12 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
   const environment = useStudioStore((s) => s.view.environment);
   const proposals = useStudioStore((s) => s.proposals);
-  // Story 8.3: the approvals hook (refreshed by inbox frames), shared with the pending approvals bar: one request.
-  const approvals = useApprovals(activeProjectId).data ?? [];
+  // Story 8.3: the approvals hook (refreshed by inbox frames). Story 8.5: every request of the project, the listing the
+  // Inbox reads too, so the count and the Inbox share one request.
+  const approvals = useApprovals(activeProjectId, "all").data ?? [];
   const activeProposalId = useStudioStore((s) => s.activeProposalId);
+  const returnToInbox = useStudioStore((s) => s.returnToInbox);
+  const exitProposalReview = useStudioStore((s) => s.exitProposalReview);
 
   const selectOrg = useStudioStore((s) => s.selectOrg);
   const selectProject = useStudioStore((s) => s.selectProject);
@@ -533,11 +535,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             </div>
           )}
 
-          {/* Draft-Branch Proposal Visual Diff Review Bar / Pending Proposals Banner (Story 7.2) */}
-          <ProposalReviewBar />
-
-          {/* AD-V8: destructive actions an MCP agent asked for, waiting for an editor's approval */}
-          <PendingApprovals />
+          {/* Story 8.5: a suggested change previewed on the canvas; it is accepted or rejected only in Inbox */}
+          {activeProposalId ? <ProposalPreviewStrip onBack={returnToInbox} onExit={exitProposalReview} /> : null}
 
           {/* Action Error Alert Banner */}
           {actionError && (

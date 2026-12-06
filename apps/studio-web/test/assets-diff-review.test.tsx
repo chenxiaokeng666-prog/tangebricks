@@ -1,25 +1,40 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { computeSemanticDiff } from "@tangebricks/blueprint";
 import type { BlueprintState, ProposalRecord } from "@tangebricks/blueprint";
+import type { ApprovalRequestRecord } from "../src/api.ts";
 import { HistoryAndLedgerView } from "../src/components/HistoryAndLedgerView.tsx";
-import { PendingApprovals } from "../src/components/PendingApprovals.tsx";
-import { approvalsListKey } from "../src/data/approvals.ts";
-import { ProposalReviewBar } from "../src/components/ProposalReviewBar.tsx";
+import { ApprovalDetail } from "../src/pages/inbox/approval-detail.tsx";
 import { useStudioStore } from "../src/store.ts";
 
 // Story 3.1: a change to the public page files (static assets, served without the access key) must be visible to the
 // person who approves it: every file with its size and hash, the changed lines, and a banner asking for a code review.
 
-/** Story 8.3: renders the approvals bar over a query client that already holds the project's pending approvals. */
-function renderPendingApprovals(approvals: unknown[]) {
+/** Story 8.5: renders an approval request's Inbox detail (the approvals bar is gone). */
+function renderApproval(approval: Partial<ApprovalRequestRecord>) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  useStudioStore.setState({ activeProjectId: "acme-saas" });
-  client.setQueryData(approvalsListKey("acme-saas", "pending"), approvals);
+  const record = {
+    approvalId: "apr_1",
+    projectId: "acme-saas",
+    action: "import",
+    env: null,
+    target: null,
+    blueprintRev: 3,
+    planFingerprint: null,
+    status: "pending",
+    requestedBy: { tokenId: "tok_1", clientName: "claude-code", userId: null },
+    decidedBy: null,
+    summary: {},
+    createdAt: new Date().toISOString(),
+    decidedAt: null,
+    consumedAt: null,
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    ...approval,
+  } as ApprovalRequestRecord;
   return render(
     <QueryClientProvider client={client}>
-      <PendingApprovals />
+      <ApprovalDetail project="acme-saas" approval={record} now={Date.now()} />
     </QueryClientProvider>,
   );
 }
@@ -69,25 +84,6 @@ describe("story 3.1: the public page files in review", () => {
   });
   afterEach(() => cleanup());
 
-  test("a proposal that changes the assets shows the banner, every file, and the changed lines", () => {
-    useStudioStore.getState().startProposalReview("prop_assets_1");
-    render(<ProposalReviewBar />);
-    const section = screen.getByTestId("diff-section-assets");
-    expect(within(section).getByRole("alert").textContent).toContain("Public page files change — review the code");
-    expect(within(section).getByTestId("asset-added-evil.js").textContent).toContain("evil.js");
-    expect(within(section).getByTestId("asset-added-evil.js").textContent).toContain("+steal(document.cookie)");
-    expect(within(section).getByTestId("asset-removed-app.js").textContent).toMatch(/- app\.js \(\d+ B, sha256 [0-9a-f]{12}\)/);
-    const changed = within(section).getByTestId("asset-changed-index.html");
-    expect(changed.textContent).toMatch(/sha256 [0-9a-f]{12} → [0-9a-f]{12}/);
-    const lines = within(changed)
-      .getAllByTestId("assets-diff-line")
-      .map((l) => l.textContent);
-    expect(lines).toContain("+<script src=/evil.js></script>");
-    expect(lines).toContain(" <h1>Welcome</h1>");
-    // each diff block is a focusable, labelled region (keyboard scrolling)
-    expect(within(changed).getByLabelText("Changes to index.html").getAttribute("tabindex")).toBe("0");
-  });
-
   test("a revision diff shows the same section; a diff without asset changes shows none", async () => {
     const revision = {
       revision: 4,
@@ -110,32 +106,27 @@ describe("story 3.1: the public page files in review", () => {
     expect(screen.queryByTestId("diff-section-assets")).toBeNull();
   });
 
-  test("an approval summary lists the public files and asks for a code review", () => {
-    renderPendingApprovals([
-      {
-        id: "apr_1",
-        action: "import",
-        status: "pending",
-        blueprintRev: 3,
-        createdAt: new Date().toISOString(),
-        requestedBy: { tokenId: "tok_1", clientName: "claude-code" },
-        summary: {
-          mode: "replace",
-          diff: {
-            isEmpty: false,
-            assets: {
-              added: [{ path: "evil.js", size: 22, sha256: "a".repeat(64) }],
-              removed: [],
-              changed: [{ path: "index.html", size: 70, before: "b".repeat(64), after: "c".repeat(64) }],
-              requiresHumanApproval: true,
-            },
+  test("an approval request's bound plan lists the public files and asks for a code review", () => {
+    renderApproval({
+      summary: {
+        mode: "replace",
+        diff: {
+          isEmpty: false,
+          assets: {
+            added: [{ path: "evil.js", size: 22, sha256: "a".repeat(64) }],
+            removed: [],
+            changed: [{ path: "index.html", size: 70, before: "b".repeat(64), after: "c".repeat(64) }],
+            requiresHumanApproval: true,
           },
         },
       },
-    ]);
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("Public page files change — review the code");
-    expect(text).toContain("public file +evil.js");
-    expect(text).toContain("public file ~index.html");
+    });
+    expect(screen.getByTestId("approval-code-review").textContent).toContain("Public page files change.");
+    const creates = document.querySelector('[data-slot="bound-plan-section"][data-part="creates"]')!;
+    const changes = document.querySelector('[data-slot="bound-plan-section"][data-part="changes"]')!;
+    expect(creates.textContent).toContain("Public file");
+    expect(creates.textContent).toContain("evil.js");
+    expect(changes.textContent).toContain("index.html");
+    expect(changes.textContent).toContain(`${"b".repeat(12)} to ${"c".repeat(12)}`);
   });
 });
