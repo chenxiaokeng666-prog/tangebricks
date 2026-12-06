@@ -15,7 +15,8 @@ const OVERLAY_STATES: Record<string, string[]> = {
   toast: ["undo", "plain", "error"],
   inbox: ["one", "queued", "reviewed"],
   palette: ["default"],
-  diff: ["selectable", "read-only"],
+  diff: ["selectable", "read-only", "disabled"],
+  "action-bar": ["default", "disabled"],
 };
 
 const WIDTH_KEY = "tangebricks.studio.inspector-width.gallery";
@@ -372,6 +373,24 @@ test.describe("overlays", () => {
     await expect(block.locator('[data-line="removed"]')).toHaveCount(2);
     await block.focus();
     await expect(block).toBeFocused();
+    await expectAxeClean(page);
+  });
+
+  test("story 8.4: disabled diff rows say why once; the action bar's status line is the disabled actions' reason", async ({ page }) => {
+    await openGallery(page);
+    const disabled = cell(page, "diff", "disabled");
+    const reason = disabled.locator("[data-slot=diff-list-reason]");
+    await expect(reason).toHaveText("Viewers can't accept or reject suggested changes. Ask an owner, admin or builder.");
+    const boxes = disabled.getByRole("checkbox");
+    for (const box of await boxes.all()) {
+      await expect(box).toHaveAttribute("data-disabled", "");
+      await expect(box).toHaveAttribute("aria-describedby", (await reason.getAttribute("id"))!);
+    }
+    const bar = cell(page, "action-bar", "disabled").locator("[data-slot=action-bar]");
+    const status = bar.locator("[data-slot=action-bar-status]");
+    const primary = bar.locator("button[data-variant=primary]");
+    await expect(primary).toHaveAttribute("aria-disabled", "true");
+    expect((await primary.getAttribute("aria-describedby"))?.split(" ")).toContain(await status.getAttribute("id"));
     await expectAxeClean(page);
   });
 

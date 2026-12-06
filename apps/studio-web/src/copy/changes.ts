@@ -1,11 +1,87 @@
 import type { Op } from "@tangebricks/blueprint";
+import { describeError } from "./errors.ts";
+import { readinessCopy, subjectOfNeed } from "./readiness.ts";
+import type { NamedWorkflows } from "./readiness.ts";
 
 // Story 8.1 (EXPERIENCE.md Voice and Tone; architecture Consistency Conventions): one change of a suggested change in
-// plain words, for the Inbox's change list. UI copy uses the plain names (step, data table, connection); the ids stay
-// as the server sent them, because the builder searches for them. Plain summaries and grouped diff rows come later
-// (stories 8.3 and 8.4); this is the list the tracer shows.
+// plain words. UI copy uses the plain names (step, data table, connection); the ids stay as the server sent them,
+// because the builder searches for them. Story 8.4 adds the names of the objects the Inbox groups changes under, and
+// the words for an accept the server refuses (AD-10: the sentence here, the wire code only in a collapsed Details).
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The kinds of object a change can touch, as a group heading names them. */
+export const OBJECT_KIND = {
+  workflow: "Workflow",
+  table: "Data table",
+  brick: "Brick",
+  identity: "Sign-in",
+  secret: "Secret",
+  project: "Project",
+  assets: "Static files",
+  integration: "Imported API",
+} as const;
+
+/** Story 8.4: the risky filter with nothing to show. */
+export const RISKY_EMPTY = {
+  title: "No risky suggested changes.",
+  body: "Studio marks a change risky when it needs extra care.",
+  action: "Show everything",
+} as const;
+
+/** Story 8.4: a suggested change with no changes in it. */
+export const NO_CHANGES = "This suggestion has no changes. Reject it to clear it from your Inbox.";
+
+/** Story 8.4: the app moved on since the agent based its suggestion on it. */
+export function staleSuggestion(baseRev: number, currentRev: number): { title: string; body: string } {
+  return {
+    title: `Your app changed since the agent suggested this (based on revision ${baseRev}, now revision ${currentRev}).`,
+    body: "Check the changes before accepting.",
+  };
+}
+
+/** What the Inbox says about an accept the server refused. */
+export interface AcceptRefusalCopy {
+  /** What happened and what to do, in one or two sentences. */
+  sentence: string;
+  /** The needs the choice would add, one plain sentence each (a refused partial accept). */
+  reasons: string[];
+  /** The wire code and the issue codes, for the collapsed Details only. */
+  details: string | null;
+}
+
+interface RefusalIssue {
+  code: string;
+  path?: string;
+  message?: string;
+}
+
+function issuesOf(error: unknown): RefusalIssue[] {
+  const issues = typeof error === "object" && error !== null ? (error as { issues?: unknown }).issues : undefined;
+  return Array.isArray(issues)
+    ? issues.filter((i): i is RefusalIssue => typeof i === "object" && i !== null && typeof (i as RefusalIssue).code === "string")
+    : [];
+}
+
+/**
+ * An accept the server refused. A partial accept that would add a blocking need (`VALIDATION_FAILED` with readiness
+ * codes, packages/blueprint `evaluateProposalSelection`) names each need in plain words, with the names of the
+ * workflows and steps from `named`; anything else gets the error copy. The codes go only into `details`.
+ */
+export function describeAcceptRefusal(error: unknown, { partial, named }: { partial: boolean; named?: NamedWorkflows | null }): AcceptRefusalCopy {
+  const described = describeError(error);
+  const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : null;
+  const issues = issuesOf(error);
+  const needs =
+    code === "VALIDATION_FAILED" ? issues.map((i) => ({ issue: i, copy: readinessCopy(i.code, subjectOfNeed(i, named)) })).filter((n) => n.copy.known) : [];
+  const details = code ? [code, ...issues.map((i) => (i.path ? `${i.code} at ${i.path}` : i.code))].join("\n") : described.details;
+  if (needs.length === 0) return { sentence: described.text, reasons: [], details };
+  const reasons = [...new Set(needs.map((n) => n.copy.sentence))];
+  const sentence = partial
+    ? "Accepting only the chosen changes would leave your app broken. Choose the changes they depend on too, or accept all of them."
+    : "Accepting these changes would leave your app broken. Ask your agent for a new suggestion.";
+  return { sentence, reasons, details };
+}
 
 /** One change, verb first ("Add the invoices data table"). */
 export function describeChange(op: Op): string {

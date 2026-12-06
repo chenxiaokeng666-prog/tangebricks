@@ -1,4 +1,4 @@
-import { ArrowRightIcon, CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CaretDownIcon, CaretRightIcon, LockSimpleIcon } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import { Button } from "./button.tsx";
 import { Checkbox } from "./checkbox.tsx";
@@ -10,7 +10,8 @@ import { TruncatedText } from "./truncated-text.tsx";
 // can be chosen, the change marker as text (+ added, ~ changed, − removed; the colour only repeats it), the object type,
 // its name, and before → after for values. Rows group by the object they change; each group's header gives the count
 // and, when selectable, a select-all (mixed while some are chosen). A long value (JSON, SQL, anything over a line) is
-// collapsed to one cut-off line and expands into a code block in diff mode.
+// collapsed to one cut-off line and expands into a code block in diff mode. When the choice is not the reader's to make
+// (a viewer), the checkboxes stay visible but disabled, with the reason said once above the groups.
 
 type ChangeKind = "added" | "changed" | "removed";
 
@@ -83,9 +84,11 @@ interface DiffRowProps {
   selectable?: boolean;
   selected?: boolean;
   onSelectedChange?: (selected: boolean) => void;
+  /** The checkbox is disabled; the list shows this reason once, at `reasonId`. */
+  disabled?: { reason: string; reasonId: string };
 }
 
-function DiffRow({ change, selectable = false, selected = false, onSelectedChange }: DiffRowProps) {
+function DiffRow({ change, selectable = false, selected = false, onSelectedChange, disabled }: DiffRowProps) {
   const [expanded, setExpanded] = useState(false);
   const codeId = useId();
   const long = isLongValue(change.before) || isLongValue(change.after);
@@ -100,7 +103,14 @@ function DiffRow({ change, selectable = false, selected = false, onSelectedChang
     <li data-slot="diff-row" data-kind={change.kind} className="flex min-w-0 flex-col gap-2 px-3 py-2">
       <div className="flex min-h-control-height min-w-0 items-center gap-3">
         {selectable ? (
-          <Checkbox label={label} checked={selected} onCheckedChange={(next) => onSelectedChange?.(next)} className="min-w-0 shrink-0 items-center" />
+          <Checkbox
+            label={label}
+            checked={selected}
+            onCheckedChange={(next) => onSelectedChange?.(next)}
+            disabledReason={disabled?.reason}
+            disabledReasonId={disabled?.reasonId}
+            className="min-w-0 shrink-0 items-center"
+          />
         ) : (
           <span className="min-w-0 shrink-0">{label}</span>
         )}
@@ -138,6 +148,13 @@ export interface DiffListProps {
   /** The chosen change ids. */
   selected?: string[];
   onSelectedChange?: (ids: string[]) => void;
+  /**
+   * Story 8.4: the checkboxes show but cannot be changed (a viewer), and why; the reason shows once, above the groups,
+   * and describes every checkbox.
+   */
+  disabledReason?: string;
+  /** The id of visible text elsewhere that already gives `disabledReason` (an action bar's status line); then the list shows no line of its own. */
+  disabledReasonId?: string;
   /** Layout classes only. */
   className?: string;
 }
@@ -160,7 +177,10 @@ function groupChanges(changes: DiffChange[]): DiffGroupData[] {
   return [...groups.values()];
 }
 
-export function DiffList({ label, changes, selectable = false, selected = [], onSelectedChange, className }: DiffListProps) {
+export function DiffList({ label, changes, selectable = false, selected = [], onSelectedChange, disabledReason, disabledReasonId, className }: DiffListProps) {
+  const ownReasonId = useId();
+  const reasonId = disabledReasonId ?? ownReasonId;
+  const disabled = selectable && disabledReason ? { reason: disabledReason, reasonId } : undefined;
   const chosen = new Set(selected);
   const set = (ids: string[], on: boolean) => {
     const next = new Set(chosen);
@@ -172,6 +192,12 @@ export function DiffList({ label, changes, selectable = false, selected = [], on
   };
   return (
     <div role="group" aria-label={label} data-slot="diff-list" className={cn("flex min-w-0 flex-col gap-3", className)}>
+      {disabled && !disabledReasonId ? (
+        <p id={reasonId} data-slot="diff-list-reason" className="flex items-center gap-2 type-caption text-text-secondary">
+          <LockSimpleIcon size={16} aria-hidden="true" className="shrink-0" />
+          {disabled.reason}
+        </p>
+      ) : null}
       {groupChanges(changes).map((group) => {
         const ids = group.changes.map((c) => c.id);
         const count = ids.filter((id) => chosen.has(id)).length;
@@ -186,6 +212,8 @@ export function DiffList({ label, changes, selectable = false, selected = [], on
                   checked={count === ids.length}
                   indeterminate={count > 0 && count < ids.length}
                   onCheckedChange={() => set(ids, count < ids.length)}
+                  disabledReason={disabled?.reason}
+                  disabledReasonId={disabled?.reasonId}
                   className="shrink-0 items-center"
                 />
               ) : null}
@@ -205,6 +233,7 @@ export function DiffList({ label, changes, selectable = false, selected = [], on
                   selectable={selectable}
                   selected={chosen.has(change.id)}
                   onSelectedChange={(on) => set([change.id], on)}
+                  disabled={disabled}
                 />
               ))}
             </ul>

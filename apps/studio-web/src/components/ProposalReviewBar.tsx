@@ -1,6 +1,8 @@
+import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { useId } from "react";
 import { useCan } from "../data/permissions.ts";
 import { useStudioStore } from "../store.ts";
+import { Button } from "../ui/button.tsx";
 import { AssetsDiffSection } from "./AssetsDiffSection.tsx";
 import { IntegrationsDiffSection } from "./IntegrationsDiffSection.tsx";
 import { formatAuthorBadge } from "../types.ts";
@@ -85,6 +87,8 @@ export function ProposalReviewBar() {
   const toggleProposalOp = useStudioStore((s) => s.toggleProposalOp);
   const setAllProposalOpsSelected = useStudioStore((s) => s.setAllProposalOpsSelected);
   const exitProposalReview = useStudioStore((s) => s.exitProposalReview);
+  const returnToInbox = useStudioStore((s) => s.returnToInbox);
+  const fromInbox = useStudioStore((s) => s.inboxReview !== null && !s.inboxReview.returning && s.inboxReview.proposalId === s.activeProposalId);
   const acceptActiveProposal = useStudioStore((s) => s.acceptActiveProposal);
   const rejectActiveProposal = useStudioStore((s) => s.rejectActiveProposal);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
@@ -255,6 +259,13 @@ export function ProposalReviewBar() {
           >
             Exit Review
           </button>
+
+          {/* Story 8.4: when Inbox's "Show on canvas" opened this preview, this goes back to the item there. */}
+          {fromInbox ? (
+            <Button data-testid="proposal-back-to-inbox" size="dense" icon={ArrowLeftIcon} onClick={returnToInbox}>
+              Back to Inbox
+            </Button>
+          ) : null}
         </div>
       </div>
 

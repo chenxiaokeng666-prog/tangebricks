@@ -68,6 +68,8 @@ export interface StudioView {
    */
   inboxItem: string;
   inboxShow: "pending" | "done";
+  /** Inbox page (story 8.4): only the items the server marks risky (`filter=risky`, AD-9). */
+  inboxFilter: "all" | "risky";
   /**
    * History page (story 8.7): the tab (`tab=audit|retention`), the timeline's filters (`author`, `type`, `since`), the
    * revision compared with the selected one (`compare`) and the selected deploy (`deploy`). Kept here so a navigation the
@@ -93,6 +95,7 @@ export const DEFAULT_VIEW: StudioView = {
   newProject: "",
   inboxItem: "",
   inboxShow: "pending",
+  inboxFilter: "all",
   historyTab: "timeline",
   historyAuthor: "",
   historyType: "",
@@ -157,10 +160,14 @@ export const workflowsSearchSchema = z.object({
   liveTail: choice(["0"]),
 });
 
-/** Story 8.1 (AD-2): the Inbox's filter. Pending items show by default; `show=done` lists accepted and rejected ones. */
+/**
+ * Story 8.1 (AD-2): the Inbox's filters. Pending items show by default; `show=done` lists accepted and rejected ones.
+ * Story 8.4: `filter=risky` keeps only the items the server marks risky (AD-9). An unknown value is dropped.
+ */
 export const inboxSearchSchema = z.object({
   ...commonSearch,
   show: choice(["done"]),
+  filter: choice(["risky"]),
 });
 
 /** A revision number (digits only); anything else is omitted. */
@@ -344,6 +351,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
+    view.inboxFilter = search.filter === "risky" ? "risky" : "all";
   } else if (nav === "history") {
     view.historyTab = search.tab === "audit" || search.tab === "retention" ? search.tab : "timeline";
     view.historyAuthor = search.author ?? "";
@@ -440,6 +448,7 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "inbox") {
       if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
       put("show", state.view.inboxShow === "done" ? "done" : null);
+      put("filter", state.view.inboxFilter === "risky" ? "risky" : null);
     }
     // AD-2: the environment the page is viewed in, on every project page (the data page puts it after its tab).
     put("env", state.view.environment !== "preview" ? state.view.environment : null);
@@ -515,6 +524,33 @@ export function registerStudioNavigator(next: Navigator): () => void {
   return () => {
     if (navigator === next) navigator = null;
   };
+}
+
+/** Story 8.4: the router's history position and its Back, for "Back to Inbox" (AD-1: never `window.history`). */
+export interface StudioHistory {
+  /** The index of the current history entry; null when the router has none. */
+  index: () => number | null;
+  back: () => void;
+}
+
+let studioHistory: StudioHistory | null = null;
+
+/** Registers the router's history; returns the function that removes it. */
+export function registerStudioHistory(next: StudioHistory): () => void {
+  studioHistory = next;
+  return () => {
+    if (studioHistory === next) studioHistory = null;
+  };
+}
+
+/** The current history entry's index; null until a router registers. */
+export function studioHistoryIndex(): number | null {
+  return studioHistory?.index() ?? null;
+}
+
+/** Steps back one history entry through the router. */
+export function studioHistoryBack(): void {
+  studioHistory?.back();
 }
 
 /** Asks the router for the URL of `state`. A state that names no project (or org) does not navigate. */

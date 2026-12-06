@@ -72,7 +72,7 @@ import type {
   WorkflowDefinition,
 } from "./types.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
-import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, viewFromSearch } from "./navigation.ts";
+import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, studioHistoryBack, studioHistoryIndex, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
 import { connection, onPendingSavesChange, pendingSaveCount, syncStatusOf } from "./sync-status.ts";
 
@@ -261,6 +261,12 @@ export interface StudioState {
   /** The project `proposals` was loaded for (null before the first load): an id the URL names is judged against it. */
   proposalsProject: string | null;
   activeProposalId: string | null;
+  /**
+   * Story 8.4: a canvas preview opened from Inbox ("Show on canvas"): which suggested change, and whether the way back
+   * to Inbox was just taken (the Inbox then focuses the item's heading once). Only then does the review bar offer
+   * "Back to Inbox". `inboxEntry` is the history index of the Inbox item's entry the preview was pushed on top of.
+   */
+  inboxReview: { proposalId: string; returning: boolean; inboxEntry: number | null } | null;
   selectedProposalOpIds: string[];
   proposalValidationError: string | null;
   activityFeed: ActivityFeedEventPayload[];
@@ -296,6 +302,15 @@ export interface StudioState {
   toggleProposalOp: (opId: string) => void;
   setAllProposalOpsSelected: (selected: boolean) => void;
   exitProposalReview: () => void;
+  /** Story 8.4: Inbox is opening the canvas preview of this suggested change ("Show on canvas"). */
+  openReviewFromInbox: (proposalId: string) => void;
+  /**
+   * Story 8.4: leaves the canvas preview for that item in Inbox: back in history when the entry below is that Inbox
+   * item, otherwise a replace, so the history never holds the item twice.
+   */
+  returnToInbox: () => void;
+  /** Story 8.4: the Inbox has focused the item it came back to. */
+  finishInboxReturn: () => void;
   acceptActiveProposal: (opIds?: string[]) => Promise<{ ok: true; revision: number } | { ok: false; error: string }>;
   rejectActiveProposal: (reason?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   applyIncomingProposalFrame: (frame: {
@@ -537,6 +552,7 @@ const BASE_STATE = {
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
   activeProposalId: null as string | null,
+  inboxReview: null as { proposalId: string; returning: boolean; inboxEntry: number | null } | null,
   selectedProposalOpIds: [] as string[],
   proposalValidationError: null as string | null,
   activityFeed: [] as ActivityFeedEventPayload[],
@@ -638,6 +654,7 @@ const PROJECT_SCOPED_RESET = {
   proposalsProject: null as string | null,
   activeProposalId: null as string | null,
   requestedProposalId: null as string | null,
+  inboxReview: null as { proposalId: string; returning: boolean; inboxEntry: number | null } | null,
   selectedProposalOpIds: [] as string[],
   proposalValidationError: null as string | null,
   canvasVisualDiff: null,
@@ -1846,9 +1863,39 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       selectedProposalOpIds: [],
       proposalValidationError: null,
       canvasVisualDiff: null,
+      inboxReview: null,
       liveAnnouncement: "Exited Proposal Review mode",
     });
     navigate();
+  },
+
+  // Called before Inbox pushes the canvas entry, so the current entry is the Inbox item's.
+  openReviewFromInbox: (proposalId) => set({ inboxReview: { proposalId, returning: false, inboxEntry: studioHistoryIndex() } }),
+
+  finishInboxReturn: () => set({ inboxReview: null }),
+
+  returnToInbox: () => {
+    const state = get();
+    const proposalId = state.activeProposalId ?? state.requestedProposalId ?? "";
+    const from = state.inboxReview;
+    const here = studioHistoryIndex();
+    const backToEntry = from !== null && from.proposalId === proposalId && from.inboxEntry !== null && here !== null && here === from.inboxEntry + 1;
+    set({
+      activeProposalId: null,
+      requestedProposalId: null,
+      selectedProposalOpIds: [],
+      proposalValidationError: null,
+      canvasVisualDiff: null,
+      activeNav: "inbox",
+      selection: null,
+      view: { ...state.view, inboxItem: proposalId, inboxShow: "pending" },
+      inboxReview: proposalId ? { proposalId, returning: true, inboxEntry: null } : null,
+      liveAnnouncement: "Back in Inbox",
+    });
+    // The canvas entry sits right on the Inbox item's: go back to it (the router follows the popstate), so Back then
+    // leaves the item. Anything else (more entries pushed on the canvas, a reload) replaces the canvas entry instead.
+    if (backToEntry) studioHistoryBack();
+    else navigate({ replace: true });
   },
 
   acceptActiveProposal: async (explicitOpIds) => {

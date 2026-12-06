@@ -1,5 +1,5 @@
 import { createRouter } from "@tanstack/react-router";
-import { registerStudioNavigator } from "./navigation.ts";
+import { registerStudioHistory, registerStudioNavigator } from "./navigation.ts";
 import { NotFoundPage } from "./pages/not-found/index.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -30,6 +30,13 @@ export function createStudioRouter() {
   const router = createRouter({ routeTree, parseSearch, stringifySearch, defaultNotFoundComponent: () => <NotFoundPage /> });
   registerStudioNavigator((href, { replace }) => {
     void router.navigate({ href, replace: Boolean(replace) });
+  });
+  registerStudioHistory({
+    index: () => {
+      const index: unknown = router.history.location.state.__TSR_index;
+      return typeof index === "number" ? index : null;
+    },
+    back: () => router.history.back(),
   });
   return router;
 }

@@ -1,6 +1,7 @@
 import { RobotIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { RISKY_EMPTY } from "../../copy/changes.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
@@ -11,14 +12,16 @@ import { List } from "../../ui/list-row.tsx";
 import type { ListSelectHow } from "../../ui/list-row.tsx";
 import type { EmptyStateProps } from "../../ui/empty-state.tsx";
 import { PageHeader } from "../../ui/page-header.tsx";
+import { Switch } from "../../ui/switch.tsx";
 import { InboxDetail } from "./detail.tsx";
 import { inboxItems, inboxRow } from "./items.ts";
-import type { InboxShow } from "./items.ts";
+import type { InboxFilter, InboxShow } from "./items.ts";
 
 // Story 8.1 (EXPERIENCE.md Inbox, Component Patterns list + detail; AD-2, AD-7): the thinnest real Inbox. A list of the
 // project's suggested changes, newest first, beside the selected one's detail, like email. What is shown is in the URL:
 // the selected item is the path (`/p/$project/inbox/$itemId`, the raw server id) and the filter is the search
-// (`?show=done` lists accepted and rejected items). The list is one tab stop; Up and Down move through it and the
+// (`?show=done` lists accepted and rejected items; story 8.4 adds `?filter=risky`, the items the server marks risky).
+// Rows carry tags: Risky, from the server's risk (AD-9), and the change count. The list is one tab stop; Up and Down move through it and the
 // detail follows. The data comes only from the proposals hook (src/data/proposals.ts), which the project WebSocket
 // keeps fresh. States: loading skeleton rows, the teaching empty state, an error with Retry, and for a viewer the
 // actions disabled with the reason.
@@ -40,17 +43,19 @@ export interface InboxPageProps {
   /** The selected item's id, from the path; null when none is selected. */
   itemId: string | null;
   show: InboxShow;
+  filter: InboxFilter;
 }
 
-export function InboxPage({ project, itemId, show }: InboxPageProps) {
+export function InboxPage({ project, itemId, show, filter }: InboxPageProps) {
   const navigate = useNavigate();
   const now = useNow();
   const userId = useStudioStore((s) => s.user?.id ?? null);
   const environment = useStudioStore((s) => s.view.environment);
+  const openReviewFromInbox = useStudioStore((s) => s.openReviewFromInbox);
   const query = useProposals(project);
   const all = useMemo(() => query.data ?? [], [query.data]);
-  const pending = useMemo(() => inboxItems(all, "pending"), [all]);
-  const done = useMemo(() => inboxItems(all, "done"), [all]);
+  const pending = useMemo(() => inboxItems(all, "pending", filter), [all, filter]);
+  const done = useMemo(() => inboxItems(all, "done", filter), [all, filter]);
   const shown = show === "done" ? done : pending;
   const rows = useMemo(() => shown.map((p) => inboxRow(p, userId, now)), [shown, userId, now]);
   // The selected item is looked up among all items, so an item just accepted stays open after it moves to done.
@@ -66,31 +71,38 @@ export function InboxPage({ project, itemId, show }: InboxPageProps) {
       // through every row passed; a click or Enter on a row adds one, so Back returns to the item before.
       replace: how === "move" && itemId !== null,
     });
-  const setShow = (value: string) => {
-    const next = value === "done" ? "done" : undefined;
-    if (itemId) void navigate({ to: "/p/$project/inbox/$itemId", params: { project, itemId }, search: (prev) => ({ ...prev, show: next }), replace: true });
-    else void navigate({ to: "/p/$project/inbox", params: { project }, search: (prev) => ({ ...prev, show: next }), replace: true });
+  const setSearch = (patch: { show?: "done" | undefined; filter?: "risky" | undefined }) => {
+    if (itemId) void navigate({ to: "/p/$project/inbox/$itemId", params: { project, itemId }, search: (prev) => ({ ...prev, ...patch }), replace: true });
+    else void navigate({ to: "/p/$project/inbox", params: { project }, search: (prev) => ({ ...prev, ...patch }), replace: true });
   };
+  const setShow = (value: string) => setSearch({ show: value === "done" ? "done" : undefined });
+  const setRiskyOnly = (on: boolean) => setSearch({ filter: on ? "risky" : undefined });
 
   // The teaching empty state (EXPERIENCE.md: suggested change is taught here). Connecting an agent lives on the Agents
   // page, a stand-in until epic 11, so the action goes where the sidebar's Agents item goes.
   const agents = sidebarTarget("agents", { project, org: "", env: environment === "preview" ? undefined : environment });
   const empty: EmptyStateProps =
-    show === "done"
+    filter === "risky" && all.some((p) => (show === "done" ? p.status !== "pending" : p.status === "pending"))
       ? {
-          title: "Suggested changes you accept or reject move here.",
-          body: "Nothing has been accepted or rejected yet.",
-          action: { label: "Show changes to review", onClick: () => setShow("pending") },
+          title: RISKY_EMPTY.title,
+          body: RISKY_EMPTY.body,
+          action: { label: RISKY_EMPTY.action, onClick: () => setRiskyOnly(false) },
         }
-      : {
-          title: "Your coding agent's suggested changes wait here for your review.",
-          body: "Connect a coding agent and ask it for a change. Nothing changes in your app until you accept it.",
-          action: {
-            label: "Connect your coding agent",
-            icon: RobotIcon,
-            onClick: () => navigateToTarget(navigate, agents),
-          },
-        };
+      : show === "done"
+        ? {
+            title: "Suggested changes you accept or reject move here.",
+            body: "Nothing has been accepted or rejected yet.",
+            action: { label: "Show changes to review", onClick: () => setShow("pending") },
+          }
+        : {
+            title: "Your coding agent's suggested changes wait here for your review.",
+            body: "Connect a coding agent and ask it for a change. Nothing changes in your app until you accept it.",
+            action: {
+              label: "Connect your coding agent",
+              icon: RobotIcon,
+              onClick: () => navigateToTarget(navigate, agents),
+            },
+          };
 
   const failure = query.isError ? describeError(query.error) : null;
   // When the list could not load, the list's error (with Retry) is the whole answer: no detail beside it, which could
@@ -98,7 +110,7 @@ export function InboxPage({ project, itemId, show }: InboxPageProps) {
   const showDetail = !failure && (itemId !== null || rows.length > 0);
 
   return (
-    <div data-testid="view-inbox" data-show={show} className="flex min-w-0 flex-col gap-6">
+    <div data-testid="view-inbox" data-show={show} data-filter={filter} className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Inbox"
         description="Review what your coding agents suggest. Nothing changes until you accept."
@@ -112,6 +124,7 @@ export function InboxPage({ project, itemId, show }: InboxPageProps) {
           ],
         }}
       />
+      <Switch label="Only risky changes" checked={filter === "risky"} onCheckedChange={setRiskyOnly} className="self-start" />
       <div className="flex min-w-0 items-start gap-6">
         <List
           label={show === "done" ? "Done suggested changes" : "Suggested changes to review"}
@@ -142,7 +155,24 @@ export function InboxPage({ project, itemId, show }: InboxPageProps) {
                 </Callout>
               </div>
             ) : selected ? (
-              <InboxDetail key={selected.proposalId} project={project} proposal={selected} userId={userId} now={now} />
+              <InboxDetail
+                key={selected.proposalId}
+                project={project}
+                proposal={selected}
+                userId={userId}
+                now={now}
+                onShowOnCanvas={(workflowId) => {
+                  // The review bar offers "Back to Inbox" for a preview opened from here; the chosen changes ride along
+                  // as the review draft the detail keeps.
+                  openReviewFromInbox(selected.proposalId);
+                  void navigate({
+                    to: "/p/$project/workflows/$workflowId",
+                    params: { project, workflowId },
+                    // The canvas opens the proposal preview the URL names (`?proposal=`); its review bar leads back here.
+                    search: { proposal: selected.proposalId },
+                  });
+                }}
+              />
             ) : (
               <p data-testid="inbox-no-selection" className="rounded-md elev-sunk px-4 py-6 type-body text-text-secondary">
                 {query.isSuccess ? "Pick an item to see what it changes." : "Loading the item."}

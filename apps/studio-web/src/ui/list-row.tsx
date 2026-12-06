@@ -11,9 +11,9 @@ import type { Status } from "./tag.tsx";
 import { REVEALS_TRUNCATED, TruncatedText } from "./truncated-text.tsx";
 
 // List and list row (component-specs 9; EXPERIENCE.md List + detail): the rows of Inbox, History and the Bricks list
-// mode, in a sunk well. A row is 36px compact or 56px two-line: a leading status, the title, a secondary line, and
-// trailing meta (an age, in tabular numbers). The selected row is a surface step. Keyboard: the list is one tab stop;
-// Up and Down move through it and the selection follows, so the detail follows too; Home and End jump to the ends;
+// mode, in a sunk well. A row is 36px compact or 56px two-line: a leading status, the title, a secondary line, then
+// trailing tags (story 8.4: "Risky", a change count) and meta (an age, in tabular numbers). The selected row is a
+// surface step. Keyboard: the list is one tab stop; Up and Down move through it and the selection follows, so the detail follows too; Home and End jump to the ends;
 // Enter opens the row and Space selects it. Text never wraps: it is cut off with the full text in a tooltip, which
 // also opens while the row has keyboard focus. With no rows to show, the well holds a state instead of an empty
 // listbox: skeleton rows while loading (and a plain message after 10s), a sentence and Retry on error, or the teaching
@@ -28,6 +28,8 @@ export interface ListRowItem {
   status?: { status: Status; word: string };
   /** Trailing meta, such as an age ("5 min ago"). */
   meta?: string;
+  /** Status tags after the text, before the meta ("Risky", "3 changes"); each a word, never colour alone. */
+  tags?: Array<{ status: Status; word: string }>;
 }
 
 /** How a row came to be selected: moving through the list with the arrow keys, or picking it. */
@@ -202,6 +204,15 @@ export function List({
                 {item.secondary ? <TruncatedText className="flex-1 type-caption text-text-secondary">{item.secondary}</TruncatedText> : null}
               </span>
             )}
+            {item.tags && item.tags.length > 0 ? (
+              <span data-slot="list-row-tags" className="flex max-w-1/3 min-w-0 shrink-0 items-center gap-1">
+                {item.tags.map((tag) => (
+                  <Tag key={tag.word} status={tag.status}>
+                    {tag.word}
+                  </Tag>
+                ))}
+              </span>
+            ) : null}
             {item.meta ? <span className="shrink-0 type-caption text-text-secondary tabular-nums">{item.meta}</span> : null}
           </li>
         );
