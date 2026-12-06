@@ -1,5 +1,5 @@
-import { RobotIcon } from "@phosphor-icons/react";
-import { useId } from "react";
+import { BellSimpleIcon, RobotIcon } from "@phosphor-icons/react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { Button } from "./button.tsx";
 import { ENTER_MOTION, cn } from "./lib/utils.ts";
 
@@ -12,6 +12,12 @@ import { ENTER_MOTION, cn } from "./lib/utils.ts";
 // user.
 //
 // The page owns the list (props and callbacks only): Review and Dismiss call back, and the page removes the item.
+//
+// Story 8.6: after Review or Dismiss pressed from the keyboard inside the stack, focus moves to the card that took the
+// acted-on card's place (or the last one), so it is never dropped onto the page. A page with a live region of its own
+// turns the stack's off (`announce={false}`), so an arrival is read once. The optional `ask` is a last card under the
+// stack that asks, in context, to turn on browser notifications: its buttons call back, and the page asks the browser
+// only from that click.
 
 /** How many cards show at once (component-specs 13). */
 const INBOX_POPUP_LIMIT = 3;
@@ -24,11 +30,24 @@ export interface InboxArrival {
   title: string;
 }
 
+/** An in-context ask under the stack: a sentence, a button that allows, and one that declines. */
+export interface InboxPopupAsk {
+  text: string;
+  allowLabel: string;
+  declineLabel: string;
+  onAllow: () => void;
+  onDecline: () => void;
+}
+
 export interface InboxPopupsProps {
   /** Arrivals not yet acted on, oldest first. */
   items: InboxArrival[];
   onReview: (id: string) => void;
   onDismiss: (id: string) => void;
+  /** The stack is a polite live region (default); false when the page announces arrivals itself. */
+  announce?: boolean;
+  /** An ask shown as the last card, such as turning on browser notifications. */
+  ask?: InboxPopupAsk | null;
 }
 
 function InboxPopupCard({ item, onReview, onDismiss }: { item: InboxArrival; onReview: (id: string) => void; onDismiss: (id: string) => void }) {
@@ -66,20 +85,62 @@ function InboxPopupCard({ item, onReview, onDismiss }: { item: InboxArrival; onR
   );
 }
 
-export function InboxPopups({ items, onReview, onDismiss }: InboxPopupsProps) {
+function InboxPopupAskCard({ ask }: { ask: InboxPopupAsk }) {
+  const textId = useId();
+  return (
+    <div data-slot="inbox-popup-ask" role="group" aria-labelledby={textId} className={cn("flex min-w-0 flex-col gap-3 rounded-md p-3 elev-3", ENTER_MOTION)}>
+      <div className="flex min-w-0 items-start gap-3">
+        <span aria-hidden="true" className="flex size-control-height-dense shrink-0 items-center justify-center rounded elev-sunk text-text-secondary">
+          <BellSimpleIcon size={16} />
+        </span>
+        <p id={textId} className="type-body text-text-primary">
+          {ask.text}
+        </p>
+      </div>
+      <div className="flex items-center justify-end gap-2">
+        <Button variant="ghost" size="dense" onClick={ask.onDecline}>
+          {ask.declineLabel}
+        </Button>
+        <Button variant="secondary" size="dense" onClick={ask.onAllow}>
+          {ask.allowLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function InboxPopups({ items, onReview, onDismiss, announce = true, ask = null }: InboxPopupsProps) {
   const shown = items.slice(-INBOX_POPUP_LIMIT).reverse();
   const waiting = items.length - shown.length;
+  const stackRef = useRef<HTMLElement>(null);
+  // The position of a card acted on from inside the stack, whose place gets the focus once the page removes it.
+  const refocusAt = useRef<number | null>(null);
+  const acted = (callback: (id: string) => void) => (id: string) => {
+    const stack = stackRef.current;
+    if (stack && stack.contains(document.activeElement)) refocusAt.current = shown.findIndex((item) => item.id === id);
+    callback(id);
+  };
+  useLayoutEffect(() => {
+    const at = refocusAt.current;
+    const stack = stackRef.current;
+    if (at === null || !stack) return;
+    refocusAt.current = null;
+    const cards = stack.querySelectorAll<HTMLElement>("[data-slot=inbox-popup]");
+    const next = cards[Math.min(Math.max(at, 0), cards.length - 1)] ?? stack;
+    next.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [items]);
   return (
     <section
+      ref={stackRef}
       aria-label="Agent activity"
-      aria-live="polite"
-      aria-relevant="additions"
+      aria-live={announce ? "polite" : undefined}
+      aria-relevant={announce ? "additions" : undefined}
       data-slot="inbox-popups"
       className="fixed top-5 right-5 z-40 flex w-inbox-popup-width max-w-full flex-col gap-2"
     >
       <ol className="flex flex-col gap-2">
         {shown.map((item) => (
-          <InboxPopupCard key={item.id} item={item} onReview={onReview} onDismiss={onDismiss} />
+          <InboxPopupCard key={item.id} item={item} onReview={acted(onReview)} onDismiss={acted(onDismiss)} />
         ))}
       </ol>
       {waiting > 0 ? (
@@ -87,6 +148,7 @@ export function InboxPopups({ items, onReview, onDismiss }: InboxPopupsProps) {
           {waiting === 1 ? "1 more waiting in Inbox" : `${waiting} more waiting in Inbox`}
         </p>
       ) : null}
+      {ask ? <InboxPopupAskCard ask={ask} /> : null}
     </section>
   );
 }

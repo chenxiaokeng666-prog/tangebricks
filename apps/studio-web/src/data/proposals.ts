@@ -1,6 +1,8 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientContext, useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseQueryOptions } from "@tanstack/react-query";
+import { useContext } from "react";
 import { StudioApiError, acceptProjectProposal, listProjectProposals, rejectProjectProposal } from "../api.ts";
+import { useStudioStore } from "../store.ts";
 import type { ProposalRecord } from "../types.ts";
 
 // Story 8.1 (AD-7): a project's suggested changes (proposals) as server state. One hook module per resource: the list
@@ -64,6 +66,25 @@ export function useProposals(projectId: string | null) {
     queryFn: () => listProjectProposals(projectId ?? ""),
     enabled: Boolean(projectId),
   });
+}
+
+/** Shells rendered without a query client (some unit tests) observe no query on this client: no request, no data. */
+const IDLE_CLIENT = new QueryClient();
+
+/**
+ * Story 8.6: the same listing as `useProposals` (one key, so one GET however many read it), for the shell, which some
+ * unit tests render without a query client: then, signed out or with no project, there is no query at all. The
+ * sidebar count and the notifications read it, so both move with the `inbox` frames that refresh the key.
+ */
+export function useProposalList(projectId: string | null): { data: ProposalRecord[] | undefined } {
+  const client = useContext(QueryClientContext);
+  const signedIn = useStudioStore((s) => Boolean(s.user));
+  const active = Boolean(projectId) && signedIn && Boolean(client);
+  const queries: UseQueryOptions<ProposalRecord[], Error, ProposalRecord[], ReturnType<typeof proposalsKey>>[] = active
+    ? [{ queryKey: proposalsKey(projectId ?? ""), queryFn: () => listProjectProposals(projectId ?? "") }]
+    : [];
+  const results = useQueries({ queries }, client ?? IDLE_CLIENT);
+  return { data: results[0]?.data };
 }
 
 /** Marks the project's suggested changes stale, so an open Inbox loads them again (a WebSocket `inbox` frame, story 8.3). */

@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ApprovalRequestRecord } from "../api.ts";
+import { NOTIFICATION_ASK, arrivalAnnouncement, arrivalHeadline } from "../copy/notifications.ts";
+import type { ProposalRecord } from "../types.ts";
+import { InboxPopups } from "../ui/inbox-popup.tsx";
+import type { InboxArrival } from "../ui/inbox-popup.tsx";
+import {
+  ArrivalTracker,
+  approvalArrival,
+  browserPermission,
+  pendingApprovalIds,
+  pendingProposalIds,
+  proposalArrival,
+  readAskDeclined,
+  requestBrowserPermission,
+  shouldAsk,
+  shouldNotifyBrowser,
+  showBrowserNotification,
+  writeAskDeclined,
+} from "./arrivals.ts";
+import type { Arrival, BrowserPermission } from "./arrivals.ts";
+
+// Story 8.6 (AD-8 phase 1; EXPERIENCE.md Interaction Primitives, Notifications): the notification centre the shell
+// mounts once per project. It reads the same proposals and approvals listings as the sidebar count and the Inbox (the
+// `inbox` frames refresh them; nothing polls) and turns each new pending item (arrivals.ts) into:
+//   - an Inbox pop-up (src/ui/inbox-popup.tsx: at most 3, newest on top, staying until Review or Dismiss). Its card
+//     also leaves once the item stops waiting (decided or expired, here or in another tab): it was acted on. Opening
+//     the Inbox page clears the cards, and while it is shown no card is added: the list shows the item;
+//   - a polite live-region announcement (the stack's own live region is off, so an arrival is read once);
+//   - a browser notification while the tab is hidden and permission is granted (its click opens the item);
+//   - with the first pop-up, while the browser has not been asked, the in-context ask to turn notifications on. Only
+//     its button asks the browser: nothing asks on load.
+
+export interface InboxNotificationsProps {
+  project: string | null;
+  /** The project's suggested changes (any status), or undefined until they load. */
+  proposals: readonly ProposalRecord[] | undefined;
+  /** The project's pending approval requests, or undefined until they load. */
+  approvals: readonly ApprovalRequestRecord[] | undefined;
+  /** The approval clock (`useApprovalClock`), so an expired request stops waiting. */
+  now: number;
+  userId: string | null;
+  /** The Inbox page is shown: arrivals are announced but raise no pop-up. */
+  onInboxPage: boolean;
+  /** Opens the item in Inbox (`/p/$project/inbox/$itemId`). */
+  onReview: (itemId: string) => void;
+}
+
+export function InboxNotifications({ project, proposals, approvals, now, userId, onInboxPage, onReview }: InboxNotificationsProps) {
+  const [cards, setCards] = useState<Arrival[]>([]);
+  const [announcement, setAnnouncement] = useState("");
+  const [permission, setPermission] = useState<BrowserPermission>(() => browserPermission());
+  const [declined, setDeclined] = useState(() => readAskDeclined());
+  const trackerRef = useRef<{ project: string | null; tracker: ArrivalTracker }>({ project, tracker: new ArrivalTracker() });
+  const latest = useRef({ onInboxPage, onReview, userId, project });
+  latest.current = { onInboxPage, onReview, userId, project };
+
+  // A new project starts a new baseline and drops the last project's cards.
+  if (trackerRef.current.project !== project) trackerRef.current = { project, tracker: new ArrivalTracker() };
+  useEffect(() => {
+    setCards([]);
+    setAnnouncement("");
+  }, [project]);
+  // Opening the Inbox is acting on what the cards pointed to: they are cleared, not brought back on leaving.
+  useEffect(() => {
+    if (onInboxPage) setCards([]);
+  }, [onInboxPage]);
+
+  const arrive = useCallback((fresh: Arrival[]) => {
+    if (fresh.length === 0) return;
+    const { onInboxPage: inInbox, project: current } = latest.current;
+    setAnnouncement(fresh.map((a) => arrivalAnnouncement(a.kind, a.agent, a.title)).join(" "));
+    if (!inInbox) setCards((list) => [...list.filter((c) => !fresh.some((a) => a.id === c.id)), ...fresh]);
+    const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+    // Read the permission now: it may have changed in the browser's settings since the page loaded.
+    const allowed = browserPermission();
+    if (current && shouldNotifyBrowser(hidden, allowed)) {
+      for (const a of fresh) {
+        showBrowserNotification(current, a, arrivalHeadline(a.kind, a.agent), () => {
+          setCards((list) => list.filter((c) => c.id !== a.id));
+          latest.current.onReview(a.id);
+        });
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!project || !proposals) return;
+    const fresh = trackerRef.current.tracker.observe("proposal", pendingProposalIds(proposals));
+    const arrivals = fresh
+      .map((id) => proposals.find((p) => p.proposalId === id))
+      .flatMap((p) => (p ? [proposalArrival(p, latest.current.userId)] : []))
+      .filter((a): a is Arrival => a !== null);
+    arrive(arrivals);
+  }, [project, proposals, arrive]);
+
+  useEffect(() => {
+    if (!project || !approvals) return;
+    const fresh = trackerRef.current.tracker.observe("approval", pendingApprovalIds(approvals, Date.now()));
+    const arrivals = fresh.flatMap((id) => {
+      const a = approvals.find((x) => x.approvalId === id);
+      return a ? [approvalArrival(a)] : [];
+    });
+    arrive(arrivals);
+  }, [project, approvals, arrive]);
+
+  // A card whose item no longer waits (decided or expired anywhere) was acted on: it leaves.
+  const waiting = useMemo(() => {
+    const ids = new Set<string>();
+    if (proposals) for (const id of pendingProposalIds(proposals)) ids.add(`proposal:${id}`);
+    if (approvals) for (const id of pendingApprovalIds(approvals, now)) ids.add(`approval:${id}`);
+    return { ids, proposalsKnown: proposals !== undefined, approvalsKnown: approvals !== undefined };
+  }, [proposals, approvals, now]);
+  const shown = cards.filter((c) => {
+    const known = c.kind === "proposal" ? waiting.proposalsKnown : waiting.approvalsKnown;
+    return !known || waiting.ids.has(`${c.kind}:${c.id}`);
+  });
+
+  const remove = useCallback((id: string) => setCards((list) => list.filter((c) => c.id !== id)), []);
+  const review = useCallback(
+    (id: string) => {
+      remove(id);
+      latest.current.onReview(id);
+    },
+    [remove],
+  );
+
+  const items: InboxArrival[] = onInboxPage ? [] : shown.map((c) => ({ id: c.id, agent: arrivalHeadline(c.kind, c.agent), title: c.title }));
+  const ask =
+    items.length > 0 && shouldAsk(permission, declined)
+      ? {
+          text: NOTIFICATION_ASK.text,
+          allowLabel: NOTIFICATION_ASK.allow,
+          declineLabel: NOTIFICATION_ASK.decline,
+          onAllow: () => {
+            void requestBrowserPermission().then(setPermission);
+          },
+          onDecline: () => {
+            writeAskDeclined();
+            setDeclined(true);
+          },
+        }
+      : null;
+
+  return (
+    <>
+      {items.length > 0 ? <InboxPopups items={items} onReview={review} onDismiss={remove} announce={false} ask={ask} /> : null}
+      <div role="status" aria-live="polite" aria-atomic="true" data-testid="inbox-announcer" className="sr-only">
+        {announcement}
+      </div>
+    </>
+  );
+}

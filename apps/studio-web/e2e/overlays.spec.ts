@@ -13,7 +13,7 @@ const OVERLAY_STATES: Record<string, string[]> = {
   sheet: ["default"],
   dialog: ["confirm", "destructive", "data-loss"],
   toast: ["undo", "plain", "error"],
-  inbox: ["one", "queued", "reviewed"],
+  inbox: ["one", "queued", "ask", "reviewed"],
   palette: ["default"],
   diff: ["selectable", "read-only", "disabled"],
   "action-bar": ["default", "disabled"],
@@ -351,6 +351,22 @@ test.describe("overlays", () => {
         .first()
         .getByRole("button", { name: /^Dismiss/ })
         .click();
+    await expect(cards).toHaveCount(0);
+
+    // Story 8.6: the first arrival can carry an ask (turning on browser notifications) as the stack's last card.
+    await cell(page, "inbox", "ask").getByRole("button", { name: "Simulate the first agent change" }).click();
+    const ask = stack.locator("[data-slot=inbox-popup-ask]");
+    await expect(cards).toHaveCount(1);
+    await expect(ask).toContainText("Get a browser notification when an agent needs you and this tab is in the background.");
+    await expectNoTells(page, "Inbox pop-up with the notification ask");
+    await expectAxeClean(page);
+    await ask.getByRole("button", { name: "Not now" }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(cell(page, "inbox", "ask").getByRole("status")).toHaveText("Not now.");
+    await cards
+      .first()
+      .getByRole("button", { name: /^Dismiss/ })
+      .click();
     await expect(cards).toHaveCount(0);
   });
 

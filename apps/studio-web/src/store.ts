@@ -1838,7 +1838,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               canvasVisualDiff: null,
             }
           : {}),
-        liveAnnouncement: `Proposal ${frame.proposal.proposalId} ${frame.action}: ${frame.proposal.summary}`,
+        // Story 8.6: arrivals are announced once, in plain words, by the notification centre (src/notifications).
       };
     });
     void get().loadProjectActivity();

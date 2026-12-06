@@ -23,6 +23,7 @@ import { ConfirmDialog } from "../../ui/dialog.tsx";
 import { DiffList } from "../../ui/diff-row.tsx";
 import type { DiffChange } from "../../ui/diff-row.tsx";
 import { Field } from "../../ui/field.tsx";
+import { NOTIFICATION_ASK } from "../../copy/notifications.ts";
 import { InboxPopups } from "../../ui/inbox-popup.tsx";
 import type { InboxArrival } from "../../ui/inbox-popup.tsx";
 import { Input } from "../../ui/input.tsx";
@@ -410,6 +411,8 @@ export function OverlaysGallery() {
   const [arrivals, setArrivals] = useState<InboxArrival[]>([]);
   const arrivalCount = useRef(0);
   const [reviewed, setReviewed] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [askAnswer, setAskAnswer] = useState<string | null>(null);
   const [paletteChoice, setPaletteChoice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>(["c1"]);
   const [lastDialog, setLastDialog] = useState<string | null>(null);
@@ -518,6 +521,19 @@ export function OverlaysGallery() {
         <State component="inbox" state="queued" label="Four arrivals: three shown, one queued">
           <Button onClick={() => arrive(4)}>Simulate 4 agent changes</Button>
         </State>
+        <State component="inbox" state="ask" label="The first arrival asks to turn on browser notifications">
+          <Button
+            onClick={() => {
+              setAsking(true);
+              arrive(1);
+            }}
+          >
+            Simulate the first agent change
+          </Button>
+          <p role="status" className="type-caption text-text-secondary">
+            {askAnswer ?? "Not answered yet."}
+          </p>
+        </State>
         <State component="inbox" state="reviewed" label="Last reviewed">
           <p role="status" className="type-caption text-text-secondary">
             {reviewed ?? "Nothing reviewed yet."}
@@ -584,6 +600,23 @@ export function OverlaysGallery() {
           remove(id);
         }}
         onDismiss={remove}
+        ask={
+          asking && arrivals.length > 0
+            ? {
+                text: NOTIFICATION_ASK.text,
+                allowLabel: NOTIFICATION_ASK.allow,
+                declineLabel: NOTIFICATION_ASK.decline,
+                onAllow: () => {
+                  setAsking(false);
+                  setAskAnswer("Turned on (the gallery asks no browser).");
+                },
+                onDecline: () => {
+                  setAsking(false);
+                  setAskAnswer("Not now.");
+                },
+              }
+            : null
+        }
       />
       <Toaster />
     </TooltipProvider>
