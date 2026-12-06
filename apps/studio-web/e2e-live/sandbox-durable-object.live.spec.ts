@@ -32,13 +32,15 @@ interface Answer {
   code: string | null;
   rows: number | null;
   colo: string | null;
+  ms: number;
 }
 
 const path = (page: Page) => new URL(page.url()).pathname;
 
 /** A request from inside the page: the browser's own fetch with its session cookie (what Studio itself sends). */
-async function fromPage(page: Page, url: string): Promise<{ status: number; body: Record<string, any>; ray: string | null }> {
+async function fromPage(page: Page, url: string): Promise<{ status: number; body: Record<string, any>; ray: string | null; ms: number }> {
   return page.evaluate(async (u) => {
+    const started = performance.now();
     const res = await fetch(u, { credentials: "include" });
     const text = await res.text();
     let body: Record<string, unknown> = {};
@@ -47,13 +49,14 @@ async function fromPage(page: Page, url: string): Promise<{ status: number; body
     } catch {
       body = { raw: text.slice(0, 200) };
     }
-    return { status: res.status, body, ray: res.headers.get("cf-ray") };
+    return { status: res.status, body, ray: res.headers.get("cf-ray"), ms: Math.round(performance.now() - started) };
   }, url);
 }
 
 /** The same session from outside the page (Playwright's request context shares the page's cookies). */
-async function fromSession(page: Page, url: string): Promise<{ status: number; body: Record<string, any>; ray: string | null }> {
-  const res = await page.request.get(url);
+async function fromSession(page: Page, url: string): Promise<{ status: number; body: Record<string, any>; ray: string | null; ms: number }> {
+  const started = Date.now();
+  const res = await page.request.get(url, { timeout: 120_000 });
   const text = await res.text();
   let body: Record<string, any> = {};
   try {
@@ -61,10 +64,10 @@ async function fromSession(page: Page, url: string): Promise<{ status: number; b
   } catch {
     body = { raw: text.slice(0, 200) };
   }
-  return { status: res.status(), body, ray: res.headers()["cf-ray"] ?? null };
+  return { status: res.status(), body, ray: res.headers()["cf-ray"] ?? null, ms: Date.now() - started };
 }
 
-function answerOf(via: Answer["via"], route: Answer["route"], res: { status: number; body: Record<string, any>; ray: string | null }): Answer {
+function answerOf(via: Answer["via"], route: Answer["route"], res: { status: number; body: Record<string, any>; ray: string | null; ms: number }): Answer {
   return {
     via,
     route,
@@ -72,11 +75,14 @@ function answerOf(via: Answer["via"], route: Answer["route"], res: { status: num
     code: (res.body.error?.code as string | undefined) ?? null,
     rows: Array.isArray(res.body.rows) ? res.body.rows.length : null,
     colo: res.ray?.split("-").at(-1) ?? null,
+    ms: res.ms,
   };
 }
 
 test("hosted sandbox in a Durable Object: every request with the same session reaches the deployed sandbox", async ({ page }) => {
-  test.setTimeout(420_000);
+  // A temporary Studio's D1 answers authenticated routes in seconds (GET /sandbox of a project with no sandbox took
+  // ~7 s on the 8.15 run), so 75 requests need room.
+  test.setTimeout(1_200_000);
   const suffix = randomBytes(4).toString("hex");
   const project = `sbxdo-${suffix}`;
   const origin = new URL(liveUrl!).origin;
@@ -228,6 +234,8 @@ test("hosted sandbox in a Durable Object: every request with the same session re
             answered200: [...answers, ...afterWrite].filter((a) => a.status === 200).length,
             sandboxNotFoundOrNotConfigured: [...answers, ...afterWrite].filter((a) => a.code === "SANDBOX_NOT_FOUND" || a.code === "NOT_CONFIGURED").length,
             cloudflareColos: colos,
+            msMedian: [...answers, ...afterWrite].map((a) => a.ms).sort((x, y) => x - y)[Math.floor((answers.length + afterWrite.length) / 2)],
+            msMax: Math.max(...[...answers, ...afterWrite].map((a) => a.ms)),
           },
         },
         null,
