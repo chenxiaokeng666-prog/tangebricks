@@ -1,24 +1,29 @@
 import { CheckIcon, XIcon } from "@phosphor-icons/react";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ApprovalRequestRecord } from "../../api.ts";
 import {
   AFTER_APPROVING,
   APPROVAL_OUTCOME_SENTENCE,
+  CODE_REVIEW_LINK,
+  CODE_REVIEW_NO_LINK,
   EXPIRED_REASON,
   PLAN_NOT_RECORDED,
+  SQL_NOT_STORED,
   approvalSentence,
   approvalTitle,
   envLabel,
   expiryLabel,
 } from "../../copy/approvals.ts";
 import { errorCopy } from "../../copy/errors.ts";
-import { useDecideApproval, useDecidingApprovals } from "../../data/approvals.ts";
+import { effectiveStatus, useDecideApproval, useDecidingApprovals } from "../../data/approvals.ts";
 import type { ApprovalDecisionResult } from "../../data/approvals.ts";
 import { useCan } from "../../data/permissions.ts";
 import { ActionBar } from "../../ui/action-bar.tsx";
 import { BoundPlan } from "../../ui/bound-plan.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
+import { Link } from "../../ui/link.tsx";
 import { Tag } from "../../ui/tag.tsx";
 import {
   acknowledgedMajorLines,
@@ -27,8 +32,9 @@ import {
   approvalRiskTag,
   asksForCodeReview,
   boundPlanOf,
+  codeReviewTarget,
   dataRestoreOf,
-  effectiveStatus,
+  fullHashesOf,
   requesterName,
 } from "./approvals.ts";
 import { relativeAge } from "./items.ts";
@@ -45,6 +51,37 @@ import { relativeAge } from "./items.ts";
 // from `expiresAt` in whole minutes; when it reaches zero the request reads Expired and its actions are disabled with
 // the reason, before the server's `expired` frame refetches. When the request leaves pending, a polite live region says what happened and
 // focus moves to the heading if it would otherwise drop to the page.
+
+/**
+ * Review fix 1: where the public page files a request covers can be read before approving. A deploy's files are those
+ * of the revision it deploys, so History opens that revision compared with the one live now; other requests hold no
+ * revision to open, so the callout says where the text is not.
+ */
+function CodeReviewCallout({ project, approval }: { project: string; approval: ApprovalRequestRecord }) {
+  const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
+  const target = codeReviewTarget(approval);
+  return (
+    <div data-testid="approval-code-review">
+      <Callout variant="warn" title="Public page files change.">
+        <p>Read their code before you approve.</p>
+        {target && router ? (
+          <p>
+            <Link
+              data-testid="approval-code-review-link"
+              to="/p/$project/history/$revision"
+              params={{ project, revision: String(target.revision) }}
+              search={target.compare !== null ? { compare: target.compare } : {}}
+            >
+              {CODE_REVIEW_LINK}
+            </Link>
+          </p>
+        ) : (
+          <p data-testid="approval-code-review-missing">{CODE_REVIEW_NO_LINK}</p>
+        )}
+      </Callout>
+    </div>
+  );
+}
 
 export interface ApprovalDetailProps {
   project: string;
@@ -86,6 +123,7 @@ export function ApprovalDetail({ project, approval, now }: ApprovalDetailProps) 
   const title = approvalTitle(approval.action, approval.env, approval.target);
   const risk = approvalRiskTag(approval);
   const plan = useMemo(() => boundPlanOf(approval), [approval]);
+  const hashes = useMemo(() => fullHashesOf(approval), [approval]);
   const majors = useMemo(() => acknowledgedMajorLines(approval), [approval]);
   const restore = dataRestoreOf(approval, now);
   const revision = approvalRevision(approval);
@@ -208,16 +246,23 @@ export function ApprovalDetail({ project, approval, now }: ApprovalDetailProps) 
         </div>
       ) : null}
 
-      {asksForCodeReview(approval) ? (
-        <div data-testid="approval-code-review">
-          <Callout variant="warn" title="Public page files change.">
-            Read their code before you approve.
-          </Callout>
-        </div>
-      ) : null}
+      {asksForCodeReview(approval) ? <CodeReviewCallout project={project} approval={approval} /> : null}
 
-      <div data-testid="approval-bound-plan">
-        <BoundPlan label="The plan this request is bound to" notRecorded={PLAN_NOT_RECORDED} {...plan} />
+      <div data-testid="approval-bound-plan" className="flex min-w-0 flex-col gap-2">
+        <BoundPlan label="The plan this request is bound to" notRecorded={PLAN_NOT_RECORDED} sqlNotStored={SQL_NOT_STORED} {...plan} />
+        {hashes.length > 0 ? (
+          <details data-testid="approval-full-hashes" className="min-w-0 type-caption text-text-secondary">
+            <summary className="w-fit cursor-pointer rounded-xs outline-hidden focus-visible:focus-ring">Full hashes</summary>
+            <dl className="mt-2 flex min-w-0 flex-col gap-1">
+              {hashes.map((hash) => (
+                <div key={hash.label} className="flex min-w-0 flex-wrap gap-x-2">
+                  <dt>{hash.label}</dt>
+                  <dd className="min-w-0 type-mono break-all text-text-primary">{hash.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        ) : null}
       </div>
 
       <p role="status" data-testid="approval-detail-announcement" className="sr-only">

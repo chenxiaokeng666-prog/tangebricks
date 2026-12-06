@@ -6,6 +6,7 @@ import type { BlueprintState, ProposalRecord } from "@tangebricks/blueprint";
 import type { ApprovalRequestRecord } from "../src/api.ts";
 import { HistoryAndLedgerView } from "../src/components/HistoryAndLedgerView.tsx";
 import { ApprovalDetail } from "../src/pages/inbox/approval-detail.tsx";
+import { InboxDetail } from "../src/pages/inbox/detail.tsx";
 import { useStudioStore } from "../src/store.ts";
 
 // Story 3.1: a change to the public page files (static assets, served without the access key) must be visible to the
@@ -104,6 +105,32 @@ describe("story 3.1: the public page files in review", () => {
     fireEvent.click(screen.getAllByTestId("view-diff-rev-4")[0]!);
     await waitFor(() => expect(screen.getByTestId("semantic-diff-viewer")).toBeTruthy());
     expect(screen.queryByTestId("diff-section-assets")).toBeNull();
+  });
+
+  test("story 8.5 review fix 1: the Inbox's suggestion detail shows every file and the banner before Accept", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <InboxDetail project="ref-app" proposal={proposal()} userId="usr_alice" now={Date.now()} />
+      </QueryClientProvider>,
+    );
+    const code = screen.getByTestId("inbox-detail-code");
+    expect(code.querySelector('[data-testid="assets-review-banner"]')?.textContent).toContain("They can change what your visitors run.");
+    expect(code.querySelector('[data-testid="asset-added-evil.js"]')?.textContent).toContain("steal(document.cookie)");
+    expect(code.querySelector('[data-testid="asset-changed-index.html"]')?.textContent).toContain("evil.js");
+    // the files' code is a labelled, focusable region (keyboard scrolls it), and it sits above Accept
+    expect(screen.getByRole("region", { name: "New file evil.js" }).getAttribute("tabindex")).toBe("0");
+    expect(screen.getByTestId("inbox-accept-all")).toBeTruthy();
+  });
+
+  test("story 8.5 review fix 1: a record without a diff is worked out from the project's state to the proposed one", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <InboxDetail project="ref-app" proposal={{ ...proposal(), diff: null as unknown as ProposalRecord["diff"] }} userId="usr_alice" now={Date.now()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("asset-added-evil.js")).toBeTruthy();
   });
 
   test("an approval request's bound plan lists the public files and asks for a code review", () => {

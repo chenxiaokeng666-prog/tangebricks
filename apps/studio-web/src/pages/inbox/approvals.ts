@@ -1,4 +1,5 @@
-import type { ApprovalRequestRecord, ApprovalRequestStatus } from "../../api.ts";
+import type { ApprovalRequestRecord } from "../../api.ts";
+import { effectiveStatus } from "../../data/approvals.ts";
 import { APPROVAL_OUTCOME, approvalTitle, envLabel, expiryLabel } from "../../copy/approvals.ts";
 import { describeRestoreWindow } from "../../copy/restore.ts";
 import type { BoundPlanItem, BoundPlanMigration, BoundPlanProps } from "../../ui/bound-plan.tsx";
@@ -10,12 +11,6 @@ import type { Status } from "../../ui/tag.tsx";
 // the reader sees it now (a pending request whose `expiresAt` has passed reads Expired before the server's frame says
 // so), and the read-only plan it is bound to, built only from the summary the server stored with the request when the
 // agent asked: nothing is planned again.
-
-/** A request's status now: pending past its expiry reads expired (the server's `expired` frame then refetches). */
-export function effectiveStatus(approval: ApprovalRequestRecord, now: number): ApprovalRequestStatus {
-  if (approval.status === "pending" && Date.parse(approval.expiresAt) <= now) return "expired";
-  return approval.status;
-}
 
 export function isApprovalPending(approval: ApprovalRequestRecord, now: number): boolean {
   return effectiveStatus(approval, now) === "pending";
@@ -152,6 +147,40 @@ function migrationsOf(summary: Record<string, unknown>): BoundPlanMigration[] | 
 /** Whether the plan records its migrations (deploys and promotions do); other actions run no SQL. */
 const RUNS_SQL = new Set(["deploy", "promote"]);
 
+/** The deployments a rollback moves between, as [label, value] pairs (ids and full hashes). */
+function deploymentFacts(approval: ApprovalRequestRecord): Array<[string, string]> {
+  const s = approval.summary;
+  const from = asRecord(s.from);
+  const to = asRecord(s.to);
+  const out: Array<[string, string]> = [];
+  const fromId = typeof from.deploymentId === "string" ? from.deploymentId : typeof s.rollbackFromDeploymentId === "string" ? s.rollbackFromDeploymentId : null;
+  if (fromId) out.push(["Live deployment", fromId]);
+  if (typeof from.codeHash === "string") out.push(["Live code", from.codeHash]);
+  if (typeof from.buildHash === "string") out.push(["Live build", from.buildHash]);
+  const toId = typeof to.deploymentId === "string" ? to.deploymentId : typeof s.targetDeploymentId === "string" ? s.targetDeploymentId : null;
+  if (toId) out.push(["Goes back to deployment", toId]);
+  if (typeof to.codeHash === "string") out.push(["Code it goes back to", to.codeHash]);
+  if (typeof to.buildHash === "string") out.push(["Build it goes back to", to.buildHash]);
+  return out;
+}
+
+/** Hashes are shown short among the facts; these are the long ones in full, for the detail's Details. */
+export function fullHashesOf(approval: ApprovalRequestRecord): Array<{ label: string; value: string }> {
+  const hashes = deploymentFacts(approval).filter(([label]) => label !== "Live deployment" && label !== "Goes back to deployment");
+  if (typeof approval.summary.buildHash === "string") hashes.push(["Build", approval.summary.buildHash]);
+  return hashes.filter(([, value]) => value.length > 12).map(([label, value]) => ({ label, value }));
+}
+
+/**
+ * The Cloudflare token a move to your own account would use, by its name only: the server binds a saved token by its
+ * reference and an inline one by a fingerprint, and never stores the token itself.
+ */
+export function tokenLabel(token: unknown): string | null {
+  if (typeof token !== "string" || token.length === 0) return null;
+  if (token.startsWith("ref:")) return token.length > 4 ? `Saved token ${token.slice(4)}` : null;
+  return "A token the agent sent (only its fingerprint is kept)";
+}
+
 /** What the plan is for, as facts: environment, revisions, plan action, build, and what the action points at. */
 function planFacts(approval: ApprovalRequestRecord): Array<{ label: string; value: string }> {
   const s = approval.summary;
@@ -167,11 +196,12 @@ function planFacts(approval: ApprovalRequestRecord): Array<{ label: string; valu
   const rollbackKind = asRecord(s.rollback).kind;
   if (rollbackKind === "code") facts.push({ label: "Data", value: "Kept (code only)" });
   else if (rollbackKind === "code_and_data") facts.push({ label: "Data", value: "Restored to a snapshot" });
-  const to = asRecord(s.to);
-  if (typeof to.deploymentId === "string") facts.push({ label: "To deployment", value: to.deploymentId });
-  else if (typeof s.targetDeploymentId === "string") facts.push({ label: "To deployment", value: s.targetDeploymentId });
+  // Review fix 4: a rollback names the deployment live now and the one it goes back to, with their code and build.
+  for (const [label, value] of deploymentFacts(approval)) facts.push({ label, value: label.endsWith("deployment") ? value : short(value) });
   if (typeof s.accountId === "string")
     facts.push({ label: "Cloudflare account", value: typeof s.accountName === "string" ? `${s.accountName} (${s.accountId})` : s.accountId });
+  const token = tokenLabel(s.token);
+  if (token) facts.push({ label: "Cloudflare token", value: token });
   if (s.deployProduction === true) facts.push({ label: "Production", value: "Also deploys production" });
   if (typeof s.destructiveWarnings === "number" && s.destructiveWarnings > 0) {
     facts.push({
@@ -243,14 +273,17 @@ export function asksForCodeReview(approval: ApprovalRequestRecord): boolean {
   return asRecord(asRecord(approval.summary.diff).assets).requiresHumanApproval === true;
 }
 
-/** When the soonest pending request expires (ms), so the page can wake exactly then; null when none waits. */
-export function nextExpiry(approvals: readonly ApprovalRequestRecord[], now: number): number | null {
-  let soonest: number | null = null;
-  for (const a of approvals) {
-    if (a.status !== "pending") continue;
-    const at = Date.parse(a.expiresAt);
-    if (Number.isNaN(at) || at <= now) continue;
-    if (soonest === null || at < soonest) soonest = at;
-  }
-  return soonest;
+/** Actions whose public page files are those of the revision they put live. */
+const DEPLOYS_A_REVISION = new Set(["deploy", "promote", "sandbox_deploy"]);
+
+/**
+ * Review fix 1: the History revision where a request's public page files can be read, compared with the revision live
+ * now when the summary records one; null when the request deploys no revision.
+ */
+export function codeReviewTarget(approval: ApprovalRequestRecord): { revision: number; compare: number | null } | null {
+  if (!DEPLOYS_A_REVISION.has(approval.action)) return null;
+  const revision = approvalRevision(approval);
+  if (revision === null || revision < 1) return null;
+  const live = approval.summary.deployedRev;
+  return { revision, compare: typeof live === "number" && live !== revision ? live : null };
 }

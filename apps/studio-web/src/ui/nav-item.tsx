@@ -1,7 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
 import { createLink } from "@tanstack/react-router";
 import type { ComponentPropsWithRef } from "react";
-import { CountBadge, formatCount } from "./count-badge.tsx";
+import { CountBadge, formatCount, formatUnknownCount } from "./count-badge.tsx";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 import { Tooltip } from "./tooltip.tsx";
 
@@ -23,16 +23,33 @@ export interface NavItemProps extends Omit<ComponentPropsWithRef<"a">, "children
   count?: number;
   /** What the count counts, read after the number ("to review"). */
   countLabel?: string;
+  /** Part of the count could not be read: the badge shows "<count>+" (or "?") and says some could not load. */
+  countUnknown?: boolean;
   /** Icons only: the label in a tooltip, the count as a dot. */
   collapsed?: boolean;
 }
 
-function NavAnchor({ icon: ItemIcon, label, current = false, count = 0, countLabel, collapsed = false, className, ref, ...props }: NavItemProps) {
+/** Said after a partly unknown count. */
+const COUNT_UNKNOWN = "some couldn't load";
+
+function NavAnchor({
+  icon: ItemIcon,
+  label,
+  current = false,
+  count = 0,
+  countLabel,
+  countUnknown = false,
+  collapsed = false,
+  className,
+  ref,
+  ...props
+}: NavItemProps) {
   // The router marks a link whose URL matches as active; this item says itself whether it is current.
   const { "aria-current": _routerCurrent, ...anchorProps } = props as typeof props & { "data-status"?: string };
   delete (anchorProps as { "data-status"?: string })["data-status"];
-  const counted = Math.max(0, Math.floor(count)) > 0;
-  const countText = counted ? `${formatCount(count)}${countLabel ? ` ${countLabel}` : ""}` : "";
+  const counted = Math.max(0, Math.floor(count)) > 0 || countUnknown;
+  const badgeLabel = countUnknown ? `${countLabel ? `${countLabel}, ` : ""}${COUNT_UNKNOWN}` : countLabel;
+  const countText = counted ? `${countUnknown ? formatUnknownCount(count) : formatCount(count)}${badgeLabel ? ` ${badgeLabel}` : ""}` : "";
   const link = (
     <a
       ref={ref}
@@ -62,7 +79,7 @@ function NavAnchor({ icon: ItemIcon, label, current = false, count = 0, countLab
       ) : (
         <>
           <span className="min-w-0 flex-1 truncate">{label}</span>
-          <CountBadge count={count} label={countLabel} />
+          <CountBadge count={count} label={badgeLabel} unknown={countUnknown} />
         </>
       )}
     </a>

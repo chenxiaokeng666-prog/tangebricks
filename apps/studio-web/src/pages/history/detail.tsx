@@ -1,4 +1,6 @@
 import { ArrowCounterClockwiseIcon, ClockCounterClockwiseIcon, FlowArrowIcon } from "@phosphor-icons/react";
+import { AssetsDiffSection } from "../../components/AssetsDiffSection.tsx";
+import { IntegrationsDiffSection } from "../../components/IntegrationsDiffSection.tsx";
 import { summarizeDiff } from "@tangebricks/blueprint";
 import type { PlainSummary } from "@tangebricks/blueprint";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -81,7 +83,17 @@ function DiffSummary({ project, from, to, label, testId }: { project: string; fr
       </Loading>
     );
   }
-  return <PlainChange summary={summary} testId={testId} />;
+  // Story 8.5 (review fix 1): the public page files and imported APIs in full, so the code an approval covers can be
+  // read here (the approval's "Read the files in History" opens this revision).
+  const assets = diff.data?.diff.assets;
+  const integrations = diff.data?.diff.integrations;
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <PlainChange summary={summary} testId={testId} />
+      <AssetsDiffSection assets={assets} />
+      <IntegrationsDiffSection integrations={integrations} />
+    </div>
+  );
 }
 
 export interface RevisionDetailProps {

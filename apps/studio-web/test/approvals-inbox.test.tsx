@@ -4,10 +4,14 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovalRequestRecord } from "../src/api.ts";
 import { approvalSentence, approvalTitle, expiryLabel } from "../src/copy/approvals.ts";
+import { approvalsListKey, invalidateApprovals, useApprovals } from "../src/data/approvals.ts";
+import { inboxCount } from "../src/shell/sidebar-items.ts";
+import { CountBadge } from "../src/ui/count-badge.tsx";
 import { DEFAULT_VIEW, hrefForState, inboxSearchSchema, viewFromSearch } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { ApprovalDetail } from "../src/pages/inbox/approval-detail.tsx";
-import { approvalRow, boundPlanOf, effectiveStatus, nextExpiry } from "../src/pages/inbox/approvals.ts";
+import { effectiveStatus, nextExpiry } from "../src/data/approvals.ts";
+import { approvalRow, boundPlanOf, codeReviewTarget, fullHashesOf, tokenLabel } from "../src/pages/inbox/approvals.ts";
 import { InboxPage } from "../src/pages/inbox/index.tsx";
 import { entryRow, findEntry, inboxEntries, relativeAge } from "../src/pages/inbox/items.ts";
 import { useStudioStore } from "../src/store.ts";
@@ -113,12 +117,20 @@ describe("the words: title, sentence and countdown", () => {
     expect(approvalSentence("Claude Code", "rollback", "preview", null, 3)).toBe("Claude Code asks to roll back preview.");
   });
 
-  it("counts down in whole hours, then minutes (a part minute counts), then reads Expired", () => {
-    const at = new Date(NOW + 3 * HOUR + 20 * 60_000).toISOString();
-    expect(expiryLabel(at, NOW)).toBe("Expires in 3 h");
-    expect(expiryLabel(at, NOW + 3 * HOUR + 8 * 60_000)).toBe("Expires in 12 min");
-    expect(expiryLabel(at, NOW + 3 * HOUR + 19 * 60_000 + 30_000)).toBe("Expires in 1 min");
-    expect(expiryLabel(at, NOW + 3 * HOUR + 20 * 60_000)).toBe("Expired");
+  it("review fix 7: counts down in whole minutes rounded up, as hours and minutes from an hour, never 60 min", () => {
+    const left = (ms: number) => expiryLabel(new Date(NOW + ms).toISOString(), NOW);
+    const MIN = 60_000;
+    expect(left(3 * HOUR + 20 * MIN)).toBe("Expires in 3 h 20 min");
+    expect(left(59 * MIN + 59_000)).toBe("Expires in 1 h");
+    expect(left(60 * MIN)).toBe("Expires in 1 h");
+    expect(left(60 * MIN + 1)).toBe("Expires in 1 h 1 min");
+    expect(left(HOUR + 59 * MIN)).toBe("Expires in 1 h 59 min");
+    expect(left(HOUR + 58 * MIN + 30_000)).toBe("Expires in 1 h 59 min");
+    expect(left(HOUR + 59 * MIN + 30_000)).toBe("Expires in 2 h");
+    expect(left(12 * MIN)).toBe("Expires in 12 min");
+    expect(left(30_000)).toBe("Expires in 1 min");
+    expect(left(0)).toBe("Expired");
+    expect(left(-1)).toBe("Expired");
   });
 
   it("a pending request past its expiry reads expired before the server says so; the soonest expiry wakes the page", () => {
@@ -126,6 +138,11 @@ describe("the words: title, sentence and countdown", () => {
     expect(effectiveStatus(a, NOW)).toBe("pending");
     expect(effectiveStatus(a, Date.parse(a.expiresAt))).toBe("expired");
     expect(effectiveStatus({ ...a, status: "approved" }, Date.parse(a.expiresAt) - 1)).toBe("approved");
+    // review fix 8: as the server's rowStatus: an approved request not used by its expiry is expired; used is used
+    expect(effectiveStatus({ ...a, status: "approved" }, Date.parse(a.expiresAt))).toBe("expired");
+    expect(effectiveStatus({ ...a, status: "approved", consumedAt: new Date(NOW).toISOString() }, Date.parse(a.expiresAt))).toBe("consumed");
+    expect(effectiveStatus({ ...a, status: "rejected" }, Date.parse(a.expiresAt))).toBe("rejected");
+    expect(nextExpiry([{ ...a, status: "approved" }], NOW)).toBe(Date.parse(a.expiresAt));
     const later = approval({ approvalId: "apr_later", expiresAt: new Date(NOW + 10 * HOUR).toISOString() });
     expect(nextExpiry([later, a], NOW)).toBe(Date.parse(a.expiresAt));
     expect(nextExpiry([later, a], Date.parse(a.expiresAt))).toBe(Date.parse(later.expiresAt));
@@ -142,11 +159,11 @@ describe("the list: rows, the mixed order and the kind filter", () => {
       meta: "5 min ago",
       tags: [
         { status: "danger", word: "Risky" },
-        { status: "neutral", word: "Expires in 3 h" },
+        { status: "neutral", word: "Expires in 3 h 20 min" },
       ],
     });
     const normal = approvalRow(approval({ risk: { level: "normal", reasons: [] } }), NOW, relativeAge);
-    expect(normal.tags).toEqual([{ status: "neutral", word: "Expires in 3 h" }]);
+    expect(normal.tags).toEqual([{ status: "neutral", word: "Expires in 3 h 20 min" }]);
     for (const [status, word] of [
       ["approved", "Approved"],
       ["rejected", "Rejected"],
@@ -275,7 +292,7 @@ describe("the detail", () => {
     expect(screen.getByTestId("approval-detail-sentence").textContent).toBe("Claude Code asks to deploy revision 42 to production.");
     expect(screen.getByTestId("approval-fact-env").textContent).toBe("Production");
     expect(screen.getByTestId("approval-fact-risk").textContent).toBe("Risky");
-    expect(screen.getByTestId("approval-fact-expiry").textContent).toBe("Expires in 3 h");
+    expect(screen.getByTestId("approval-fact-expiry").textContent).toBe("Expires in 3 h 20 min");
     expect(
       within(screen.getByTestId("approval-detail-risk"))
         .getAllByRole("listitem")
@@ -289,6 +306,11 @@ describe("the detail", () => {
     ).toEqual(["Creates", "Changes", "Removes", "SQL"]);
     expect(plan.textContent).toContain("Not recorded with this request.");
     expect(within(plan).getByRole("region", { name: "SQL of 0003_drop_legacy.sql" }).textContent).toContain("DROP TABLE legacy;");
+    // review fix 3: the server keeps a migration's fingerprint, not its SQL, and the section says so plainly
+    expect(plan.textContent).toContain("The SQL text isn't stored with this request; this is its fingerprint.");
+    expect(plan.textContent).toContain(`sha256 ${"d".repeat(12)}`);
+    // the build hash is short among the facts and in full under Details
+    expect(screen.getByTestId("approval-full-hashes").textContent).toContain("b".repeat(64));
     expect(screen.getByTestId("approval-approve").textContent).toContain("Approve");
     expect(screen.getByRole("region", { name: "Decide on this approval request" }).textContent).toContain("Your agent runs it after you approve.");
   });
@@ -357,6 +379,78 @@ describe("the detail", () => {
     }
   });
 
+  it("review fix 8: an approved request not used by its expiry reads Expired, with its actions disabled", () => {
+    const a = approval({ status: "approved", decidedBy: "usr_1" });
+    renderDetail(a, Date.parse(a.expiresAt) + 1);
+    expect(screen.getByTestId("approval-detail").getAttribute("data-status")).toBe("expired");
+    expect(screen.getByTestId("approval-detail-outcome").textContent).toBe("Expired");
+    expect(screen.getByTestId("approval-approve").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("approval-reject").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("review fix 4: a rollback names the deployments it moves between with their code and build; long hashes in full under Details", () => {
+    const rollback = approval({
+      action: "rollback",
+      env: "preview",
+      summary: {
+        rollback: { kind: "code" },
+        targetDeploymentId: "dep_r6",
+        from: { deploymentId: "dep_r8", codeHash: "1".repeat(64), buildHash: "2".repeat(64) },
+        to: { deploymentId: "dep_r6", codeHash: "3".repeat(64), buildHash: "4".repeat(64) },
+      },
+    });
+    const facts = boundPlanOf(rollback).facts;
+    expect(facts).toEqual(
+      expect.arrayContaining([
+        { label: "Live deployment", value: "dep_r8" },
+        { label: "Live code", value: "1".repeat(12) },
+        { label: "Live build", value: "2".repeat(12) },
+        { label: "Goes back to deployment", value: "dep_r6" },
+        { label: "Code it goes back to", value: "3".repeat(12) },
+        { label: "Build it goes back to", value: "4".repeat(12) },
+      ]),
+    );
+    expect(fullHashesOf(rollback).map((h) => h.value)).toEqual(["1", "2", "3", "4"].map((c) => c.repeat(64)));
+    renderDetail(rollback);
+    const details = screen.getByTestId("approval-full-hashes");
+    expect(details.textContent).toContain("Code it goes back to");
+    expect(details.textContent).toContain("3".repeat(64));
+  });
+
+  it("review fix 4: a move to your own Cloudflare account names the account and the token by name, never a secret", () => {
+    const byoc = (token: string) =>
+      boundPlanOf(
+        approval({
+          action: "promote_to_byoc",
+          env: "preview",
+          target: "acc_123",
+          summary: { accountId: "acc_123", accountName: "Acme Cloud", token, buildHash: "e".repeat(64), deployProduction: false },
+        }),
+      ).facts ?? [];
+    expect(byoc("ref:tok_saved_1")).toEqual(
+      expect.arrayContaining([
+        { label: "Cloudflare account", value: "Acme Cloud (acc_123)" },
+        { label: "Cloudflare token", value: "Saved token tok_saved_1" },
+      ]),
+    );
+    expect(byoc("inline token (sha256 bound)")).toContainEqual({ label: "Cloudflare token", value: "A token the agent sent (only its fingerprint is kept)" });
+    expect(tokenLabel(undefined)).toBeNull();
+    expect(tokenLabel("ref:")).toBeNull();
+  });
+
+  it("review fix 1: a deploy that changes public page files links to its revision in History; a request with no revision says where the text is not", () => {
+    expect(codeReviewTarget(approval())).toEqual({ revision: 42, compare: 40 });
+    expect(codeReviewTarget(approval({ action: "import", summary: {} }))).toBeNull();
+    expect(codeReviewTarget(approval({ summary: { revision: 5 } }))).toEqual({ revision: 5, compare: null });
+    renderDetail(
+      approval({ action: "import", env: null, summary: { diff: { assets: { added: [], removed: [], changed: [], requiresHumanApproval: true } } } }),
+    );
+    expect(screen.getByTestId("approval-code-review").textContent).toContain("Read their code before you approve.");
+    expect(screen.getByTestId("approval-code-review-missing").textContent).toBe(
+      "The files' text isn't stored with this request. Ask the agent for them before you approve.",
+    );
+  });
+
   it("what approving also does: acknowledged majors and a data restore with its loss window", () => {
     renderDetail(
       approval({
@@ -394,8 +488,8 @@ describe("the page: approvals in the list, the kind filter, an unknown id", () =
     const list = screen.getByRole("listbox", { name: "Items to review" });
     await waitFor(() => expect(within(list).getAllByRole("option")).toHaveLength(2));
     expect(within(list).getAllByRole("option")[0]!.textContent).toContain("Deploy to production");
-    // the approvals listing is every request of the project (one key, shared with the sidebar count)
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain("/api/projects/acme/approvals");
+    // review fix 10: the pending view reads only the pending listing (the one the sidebar count reads)
+    expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.includes("/approvals"))).toEqual(["/api/projects/acme/approvals?status=pending"]);
     fireEvent.click(screen.getByRole("radio", { name: "Approvals" }));
     expect(navigateSpy).toHaveBeenCalledWith(expect.objectContaining({ to: "/p/$project/inbox/$itemId", replace: true }));
     const search = navigateSpy.mock.calls.at(-1)![0].search as (prev: Record<string, unknown>) => Record<string, unknown>;
@@ -419,6 +513,110 @@ describe("the page: approvals in the list, the kind filter, an unknown id", () =
     mockLists([proposal()], []);
     render(<InboxPage project="acme" itemId={null} show="pending" filter="all" kind="approvals" />, { wrapper: withClient(newClient()) });
     expect(await screen.findByText(/Approval requests wait here/)).toBeTruthy();
+  });
+
+  it("review fix 2: a failed approvals listing says so with Retry; suggestions stay listed; an approval opened by address could not load", async () => {
+    let failing = true;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/approvals")) return failing ? json({ error: { code: "INTERNAL", message: "boom" } }, 500) : json({ approvals: [approval()] });
+      return json({ proposals: [proposal()] });
+    });
+    render(<InboxPage project="acme" itemId="apr_prod" show="pending" filter="all" kind="all" />, { wrapper: withClient(newClient()) });
+    const error = await screen.findByTestId("inbox-approvals-error");
+    expect(error.textContent).toContain("Approval requests couldn't load.");
+    expect(error.textContent).toContain("Suggested changes are still listed.");
+    expect(within(screen.getByRole("listbox", { name: "Items to review" })).getAllByRole("option")[0]!.textContent).toContain("Add invoices");
+    // not "no longer exists": it could not be loaded
+    expect(screen.getByTestId("inbox-item-failed").textContent).toContain("This item couldn't load.");
+    expect(screen.queryByTestId("inbox-missing")).toBeNull();
+    // Retry loads it again, and the request opens
+    failing = false;
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("approval-detail")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-approvals-error")).toBeNull();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/approvals")).length).toBe(2);
+  });
+
+  it("review fix 2: the sidebar count says when it is partly unknown, instead of dropping the approvals", () => {
+    const { container, rerender } = render(<CountBadge count={2} label="to review, some couldn't load" unknown />);
+    expect(container.textContent).toBe("2+ to review, some couldn't load");
+    rerender(<CountBadge count={0} label="to review, some couldn't load" unknown />);
+    expect(container.textContent).toBe("? to review, some couldn't load");
+  });
+
+  it("review fix 6: the count uses the Inbox's status now: an expired request leaves it at once", () => {
+    const a = approval();
+    expect(inboxCount([proposal()], [a], NOW)).toBe(2);
+    expect(inboxCount([proposal()], [a], Date.parse(a.expiresAt))).toBe(1);
+    expect(inboxCount([], [approval({ status: "approved" })], NOW)).toBe(0);
+  });
+
+  it("review fix 9: an item the kind filter would hide widens the filter to All", async () => {
+    mockLists([proposal()], [approval()]);
+    render(<InboxPage project="acme" itemId="prop_1" show="pending" filter="all" kind="approvals" />, { wrapper: withClient(newClient()) });
+    await waitFor(() =>
+      expect(navigateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ to: "/p/$project/inbox/$itemId", params: { project: "acme", itemId: "prop_1" }, replace: true }),
+      ),
+    );
+    const search = navigateSpy.mock.calls.at(-1)![0].search as (prev: Record<string, unknown>) => Record<string, unknown>;
+    expect(search({ kind: "approvals", show: undefined })).toEqual({ kind: undefined, show: undefined });
+  });
+
+  it("review fix 10: Done reads the full listing once; while it is open a frame reloads only it and it writes the pending listing", async () => {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/approvals")) {
+        urls.push(url);
+        const every = [approval(), approval({ approvalId: "apr_done", status: "rejected" })];
+        return json({ approvals: url.includes("status=pending") ? every.filter((a) => a.status === "pending") : every });
+      }
+      return json({ proposals: [] });
+    });
+    /** The shell's count, reading the pending listing. */
+    function Count() {
+      const pending = useApprovals("acme", "pending").data ?? [];
+      return <span data-testid="count">{pending.length}</span>;
+    }
+    const client = newClient();
+    render(
+      <>
+        <Count />
+        <InboxPage project="acme" itemId={null} show="done" filter="all" kind="all" />
+      </>,
+      { wrapper: withClient(client) },
+    );
+    await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Done items" })).getAllByRole("option")).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId("count").textContent).toBe("1"));
+    const before = urls.length;
+    expect(urls).toContain("/api/projects/acme/approvals");
+    // an inbox frame: one GET, of the full listing, and the pending listing is written from it
+    act(() => invalidateApprovals(client, "acme"));
+    await waitFor(() => expect(urls.length).toBe(before + 1));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(urls.slice(before)).toEqual(["/api/projects/acme/approvals"]);
+    expect(client.getQueryData<ApprovalRequestRecord[]>(approvalsListKey("acme", "pending"))?.map((a) => a.approvalId)).toEqual(["apr_prod"]);
+  });
+
+  it("review fix 10: a request decided in the pending view stays open from the decision's answer, with no GET of the full listing", async () => {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      urls.push(`${init?.method ?? "GET"} ${url}`);
+      if (init?.method === "POST") return json({ project: "acme", approval: approval({ status: "approved", decidedBy: "usr_1" }) });
+      if (url.includes("/approvals")) return json({ approvals: [approval()] });
+      return json({ proposals: [] });
+    });
+    render(<InboxPage project="acme" itemId="apr_prod" show="pending" filter="all" kind="all" />, { wrapper: withClient(newClient()) });
+    fireEvent.click(await screen.findByTestId("approval-approve"));
+    await waitFor(() => expect(screen.getByTestId("approval-detail").getAttribute("data-status")).toBe("approved"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(urls.filter((u) => u.includes("/approvals"))).toEqual([
+      "GET /api/projects/acme/approvals?status=pending",
+      "POST /api/projects/acme/approvals/apr_prod/approve",
+    ]);
   });
 
   it("a request reaching its expiry while open moves to done without a reload", async () => {

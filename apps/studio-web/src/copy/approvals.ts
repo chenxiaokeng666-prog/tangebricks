@@ -67,19 +67,22 @@ export const AFTER_APPROVING = "Your agent runs it after you approve.";
 export const EXPIRED_REASON = "This request expired. Ask the agent to request it again.";
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
 
 /**
- * The countdown, at minute granularity: "Expires in 3 h", "Expires in 12 min" (a part minute counts as one), and
- * "Expired" once `expiresAt` has passed.
+ * The countdown, in whole minutes rounded up (a part minute counts as one, so it never reads less time than is left):
+ * "Expires in 12 min" under an hour, then hours and minutes, "Expires in 1 h" and "Expires in 1 h 59 min" (never
+ * "60 min"), and "Expired" once `expiresAt` has passed.
  */
 export function expiryLabel(expiresAt: string, now: number): string {
   const at = Date.parse(expiresAt);
   if (Number.isNaN(at)) return "";
   const left = at - now;
   if (left <= 0) return "Expired";
-  if (left < HOUR) return `Expires in ${Math.ceil(left / MINUTE)} min`;
-  return `Expires in ${Math.floor(left / HOUR)} h`;
+  const minutes = Math.ceil(left / MINUTE);
+  if (minutes < 60) return `Expires in ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `Expires in ${hours} h` : `Expires in ${hours} h ${rest} min`;
 }
 
 /** What happened to a request that is no longer waiting, as its status word. */
@@ -125,3 +128,18 @@ export const INBOX_EMPTY = {
 
 /** The bound plan's sections with nothing recorded for them. */
 export const PLAN_NOT_RECORDED = "Not recorded with this request.";
+
+/** Review fix 3: the server keeps each migration's name, size, sha256 and whether it can delete data, not its SQL. */
+export const SQL_NOT_STORED = "The SQL text isn't stored with this request; this is its fingerprint.";
+
+/** Review fix 1: where the code of public page files an approval covers can be read. */
+export const CODE_REVIEW_LINK = "Read the files in History";
+
+/** Review fix 1: when no revision can be linked, where the code is. */
+export const CODE_REVIEW_NO_LINK = "The files' text isn't stored with this request. Ask the agent for them before you approve.";
+
+/** Review fix 2: the approval requests could not be listed. */
+export const APPROVALS_FAILED = "Approval requests couldn't load.";
+
+/** Review fix 2: an item opened by its address while the approval requests could not be listed. */
+export const ITEM_FAILED = "This item couldn't load.";

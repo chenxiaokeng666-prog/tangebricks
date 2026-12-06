@@ -1,3 +1,5 @@
+import { effectiveStatus } from "../data/approvals.ts";
+import type { ApprovalTiming } from "../data/approvals.ts";
 import {
   AppWindowIcon,
   ClockCounterClockwiseIcon,
@@ -72,9 +74,12 @@ export function isSidebarItemCurrent(item: SidebarItem, shownPage: StudioNavTab 
   return item.page !== null && item.page === shownPage;
 }
 
-/** The Inbox count: pending suggested changes plus pending approval requests. */
-export function inboxCount(proposals: ReadonlyArray<{ status: string }>, approvals: ReadonlyArray<{ status: string }>): number {
-  return proposals.filter((p) => p.status === "pending").length + approvals.filter((a) => a.status === "pending").length;
+/**
+ * The Inbox count: pending suggested changes plus approval requests still waiting now (story 8.5 review fix 6: by the
+ * same effective status as the Inbox, so a request leaves the count the moment it expires).
+ */
+export function inboxCount(proposals: ReadonlyArray<{ status: string }>, approvals: readonly ApprovalTiming[], now: number = Date.now()): number {
+  return proposals.filter((p) => p.status === "pending").length + approvals.filter((a) => effectiveStatus(a, now) === "pending").length;
 }
 
 /** What the links are built from. */

@@ -18,7 +18,9 @@ import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
 import { DiffList } from "../../ui/diff-row.tsx";
 import { Tag } from "../../ui/tag.tsx";
-import { canvasWorkflowOf, changeRows, touchedObjects } from "./changes.ts";
+import { AssetsDiffSection } from "../../components/AssetsDiffSection.tsx";
+import { IntegrationsDiffSection } from "../../components/IntegrationsDiffSection.tsx";
+import { canvasWorkflowOf, changeRows, codeReviewOf, touchedObjects } from "./changes.ts";
 import { isPending, outcome, proposalTitle, proposerName, relativeAge, riskTag } from "./items.ts";
 
 // Stories 8.1 and 8.4 (EXPERIENCE.md Inbox, suggested-change detail; component-specs 15, 16; DESIGN.md floating action
@@ -90,6 +92,9 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
   const plain = proposal.plainSummary?.trim() ?? "";
   const risk = riskTag(proposal);
   const rows = useMemo(() => changeRows(proposal), [proposal]);
+  // Review fix 1: the files and imported APIs to read before accepting (story 3.1's code review), in full.
+  const baseState = useStudioStore((s) => (s.projectState?.project === project ? s.projectState : null));
+  const code = useMemo(() => codeReviewOf(proposal, baseState), [proposal, baseState]);
   const objects = useMemo(() => touchedObjects(rows), [rows]);
   const n = rows.length;
   const allIds = useMemo(() => rows.map((r) => r.id), [rows]);
@@ -297,6 +302,12 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
             />
           )}
         </div>
+        {code.assets || code.integrations ? (
+          <div data-testid="inbox-detail-code" className="flex min-w-0 flex-col gap-4">
+            <AssetsDiffSection assets={code.assets} />
+            <IntegrationsDiffSection integrations={code.integrations} />
+          </div>
+        ) : null}
       </section>
 
       <p role="status" data-testid="inbox-detail-announcement" className="sr-only">

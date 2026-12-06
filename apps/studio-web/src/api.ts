@@ -2890,18 +2890,12 @@ export interface ApprovalRequestRecord {
   risk?: InboxRisk;
 }
 
+/** Story 8.5 (review fix 2): a listing that fails throws (a `StudioApiError`), so the Inbox can say so and retry. */
 export async function fetchProjectApprovals(project: string, status?: ApprovalRequestStatus): Promise<ApprovalRequestRecord[]> {
-  try {
-    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals${qs}`, {
-      credentials: "include",
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { approvals?: ApprovalRequestRecord[] };
-    return data.approvals ?? [];
-  } catch {
-    return [];
-  }
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals${qs}`, { credentials: "include" });
+  const data = await readJsonOrThrow<{ approvals?: ApprovalRequestRecord[] } | null>(res, "Failed to load approval requests");
+  return data?.approvals ?? [];
 }
 
 /** Approves or rejects a pending request as the signed-in Studio user (editor+). */

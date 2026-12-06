@@ -20,6 +20,8 @@ export interface SidebarProps {
   shownPage: StudioNavTab | null;
   /** Pending suggested changes plus approval requests. */
   inboxCount: number;
+  /** The approval requests could not be listed: the count is partly unknown and says so. */
+  inboxCountUnknown?: boolean;
   /** Icons only (below 1280px; see useSidebarCollapsed). */
   collapsed: boolean;
   /** The last place visited on each page (sidebar-memory.ts); a page with none links to its root. */
@@ -48,7 +50,7 @@ export function useSidebarCollapsed(): boolean {
   return useSyncExternalStore(subscribe, isNarrow, () => false);
 }
 
-function Item({ item, context, shownPage, inboxCount, collapsed, places }: { item: SidebarItem } & SidebarProps) {
+function Item({ item, context, shownPage, inboxCount, inboxCountUnknown, collapsed, places }: { item: SidebarItem } & SidebarProps) {
   const common = {
     icon: item.icon,
     label: item.label,
@@ -56,6 +58,7 @@ function Item({ item, context, shownPage, inboxCount, collapsed, places }: { ite
     collapsed,
     count: item.id === "inbox" ? inboxCount : undefined,
     countLabel: item.id === "inbox" ? "to review" : undefined,
+    countUnknown: item.id === "inbox" ? inboxCountUnknown === true : undefined,
     "data-testid": `sidebar-item-${item.id}`,
     "data-stand-in": item.page === null ? "true" : undefined,
   };

@@ -25,7 +25,7 @@ import { signOutEverywhere } from "../shell/sign-out.ts";
 import { TopBar } from "../shell/top-bar.tsx";
 import { LockIcon } from "@phosphor-icons/react";
 import { readinessCopy, subjectOfIssue } from "../copy/readiness.ts";
-import { useApprovals } from "../data/approvals.ts";
+import { useApprovalClock, useApprovals } from "../data/approvals.ts";
 import { activeRoleOf, can, useCan } from "../data/permissions.ts";
 import { getActiveOrg, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
@@ -110,9 +110,11 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
   const environment = useStudioStore((s) => s.view.environment);
   const proposals = useStudioStore((s) => s.proposals);
-  // Story 8.3: the approvals hook (refreshed by inbox frames). Story 8.5: every request of the project, the listing the
-  // Inbox reads too, so the count and the Inbox share one request.
-  const approvals = useApprovals(activeProjectId, "all").data ?? [];
+  // Story 8.3: the approvals hook (refreshed by inbox frames). Story 8.5: only the pending requests (the listing the
+  // Inbox's pending view shares); the count drops a request the moment it expires, and says so when the listing failed.
+  const approvalsQuery = useApprovals(activeProjectId, "pending");
+  const approvals = useMemo(() => approvalsQuery.data ?? [], [approvalsQuery.data]);
+  const approvalsNow = useApprovalClock(approvals);
   const activeProposalId = useStudioStore((s) => s.activeProposalId);
   const returnToInbox = useStudioStore((s) => s.returnToInbox);
   const exitProposalReview = useStudioStore((s) => s.exitProposalReview);
@@ -248,7 +250,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   // Story 7.13: the sidebar links through the router. The unit tests render the shell without one, and get no sidebar.
   const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
   const sidebarCollapsed = useSidebarCollapsed();
-  const pendingInboxCount = inboxCount(proposals, approvals);
+  const pendingInboxCount = inboxCount(proposals, approvals, approvalsNow);
   // The last place visited on each page of this project, in this tab (sidebar-memory.ts).
   useRememberedPlacesVersion();
   const sidebarOrg = activeOrg?.id ?? activeOrgId ?? "";
@@ -484,6 +486,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             }}
             shownPage={children !== undefined ? activeNav : null}
             inboxCount={pendingInboxCount}
+            inboxCountUnknown={approvalsQuery.error !== null}
             collapsed={sidebarCollapsed}
             places={sidebarPlaces}
           />
