@@ -1,7 +1,8 @@
 // Story 8.11, live: on a deployed Studio (one Worker serving studio-web's build with SPA fallback and the API), a new
 // user picks the AI Credits SaaS template on an empty project and presses Try your app. The section shows each step of
 // the real sandbox deploy as its frames arrive; the person leaves for Bricks mid-deploy and comes back to the same
-// progress; it ends with the sample request, and Send request (and a plain GET with the browser's session) answers JSON.
+// progress; it ends with the sample request, and Send request (and a plain GET with the browser's session), each sent
+// several times, answers JSON every time: the sandbox lives in its Durable Object, so every Studio isolate reaches it.
 // Runs only when STUDIO_LIVE_URL is set:
 //
 //   STUDIO_LIVE_URL=<url> npx playwright test --project live apps/studio-web/e2e-live/try-your-app.live.spec.ts
@@ -60,7 +61,7 @@ async function watch(page: Page): Promise<void> {
 
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { __trySeen: Seen[] }).__trySeen) as Promise<Seen[]>;
 
-test("Try your app on the deployed Studio: a new template project shows each step live, survives leaving mid-deploy, and ends with a sample request that returns JSON", async ({
+test("Try your app on the deployed Studio: a new template project shows each step live, survives leaving mid-deploy, and ends with a sample request that returns JSON every time", async ({
   page,
 }) => {
   test.setTimeout(300_000);
@@ -140,19 +141,35 @@ test("Try your app on the deployed Studio: a new template project shows each ste
   const sample = (await section.locator('[data-slot="sample-request"]').textContent()) ?? "";
   const samplePath = `/api/projects/${project}/sandbox/app/data/usage_ledgers`;
   expect(sample).toBe(`GET ${new URL(samplePath, liveUrl).href}`);
-  await section.getByTestId("try-send-request").click();
+  // The sample request reaches the sandbox every time: Send request from the page, then GETs with the same session.
+  const SENDS = 5;
   const response = section.getByTestId("try-response");
-  await expect(response).toHaveAttribute("data-status", "200", { timeout: 30_000 });
-  await expect(response).toContainText('"table": "ent_usage_ledgers"');
-  const direct = await page.request.get(samplePath);
-  expect(direct.status(), await direct.text()).toBe(200);
-  expect(direct.headers()["content-type"]).toContain("application/json");
-  const body = (await direct.json()) as { ok?: boolean; table?: string; rows?: unknown[] };
-  expect(body).toMatchObject({ ok: true, table: "ent_usage_ledgers" });
-  expect(Array.isArray(body.rows)).toBe(true);
+  const pageStatuses: number[] = [];
+  for (let i = 0; i < SENDS; i += 1) {
+    const answered = page.waitForResponse((r) => new URL(r.url()).pathname === samplePath && r.request().method() === "GET", { timeout: 30_000 });
+    await section.getByTestId("try-send-request").click();
+    const r = await answered;
+    pageStatuses.push(r.status());
+    await expect(response).toHaveAttribute("data-status", "200", { timeout: 30_000 });
+    await expect(response).toContainText('"table": "ent_usage_ledgers"');
+  }
+  expect(pageStatuses).toEqual(Array.from({ length: SENDS }, () => 200));
+  const directs: Array<{ status: number; type: string; body: { ok?: boolean; table?: string; rows?: unknown[]; truncated?: boolean } }> = [];
+  for (let i = 0; i < SENDS; i += 1) {
+    const direct = await page.request.get(samplePath);
+    const body = (await direct.json().catch(() => ({}))) as { ok?: boolean; table?: string; rows?: unknown[]; truncated?: boolean };
+    directs.push({ status: direct.status(), type: direct.headers()["content-type"] ?? "", body });
+  }
+  for (const direct of directs) {
+    expect(direct.status, JSON.stringify(direct.body)).toBe(200);
+    expect(direct.type).toContain("application/json");
+    expect(direct.body).toMatchObject({ ok: true, table: "ent_usage_ledgers", truncated: false });
+    expect(Object.keys(direct.body).sort()).toEqual(["ok", "rows", "table", "truncated"]);
+    expect(Array.isArray(direct.body.rows)).toBe(true);
+  }
   record(
     "sample request",
-    `shown as "GET <studio>${samplePath.replace(project, "<project>")}"; Send request -> status 200 with the JSON shown; GET with the browser session -> 200 ${direct.headers()["content-type"]}, { ok: true, table: "ent_usage_ledgers", rows: ${body.rows?.length ?? 0} rows } (rows are empty until story 8.12 seeds them)`,
+    `shown as "GET <studio>${samplePath.replace(project, "<project>")}"; Send request from the page ${SENDS} times -> ${pageStatuses.join(",")}, each showing the JSON; GET with the browser session ${SENDS} times -> ${directs.map((d) => d.status).join(",")} ${directs[0]?.type}, each { ok: true, table: "ent_usage_ledgers", rows: ${directs[0]?.body.rows?.length ?? 0} rows, truncated: false } (rows are empty until story 8.12 seeds them)`,
   );
 
   const resultPath = process.env.STUDIO_LIVE_TRY_RESULT;
