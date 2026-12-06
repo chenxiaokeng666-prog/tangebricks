@@ -14,6 +14,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { routerPluginOptions } from "../scripts/route-tree.ts";
 import { BlueprintDO, createStudioApiApp, ensureStudioD1Schema } from "../../studio-api/src/index.ts";
+import { createNodeSandboxDurableObjectNamespace } from "../../../scripts/lib/node-sandbox-do.ts";
 import type { StudioApiEnv } from "../../studio-api/src/index.ts";
 import { e2eConnectedProjectOptions } from "./connected-project-stubs.ts";
 
@@ -573,10 +574,13 @@ export default async function globalSetup() {
   const studioDb = createSqliteD1();
   let studioEnv!: StudioApiEnv;
   const doNamespace = createNodeDurableObjectNamespace(() => studioEnv);
+  // Story 8.15: hosted sandboxes run in the real SandboxDO class, as in a deployed Studio.
+  const sandboxNamespace = createNodeSandboxDurableObjectNamespace();
   studioEnv = {
     STUDIO_DB: studioDb,
     DB: studioDb,
     BLUEPRINT_DO: doNamespace.namespace,
+    SANDBOX_DO: sandboxNamespace.namespace,
     BETTER_AUTH_SECRET: "studio-e2e-real-backend-secret-0123456789abcdef",
     // Test-only values: studio-api has no source fallbacks for these secrets any more.
     PX_VAULT_KEY: "studio-e2e-vault-key-0123456789abcdef",
@@ -709,6 +713,7 @@ export default async function globalSetup() {
     wss.close();
     await new Promise<void>((resolveClose) => apiServer.close(() => resolveClose()));
     doNamespace.closeAll();
+    sandboxNamespace.closeAll();
     studioDb.close();
   };
 }

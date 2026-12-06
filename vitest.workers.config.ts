@@ -43,6 +43,9 @@ export default defineConfig({
           PX_DEPLOY_CLIENT: "fake",
           // The fake is honoured only when PX_ENVIRONMENT is explicitly "test" or "development".
           PX_ENVIRONMENT: "test",
+          // Story 8.15: the suite runs hosted sandboxes on the in-memory platform, chosen explicitly (refused outside
+          // test/development). The SandboxDO tests drop this to run on the SANDBOX_DO binding below.
+          PX_SANDBOX_PLATFORM: "memory",
           // Story 0.21: requests in tests carry no client IP, so every signup and login in the whole run counts against
           // the one "unknown" IP bucket. The IP-keyed auth limits are raised for the suite (never removed); the
           // rate-limit tests pass their own PX_RATE_LIMITS (or none) to exercise the real numbers.
@@ -58,6 +61,10 @@ export default defineConfig({
         durableObjects: {
           BLUEPRINT_DO: {
             className: "BlueprintDO",
+            useSQLite: true,
+          },
+          SANDBOX_DO: {
+            className: "SandboxDO",
             useSQLite: true,
           },
         },

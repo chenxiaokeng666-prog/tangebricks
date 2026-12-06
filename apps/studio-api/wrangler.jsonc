@@ -17,6 +17,11 @@
       {
         "name": "BLUEPRINT_DO",
         "class_name": "BlueprintDO"
+      },
+      // Story 8.15: the hosted sandboxes, one Durable Object per project sandbox (its D1 stand-in is the DO's SQLite).
+      {
+        "name": "SANDBOX_DO",
+        "class_name": "SandboxDO"
       }
     ]
   },
@@ -24,6 +29,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["BlueprintDO"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["SandboxDO"]
     }
   ]
 }

@@ -852,12 +852,77 @@ export interface DispatchNamespaceBinding {
   get(sandboxId: string): DispatchWorkerStub;
 }
 
+type MaybePromise<T> = T | Promise<T>;
+
+export interface SandboxPutWorkerInput {
+  dispatchNamespace: string;
+  sandboxId: string;
+  projectId: string;
+  code: string;
+  buildHash: string;
+  codeHash: string;
+  graphHash: string;
+  cronTriggers?: string[];
+  queues?: string[];
+  workflows?: Array<{ name: string; className: string }>;
+  secrets?: Record<string, string>;
+  customHandler?: SandboxWorkerRecord["customHandler"];
+}
+
+/** What the hosted sandbox reports about its use: today's request count and its database's size (story 8.15). */
+export interface SandboxUsage {
+  hasWorker: boolean;
+  dailyRequestsUsed: number;
+  storage: SandboxStorageStats | null;
+}
+
+/**
+ * Everything a hosted sandbox platform offers the provisioner and Studio (story 8.15). SandboxDispatchPlatform (in
+ * memory, one isolate) answers synchronously where it can; the Durable Object backed platform in studio-api answers
+ * every call with a promise, so callers always await. Records a caller receives are copies to read: a change goes
+ * through a method (updateWorkerHashes, setDatabaseGraphHash), never by writing a field.
+ */
+export interface SandboxPlatform {
+  setNow(now: () => number): void;
+  now(): number;
+  getWorker(dispatchNamespace: string, sandboxId: string): MaybePromise<SandboxWorkerRecord | null>;
+  getDatabase(sandboxIdOrDbName: string): MaybePromise<SandboxDatabaseRecord | null>;
+  getSandbox(sandboxId: string): MaybePromise<{ worker: SandboxWorkerRecord | null; d1: SandboxDatabaseRecord | null } | null>;
+  getSandboxUsage(sandboxId: string, nowMs?: number): MaybePromise<SandboxUsage>;
+  listActiveSandboxes(): MaybePromise<SandboxWorkerRecord[]>;
+  ensureDatabase(sandboxId: string): Promise<SandboxDatabaseRecord>;
+  applyMigration(sandboxId: string, migration: { name: string; sql: string; sha256: string }): Promise<void>;
+  putStoredGraph(
+    sandboxId: string,
+    workspaceId: string,
+    graphId: string,
+    graphJson: string,
+    graphHash?: string,
+  ): Promise<{ graphId: string; updatedAt: string }>;
+  putScheduleRows(sandboxId: string, schedules: Array<Record<string, unknown>>): Promise<{ count: number; updatedAt: string }>;
+  putWorker(input: SandboxPutWorkerInput): Promise<SandboxWorkerRecord>;
+  putSecret(dispatchNamespace: string, sandboxId: string, secretName: string, secretValue: string): MaybePromise<SandboxWorkerRecord>;
+  updateWorkerHashes(dispatchNamespace: string, sandboxId: string, hashes: { buildHash?: string; codeHash?: string; graphHash?: string }): MaybePromise<void>;
+  setDatabaseGraphHash(sandboxId: string, graphHash: string): MaybePromise<void>;
+  destroySandbox(dispatchNamespace: string, sandboxId: string): MaybePromise<{ removedWorker: boolean; removedDatabase: boolean }>;
+  dispatchRequest(request: Request, options?: number | { dispatchNamespace?: string; now?: number }): Promise<Response>;
+}
+
+/** One sandbox's platform state, as plain data (story 8.15: what the sandbox's Durable Object keeps between wakes). */
+export interface SandboxPlatformState {
+  sandboxId: string;
+  worker: Omit<SandboxWorkerRecord, "customHandler"> | null;
+  database: Omit<SandboxDatabaseRecord, "d1Binding" | "rawD1"> | null;
+  versionCounter: number;
+  dailyRequestCounts: Array<[string, number]>;
+}
+
 function randomKeyHex(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export class SandboxDispatchPlatform {
+export class SandboxDispatchPlatform implements SandboxPlatform {
   private readonly workers = new Map<string, SandboxWorkerRecord>();
   private readonly databases = new Map<string, SandboxDatabaseRecord>();
   private readonly dailyRequestCounts = new Map<string, number>();
@@ -1080,20 +1145,7 @@ export class SandboxDispatchPlatform {
     };
   }
 
-  async putWorker(input: {
-    dispatchNamespace: string;
-    sandboxId: string;
-    projectId: string;
-    code: string;
-    buildHash: string;
-    codeHash: string;
-    graphHash: string;
-    cronTriggers?: string[];
-    queues?: string[];
-    workflows?: Array<{ name: string; className: string }>;
-    secrets?: Record<string, string>;
-    customHandler?: SandboxWorkerRecord["customHandler"];
-  }): Promise<SandboxWorkerRecord> {
+  async putWorker(input: SandboxPutWorkerInput): Promise<SandboxWorkerRecord> {
     for (const [secName, secVal] of Object.entries(input.secrets ?? {})) {
       assertNoLivePaymentCredential(secName, secVal);
     }
@@ -1159,6 +1211,75 @@ export class SandboxDispatchPlatform {
       this.mutatingOps += 1;
     }
     return { removedWorker: hadWorker, removedDatabase: hadDb };
+  }
+
+  /** Records a redeploy's or a hot apply's new hashes on the sandbox Worker (no-op when it is not deployed). */
+  updateWorkerHashes(dispatchNamespace: string, sandboxId: string, hashes: { buildHash?: string; codeHash?: string; graphHash?: string }): void {
+    const record = this.getWorker(dispatchNamespace, sandboxId);
+    if (!record) return;
+    if (hashes.buildHash !== undefined) record.buildHash = hashes.buildHash;
+    if (hashes.codeHash !== undefined) record.codeHash = hashes.codeHash;
+    if (hashes.graphHash !== undefined) record.graphHash = hashes.graphHash;
+  }
+
+  /** Records the graph hash the sandbox database now holds (no-op when it has no database). */
+  setDatabaseGraphHash(sandboxId: string, graphHash: string): void {
+    const db = this.getDatabase(sandboxId);
+    if (db) db.graphHash = graphHash;
+  }
+
+  async getSandboxUsage(sandboxId: string, nowMs?: number): Promise<SandboxUsage> {
+    const db = this.getDatabase(sandboxId);
+    return {
+      hasWorker: this.findWorkerBySandboxId(sandboxId) !== null,
+      dailyRequestsUsed: this.getDailyRequestCount(sandboxId, nowMs),
+      storage: db ? await db.d1Binding.getStorageStats() : null,
+    };
+  }
+
+  /** One sandbox's state as plain data, for a host that keeps it between wakes (story 8.15). Null when nothing exists. */
+  exportSandboxState(sandboxId: string): SandboxPlatformState | null {
+    const worker = this.findWorkerBySandboxId(sandboxId);
+    const db = this.getDatabase(sandboxId);
+    if (!worker && !db) return null;
+    const dayPrefix = `${sandboxId}:`;
+    let plainWorker: SandboxPlatformState["worker"] = null;
+    if (worker) {
+      const { customHandler: _handler, ...rest } = worker;
+      plainWorker = { ...rest, secrets: { ...rest.secrets }, cronTriggers: [...rest.cronTriggers], queues: [...rest.queues], workflows: [...rest.workflows] };
+    }
+    let plainDatabase: SandboxPlatformState["database"] = null;
+    if (db) {
+      const { d1Binding: _guarded, rawD1: _raw, ...rest } = db;
+      plainDatabase = { ...rest, appliedMigrations: [...rest.appliedMigrations], graphs: { ...rest.graphs }, schedules: [...rest.schedules] };
+    }
+    return {
+      sandboxId,
+      worker: plainWorker,
+      database: plainDatabase,
+      versionCounter: this.versionCounter,
+      dailyRequestCounts: [...this.dailyRequestCounts.entries()].filter(([key]) => key.startsWith(dayPrefix)),
+    };
+  }
+
+  /**
+   * Puts back a sandbox's state saved by exportSandboxState. Its database comes from the platform's createD1 (which
+   * must reach the same storage as before); nothing is migrated again.
+   */
+  importSandboxState(state: SandboxPlatformState): void {
+    this.versionCounter = Math.max(this.versionCounter, state.versionCounter);
+    for (const [key, count] of state.dailyRequestCounts) this.dailyRequestCounts.set(key, count);
+    if (state.database) {
+      const rawD1 = this.createD1Factory(state.sandboxId, state.database.name);
+      this.databases.set(state.database.name, {
+        ...state.database,
+        rawD1,
+        d1Binding: wrapSandboxD1WithStorageCap(rawD1, { maxRows: this.maxRows, maxBytes: this.maxBytes }),
+      });
+    }
+    if (state.worker) {
+      this.workers.set(`${state.worker.dispatchNamespace}:${state.worker.sandboxId}`, { ...state.worker });
+    }
   }
 
   createOutboundFetchForSandbox(sandboxId: string, baseFetch?: typeof fetch): typeof fetch {
