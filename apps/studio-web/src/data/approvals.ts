@@ -30,7 +30,10 @@ const IDLE_CLIENT = new QueryClient();
  * out, with no project or without a query client there is no query at all (not even an idle cache entry, so a sign-out
  * that clears the cache stays cleared while the shell unmounts).
  */
-export function useApprovals(projectId: string | null, status: ApprovalRequestStatus | "all" = "pending"): { data: ApprovalRequestRecord[] | undefined } {
+export function useApprovals(
+  projectId: string | null,
+  status: ApprovalRequestStatus | "all" = "pending",
+): { data: ApprovalRequestRecord[] | undefined; isPending: boolean; isError: boolean; error: Error | null; refetch: () => void } {
   const client = useContext(QueryClientContext);
   const signedIn = useStudioStore((s) => Boolean(s.user));
   const active = Boolean(projectId) && signedIn && Boolean(client);
@@ -38,13 +41,20 @@ export function useApprovals(projectId: string | null, status: ApprovalRequestSt
     ? [
         {
           queryKey: approvalsListKey(projectId ?? "", status),
-          queryFn: () => fetchProjectApprovals(projectId ?? "", status === "all" ? undefined : status),
+          queryFn: () => fetchProjectApprovals(projectId ?? "", status === "all" ? undefined : status, { throwOnError: true }),
         },
       ]
     : [];
   const results = useQueries({ queries }, client ?? IDLE_CLIENT);
   const result = results[0];
-  return { data: result?.data };
+  // Story 8.8 review fix 2 (additive): Overview waits for the approvals and says when they couldn't load. No query, no wait.
+  return {
+    data: result?.data,
+    isPending: result ? result.isPending && result.fetchStatus !== "idle" : false,
+    isError: result?.isError ?? false,
+    error: result?.error ?? null,
+    refetch: () => void result?.refetch(),
+  };
 }
 
 /** Marks the project's approvals stale, so open views load them again (an `inbox` frame, or a reconnect). */

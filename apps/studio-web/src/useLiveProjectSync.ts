@@ -4,8 +4,8 @@ import { useContext, useEffect, useRef } from "react";
 import { fetchProjectDetail, fetchProjectRevisions, fetchTelemetryEvents } from "./api.ts";
 import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
 import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
-import { invalidateEnvironmentsOnFrame } from "./data/environments.ts";
-import { invalidateSandboxOnFrame } from "./data/sandbox.ts";
+import { ENVIRONMENTS_UPDATED_EVENT, invalidateEnvironmentsOnFrame } from "./data/environments.ts";
+import { invalidateDeployStateOnUpdate, invalidateSandboxOnFrame } from "./data/sandbox.ts";
 import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
@@ -120,6 +120,15 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
     }
     return undefined;
   }, []);
+
+  // Story 8.8 review fix 1: a promote, a move to your own Cloudflare account, a rollback or a sandbox deploy sends no deploy
+  // frame; the shell's `studio:environments-updated` event that ends each one makes the deploy-state hooks load again.
+  useEffect(() => {
+    if (!activeProjectId || typeof window === "undefined") return;
+    const onUpdated = () => invalidateDeployStateOnUpdate(queryClientRef.current, activeProjectId);
+    window.addEventListener(ENVIRONMENTS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(ENVIRONMENTS_UPDATED_EVENT, onUpdated);
+  }, [activeProjectId]);
 
   useEffect(() => {
     if (!enabled || !user || !activeProjectId) return;

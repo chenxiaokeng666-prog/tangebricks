@@ -1,13 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { StudioApiError, fetchProjectEnvironments } from "../api.ts";
-import type { ProjectDeployEnvironmentRecord } from "../api.ts";
 
-// Story 8.8 (AD-7): a project's deploy environments (preview and production: the revision each one runs) as server
-// state, cached once per project under `['p', projectId, 'environments']`. Overview reads it for the revision rail and
-// for "changes not live". No polling: a finished deploy's WebSocket frame and a reconnect invalidate it
-// (`invalidateEnvironmentsOnFrame`, called from useLiveProjectSync). The legacy shell still loads environments for the
-// top bar on its own until its deploy controls move to the Deploys page (epic 11).
+// Story 8.8 (AD-7): a project's deploy environments as server state: `GET /api/projects/:project/environments` (preview
+// and production with the revision each one runs, the running sandbox's summary, and whether a Cloudflare account is
+// connected), cached once per project under `['p', projectId, 'environments']`. One source for the page and the shell:
+// Overview reads it with `useEnvironments`, and the shell's top bar loads it through `fetchEnvironments`, which joins a
+// load in flight and fills the same cache (review fix 7: one request, not two). No polling: a finished deploy's
+// WebSocket frame, a reconnect, and the shell's `studio:environments-updated` event (a promote, a move to your own
+// Cloudflare account, a rollback, a sandbox deploy: actions that send no deploy frame) invalidate it.
+
+/** The event the shell and Connections send after a deploy action that changed what an environment runs. */
+export const ENVIRONMENTS_UPDATED_EVENT = "studio:environments-updated";
+
+export type EnvironmentsPayload = Awaited<ReturnType<typeof fetchProjectEnvironments>>;
+
+/** How long a loaded environments answer counts as fresh for a page that mounts (invalidation still refreshes it). */
+const ENVIRONMENTS_FRESH_MS = 30_000;
 
 /** `['p', projectId, 'environments']`. */
 export function environmentsKey(projectId: string) {
@@ -15,23 +24,35 @@ export function environmentsKey(projectId: string) {
 }
 
 /** Loads the environments; a failure without a code becomes REQUEST_FAILED, so the copy module words it (AD-10). */
-async function loadEnvironments(projectId: string, orgId: string | undefined): Promise<ProjectDeployEnvironmentRecord[]> {
+async function loadEnvironments(projectId: string, orgId: string | undefined): Promise<EnvironmentsPayload> {
   try {
     const res = await fetchProjectEnvironments(projectId, orgId);
-    return res.environments ?? [];
+    return { ...res, environments: res.environments ?? [] };
   } catch (error) {
     if (error instanceof StudioApiError) throw error;
     throw new StudioApiError(0, "REQUEST_FAILED", error instanceof Error ? error.message : "Failed to load the environments");
   }
 }
 
-/** The project's preview and production environments, as the server lists them. */
+/** The project's environments payload, as the server lists it. */
 export function useEnvironments(projectId: string | null, orgId?: string | null) {
   return useQuery({
     queryKey: environmentsKey(projectId ?? ""),
     queryFn: () => loadEnvironments(projectId ?? "", orgId ?? undefined),
     enabled: Boolean(projectId),
+    // The shell's top bar has just loaded it (and loads it again on every revision): a page that mounts after it reads
+    // that answer rather than asking again. Deploy frames and the environments-updated event still refresh it at once.
+    staleTime: ENVIRONMENTS_FRESH_MS,
   });
+}
+
+/**
+ * Loads the environments for a caller outside React Query's hooks (the shell's top bar): through the cache when there is
+ * a client (a load in flight is joined, and the answer reaches every `useEnvironments`), straight from the API without.
+ */
+export function fetchEnvironments(client: QueryClient | null | undefined, projectId: string, orgId?: string | null): Promise<EnvironmentsPayload> {
+  if (!client) return loadEnvironments(projectId, orgId ?? undefined);
+  return client.fetchQuery({ queryKey: environmentsKey(projectId), queryFn: () => loadEnvironments(projectId, orgId ?? undefined), staleTime: 0 });
 }
 
 /**

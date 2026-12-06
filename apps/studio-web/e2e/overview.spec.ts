@@ -287,4 +287,54 @@ test.describe("Story 8.8: Overview for a project with content", () => {
     await empty.getByRole("button", { name: "Open Bricks" }).click();
     await expect.poll(() => path(page)).toBe(`/p/${EMPTY_PROJECT}/bricks`);
   });
+
+  // Review fix 2: the next action waits for the approval requests as well as the suggested changes, so one approval and
+  // no suggested change reads "Review 1 item" from the first action shown, never another action first.
+  test("one pending approval and no suggested change: Review 1 item from first paint, with no flip", async ({ page }) => {
+    test.setTimeout(120_000);
+    await signIn(page, `/p/${PROJECT}/overview`);
+    await seed();
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { __nextActions: string[] }).__nextActions = seen;
+      new MutationObserver(() => {
+        const value = document.querySelector('[data-testid="overview-status"]')?.getAttribute("data-next-action");
+        if (value && seen.at(-1) !== value) seen.push(value);
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-next-action"] });
+    });
+    const now = Date.now();
+    const approval = {
+      approvalId: "apr_overview_1",
+      projectId: PROJECT,
+      action: "deploy",
+      env: "preview",
+      target: null,
+      blueprintRev: 1,
+      planFingerprint: null,
+      status: "pending",
+      requestedBy: { tokenId: "tok_overview", clientName: "Claude Desktop", userId: null },
+      decidedBy: null,
+      summary: {},
+      createdAt: new Date(now - 60_000).toISOString(),
+      decidedAt: null,
+      consumedAt: null,
+      expiresAt: new Date(now + 3_600_000).toISOString(),
+    };
+    // No suggested change (another test may have left one), and the approvals answer comes last, as on a slow request.
+    await page.route(`**/api/projects/${PROJECT}/proposals*`, (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json: { proposals: [] } }) : route.continue(),
+    );
+    await page.route(`**/api/projects/${PROJECT}/approvals*`, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({ json: { approvals: [approval] } });
+    });
+    await page.goto(`/p/${PROJECT}/overview`);
+    await expect(nextAction(page)).toHaveAttribute("data-next-action", "review", { timeout: 15_000 });
+    await expect(page.getByTestId("overview-next-action")).toHaveText("Review 1 item");
+    const seen = await page.evaluate(() => (window as unknown as { __nextActions: string[] }).__nextActions);
+    expect(seen.filter((v) => v !== "loading")).toEqual(["review"]);
+    await page.unroute(`**/api/projects/${PROJECT}/approvals*`);
+    await page.unroute(`**/api/projects/${PROJECT}/proposals*`);
+  });
 });

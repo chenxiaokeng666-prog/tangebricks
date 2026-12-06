@@ -2,14 +2,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import {
-  createOrgProject,
-  deployProjectToSandbox,
-  describeUpgradeIndicator,
-  fetchEnvironmentUpgrades,
-  fetchProjectEnvironments,
-  promoteSandboxToByoc,
-} from "../api.ts";
+import { createOrgProject, deployProjectToSandbox, describeUpgradeIndicator, fetchEnvironmentUpgrades, promoteSandboxToByoc } from "../api.ts";
 import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
 import { AccountMenu } from "../shell/account-menu.tsx";
 import { EnvironmentChip } from "../shell/environment-chip.tsx";
@@ -33,7 +26,8 @@ import { CommandPalette } from "../ui/command-palette.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
-import { OPEN_DEPLOY_EVENT } from "../shell/open-deploy.ts";
+import { useOpenDeployListener } from "../shell/open-deploy.ts";
+import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
 import { BricksView } from "./BricksView.tsx";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
@@ -195,6 +189,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
 
   const orgProjects = projects.filter((p) => !activeOrg || p.orgId === activeOrg.id);
   const displayProjectName = projectState?.project ?? activeProjectId ?? orgProjects[0]?.project ?? "unselected-project";
+  const queryClient = useContext(QueryClientContext) ?? null;
 
   useEffect(() => {
     if (!displayProjectName || displayProjectName === "unselected-project" || typeof fetch !== "function") {
@@ -202,7 +197,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     }
     let cancelled = false;
     const refreshEnvs = () => {
-      void fetchProjectEnvironments(displayProjectName, activeOrg?.id)
+      // Story 8.8 review fix 7: through the shared environments cache, so Overview and the top bar make one request.
+      void fetchEnvironments(queryClient, displayProjectName, activeOrg?.id)
         .then((res) => {
           if (!cancelled) {
             setTopBarEnvironments(res.environments ?? []);
@@ -237,7 +233,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
       window.removeEventListener("studio:environments-updated", onEnvUpdated);
       window.removeEventListener("studio:open-move-to-byoc", onOpenMoveToByoc);
     };
-  }, [displayProjectName, activeOrg?.id, currentRevision]);
+  }, [displayProjectName, activeOrg?.id, currentRevision, queryClient]);
 
   // Story 7.13: the sidebar links through the router. The unit tests render the shell without one, and get no sidebar.
   const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
@@ -291,7 +287,6 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   // Story 7.14: Sign out ends the server session, then wipes every client trace (sign-out.ts) and the palette's recent
   // items, and replaces this page with /sign-in. When the server did not end it, the user is still signed in: a toast
   // says so, with Retry.
-  const queryClient = useContext(QueryClientContext) ?? null;
   const handleSignOut = useCallback(() => {
     void signOutEverywhere({
       queryClient,
@@ -398,13 +393,14 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     }
   };
 
-  const handleDeploy = () => {
+  const openDeployPlan = (envName: "preview" | "production" = "preview") => {
     if (!deployGate.allowed) return;
     deployFromReviewRef.current = false;
     void (async () => {
       try {
-        const envData = await fetchProjectEnvironments(displayProjectName, activeOrg?.id);
+        const envData = await fetchEnvironments(queryClient, displayProjectName, activeOrg?.id);
         if (envData.activeToken) {
+          setDeployModalEnv(envName);
           setTopBarDeployModalOpen(true);
           return;
         }
@@ -415,14 +411,11 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
     })();
   };
 
-  // Story 8.8: Overview's next action ("Try your app", "Deploy n changes") opens this same deploy entry point.
-  const handleDeployRef = useRef(handleDeploy);
-  handleDeployRef.current = handleDeploy;
-  useEffect(() => {
-    const onOpenDeploy = () => handleDeployRef.current();
-    window.addEventListener(OPEN_DEPLOY_EVENT, onOpenDeploy);
-    return () => window.removeEventListener(OPEN_DEPLOY_EVENT, onOpenDeploy);
-  }, []);
+  const handleDeploy = () => openDeployPlan();
+
+  // Story 8.8: Overview's next action ("Try your app", "Deploy n changes") opens this same deploy entry point, on the
+  // environment it names, for this project only.
+  useOpenDeployListener(displayProjectName, (detail) => openDeployPlan(detail.envName));
 
   return (
     <div data-testid="studio-shell" className="min-h-screen bg-surface-base text-text-primary flex flex-col">
@@ -777,6 +770,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           setTopBarDeployModalOpen(false);
           setDeployModalReviewOpen(false);
           setDeployModalEnv("preview");
+          // Story 8.8 review fix 1: whatever the plan did (a deploy, a promote), the deploy-state hooks load again.
+          window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
           if (deployFromReviewRef.current) {
             deployFromReviewRef.current = false;
             requestAnimationFrame(() => envChipRef.current?.focus());

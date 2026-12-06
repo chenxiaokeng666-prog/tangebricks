@@ -2785,7 +2785,18 @@ export interface ApprovalRequestRecord {
   risk?: InboxRisk;
 }
 
-export async function fetchProjectApprovals(project: string, status?: ApprovalRequestStatus): Promise<ApprovalRequestRecord[]> {
+export async function fetchProjectApprovals(
+  project: string,
+  status?: ApprovalRequestStatus,
+  { throwOnError = false }: { throwOnError?: boolean } = {},
+): Promise<ApprovalRequestRecord[]> {
+  // Story 8.8 review fix 2 (additive): the approvals hook asks for the failure, so Overview can say the Inbox wasn't checked.
+  if (throwOnError) {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals${qs}`, { credentials: "include" });
+    const data = await readJsonOrThrow<{ approvals?: ApprovalRequestRecord[] }>(res, "Failed to load the approval requests");
+    return data.approvals ?? [];
+  }
   try {
     const qs = status ? `?status=${encodeURIComponent(status)}` : "";
     const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals${qs}`, {

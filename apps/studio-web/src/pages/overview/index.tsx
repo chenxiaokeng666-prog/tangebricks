@@ -24,7 +24,7 @@ import { RecentActivity } from "./activity.tsx";
 import { NeedsAttention } from "./attention.tsx";
 import { WhatsInYourApp } from "./contents.tsx";
 import type { ContentItem } from "./contents.tsx";
-import { RECENT_ACTIVITY, activityRow, deployState, fixTarget, isEmptyProject, nextAction } from "./state.ts";
+import { RECENT_ACTIVITY, activityRow, deployEnvOf, deployState, fixTarget, isEmptyProject, nextAction } from "./state.ts";
 import { StatusPanel } from "./status.tsx";
 
 // Story 8.8 (EXPERIENCE.md Overview; AD-2, AD-7, AD-10, AD-13): Overview for a project with content. It tells a builder
@@ -60,13 +60,20 @@ export function OverviewPage({ project }: { project: string }) {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
   const latestRevision = useStudioStore((s) => s.currentRevision);
-  const setHighlightedInspectorField = useStudioStore((s) => s.setHighlightedInspectorField);
+  const jumpToValidationIssue = useStudioStore((s) => s.jumpToValidationIssue);
 
   const issues = useReadinessIssues();
   const proposals = useProposals(project);
-  const approvals = useApprovals(project).data ?? [];
+  const approvals = useApprovals(project);
+  // One environments source with the shell's top bar (review fix 7). Its payload carries the running sandbox; the
+  // sandbox endpoint is asked only for what it alone knows, whether a sandbox deploy was ever recorded, and only when the
+  // payload can't tell that the app was tried (no sandbox summary and nothing deployed anywhere).
   const environments = useEnvironments(project, orgId);
-  const sandbox = useSandbox(project, orgId);
+  const envSandbox = environments.data?.sandbox;
+  const needLastDeploy =
+    environments.isSuccess &&
+    (envSandbox === undefined || (envSandbox === null && !environments.data.environments.some((e) => typeof e.deployedRev === "number")));
+  const sandbox = useSandbox(project, orgId, needLastDeploy);
   const timeline = useTimeline(project, {}, now);
 
   const editGate = useCan("edit_blueprint");
@@ -77,36 +84,45 @@ export function OverviewPage({ project }: { project: string }) {
   const search = env ? { env } : {};
 
   const blocking = issues.filter((i) => i.severity === "error");
-  const inbox = inboxCount(proposals.data ?? [], approvals);
-  const deployLoaded = environments.isSuccess && sandbox.isSuccess;
-  const deployFailed = environments.isError || sandbox.isError;
-  const deploys = useMemo(
-    () => (deployLoaded ? deployState(environments.data, sandbox.data.sandbox, sandbox.data.lastDeploy !== null) : null),
-    [deployLoaded, environments.data, sandbox.data],
-  );
+  const inbox = inboxCount(proposals.data ?? [], approvals.data ?? []);
+  const deployLoaded = environments.isSuccess && (!needLastDeploy || sandbox.isSuccess);
+  const deployFailed = environments.isError || (needLastDeploy && sandbox.isError);
+  const deploys = useMemo(() => {
+    if (!deployLoaded || !environments.data) return null;
+    const summary = envSandbox !== undefined ? envSandbox : (sandbox.data?.sandbox ?? null);
+    return deployState(environments.data.environments, summary, needLastDeploy && (sandbox.data?.lastDeploy ?? null) !== null);
+  }, [deployLoaded, environments.data, envSandbox, needLastDeploy, sandbox.data]);
   const action = nextAction({ blocking: blocking.length, inbox, latestRevision, deploys });
-  // The action waits for what it depends on: a blocking issue is known at once; Inbox items and the deploy state load.
-  const loading = action.kind !== "fix" && (proposals.isPending || (action.kind === "unknown" && !deployFailed));
+  // The action waits for what it depends on: a blocking issue is known at once; Inbox items (suggested changes and
+  // approval requests, review fix 2: no flip from another action to Review) and the deploy state load.
+  const loading = action.kind !== "fix" && (proposals.isPending || approvals.isPending || (deploys === null && !deployFailed));
   const firstIssue = blocking[0] ? readinessCopy(blocking[0].code, subjectOfIssue(blocking[0], projectState)).sentence : undefined;
+  // A Fix jumps only for an issue Studio knows: an unknown code keeps its plain sentence and Details, with no jump that
+  // could land somewhere unrelated (review fix 4).
+  const fixable = (issue: StudioValidationIssue) => readinessCopy(issue.code).known;
+  const firstFixable = blocking.find(fixable);
 
   const fix = (issue: StudioValidationIssue) => {
-    // The target page's inspector highlights the field the issue names (the existing highlight), and the URL opens the
-    // object: the brick, the data table, or the workflow with its step (`?step=`).
-    setHighlightedInspectorField(issue.fieldKey ?? null);
+    // The store's jump (as the issues list does it): the inspector opens on its tab with the field the issue names
+    // highlighted; the router opens the object's own URL: the brick, the data table, or the workflow with its step
+    // (`?step=`). The data table page has no field highlight yet: the jump lands on the table.
+    jumpToValidationIssue(issue, { navigate: false });
     navigateToTarget(navigate, fixTarget(issue, project, env));
   };
+  const showNeeds = () => document.getElementById("overview-attention-title")?.scrollIntoView({ block: "start" });
   const openInbox = () => void navigate({ to: "/p/$project/inbox", params: { project }, search });
   const openHistory = () => void navigate({ to: "/p/$project/history", params: { project }, search });
 
   const primary = (() => {
     switch (action.kind) {
       case "fix":
-        return { onClick: () => blocking[0] && fix(blocking[0]), disabledReason: editGate.reason };
+        return { onClick: () => (firstFixable ? fix(firstFixable) : showNeeds()), disabledReason: editGate.reason };
       case "review":
         return { onClick: openInbox, disabledReason: reviewGate.reason };
       case "try":
+        return { onClick: () => openDeploy({ project }), disabledReason: deployGate.reason };
       case "deploy":
-        return { onClick: openDeploy, disabledReason: deployGate.reason };
+        return { onClick: () => openDeploy({ project, envName: deployEnvOf(action.live) }), disabledReason: deployGate.reason };
       default:
         return { onClick: () => undefined, disabledReason: null };
     }
@@ -114,10 +130,10 @@ export function OverviewPage({ project }: { project: string }) {
 
   const deployError = deployFailed
     ? errorProps(
-        environments.error ?? sandbox.error,
+        environments.isError ? environments.error : sandbox.error,
         () => {
           if (environments.isError) void environments.refetch();
-          if (sandbox.isError) void sandbox.refetch();
+          else if (sandbox.isError) void sandbox.refetch();
         },
         environments.isFetching || sandbox.isFetching,
       )
@@ -199,22 +215,27 @@ export function OverviewPage({ project }: { project: string }) {
         stops={deploys?.stops ?? []}
         live={deploys?.live ?? null}
         primary={primary}
-        deploy={{ onClick: openDeploy, disabledReason: deployGate.reason }}
         onSeeHistory={openHistory}
       />
-      {proposals.isError ? (
+      {proposals.isError || approvals.isError ? (
         <div data-testid="overview-inbox-error">
           <Callout
             variant="info"
             title="Studio couldn't check your Inbox."
-            details={describeError(proposals.error).details ?? undefined}
-            action={{ label: "Try again", onClick: () => void proposals.refetch() }}
+            details={describeError(proposals.isError ? proposals.error : approvals.error).details ?? undefined}
+            action={{
+              label: "Try again",
+              onClick: () => {
+                if (proposals.isError) void proposals.refetch();
+                if (approvals.isError) approvals.refetch();
+              },
+            }}
           >
             Suggested changes waiting for you may not be counted above.
           </Callout>
         </div>
       ) : null}
-      <NeedsAttention issues={issues} named={projectState} onFix={editGate.allowed ? fix : null} fixReason={editGate.reason} />
+      <NeedsAttention issues={issues} named={projectState} onFix={editGate.allowed ? fix : null} canFix={fixable} fixReason={editGate.reason} />
       <WhatsInYourApp project={project} search={search} {...contents} />
       <RecentActivity
         project={project}

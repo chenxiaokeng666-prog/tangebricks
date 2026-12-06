@@ -10,8 +10,10 @@ import { actionLabel, changes, changesNotLive, envName, statusSentence } from ".
 import type { NextAction, RailStop } from "./state.ts";
 
 // Story 8.8 (EXPERIENCE.md Overview, status panel): a plain sentence on where the app stands and one next action, with
-// the revision rail under it (what each environment runs against the latest revision, and "Deploy n changes" when the
-// latest isn't live). An action the person's role doesn't allow is shown disabled, with the role helper's reason (AD-13).
+// the revision rail under it (what each environment runs against the latest revision). Exactly one primary action
+// (review fix 3): when the next action is something else (a Fix, a Review), changes that aren't live are a plain fact
+// under the rail, never a second deploy button. An action the person's role doesn't allow is shown disabled, with the
+// role helper's reason (AD-13).
 
 const ACTION_ICON: Partial<Record<NextAction["kind"], Icon>> = { fix: WrenchIcon, review: TrayIcon, try: RocketLaunchIcon, deploy: RocketLaunchIcon };
 
@@ -34,13 +36,12 @@ export interface StatusPanelProps {
   live: RailStop | null;
   /** The next action's click and gate (not used for "all-good" and "unknown"). */
   primary: GatedAction;
-  /** Opens the deploy plan from the rail ("Deploy n changes"); shown when the status action is something else. */
-  deploy: GatedAction;
   /** The quiet secondary action when all is good: opens History. */
   onSeeHistory: () => void;
 }
 
 function stopTag(stop: RailStop, latest: number): { status: Status; word: string } {
+  if (stop.unknown) return { status: "neutral", word: "Revision unknown" };
   if (stop.revision === null) return { status: "neutral", word: "Not deployed" };
   const behind = latest - stop.revision;
   if (behind <= 0) return { status: "ok", word: "Up to date" };
@@ -61,7 +62,7 @@ function RevisionRail({ stops, latest, live }: { stops: RailStop[]; latest: numb
             className="flex min-w-0 items-center gap-3 rounded px-3 py-2"
           >
             <span className="type-label text-text-primary">{envName(stop.env)}</span>
-            <span className="type-mono text-text-secondary tabular-nums">{stop.revision === null ? "none" : `r${stop.revision}`}</span>
+            <span className="type-mono text-text-secondary tabular-nums">{stop.unknown ? "r?" : stop.revision === null ? "none" : `r${stop.revision}`}</span>
             <Tag status={tag.status}>{tag.word}</Tag>
             {live?.env === stop.env ? <span className="type-caption text-text-secondary">Live</span> : null}
           </li>
@@ -76,11 +77,11 @@ function RevisionRail({ stops, latest, live }: { stops: RailStop[]; latest: numb
 }
 
 export function StatusPanel(props: StatusPanelProps) {
-  const { action, firstIssue, loading, deployError, latestRevision, stops, live, primary, deploy, onSeeHistory } = props;
+  const { action, firstIssue, loading, deployError, latestRevision, stops, live, primary, onSeeHistory } = props;
   const label = actionLabel(action);
   const notLive = changesNotLive(latestRevision, live);
-  // The rail offers its own deploy only when the status action is something else, so the page never shows it twice.
-  const railDeploy = action.kind !== "deploy" && action.kind !== "try" && !deployError && stops.length > 0 && notLive > 0;
+  // Changes not live while the action is something else: said under the rail, with no button competing with the action.
+  const notLiveFact = (action.kind === "fix" || action.kind === "review") && stops.length > 0 && notLive > 0;
 
   return (
     <section
@@ -127,17 +128,10 @@ export function StatusPanel(props: StatusPanelProps) {
       ) : loading || stops.length === 0 ? null : (
         <div className="flex min-w-0 flex-col gap-2">
           <RevisionRail stops={stops} latest={latestRevision} live={live} />
-          {railDeploy ? (
-            <Button
-              data-testid="overview-rail-deploy"
-              icon={RocketLaunchIcon}
-              onClick={deploy.onClick}
-              disabled={deploy.disabledReason !== null}
-              disabledReason={deploy.disabledReason ?? ""}
-              className="self-start"
-            >
-              {`Deploy ${changes(notLive)}`}
-            </Button>
+          {notLiveFact ? (
+            <p data-testid="overview-rail-not-live" className="type-body text-text-secondary">
+              {`${changes(notLive)} ${notLive === 1 ? "is" : "are"} not live yet. Deploy once the action above is done.`}
+            </p>
           ) : null}
         </div>
       )}

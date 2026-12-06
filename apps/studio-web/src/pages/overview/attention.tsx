@@ -15,11 +15,13 @@ export interface NeedsAttentionProps {
   named: NamedWorkflows | null;
   /** Opens the object the issue is about; null when the role can't change the project. */
   onFix: ((issue: StudioValidationIssue) => void) | null;
+  /** Whether an issue has a Fix: an unknown code has none (its sentence is generic, so no jump would be right). */
+  canFix: (issue: StudioValidationIssue) => boolean;
   /** Why there is no Fix (the role helper's reason). */
   fixReason: string | null;
 }
 
-export function NeedsAttention({ issues, named, onFix, fixReason }: NeedsAttentionProps) {
+export function NeedsAttention({ issues, named, onFix, canFix, fixReason }: NeedsAttentionProps) {
   if (issues.length === 0) return null;
   return (
     <section aria-labelledby="overview-attention-title" data-testid="overview-needs-attention" className="flex min-w-0 flex-col gap-3">
@@ -43,7 +45,7 @@ export function NeedsAttention({ issues, named, onFix, fixReason }: NeedsAttenti
                 variant={issue.severity === "error" ? "warn" : "info"}
                 title={copy.sentence}
                 details={copy.code}
-                {...(onFix ? { action: { label: "Fix", icon: WrenchIcon, onClick: () => onFix(issue) } } : {})}
+                {...(onFix && canFix(issue) ? { action: { label: "Fix", icon: WrenchIcon, onClick: () => onFix(issue) } } : {})}
               >
                 {copy.fix}
               </Callout>

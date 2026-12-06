@@ -1,24 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { fetchProjectSandbox } from "../api.ts";
-import { isDeployOutcomeFrame } from "./environments.ts";
+import { environmentsKey, isDeployOutcomeFrame } from "./environments.ts";
 
-// Story 8.8 (AD-7): a project's sandbox as server state: the sandbox summary and the latest recorded sandbox deploy
-// (story 8.10's `lastDeploy`), from `GET /api/projects/:project/sandbox`, cached once per project under
-// `['p', projectId, 'sandbox']`. Overview reads it to know whether the app was ever tried. No polling: a sandbox
-// deploy's outcome frame and a reconnect invalidate it (`invalidateSandboxOnFrame`, called from useLiveProjectSync).
+// Story 8.8 (AD-7): a project's latest recorded sandbox deploy (story 8.10's `lastDeploy`, with the sandbox summary)
+// from `GET /api/projects/:project/sandbox`, cached once per project under `['p', projectId, 'sandbox']`. The running
+// sandbox itself comes with the environments payload; Overview loads this only when that payload can't tell whether the
+// app was ever tried (no sandbox and nothing deployed: a sandbox deploy may still have been recorded). No polling: a
+// deploy outcome frame and a reconnect (`invalidateSandboxOnFrame`, from useLiveProjectSync) and the shell's
+// `studio:environments-updated` event (`invalidateDeployStateOnUpdate`) invalidate it.
 
 /** `['p', projectId, 'sandbox']`. */
 export function sandboxKey(projectId: string) {
   return ["p", projectId, "sandbox"] as const;
 }
 
-/** The project's sandbox summary and latest sandbox deploy (null when there never was one). */
-export function useSandbox(projectId: string | null, orgId?: string | null) {
+/** The project's sandbox summary and latest sandbox deploy (null when there never was one), when `enabled`. */
+export function useSandbox(projectId: string | null, orgId?: string | null, enabled = true) {
   return useQuery({
     queryKey: sandboxKey(projectId ?? ""),
     queryFn: () => fetchProjectSandbox(projectId ?? "", orgId ?? undefined),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && enabled,
   });
 }
 
@@ -35,4 +37,15 @@ export function invalidateSandboxOnFrame(client: QueryClient | null | undefined,
   } else if (typed.type === "connected" && client.getQueryData(sandboxKey(projectId)) !== undefined) {
     void client.invalidateQueries({ queryKey: sandboxKey(projectId) }, { cancelRefetch: false });
   }
+}
+
+/**
+ * A deploy action that sends no deploy frame (a promote, a move to your own Cloudflare account, a rollback, a sandbox
+ * deploy) ends with the shell's `studio:environments-updated` event: the environments and the sandbox load again,
+ * joining a load already in flight (the shell's top bar loads the environments on the same event).
+ */
+export function invalidateDeployStateOnUpdate(client: QueryClient | null | undefined, projectId: string): void {
+  if (!client || !projectId) return;
+  void client.invalidateQueries({ queryKey: environmentsKey(projectId) }, { cancelRefetch: false });
+  void client.invalidateQueries({ queryKey: sandboxKey(projectId) }, { cancelRefetch: false });
 }

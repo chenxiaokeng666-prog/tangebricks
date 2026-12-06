@@ -17,6 +17,8 @@ export type LiveEnv = "production" | "preview" | "sandbox";
 export interface RailStop {
   env: LiveEnv;
   revision: number | null;
+  /** The environment runs something, but the server didn't say which revision (a sandbox summary without one). */
+  unknown?: true;
 }
 
 /** What Overview knows about deploys: every environment's revision, and whether a sandbox deploy was ever recorded. */
@@ -26,14 +28,19 @@ export interface DeployState {
   live: RailStop | null;
   /** True when the app has run anywhere: a sandbox deploy recorded, or any environment running a revision. */
   tried: boolean;
+  /** True when the environment that would be live runs a revision the server didn't name: nothing is claimed live. */
+  liveUnknown: boolean;
 }
 
 type SandboxSummary = Pick<StudioSandboxSummaryPayload, "status" | "revision">;
 
-/** The revision a running sandbox serves; an expired or promoted one serves nothing. A summary without one is the first. */
-function sandboxRevision(sandbox: SandboxSummary | null): number | null {
+/**
+ * The revision a running sandbox serves: a number, null when it serves nothing (none, expired or promoted), or
+ * "unknown" when it runs but its summary names no revision (review fix 9: never guessed, so never "Everything is live").
+ */
+function sandboxRevision(sandbox: SandboxSummary | null): number | null | "unknown" {
   if (!sandbox || sandbox.status !== "active") return null;
-  return sandbox.revision || 1;
+  return typeof sandbox.revision === "number" && Number.isInteger(sandbox.revision) && sandbox.revision > 0 ? sandbox.revision : "unknown";
 }
 
 function deployedRevision(environments: ReadonlyArray<Pick<ProjectDeployEnvironmentRecord, "envName" | "deployedRev">>, env: "production" | "preview") {
@@ -56,16 +63,19 @@ export function deployState(
   const stops: RailStop[] = [];
   if (environments.some((e) => e.envName === "production")) stops.push({ env: "production", revision: production });
   if (environments.some((e) => e.envName === "preview")) stops.push({ env: "preview", revision: preview });
-  if (sandbox || sandboxDeployRecorded) stops.push({ env: "sandbox", revision: sandboxRev });
+  if (sandbox || sandboxDeployRecorded) {
+    stops.push(sandboxRev === "unknown" ? { env: "sandbox", revision: null, unknown: true } : { env: "sandbox", revision: sandboxRev });
+  }
   const live =
     production !== null
       ? { env: "production" as const, revision: production }
       : preview !== null
         ? { env: "preview" as const, revision: preview }
-        : sandboxRev !== null
+        : typeof sandboxRev === "number"
           ? { env: "sandbox" as const, revision: sandboxRev }
           : null;
-  return { stops, live, tried: sandboxDeployRecorded || sandbox !== null || live !== null };
+  const liveUnknown = live === null && sandboxRev === "unknown";
+  return { stops, live, tried: sandboxDeployRecorded || sandbox !== null || live !== null, liveUnknown };
 }
 
 /** An environment's name in a sentence: "Production", "Preview", "The sandbox"; `lower` for mid-sentence. */
@@ -95,7 +105,7 @@ export interface OverviewState {
   inbox: number;
   /** The latest revision of the project. */
   latestRevision: number;
-  deploys: Pick<DeployState, "live" | "tried"> | null;
+  deploys: (Pick<DeployState, "live" | "tried"> & { liveUnknown?: boolean }) | null;
 }
 
 export type NextAction =
@@ -104,7 +114,7 @@ export type NextAction =
   | { kind: "try" }
   | { kind: "deploy"; count: number; live: RailStop | null }
   | { kind: "all-good"; live: RailStop }
-  | { kind: "unknown" };
+  | { kind: "unknown"; why?: "revision" };
 
 /** How many revisions the live environment is behind the latest one (all of them when nothing is live). */
 export function changesNotLive(latestRevision: number, live: RailStop | null): number {
@@ -120,6 +130,7 @@ export function nextAction(state: OverviewState): NextAction {
   if (state.inbox > 0) return { kind: "review", count: state.inbox };
   if (!state.deploys) return { kind: "unknown" };
   if (!state.deploys.tried) return { kind: "try" };
+  if (state.deploys.liveUnknown) return { kind: "unknown", why: "revision" };
   const behind = changesNotLive(state.latestRevision, state.deploys.live);
   if (behind > 0 || !state.deploys.live) return { kind: "deploy", count: behind, live: state.deploys.live };
   return { kind: "all-good", live: state.deploys.live };
@@ -144,8 +155,18 @@ export function statusSentence(action: NextAction, firstIssue?: string): string 
     case "all-good":
       return `Everything is live. ${envName(action.live.env)} runs revision ${action.live.revision}, your latest.`;
     case "unknown":
-      return "Your app has nothing waiting for you.";
+      return action.why === "revision"
+        ? "Your app runs in the sandbox, but Studio can't tell which revision, so it can't say whether your latest changes are live."
+        : "Your app has nothing waiting for you.";
   }
+}
+
+/**
+ * The environment a deploy of the not-live changes goes to (review fix 5): production when production is what's live,
+ * Preview otherwise (the deploy plan's own default, and where a first BYOC deploy goes).
+ */
+export function deployEnvOf(live: RailStop | null): "preview" | "production" {
+  return live?.env === "production" ? "production" : "preview";
 }
 
 /** The action button's label. */

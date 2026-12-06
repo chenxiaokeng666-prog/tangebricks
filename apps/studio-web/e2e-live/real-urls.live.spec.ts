@@ -174,14 +174,8 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await expect(page.getByTestId("logs-level-pill-error")).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
   expect(param(page, "drawer")).toBe("logs");
   record("drawer + log facet", "/p/<project>/workflows?drawer=logs&logLevel=error", "logs drawer, error level after reload");
-  await page.goto(`/p/${project}/overview?healthWindow=24h`);
-  await expect(page.getByTestId("health-window-7d")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("health-window-7d").click();
-  await expect.poll(retrying(page, () => param(page, "healthWindow"))).toBe("7d");
-  await page.reload();
-  await expect(page.getByTestId("health-window-7d")).toBeVisible({ timeout: 30_000 });
-  expect(param(page, "healthWindow")).toBe("7d");
-  record("backend health window", "/p/<project>/overview?healthWindow=7d", "kept after reload");
+  // Story 8.8: the Overview's backend health panel and its `healthWindow`/`healthEnv` params are gone (health returns
+  // with Monitor, epic 11), so this run no longer checks them.
 
   // A proposal review is ?proposal= on the current page.
   const issued = await page.request.post(`/api/orgs/${org}/mcp-tokens`, {

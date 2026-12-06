@@ -1,10 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Op } from "@tangebricks/blueprint";
-import { environmentsKey, invalidateEnvironmentsOnFrame, isDeployOutcomeFrame } from "../src/data/environments.ts";
+import {
+  ENVIRONMENTS_UPDATED_EVENT,
+  environmentsKey,
+  fetchEnvironments,
+  invalidateEnvironmentsOnFrame,
+  isDeployOutcomeFrame,
+} from "../src/data/environments.ts";
 import { sortIssues } from "../src/data/readiness.ts";
+import { StudioShell } from "../src/components/StudioShell.tsx";
 import { invalidateSandboxOnFrame, sandboxKey } from "../src/data/sandbox.ts";
 import type { TimelineChange, TimelineDeploy } from "../src/data/timeline.ts";
 import { OverviewPage } from "../src/pages/overview/index.tsx";
@@ -13,6 +20,7 @@ import {
   activityRow,
   activityTitle,
   changesNotLive,
+  deployEnvOf,
   deployState,
   fixTarget,
   isEmptyProject,
@@ -20,9 +28,11 @@ import {
   statusSentence,
 } from "../src/pages/overview/state.ts";
 import type { NextAction, OverviewState } from "../src/pages/overview/state.ts";
-import { OPEN_DEPLOY_EVENT } from "../src/shell/open-deploy.ts";
+import { OPEN_DEPLOY_EVENT, openDeploy } from "../src/shell/open-deploy.ts";
+import type { OpenDeployDetail } from "../src/shell/open-deploy.ts";
 import { useStudioStore } from "../src/store.ts";
 import type { BlueprintState, StudioOrgRole, StudioValidationIssue } from "../src/types.ts";
+import { useLiveProjectSync } from "../src/useLiveProjectSync.ts";
 
 // Story 8.8: Overview for a project with content, its units. The next action's fixed priority over every combination,
 // where the app runs (the live environment, never tried, changes not live), where a Fix jumps (AD-2), what Recent
@@ -282,6 +292,9 @@ interface Api {
   sandbox?: unknown;
   proposals?: unknown[];
   approvals?: unknown[];
+  approvalsFails?: boolean;
+  /** Holds the approvals answer until it resolves. */
+  approvalsGate?: Promise<void>;
   timelineFails?: boolean;
 }
 
@@ -291,7 +304,11 @@ function mockApi(api: Api = {}) {
     if (url.includes("/environments")) return json(api.environments ?? { environments: [{ envName: "preview", deployedRev: 3 }], sandbox: null });
     if (url.includes("/sandbox")) return json(api.sandbox ?? { sandbox: null, lastDeploy: { deployId: "sbxdep_1", status: "succeeded", steps: [] } });
     if (url.includes("/proposals")) return json({ proposals: api.proposals ?? [] });
-    if (url.includes("/approvals")) return json({ approvals: api.approvals ?? [] });
+    if (url.includes("/approvals")) {
+      if (api.approvalsGate) await api.approvalsGate;
+      if (api.approvalsFails) return json({ error: { code: "INTERNAL_ERROR", message: "boom" } }, 500);
+      return json({ approvals: api.approvals ?? [] });
+    }
     if (url.includes("/revisions")) {
       if (api.timelineFails) return json({ error: { code: "INTERNAL_ERROR", message: "boom" } }, 500);
       return json({
@@ -420,9 +437,17 @@ describe("the Overview page", () => {
     expect(within(unknown).getByText("Details")).toBeDefined();
     expect(unknown.querySelector("details")?.hasAttribute("open")).toBe(false);
     expect(known.textContent).not.toMatch(/^MISSING/);
+    // An unknown code keeps its sentence and Details, with no jump that could land somewhere unrelated.
+    expect(within(unknown).queryByRole("button", { name: /Fix/ })).toBeNull();
     fireEvent.click(within(known).getByRole("button", { name: /Fix/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/p/acme/bricks/checkout-gateway"));
+    // The store's jump: the inspector opens on its tab with the field highlighted, so the highlight is seen.
+    expect(useStudioStore.getState()).toMatchObject({ highlightedInspectorField: "requires", rightDockOpen: true, rightDockTab: "inspector" });
+    // Selecting something else clears the highlight; selecting the same brick again keeps it.
+    useStudioStore.getState().selectItem({ kind: "brick", id: "checkout-gateway" });
     expect(useStudioStore.getState().highlightedInspectorField).toBe("requires");
+    useStudioStore.getState().selectItem({ kind: "entity", id: "invoices" });
+    expect(useStudioStore.getState().highlightedInspectorField).toBeNull();
   });
 
   it("lists what's in the app with links to each object's page", async () => {
@@ -472,5 +497,282 @@ describe("the Overview page", () => {
     expect(screen.queryByTestId("overview-status")).toBeNull();
     fireEvent.click(within(empty).getByRole("button", { name: /Open Bricks/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/p/acme/bricks"));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Review fixes (story 8.8 review).
+
+describe("review fixes: the deploy state's logic", () => {
+  it("never guesses a sandbox's revision: an active sandbox without one is unknown, never Everything is live (fix 9)", () => {
+    for (const revision of [0, undefined, null, -1, 2.5]) {
+      const state = deployState([], { status: "active", revision } as never, true);
+      expect(state.live).toBeNull();
+      expect(state.liveUnknown).toBe(true);
+      expect(state.stops).toEqual([{ env: "sandbox", revision: null, unknown: true }]);
+      const action = nextAction({ blocking: 0, inbox: 0, latestRevision: 1, deploys: state });
+      expect(action).toEqual({ kind: "unknown", why: "revision" });
+      expect(statusSentence(action)).not.toMatch(/Everything is live/);
+      expect(actionLabel(action)).toBeNull();
+    }
+    // A live preview or production still decides, whatever the sandbox says.
+    expect(deployState([{ envName: "preview", deployedRev: 4 }], { status: "active", revision: 0 } as never, true).liveUnknown).toBe(false);
+  });
+
+  it("deploys the not-live changes to the environment they count against (fix 5)", () => {
+    expect(deployEnvOf({ env: "production", revision: 3 })).toBe("production");
+    expect(deployEnvOf({ env: "preview", revision: 3 })).toBe("preview");
+    expect(deployEnvOf({ env: "sandbox", revision: 3 })).toBe("preview");
+    expect(deployEnvOf(null)).toBe("preview");
+  });
+});
+
+/** Renders Overview with the live sync hook mounted, as the shell mounts it. */
+function renderWithLiveSync() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Live() {
+    useLiveProjectSync(false, { proposals: false });
+    return null;
+  }
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <Live />
+        <OverviewPage project="acme" />
+      </QueryClientProvider>
+    ),
+  });
+  const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/p/acme/overview"] }) });
+  render(<RouterProvider router={router as never} />);
+  return client;
+}
+
+const requestsTo = (spy: ReturnType<typeof mockApi>, part: string) => spy.mock.calls.filter(([input]) => String(input).includes(part)).length;
+
+describe("review fixes: the Overview page", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+  });
+
+  it("a promote from the deploy plan (no deploy frame) updates the rail and the action without a reload (fix 1)", async () => {
+    signInAs("owner", blueprint, 9);
+    const api: Api = { environments: { environments: [{ envName: "preview", deployedRev: 6 }], sandbox: null } };
+    mockApi(api);
+    renderWithLiveSync();
+    await waitFor(() => expect(nextActionOf()).toBe("deploy"));
+    // The plan promoted revision 9: the server says so, and the shell's onDeployed sends its event.
+    api.environments = { environments: [{ envName: "preview", deployedRev: 9 }], sandbox: null };
+    act(() => {
+      window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
+    });
+    await waitFor(() => expect(nextActionOf()).toBe("all-good"));
+    expect(screen.getByTestId("overview-rail-preview").getAttribute("data-revision")).toBe("9");
+  });
+
+  it("waits for the approvals too: one approval and no suggested change is Review 1 item from the first answer, no flip (fix 2)", async () => {
+    signInAs("owner");
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = mockApi({ approvals: [{ approvalId: "apr_1", status: "pending" }], approvalsGate: gate });
+    renderPage();
+    await screen.findByTestId("overview-status");
+    const seen: Array<string | null> = [nextActionOf()];
+    const observer = new MutationObserver(() => seen.push(nextActionOf()));
+    observer.observe(screen.getByTestId("view-overview"), { attributes: true, subtree: true, childList: true });
+    // Everything else has loaded (the environments say all good), but the approvals are still on their way.
+    await waitFor(() => expect(requestsTo(spy, "/environments")).toBe(1));
+    await waitFor(() => expect(requestsTo(spy, "/proposals")).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(nextActionOf()).toBe("loading");
+    release();
+    await waitFor(() => expect(nextActionOf()).toBe("review"));
+    observer.disconnect();
+    expect([...new Set(seen.filter((v) => v !== "loading"))]).toEqual(["review"]);
+    expect(screen.getByTestId("overview-next-action").textContent).toContain("Review 1 item");
+  });
+
+  it("says when the approvals couldn't load, as for suggested changes (fix 2)", async () => {
+    signInAs("owner");
+    mockApi({ approvalsFails: true });
+    renderPage();
+    const callout = await screen.findByTestId("overview-inbox-error");
+    expect(callout.textContent).toContain("Studio couldn't check your Inbox.");
+    expect(within(callout).getByRole("button", { name: /Try again/ })).toBeDefined();
+  });
+
+  it("shows exactly one primary action: with a Fix, changes not live are a fact, never a competing deploy button (fix 3)", async () => {
+    signInAs("owner", { ...blueprint, bricks: [{ id: "checkout-gateway", config: {} }] } as BlueprintState, 9);
+    useStudioStore.setState({
+      readiness: { ready: false, needs: [{ code: "MISSING_CAPABILITY_PROVIDER", message: "x", path: "bricks.checkout-gateway.requires.payments" }] },
+    } as never);
+    mockApi({ environments: { environments: [{ envName: "preview", deployedRev: 6 }], sandbox: null } });
+    renderPage();
+    await waitFor(() => expect(nextActionOf()).toBe("fix"));
+    await waitFor(() => expect(screen.getByTestId("overview-rail-not-live").textContent).toContain("3 changes are not live yet."));
+    const status = screen.getByTestId("overview-status");
+    expect(
+      within(status)
+        .getAllByRole("button")
+        .map((b) => b.textContent?.trim()),
+    ).toEqual(["Fix it"]);
+  });
+
+  it("with only an unknown-code blocking issue, Fix it shows the list instead of jumping (fix 4)", async () => {
+    signInAs("owner");
+    useStudioStore.setState({ readiness: { ready: false, needs: [{ code: "SOMETHING_BRAND_NEW", message: "new", path: "metadata" }] } } as never);
+    mockApi();
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const router = renderPage();
+    await waitFor(() => expect(nextActionOf()).toBe("fix"));
+    fireEvent.click(screen.getByTestId("overview-next-action"));
+    expect(scrolled).toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe("/p/acme/overview");
+  });
+
+  it("opens the deploy plan on the environment the changes count against, for this project (fixes 5, 8)", async () => {
+    const details: OpenDeployDetail[] = [];
+    const listener = (e: Event) => details.push((e as CustomEvent<OpenDeployDetail>).detail);
+    window.addEventListener(OPEN_DEPLOY_EVENT, listener);
+    signInAs("owner", blueprint, 9);
+    mockApi({
+      environments: {
+        environments: [
+          { envName: "preview", deployedRev: 9 },
+          { envName: "production", deployedRev: 6 },
+        ],
+        sandbox: null,
+      },
+    });
+    renderPage();
+    await waitFor(() => expect(nextActionOf()).toBe("deploy"));
+    fireEvent.click(screen.getByTestId("overview-next-action"));
+    cleanup();
+    vi.restoreAllMocks();
+    signInAs("owner", blueprint, 9);
+    mockApi({ environments: { environments: [{ envName: "preview", deployedRev: 6 }], sandbox: null } });
+    renderPage();
+    await waitFor(() => expect(nextActionOf()).toBe("deploy"));
+    fireEvent.click(screen.getByTestId("overview-next-action"));
+    window.removeEventListener(OPEN_DEPLOY_EVENT, listener);
+    expect(details).toEqual([
+      { project: "acme", envName: "production" },
+      { project: "acme", envName: "preview" },
+    ]);
+  });
+
+  it("shares one environments request with the shell, and asks the sandbox endpoint only when the payload can't tell (fix 7)", async () => {
+    signInAs("owner");
+    const spy = mockApi();
+    const client = renderWithLiveSync();
+    // The shell's top bar loads the environments through the same cache while Overview's load is in flight.
+    await act(async () => {
+      await fetchEnvironments(client, "acme", "org_1");
+    });
+    await waitFor(() => expect(nextActionOf()).toBe("all-good"));
+    expect(requestsTo(spy, "/environments")).toBe(1);
+    // The payload carries the sandbox (null) and a deployed revision: no /sandbox request.
+    expect(requestsTo(spy, "/sandbox")).toBe(0);
+    cleanup();
+    vi.restoreAllMocks();
+
+    signInAs("owner");
+    const second = mockApi({ environments: { environments: [] }, sandbox: { sandbox: null, lastDeploy: null } });
+    renderPage();
+    await waitFor(() => expect(nextActionOf()).toBe("try"));
+    expect(requestsTo(second, "/sandbox")).toBe(1);
+  });
+});
+
+describe("review fix 12: the live sync hook's deploy-state wiring", () => {
+  it("passes deploy frames and the environments-updated event to the environments and sandbox queries", () => {
+    signInAs("owner");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
+    const sockets: Array<{ emit: (frame: unknown) => void }> = [];
+    class FakeSocket {
+      listeners: Record<string, Array<(event?: unknown) => void>> = {};
+      close = vi.fn();
+      constructor() {
+        sockets.push(this);
+      }
+      addEventListener(type: string, listener: (event?: unknown) => void) {
+        (this.listeners[type] ??= []).push(listener);
+      }
+      emit(frame: unknown) {
+        for (const listener of this.listeners.message ?? []) listener({ data: JSON.stringify(frame) });
+      }
+    }
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const client = new QueryClient();
+    const seed = () => {
+      client.setQueryData(environmentsKey("acme"), { environments: [] });
+      client.setQueryData(sandboxKey("acme"), { sandbox: null, lastDeploy: null });
+    };
+    const invalidated = () => [client.getQueryState(environmentsKey("acme"))?.isInvalidated, client.getQueryState(sandboxKey("acme"))?.isInvalidated];
+    seed();
+    function Live() {
+      useLiveProjectSync(true, { proposals: false });
+      return null;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Live />
+      </QueryClientProvider>,
+    );
+    expect(invalidated()).toEqual([false, false]);
+    act(() => sockets[0]!.emit({ type: "deploy", event: "step", project: "acme" }));
+    expect(invalidated()).toEqual([false, false]);
+    act(() => sockets[0]!.emit({ type: "deploy", event: "deploy_finished", project: "acme" }));
+    expect(invalidated()).toEqual([true, true]);
+
+    seed();
+    expect(invalidated()).toEqual([false, false]);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
+    });
+    expect(invalidated()).toEqual([true, true]);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("review fix 8: the shell's open-deploy listener", () => {
+  const token = {
+    tokenRef: "cf_tok_test",
+    orgId: "org_1",
+    accountId: "acc_test",
+    accountName: "Test account",
+    tokenLast4: "0000",
+    scopes: [],
+    status: "active",
+    createdAt: "2026-12-01T00:00:00Z",
+    lastVerifiedAt: "2026-12-01T00:00:00Z",
+  };
+
+  it("opens the deploy plan on the named environment for its own project, ignores another project's, and refreshes on close", async () => {
+    signInAs("owner");
+    useStudioStore.setState({
+      projects: [{ project: "acme", orgId: "org_1", revision: 3, semanticHash: "h", updatedAt: "2026-12-04T00:00:00.000Z" }],
+    } as never);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/environments")) return json({ project: "acme", orgId: "org_1", activeToken: token, environments: [], sandbox: null });
+      return json({ error: { code: "NOT_FOUND", message: "x" } }, 404);
+    });
+    render(<StudioShell />);
+    act(() => openDeploy({ project: "another-project", envName: "production" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId("deploy-plan-modal")).toBeNull();
+
+    act(() => openDeploy({ project: "acme", envName: "production" }));
+    const modal = await screen.findByTestId("deploy-plan-modal");
+    expect(within(modal).getByTestId("deploy-plan-env-tab-production").getAttribute("aria-selected")).toBe("true");
+
+    const updated = vi.fn();
+    window.addEventListener(ENVIRONMENTS_UPDATED_EVENT, updated);
+    fireEvent.click(within(modal).getByTestId("close-deploy-plan-modal"));
+    expect(updated).toHaveBeenCalled();
+    window.removeEventListener(ENVIRONMENTS_UPDATED_EVENT, updated);
   });
 });

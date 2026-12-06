@@ -3,8 +3,9 @@ import { importTemplate, pickProject } from "./shell-helpers.ts";
 
 // Story 8.8: the Overview's preset buttons are gone (story 8.9 brings back a template picker). An empty project's
 // Overview shows a minimal placeholder that leads to Bricks; a template applied through the import endpoint shows up in
-// What's in your app, and its pre-laid-out workflow renders on the canvas.
-test.describe("Starter templates, layout coordinate persistence, and the onboarding funnel", () => {
+// What's in your app, and its pre-laid-out workflow renders on the canvas. The template goes in through the API, not
+// the UI, so this is not the onboarding path a person takes: that returns with story 8.9's template picker.
+test.describe("A starter template applied through the import API, with its layout kept", () => {
   test("an empty project shows the placeholder; stripe-discord-ops applied at rev 1 fills What's in your app and the canvas", async ({ page }) => {
     await page.goto("/");
 
