@@ -305,7 +305,13 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     // Story 8.5: the canvas preview keeps only the slim strip; the change is reviewed in its Inbox detail.
     await expect(page.getByTestId("proposal-preview-strip")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "Preview of a suggested change importing an API");
-    await page.getByTestId("proposal-back-to-inbox").click();
+    // Story 8.6: the stubbed listing makes this suggestion new to the tab, so its Inbox pop-up (top right) may cover the
+    // strip's buttons; dismiss it as a person would.
+    const popup = page.locator('[data-slot="inbox-popup"]', { hasText: "Import API petstore" });
+    await expect(async () => {
+      if (await popup.isVisible()) await popup.getByRole("button", { name: /^Dismiss/ }).click({ timeout: 2_000 });
+      await page.getByTestId("proposal-back-to-inbox").click({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(page.getByTestId("inbox-detail")).toHaveAttribute("data-proposal-id", "prop_a11y_import", { timeout: 15_000 });
     await expect(page.getByTestId("inbox-detail-changes")).toContainText("Petstore");
     await expect(page.getByTestId("inbox-detail-code").getByTestId("integration-added-petstore")).toBeVisible();
