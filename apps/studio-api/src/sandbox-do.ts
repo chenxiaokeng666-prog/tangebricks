@@ -181,6 +181,8 @@ export type SandboxDoOp =
   | { op: "updateWorkerHashes"; dispatchNamespace: string; sandboxId: string; hashes: { buildHash?: string; codeHash?: string; graphHash?: string } }
   | { op: "setDatabaseGraphHash"; sandboxId: string; graphHash: string }
   | { op: "destroySandbox"; dispatchNamespace: string; sandboxId: string }
+  /** Deletes everything the DO holds, the day's request count included (its project was deleted). */
+  | { op: "purge" }
   | { op: "sql"; sandboxId: string; target: SqlTarget; query: string; params: unknown[]; mode: SqlMode }
   | { op: "sqlBatch"; sandboxId: string; target: SqlTarget; statements: Array<{ query: string; params: unknown[] }> }
   | { op: "storageStats"; sandboxId: string }
@@ -452,6 +454,9 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
         }
         return removed;
       }
+      case "purge":
+        await this.wipe();
+        return null;
       case "sql": {
         const statement = this.database(op.sandboxId, op.target).prepare(op.query);
         const bound = op.params.length > 0 ? statement.bind(...op.params) : statement;
