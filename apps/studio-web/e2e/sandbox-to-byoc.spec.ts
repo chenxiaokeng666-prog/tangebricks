@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 import type { Page } from "@playwright/test";
 import { closeMenu, currentProject, environmentLabel, importTemplate, newProject, openEnvironmentMenu } from "./shell-helpers.ts";
 
@@ -18,31 +19,17 @@ async function signInAsAlice(page: Page) {
 }
 
 test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click Move to BYOC Promotion", () => {
+  // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
+  test.afterEach(releaseAcmeCloudflareTokens);
+
   test("AC 1, AC 2, AC 3, AC 4: zero-credential user creates ai-credits-saas project, deploys to Instant Sandbox Preview in < 120s, and promotes to BYOC preserving exact buildHash", async ({
     page,
   }) => {
     const t0 = Date.now();
     await signInAsAlice(page);
 
-    // Clean up any org deploy tokens so Alice acts as a fresh zero-credential user
-    await page.evaluate(async () => {
-      const orgsRes = await fetch("/api/orgs", { credentials: "include" });
-      if (!orgsRes.ok) return;
-      const { orgs } = (await orgsRes.json()) as { orgs: Array<{ id: string }> };
-      for (const org of orgs ?? []) {
-        const tokensRes = await fetch(`/api/orgs/${encodeURIComponent(org.id)}/cloudflare-tokens`, {
-          credentials: "include",
-        });
-        if (!tokensRes.ok) continue;
-        const { tokens } = (await tokensRes.json()) as { tokens: Array<{ tokenRef: string }> };
-        for (const t of tokens ?? []) {
-          await fetch(`/api/orgs/${encodeURIComponent(org.id)}/cloudflare-tokens/${encodeURIComponent(t.tokenRef)}`, {
-            method: "DELETE",
-            credentials: "include",
-          });
-        }
-      }
-    });
+    // No deploy token in Acme, so Alice acts as a fresh zero-credential user (and none is saved meanwhile).
+    await holdAcmeCloudflareTokens({ clean: true });
 
     // 1. Create a fresh empty project so no Cloudflare token is connected
     await newProject(page);

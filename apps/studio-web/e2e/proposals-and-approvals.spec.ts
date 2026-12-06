@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { e2eOwnerApi, e2eProjectToken } from "./project-token.ts";
 import { pickProject } from "./shell-helpers.ts";
+import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 
 // AD-V8 / R56 ("done when"): an MCP edit becomes a proposal that a person reviews and accepts in Studio before the
 // blueprint changes; an MCP deploy is refused with APPROVAL_REQUIRED until a person approves it in Studio; the retry with
@@ -8,14 +9,19 @@ import { pickProject } from "./shell-helpers.ts";
 // Story 8.3 (AD-8): the approval reaches the open tab as an `inbox` frame on the project socket; the network log shows no
 // approvals polling (the old bar asked every 2 s).
 // Story 8.5: both are reviewed in Inbox (the proposal review bar and the approvals bar are gone).
-// (Named to run after the specs that count Acme's projects or expect no Cloudflare token: it adds a project and connects one.)
+// (Named to run after the specs that count Acme's projects: it adds a project.)
 const API = "http://127.0.0.1:8787";
 const PROJECT = "approvals-e2e";
 const CF_TOKEN = "cf_scoped_valid_token_e2e_approvals_7731";
 
 test.describe("AD-V8: agent proposals and approvals for destructive actions", () => {
+  // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
+  test.afterEach(releaseAcmeCloudflareTokens);
+
   test("an MCP edit is reviewed and accepted in Studio; an MCP deploy needs an approval, which is single-use", async ({ page, request }) => {
-    // The project (in Acme), Alice's agent token for it, a connected (fake) Cloudflare target, and a base blueprint.
+    // The project (in Acme), Alice's agent token for it, a connected (fake) Cloudflare target, and a base blueprint. The
+    // Cloudflare token is revoked when the test ends, before another spec may expect none.
+    await holdAcmeCloudflareTokens();
     const token = await e2eProjectToken(PROJECT);
     const orgs = (await e2eOwnerApi("/api/orgs")).body.orgs as Array<{ id: string; slug?: string }>;
     const acme = orgs.find((o) => o.slug === "acme") ?? orgs[0]!;

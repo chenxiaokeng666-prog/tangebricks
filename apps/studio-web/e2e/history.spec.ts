@@ -15,6 +15,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { e2eOwnerApi, e2eProjectToken } from "./project-token.ts";
+import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 import { countTells, measureTells } from "./tells.ts";
 
 const API = "http://127.0.0.1:8787";
@@ -100,6 +101,9 @@ async function seed(page: Page): Promise<Seeded> {
   const orgs = (await e2eOwnerApi("/api/orgs", undefined, "GET")).body as { orgs?: Array<{ id: string; slug?: string }> };
   const acme = orgs.orgs?.find((o) => o.slug === "acme") ?? orgs.orgs?.[0];
   expect(acme, "Alice's org").toBeTruthy();
+  // The Cloudflare token lives only for this deploy: saved in its turn, revoked right after (acme-cloudflare-tokens.ts),
+  // so no new Acme project picks it up as its deploy target meanwhile.
+  await holdAcmeCloudflareTokens();
   const saved = await e2eOwnerApi(`/api/orgs/${acme!.id}/cloudflare-tokens/verify-and-save`, {
     token: CF_TOKEN,
     accountName: "E2E Story 8.7 Account",
@@ -122,6 +126,7 @@ async function seed(page: Page): Promise<Seeded> {
   const deployBody = (await deployed.json()) as { deployId?: string; revision?: number };
   expect(deployed.ok, JSON.stringify(deployBody)).toBe(true);
   expect(deployBody.revision).toBe(2);
+  await releaseAcmeCloudflareTokens();
   await new Promise((done) => setTimeout(done, 1_100));
   await humanOps(page, PROJECT, "Add the customers table", [table("h-3", "customers", "email")]);
   seeded = { deployId: String(deployBody.deployId) };
@@ -154,6 +159,9 @@ async function envRevision(page: Page): Promise<number> {
 }
 
 test.describe("Story 8.7: History as one timeline", () => {
+  // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
+  test.afterEach(releaseAcmeCloudflareTokens);
+
   test("one timeline; filter by author; revert to an earlier revision; undo; compare two; the audit log; reload on a row", async ({ page }) => {
     test.setTimeout(180_000);
     await signIn(page, `/p/${PROJECT}/overview`);
