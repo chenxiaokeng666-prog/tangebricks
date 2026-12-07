@@ -694,8 +694,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
               </main>
             </div>
 
-            {/* Collapsible Right Dock */}
-            <RightDock />
+            {/* Collapsible Right Dock. Story 9.3: the Workflows page has its own inspector (src/pages/workflows), so the
+                dock stays off there; it keeps bricks, tables and revisions on the other pages until their epics. */}
+            {activeNav === "workflows" ? null : <RightDock />}
           </div>
         </div>
       </div>

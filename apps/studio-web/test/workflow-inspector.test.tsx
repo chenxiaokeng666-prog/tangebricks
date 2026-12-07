@@ -1,0 +1,368 @@
+// Story 9.3: the Workflows page's inspector replaces RightDock on the canvas. A selected step opens Settings (plain
+// labels, pills from earlier steps with the raw toggle) and Test; edits stay pending with a count, Discard and Save;
+// Save is one commit with the base revision; closing or leaving with edits asks "Discard changes?"; a colliding change
+// shows the conflict card (Keep mine, Use latest); a viewer sees every field disabled with the reason; with the
+// workflow selected, its details show.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StudioApp } from "../src/App.tsx";
+import { INSPECTOR_COPY, choiceWord, humanizeSettingKey, settingCopy } from "../src/copy/inspector.ts";
+import {
+  changedKeys,
+  conflictRows,
+  emptyDraft,
+  mergedData,
+  saveOps,
+  settingError,
+  stepSettingFields,
+  stepTakesSecret,
+  storedValue,
+  upstreamSteps,
+  validNewSettingKey,
+} from "../src/pages/workflows/step-settings.ts";
+import { useStudioStore, type StudioState } from "../src/store.ts";
+import type { BlueprintState, WorkflowDefinition } from "../src/types.ts";
+
+const lowBalance: WorkflowDefinition = {
+  id: "wf-low",
+  name: "Low balance alert",
+  trigger: { kind: "event" },
+  nodes: [
+    { id: "n-trigger", type: "core.brick_event", label: "Wallet changed", data: { entity: "wallets", event: "wallets.record_created" } },
+    { id: "n-if", type: "core.if", label: "If balance is low", data: { operator: "eq" } },
+    { id: "n-send", type: "omnichannel-outbound.send_message", label: "Send message", data: { to: "", body: "" } },
+  ],
+  edges: [
+    { id: "e1", source: "n-trigger", target: "n-if", sourceHandle: "out", targetHandle: "in" },
+    { id: "e2", source: "n-if", target: "n-send", sourceHandle: "true", targetHandle: "in" },
+  ],
+};
+
+const blueprint = (): BlueprintState => ({
+  schemaVersion: 2,
+  project: "acme-saas",
+  identity: "core-auth",
+  bricks: [{ id: "core-auth", config: {} }],
+  entities: [
+    {
+      name: "wallets",
+      workspaceScoped: true,
+      fields: [
+        { name: "owner", type: "string", required: true },
+        { name: "balance", type: "integer", required: true },
+      ],
+    },
+  ],
+  workflows: [lowBalance],
+  secretRefs: [],
+});
+
+function signIn(role: "owner" | "viewer", extra: Record<string, unknown> = {}) {
+  useStudioStore.getState().resetStore({
+    user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
+    orgs: [{ id: "org_1", slug: "acme", name: "Acme", role }],
+    activeOrgId: "org_1",
+    activeProjectId: "acme-saas",
+    projectState: blueprint(),
+    currentRevision: 7,
+    activeNav: "workflows",
+    activeWorkflowId: "wf-low",
+    selection: { kind: "node", id: "n-if", workflowId: "wf-low" },
+    ...extra,
+  });
+}
+
+const inspector = () => screen.getByTestId("step-inspector");
+const setting = (key: string) => document.querySelector<HTMLElement>(`[data-setting="${key}"]`)!;
+const editorOf = (key: string) => setting(key).querySelector<HTMLElement>("[data-slot=expression-editor]")!;
+const footer = () => document.querySelector("[data-slot=inspector] footer");
+
+function typeInto(editor: HTMLElement, text: string) {
+  editor.textContent = text;
+  fireEvent.input(editor);
+}
+
+describe("Step settings (story 9.3)", () => {
+  it("gives settings plain labels and choices words", () => {
+    const fields = stepSettingFields("core.if", { operator: { type: "enum", values: ["eq", "neq", "gt", "lt", "exists"], default: "eq" } }, {});
+    expect(fields.map((f) => [f.key, f.label, f.kind])).toEqual([
+      ["field", "Check this value", "expression"],
+      ["value", "Value", "expression"],
+      ["operator", "Condition", "choice"],
+    ]);
+    expect(fields[2]!.options!.find((o) => o.value === "lt")!.label).toBe("is less than");
+    expect(humanizeSettingKey("intervalMinutes")).toBe("Interval minutes");
+    expect(humanizeSettingKey("api_base_url")).toBe("Api base url");
+    expect(settingCopy("core.mystery", "retryCount").label).toBe("Retry count");
+    expect(choiceWord("operator", "gt")).toBe("is greater than");
+    // A key the data holds that no definition names is a text setting; bookkeeping keys are not settings.
+    const extra = stepSettingFields("core.noop", {}, { note: "hi", lastAuthor: "agent:x", entity: "wallets", _ui: 1 });
+    expect(extra.map((f) => f.key)).toEqual(["note"]);
+  });
+
+  it("stores plain numbers as numbers and checks values in sentences", () => {
+    expect(storedValue({ type: "integer", min: 1, max: 10, default: 1 }, "5")).toBe(5);
+    expect(storedValue({ type: "integer", min: 1, max: 10, default: 1 }, "{{steps.a.output.n}}")).toBe("{{steps.a.output.n}}");
+    expect(storedValue({ type: "string", default: "" }, "50")).toBe("50");
+    expect(settingError({ type: "integer", min: 1, max: 10, default: 1 }, "11", {})).toBe("Enter a whole number from 1 to 10.");
+    expect(settingError({ type: "integer", min: 1, max: 10, default: 1 }, "", {})).toBe(INSPECTOR_COPY.errors.required);
+    expect(settingError({ type: "string", default: "" }, "{{steps.ghost.output.x}}", { a: ["x"] })).toBeTruthy();
+    expect(settingError({ type: "string", default: "" }, "{{steps.a.output.x}}", { a: ["x"] })).toBeUndefined();
+  });
+
+  it("counts only edits that differ, and Save is one update_node plus the secret's binding when it changed", () => {
+    const node = lowBalance.nodes[1]!;
+    const defs = { operator: { type: "enum" as const, values: ["eq", "lt"], default: "eq" }, value: { type: "string" as const, default: "" } };
+    const draft = { ...emptyDraft(node, "wf-low", 7), data: { operator: "eq", value: "50" } };
+    expect(changedKeys(draft, node, defs, "")).toEqual(["value"]);
+    expect(changedKeys({ ...draft, label: "If balance is low" }, node, defs, "")).toEqual(["value"]);
+    expect(changedKeys({ ...draft, label: "Low?" }, node, defs, "")).toEqual(["__label__", "value"]);
+    expect(mergedData(draft, node, defs)).toEqual({ operator: "eq", value: "50" });
+
+    const ops = saveOps({ ...draft, secret: { kind: "saved", handle: "sec_bearer" } }, node, defs, "", 1);
+    expect(ops.map((op) => op.type)).toEqual(["update_node", "bind_secret_ref"]);
+    expect(ops[0]).toMatchObject({ workflowId: "wf-low", nodeId: "n-if", label: "If balance is low", data: { operator: "eq", value: "50" } });
+    expect(ops[1]).toMatchObject({ targetKind: "connection", targetId: "n-if", ref: "sec_bearer" });
+    // The same secret as bound already: no binding op.
+    expect(saveOps({ ...draft, secret: { kind: "saved", handle: "sec_bearer" } }, node, defs, "sec_bearer", 1)).toHaveLength(1);
+    // Clearing the table removes it from the data.
+    const bound = lowBalance.nodes[0]!;
+    expect(mergedData({ ...emptyDraft(bound, "wf-low", 7), data: { entity: null } }, bound, {})).toEqual({ event: "wallets.record_created" });
+  });
+
+  it("lists both versions of what differs for the conflict card, and the picker's tree from earlier steps", () => {
+    expect(conflictRows("core.if", { data: { operator: "lt", value: "50" }, label: "Low?" }, { data: { operator: "gt", value: "50" }, label: "If" })).toEqual([
+      { label: "Name", mine: "Low?", latest: "If" },
+      { label: "Condition", mine: "lt", latest: "gt" },
+    ]);
+    const tree = upstreamSteps(
+      [
+        {
+          node: lowBalance.nodes[0]!,
+          label: "Wallet changed",
+          type: "core.brick_event",
+          role: "trigger",
+          boundEntityName: "wallets",
+          fields: [
+            {
+              nodeId: "n-trigger",
+              nodeLabel: "Wallet changed",
+              nodeType: "core.brick_event",
+              fieldName: "balance",
+              label: "balance",
+              dataType: "number",
+              expression: "{{steps.n-trigger.output.balance}}",
+              sourceKind: "entity-column",
+            },
+          ],
+        },
+      ],
+      () => undefined,
+    );
+    expect(tree).toEqual([{ id: "n-trigger", label: "Wallet changed", fields: [{ path: "steps.n-trigger.output.balance", label: "balance" }] }]);
+    expect(validNewSettingKey("body", ["to"])).toBe(true);
+    expect(validNewSettingKey("to", ["to"])).toBe(false);
+    expect(validNewSettingKey("lastAuthor", [])).toBe(false);
+    expect(stepTakesSecret("core.if")).toBe(false);
+    expect(stepTakesSecret("core.http_request")).toBe(true);
+    expect(stepTakesSecret("omnichannel-outbound.send_message")).toBe(true);
+  });
+});
+
+describe("Workflows page inspector (story 9.3)", () => {
+  let commitOps: ReturnType<typeof vi.fn<StudioState["commitOps"]>>;
+  let resolvePendingConflict: ReturnType<typeof vi.fn<StudioState["resolvePendingConflict"]>>;
+
+  beforeEach(() => {
+    useStudioStore.getState().resetStore();
+    commitOps = vi.fn<StudioState["commitOps"]>(async () => ({
+      ok: true as const,
+      state: useStudioStore.getState().projectState as BlueprintState,
+      revision: 1,
+    }));
+    resolvePendingConflict = vi.fn<StudioState["resolvePendingConflict"]>(async () => ({ ok: true as const }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("replaces RightDock on the canvas: a step opens Settings with plain labels, Test holds the test panel", () => {
+    signIn("owner");
+    render(<StudioApp />);
+    expect(screen.queryByTestId("right-dock")).toBeNull();
+    expect(screen.queryByTestId("right-dock-collapsed")).toBeNull();
+    const panel = document.querySelector<HTMLElement>("[data-slot=inspector]")!;
+    expect(within(panel).getByText("Step · Logic")).toBeTruthy();
+    expect(within(panel).getByRole("heading", { name: "If balance is low" })).toBeTruthy();
+    expect(within(panel).getByRole("tab", { name: "Settings" }).getAttribute("aria-selected")).toBe("true");
+    for (const label of ["Name", "Check this value", "Condition", "Value"]) expect(within(inspector()).getByText(label)).toBeTruthy();
+    // core logic takes no secret; the If's outputs are labelled.
+    expect(screen.queryByTestId("inspector-node-secret-binding")).toBeNull();
+    expect(screen.getByTestId("step-output-true").textContent).toBe("yes");
+    expect(screen.getByTestId("step-output-false").textContent).toBe("no");
+    expect(screen.getByTestId("inspector-node-id").textContent).toBe("n-if");
+
+    fireEvent.click(within(panel).getByRole("tab", { name: "Test" }));
+    expect(within(panel).getByTestId("inspector-test-step-panel")).toBeTruthy();
+  });
+
+  it("inserts a pill from earlier steps, counts the edits, and Save is one commit on the edits' base revision", async () => {
+    signIn("owner");
+    useStudioStore.setState({ commitOps });
+    render(<StudioApp />);
+    expect(footer()).toBeNull();
+
+    // Data from earlier steps: the trigger's table columns, as a tree; Enter on a field inserts its pill.
+    fireEvent.click(within(setting("field")).getByRole("button", { name: "Data from earlier steps" }));
+    const tree = await screen.findByRole("tree", { name: "Upstream fields" });
+    fireEvent.click(within(tree).getByRole("treeitem", { name: "balance" }));
+    const pill = editorOf("field").querySelector("[data-slot=expression-pill]")!;
+    expect(pill.textContent).toBe("balance");
+    expect(pill.getAttribute("data-raw")).toBe("{{steps.n-trigger.output.balance}}");
+    expect(footer()!.textContent).toContain("1 unsaved field");
+
+    // The raw toggle shows the text and back, losing nothing.
+    fireEvent.click(within(setting("field")).getByRole("button", { name: "Edit as text" }));
+    expect((setting("field").querySelector("input") as HTMLInputElement).value).toBe("{{steps.n-trigger.output.balance}}");
+    fireEvent.click(within(setting("field")).getByRole("button", { name: "Show as pills" }));
+    expect(editorOf("field").querySelector("[data-slot=expression-pill]")).not.toBeNull();
+
+    act(() => useStudioStore.setState({ currentRevision: 8 }));
+    typeInto(editorOf("value"), "50");
+    expect(footer()!.textContent).toContain("2 unsaved fields");
+    // The store's dirty target mirrors the edits (and their base), for conflict detection.
+    expect(useStudioStore.getState().dirtyTarget).toMatchObject({ kind: "node", id: "n-if", baseRevision: 7, draftData: { value: "50" } });
+
+    fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
+    const [ops, summary, options] = commitOps.mock.calls[0]!;
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({
+      type: "update_node",
+      workflowId: "wf-low",
+      nodeId: "n-if",
+      label: "If balance is low",
+      data: { operator: "eq", field: "{{steps.n-trigger.output.balance}}", value: "50" },
+    });
+    expect(summary).toBe("Update step If balance is low");
+    expect(options).toEqual({ baseRevision: 7 });
+    await waitFor(() => expect(footer()).toBeNull());
+  });
+
+  it("Discard drops the edits without a commit; closing with edits asks Discard changes? first", async () => {
+    signIn("owner");
+    useStudioStore.setState({ commitOps });
+    render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Discard" }));
+    expect(footer()).toBeNull();
+    expect(editorOf("value").textContent).toBe("");
+    expect(useStudioStore.getState().dirtyTarget).toBeNull();
+
+    typeInto(editorOf("value"), "60");
+    fireEvent.click(screen.getByRole("button", { name: "Close the inspector" }));
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    expect(dialog.textContent).toContain("Discard changes?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(footer()!.textContent).toContain("1 unsaved field");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close the inspector" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(useStudioStore.getState().selection).toBeNull());
+    expect(commitOps).not.toHaveBeenCalled();
+  });
+
+  it("selecting another step with edits asks first; Discard changes goes on to it", async () => {
+    signIn("owner");
+    render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    act(() => useStudioStore.getState().selectItem({ kind: "node", id: "n-send", workflowId: "wf-low" }));
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    expect(dialog.textContent).toContain("1 unsaved field on If balance is low will be lost.");
+    // The selection stays on the edited step until the user decides.
+    expect(useStudioStore.getState().selection).toMatchObject({ id: "n-if" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(useStudioStore.getState().selection).toMatchObject({ id: "n-send" }));
+    expect(within(inspector()).getByText("Send to")).toBeTruthy();
+    expect(within(inspector()).getByText("Message")).toBeTruthy();
+    // A brick action takes a secret.
+    expect(screen.getByTestId("inspector-node-secret-binding")).toBeTruthy();
+  });
+
+  it("shows the conflict card for a colliding change: Keep mine and Use latest resolve it", async () => {
+    signIn("owner");
+    useStudioStore.setState({ resolvePendingConflict });
+    render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    act(() =>
+      useStudioStore.setState({
+        pendingConflict: {
+          targetKind: "node",
+          targetId: "n-if",
+          workflowId: "wf-low",
+          baseRevision: 7,
+          conflictingRevision: 8,
+          conflictingAuthor: { type: "agent", id: "mcp_1", client: "claude-code" },
+          mineData: { operator: "eq", value: "50" },
+          aiData: { operator: "gt", value: "100" },
+          aiState: blueprint(),
+        },
+      }),
+    );
+    const card = document.querySelector<HTMLElement>("[data-slot=conflict-card]")!;
+    expect(card.textContent).toContain("claude-code changed this step while you were editing it.");
+    expect([...card.querySelectorAll("[data-slot=conflict-row]")].map((r) => r.textContent)).toEqual(["Conditioneqgt", "Value50100"]);
+    // Save waits for the choice.
+    expect(
+      within(footer() as HTMLElement)
+        .getByRole("button", { name: "Save" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+
+    fireEvent.click(within(card).getByRole("button", { name: "Keep mine" }));
+    await waitFor(() => expect(resolvePendingConflict).toHaveBeenCalledWith("mine"));
+    await waitFor(() => expect(footer()).toBeNull());
+
+    typeInto(editorOf("value"), "70");
+    act(() =>
+      useStudioStore.setState({
+        pendingConflict: {
+          targetKind: "node",
+          targetId: "n-if",
+          baseRevision: 8,
+          conflictingRevision: 9,
+          conflictingAuthor: { type: "human", id: "usr_1" },
+          mineData: { value: "70" },
+          aiData: { value: "80" },
+          aiState: blueprint(),
+        },
+      }),
+    );
+    const again = document.querySelector<HTMLElement>("[data-slot=conflict-card]")!;
+    expect(again.textContent).toContain("You, in another tab, changed this step");
+    fireEvent.click(within(again).getByRole("button", { name: "Use latest" }));
+    await waitFor(() => expect(resolvePendingConflict).toHaveBeenLastCalledWith("ai"));
+  });
+
+  it("a viewer sees every field disabled with the reason, and no Delete", () => {
+    signIn("viewer");
+    render(<StudioApp />);
+    expect(editorOf("value").getAttribute("aria-disabled")).toBe("true");
+    expect(within(inspector()).getAllByText(/Viewers can't change this project/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /More actions for/ })).toBeNull();
+    expect(footer()).toBeNull();
+  });
+
+  it("with the workflow selected (no step), shows the workflow's details", () => {
+    signIn("owner", { selection: { kind: "workflow", id: "wf-low" } });
+    render(<StudioApp />);
+    const details = screen.getByTestId("inspector-workflow-detail");
+    expect(details.textContent).toContain("Event trigger");
+    expect(details.textContent).toContain("3 steps");
+    expect(details.textContent).toContain("2 connections");
+    expect(details.textContent).toContain("wf-low");
+  });
+});

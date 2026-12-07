@@ -7,8 +7,10 @@ import { useStudioStore } from "../../store.ts";
 import { isTriggerNodeType } from "../../types.ts";
 import type { BlueprintState, WorkflowDefinition } from "../../types.ts";
 import { EmptyState } from "../../ui/empty-state.tsx";
+import { InspectorLayout } from "../../ui/inspector.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { WorkflowHeader } from "./header.tsx";
+import { useWorkflowInspector } from "./inspector.tsx";
 import { workflowTriggerKind } from "./step-face.ts";
 
 // Story 9.1 (EXPERIENCE.md Workflows; AD-1, AD-2, AD-13; the epic's tracer): the Workflows page on the new shell.
@@ -66,6 +68,8 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
 
   const workflows = useMemo(() => canvasWorkflows(projectState, canvasVisualDiff), [projectState, canvasVisualDiff]);
   const state = workflowsPageState({ loaded: projectState !== null, workflows, workflowId, activeWorkflowId, replayed });
+  // Story 9.3: the inspector for the workflow on the canvas (a step's Settings and Test, or the workflow's details).
+  const { inspector, guard } = useWorkflowInspector(state.kind === "canvas" ? state.current : null);
 
   const open = (id: string) => {
     setActiveWorkflowId(id);
@@ -100,30 +104,40 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
 
   const current = state.current;
   return (
-    <div data-testid="workflows-page" data-state={current ? "canvas" : "empty"} data-workflow={current?.id ?? ""} className="flex min-w-0 flex-col gap-4">
-      <WorkflowCanvasView
-        bar={
-          current ? (
-            <WorkflowHeader
-              workflows={state.workflows}
-              current={current}
-              triggerKind={workflowTriggerKind(current, (type) => isTriggerNodeType(type, catalog, projectState?.integrations))}
-              syncStatus={syncStatus}
-              readOnlyReason={edit.allowed ? null : edit.reason}
-              onSelect={open}
-            />
-          ) : null
-        }
-        renderEmpty={(newWorkflow) => (
-          <div data-testid="workflows-empty" className="rounded-md elev-1">
-            <EmptyState
-              title={WORKFLOWS_COPY.emptyTitle}
-              body={WORKFLOWS_COPY.emptyBody}
-              action={{ label: WORKFLOWS_COPY.emptyAction, icon: PlusIcon, onClick: newWorkflow, ...(edit.reason ? { disabledReason: edit.reason } : {}) }}
-            />
-          </div>
-        )}
-      />
+    <div
+      data-testid="workflows-page"
+      data-state={current ? "canvas" : "empty"}
+      data-workflow={current?.id ?? ""}
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <InspectorLayout storageKey="workflows" className="h-full min-h-0" inspector={inspector}>
+        <div data-testid="workflows-content" className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-2">
+          <WorkflowCanvasView
+            bar={
+              current ? (
+                <WorkflowHeader
+                  workflows={state.workflows}
+                  current={current}
+                  triggerKind={workflowTriggerKind(current, (type) => isTriggerNodeType(type, catalog, projectState?.integrations))}
+                  syncStatus={syncStatus}
+                  readOnlyReason={edit.allowed ? null : edit.reason}
+                  onSelect={open}
+                />
+              ) : null
+            }
+            renderEmpty={(newWorkflow) => (
+              <div data-testid="workflows-empty" className="rounded-md elev-1">
+                <EmptyState
+                  title={WORKFLOWS_COPY.emptyTitle}
+                  body={WORKFLOWS_COPY.emptyBody}
+                  action={{ label: WORKFLOWS_COPY.emptyAction, icon: PlusIcon, onClick: newWorkflow, ...(edit.reason ? { disabledReason: edit.reason } : {}) }}
+                />
+              </div>
+            )}
+          />
+        </div>
+      </InspectorLayout>
+      {guard}
     </div>
   );
 }

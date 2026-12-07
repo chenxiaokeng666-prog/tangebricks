@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioShell } from "../src/components/StudioShell.tsx";
+import { SameObjectConflictCard } from "../src/components/HistoryAndLedgerView.tsx";
 import { MAX_UNDO_STACK_DEPTH, useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG, applyStudioOps, computeStudioReadiness, computeStudioValidationIssues, createEmptyBlueprintState } from "../src/types.ts";
 import type { BlueprintState, RevisionSummary } from "../src/types.ts";
@@ -124,10 +125,15 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
     expect(highlighted.getAttribute("data-field-key")).toBe("template");
     expect(screen.getByTestId("inline-issue-badge-node-tpl-1").textContent).toContain("deleted_node");
 
-    // Fix the broken expression in the Inspector and save
-    const tplInput = screen.getByTestId("node-config-input-template");
-    fireEvent.change(tplInput, { target: { value: "Hello valid world" } });
-    fireEvent.click(screen.getByTestId("inspector-node-save"));
+    // Fix the broken expression in the step's inspector (story 9.3: the Workflows page's) and save
+    const tplEditor = highlighted.querySelector<HTMLElement>("[data-slot=expression-editor]")!;
+    tplEditor.textContent = "Hello valid world";
+    fireEvent.input(tplEditor);
+    fireEvent.click(within(document.querySelector<HTMLElement>("[data-slot=inspector] footer")!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(document.querySelector("[data-slot=inspector] footer")).toBeNull());
+    // jsdom gives every element an empty box at 0,0, so the inspector's resize handle would take the next click
+    // anywhere; close the inspector before opening the menu (a browser hit-tests the real handle).
+    act(() => useStudioStore.getState().selectItem(null));
 
     await openEnvironmentMenu();
     await waitFor(() => {
@@ -542,11 +548,10 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
 
     render(<StudioShell />);
 
-    // Human edits the URL field in the Inspector (making node-http-1 dirty)
-    const urlInput = screen.getByTestId("node-config-input-url");
-    fireEvent.change(urlInput, {
-      target: { value: "https://human.example.com/v2" },
-    });
+    // Human edits the URL field in the step's inspector (story 9.3: the Workflows page's), making node-http-1 dirty
+    const urlEditor = document.querySelector<HTMLElement>('[data-setting="url"] [data-slot=expression-editor]')!;
+    urlEditor.textContent = "https://human.example.com/v2";
+    fireEvent.input(urlEditor);
 
     expect(useStudioStore.getState().dirtyTarget?.id).toBe("node-http-1");
 
@@ -574,7 +579,17 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
       ],
     });
 
-    // Conflict Card appears in the Inspector with Human vs AI values
+    // The conflict card appears in the step's inspector with both versions, Keep mine and Use latest
+    await waitFor(() => expect(document.querySelector("[data-slot=conflict-card]")).not.toBeNull());
+    const stepCard = document.querySelector<HTMLElement>("[data-slot=conflict-card]")!;
+    expect(stepCard.textContent).toContain("claude-code changed this step while you were editing it.");
+    expect(stepCard.textContent).toContain("https://human.example.com/v2");
+    expect(stepCard.textContent).toContain("https://ai.example.com/v2");
+    expect(within(stepCard).getByRole("button", { name: "Keep mine" })).toBeTruthy();
+    expect(within(stepCard).getByRole("button", { name: "Use latest" })).toBeTruthy();
+
+    // History's conflict card keeps the field-by-field merge for the same conflict
+    render(<SameObjectConflictCard />);
     const conflictCard = await screen.findByTestId("same-object-conflict-card");
     expect(conflictCard.textContent).toContain("https://human.example.com/v2");
     expect(conflictCard.textContent).toContain("https://ai.example.com/v2");

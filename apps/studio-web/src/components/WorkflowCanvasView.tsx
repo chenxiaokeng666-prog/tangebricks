@@ -612,7 +612,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     (nodeId: string) => {
       handleActivateStep(nodeId, false);
       setTimeout(() => {
-        document.querySelector<HTMLElement>('[data-testid="inspector-node-tab-params"], [data-testid="inspector-node-label-input"]')?.focus();
+        // Story 9.3: Enter opens the step's inspector and moves focus into it.
+        document.querySelector<HTMLElement>("[data-slot=inspector]")?.focus();
       }, 0);
     },
     [handleActivateStep],

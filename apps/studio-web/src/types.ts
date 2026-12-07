@@ -34,7 +34,7 @@ import type {
 import catalogDataJson from "./catalog-data.json";
 import presetsDataJson from "./presets-data.json";
 
-export { extractStepExpressionPills, validateStepExpression };
+export { validateStepExpression };
 export function semanticHash(state: BlueprintState): string {
   return canonicalSemanticHash(normalizeBlueprintState(state as CanonicalBlueprintState));
 }

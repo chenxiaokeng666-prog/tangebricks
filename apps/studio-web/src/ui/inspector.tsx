@@ -161,6 +161,8 @@ export interface InspectorProps {
   onClose: () => void;
   /** Throws the unsaved edits away; called before `onClose` when the user discards. */
   onDiscard?: () => void;
+  /** Story 9.3: the footer also offers Discard beside Save (it calls `onDiscard` and keeps the inspector open). */
+  showDiscard?: boolean;
   /** The selected item: focus returns to it when the inspector closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
   /**
@@ -188,6 +190,7 @@ export function Inspector({
   saveDisabledReason,
   onClose,
   onDiscard,
+  showDiscard = false,
   returnFocusRef,
   handleRef,
 }: InspectorProps) {
@@ -325,6 +328,11 @@ export function Inspector({
           <span role="status" className="min-w-0 truncate type-caption text-text-secondary tabular-nums">
             {fields}
           </span>
+          {showDiscard && onDiscard ? (
+            <Button variant="ghost" className="ml-auto" disabled={saving} disabledReason="Saving" onClick={saving ? undefined : onDiscard}>
+              Discard
+            </Button>
+          ) : null}
           <Button
             variant="primary"
             loading={saving}

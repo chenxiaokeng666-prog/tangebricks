@@ -116,7 +116,7 @@ describe("Story 2.5: Read-only @xyflow/react Workflow Canvas", () => {
     expect(screen.getByTestId("workflow-trigger-tag").textContent).toBe("Schedule trigger");
   });
 
-  it("3. opens the Right Dock Node Inspector on node click or Enter key and toggles Accessible Outline View (AC 3)", () => {
+  it("3. opens the step's inspector on node click or Enter key and toggles Accessible Outline View (AC 3; story 9.3: the page's inspector)", () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
       orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
@@ -127,15 +127,15 @@ describe("Story 2.5: Read-only @xyflow/react Workflow Canvas", () => {
 
     render(<StudioApp />);
 
-    // Press Enter on focused node n-transform -> opens Node Inspector with incoming & outgoing edges
+    // Press Enter on focused node n-transform -> opens its inspector, with the steps it runs after and before
     const transformNode = screen.getByTestId("canvas-node-n-transform");
     fireEvent.keyDown(transformNode, { key: "Enter" });
 
-    expect(screen.getByTestId("inspector-node-detail")).toBeDefined();
+    expect(screen.getByTestId("step-inspector").getAttribute("data-step")).toBe("n-transform");
     expect(screen.getByTestId("inspector-node-id").textContent).toBe("n-transform");
     expect(screen.getByTestId("inspector-node-type").textContent).toBe("transform.pick");
-    expect(screen.getByTestId("inspector-node-incoming").textContent).toContain("n-start.out → in");
-    expect(screen.getByTestId("inspector-node-outgoing").textContent).toContain("out → n-credit.in");
+    expect(screen.getByTestId("inspector-node-incoming").textContent).toContain("Webhook Received");
+    expect(screen.getByTestId("inspector-node-outgoing").textContent).toContain("Add Wallet Credits");
 
     // Toggle Accessible Outline View
     fireEvent.click(screen.getByTestId("workflow-outline-toggle"));
