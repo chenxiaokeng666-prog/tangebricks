@@ -556,6 +556,13 @@ export interface TestStepResponse {
   nodeId: string;
   nodeType: string;
   status: "succeeded" | "failed";
+  /**
+   * Story 9.2: "dry" when the step is a brick action that was tested without running: `output.out` holds what it would
+   * do (summary, wouldDo, note) and `sent` is false. "run" when the step really ran.
+   */
+  mode?: "run" | "dry";
+  /** Present, and always false, for a dry step: nothing was sent. */
+  sent?: false;
   durationMs: number;
   inputPreview: string;
   outputPreview: string;
@@ -624,6 +631,12 @@ export interface WorkflowRunApiResponse {
   env?: "preview" | "production";
   status: "queued" | "running" | "succeeded" | "failed";
   runStatus?: "succeeded" | "failed";
+  /** Story 9.2: "test" for a test run (brick actions checked and described, not sent), "run" for a real run. */
+  mode?: "run" | "test";
+  /** Story 9.2: the steps of a test run whose action was not run (each step's output says `sent: false`). */
+  notSent?: string[];
+  /** Story 9.2, test runs only: each failed step's error as what happened, why and what to do. */
+  stepErrors?: Record<string, TestStepStructuredError>;
   durationMs: number;
   outputs: Record<string, Record<string, unknown>>;
   failed: Record<string, string>;
@@ -640,6 +653,8 @@ export interface TriggerWorkflowRunInput {
   workspaceId?: string;
   triggerType?: string;
   usePinnedOutputs?: boolean;
+  /** Story 9.2: "test" runs the workflow as a test (brick actions are not sent); absent or "run" is a real run. */
+  mode?: "run" | "test";
 }
 
 export async function triggerWorkflowRun(project: string, workflowId: string, body: TriggerWorkflowRunInput = {}): Promise<WorkflowRunApiResponse> {

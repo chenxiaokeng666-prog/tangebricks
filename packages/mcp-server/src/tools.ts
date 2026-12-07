@@ -1857,6 +1857,9 @@ const testWorkflow: Tool = {
           triggerPayload: args.input ?? {},
           usePinnedOutputs: args.usePinnedOutputs ?? false,
           env: "preview",
+          // Story 9.2: a whole-workflow test is a test run, so brick actions are checked and described, never sent
+          // (`mode: "test"`, `notSent` and each step's `sent: false` pass through below). Test Step is always a test.
+          ...(args.nodeId ? {} : { mode: "test" }),
         }),
       });
       const payload = (await res.json()) as Record<string, unknown>;

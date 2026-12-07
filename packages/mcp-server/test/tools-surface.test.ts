@@ -642,4 +642,59 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
     expect(mcpLogs.items[0]?.message).toBe("Order processed in preview");
     expect(mcpLogs.items[0]?.message).toBe(httpLogs.logs[0]?.message);
   });
+
+  it("story 9.2: test_workflow is a test run, so a brick step says what it would send and is marked not sent", async () => {
+    const project = `mcp-dry-${crypto.randomUUID().slice(0, 8)}`;
+    const setup = await callStudioMcp("apply_ops", {
+      project,
+      expectedRev: 0,
+      mode: "apply",
+      ops: [
+        { opId: "d1", type: "enable_brick", brickId: "multi-workspace" },
+        { opId: "d2", type: "enable_brick", brickId: "omnichannel-outbound" },
+        {
+          opId: "d3",
+          type: "add_workflow",
+          workflow: {
+            id: "wf_alert",
+            name: "Low balance alert",
+            trigger: "core.brick_event",
+            nodes: [
+              { id: "trig", type: "core.brick_event", data: {} },
+              { id: "check", type: "core.if", data: { field: "balance", operator: "lt", value: 50 } },
+              { id: "send", type: "omnichannel-outbound.send_message", data: { channel: "email" } },
+            ],
+            edges: [
+              { id: "e1", source: "trig", sourceHandle: "out", target: "check", targetHandle: "in" },
+              { id: "e2", source: "check", sourceHandle: "true", target: "send", targetHandle: "in" },
+            ],
+          },
+        },
+      ],
+    });
+    expect(setup.isError, setup.text).toBe(false);
+
+    const reply = await callStudioMcp("test_workflow", {
+      project,
+      workflowId: "wf_alert",
+      input: { balance: 20, recipient: "priya@example.com", body: "Your balance is below 50 credits." },
+    });
+    expect(reply.isError, reply.text).toBe(false);
+    const run = reply.json<{
+      status: string;
+      mode: string;
+      triggerType: string;
+      notSent: string[];
+      outputs: Record<string, { out?: Record<string, unknown> }>;
+    }>();
+    expect(run.status).toBe("succeeded");
+    expect(run.mode).toBe("test");
+    expect(run.triggerType).toBe("test");
+    expect(run.notSent).toEqual(["send"]);
+    expect(run.outputs.send?.out).toMatchObject({
+      sent: false,
+      mode: "dry",
+      wouldDo: { channel: "email", recipient: "priya@example.com", body: "Your balance is below 50 credits." },
+    });
+  });
 });

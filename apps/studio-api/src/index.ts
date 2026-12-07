@@ -7288,6 +7288,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       pxEnv: targetEnv,
       telemetrySecret,
       secretValues,
+      // Story 9.2: Test Step is always a test, so a brick action with no executor is checked and described
+      // (`mode: "dry"`, `sent: false`) instead of failing NOT_CONFIGURED. Nothing is sent.
+      dryBrickActions: true,
     });
 
     if (!previewRes) {
@@ -7347,6 +7350,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         workflowId,
         nodeId,
         rehearsal: true,
+        mode: resultBody.mode,
+        ...(resultBody.mode === "dry" ? { sent: false } : {}),
         ...(resolved.caller.author.client ? { client: resolved.caller.author.client } : {}),
       },
     });
@@ -7396,6 +7401,24 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const targetEnv = typeof rawBody.env === "string" && (rawBody.env === "preview" || rawBody.env === "production") ? rawBody.env : "preview";
+
+    // Story 9.2: `mode: "test"` asks for a test run (brick actions are checked and described, never sent); absent or
+    // "run" is a real run, unchanged. Only preview can be tested.
+    if (rawBody.mode !== undefined && rawBody.mode !== "run" && rawBody.mode !== "test") {
+      return c.json({ error: { code: "INVALID_REQUEST", message: 'mode must be "run" or "test"' } }, 400);
+    }
+    const testMode = rawBody.mode === "test";
+    if (testMode && targetEnv === "production") {
+      return c.json(
+        {
+          error: {
+            code: "REHEARSAL_FORBIDDEN_IN_PRODUCTION",
+            message: "A test run targets the preview environment only and is forbidden against production.",
+          },
+        },
+        403,
+      );
+    }
 
     const stub = getBlueprintStub(c.env, project);
     const stateRes = await stub.fetch(`http://blueprint-do/state?project=${encodeURIComponent(project)}`, { method: "GET" });
@@ -7559,7 +7582,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       project,
       workflowId,
       revision: projectState.revision,
-      triggerType: typeof rawBody.triggerType === "string" ? rawBody.triggerType : "manual",
+      triggerType: testMode ? "test" : typeof rawBody.triggerType === "string" ? rawBody.triggerType : "manual",
       triggerPayload,
       workspaceId: runWorkspace.workspaceId,
       ...(usePinnedOutputs ? { usePinnedOutputs: true, pinnedOutputs: pinnedOutputsMap } : {}),
@@ -7603,6 +7626,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       telemetryWebhookSecret: await requireProjectSecret(c.env, project, "telemetry-webhook"),
       telemetryWebhookFetcher: async (input, init) => app.fetch(new Request(input, init), c.env),
       secretValues,
+      ...(testMode ? { testMode: true } : {}),
     });
 
     if (!workerRes) {
@@ -7642,12 +7666,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       actorType: resolved.caller.author.type,
       actorId: resolved.caller.author.id,
       action: "workflow.run",
-      status: String(resultBody.status) === "failed" ? "failed" : "succeeded",
+      // The run's own outcome (`status` is always "queued" on this response).
+      status: resultBody.runStatus === "failed" ? "failed" : "succeeded",
       details: {
         runId: resultBody.runId,
         workflowId,
         revision: projectState.revision,
         env: targetEnv,
+        mode: resultBody.mode,
+        ...(resultBody.mode === "test" ? { notSent: resultBody.notSent } : {}),
         ...(resolved.caller.author.client ? { client: resolved.caller.author.client } : {}),
       },
     });
