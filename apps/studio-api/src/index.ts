@@ -378,6 +378,7 @@ import {
   handleStepRehearsalRequest,
   handleWorkflowRerunRequest,
   handleWorkflowRunRequest,
+  isDryRunOutput,
   isTenantWorkspaceId,
   normalizeNodePortOutput,
   unsealConnectionCredentials,
@@ -7226,7 +7227,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       const incomingEdge = (workflow.edges ?? []).find((e) => e.target === nodeId);
       if (incomingEdge) {
         const pinnedUpstream = workflowPins[incomingEdge.source];
-        if (pinnedUpstream !== undefined) {
+        if (pinnedUpstream !== undefined && !isDryRunOutput(pinnedUpstream.output)) {
           effectiveInput = pinnedUpstream.output;
         } else {
           await ensureTelemetryTables(db);
@@ -7238,7 +7239,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             .first<{ output_preview: string }>();
           if (lastUpstreamRow?.output_preview) {
             try {
-              effectiveInput = JSON.parse(lastUpstreamRow.output_preview);
+              const recorded: unknown = JSON.parse(lastUpstreamRow.output_preview);
+              // Story 9.2: a dry output (not sent) is never used as real upstream data.
+              effectiveInput = isDryRunOutput(recorded) ? undefined : recorded;
             } catch {
               effectiveInput = {};
             }
@@ -7249,6 +7252,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const mergedUpstreamSteps: Record<string, Record<string, unknown>> = {};
     for (const [pinnedNodeId, pinRec] of Object.entries(workflowPins)) {
+      if (isDryRunOutput(pinRec.output)) continue;
       mergedUpstreamSteps[pinnedNodeId] = normalizeNodePortOutput(pinRec.output);
     }
     if (typeof rawBody.upstreamSteps === "object" && rawBody.upstreamSteps !== null && !Array.isArray(rawBody.upstreamSteps)) {
@@ -7288,6 +7292,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       pxEnv: targetEnv,
       telemetrySecret,
       secretValues,
+      // Story 9.2: Test Step is always a test, so a brick action with no executor is checked and described
+      // (`mode: "dry"`, `sent: false`) instead of failing NOT_CONFIGURED. Nothing is sent.
+      dryBrickActions: true,
     });
 
     if (!previewRes) {
@@ -7347,6 +7354,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         workflowId,
         nodeId,
         rehearsal: true,
+        mode: resultBody.mode,
+        ...(resultBody.mode === "dry" ? { sent: false } : {}),
         ...(resolved.caller.author.client ? { client: resolved.caller.author.client } : {}),
       },
     });
@@ -7396,6 +7405,28 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const targetEnv = typeof rawBody.env === "string" && (rawBody.env === "preview" || rawBody.env === "production") ? rawBody.env : "preview";
+
+    // Story 9.2: `mode: "test"` asks for a test run (brick actions are checked and described, never sent); absent or
+    // "run" is a real run, unchanged. Only preview can be tested.
+    if (rawBody.mode !== undefined && rawBody.mode !== "run" && rawBody.mode !== "test") {
+      return c.json({ error: { code: "INVALID_REQUEST", message: 'mode must be "run" or "test"' } }, 400);
+    }
+    const testMode = rawBody.mode === "test";
+    // "test" is reserved for test runs: a real run may not record itself as one.
+    if (!testMode && rawBody.triggerType === "test") {
+      return c.json({ error: { code: "INVALID_REQUEST", message: 'triggerType "test" is reserved for test runs (mode: "test")' } }, 400);
+    }
+    if (testMode && targetEnv === "production") {
+      return c.json(
+        {
+          error: {
+            code: "REHEARSAL_FORBIDDEN_IN_PRODUCTION",
+            message: "A test run targets the preview environment only and is forbidden against production.",
+          },
+        },
+        403,
+      );
+    }
 
     const stub = getBlueprintStub(c.env, project);
     const stateRes = await stub.fetch(`http://blueprint-do/state?project=${encodeURIComponent(project)}`, { method: "GET" });
@@ -7545,11 +7576,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (usePinnedOutputs) {
       const storedPins = projectState.pinnedOutputs?.[workflowId] ?? {};
       for (const [pNodeId, pinRec] of Object.entries(storedPins)) {
-        pinnedOutputsMap[pNodeId] = (pinRec as { output?: unknown }).output;
+        const pinned = (pinRec as { output?: unknown }).output;
+        // Story 9.2: a dry output pinned before this check is never used as real upstream data.
+        if (!isDryRunOutput(pinned)) pinnedOutputsMap[pNodeId] = pinned;
       }
       if (typeof rawBody.pinnedOutputs === "object" && rawBody.pinnedOutputs !== null && !Array.isArray(rawBody.pinnedOutputs)) {
         for (const [pNodeId, pVal] of Object.entries(rawBody.pinnedOutputs as Record<string, unknown>)) {
-          pinnedOutputsMap[pNodeId] = pVal;
+          if (!isDryRunOutput(pVal)) pinnedOutputsMap[pNodeId] = pVal;
         }
       }
     }
@@ -7559,7 +7592,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       project,
       workflowId,
       revision: projectState.revision,
-      triggerType: typeof rawBody.triggerType === "string" ? rawBody.triggerType : "manual",
+      triggerType: testMode ? "test" : typeof rawBody.triggerType === "string" ? rawBody.triggerType : "manual",
       triggerPayload,
       workspaceId: runWorkspace.workspaceId,
       ...(usePinnedOutputs ? { usePinnedOutputs: true, pinnedOutputs: pinnedOutputsMap } : {}),
@@ -7603,6 +7636,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       telemetryWebhookSecret: await requireProjectSecret(c.env, project, "telemetry-webhook"),
       telemetryWebhookFetcher: async (input, init) => app.fetch(new Request(input, init), c.env),
       secretValues,
+      ...(testMode ? { testMode: true } : {}),
     });
 
     if (!workerRes) {
@@ -7642,12 +7676,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       actorType: resolved.caller.author.type,
       actorId: resolved.caller.author.id,
       action: "workflow.run",
-      status: String(resultBody.status) === "failed" ? "failed" : "succeeded",
+      // The run's own outcome (`status` is always "queued" on this response).
+      status: resultBody.runStatus === "failed" ? "failed" : "succeeded",
       details: {
         runId: resultBody.runId,
         workflowId,
         revision: projectState.revision,
         env: targetEnv,
+        mode: resultBody.mode,
+        ...(resultBody.mode === "test" ? { notSent: resultBody.notSent, notRun: resultBody.notRun, sentForReal: resultBody.sentForReal } : {}),
         ...(resolved.caller.author.client ? { client: resolved.caller.author.client } : {}),
       },
     });
@@ -8010,6 +8047,18 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const rawOutput = rawBody.output !== undefined ? rawBody.output : rawBody;
+    // Story 9.2: a dry output (a brick step tested without sending) is not real data, so it cannot be pinned.
+    if (isDryRunOutput(rawOutput)) {
+      return c.json(
+        {
+          error: {
+            code: "DRY_OUTPUT_NOT_PINNABLE",
+            message: "This output comes from a test that did not send anything, so it cannot be pinned as real data.",
+          },
+        },
+        422,
+      );
+    }
     const redactedOutput = redactTelemetryPayload(rawOutput, {
       secretValues,
     });
@@ -8145,6 +8194,19 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           },
         },
         404,
+      );
+    }
+
+    // Story 9.2: a test run's brick steps were never sent, so its outputs are not real data to rerun from.
+    if (sourceRun.triggerType === "test") {
+      return c.json(
+        {
+          error: {
+            code: "TEST_RUN_NOT_RERUNNABLE",
+            message: `Run "${sourceRunId}" was a test run: its brick steps were not sent, so it cannot be rerun from a step. Run the workflow instead.`,
+          },
+        },
+        409,
       );
     }
 

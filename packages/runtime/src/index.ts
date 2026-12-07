@@ -28,6 +28,7 @@ import type {
   ParseRetryDelayResult,
 } from "./integration-executor.ts";
 import { createHardenedFetch, isPrivateAddress } from "./egress.ts";
+import { markNotConfiguredExecutor } from "./not-configured-executor.ts";
 import type { EgressPolicy } from "./egress.ts";
 import {
   PX_CONNECTIONS_MIGRATION_SQL,
@@ -116,6 +117,18 @@ export {
 export type { Graph, RunGraphOptions, RunResult, RunStep, StepRetryPolicy, TelemetryRunOptions } from "./run.ts";
 export { parseDurationMs, stepPolicyFor } from "./step-policy.ts";
 export type { StepPolicy } from "./step-policy.ts";
+export {
+  DRY_RUN_NOTE,
+  DryRunInputError,
+  NOT_RUN_REASON,
+  createDryRunTracker,
+  isDryRunExecutor,
+  isDryRunOutput,
+  previewBrickAction,
+  withDryBrickActions,
+} from "./dry-run.ts";
+export type { DryRunStepOutput, DryRunTracker } from "./dry-run.ts";
+export { isNotConfiguredExecutor } from "./not-configured-executor.ts";
 export {
   StepRehearsalRequestSchema,
   UpstreamOutputUnavailableError,
@@ -380,18 +393,11 @@ export function assertNoPlaceholderExecutors(executors: Executors, environment: 
   }
 }
 
-const notConfiguredExecutorFns = new WeakSet<object>();
-
-/** True when `fn` is the explicit NOT_CONFIGURED executor wired for a brick node with no real executor. */
-export function isNotConfiguredExecutor(fn: unknown): boolean {
-  return typeof fn === "function" && notConfiguredExecutorFns.has(fn);
-}
-
 function notConfiguredBrickExecutor(nodeType: string, packageName: string): Executor {
   const fn: Executor = async (ctx) => {
     throw new NotConfiguredError(`${nodeType} (${ctx.nodeId}): no executor is configured for this brick action (package ${packageName}); nothing was done.`);
   };
-  notConfiguredExecutorFns.add(fn);
+  markNotConfiguredExecutor(fn);
   return fn;
 }
 

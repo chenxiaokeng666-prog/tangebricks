@@ -1857,6 +1857,9 @@ const testWorkflow: Tool = {
           triggerPayload: args.input ?? {},
           usePinnedOutputs: args.usePinnedOutputs ?? false,
           env: "preview",
+          // Story 9.2: a whole-workflow test is a test run, so brick actions are checked and described, never sent
+          // (`mode: "test"`, `notSent` and each step's `sent: false` pass through below). Test Step is always a test.
+          ...(args.nodeId ? {} : { mode: "test" }),
         }),
       });
       const payload = (await res.json()) as Record<string, unknown>;
@@ -1896,10 +1899,18 @@ const testWorkflow: Tool = {
           stepIssues.push(actionable);
         }
       }
+      // Story 9.2: a test run never reads as a plain success: brick steps were not sent, and its summary says so.
+      const testRun = payload.mode === "test";
+      const countOf = (key: string): number => (Array.isArray(payload[key]) ? (payload[key] as unknown[]).length : 0);
       return ok(
         scrubMcpSecrets({
           ...payload,
-          status: resolvedStatus,
+          status: testRun ? (resolvedStatus === "failed" ? "failed" : "tested") : resolvedStatus,
+          ...(testRun
+            ? {
+                summary: `Test run: ${countOf("notSent")} steps not sent, ${countOf("notRun")} not run, ${countOf("sentForReal")} sent for real`,
+              }
+            : {}),
           issues: stepIssues,
         }),
       );
