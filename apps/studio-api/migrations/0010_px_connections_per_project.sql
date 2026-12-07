@@ -5,6 +5,8 @@
 -- The table may not exist yet (Studio also creates it lazily, see ensureStudioD1Schema), so the earlier shape is created
 -- first when it is missing; the copy then moves zero rows. The column set below is the one canonical shape (also in
 -- apps/studio-api/src/blueprint-do.ts and packages/runtime/src/connections.ts).
+--
+-- Safe to re-run after a partial apply: the new table is kept if it exists and the copy skips rows already copied.
 
 CREATE TABLE IF NOT EXISTS px_connections (
   ref TEXT PRIMARY KEY,
@@ -25,9 +27,7 @@ CREATE TABLE IF NOT EXISTS px_connections (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-DROP TABLE IF EXISTS px_connections_0010;
-
-CREATE TABLE px_connections_0010 (
+CREATE TABLE IF NOT EXISTS px_connections_0010 (
   ref TEXT NOT NULL,
   project_id TEXT NOT NULL DEFAULT 'default',
   env_name TEXT NOT NULL DEFAULT 'preview',
@@ -47,7 +47,7 @@ CREATE TABLE px_connections_0010 (
   PRIMARY KEY (project_id, ref)
 );
 
-INSERT INTO px_connections_0010 (
+INSERT OR IGNORE INTO px_connections_0010 (
   ref, project_id, env_name, workspace_id, app, auth_type, label, scopes_json, ciphertext_b64, iv_b64, key_hint, status,
   expires_at, refresh_lock_until, last_checked_at, updated_at
 )
