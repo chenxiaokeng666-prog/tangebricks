@@ -76,6 +76,7 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   PROJECT_STILL_EXISTS: { sentence: "That project still exists, so its data was kept.", fix: "Reload the page." },
   PURGE_FAILED: { sentence: "The project's data couldn't be cleared.", fix: "Try again in a moment." },
   INVALID_PROJECT_SLUG: { sentence: "That project name isn't valid.", fix: "Use lowercase letters, numbers and dashes." },
+  PROJECT_SLUG_RESERVED: { sentence: "That project name is reserved.", fix: "Choose another name." },
   PROJECT_NOT_READY: { sentence: "The project still has issues to fix.", fix: "Open Needs attention on Overview and fix each one." },
   UNKNOWN_TEMPLATE: { sentence: "That template doesn't exist any more.", fix: "Pick another template." },
   NOT_CONFIGURED: { sentence: "This part of Studio isn't set up on this server.", fix: "Ask the person who runs this Studio to set it up." },
@@ -211,7 +212,6 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   SECRET_NOT_FOUND: { sentence: "That secret doesn't exist.", fix: "Add it in Connections." },
   INVALID_SECRET_REF: { sentence: "That secret name isn't valid.", fix: "Use capital letters, numbers and underscores." },
   CONNECTION_NOT_FOUND: { sentence: "That connection doesn't exist.", fix: "Set it up in Connections." },
-  CONNECTION_REF_IN_USE: { sentence: "Steps still use that connection.", fix: "Change those steps first, then remove it." },
 
   // Data, records and ledgers
   PRODUCTION_DATA_WRITE_FORBIDDEN: { sentence: "Records in production can't be edited here.", fix: "Switch to preview to edit records." },

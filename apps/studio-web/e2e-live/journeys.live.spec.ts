@@ -226,9 +226,8 @@ test("J3 on the deployed Studio: the agent's suggestion is accepted in the Inbox
   const secret = await page.request.post(`/api/projects/${project}/secrets`, {
     headers: { origin },
     data: {
-      // Connection refs are unique across the whole Studio (px_connections is keyed by ref alone), so the ref the deploy
-      // plan's inline save would use, sec_better_auth_secret, is refused (CONNECTION_REF_IN_USE) for every project after
-      // the first; this run's own ref avoids that.
+      // Connection refs are per project, so the deploy plan's default ref (sec_better_auth_secret) would work too; the
+      // run-specific ref just keeps each run's secret easy to tell apart.
       ref: `sec_better_auth_secret_${project.replace(/-/g, "_")}`,
       kind: "brick_secret",
       label: "BETTER_AUTH_SECRET",

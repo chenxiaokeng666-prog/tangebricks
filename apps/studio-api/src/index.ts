@@ -1490,31 +1490,6 @@ function createOrgScopedBlueprintClient(env: StudioApiEnv, orgId: string, role: 
   };
 }
 
-/**
- * `px_connections` is keyed by `ref` alone, so a ref held by one project must never be written by another (story 16):
- * the write is refused with 409 instead of overwriting (or silently skipping) the other project's credentials.
- */
-class ConnectionRefConflictError extends Error {
-  readonly ref: string;
-  constructor(ref: string) {
-    super(`Connection ref "${ref}" is already used by another project; choose a different ref`);
-    this.name = "ConnectionRefConflictError";
-    this.ref = ref;
-  }
-}
-
-async function assertConnectionRefFree(envDb: D1Like, ref: string, project: string): Promise<void> {
-  await ensureConnectionsTable(envDb);
-  const row = await envDb.prepare("SELECT project_id FROM px_connections WHERE ref = ? LIMIT 1").bind(ref).first<{ project_id: string }>();
-  if (row && row.project_id !== project) throw new ConnectionRefConflictError(ref);
-}
-
-/** After the guarded upsert: the row for `ref` must now be this project's, else another project took it in between. */
-async function assertConnectionRefOwned(envDb: D1Like, ref: string, project: string): Promise<void> {
-  const row = await envDb.prepare("SELECT project_id FROM px_connections WHERE ref = ? LIMIT 1").bind(ref).first<{ project_id: string }>();
-  if (!row || row.project_id !== project) throw new ConnectionRefConflictError(ref);
-}
-
 /** Routes authenticated by their own signature (HMAC), not by a session cookie: exempt from the CSRF Origin check. */
 const STUDIO_SIGNED_INGRESS_PATHS: ReadonlyArray<string | RegExp> = [
   "/api/webhooks/in/",
@@ -1600,9 +1575,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   });
 
   app.onError((err, c) => {
-    if (err instanceof ConnectionRefConflictError) {
-      return c.json({ error: { code: "CONNECTION_REF_IN_USE", message: err.message } }, 409);
-    }
     if (typeof (err as { getResponse?: unknown }).getResponse === "function") {
       return (err as unknown as { getResponse: () => Response }).getResponse();
     }
@@ -4949,7 +4921,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Also seal into Case A px_connections (environment D1) and record non-secret metadata in studio_connections_metadata
     const envDb = c.env.DB ?? db;
     const authType = parsedBody.data.kind === "webhook_secret" ? "webhook-secret" : "api-key";
-    await assertConnectionRefFree(envDb, parsedBody.data.ref, project);
     await upsertSealedConnection(
       envDb,
       {
@@ -4970,7 +4941,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       },
       connKeySecret,
     );
-    await assertConnectionRefOwned(envDb, parsedBody.data.ref, project);
 
     await db
       .prepare(
@@ -5573,7 +5543,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const connKeySecret = c.env.PX_CONN_KEY ?? c.env.PX_VAULT_KEY ?? c.env.BETTER_AUTH_SECRET;
     const envDb = c.env.DB ?? db;
 
-    await assertConnectionRefFree(envDb, stateRow.ref, stateRow.project_id);
     const sealedMeta = await upsertSealedConnection(
       envDb,
       {
@@ -5598,7 +5567,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       },
       connKeySecret,
     );
-    await assertConnectionRefOwned(envDb, stateRow.ref, stateRow.project_id);
 
     const connId = `conn_${stateRow.project_id}_${stateRow.ref}`;
     await db
@@ -6039,7 +6007,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const envDb = c.env.DB ?? db;
     const label = data.label ?? `${data.app} (${data.authType})`;
 
-    await assertConnectionRefFree(envDb, data.ref, project);
     const sealedMeta = await upsertSealedConnection(
       envDb,
       {
@@ -6058,7 +6025,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       },
       connKeySecret,
     );
-    await assertConnectionRefOwned(envDb, data.ref, project);
 
     const connId = `conn_${project}_${data.ref}`;
     await db
@@ -6335,14 +6301,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         env_name: string;
       }>();
 
-    // Story 16: a ref held by another project is not this project's connection to update.
-    if (!existing) {
-      const foreign = await envDb.prepare("SELECT project_id FROM px_connections WHERE ref = ? LIMIT 1").bind(ref).first<{ project_id: string }>();
-      if (foreign) {
-        return c.json({ error: { code: "CONNECTION_NOT_FOUND", message: `Connection "${ref}" not found` } }, 404);
-      }
-    }
-
     const appSlug = (typeof rawBody.app === "string" && rawBody.app.trim() ? rawBody.app.trim() : existing?.app) ?? "custom";
     const authType = (typeof rawBody.authType === "string" && rawBody.authType.trim() ? rawBody.authType.trim() : existing?.auth_type) ?? "oauth2";
 
@@ -6350,6 +6308,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const connKeySecret = c.env.PX_CONN_KEY ?? c.env.PX_VAULT_KEY ?? c.env.BETTER_AUTH_SECRET;
 
     if (typeof rawBody.value === "string" || typeof rawBody.credentials === "object") {
+      // New credentials replace this project's own connection; a ref this project does not hold is not found here.
+      if (!existing) {
+        return c.json({ error: { code: "CONNECTION_NOT_FOUND", message: `Connection "${ref}" not found` } }, 404);
+      }
       const valStr = typeof rawBody.value === "string" ? rawBody.value : "";
       const creds: Record<string, unknown> =
         typeof rawBody.credentials === "object" && rawBody.credentials !== null
@@ -6369,7 +6331,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       } catch {
         scopes = [];
       }
-      await assertConnectionRefFree(envDb, ref, project);
       const sealedMeta = await upsertSealedConnection(
         envDb,
         {
@@ -6388,7 +6349,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         },
         connKeySecret,
       );
-      await assertConnectionRefOwned(envDb, ref, project);
       await db
         .prepare(
           "UPDATE studio_connections_metadata SET status = 'connected', expires_at = ?, last_checked_at = ?, key_hint = ?, updated_at = ? WHERE project_id = ? AND ref = ?",
