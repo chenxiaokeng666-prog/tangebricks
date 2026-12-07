@@ -54,12 +54,6 @@ export interface StudioShellProps {
    * page the store's `activeNav` names.
    */
   children?: ReactNode;
-  renderOverview?: () => ReactNode;
-  renderBricks?: () => ReactNode;
-  renderData?: () => ReactNode;
-  renderWorkflows?: () => ReactNode;
-  renderConnections?: () => ReactNode;
-  renderHistory?: () => ReactNode;
 }
 
 /** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
@@ -84,7 +78,7 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   }
 }
 
-export function StudioShell({ children, renderOverview, renderBricks, renderData, renderWorkflows, renderConnections, renderHistory }: StudioShellProps = {}) {
+export function StudioShell({ children }: StudioShellProps = {}) {
   const user = useStudioStore((s) => s.user);
   const orgs = useStudioStore((s) => s.orgs);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
@@ -97,7 +91,6 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const catalog = useStudioStore((s) => s.catalog);
   const secrets = useStudioStore((s) => s.secrets);
   const activeNav = useStudioStore((s) => s.activeNav);
-  const isLoadingMain = useStudioStore((s) => s.isLoadingMain);
   const liveAnnouncement = useStudioStore((s) => s.liveAnnouncement);
   const issuesDrawerOpen = useStudioStore((s) => s.issuesDrawerOpen);
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
@@ -113,6 +106,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const activeProposalId = useStudioStore((s) => s.activeProposalId);
   const returnToInbox = useStudioStore((s) => s.returnToInbox);
   const exitProposalReview = useStudioStore((s) => s.exitProposalReview);
+  // Story 8.13: the preview strip's element, which the Inbox pop-ups measure to sit under it.
+  const [previewStrip, setPreviewStrip] = useState<HTMLElement | null>(null);
 
   const selectOrg = useStudioStore((s) => s.selectOrg);
   const selectProject = useStudioStore((s) => s.selectProject);
@@ -543,7 +538,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           )}
 
           {/* Story 8.5: a suggested change previewed on the canvas; it is accepted or rejected only in Inbox */}
-          {activeProposalId ? <ProposalPreviewStrip onBack={returnToInbox} onExit={exitProposalReview} /> : null}
+          {activeProposalId ? <ProposalPreviewStrip ref={setPreviewStrip} onBack={returnToInbox} onExit={exitProposalReview} /> : null}
 
           {/* Action Error Alert Banner */}
           {actionError && (
@@ -657,17 +652,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
             <div className="flex-1 flex min-w-0 flex-col">
               <LegacyPageToolbar />
               <main data-testid="main-area" className="flex-1 bg-surface-canvas overflow-y-auto p-6">
-                {isLoadingMain ? (
-                  <div data-testid="main-area-skeleton" aria-busy="true" aria-label="Loading active view" className="space-y-4 animate-pulse">
-                    <div className="h-7 w-64 rounded bg-surface-control" />
-                    <div className="grid grid-cols-3 gap-4">
-                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                    </div>
-                    <div className="h-64 rounded-lg bg-surface-raised border border-border" />
-                  </div>
-                ) : projectLoadFailed ? (
+                {projectLoadFailed ? (
                   <div role="alert" data-testid="project-load-error" className="space-y-2 text-sm text-text-primary">
                     <p>
                       Could not load <span className="font-mono">{activeProjectId}</span>.
@@ -679,52 +664,30 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
                 ) : children !== undefined ? (
                   children
                 ) : activeNav === "overview" ? (
-                  renderOverview ? (
-                    renderOverview()
-                  ) : (
-                    // Story 8.8: the routed Overview is src/pages/overview; the store-driven shell (no project yet, or
-                    // the unit tests) shows only how to start one.
-                    <div data-testid="view-overview" data-state="no-project" className="rounded-md elev-sunk">
-                      <EmptyState
-                        title="Pick a project to see where it stands."
-                        body="Choose one in the project switcher at the top, or start a new one."
-                        action={{
-                          label: "New project",
-                          icon: PlusIcon,
-                          onClick: () => void handleCreateProject(),
-                          ...(createProjectGate.reason ? { disabledReason: createProjectGate.reason } : {}),
-                        }}
-                      />
-                    </div>
-                  )
+                  // Story 8.8: the routed Overview is src/pages/overview; the store-driven shell (no project yet, or
+                  // the unit tests) shows only how to start one.
+                  <div data-testid="view-overview" data-state="no-project" className="rounded-md elev-sunk">
+                    <EmptyState
+                      title="Pick a project to see where it stands."
+                      body="Choose one in the project switcher at the top, or start a new one."
+                      action={{
+                        label: "New project",
+                        icon: PlusIcon,
+                        onClick: () => void handleCreateProject(),
+                        ...(createProjectGate.reason ? { disabledReason: createProjectGate.reason } : {}),
+                      }}
+                    />
+                  </div>
                 ) : activeNav === "bricks" ? (
-                  renderBricks ? (
-                    renderBricks()
-                  ) : (
-                    <BricksView />
-                  )
+                  <BricksView />
                 ) : activeNav === "data" ? (
-                  renderData ? (
-                    renderData()
-                  ) : (
-                    <EntitiesView />
-                  )
+                  <EntitiesView />
                 ) : activeNav === "workflows" ? (
-                  renderWorkflows ? (
-                    renderWorkflows()
-                  ) : (
-                    <WorkflowCanvasView />
-                  )
+                  <WorkflowCanvasView />
                 ) : activeNav === "connections" ? (
-                  renderConnections ? (
-                    renderConnections()
-                  ) : (
-                    <ConnectionsView />
-                  )
+                  <ConnectionsView />
                 ) : activeNav === "connected" ? (
                   <ConnectedProjectsView />
-                ) : renderHistory ? (
-                  renderHistory()
                 ) : (
                   <HistoryAndLedgerView />
                 )}
@@ -761,7 +724,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           userId={user?.id ?? null}
           onInboxPage={children !== undefined && activeNav === "inbox"}
           canApprove={approveGate.allowed}
-          previewing={Boolean(activeProposalId)}
+          previewStrip={activeProposalId ? previewStrip : null}
           onReview={(itemId) => {
             void router
               .navigate({

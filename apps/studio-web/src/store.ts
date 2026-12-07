@@ -214,7 +214,6 @@ export interface StudioState {
   commandPaletteOpen: boolean;
   /** Story 7.9: Saved, Saving or Offline. Derived only by refreshSyncStatus (below); nothing sets it directly. */
   syncStatus: SyncStatus;
-  isLoadingMain: boolean;
   presence: PresenceMember[];
   backendMapOutlineMode: boolean;
   bricksShowExperimental: boolean;
@@ -337,7 +336,6 @@ export interface StudioState {
   exitRunReplay: () => void;
 
   setStepTestResult: (workflowId: string, nodeId: string, result: TestStepResponse) => void;
-  setPinnedStepOutput: (nodeId: string, output: Record<string, unknown> | null) => void;
   runTestStep: (
     workflowId: string,
     nodeId: string,
@@ -354,22 +352,16 @@ export interface StudioState {
 
   setAuth: (user: StudioUser | null, orgs?: StudioOrg[], activeOrgId?: string | null) => void;
   signOut: () => void;
-  setOrgs: (orgs: StudioOrg[], activeOrgId?: string | null) => void;
   selectOrg: (orgId: string) => void;
   setProjects: (projects: StudioProjectSummary[], activeProjectId?: string | null) => void;
   selectProject: (projectId: string) => void;
   setProjectData: (input: { project: string; revision?: number; state: BlueprintState; readiness?: ReadinessResult; revisions?: RevisionSummary[] }) => void;
   setRevisions: (revisions: RevisionSummary[]) => void;
-  setCatalog: (catalog: Record<string, CatalogBrickManifest>) => void;
-  setIntegrations: (integrations: Record<string, { manifest: CatalogIntegrationManifest; nodes?: CatalogNodeDefinition[] }>) => void;
   setActiveNav: (nav: StudioNavTab) => void;
-  setRightDockOpen: (open: boolean) => void;
   toggleRightDock: () => void;
   /** Selects an object (and opens it in the inspector); `replace` for an automatic selection the user did not make. */
   selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   setCommandPaletteOpen: (open: boolean) => void;
-  setIsLoadingMain: (loading: boolean) => void;
-  setPresence: (presence: PresenceMember[]) => void;
   setBackendMapOutlineMode: (outline: boolean) => void;
   setBricksShowExperimental: (show: boolean) => void;
   setBricksCategoryFilter: (category: string) => void;
@@ -377,7 +369,6 @@ export interface StudioState {
   setActiveWorkflowId: (workflowId: string | null) => void;
   setWorkflowOutlineMode: (outline: boolean) => void;
   setWorkflowNodeSearch: (search: string) => void;
-  setHighlightedTargets: (targets: Record<string, HighlightInfo>) => void;
   setFollowAi: (follow: boolean) => void;
   setLiveAnnouncement: (message: string) => void;
   setLedgerAuthorFilter: (filter: string) => void;
@@ -390,7 +381,6 @@ export interface StudioState {
   /** `navigate: false` when the caller opens the issue's page through the router itself (Overview's Fix, story 8.8). */
   jumpToValidationIssue: (issue: StudioValidationIssue, options?: { navigate?: boolean }) => void;
   setDirtyTarget: (dirty: DirtyTargetState | null) => void;
-  setPendingConflict: (conflict: PendingConflictState | null) => void;
   resolvePendingConflict: (
     resolution: "mine" | "ai" | "merged",
     fieldChoices?: Record<string, "mine" | "ai">,
@@ -492,7 +482,6 @@ const BASE_STATE = {
   selection: null as StudioSelection | null,
   commandPaletteOpen: false,
   syncStatus: "Saved" as SyncStatus,
-  isLoadingMain: false,
   presence: [] as PresenceMember[],
   backendMapOutlineMode: false,
   bricksShowExperimental: false,
@@ -741,12 +730,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
   },
 
-  setOrgs: (orgs, activeOrgId) =>
-    set((state) => ({
-      orgs,
-      activeOrgId: activeOrgId !== undefined ? activeOrgId : (state.activeOrgId ?? orgs[0]?.id ?? null),
-    })),
-
   selectOrg: (orgId) => {
     set((state) => {
       const orgProjects = state.projects.filter((p) => p.orgId === orgId);
@@ -805,20 +788,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setRevisions: (revisions) => set({ revisions }),
 
-  setCatalog: (catalog) =>
-    set((prev) => ({
-      catalog,
-      readiness: prev.projectState ? computeStudioReadiness(prev.projectState, catalog) : prev.readiness,
-    })),
-
-  setIntegrations: (integrations) => set({ integrations }),
-
   setActiveNav: (activeNav) => {
     set({ activeNav });
     navigate();
   },
-
-  setRightDockOpen: (rightDockOpen) => set({ rightDockOpen }),
 
   toggleRightDock: () => set((state) => ({ rightDockOpen: !state.rightDockOpen })),
 
@@ -837,10 +810,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 
-  setIsLoadingMain: (isLoadingMain) => set({ isLoadingMain }),
-
-  setPresence: (presence) => set({ presence }),
-
   setBackendMapOutlineMode: (backendMapOutlineMode) => set({ backendMapOutlineMode }),
 
   setBricksShowExperimental: (bricksShowExperimental) => set({ bricksShowExperimental }),
@@ -854,8 +823,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setWorkflowOutlineMode: (workflowOutlineMode) => set({ workflowOutlineMode }),
 
   setWorkflowNodeSearch: (workflowNodeSearch) => set({ workflowNodeSearch }),
-
-  setHighlightedTargets: (highlightedTargets) => set({ highlightedTargets }),
 
   setFollowAi: (followAi) => set({ followAi }),
 
@@ -894,8 +861,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setDirtyTarget: (dirtyTarget) => set({ dirtyTarget }),
 
-  setPendingConflict: (pendingConflict) => set({ pendingConflict }),
-
   setStepTestResult: (workflowId, nodeId, result) =>
     set((state) => ({
       stepTestResults: {
@@ -904,30 +869,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         [nodeId]: result,
       },
     })),
-
-  setPinnedStepOutput: (nodeId, output) =>
-    set((state) => {
-      const next = { ...state.pinnedStepOutputs };
-      const wfId = state.activeWorkflowId ?? "wf_default";
-      const nextByWf = { ...state.pinnedOutputsByWorkflow[wfId] };
-      if (output === null) {
-        delete next[nodeId];
-        delete nextByWf[nodeId];
-      } else {
-        next[nodeId] = output;
-        nextByWf[nodeId] = {
-          output,
-          pinnedAt: new Date().toISOString(),
-        };
-      }
-      return {
-        pinnedStepOutputs: next,
-        pinnedOutputsByWorkflow: {
-          ...state.pinnedOutputsByWorkflow,
-          [wfId]: nextByWf,
-        },
-      };
-    }),
 
   setUsePinnedData: (enabled) => set({ usePinnedData: enabled }),
 

@@ -29,6 +29,30 @@ export function useTruncated(element: HTMLElement | null, text: unknown): boolea
   return truncated;
 }
 
+/**
+ * Where an element's bottom edge is in the viewport (px), or null without an element. Re-measured on every render of
+ * the caller (a bar shown above it moves it), when the element resizes (its content wraps onto another line) and when
+ * the window resizes.
+ */
+export function useBottomEdge(element: HTMLElement | null): number | null {
+  const [bottom, setBottom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    setBottom(element ? element.getBoundingClientRect().bottom : null);
+  });
+  useLayoutEffect(() => {
+    if (!element) return;
+    const measure = () => setBottom(element.getBoundingClientRect().bottom);
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  }, [element]);
+  return bottom;
+}
+
 const TABBABLE =
   'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable="true"]';
 

@@ -47,8 +47,8 @@ export interface InboxNotificationsProps {
   onReview: (itemId: string) => void;
   /** The signed-in person can approve requests (`can("approve_requests")`); a viewer's approval arrivals promise nothing. */
   canApprove?: boolean;
-  /** A suggested-change preview strip is shown under the top bar: the stack sits under it. */
-  previewing?: boolean;
+  /** The suggested-change preview strip while one is shown under the top bar: the stack sits under its measured bottom edge. */
+  previewStrip?: HTMLElement | null;
 }
 
 /** How many past announcements stay in the live region (only additions are read; older lines drop off). */
@@ -63,7 +63,7 @@ export function InboxNotifications({
   onInboxPage,
   onReview,
   canApprove = true,
-  previewing = false,
+  previewStrip = null,
 }: InboxNotificationsProps) {
   const [cards, setCards] = useState<Arrival[]>([]);
   // Review fix 4: each announcement is its own line, added to the region, so two in one batch or two with the same
@@ -210,7 +210,7 @@ export function InboxNotifications({
   return (
     <>
       {items.length > 0 ? (
-        <InboxPopups items={items} onReview={review} onDismiss={remove} announce={false} ask={ask} belowPreview={previewing} fallbackFocus={sidebarInboxLink} />
+        <InboxPopups items={items} onReview={review} onDismiss={remove} announce={false} ask={ask} under={previewStrip} fallbackFocus={sidebarInboxLink} />
       ) : null}
       <div role="status" aria-live="polite" aria-relevant="additions" aria-atomic="false" data-testid="inbox-announcer" className="sr-only">
         {announcements.map((line) => (
