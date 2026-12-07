@@ -583,7 +583,7 @@ test.describe("design gallery", () => {
     await expect(loading.locator("table")).toHaveAttribute("aria-busy", "true");
     await expect(loading.locator("[data-slot=table-skeleton-row]")).toHaveCount(5);
     expect(await box(loading.locator("[data-slot=table-skeleton-row]").first())).toBe(36);
-    await expect(loading.locator("[data-slot=loading-slow]")).toHaveCount(0);
+    // No plain message before 10s: on a fixed clock, in the test after this one (story 8.13).
     await expect(page.getByTestId("gallery-display-table-loading-slow").locator("[data-slot=loading-slow]")).toBeVisible();
     const empty = page.getByTestId("gallery-display-table-empty");
     await expect(empty.getByText("Invoices are the records your billing workflow writes.")).toBeVisible();
@@ -608,9 +608,8 @@ test.describe("design gallery", () => {
     await expect(deleteItem).toHaveAccessibleDescription(reason);
     await page.keyboard.press("Escape");
 
-    // Skeleton: a plain message once loading is slow, and not before.
+    // Skeleton: a plain message once loading is slow (and not before: on a fixed clock, in the test after this one).
     await expect(page.getByTestId("gallery-display-skeleton-slow").getByText("This is taking longer than usual.", { exact: false })).toBeVisible();
-    await expect(page.getByTestId("gallery-display-skeleton-loading").getByText("This is taking longer than usual.", { exact: false })).toHaveCount(0);
 
     // Progress steps: tabular elapsed time; a failed step says what, why, and offers a fix; success shows the URL and a
     // request to copy.
@@ -637,6 +636,27 @@ test.describe("design gallery", () => {
     await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+
+  // Story 8.13: the 10s plain message of a loading table and a loading skeleton, on the test's own clock. On a loaded
+  // machine the test above can reach them after 10s, when the message is rightly there; here time moves only when the
+  // test moves it.
+  test("a loading table and skeleton add their plain message once loading has lasted 10s, not before", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery")).toBeVisible({ timeout: 15_000 });
+    const table = page.getByTestId("gallery-display-table-loading");
+    await expect(table.locator("table")).toHaveAttribute("aria-busy", "true");
+    await expect(table.locator("[data-slot=table-skeleton-row]")).toHaveCount(5);
+    const skeleton = page.getByTestId("gallery-display-skeleton-loading");
+    await expect(skeleton.locator("[data-slot=skeleton]")).toHaveCount(2);
+    const slow = [table.locator("[data-slot=loading-slow]"), skeleton.locator("[data-slot=loading-slow]")];
+    for (const message of slow) await expect(message).toHaveCount(0);
+    await page.clock.runFor(9_999);
+    for (const message of slow) await expect(message).toHaveCount(0);
+    await page.clock.runFor(1);
+    for (const message of slow) await expect(message).toHaveText("This is taking longer than usual. It will show here as soon as it loads.");
   });
 
   // The JetBrains Mono stack is pinned by test/legacy-colour-aliases.node.test.ts.
