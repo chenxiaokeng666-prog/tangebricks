@@ -91,7 +91,6 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   const catalog = useStudioStore((s) => s.catalog);
   const secrets = useStudioStore((s) => s.secrets);
   const activeNav = useStudioStore((s) => s.activeNav);
-  const isLoadingMain = useStudioStore((s) => s.isLoadingMain);
   const liveAnnouncement = useStudioStore((s) => s.liveAnnouncement);
   const issuesDrawerOpen = useStudioStore((s) => s.issuesDrawerOpen);
   const commandPaletteOpen = useStudioStore((s) => s.commandPaletteOpen);
@@ -653,17 +652,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             <div className="flex-1 flex min-w-0 flex-col">
               <LegacyPageToolbar />
               <main data-testid="main-area" className="flex-1 bg-surface-canvas overflow-y-auto p-6">
-                {isLoadingMain ? (
-                  <div data-testid="main-area-skeleton" aria-busy="true" aria-label="Loading active view" className="space-y-4 animate-pulse">
-                    <div className="h-7 w-64 rounded bg-surface-control" />
-                    <div className="grid grid-cols-3 gap-4">
-                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                      <div className="h-32 rounded-lg bg-surface-raised border border-border" />
-                    </div>
-                    <div className="h-64 rounded-lg bg-surface-raised border border-border" />
-                  </div>
-                ) : projectLoadFailed ? (
+                {projectLoadFailed ? (
                   <div role="alert" data-testid="project-load-error" className="space-y-2 text-sm text-text-primary">
                     <p>
                       Could not load <span className="font-mono">{activeProjectId}</span>.

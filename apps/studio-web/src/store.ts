@@ -214,7 +214,6 @@ export interface StudioState {
   commandPaletteOpen: boolean;
   /** Story 7.9: Saved, Saving or Offline. Derived only by refreshSyncStatus (below); nothing sets it directly. */
   syncStatus: SyncStatus;
-  isLoadingMain: boolean;
   presence: PresenceMember[];
   backendMapOutlineMode: boolean;
   bricksShowExperimental: boolean;
@@ -363,7 +362,6 @@ export interface StudioState {
   /** Selects an object (and opens it in the inspector); `replace` for an automatic selection the user did not make. */
   selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   setCommandPaletteOpen: (open: boolean) => void;
-  setIsLoadingMain: (loading: boolean) => void;
   setBackendMapOutlineMode: (outline: boolean) => void;
   setBricksShowExperimental: (show: boolean) => void;
   setBricksCategoryFilter: (category: string) => void;
@@ -484,7 +482,6 @@ const BASE_STATE = {
   selection: null as StudioSelection | null,
   commandPaletteOpen: false,
   syncStatus: "Saved" as SyncStatus,
-  isLoadingMain: false,
   presence: [] as PresenceMember[],
   backendMapOutlineMode: false,
   bricksShowExperimental: false,
@@ -812,8 +809,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
-
-  setIsLoadingMain: (isLoadingMain) => set({ isLoadingMain }),
 
   setBackendMapOutlineMode: (backendMapOutlineMode) => set({ backendMapOutlineMode }),
 

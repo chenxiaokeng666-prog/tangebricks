@@ -65,8 +65,8 @@
     },
     "src/components/StudioShell.tsx": {
       "arbitrary-value": 13,
-      "off-scale-height": 6,
-      "off-scale-radius": 8
+      "off-scale-height": 1,
+      "off-scale-radius": 4
     },
     "src/components/UpgradeAcknowledgement.tsx": {
       "arbitrary-value": 2

@@ -157,7 +157,7 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     expect(newProject.textContent).toContain("Viewers can't create projects. Ask an owner, admin or builder.");
   });
 
-  it("3. switches Main Area views as the page changes and preserves layout with skeleton loading states (AC 4, AC 6)", () => {
+  it("3. switches Main Area views as the page changes, inside the same shell (AC 4, AC 6)", () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
       orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
@@ -191,10 +191,7 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     act(() => useStudioStore.getState().setActiveNav("history"));
     expect(screen.getByTestId("view-history")).toBeDefined();
 
-    // Verify skeleton loading state preserves shell layout
-    useStudioStore.getState().setIsLoadingMain(true);
     act(() => useStudioStore.getState().setActiveNav("overview"));
-    expect(screen.getByTestId("main-area-skeleton")).toBeDefined();
     expect(screen.getByTestId("studio-topbar")).toBeDefined();
     // The sidebar needs the router (story 7.13); the unit tests render the shell without one.
     expect(screen.queryByTestId("studio-sidebar")).toBeNull();
