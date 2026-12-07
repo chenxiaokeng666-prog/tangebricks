@@ -70,7 +70,58 @@ test.describe("Workflows page (story 9.1)", () => {
 
     // A rename on the card is one revision.
     const before = await revision(page);
+    // TEMPORARY DIAGNOSTIC (story 9.4 CI failure): records focus moves, the field and the card state around the
+    // double-click; removed in the next commit. Assertions are unchanged.
+    await page.evaluate(() => {
+      const w = window as unknown as { __diag: string[] };
+      w.__diag = [];
+      const t0 = performance.now();
+      const stamp = () => Math.round(performance.now() - t0);
+      const describe = (el: Element | null) => (el ? `${el.tagName}#${el.getAttribute("data-testid") ?? ""}[${el.getAttribute("aria-label") ?? ""}]` : "null");
+      new MutationObserver(() => {
+        const f = document.querySelector('input[aria-label="Step name"]');
+        w.__diag.push(`${stamp()} mut field=${Boolean(f)} active=${describe(document.activeElement)}`);
+      }).observe(document.body, { subtree: true, childList: true });
+      document.addEventListener("focusin", (e) => w.__diag.push(`${stamp()} focusin ${describe(e.target as Element)}`), true);
+      document.addEventListener(
+        "focusout",
+        (e) => w.__diag.push(`${stamp()} focusout ${describe(e.target as Element)} -> ${describe(e.relatedTarget as Element)}`),
+        true,
+      );
+      for (const type of ["pointerdown", "click", "dblclick"]) {
+        document.addEventListener(type, (e) => w.__diag.push(`${stamp()} ${type} ${describe(e.target as Element)}`), true);
+      }
+    });
+    const diagName = page.getByTestId("canvas-node-node-math-2").locator("[data-slot=step-name]");
+    console.log(
+      "DIAG before",
+      JSON.stringify({
+        title: await diagName.getAttribute("title"),
+        box: await diagName.boundingBox(),
+        save: await page.getByTestId("workflow-save-state").getAttribute("data-state"),
+        readOnly: await page.getByTestId("workflow-read-only").count(),
+        url: page.url(),
+        viewport: await page.locator(".react-flow__viewport").getAttribute("style"),
+      }),
+    );
     await page.getByTestId("canvas-node-node-math-2").locator("[data-slot=step-name]").dblclick();
+    await page.waitForTimeout(1000);
+    console.log(
+      "DIAG after",
+      JSON.stringify(
+        await page.evaluate(() =>
+          (window as unknown as { __diag: string[] }).__diag.filter((l, i, a) => a[i - 1]?.slice(l.indexOf(" ")) !== l.slice(l.indexOf(" "))).slice(0, 80),
+        ),
+      ),
+    );
+    console.log(
+      "DIAG card",
+      JSON.stringify({
+        title: await diagName.getAttribute("title", { timeout: 1000 }).catch(() => "no step-name (editing?)"),
+        viewport: await page.locator(".react-flow__viewport").getAttribute("style"),
+        html: (await page.getByTestId("canvas-node-node-math-2").innerHTML()).slice(0, 1500),
+      }),
+    );
     const field = page.getByRole("textbox", { name: "Step name" });
     await expect(field).toBeFocused();
     await field.fill("Total the order");
