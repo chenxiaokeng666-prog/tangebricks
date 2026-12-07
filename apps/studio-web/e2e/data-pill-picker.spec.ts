@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
+import { currentProject, newProject, pickProject, pickWorkflow } from "./shell-helpers.ts";
 
 test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and dynamic data-driven ports (Real Backend)", () => {
   test("builds 'When invoice created -> if status == paid -> format & send email to customer_email' with zero typed '{{' expressions and persists across F5 reload", async ({
@@ -55,7 +55,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await page.getByTestId("new-workflow-button").click();
     await page.getByTestId("new-workflow-name-input").fill("Invoice Paid Email Flow");
     await page.getByTestId("create-workflow-confirm").click();
-    await expect(page.getByTestId("workflow-selector")).toHaveValue("wf-invoice-paid-email-flow");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-invoice-paid-email-flow");
 
     // 3. Add Brick Event Trigger, If Condition, and Format Template nodes from Palette
     const trigNodeId = "node-brick-event-1";
@@ -163,7 +163,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
 
     await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
-    await page.getByTestId("workflow-selector").selectOption("wf-invoice-paid-email-flow");
+    await pickWorkflow(page, "wf-invoice-paid-email-flow");
 
     await page.getByTestId(`canvas-node-${ifNodeId}`).click();
     await expect(page.getByTestId("data-pill-chip-field-status")).toBeVisible();

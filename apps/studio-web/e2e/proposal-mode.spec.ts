@@ -155,28 +155,19 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     const modifiedNode = page.getByTestId("canvas-node-node-pick");
 
     await expect(addedNode).toBeVisible();
-    await expect(page.getByTestId("diff-badge-added-node-added")).toHaveText("+ Added");
-    await expect(page.getByTestId("diff-badge-changed-node-pick")).toHaveText("~ Changed");
-    await expect(page.getByTestId("diff-badge-removed-node-legacy")).toHaveText("- Removed");
+    await expect(page.getByTestId("diff-badge-added-node-added")).toHaveText("Added");
+    await expect(page.getByTestId("diff-badge-changed-node-pick")).toHaveText("Changed");
+    await expect(page.getByTestId("diff-badge-removed-node-legacy")).toHaveText("Removed");
 
-    // Verify computed visual styles (border colors + strikethrough on removed node label)
-    const styles = await page.evaluate(() => {
-      const addedEl = document.querySelector('[data-testid="canvas-node-node-added"]') as HTMLElement | null;
-      const modifiedEl = document.querySelector('[data-testid="canvas-node-node-pick"]') as HTMLElement | null;
-      const removedEl = document.querySelector('[data-testid="canvas-node-node-legacy"]') as HTMLElement | null;
-      const removedLabelEl = removedEl?.querySelector(".line-through") as HTMLElement | null;
-
-      return {
-        addedBorderColor: addedEl ? window.getComputedStyle(addedEl).borderColor : "",
-        modifiedBorderColor: modifiedEl ? window.getComputedStyle(modifiedEl).borderColor : "",
-        removedBorderStyle: removedEl ? window.getComputedStyle(removedEl).borderStyle : "",
-        removedTextDecoration: removedLabelEl ? window.getComputedStyle(removedLabelEl).textDecorationLine : "",
-      };
-    });
-    expect(styles.addedBorderColor).not.toBe("");
-    expect(styles.addedBorderColor).not.toBe(styles.modifiedBorderColor);
-    expect(styles.removedBorderStyle).toBe("dashed");
-    expect(styles.removedTextDecoration).toContain("line-through");
+    // Story 9.1: the step cards mark each change with a word and the removed step's name struck through.
+    await expect(page.getByTestId("canvas-node-node-added")).toHaveAttribute("data-review", "added");
+    await expect(page.getByTestId("canvas-node-node-pick")).toHaveAttribute("data-review", "changed");
+    await expect(page.getByTestId("canvas-node-node-legacy")).toHaveAttribute("data-review", "removed");
+    const removedDecoration = await page
+      .getByTestId("canvas-node-node-legacy")
+      .locator("[data-slot=step-name]")
+      .evaluate((el) => window.getComputedStyle(el).textDecorationLine);
+    expect(removedDecoration).toContain("line-through");
 
     // Click modified node -> verify side-by-side parameter diff in RightDock Inspector
     await modifiedNode.click();
@@ -189,7 +180,7 @@ test.describe("Story 7.2 — Draft Branch / Proposal Mode, Visual Diff Review & 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${rPlus1}`);
     await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("diff-badge-added-node-added")).toHaveText("+ Added");
+    await expect(page.getByTestId("diff-badge-added-node-added")).toHaveText("Added");
     // the canvas offers no accept or reject: that happens in Inbox
     await expect(page.getByTestId("proposal-preview-strip").getByRole("button")).toHaveText(["Back to Inbox", "Exit preview"]);
 

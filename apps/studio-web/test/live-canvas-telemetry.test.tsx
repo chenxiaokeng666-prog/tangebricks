@@ -123,7 +123,6 @@ describe("WorkflowCanvasView — Live Telemetry Node Overlays, Edge Item Counts 
     for (const nodeId of ["step_trigger", "step_if", "step_debit", "step_notify"]) {
       const badge = screen.getByTestId(`node-telemetry-badge-${nodeId}`);
       expect(badge.getAttribute("data-status")).toBe("queued");
-      expect(badge.textContent).toContain("⏳");
       expect(badge.textContent).toContain("Queued");
     }
 
@@ -147,7 +146,6 @@ describe("WorkflowCanvasView — Live Telemetry Node Overlays, Edge Item Counts 
 
     const runningBadge = screen.getByTestId("node-telemetry-badge-step_trigger");
     expect(runningBadge.getAttribute("data-status")).toBe("running");
-    expect(runningBadge.textContent).toContain("⟳");
     expect(runningBadge.textContent).toContain("Running");
     expect(runningBadge.className).toContain("animate-pulse");
 
@@ -228,13 +226,11 @@ describe("WorkflowCanvasView — Live Telemetry Node Overlays, Edge Item Counts 
 
     const debitBadge = screen.getByTestId("node-telemetry-badge-step_debit");
     expect(debitBadge.getAttribute("data-status")).toBe("succeeded");
-    expect(debitBadge.textContent).toContain("✓");
     expect(debitBadge.textContent).toContain("Succeeded");
     expect(debitBadge.textContent).toContain("14 ms");
 
     const skippedBadge = screen.getByTestId("node-telemetry-badge-step_notify");
     expect(skippedBadge.getAttribute("data-status")).toBe("skipped");
-    expect(skippedBadge.textContent).toContain("—");
     expect(skippedBadge.textContent).toContain("Skipped");
 
     // Verify traversed edge item-count pills: e_trig_if has 3 items, e_if_true has 1 item, e_if_false is not traversed
@@ -289,7 +285,6 @@ describe("WorkflowCanvasView — Live Telemetry Node Overlays, Edge Item Counts 
     await waitFor(() => {
       const failedBadge = screen.getByTestId("node-telemetry-badge-step_debit");
       expect(failedBadge.getAttribute("data-status")).toBe("failed");
-      expect(failedBadge.textContent).toContain("✕");
       expect(failedBadge.textContent).toContain("Failed");
     });
 

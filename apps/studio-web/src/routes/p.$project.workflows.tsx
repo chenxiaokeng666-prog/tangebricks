@@ -1,10 +1,12 @@
 import { createFileRoute, useParams } from "@tanstack/react-router";
 import { correctSearch, workflowsSearchSchema } from "../navigation.ts";
 import { StudioRoutePage } from "../pages/_shared/studio-route.tsx";
+import { WorkflowsPage } from "../pages/workflows/index.tsx";
 import type { StudioSelection } from "../types.ts";
 
 // `/p/$project/workflows` and `/p/$project/workflows/$workflowId?step=<nodeId>` (the selected workflow and step,
-// AD-2). Search: `drawer` (runs, logs) and the structured logs facets (`logLevel`, `logBrick`, ...).
+// AD-2). Search: `drawer` (runs, logs) and the structured logs facets (`logLevel`, `logBrick`, ...). Story 9.1: the page
+// is src/pages/workflows (the new shell's Workflows page), which mounts the legacy canvas inside it.
 export const Route = createFileRoute("/p/$project/workflows")({
   validateSearch: workflowsSearchSchema,
   beforeLoad: correctSearch(workflowsSearchSchema),
@@ -20,5 +22,9 @@ function WorkflowsRoute() {
       ? { kind: "node", id: search.step, workflowId }
       : { kind: "workflow", id: workflowId }
     : null;
-  return <StudioRoutePage nav="workflows" project={project} selection={selection} search={search} />;
+  return (
+    <StudioRoutePage nav="workflows" project={project} selection={selection} search={search}>
+      <WorkflowsPage workflowId={workflowId ?? null} />
+    </StudioRoutePage>
+  );
 }

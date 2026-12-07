@@ -40,7 +40,7 @@ import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { EntitiesView } from "./EntitiesView.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { RightDock } from "./RightDock.tsx";
-import { WorkflowCanvasView } from "./WorkflowCanvasView.tsx";
+import { WorkflowsPage } from "../pages/workflows/index.tsx";
 
 /** The pages the sidebar remembers a place on. */
 const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "inbox", "history", "connections", "connected"];
@@ -63,8 +63,6 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
       return <BricksView />;
     case "data":
       return <EntitiesView />;
-    case "workflows":
-      return <WorkflowCanvasView />;
     case "connections":
       return <ConnectionsView />;
     case "connected":
@@ -72,8 +70,9 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
     case "overview":
     case "history":
     case "inbox":
+    case "workflows":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
-      // src/pages/history) and Overview (story 8.8, src/pages/overview).
+      // src/pages/history), Overview (story 8.8, src/pages/overview) and Workflows (story 9.1, src/pages/workflows).
       return null;
   }
 }
@@ -683,7 +682,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                 ) : activeNav === "data" ? (
                   <EntitiesView />
                 ) : activeNav === "workflows" ? (
-                  <WorkflowCanvasView />
+                  // Story 9.1: the Workflows page (src/pages/workflows), on the store's active workflow.
+                  <WorkflowsPage workflowId={null} />
                 ) : activeNav === "connections" ? (
                   <ConnectionsView />
                 ) : activeNav === "connected" ? (

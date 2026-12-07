@@ -457,10 +457,10 @@ describe("Inline Validation, Undo/Redo, Visual Diff & Conflict Card", () => {
       expect(screen.getByTestId("canvas-visual-diff-banner")).toBeTruthy();
     });
 
-    // Verify + Added, - Removed (ghosted), and ~ Changed badges on the canvas
-    expect(screen.getByTestId("diff-badge-added-node-added-step").textContent).toContain("+ Added");
-    expect(screen.getByTestId("diff-badge-removed-node-legacy").textContent).toContain("- Removed");
-    expect(screen.getByTestId("diff-badge-changed-node-transform").textContent).toContain("~ Changed");
+    // Verify the Added, Removed (ghosted) and Changed markers on the step cards (story 9.1: a dot and a word)
+    expect(screen.getByTestId("diff-badge-added-node-added-step").textContent).toBe("Added");
+    expect(screen.getByTestId("diff-badge-removed-node-legacy").textContent).toBe("Removed");
+    expect(screen.getByTestId("diff-badge-changed-node-transform").textContent).toBe("Changed");
 
     // Click the ~ Changed node to inspect its side-by-side field diff in the Right Dock Inspector
     fireEvent.click(screen.getByTestId("canvas-node-node-transform"));

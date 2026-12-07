@@ -19,6 +19,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
+import { CanvasGallery } from "./canvas.tsx";
 import { ControlsGallery } from "./controls.tsx";
 import { DisplayGallery } from "./display.tsx";
 import { OverlaysGallery } from "./overlays.tsx";
@@ -143,6 +144,7 @@ export function Gallery() {
         <DisplayGallery />
         <OverlaysGallery />
         <ShellGallery />
+        <CanvasGallery />
       </div>
     </main>
   );

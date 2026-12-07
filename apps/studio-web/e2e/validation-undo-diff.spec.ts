@@ -267,9 +267,9 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await expect(page.getByTestId("canvas-visual-diff-banner")).toBeVisible();
 
     // Verify + Added, - Removed (ghosted dashed), and ~ Changed badges on canvas
-    await expect(page.getByTestId("diff-badge-added-node-ai-added")).toContainText("+ Added");
-    await expect(page.getByTestId(`diff-badge-removed-${httpNodeId}`)).toContainText("- Removed");
-    await expect(page.getByTestId(`diff-badge-changed-${tplNodeId}`)).toContainText("~ Changed");
+    await expect(page.getByTestId("diff-badge-added-node-ai-added")).toHaveText("Added");
+    await expect(page.getByTestId(`diff-badge-removed-${httpNodeId}`)).toHaveText("Removed");
+    await expect(page.getByTestId(`diff-badge-changed-${tplNodeId}`)).toHaveText("Changed");
 
     // Click ~ Changed node to inspect side-by-side field diff in Right Dock Inspector
     await page.getByTestId(`canvas-node-${tplNodeId}`).click();

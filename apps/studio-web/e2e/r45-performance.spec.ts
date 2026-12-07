@@ -27,7 +27,7 @@ test.describe("R45 Performance & Visual Layout Gate", () => {
       const minimap = document.querySelector(".react-flow__minimap") as HTMLElement | null;
       const nodeEls = Array.from(document.querySelectorAll('[data-testid^="canvas-node-"]')) as HTMLElement[];
 
-      const firstBg = nodeEls[0] ? window.getComputedStyle(nodeEls[0]).backgroundColor : "";
+      const firstRole = nodeEls[0]?.getAttribute("aria-roledescription") ?? "";
 
       const rects = nodeEls.map((el) => {
         const r = el.getBoundingClientRect();
@@ -57,7 +57,7 @@ test.describe("R45 Performance & Visual Layout Gate", () => {
       return {
         minimapPresent: Boolean(minimap),
         nodeCount: rects.length,
-        firstBg,
+        firstRole,
         minWidth: rects.reduce((acc, r) => Math.min(acc, r.width), Infinity),
         minHeight: rects.reduce((acc, r) => Math.min(acc, r.height), Infinity),
         overlappingPairs,
@@ -66,7 +66,8 @@ test.describe("R45 Performance & Visual Layout Gate", () => {
 
     expect(layoutVerification.minimapPresent).toBe(true);
     expect(layoutVerification.nodeCount).toBe(200);
-    expect(layoutVerification.firstBg).toBe("rgb(15, 23, 42)");
+    // Story 9.1: steps are the redesigned step cards.
+    expect(layoutVerification.firstRole).toBe("step");
     expect(layoutVerification.minWidth).toBeGreaterThan(0);
     expect(layoutVerification.minHeight).toBeGreaterThan(0);
     expect(layoutVerification.overlappingPairs).toBe(0);

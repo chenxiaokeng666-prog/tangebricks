@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { measureTells } from "./tells.ts";
 
 const tokensCss = readFileSync(resolve(import.meta.dirname, "../src/design/tokens.css"), "utf8");
 
@@ -657,6 +658,52 @@ test.describe("design gallery", () => {
     for (const message of slow) await expect(message).toHaveCount(0);
     await page.clock.runFor(1);
     for (const message of slow) await expect(message).toHaveText("This is taking longer than usual. It will show here as soon as it loads.");
+  });
+
+  // Story 9.1: the step card and the canvas bar, each in every state.
+  test("shows the step card and canvas bar in every state, the selected card lit, and passes axe and the tells check", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery-canvas")).toBeVisible();
+    const cells = await page.locator("[data-canvas-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    const states = (component: string, list: string[]) => list.map((state) => `gallery-canvas-${component}-${state}`);
+    expect(cells).toEqual([
+      ...states("step-card", [
+        "default",
+        "selected",
+        "trigger",
+        "branches",
+        "succeeded",
+        "running",
+        "failed",
+        "issue",
+        "skipped",
+        "review-added",
+        "review-changed",
+        "review-removed",
+        "pinned",
+        "multi-selected",
+        "long",
+        "rename",
+      ]),
+      ...states("canvas-bar", ["saved", "saving", "offline", "read-only"]),
+    ]);
+
+    const selected = page.getByTestId("gallery-canvas-step-card-selected").locator("[aria-roledescription=step]");
+    await expect(selected).toHaveAttribute("data-selected", "true");
+    const lit = await selected.evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(lit).toContain("rgb(211, 215, 220)");
+    await expect(selected.locator("[data-slot=light-pool]")).toHaveCount(1);
+    const plain = page.getByTestId("gallery-canvas-step-card-default").locator("[aria-roledescription=step]");
+    expect(await plain.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe(lit);
+
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page }).include("[data-testid=gallery-canvas]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const serious = axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+    expect(
+      serious.map((v) => v.id),
+      JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
+    ).toEqual([]);
+    expect(await measureTells(page, "[data-testid=gallery-canvas]")).toEqual([]);
   });
 
   // The JetBrains Mono stack is pinned by test/legacy-colour-aliases.node.test.ts.
