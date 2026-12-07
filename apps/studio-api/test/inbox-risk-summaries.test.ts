@@ -232,6 +232,46 @@ describe("Story 8.2: risk and plain summaries on proposals (AD-9)", () => {
     });
   });
 
+  it("story 8.14 review: an agent's suggestion through /mcp writes the project.proposal.create audit row, as the proposals route does", async () => {
+    const w = await world();
+    const rows = async () =>
+      (
+        await studioDb
+          .prepare("SELECT actor_type, actor_id, status, details_json FROM studio_audit_log WHERE project_id = ? AND action = 'project.proposal.create'")
+          .bind(w.project)
+          .all<{ actor_type: string; actor_id: string; status: string; details_json: string }>()
+      ).results ?? [];
+    // A call that fails (an op on a workflow that is not there) suggests nothing and writes no row.
+    const refused = await tool(w.agent.token, "apply_ops", {
+      project: w.project,
+      ops: [{ opId: "x1", type: "update_node", workflowId: "wf-missing", nodeId: "n1", data: { path: "name" } }],
+    });
+    expect(refused.isError).toBe(true);
+    expect(await rows()).toEqual([]);
+
+    const proposed = await tool(w.agent.token, "apply_ops", {
+      project: w.project,
+      ops: [{ opId: "p1", type: "update_node", workflowId: "wf-billing", nodeId: "n1", data: { path: "name" } }],
+    });
+    expect(proposed.isError, proposed.text).toBe(false);
+    const written = await rows();
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ actor_type: "agent", status: "succeeded" });
+    // the agent (its MCP token), as on the call's own mcp.apply_ops row
+    const call_ = await studioDb
+      .prepare("SELECT actor_type, actor_id FROM studio_audit_log WHERE project_id = ? AND action = 'mcp.apply_ops' AND status = 'succeeded'")
+      .bind(w.project)
+      .first<{ actor_type: string; actor_id: string }>();
+    expect(written[0]!.actor_id).toBe(call_?.actor_id);
+    expect(written[0]!.actor_id).toMatch(/^mcp_/);
+    expect(JSON.parse(written[0]!.details_json)).toEqual({
+      httpStatus: 200,
+      proposalId: proposed.json.proposalId,
+      baseRevision: proposed.json.revision,
+      client: "claude-code",
+    });
+  });
+
   it("a destructive proposal is risky: Deletes the table", async () => {
     const w = await world();
     const proposed = await tool(w.agent.token, "apply_ops", { project: w.project, ops: [{ opId: "d1", type: "remove_entity", name: "invoices" }] });

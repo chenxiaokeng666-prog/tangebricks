@@ -396,6 +396,7 @@ test("J3 on the deployed Studio: the agent's suggestion is accepted in the Inbox
   const actions = await actionsSeen();
   // The journey's actions, in the order they happened (the log lists the newest first).
   // (an agent's suggestion through MCP is logged as its apply_ops call)
+  // (project.proposal.create is now written for agent suggestions too; inbox-risk-summaries.test.ts covers it)
   const journey = [
     "mcp.apply_ops",
     "project.proposal.accept",
