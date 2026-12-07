@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { WorkflowsPage, workflowsPageState } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
+import { STEP_CARD_COPY } from "../src/copy/canvas.ts";
 import { connection } from "../src/sync-status.ts";
 import type { BlueprintState, WorkflowDefinition } from "../src/types.ts";
 
@@ -15,7 +16,7 @@ const billing: WorkflowDefinition = {
   name: "Billing credit top-up",
   trigger: { kind: "webhook", path: "/webhooks/stripe" },
   nodes: [
-    { id: "n-start", type: "trigger.manual", label: "Payment received", data: {} },
+    { id: "n-start", type: "core.webhook", label: "Payment received", data: {} },
     { id: "n-pick", type: "transform.pick", label: "Pick the amount", data: { path: "amount" } },
   ],
   edges: [{ id: "e1", source: "n-start", target: "n-pick", sourceHandle: "out", targetHandle: "in" }],
@@ -25,7 +26,7 @@ const digest: WorkflowDefinition = {
   id: "wf-digest",
   name: "Nightly digest",
   trigger: { kind: "schedule", cron: "0 2 * * *" },
-  nodes: [{ id: "n-cron", type: "trigger.manual", label: "At 2am", data: {} }],
+  nodes: [{ id: "n-cron", type: "core.schedule", label: "At 2am", data: {} }],
   edges: [],
 };
 
@@ -167,6 +168,105 @@ describe("Workflows page (story 9.1)", () => {
     fireEvent.keyDown(card, { key: "F2" });
     expect(nameField()).toBeNull();
     expect(commitOps).not.toHaveBeenCalled();
+  });
+
+  it("the trigger tag follows the workflow's trigger step, not a record that still says manual", () => {
+    // A new workflow is created with trigger: manual; adding a webhook step doesn't change that record.
+    const intake: WorkflowDefinition = {
+      id: "wf-intake",
+      name: "Order intake",
+      trigger: { kind: "manual" },
+      nodes: [
+        { id: "node-webhook-1", type: "core.webhook", label: "Webhook", data: {} },
+        { id: "node-math-2", type: "core.math", label: "Math", data: {} },
+      ],
+      edges: [],
+    };
+    signIn("owner", [intake], { activeWorkflowId: "wf-intake" });
+    render(<StudioApp />);
+    expect(screen.getByTestId("workflow-trigger-tag").textContent).toBe("Webhook trigger");
+  });
+
+  it("does not rename while a change is still saving", () => {
+    signIn("owner", [billing], { activeWorkflowId: "wf-billing", isMutating: true });
+    useStudioStore.setState({ commitOps: commitOps as never, isMutating: true });
+    render(<StudioApp />);
+    const card = screen.getByTestId("canvas-node-n-pick");
+    fireEvent.doubleClick(card.querySelector("[data-slot=step-name]")!);
+    fireEvent.keyDown(card, { key: "F2" });
+    expect(nameField()).toBeNull();
+    expect(commitOps).not.toHaveBeenCalled();
+  });
+
+  it("while comparing or reviewing a proposal, a card neither renames nor deletes (compare never writes the live blueprint)", () => {
+    const before = blueprint([billing]);
+    const after = blueprint([{ ...billing, nodes: [...billing.nodes, { id: "n-new", type: "transform.pick", label: "New", data: {} }] }]);
+    signIn("owner", [billing], {
+      activeWorkflowId: "wf-billing",
+      canvasVisualDiff: {
+        fromRev: 3,
+        toRev: 4,
+        fromState: before,
+        toState: after,
+        diff: {
+          workflows: {
+            added: [],
+            removed: [],
+            updated: [
+              {
+                id: "wf-billing",
+                nodesAdded: [after.workflows[0]!.nodes[2]],
+                nodesRemoved: [],
+                nodesUpdated: [],
+                edgesAdded: [],
+                edgesRemoved: [],
+              },
+            ],
+          },
+        } as never,
+      },
+    });
+    useStudioStore.setState({ commitOps: commitOps as never });
+    render(<StudioApp />);
+    const card = screen.getByTestId("canvas-node-n-pick");
+    fireEvent.doubleClick(card.querySelector("[data-slot=step-name]")!);
+    fireEvent.keyDown(card, { key: "F2" });
+    expect(nameField()).toBeNull();
+    fireEvent.keyDown(card, { key: "Delete" });
+    expect(commitOps).not.toHaveBeenCalled();
+  });
+
+  it("during a run replay, Delete on a card sends no remove_node and the card can't rename", () => {
+    signIn("owner", [billing], {
+      activeWorkflowId: "wf-billing",
+      activeReplayRun: {
+        run: { runId: "run_1", workflowId: "wf-billing", status: "succeeded", startedAt: "2026-12-07T10:00:00.000Z" },
+        stepEvents: [],
+        nodeMap: {},
+        currentRevision: 3,
+        historicalRevision: 3,
+        isHistoricalRevision: false,
+        historicalState: blueprint([billing]),
+        historicalWorkflow: billing,
+      } as never,
+    });
+    useStudioStore.setState({ commitOps: commitOps as never });
+    render(<StudioApp />);
+    const card = screen.getByTestId("canvas-node-n-pick");
+    fireEvent.keyDown(card, { key: "Delete" });
+    fireEvent.keyDown(card, { key: "Backspace" });
+    fireEvent.keyDown(card, { key: "F2" });
+    expect(nameField()).toBeNull();
+    expect(commitOps.mock.calls.flatMap(([ops]) => ops as Array<{ type: string }>).filter((op) => op.type === "remove_node")).toEqual([]);
+  });
+
+  it("the card's words come from src/copy", () => {
+    signIn("owner", [billing], { activeWorkflowId: "wf-billing" });
+    render(<StudioApp />);
+    const name = screen.getByTestId("canvas-node-n-pick").querySelector<HTMLElement>("[data-slot=step-name]")!;
+    expect(name.title).toBe(STEP_CARD_COPY.renameHint("Pick the amount"));
+    fireEvent.doubleClick(name);
+    expect(nameField()?.getAttribute("aria-label")).toBe(STEP_CARD_COPY.nameField);
   });
 
   it("shows a skeleton while the project loads, and a teaching empty state with New workflow when it has none", () => {

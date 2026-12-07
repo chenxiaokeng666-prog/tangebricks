@@ -3,7 +3,7 @@
 import { GitForkIcon, LightningIcon, PlugsConnectedIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
 import { describe, expect, it } from "vitest";
 import { stepOutputLabel, triggerTagText } from "../src/copy/workflows.ts";
-import { stepFace, stepIcon, stepKind, stepSummary } from "../src/pages/workflows/step-face.ts";
+import { stepFace, stepIcon, stepKind, stepSummary, workflowTriggerKind } from "../src/pages/workflows/step-face.ts";
 import type { PaletteNodeItem } from "../src/types.ts";
 
 const item = (patch: Partial<PaletteNodeItem>): PaletteNodeItem =>
@@ -101,5 +101,21 @@ describe("step face (story 9.1)", () => {
     expect(triggerTagText("queue")).toBe("Queue trigger");
     expect(triggerTagText("event")).toBe("Event trigger");
     expect(triggerTagText("something-new")).toBe("Trigger");
+  });
+});
+
+describe("workflow trigger kind (story 9.1 review)", () => {
+  const isTrigger = (type: string) => type === "core.webhook" || type === "core.schedule" || type.startsWith("trigger.");
+
+  it("comes from the trigger step, even when the workflow record still says manual", () => {
+    const wf = { trigger: { kind: "manual" as const }, nodes: [{ id: "a", type: "core.webhook", label: "Webhook", data: {} }] };
+    expect(workflowTriggerKind(wf, isTrigger)).toBe("webhook");
+    expect(triggerTagText(workflowTriggerKind(wf, isTrigger))).toBe("Webhook trigger");
+    expect(workflowTriggerKind({ ...wf, nodes: [{ id: "s", type: "core.schedule", label: "At 2am", data: {} }] }, isTrigger)).toBe("schedule");
+  });
+
+  it("falls back to the workflow record when no step is the trigger", () => {
+    expect(workflowTriggerKind({ trigger: { kind: "schedule", cron: "0 2 * * *" }, nodes: [] } as never, isTrigger)).toBe("schedule");
+    expect(workflowTriggerKind({ trigger: undefined, nodes: [] } as never, isTrigger)).toBe("manual");
   });
 });

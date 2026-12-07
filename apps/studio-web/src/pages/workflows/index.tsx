@@ -4,10 +4,12 @@ import { WorkflowCanvasView } from "../../components/WorkflowCanvasView.tsx";
 import { WORKFLOWS_COPY } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useStudioStore } from "../../store.ts";
+import { isTriggerNodeType } from "../../types.ts";
 import type { BlueprintState, WorkflowDefinition } from "../../types.ts";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { WorkflowHeader } from "./header.tsx";
+import { workflowTriggerKind } from "./step-face.ts";
 
 // Story 9.1 (EXPERIENCE.md Workflows; AD-1, AD-2, AD-13; the epic's tracer): the Workflows page on the new shell.
 // `/p/$project/workflows/$workflowId` shows that workflow on the canvas, with the floating header (switcher, trigger
@@ -60,6 +62,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const setActiveWorkflowId = useStudioStore((s) => s.setActiveWorkflowId);
   const selectItem = useStudioStore((s) => s.selectItem);
   const edit = useCan("edit_blueprint");
+  const catalog = useStudioStore((s) => s.catalog);
 
   const workflows = useMemo(() => canvasWorkflows(projectState, canvasVisualDiff), [projectState, canvasVisualDiff]);
   const state = workflowsPageState({ loaded: projectState !== null, workflows, workflowId, activeWorkflowId, replayed });
@@ -104,6 +107,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
             <WorkflowHeader
               workflows={state.workflows}
               current={current}
+              triggerKind={workflowTriggerKind(current, (type) => isTriggerNodeType(type, catalog, projectState?.integrations))}
               syncStatus={syncStatus}
               readOnlyReason={edit.allowed ? null : edit.reason}
               onSelect={open}

@@ -2,6 +2,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { PushPinIcon, RobotIcon, UserIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, HTMLAttributes, KeyboardEvent, ReactNode } from "react";
+import { STEP_CARD_COPY } from "../../copy/canvas.ts";
 import { FOCUS_RING, HOVER_MOTION, cn } from "../lib/utils.ts";
 import { StatusDot } from "../tag.tsx";
 import type { Status } from "../tag.tsx";
@@ -75,17 +76,17 @@ export interface StepCardProps {
 }
 
 const RUN: Record<StepRunStatus, { status: Status; word: string }> = {
-  queued: { status: "neutral", word: "Queued" },
-  running: { status: "info", word: "Running" },
-  succeeded: { status: "ok", word: "Succeeded" },
-  failed: { status: "danger", word: "Failed" },
-  skipped: { status: "neutral", word: "Skipped" },
+  queued: { status: "neutral", word: STEP_CARD_COPY.run.queued },
+  running: { status: "info", word: STEP_CARD_COPY.run.running },
+  succeeded: { status: "ok", word: STEP_CARD_COPY.run.succeeded },
+  failed: { status: "danger", word: STEP_CARD_COPY.run.failed },
+  skipped: { status: "neutral", word: STEP_CARD_COPY.run.skipped },
 };
 
 const REVIEW: Record<StepReviewMark, { status: Status; word: string }> = {
-  added: { status: "ok", word: "Added" },
-  changed: { status: "warn", word: "Changed" },
-  removed: { status: "danger", word: "Removed" },
+  added: { status: "ok", word: STEP_CARD_COPY.review.added },
+  changed: { status: "warn", word: STEP_CARD_COPY.review.changed },
+  removed: { status: "danger", word: STEP_CARD_COPY.review.removed },
 };
 
 /** Where port `index` of `count` sits along the card's edge, as a percentage of its width. */
@@ -123,7 +124,7 @@ function NameField({ name, onDone }: { name: string; onDone: (next: string | nul
   return (
     <input
       ref={ref}
-      aria-label="Step name"
+      aria-label={STEP_CARD_COPY.nameField}
       maxLength={120}
       value={value}
       onChange={(e) => setValue(e.target.value)}
@@ -173,7 +174,7 @@ export function StepCard({
     if (!canRename) setEditing(false);
   }, [canRename]);
 
-  const status = run ? RUN[run.status] : issue ? { status: "warn" as Status, word: "Needs a fix" } : null;
+  const status = run ? RUN[run.status] : issue ? { status: "warn" as Status, word: STEP_CARD_COPY.issue } : null;
   const port = (p: StepCardPort) => (renderPort ? renderPort(p) : <DefaultPort key={`${p.side}-${p.id}`} port={p} />);
   const portClass = selected ? PORT_LIT_CLASS : PORT_CLASS;
 
@@ -236,7 +237,7 @@ export function StepCard({
         {pinned ? (
           <span data-testid={`node-pinned-badge-${stepId}`} className="inline-flex shrink-0 items-center gap-1 type-micro text-text-secondary">
             <PushPinIcon size={12} aria-hidden="true" />
-            Pinned
+            {STEP_CARD_COPY.pinned}
           </span>
         ) : null}
       </div>
@@ -256,7 +257,7 @@ export function StepCard({
         ) : (
           <span
             data-slot="step-name"
-            title={canRename ? `${name}. Double-click or press F2 to rename.` : name}
+            title={canRename ? STEP_CARD_COPY.renameHint(name) : name}
             className={cn("min-w-0 flex-1 truncate type-label text-text-primary", review === "removed" && "line-through")}
           >
             {name}
@@ -275,7 +276,7 @@ export function StepCard({
             <StatusDot status={status.status} />
             {status.word}
             {run?.status === "succeeded" && run.durationMs !== undefined ? (
-              <span className="type-mono text-text-muted tabular-nums">{Math.round(run.durationMs)} ms</span>
+              <span className="type-mono text-text-muted tabular-nums">{STEP_CARD_COPY.duration(run.durationMs)}</span>
             ) : null}
           </span>
         ) : null}

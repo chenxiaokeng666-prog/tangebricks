@@ -1,6 +1,6 @@
 import { FlowArrowIcon, LightningIcon } from "@phosphor-icons/react";
 import { WORKFLOWS_COPY, triggerTagText } from "../../copy/workflows.ts";
-import type { SyncStatus, WorkflowDefinition, WorkflowTrigger } from "../../types.ts";
+import type { SyncStatus, WorkflowDefinition } from "../../types.ts";
 import { CanvasBar, CanvasBarDivider, CanvasBarFact, CanvasReadOnly, CanvasSaveStatus, CanvasSwitcher } from "../../ui/canvas/canvas-bar.tsx";
 import type { CanvasSaveState } from "../../ui/canvas/canvas-bar.tsx";
 
@@ -10,22 +10,18 @@ import type { CanvasSaveState } from "../../ui/canvas/canvas-bar.tsx";
 
 const SAVE_STATE: Record<SyncStatus, CanvasSaveState> = { Saved: "saved", Saving: "saving", Offline: "offline" };
 
-/** The trigger kind a workflow starts from (a workflow without one starts by hand). */
-function triggerKind(trigger: WorkflowTrigger | undefined): string {
-  if (!trigger) return "manual";
-  return typeof trigger === "string" ? trigger : trigger.kind;
-}
-
 export interface WorkflowHeaderProps {
   workflows: WorkflowDefinition[];
   current: WorkflowDefinition;
+  /** The trigger kind the tag shows (workflowTriggerKind: the trigger step first, then the workflow record). */
+  triggerKind: string;
   syncStatus: SyncStatus;
   /** Why this person can't change the workflow (a viewer), if they can't. */
   readOnlyReason: string | null;
   onSelect: (workflowId: string) => void;
 }
 
-export function WorkflowHeader({ workflows, current, syncStatus, readOnlyReason, onSelect }: WorkflowHeaderProps) {
+export function WorkflowHeader({ workflows, current, triggerKind, syncStatus, readOnlyReason, onSelect }: WorkflowHeaderProps) {
   const items = workflows.some((wf) => wf.id === current.id) ? workflows : [current, ...workflows];
   return (
     <CanvasBar label={WORKFLOWS_COPY.barLabel} testId="workflow-bar" className="w-full">
@@ -39,7 +35,7 @@ export function WorkflowHeader({ workflows, current, syncStatus, readOnlyReason,
         testId="workflow-switcher"
       />
       <CanvasBarFact icon={LightningIcon} testId="workflow-trigger-tag">
-        {triggerTagText(triggerKind(current.trigger))}
+        {triggerTagText(triggerKind)}
       </CanvasBarFact>
       <span className="flex-1" />
       {readOnlyReason ? (

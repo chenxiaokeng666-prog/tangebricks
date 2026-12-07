@@ -620,13 +620,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
 
   const handleRenameStep = useCallback(
     (nodeId: string, name: string) => {
-      if (isViewer || isReplayMode) return;
+      // A rename writes the live blueprint: not for a viewer, during a replay, while comparing or reviewing a proposal,
+      // or while another change is still saving.
+      if (isViewer || isReplayMode || workflowVisualDiff || isMutating) return;
       void commitOps(
         [{ opId: `rename-step-${nodeId}-${Date.now()}`, type: "update_node", workflowId: workflow.id, nodeId, label: name }],
         `Rename step to ${name}`,
       );
     },
-    [isViewer, isReplayMode, commitOps, workflow.id],
+    [isViewer, isReplayMode, workflowVisualDiff, isMutating, commitOps, workflow.id],
   );
 
   const baseRfNodes = useMemo<Array<StepNodeType>>(() => {
@@ -658,7 +660,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
           diffStatus = "changed";
         }
       }
-      const editable = !isViewer && !isReplayMode && diffStatus === null;
+      // Story 9.1 review: the card changes the live blueprint only outside a replay, a compare or a proposal review, and
+      // (for a rename) not while a change is still saving.
+      const editable = !isViewer && !isReplayMode && !workflowVisualDiff;
       const telemetry = wfTelemetry[node.id];
 
       const data: StepNodeData = {
@@ -682,10 +686,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
         connectable: !isViewer && !isReplayMode && diffStatus !== "removed",
         onActivate: handleActivateStep,
         onOpen: handleOpenStep,
-        onConnect: handleOpenConnectMenu,
         onFocusAdjacent: handleFocusAdjacentNode,
-        onDelete: handleDeleteNodeFromCard,
-        ...(editable ? { onRename: handleRenameStep } : {}),
+        ...(editable ? { onConnect: handleOpenConnectMenu, onDelete: handleDeleteNodeFromCard } : {}),
+        ...(editable && !isMutating ? { onRename: handleRenameStep } : {}),
         onPortHover: handlePortHover,
         onPortLeave: handlePortLeave,
       };
@@ -719,6 +722,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     selectedNodeIds,
     isViewer,
     isReplayMode,
+    isMutating,
     handlePortHover,
     handlePortLeave,
     handleActivateStep,
@@ -1042,7 +1046,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
 
   const handleDeleteSelected = useCallback(
     async (explicitNodeId?: string) => {
-      if (isViewer || isMutating) return;
+      if (isViewer || isMutating || isReplayMode) return;
       const nodeIdsToDelete = explicitNodeId
         ? [explicitNodeId]
         : selectedNodeIds.length > 0
@@ -1132,7 +1136,20 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
         });
       }
     },
-    [isViewer, isMutating, selectedNodeIds, selectedEdgeIds, selection, layout, positions, workflow.edges, workflow.nodes, workflow.id, commitOps],
+    [
+      isViewer,
+      isMutating,
+      isReplayMode,
+      selectedNodeIds,
+      selectedEdgeIds,
+      selection,
+      layout,
+      positions,
+      workflow.edges,
+      workflow.nodes,
+      workflow.id,
+      commitOps,
+    ],
   );
 
   useEffect(() => {

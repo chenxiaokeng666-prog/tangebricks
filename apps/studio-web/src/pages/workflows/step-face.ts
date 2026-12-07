@@ -19,7 +19,7 @@ import {
   WebhooksLogoIcon,
 } from "@phosphor-icons/react";
 import { STEP_KIND, stepOutputLabel } from "../../copy/workflows.ts";
-import type { CatalogNodePort, PaletteNodeItem, WorkflowNode } from "../../types.ts";
+import type { CatalogNodePort, PaletteNodeItem, WorkflowNode, WorkflowTrigger } from "../../types.ts";
 import type { StepFace } from "../../ui/canvas/step-node.tsx";
 
 // Story 9.1 (component-specs 17; the epic's 2026-12-07 decision on the kind line): what a step's card shows, worked
@@ -121,4 +121,26 @@ export function stepFace(
     inputs,
     outputs: outputPorts.map((p) => (branches ? { id: p.id, label: stepOutputLabel(p.id, p.label) } : { id: p.id })),
   };
+}
+
+/** The trigger kind a trigger step stands for, from its type: core.webhook is a webhook, core.schedule a schedule. */
+function triggerStepKind(type: string): string {
+  if (type.includes("webhook") || /^int:[^.]+\.trigger\./.test(type)) return "webhook";
+  if (type.includes("schedule") || type.includes("cron")) return "schedule";
+  if (type.includes("queue")) return "queue";
+  if (type.includes("event") || type.includes("record_created")) return "event";
+  if (type.includes("manual")) return "manual";
+  return "trigger";
+}
+
+/**
+ * The trigger kind the header's tag shows: the workflow's trigger step, when it has one (a new workflow's record says
+ * manual until a step is the trigger, and adding the step doesn't change the record), else the workflow's own record.
+ */
+export function workflowTriggerKind(workflow: { nodes: readonly WorkflowNode[]; trigger?: WorkflowTrigger }, isTrigger: (type: string) => boolean): string {
+  const step = workflow.nodes.find((node) => isTrigger(node.type));
+  if (step) return triggerStepKind(step.type);
+  const trigger = workflow.trigger;
+  if (!trigger) return "manual";
+  return typeof trigger === "string" ? trigger : trigger.kind;
 }

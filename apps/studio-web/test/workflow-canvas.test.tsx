@@ -24,7 +24,7 @@ const multiWorkflowBlueprint: BlueprintState = {
       name: "Billing Credit Topup",
       trigger: { kind: "webhook", path: "/webhooks/stripe" },
       nodes: [
-        { id: "n-start", type: "trigger.manual", label: "Webhook Received", data: { source: "stripe" } },
+        { id: "n-start", type: "core.webhook", label: "Webhook Received", data: { source: "stripe" } },
         { id: "n-transform", type: "transform.pick", label: "Extract Amount", data: { path: "amount" } },
         {
           id: "n-credit",
@@ -43,7 +43,7 @@ const multiWorkflowBlueprint: BlueprintState = {
       name: "Nightly Digest Schedule",
       trigger: { kind: "schedule", cron: "0 2 * * *" },
       nodes: [
-        { id: "n-cron", type: "trigger.manual", label: "2AM Cron Trigger", data: {} },
+        { id: "n-cron", type: "core.schedule", label: "2AM Cron Trigger", data: {} },
         { id: "n-send", type: "in-app-notifications.send", label: "Send Digest", data: {} },
       ],
       edges: [{ id: "e-digest-1", source: "n-cron", target: "n-send" }],

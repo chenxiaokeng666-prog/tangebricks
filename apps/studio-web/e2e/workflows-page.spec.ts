@@ -52,7 +52,8 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.goto(`/p/${project}/workflows/wf-order-intake`);
     await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-workflow", "wf-order-intake");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
-    await expect(page.getByTestId("workflow-trigger-tag")).toBeVisible();
+    // The tag follows the trigger step (a webhook), not the record new workflows start with (manual).
+    await expect(page.getByTestId("workflow-trigger-tag")).toHaveText("Webhook trigger");
     const math = page.getByTestId("canvas-node-node-math-2");
     await expect(math).toBeVisible();
     await expect(math).toHaveAttribute("aria-roledescription", "step");

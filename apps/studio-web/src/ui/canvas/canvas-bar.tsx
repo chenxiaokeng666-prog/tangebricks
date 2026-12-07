@@ -2,6 +2,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { CaretUpDownIcon, CheckCircleIcon, CircleNotchIcon, CloudSlashIcon, LockSimpleIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Button } from "../button.tsx";
+import { CANVAS_BAR_COPY } from "../../copy/canvas.ts";
 import { cn } from "../lib/utils.ts";
 import { Menu } from "../menu.tsx";
 
@@ -97,9 +98,9 @@ export function CanvasBarFact({ icon: IconComponent, children, testId }: { icon:
 export type CanvasSaveState = "saved" | "saving" | "offline";
 
 const SAVE_STATE: Record<CanvasSaveState, { icon: Icon; word: string; className: string }> = {
-  saved: { icon: CheckCircleIcon, word: "Saved", className: "text-text-muted" },
-  saving: { icon: CircleNotchIcon, word: "Saving", className: "text-text-secondary" },
-  offline: { icon: CloudSlashIcon, word: "Offline", className: "text-status-warn" },
+  saved: { icon: CheckCircleIcon, word: CANVAS_BAR_COPY.saveState.saved, className: "text-text-muted" },
+  saving: { icon: CircleNotchIcon, word: CANVAS_BAR_COPY.saveState.saving, className: "text-text-secondary" },
+  offline: { icon: CloudSlashIcon, word: CANVAS_BAR_COPY.saveState.offline, className: "text-status-warn" },
 };
 
 /** The save state: Saved, Saving or Offline, an icon and a word; announced when it changes. */

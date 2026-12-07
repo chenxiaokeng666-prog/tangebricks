@@ -71,6 +71,8 @@ test("the workflows page on the deployed Studio: URL, lit selection, one-revisio
   expect(openStatus).toBe(200);
   await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-workflow", "wf-order-intake", { timeout: 30_000 });
   await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
+  // The tag follows the workflow's trigger step (a webhook), not the record new workflows start with (manual).
+  await expect(page.getByTestId("workflow-trigger-tag")).toHaveText("Webhook trigger");
   const triggerTag = (await page.getByTestId("workflow-trigger-tag").textContent())?.trim() ?? null;
   const cards = await page.locator("[aria-roledescription=step]").evaluateAll((els) => els.map((el) => el.getAttribute("data-node-id")));
   expect(cards).toEqual(expect.arrayContaining(["node-webhook-1", "node-math-2"]));
