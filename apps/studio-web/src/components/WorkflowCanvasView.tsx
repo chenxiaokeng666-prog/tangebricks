@@ -254,6 +254,9 @@ interface InnerCanvasProps {
   overlay?: ReactNode;
 }
 
+/** The fit a workflow opens at: Fit view's padding, at once (no glide from the default viewport). */
+const INITIAL_FIT = { padding: "6.5%" } as const;
+
 function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems, overlay }: InnerCanvasProps) {
   // AD-13: running a test follows the role helper (the canvas's edit gate comes in as `isViewer`).
   const runGate = useCan("run_tests");
@@ -1273,7 +1276,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     }
   }, [reactFlow]);
 
+  // The first workflow is fitted by ReactFlow's fitView prop as its steps are measured, before they are shown: animating
+  // from the default viewport moved the steps under the pointer just after they appeared (a double-click on a step's
+  // name right after a reload landed where the step had been). Switching to another workflow still glides to it.
+  const fittedWorkflowRef = useRef(workflow.id);
   useEffect(() => {
+    if (fittedWorkflowRef.current === workflow.id) return;
+    fittedWorkflowRef.current = workflow.id;
     handleFitView();
   }, [workflow.id, handleFitView]);
 
@@ -1965,6 +1974,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
           elementsSelectable={true}
           deleteKeyCode={null}
           onlyRenderVisibleElements={false}
+          fitView
+          fitViewOptions={INITIAL_FIT}
           minZoom={0.15}
           maxZoom={2}
           defaultViewport={{ x: 0, y: 56, zoom: 0.85 }}
