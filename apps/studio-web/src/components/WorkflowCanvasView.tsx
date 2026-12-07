@@ -32,6 +32,32 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = PolyfillResizeObserver;
 }
 
+/**
+ * Story 9.3: the open Inspector narrows the canvas, and on a narrow canvas the minimap (200 x 150) sits over steps, so
+ * they can't be seen or clicked. Below this width the minimap hides; the zoom controls stay. Unmeasured (0) shows it.
+ */
+export const MINIMAP_MIN_CANVAS_WIDTH = 960;
+
+export function showsMinimap(canvasWidth: number): boolean {
+  return canvasWidth === 0 || canvasWidth >= MINIMAP_MIN_CANVAS_WIDTH;
+}
+
+/** The element's width, kept current as it resizes (0 until measured). */
+function useElementWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [el, setEl] = useState<T | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect.width;
+      if (typeof next === "number") setWidth(Math.round(next));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return [setEl, width];
+}
+
 function computeEdgeItemCount(
   upstreamTelemetry: NodeLiveTelemetryState | undefined,
   sourceHandle = "out",
@@ -255,6 +281,7 @@ interface InnerCanvasProps {
 }
 
 function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems, overlay }: InnerCanvasProps) {
+  const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
   // AD-13: running a test follows the role helper (the canvas's edit gate comes in as `isViewer`).
   const runGate = useCan("run_tests");
   const catalog = useStudioStore((s) => s.catalog);
@@ -1942,6 +1969,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
 
       {/* @xyflow/react Canvas Container */}
       <div
+        ref={canvasRef}
         data-testid="workflow-reactflow-canvas"
         onDragOver={handleCanvasDragOver}
         onDrop={handleCanvasDrop}
@@ -2000,12 +2028,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1e293b" />
           <Controls showInteractive={false} />
-          <MiniMap
-            data-testid="workflow-minimap"
-            nodeColor="#f59e0b"
-            maskColor="rgba(2, 6, 23, 0.75)"
-            style={{ backgroundColor: "#0f172a", border: "1px solid #334155" }}
-          />
+          {showsMinimap(canvasWidth) ? (
+            <MiniMap
+              data-testid="workflow-minimap"
+              nodeColor="#f59e0b"
+              maskColor="rgba(2, 6, 23, 0.75)"
+              style={{ backgroundColor: "#0f172a", border: "1px solid #334155" }}
+            />
+          ) : null}
         </ReactFlow>
       </div>
 

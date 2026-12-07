@@ -6,6 +6,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../src/App.tsx";
+import { MINIMAP_MIN_CANVAS_WIDTH, showsMinimap } from "../src/components/WorkflowCanvasView.tsx";
 import { INSPECTOR_COPY, choiceWord, humanizeSettingKey, settingCopy } from "../src/copy/inspector.ts";
 import {
   changedKeys,
@@ -354,6 +355,94 @@ describe("Workflows page inspector (story 9.3)", () => {
     expect(within(inspector()).getAllByText(/Viewers can't change this project/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /More actions for/ })).toBeNull();
     expect(footer()).toBeNull();
+  });
+
+  it("Save ignores the live update of its own revision, but a different revision stays a conflict", async () => {
+    signIn("owner");
+    const landed = (revision: number) => ({
+      targetKind: "node" as const,
+      targetId: "n-if",
+      workflowId: "wf-low",
+      baseRevision: 7,
+      conflictingRevision: revision,
+      conflictingAuthor: { type: "human" as const, id: "usr_1" },
+      mineData: { operator: "eq", value: "50" },
+      aiData: { operator: "eq", value: "50" },
+      aiState: blueprint(),
+    });
+    // The live update of the save arrives before its response, while the edits are still pending.
+    commitOps.mockImplementation(async () => {
+      useStudioStore.setState({ pendingConflict: landed(8) });
+      return { ok: true as const, state: blueprint(), revision: 8 };
+    });
+    useStudioStore.setState({ commitOps });
+    render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(footer()).toBeNull());
+    expect(useStudioStore.getState().pendingConflict).toBeNull();
+    expect(document.querySelector("[data-slot=conflict-card]")).toBeNull();
+
+    // Someone else's revision (9) lands while this save becomes r10: that one is a real conflict.
+    commitOps.mockImplementation(async () => {
+      useStudioStore.setState({ pendingConflict: landed(9) });
+      return { ok: true as const, state: blueprint(), revision: 10 };
+    });
+    typeInto(editorOf("value"), "60");
+    fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(useStudioStore.getState().pendingConflict).toMatchObject({ conflictingRevision: 9 }));
+    expect(document.querySelector("[data-slot=conflict-card]")).not.toBeNull();
+  });
+
+  it("selecting another step keeps focus on the canvas; Enter on a step moves focus into the inspector", async () => {
+    signIn("owner");
+    render(<StudioApp />);
+    const card = screen.getByTestId("canvas-node-n-trigger");
+    act(() => card.focus());
+    act(() => useStudioStore.getState().selectItem({ kind: "node", id: "n-trigger", workflowId: "wf-low" }));
+    await waitFor(() => expect(inspector().getAttribute("data-step")).toBe("n-trigger"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(card);
+
+    fireEvent.keyDown(card, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector("[data-slot=inspector]")));
+  });
+
+  it("hides the minimap on a canvas narrower than 960px, where it would cover steps", async () => {
+    expect(showsMinimap(0)).toBe(true); // not measured yet
+    expect(showsMinimap(MINIMAP_MIN_CANVAS_WIDTH - 1)).toBe(false);
+    expect(showsMinimap(MINIMAP_MIN_CANVAS_WIDTH)).toBe(true);
+
+    let width = 700;
+    const observers: Array<() => void> = [];
+    class SizedResizeObserver {
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        // Only the canvas is sized here; other observers (React Flow, the panels) see nothing.
+        if (target.getAttribute("data-testid") !== "workflow-reactflow-canvas") return;
+        const fire = () => this.callback([{ target, contentRect: { width } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+        observers.push(fire);
+        fire();
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", SizedResizeObserver);
+    try {
+      signIn("owner");
+      render(<StudioApp />);
+      const canvas = screen.getByTestId("workflow-reactflow-canvas");
+      await waitFor(() => expect(canvas.querySelector(".react-flow__minimap")).toBeNull());
+      width = 1200;
+      act(() => observers.forEach((fire) => fire()));
+      await waitFor(() => expect(canvas.querySelector(".react-flow__minimap")).not.toBeNull());
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("with the workflow selected (no step), shows the workflow's details", () => {

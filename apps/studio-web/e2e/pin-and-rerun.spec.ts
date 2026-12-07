@@ -133,8 +133,7 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     await expect(pinnedBadge.locator("svg")).toHaveCount(1);
 
     // Click `step_divide` and click `Re-run from this step`
-    // The open Inspector narrows the canvas, so the minimap can sit over this step; select it as read-only-views does.
-    await page.getByTestId("canvas-node-step_divide").dispatchEvent("click");
+    await page.getByTestId("canvas-node-step_divide").click();
     await page.getByTestId("rerun-from-node-button").click();
 
     // 6. Verify `Resolved by retry` badge + computed styles on `run_e2e_failed_1` in Run History drawer

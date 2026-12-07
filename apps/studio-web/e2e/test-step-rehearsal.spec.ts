@@ -59,8 +59,7 @@ test.describe("Inspector I/O & Test Step Rehearsal (Real Backend E2E)", () => {
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
     // Select the Split Amount node (step_divide)
-    // The open Inspector narrows the canvas, so the minimap can sit over this step; select it as read-only-views does.
-    await page.getByTestId("canvas-node-step_divide").dispatchEvent("click");
+    await page.getByTestId("canvas-node-step_divide").click();
     await expect(page.getByTestId("step-inspector")).toHaveAttribute("data-step", "step_divide");
 
     // Switch to the Inspector's Test tab
