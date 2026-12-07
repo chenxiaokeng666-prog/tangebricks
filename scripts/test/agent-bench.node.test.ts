@@ -2661,12 +2661,16 @@ describe("briefs and results stay private", () => {
   // `git grep` for all of them: one per needle took ~30s on its own, past the test timeout under a full parallel run
   // (story 8.13). Exit 1 is "no match"; anything else (a git error) fails rather than passing as "nothing found".
   const gitGrep = (needles: readonly string[], paths: readonly string[] = []): string[] => {
-    const res = spawnSync("git", ["grep", "-I", "-l", "-i", "-F", "--untracked", "--exclude-standard", "-f", "-", "--", ...paths], {
-      cwd: repo,
-      encoding: "utf8",
-      input: needles.map((n) => `${n}\n`).join(""),
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const res = spawnSync(
+      "git",
+      ["-c", "core.quotePath=false", "grep", "-I", "-l", "-i", "-F", "--untracked", "--exclude-standard", "-f", "-", "--", ...paths],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        input: needles.map((n) => `${n}\n`).join(""),
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    );
     expect([0, 1], res.stderr).toContain(res.status);
     return res.stdout.split(/\r?\n/).filter((line) => line !== "");
   };
