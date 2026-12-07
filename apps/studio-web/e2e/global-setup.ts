@@ -213,6 +213,7 @@ function createNodeDurableObjectNamespace(getEnv: () => StudioApiEnv): {
     if (!entry) {
       const sqlite = new DatabaseSync(":memory:");
       let txDepth = 0;
+      let alarmAt: number | null = null;
       const acceptedSockets = new Set<{
         ws: BridgeServerSocket;
         tags: string[];
@@ -264,7 +265,23 @@ function createNodeDurableObjectNamespace(getEnv: () => StudioApiEnv): {
               throw err;
             }
           },
+          // Story fix/reused-project-slug-state: a purge deletes everything (every table) and the alarm.
+          async deleteAll(): Promise<void> {
+            const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>;
+            for (const { name } of tables) sqlite.exec(`DROP TABLE IF EXISTS "${name}"`);
+            alarmAt = null;
+          },
+          async getAlarm(): Promise<number | null> {
+            return alarmAt;
+          },
+          async setAlarm(at: number | Date): Promise<void> {
+            alarmAt = typeof at === "number" ? at : at.getTime();
+          },
+          async deleteAlarm(): Promise<void> {
+            alarmAt = null;
+          },
         },
+        blockConcurrencyWhile: <T>(callback: () => Promise<T>): Promise<T> => callback(),
         acceptWebSocket(ws: unknown, tags: string[] = []) {
           const bridgeWs = ws as BridgeServerSocket;
           if (doInstanceRef && bridgeWs._setDoOwner) {
