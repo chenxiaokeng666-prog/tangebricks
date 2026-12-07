@@ -243,6 +243,15 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   WORKFLOW_RERUN_DISPATCH_FAILED: { sentence: "The re-run didn't start.", fix: "Check that the environment is deployed, then try again." },
   REHEARSAL_DISPATCH_FAILED: { sentence: "The test step didn't start.", fix: "Check that preview is deployed, then try again." },
   REHEARSAL_FORBIDDEN_IN_PRODUCTION: { sentence: "Test steps can't run in production.", fix: "Run the test in preview." },
+  TEST_RUN_NOT_RERUNNABLE: {
+    sentence: "That was a test run, so its brick steps weren't sent and there's nothing real to rerun from.",
+    fix: "Run the workflow instead.",
+  },
+  DRY_OUTPUT_NOT_PINNABLE: {
+    sentence: "This output comes from a test that didn't send anything, so it can't be pinned.",
+    fix: "Pin the output of a real run instead.",
+  },
+  RESERVED_TRIGGER_TYPE: { sentence: "Only a test run can be recorded as a test.", fix: "Start it as a test run, or pick another trigger." },
   LOGS_ROUTE_NOT_FOUND: { sentence: "This environment's app is older than the logs view.", fix: "Deploy the latest changes, then try again." },
   METRICS_ROUTE_NOT_FOUND: { sentence: "This environment's app is older than the health view.", fix: "Deploy the latest changes, then try again." },
   WORKER_EVENTS_PULL_FAILED: { sentence: "Studio couldn't read the app's latest events.", fix: "Try again in a moment." },

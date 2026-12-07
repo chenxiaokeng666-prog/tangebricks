@@ -5,10 +5,14 @@ import type { D1Like, Executor } from "@tangebricks/sdk";
 import { ensureTelemetryTables, getRunRecord, listStepEventsForRun } from "@tangebricks/telemetry";
 import {
   DryRunInputError,
+  NOT_RUN_REASON,
+  UpstreamOutputUnavailableError,
   buildExecutorsFromCatalog,
   buildRegistryFromCatalog,
+  executeWorkflowRerun,
   executeWorkflowRun,
   isDryRunExecutor,
+  isDryRunOutput,
   isNotConfiguredExecutor,
   previewBrickAction,
   rehearseStep,
@@ -241,5 +245,135 @@ describe("executeWorkflowRun with testMode", () => {
         { registry, executors, testMode: true, pxEnv: "production" },
       ),
     ).rejects.toThrow(/^REHEARSAL_FORBIDDEN_IN_PRODUCTION/);
+  });
+});
+
+describe("test runs: nothing downstream of a dry step runs, external steps that ran are listed", () => {
+  // trig -> check -> send -> hook (HTTP after the dry step) and trig -> ping (an independent HTTP branch).
+  const chain = {
+    nodes: [
+      ...graph.nodes,
+      { id: "hook", type: "core.http_request", data: { method: "post", url: "http://fixture.local/after-send", timeoutMs: 2000 } },
+      { id: "ping", type: "core.http_request", data: { method: "post", url: "http://fixture.local/ping", timeoutMs: 2000 } },
+    ],
+    edges: [
+      ...graph.edges,
+      { id: "e3", source: "send", sourceHandle: "out", target: "hook", targetHandle: "in" },
+      { id: "e4", source: "trig", sourceHandle: "out", target: "ping", targetHandle: "in" },
+    ],
+  };
+
+  beforeEach(async () => {
+    await ensureTelemetryTables(db);
+    await db.batch([db.prepare("DELETE FROM px_step_events"), db.prepare("DELETE FROM px_runs")]);
+  });
+
+  test("an HTTP step after a dry step is not run; an independent HTTP branch runs and is sent for real", async () => {
+    const calls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      calls.push(String(input instanceof Request ? input.url : input));
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const res = await executeWorkflowRun(
+      { runId: "run_chain_1", workflowId: "wf_chain", workspaceId: "ws_dry", triggerPayload: { balance: 20, ...MESSAGE }, graph: chain },
+      { registry, executors, db, testMode: true },
+    );
+    fetchSpy.mockRestore();
+    expect(calls.some((u) => u.includes("after-send"))).toBe(false);
+    expect(calls.filter((u) => u.includes("/ping"))).toHaveLength(1);
+    expect(res.notSent).toEqual(["send"]);
+    expect(res.notRun).toEqual(["hook"]);
+    expect(res.sentForReal).toEqual(["ping"]);
+    expect(res.skipped).toContain("hook");
+    expect(res.outputs.hook).toBeUndefined();
+    const hookEvent = (await listStepEventsForRun(db, "run_chain_1", { workspaceId: "ws_dry" })).find((e) => e.nodeId === "hook" && e.status === "skipped");
+    expect(hookEvent?.outputPreview).toContain(NOT_RUN_REASON);
+  });
+
+  test("a real run lists nothing as not run or sent for real", async () => {
+    const res = await executeWorkflowRun(
+      { workflowId: "wf_chain", workspaceId: "ws_dry", triggerPayload: { balance: 20, ...MESSAGE }, graph },
+      { registry, executors },
+    );
+    expect(res.notRun).toEqual([]);
+    expect(res.sentForReal).toEqual([]);
+  });
+});
+
+describe("dry outputs are never real data", () => {
+  const dryOut = { out: { sent: false, mode: "dry", nodeType: SEND, summary: "s", wouldDo: {}, note: "n" } };
+
+  test("isDryRunOutput spots a dry output and its port map only", () => {
+    expect(isDryRunOutput(dryOut)).toBe(true);
+    expect(isDryRunOutput(dryOut.out)).toBe(true);
+    expect(isDryRunOutput({ out: { sent: false } })).toBe(false);
+    expect(isDryRunOutput({ out: { dispatched: true } })).toBe(false);
+    expect(isDryRunOutput(null)).toBe(false);
+  });
+
+  test("a real run does not record trigger type test (a signed body cannot claim it)", async () => {
+    await expect(
+      executeWorkflowRun({ workflowId: "wf_alert", workspaceId: "ws_dry", triggerType: "test", triggerPayload: {}, graph }, { registry, executors }),
+    ).rejects.toThrow(/^RESERVED_TRIGGER_TYPE/);
+  });
+
+  test("a pinned dry output is not used: the step runs (and a real run still fails NOT_CONFIGURED)", async () => {
+    const res = await executeWorkflowRun(
+      {
+        workflowId: "wf_alert",
+        workspaceId: "ws_dry",
+        triggerPayload: { balance: 20, ...MESSAGE },
+        usePinnedOutputs: true,
+        pinnedOutputs: { send: dryOut },
+        graph,
+      },
+      { registry, executors },
+    );
+    expect(res.outputs.send).toBeUndefined();
+    expect(res.failed.send).toMatch(/^NOT_CONFIGURED/);
+  });
+
+  test("a rerun refuses to seed an ancestor whose recorded output is dry", async () => {
+    const rerun = (extra: Record<string, unknown>) =>
+      executeWorkflowRerun(
+        {
+          workflowId: "wf_alert",
+          workspaceId: "ws_dry",
+          sourceRunId: "run_src_dry",
+          fromNodeId: "send",
+          triggerPayload: {},
+          graph,
+          ...extra,
+        } as never,
+        { registry, executors },
+      );
+    const event = (nodeId: string, out: unknown) => ({
+      eventId: `run_src_dry:${nodeId}:succeeded:1`,
+      runId: "run_src_dry",
+      workflowId: "wf_alert",
+      revision: 0,
+      workspaceId: "ws_dry",
+      nodeId,
+      status: "succeeded",
+      durationMs: 0,
+      retries: 0,
+      inputPreview: "{}",
+      outputPreview: JSON.stringify(out),
+      errorStack: null,
+      createdAt: new Date().toISOString(),
+    });
+    // A graph where the dry step is an ancestor of the rerun point.
+    const after = {
+      nodes: [...graph.nodes, { id: "after", type: "core.noop", data: {} }],
+      edges: [...graph.edges, { id: "e3", source: "send", sourceHandle: "out", target: "after", targetHandle: "in" }],
+    };
+    const seeded = [event("trig", { out: { balance: 20 } }), event("check", { out: { matched: true }, true: { balance: 20 } }), event("send", dryOut)];
+    const err = await rerun({ graph: after, fromNodeId: "after", seededStepEvents: seeded }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UpstreamOutputUnavailableError);
+    expect((err as UpstreamOutputUnavailableError).reason).toBe("dry_output_not_sent");
+    expect((err as UpstreamOutputUnavailableError).nodeId).toBe("send");
+
+    const seededErr = await rerun({ graph: after, fromNodeId: "after", seededOutputs: { send: dryOut } }).catch((e: unknown) => e);
+    expect((seededErr as UpstreamOutputUnavailableError).reason).toBe("dry_output_not_sent");
   });
 });

@@ -24,6 +24,19 @@ export interface DryRunStepOutput {
   readonly note: string;
 }
 
+/** Why a step downstream of a dry step is not run in a test run: it would act on data that was never sent. */
+export const NOT_RUN_REASON = "depends on a step that was not sent";
+
+/**
+ * True for a dry output: a DryRunStepOutput itself, or a node's port map whose `out` is one. Such data was never sent,
+ * so it is never pinned, seeded into a rerun or used as real upstream data.
+ */
+export function isDryRunOutput(value: unknown): boolean {
+  const isDry = (v: unknown): boolean =>
+    typeof v === "object" && v !== null && (v as { sent?: unknown }).sent === false && (v as { mode?: unknown }).mode === "dry";
+  return isDry(value) || (typeof value === "object" && value !== null && isDry((value as { out?: unknown }).out));
+}
+
 /** A dry step whose inputs do not resolve or validate: what is wrong (why), where (field) and what to do. */
 export class DryRunInputError extends Error {
   readonly code = "DRY_RUN_INVALID_INPUT" as const;

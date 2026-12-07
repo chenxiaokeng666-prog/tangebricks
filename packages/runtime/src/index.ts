@@ -117,7 +117,16 @@ export {
 export type { Graph, RunGraphOptions, RunResult, RunStep, StepRetryPolicy, TelemetryRunOptions } from "./run.ts";
 export { parseDurationMs, stepPolicyFor } from "./step-policy.ts";
 export type { StepPolicy } from "./step-policy.ts";
-export { DRY_RUN_NOTE, DryRunInputError, createDryRunTracker, isDryRunExecutor, previewBrickAction, withDryBrickActions } from "./dry-run.ts";
+export {
+  DRY_RUN_NOTE,
+  DryRunInputError,
+  NOT_RUN_REASON,
+  createDryRunTracker,
+  isDryRunExecutor,
+  isDryRunOutput,
+  previewBrickAction,
+  withDryBrickActions,
+} from "./dry-run.ts";
 export type { DryRunStepOutput, DryRunTracker } from "./dry-run.ts";
 export { isNotConfiguredExecutor } from "./not-configured-executor.ts";
 export {

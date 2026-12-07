@@ -559,7 +559,8 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
       status: string;
       revision: number;
     }>();
-    expect(mcpTestRun.status).toBe("succeeded");
+    // Story 9.2: test_workflow is a test run, so a passing one reads "tested", never a bare "succeeded".
+    expect(mcpTestRun.status).toBe("tested");
 
     // Ingest a structured log for this run
     await studioApp.request(
@@ -687,7 +688,8 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
       notSent: string[];
       outputs: Record<string, { out?: Record<string, unknown> }>;
     }>();
-    expect(run.status).toBe("succeeded");
+    expect(run.status).toBe("tested");
+    expect((run as unknown as { summary: string }).summary).toBe("Test run: 1 steps not sent, 0 not run, 0 sent for real");
     expect(run.mode).toBe("test");
     expect(run.triggerType).toBe("test");
     expect(run.notSent).toEqual(["send"]);

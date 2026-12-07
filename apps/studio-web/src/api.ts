@@ -635,6 +635,10 @@ export interface WorkflowRunApiResponse {
   mode?: "run" | "test";
   /** Story 9.2: the steps of a test run whose action was not run (each step's output says `sent: false`). */
   notSent?: string[];
+  /** Story 9.2: test-run steps not run because they depend on a step that was not sent. */
+  notRun?: string[];
+  /** Story 9.2: test-run steps that did run and reached outside Studio (HTTP, app operations, writes). */
+  sentForReal?: string[];
   /** Story 9.2, test runs only: each failed step's error as what happened, why and what to do. */
   stepErrors?: Record<string, TestStepStructuredError>;
   durationMs: number;

@@ -39,13 +39,18 @@ interface DryOut {
 
 let headers: Record<string, string>;
 
-async function post(path: string, body: unknown, envOverride: StudioApiEnv = TEST_ENV): Promise<Response> {
+async function post(path: string, body: unknown, envOverride: StudioApiEnv = TEST_ENV, method = "POST"): Promise<Response> {
   return app.fetch(
-    new Request(`http://localhost/api/projects/${PROJECT}/workflows/wf_alert${path}`, {
-      method: "POST",
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    new Request(
+      path.startsWith("/runs/")
+        ? `http://localhost/api/projects/${PROJECT}${path}`
+        : `http://localhost/api/projects/${PROJECT}/workflows/${path.startsWith("@chain") ? `wf_chain${path.slice(6)}` : `wf_alert${path}`}`,
+      {
+        method,
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
     envOverride,
   );
 }
@@ -94,6 +99,27 @@ describe("story 9.2: a brick step is tested without sending anything", () => {
             ],
           },
         },
+        {
+          opId: `op-${crypto.randomUUID()}`,
+          type: "add_workflow",
+          workflow: {
+            // An HTTP step after Send message (it must not run in a test) and an independent HTTP branch (it does).
+            id: "wf_chain",
+            name: "Alert then call",
+            trigger: "core.brick_event",
+            nodes: [
+              { id: "trig", type: "core.brick_event", label: "Balance changed", data: {} },
+              { id: "send", type: SEND, label: "Send message", data: { channel: "email" } },
+              { id: "hook", type: "core.http_request", label: "After send", data: { method: "post", url: "http://fixture.local/after-send", timeoutMs: 2000 } },
+              { id: "ping", type: "core.http_request", label: "Ping", data: { method: "post", url: "http://fixture.local/ping", timeoutMs: 2000 } },
+            ],
+            edges: [
+              { id: "c1", source: "trig", sourceHandle: "out", target: "send", targetHandle: "in" },
+              { id: "c2", source: "send", sourceHandle: "out", target: "hook", targetHandle: "in" },
+              { id: "c3", source: "trig", sourceHandle: "out", target: "ping", targetHandle: "in" },
+            ],
+          },
+        },
       ],
     });
     expect(setup.status).toBe(200);
@@ -103,6 +129,8 @@ describe("story 9.2: a brick step is tested without sending anything", () => {
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if (!url.startsWith("http://localhost/")) outbound.push(url);
+      if (url.startsWith("http://fixture.local/"))
+        return new Response(typeof init?.body === "string" ? init.body : "{}", { status: 200, headers: { "content-type": "application/json" } });
       return originalFetch(input, init);
     }) as typeof fetch;
   });
@@ -251,6 +279,50 @@ describe("story 9.2: a brick step is tested without sending anything", () => {
     expect(bad.status).toBe(400);
     expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("INVALID_REQUEST");
     expect(Number((await studioDb.prepare("SELECT COUNT(*) AS c FROM px_runs").first<{ c: number }>())?.c ?? 0)).toBe(before);
+  });
+
+  test("a test run never runs a step after a dry step, runs an independent HTTP branch and lists it as sent for real", async () => {
+    const res = await post("@chain/runs", { mode: "test", workspaceId: WORKSPACE, triggerPayload: MESSAGE });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { runId: string; runStatus: string; notSent: string[]; notRun: string[]; sentForReal: string[]; skipped: string[] };
+    expect(outbound.some((u) => u.includes("after-send"))).toBe(false);
+    expect(outbound.filter((u) => u.includes("/ping"))).toHaveLength(1);
+    expect(body.runStatus).toBe("succeeded");
+    expect(body.notSent).toEqual(["send"]);
+    expect(body.notRun).toEqual(["hook"]);
+    expect(body.sentForReal).toEqual(["ping"]);
+    expect(body.skipped).toContain("hook");
+    const audit = await auditRows(body.runId);
+    expect(audit[0]?.details).toMatchObject({ mode: "test", notSent: ["send"], notRun: ["hook"], sentForReal: ["ping"] });
+
+    // Test Step on the HTTP step afterwards never takes Send message's dry output as its input.
+    outbound.length = 0;
+    const step = await post("@chain/nodes/hook/test-step", { workspaceId: WORKSPACE });
+    expect(step.status).toBe(200);
+    const stepBody = (await step.json()) as { inputPreview: string };
+    expect(stepBody.inputPreview).not.toContain('"mode":"dry"');
+  });
+
+  test("a test run cannot be rerun from a step", async () => {
+    const test = (await (await post("/runs", { mode: "test", workspaceId: WORKSPACE, triggerPayload: { balance: 20, ...MESSAGE } })).json()) as {
+      runId: string;
+    };
+    const rerun = await post(`/runs/${encodeURIComponent(test.runId)}/rerun`, { fromNodeId: "send" });
+    expect(rerun.status).toBe(409);
+    expect(((await rerun.json()) as { error: { code: string } }).error.code).toBe("TEST_RUN_NOT_RERUNNABLE");
+  });
+
+  test('a real run cannot record trigger type "test"', async () => {
+    const res = await post("/runs", { triggerType: "test", workspaceId: WORKSPACE, triggerPayload: {} });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_REQUEST");
+  });
+
+  test("a dry output cannot be pinned", async () => {
+    const dry = { out: { sent: false, mode: "dry", nodeType: SEND, summary: "s", wouldDo: {}, note: "n" } };
+    const res = await post("/nodes/send/pin", { output: dry }, TEST_ENV, "PUT");
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("DRY_OUTPUT_NOT_PINNABLE");
   });
 });
 

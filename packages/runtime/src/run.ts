@@ -148,8 +148,8 @@ export function isTenantWorkspaceId(value: unknown): value is string {
  * telemetry option names a different workspace than the run's (`WORKSPACE_MISMATCH`). There is no default workspace.
  */
 export class RunRefusedError extends Error {
-  readonly code: "NO_WORKSPACE" | "WORKSPACE_MISMATCH";
-  constructor(code: "NO_WORKSPACE" | "WORKSPACE_MISMATCH", message: string) {
+  readonly code: "NO_WORKSPACE" | "WORKSPACE_MISMATCH" | "RESERVED_TRIGGER_TYPE";
+  constructor(code: "NO_WORKSPACE" | "WORKSPACE_MISMATCH" | "RESERVED_TRIGGER_TYPE", message: string) {
     super(`${code}: ${message}`);
     this.name = "RunRefusedError";
     this.code = code;
@@ -190,6 +190,11 @@ export interface RunGraphOptions {
   fetcher?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   /** Optional custom fetcher for OAuth token refresh operations. */
   oauthFetcher?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+  /**
+   * Story 9.2 (test runs): asked for each node once its upstream nodes have settled, with their ids. A reason means
+   * the node is not run: it is skipped, its step event says why (`notRun`), and its executor is never called.
+   */
+  holdBack?: (nodeId: string, sourceIds: readonly string[]) => string | undefined;
 }
 
 export function computeStrictUpstreamAncestors(graph: Graph, fromNodeId: string): Set<string> {
@@ -650,6 +655,24 @@ export async function runGraph(
           return false;
         }
 
+        const heldBecause = options.holdBack?.(
+          id,
+          incoming.map((e) => e.source),
+        );
+        if (heldBecause !== undefined) {
+          result.skipped.push(id);
+          await emitStepTelemetry({
+            nodeId: id,
+            status: "skipped",
+            durationMs: 0,
+            retries: 0,
+            inputValue: {},
+            outputValue: { notRun: true, reason: heldBecause },
+            errorStack: null,
+          });
+          return false;
+        }
+
         const isEdgeTaken = (e: GraphEdge): boolean => {
           const srcOut = result.outputs[e.source];
           if (!srcOut) return false;
@@ -1088,6 +1111,7 @@ export class RuntimeGraphWorkflow {
     fromNodeId?: string;
     /** The run's verified workspace (required; see RunGraphOptions.workspaceId). */
     workspaceId: string;
+    holdBack?: RunGraphOptions["holdBack"];
   }): Promise<RunResult> {
     return runGraph(options.graph, this.registry, this.executors, {
       payload: options.payload,
@@ -1100,6 +1124,7 @@ export class RuntimeGraphWorkflow {
       ...(options.seededOutputs ? { seededOutputs: options.seededOutputs } : {}),
       ...(options.reusedNodeIds ? { reusedNodeIds: options.reusedNodeIds } : {}),
       ...(options.fromNodeId ? { fromNodeId: options.fromNodeId } : {}),
+      ...(options.holdBack ? { holdBack: options.holdBack } : {}),
     });
   }
 }

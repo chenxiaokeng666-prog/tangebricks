@@ -15,7 +15,7 @@ import {
 } from "@tangebricks/telemetry";
 import type { RunRecord, StepEvent } from "@tangebricks/telemetry";
 import { resolveCaseAConnection } from "./connections.ts";
-import { DryRunInputError, createDryRunTracker, dryBrickActionExecutor, withDryBrickActions } from "./dry-run.ts";
+import { DryRunInputError, NOT_RUN_REASON, createDryRunTracker, dryBrickActionExecutor, isDryRunOutput, withDryBrickActions } from "./dry-run.ts";
 import type { DryRunTracker } from "./dry-run.ts";
 import { isNotConfiguredExecutor } from "./not-configured-executor.ts";
 import { resolveStepExpressions } from "./expressions.ts";
@@ -694,6 +694,16 @@ export interface WorkflowRunResponse {
   mode: "run" | "test";
   /** Story 9.2: the steps whose action was not run in this test run (passed or failed); always empty in a real run. */
   notSent: string[];
+  /**
+   * Story 9.2: the steps of a test run not run at all because they depend on a step that was not sent (they would act
+   * on data that never existed); each is skipped with the reason "depends on a step that was not sent".
+   */
+  notRun: string[];
+  /**
+   * Story 9.2: the steps of a test run that did run and reach outside Studio for real (HTTP requests, app operations,
+   * writes): the test did send these. Always empty in a real run.
+   */
+  sentForReal: string[];
   /** Story 9.2, test runs only: each failed step's error as what happened, why and what to do. */
   stepErrors?: Record<string, StructuredRehearsalError>;
   durationMs: number;
@@ -716,8 +726,21 @@ export async function executeWorkflowRun(rawInput: WorkflowRunInput, options: Ex
       throw new Error("REHEARSAL_FORBIDDEN_IN_PRODUCTION: a test run is restricted to preview.");
     }
   }
+  // "test" is reserved for test runs: a real run (including a signed /__px/runs body) cannot record itself as one.
+  if (!dryTracker && request.triggerType === "test") {
+    throw new RunRefusedError("RESERVED_TRIGGER_TYPE", 'triggerType "test" is reserved for test runs, so nothing was run');
+  }
   const executors = dryTracker ? withDryBrickActions(registry, options.executors, dryTracker) : options.executors;
   const triggerType = dryTracker ? "test" : request.triggerType;
+  // Story 9.2: in a test run every step downstream of a step that was not sent is not run (it would act on dry data).
+  const notRun = new Set<string>();
+  const holdBack = dryTracker
+    ? (nodeId: string, sourceIds: readonly string[]): string | undefined => {
+        if (!sourceIds.some((s) => dryTracker.notSent.has(s) || notRun.has(s))) return undefined;
+        notRun.add(nodeId);
+        return NOT_RUN_REASON;
+      }
+    : undefined;
 
   const db = options.db ?? (isD1Like(options.env?.DB) ? (options.env!.DB as D1Like) : undefined);
 
@@ -771,7 +794,11 @@ export async function executeWorkflowRun(rawInput: WorkflowRunInput, options: Ex
     collectSecretKeyedValues(request.seededOutputs, trackedSecrets, secretFieldNames);
   }
 
-  const effectivePinnedOutputs = request.usePinnedOutputs !== false ? request.pinnedOutputs : undefined;
+  // Story 9.2: a dry output (never sent) is never used as pinned upstream data.
+  const effectivePinnedOutputs =
+    request.usePinnedOutputs !== false && request.pinnedOutputs
+      ? Object.fromEntries(Object.entries(request.pinnedOutputs).filter(([, v]) => !isDryRunOutput(v)))
+      : undefined;
 
   const wf = new RuntimeGraphWorkflow(registry, executors);
   const runResult = await wf.start({
@@ -784,6 +811,7 @@ export async function executeWorkflowRun(rawInput: WorkflowRunInput, options: Ex
     ...(request.seededOutputs ? { seededOutputs: request.seededOutputs } : {}),
     ...(request.reusedNodeIds ? { reusedNodeIds: new Set(request.reusedNodeIds) } : {}),
     ...(request.fromNodeId ? { fromNodeId: request.fromNodeId } : {}),
+    ...(holdBack ? { holdBack } : {}),
     telemetry: {
       db,
       runId,
@@ -826,6 +854,8 @@ export async function executeWorkflowRun(rawInput: WorkflowRunInput, options: Ex
     runStatus: runResult.ok ? "succeeded" : "failed",
     mode: dryTracker ? "test" : "run",
     notSent: dryTracker ? request.graph.nodes.map((n) => n.id).filter((id) => dryTracker.notSent.has(id)) : [],
+    notRun: dryTracker ? request.graph.nodes.map((n) => n.id).filter((id) => notRun.has(id)) : [],
+    sentForReal: dryTracker ? sentForRealIn(request, registry, runResult, dryTracker, notRun) : [],
     ...(dryTracker ? { stepErrors: testRunStepErrors(request, redactedFailed, dryTracker, redactOpts) } : {}),
     durationMs: runResult.runRecord?.durationMs ?? 0,
     outputs: redactedOutputs,
@@ -835,6 +865,30 @@ export async function executeWorkflowRun(rawInput: WorkflowRunInput, options: Ex
     stepEvents: runResult.stepEvents ?? [],
     retryOfRunId: request.retryOfRunId ?? null,
   };
+}
+
+/** True for a step that reaches outside Studio when it runs: an HTTP request, an app operation or a write. */
+function isExternalStep(nodeType: string, registry: Registry): boolean {
+  if (nodeType === "core.http_request" || nodeType === "integration.operation" || nodeType.startsWith("int:")) return true;
+  return registry.get(nodeType)?.sideEffects === "write";
+}
+
+/** Story 9.2: the steps of a test run that ran (or tried to) and are external, so the test really sent them. */
+function sentForRealIn(
+  request: WorkflowRunRequest,
+  registry: Registry,
+  runResult: { outputs: Record<string, Record<string, unknown>>; failed: Record<string, string> },
+  tracker: DryRunTracker,
+  notRun: ReadonlySet<string>,
+): string[] {
+  return request.graph.nodes
+    .filter((n) => !tracker.notSent.has(n.id) && !notRun.has(n.id) && isExternalStep(n.type, registry))
+    .filter((n) => {
+      const out = runResult.outputs[n.id];
+      if (out) return out.fromPinned !== true && !request.reusedNodeIds?.includes(n.id);
+      return Object.hasOwn(runResult.failed, n.id);
+    })
+    .map((n) => n.id);
 }
 
 /** Story 9.2: a test run's failed steps as what happened, why and what to do (dry input errors keep their own). */
@@ -917,9 +971,9 @@ export type WorkflowRerunRequest = z.infer<typeof WorkflowRerunRequestSchema>;
 export class UpstreamOutputUnavailableError extends Error {
   readonly code = "UPSTREAM_OUTPUT_UNAVAILABLE" as const;
   readonly nodeId: string;
-  readonly reason: "missing_succeeded_output" | "output_truncated_16kb";
+  readonly reason: "missing_succeeded_output" | "output_truncated_16kb" | "dry_output_not_sent";
 
-  constructor(nodeId: string, reason: "missing_succeeded_output" | "output_truncated_16kb", message: string) {
+  constructor(nodeId: string, reason: "missing_succeeded_output" | "output_truncated_16kb" | "dry_output_not_sent", message: string) {
     super(message);
     this.name = "UpstreamOutputUnavailableError";
     this.nodeId = nodeId;
@@ -959,6 +1013,15 @@ export async function executeWorkflowRerun(rawInput: WorkflowRerunInput, options
   const seededOutputs: Record<string, unknown> = {
     ...request.seededOutputs,
   };
+  for (const [nodeId, seeded] of Object.entries(seededOutputs)) {
+    if (isDryRunOutput(seeded)) {
+      throw new UpstreamOutputUnavailableError(
+        nodeId,
+        "dry_output_not_sent",
+        `UPSTREAM_OUTPUT_UNAVAILABLE: the seeded output of "${nodeId}" comes from a test that did not send it, so it is not real data to rerun from.`,
+      );
+    }
+  }
 
   for (const ancestorId of strictAncestors) {
     if (Object.hasOwn(seededOutputs, ancestorId)) {
@@ -988,6 +1051,14 @@ export async function executeWorkflowRerun(rawInput: WorkflowRerunInput, options
       parsedOutput = JSON.parse(latestSucceeded.outputPreview);
     } catch {
       parsedOutput = { out: latestSucceeded.outputPreview };
+    }
+    // Story 9.2: a dry output was never sent, so it is not real data to rerun from.
+    if (isDryRunOutput(parsedOutput)) {
+      throw new UpstreamOutputUnavailableError(
+        ancestorId,
+        "dry_output_not_sent",
+        `UPSTREAM_OUTPUT_UNAVAILABLE: Strict upstream node "${ancestorId}" in source run "${request.sourceRunId}" was tested without sending, so its output is not real data. Run the full workflow before re-running from "${request.fromNodeId}".`,
+      );
     }
     seededOutputs[ancestorId] = parsedOutput;
   }
