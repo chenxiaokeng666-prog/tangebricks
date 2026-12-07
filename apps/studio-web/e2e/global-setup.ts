@@ -357,25 +357,6 @@ function extractSessionCookie(res: Response): string {
 
 async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
   await ensureStudioD1Schema(env.STUDIO_DB);
-  // Story 1.17: a Studio run may name only one of the project's own preview workspaces. Here DB is the shared Studio
-  // database, which is not acme-saas's own data store and is never consulted, so the workspace the run specs use
-  // (ws_alpha) is made acme-saas's the other way: an earlier run of acme-saas names it.
-  await upsertRunRecord(
-    env.STUDIO_DB,
-    {
-      runId: "run_e2e_seed_ws_alpha",
-      workflowId: "wf_e2e_workspace_seed",
-      revision: 0,
-      triggerType: "manual",
-      workspaceId: "ws_alpha",
-      status: "succeeded",
-      durationMs: 0,
-      retries: 0,
-      startedAt: new Date().toISOString(),
-    },
-    { projectId: "acme-saas" },
-  );
-
   const apiCall = async (path: string, init: RequestInit = {}): Promise<Response> => {
     // Send the same-origin Origin header a browser sends; cookie-authenticated
     // mutating routes refuse requests without it (CSRF check, story 0.14).
@@ -466,6 +447,26 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
     },
     body: JSON.stringify({ project: "acme-saas" }),
   });
+
+  // Story 1.17: a Studio run may name only one of the project's own preview workspaces. Here DB is the shared Studio
+  // database, which is not acme-saas's own data store and is never consulted, so the workspace the run specs use
+  // (ws_alpha) is made acme-saas's the other way: an earlier run of acme-saas names it. It is seeded after the
+  // project is created: creating a project clears any state left under its slug, run history included.
+  await upsertRunRecord(
+    env.STUDIO_DB,
+    {
+      runId: "run_e2e_seed_ws_alpha",
+      workflowId: "wf_e2e_workspace_seed",
+      revision: 0,
+      triggerType: "manual",
+      workspaceId: "ws_alpha",
+      status: "succeeded",
+      durationMs: 0,
+      retries: 0,
+      startedAt: new Date().toISOString(),
+    },
+    { projectId: "acme-saas" },
+  );
 
   const r1Ops: Op[] = [
     { opId: "seed-1a", type: "enable_brick", brickId: "multi-workspace", config: {} },
