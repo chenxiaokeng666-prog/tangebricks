@@ -11,6 +11,8 @@ import { ensureStudioD1Schema } from "./blueprint-do.ts";
 import type { AuthorAttribution, StudioApiEnv } from "./blueprint-do.ts";
 import { recordStudioOnboardingEvent } from "./security/token-vault.ts";
 import { instantiateStarterTemplateForProject } from "./templates.ts";
+import { hasLeftoverProjectState, purgeDeletedProjects, purgeProjectState, recordProjectPurgeFailure, retryPendingProjectPurges } from "./project-purge.ts";
+import type { PurgeProjectStateOptions } from "./project-purge.ts";
 
 export type StudioOrgRole = "owner" | "admin" | "builder" | "viewer";
 export type StudioOrgRoleInput = StudioOrgRole | "editor";
@@ -646,7 +648,7 @@ export async function authorizeProjectAccess(
   | { ok: true; orgId: string; role: StudioOrgRole }
   | {
       ok: false;
-      status: 400 | 403 | 404;
+      status: 400 | 403 | 404 | 409;
       orgId: string;
       role: StudioOrgRole | null;
       error: { code: string; message: string };
@@ -763,6 +765,20 @@ export async function authorizeProjectAccess(
   // A write to a project with no row claims it: the row is created in the authorised org, and from then on it is the
   // only source of the project's org. If another org's claim won a race, this caller is refused.
   if (!projectRow) {
+    // A slug that still carries a deleted project's state (a purge marker, or another org's history or rows) is claimed
+    // only through project create, which purges it first (project-purge.ts). A write here would land on that state.
+    if (await hasLeftoverProjectState(db, project, targetOrgId)) {
+      return {
+        ok: false,
+        status: 409,
+        orgId: targetOrgId,
+        role,
+        error: {
+          code: "PROJECT_NOT_CREATED",
+          message: `Project "${project}" does not exist; create the project first`,
+        },
+      };
+    }
     await db
       .prepare(
         `INSERT INTO projects (project_id, org_id, current_revision, semantic_hash, updated_at)
@@ -942,7 +958,16 @@ const STUDIO_AUTH_RATE_LIMITS = {
 } satisfies Record<string, RateLimitRule>;
 const studioDb = { db: (env: Record<string, unknown>) => env.STUDIO_DB as D1Like | undefined };
 
-export function createStudioAuthAndOrgRoutes(): Hono<{ Bindings: StudioApiEnv }> {
+export interface StudioAuthAndOrgRoutesOptions {
+  /** The hosted sandbox platform of a project, whose sandboxes go when the project's state is purged. */
+  sandboxPlatformFor?: (env: StudioApiEnv, project: string) => { destroySandbox(dispatchNamespace: string, sandboxId: string): unknown };
+}
+
+export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoutesOptions = {}): Hono<{ Bindings: StudioApiEnv }> {
+  const purgeOptionsFor = (env: StudioApiEnv): Omit<PurgeProjectStateOptions, "claimedByOrgId"> => {
+    const platformFor = routeOptions.sandboxPlatformFor;
+    return platformFor ? { sandboxPlatformFor: (project: string) => platformFor(env, project) } : {};
+  };
   const router = new Hono<{ Bindings: StudioApiEnv }>();
   const ensureSchema = async (c: { env: StudioApiEnv }, next: () => Promise<void>) => {
     await ensureStudioD1Schema(c.env.STUDIO_DB);
@@ -1875,6 +1900,46 @@ export function createStudioAuthAndOrgRoutes(): Hono<{ Bindings: StudioApiEnv }>
     const initialRevision = templateInst ? 1 : 0;
     const nowIso = new Date().toISOString();
 
+    // A new project (no row for the slug): the org claims the slug first, then everything a deleted project with the
+    // same slug left behind is purged (Blueprint DO, sandboxes, per-project rows), and only then is the project set up.
+    // A purge that fails gives the claim back, so nothing of the old project is ever read as this one's.
+    if (!existing) {
+      const claim = await db
+        .prepare(
+          `INSERT INTO projects (project_id, org_id, current_revision, semantic_hash, updated_at)
+           VALUES (?, ?, 0, ?, ?)
+           ON CONFLICT(project_id) DO NOTHING`,
+        )
+        .bind(projectSlug, orgId, semanticHash(emptyState), nowIso)
+        .run();
+      // Only the request whose insert made the row purges: another create that got there first (another org's, or a
+      // double submit of this org's) keeps its project untouched, and this one is refused.
+      if (claim.meta?.changes !== 1) {
+        const holder = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(projectSlug).first<{ org_id: string }>();
+        const sameOrg = holder?.org_id === orgId;
+        return c.json(
+          {
+            error: {
+              code: "PROJECT_ALREADY_EXISTS",
+              message: sameOrg ? `Project "${projectSlug}" is already being created` : `Project "${projectSlug}" belongs to another organization`,
+            },
+          },
+          409,
+        );
+      }
+      try {
+        await purgeProjectState(c.env, projectSlug, { ...purgeOptionsFor(c.env), claimedByOrgId: orgId });
+        await db.prepare("DELETE FROM studio_project_purges WHERE project_id = ?").bind(projectSlug).run();
+      } catch (error) {
+        console.error(`purge of slug ${projectSlug} before create failed:`, error instanceof Error ? error.message : error);
+        // The marker stays (or is written) so a write cannot claim the slug meanwhile; then the claim is given back, but
+        // only the row this request made.
+        await recordProjectPurgeFailure(db, projectSlug, orgId, error).catch(() => {});
+        await db.prepare("DELETE FROM projects WHERE project_id = ? AND org_id = ? AND updated_at = ?").bind(projectSlug, orgId, nowIso).run();
+        return c.json({ error: { code: "PROJECT_PURGE_FAILED", message: `The earlier data under "${projectSlug}" could not be removed yet; try again` } }, 503);
+      }
+    }
+
     await db
       .prepare(
         `INSERT INTO projects (project_id, org_id, current_revision, semantic_hash, updated_at)
@@ -2003,12 +2068,33 @@ export function createStudioAuthAndOrgRoutes(): Hono<{ Bindings: StudioApiEnv }>
       );
     }
 
+    // Each project of the org gets a purge marker in the same batch that removes it (one statement, so a project created
+    // meanwhile cannot slip between), then its state is purged (project-purge.ts). A purge that fails keeps its marker:
+    // the slug is then claimed only through project create, which finishes the purge first.
+    const deletedAt = new Date().toISOString();
     await db.batch([
+      db
+        .prepare(
+          `INSERT INTO studio_project_purges (project_id, org_id, requested_at)
+           SELECT project_id, org_id, ? FROM projects WHERE org_id = ?
+           ON CONFLICT(project_id) DO UPDATE SET org_id = excluded.org_id, requested_at = excluded.requested_at`,
+        )
+        .bind(deletedAt, orgId),
       db.prepare("DELETE FROM studio_org_members WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM studio_mcp_tokens WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM projects WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM studio_orgs WHERE id = ?").bind(orgId),
     ]);
+    const marked = await db
+      .prepare("SELECT project_id FROM studio_project_purges WHERE org_id = ? ORDER BY project_id")
+      .bind(orgId)
+      .all<{ project_id: string }>();
+    const deletedProjects = (marked.results ?? []).map((row) => row.project_id);
+    const pendingPurges = await purgeDeletedProjects(c.env, deletedProjects, orgId, purgeOptionsFor(c.env));
+    // studio-api has no scheduled handler: a few earlier purges that failed are retried here, fewest attempts first.
+    await retryPendingProjectPurges(c.env, purgeOptionsFor(c.env), 3).catch((error: unknown) => {
+      console.error("retry of pending project purges failed:", error instanceof Error ? error.message : error);
+    });
 
     await recordStudioAuditLog(db, {
       orgId,
@@ -2017,11 +2103,11 @@ export function createStudioAuthAndOrgRoutes(): Hono<{ Bindings: StudioApiEnv }>
       action: "org.delete",
       status: "succeeded",
       targetRef: orgId,
-      details: { deletedOrgId: orgId },
+      details: { deletedOrgId: orgId, deletedProjects, pendingPurges },
       request: c.req.raw,
     });
 
-    return c.json({ ok: true, deletedOrgId: orgId }, 200);
+    return c.json({ ok: true, deletedOrgId: orgId, deletedProjects, pendingPurges }, 200);
   });
 
   const handleGetOrgAuditLogs = async (c: {

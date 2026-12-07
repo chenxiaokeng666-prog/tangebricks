@@ -181,6 +181,12 @@ export type SandboxDoOp =
   | { op: "updateWorkerHashes"; dispatchNamespace: string; sandboxId: string; hashes: { buildHash?: string; codeHash?: string; graphHash?: string } }
   | { op: "setDatabaseGraphHash"; sandboxId: string; graphHash: string }
   | { op: "destroySandbox"; dispatchNamespace: string; sandboxId: string }
+  /**
+   * Deletes everything the DO holds, the day's request count included (its project was deleted). With `project`, refused
+   * (PROJECT_STILL_EXISTS) while that slug belongs to a project other than the fresh claim of `claimedByOrgId`; the check
+   * and the wipe run with no other call in between.
+   */
+  | { op: "purge"; project?: string; claimedByOrgId?: string | null }
   | { op: "sql"; sandboxId: string; target: SqlTarget; query: string; params: unknown[]; mode: SqlMode }
   | { op: "sqlBatch"; sandboxId: string; target: SqlTarget; statements: Array<{ query: string; params: unknown[] }> }
   | { op: "storageStats"; sandboxId: string }
@@ -451,6 +457,23 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
           await this.ctx.storage.setAlarm(endOfNextUtcDay(Date.now()));
         }
         return removed;
+      }
+      case "purge": {
+        const project = op.project;
+        const db = (this.env as { STUDIO_DB?: D1Like } | undefined)?.STUDIO_DB;
+        if (project === undefined || !db) {
+          await this.wipe();
+          return null;
+        }
+        // The callback never throws (a throw there resets the object): it answers whether the wipe ran.
+        const wiped = await this.ctx.blockConcurrencyWhile(async () => {
+          const row = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(project).first<{ org_id: string }>();
+          if (row && row.org_id !== (op.claimedByOrgId ?? undefined)) return false;
+          await this.wipe();
+          return true;
+        });
+        if (!wiped) throw Object.assign(new Error(`Project "${project}" exists; its sandbox is not purged`), { code: "PROJECT_STILL_EXISTS" });
+        return null;
       }
       case "sql": {
         const statement = this.database(op.sandboxId, op.target).prepare(op.query);
