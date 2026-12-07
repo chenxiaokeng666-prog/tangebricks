@@ -153,7 +153,8 @@ const BLOCKING_PARTIAL_READINESS_CODES = new Set<string>([
   "incompatible_wire",
 ]);
 
-export function summarizeProposalOps(ops: ReadonlyArray<Op>): string {
+/** One line for a set of ops. `currentState`, when given, names what a change replaces (a renamed workflow's old name). */
+export function summarizeProposalOps(ops: ReadonlyArray<Op>, currentState?: BlueprintState | null): string {
   if (ops.length === 0) return "Empty proposal";
   const first = ops[0]!;
   const describeOne = (op: Op): string => {
@@ -176,6 +177,10 @@ export function summarizeProposalOps(ops: ReadonlyArray<Op>): string {
         return `Add workflow ${op.workflow.id}`;
       case "remove_workflow":
         return `Remove workflow ${op.workflowId}`;
+      case "rename_workflow": {
+        const old = currentState?.workflows.find((w) => w.id === op.workflowId)?.name.trim();
+        return `Rename workflow ${old || op.workflowId} to ${op.name.trim()}`;
+      }
       case "add_node":
         return `Add node ${op.node.id} to ${op.workflowId}`;
       case "update_node":

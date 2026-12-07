@@ -1,15 +1,18 @@
 import type { Icon } from "@phosphor-icons/react";
 import { CaretUpDownIcon, CheckCircleIcon, CircleNotchIcon, CloudSlashIcon, LockSimpleIcon } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "../button.tsx";
 import { CANVAS_BAR_COPY } from "../../copy/canvas.ts";
-import { cn } from "../lib/utils.ts";
+import { FOCUS_RING, cn } from "../lib/utils.ts";
 import { Menu } from "../menu.tsx";
+import type { MenuAction } from "../menu.tsx";
 
 // The canvas's floating header (EXPERIENCE.md Workflows; DESIGN.md: canvas toolbars are translucent black with a
 // backdrop blur; story 9.1). A bar that floats over the top of the canvas, so the steps passing under it show depth.
 // Its parts: the workflow switcher (a menu of the project's workflows), a tag such as the trigger, the save state
-// (Saved, Saving, Offline) and, for someone who can only look, a lock with the reason. Props only.
+// (Saved, Saving, Offline) and, for someone who can only look, a lock with the reason. Props only. Story 9.4: the
+// switcher's menu can carry actions on the current item (Rename workflow), and CanvasNameField renames it in the bar.
 
 export interface CanvasBarProps {
   /** What the bar is about, for assistive technology ("Workflow"). */
@@ -53,11 +56,13 @@ export interface CanvasSwitcherProps {
   items: CanvasSwitcherItem[];
   current: string;
   onSelect: (id: string) => void;
+  /** Actions on the current item, under the list (Rename workflow). */
+  actions?: MenuAction[];
   testId?: string;
 }
 
-/** The switcher: the current item's name; its menu lists every item with the current one checked. */
-export function CanvasSwitcher({ heading, prefix, icon, items, current, onSelect, testId }: CanvasSwitcherProps) {
+/** The switcher: the current item's name; its menu lists every item with the current one checked, then its actions. */
+export function CanvasSwitcher({ heading, prefix, icon, items, current, onSelect, actions = [], testId }: CanvasSwitcherProps) {
   const currentName = items.find((item) => item.id === current)?.name ?? current;
   return (
     <Menu
@@ -77,6 +82,7 @@ export function CanvasSwitcher({ heading, prefix, icon, items, current, onSelect
           },
           options: items.map((item) => ({ value: item.id, label: item.name, testId: testId ? `${testId}-item-${item.id}` : undefined })),
         },
+        ...(actions.length > 0 ? [{ separator: true as const, key: "actions" }, ...actions] : []),
       ]}
     />
   );
@@ -123,5 +129,64 @@ export function CanvasReadOnly({ reason, testId }: { reason: string; testId?: st
         {reason}
       </span>
     </span>
+  );
+}
+
+export interface CanvasNameFieldProps {
+  /** The name it starts from, selected. */
+  name: string;
+  /** What is being named, for assistive technology ("Workflow name"). */
+  label: string;
+  maxLength: number;
+  /**
+   * The typed name on Enter or leaving the field, null on Esc, and how it ended. Return false to keep the field open
+   * (the name can't be saved yet); the field then takes Enter again.
+   */
+  onDone: (next: string | null, how: "enter" | "escape" | "blur") => boolean | void;
+  /** Why the name can't be saved yet, shown beside the field and announced (a change still saving). */
+  message?: string | null;
+  testId?: string;
+}
+
+/** Renames in the bar: the switcher becomes a sunk field. Enter or leaving it saves, Esc cancels. */
+export function CanvasNameField({ name, label, maxLength, onDone, message = null, testId }: CanvasNameFieldProps) {
+  const [value, setValue] = useState(name);
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = (next: string | null, how: "enter" | "escape" | "blur") => {
+    if (done.current) return;
+    done.current = true;
+    if (onDone(next, how) === false) done.current = false;
+  };
+  return (
+    <>
+      <input
+        ref={ref}
+        aria-label={label}
+        data-testid={testId}
+        maxLength={maxLength}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            finish(value, "enter");
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            finish(null, "escape");
+          }
+        }}
+        onBlur={() => finish(value, "blur")}
+        className={cn("h-control-height-dense w-sidebar-width min-w-0 shrink rounded elev-sunk px-2 type-label text-text-primary", FOCUS_RING)}
+      />
+      <span role="status" data-testid={testId ? `${testId}-message` : undefined} className="min-w-0 truncate type-caption text-text-secondary">
+        {message}
+      </span>
+    </>
   );
 }

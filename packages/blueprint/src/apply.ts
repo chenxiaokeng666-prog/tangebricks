@@ -893,6 +893,23 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
         };
       }
 
+      // Story 9.4 review: a new workflow's name is trimmed and must not be empty, as for rename_workflow; an inverse
+      // (restore) puts a workflow back exactly as it was, whatever name it had.
+      const workflowName = op.restore ? op.workflow.name : op.workflow.name.trim();
+      if (workflowName.trim().length === 0 && !op.restore) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "INVALID_WORKFLOW_NAME",
+              path: `workflows.${wfId}.name`,
+              message: "a workflow name cannot be empty",
+              suggestedFix: "Give the workflow a name of 1-120 characters",
+            },
+          ],
+        };
+      }
+
       const nodes = op.workflow.nodes ?? [];
       const edges = op.workflow.edges ?? [];
       if (nodes.length > 0 || edges.length > 0) {
@@ -907,7 +924,7 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
 
       const newWorkflow: Workflow = {
         id: wfId,
-        name: op.workflow.name,
+        name: workflowName,
         ...(op.workflow.trigger !== undefined ? { trigger: op.workflow.trigger } : {}),
         nodes: structuredClone(nodes),
         edges: structuredClone(edges),
@@ -960,6 +977,58 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
             opId: `${op.opId}:inv`,
             type: "add_workflow",
             workflow: structuredClone(existing),
+            restore: true,
+          },
+        ],
+      };
+    }
+
+    case "rename_workflow": {
+      // Story 9.4 (AD-S2): one op renames a workflow in place; the id, steps, edges and layout are untouched.
+      const existing = state.workflows.find((w) => w.id === op.workflowId);
+      if (!existing) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "UNKNOWN_WORKFLOW",
+              path: `workflows.${op.workflowId}`,
+              message: `workflow "${op.workflowId}" does not exist`,
+              suggestedFix: "Rename a workflow that exists; get_blueprint_summary lists them",
+            },
+          ],
+        };
+      }
+      const name = op.restore ? op.name : op.name.trim();
+      if (name.trim().length === 0 && !op.restore) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "INVALID_WORKFLOW_NAME",
+              path: `workflows.${op.workflowId}.name`,
+              message: "a workflow name cannot be empty",
+              suggestedFix: "Give the workflow a name of 1-120 characters",
+            },
+          ],
+        };
+      }
+
+      const nextState = normalizeBlueprintState({
+        ...state,
+        workflows: state.workflows.map((w) => (w.id === op.workflowId ? { ...w, name } : w)),
+      });
+
+      return {
+        ok: true,
+        state: nextState,
+        inverseOps: [
+          {
+            opId: `${op.opId}:inv`,
+            type: "rename_workflow",
+            workflowId: op.workflowId,
+            name: existing.name,
+            restore: true,
           },
         ],
       };

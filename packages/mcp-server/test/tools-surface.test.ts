@@ -699,4 +699,60 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
       wouldDo: { channel: "email", recipient: "priya@example.com", body: "Your balance is below 50 credits." },
     });
   });
+  it("story 9.4: apply_ops accepts rename_workflow as a preview-safe edit: one revision, the id and steps kept", async () => {
+    const project = `mcp-rename-${crypto.randomUUID().slice(0, 8)}`;
+    const setup = await callStudioMcp("apply_ops", {
+      project,
+      expectedRev: 0,
+      mode: "apply",
+      ops: [
+        { opId: "r1", type: "enable_brick", brickId: "multi-workspace" },
+        {
+          opId: "r2",
+          type: "add_workflow",
+          workflow: {
+            id: "wf_intake",
+            name: "Intake",
+            trigger: { kind: "manual" },
+            nodes: [
+              { id: "t", type: "trigger.manual", data: {} },
+              { id: "p", type: "transform.pick", data: { path: "amount" } },
+            ],
+            edges: [{ id: "e1", source: "t", target: "p", sourceHandle: "out", targetHandle: "in" }],
+          },
+        },
+      ],
+    });
+    expect(setup.isError, setup.text).toBe(false);
+    const setupRev = setup.json<{ revision: number }>().revision;
+
+    const reply = await callStudioMcp("apply_ops", {
+      project,
+      expectedRev: setupRev,
+      mode: "apply",
+      ops: [{ opId: "rn", type: "rename_workflow", workflowId: "wf_intake", name: "Order intake" }],
+    });
+    expect(reply.isError, reply.text).toBe(false);
+    const renamed = reply.json<{ revision: number; status?: string; safety: { destructiveHint: boolean; moneyAffectingHint: boolean } }>();
+    expect(renamed.status).not.toBe("pending");
+    expect(renamed.revision).toBe(setupRev + 1);
+    expect(renamed.safety).toMatchObject({ destructiveHint: false, moneyAffectingHint: false });
+
+    const slice = (await callStudioMcp("get_blueprint_slice", { project, workflowId: "wf_intake" })).json<{
+      slice: { workflow: { id: string; name: string; nodes: Array<{ id: string }>; edges: Array<{ id: string }> } };
+    }>();
+    expect(slice.slice.workflow).toMatchObject({ id: "wf_intake", name: "Order intake" });
+    expect(slice.slice.workflow.nodes.map((n) => n.id).sort()).toEqual(["p", "t"]);
+    expect(slice.slice.workflow.edges.map((e) => e.id)).toEqual(["e1"]);
+
+    // An empty name is refused with its own code and a fix; nothing changes.
+    const empty = await callStudioMcp("apply_ops", {
+      project,
+      expectedRev: setupRev + 1,
+      mode: "apply",
+      ops: [{ opId: "rn2", type: "rename_workflow", workflowId: "wf_intake", name: "   " }],
+    });
+    expect(empty.isError).toBe(true);
+    expect(empty.text).toContain("INVALID_WORKFLOW_NAME");
+  });
 });

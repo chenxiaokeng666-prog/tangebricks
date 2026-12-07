@@ -31,6 +31,7 @@ export const OP_TYPES = [
   "remove_entity",
   "add_workflow",
   "remove_workflow",
+  "rename_workflow",
   "add_node",
   "update_node",
   "remove_node",
@@ -108,16 +109,37 @@ export const RemoveEntityOpSchema = z.strictObject({
   name: z.string().min(1),
 });
 
+/**
+ * `restore` (story 9.4 review): set only on an inverse op, which puts back a workflow or a name exactly as it was. A
+ * name stored before names were checked (for example whitespace only) can then still be undone; a new name is trimmed
+ * and must not be empty.
+ */
+const RestoreFlagSchema = z.literal(true).optional();
+
 export const AddWorkflowOpSchema = z.strictObject({
   opId: OpIdSchema,
   type: z.literal("add_workflow"),
   workflow: WorkflowInputSchema,
+  restore: RestoreFlagSchema,
 });
 
 export const RemoveWorkflowOpSchema = z.strictObject({
   opId: OpIdSchema,
   type: z.literal("remove_workflow"),
   workflowId: z.string().min(1),
+});
+
+/**
+ * Story 9.4 (AD-S2, AD-11): renames a workflow in place. The id is kept, so its steps, edges, runs, pins and layout stay
+ * attached; the inverse renames it back. The name is checked when the op is applied (trimmed, 1-120 characters), so an
+ * empty or whitespace-only name is refused with its own code (INVALID_WORKFLOW_NAME).
+ */
+export const RenameWorkflowOpSchema = z.strictObject({
+  opId: OpIdSchema,
+  type: z.literal("rename_workflow"),
+  workflowId: z.string().min(1),
+  name: z.string().max(120),
+  restore: RestoreFlagSchema,
 });
 
 export const AddNodeOpSchema = z.strictObject({
@@ -230,6 +252,7 @@ export const OpSchema = z.discriminatedUnion("type", [
   RemoveEntityOpSchema,
   AddWorkflowOpSchema,
   RemoveWorkflowOpSchema,
+  RenameWorkflowOpSchema,
   AddNodeOpSchema,
   UpdateNodeOpSchema,
   RemoveNodeOpSchema,
@@ -297,12 +320,23 @@ export interface AddWorkflowOp {
     nodes?: WorkflowNode[];
     edges?: WorkflowEdge[];
   };
+  /** Set on an inverse only: the workflow is put back exactly as it was, its name unchecked. */
+  restore?: true;
 }
 
 export interface RemoveWorkflowOp {
   opId: string;
   type: "remove_workflow";
   workflowId: string;
+}
+
+export interface RenameWorkflowOp {
+  opId: string;
+  type: "rename_workflow";
+  workflowId: string;
+  name: string;
+  /** Set on an inverse only: the old name is put back exactly as it was, unchecked. */
+  restore?: true;
 }
 
 export interface AddNodeOp {
@@ -404,6 +438,7 @@ export type Op =
   | RemoveEntityOp
   | AddWorkflowOp
   | RemoveWorkflowOp
+  | RenameWorkflowOp
   | AddNodeOp
   | UpdateNodeOp
   | RemoveNodeOp
@@ -440,6 +475,10 @@ export function targetKey(op: Op, state?: BlueprintState): string[] {
       keys.add(`workflow:${op.workflow.id}`);
       break;
     case "remove_workflow":
+      keys.add(`workflow:${op.workflowId}`);
+      break;
+    case "rename_workflow":
+      // The workflow as a whole: two renames, or a rename and a remove, of one workflow collide; step edits do not.
       keys.add(`workflow:${op.workflowId}`);
       break;
     case "add_node":
@@ -534,6 +573,8 @@ export function primaryTargetForOp(op: Op): string | null {
     case "add_workflow":
       return `workflow:${op.workflow.id}`;
     case "remove_workflow":
+      return `workflow:${op.workflowId}`;
+    case "rename_workflow":
       return `workflow:${op.workflowId}`;
     case "add_node":
       return `workflow:${op.workflowId}:node:${op.node.id}`;

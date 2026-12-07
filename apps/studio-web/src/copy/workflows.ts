@@ -51,4 +51,11 @@ export const WORKFLOWS_COPY = {
   missingTitle: "This workflow doesn't exist.",
   missingBody: (name: string) => `It may have been deleted or renamed. ${name} is the project's first workflow.`,
   missingAction: (name: string) => `Open ${name}`,
+  // Story 9.4: renaming the workflow from the switcher, as one change.
+  rename: "Rename workflow",
+  renameField: "Workflow name",
+  renameSummary: (name: string) => `Rename workflow to ${name}`,
+  renameDuringReplay: "Exit the replay to rename this workflow.",
+  renameDuringCompare: "Exit compare to rename this workflow.",
+  renameBusy: "Another change is still saving. Press Enter again once it's saved.",
 } as const;

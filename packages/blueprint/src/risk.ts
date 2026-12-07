@@ -171,6 +171,15 @@ function findOpRisks(ops: ReadonlyArray<Record<string, unknown>>, currentState?:
         machine: `add_workflow:${String(workflow.id)}`,
         plain: safePlain(() => `Adds a workflow that moves money${colon(str(workflow.name) || plainName(workflow.id))}`, "Adds a workflow that moves money"),
       });
+    } else if (t === "rename_workflow" && moneyWorkflows.has(workflowId)) {
+      // Story 9.4 review: renaming a workflow that moves money changes what a reviewer sees it called, so a person approves it.
+      money.push({
+        machine: `rename_workflow:${workflowId} (holds a money node)`,
+        plain: safePlain(
+          () => `Renames a workflow that moves money: ${names.workflow(workflowId)} → ${str(op.name).trim()}`,
+          "Renames a workflow that moves money",
+        ),
+      });
     } else if (WORKFLOW_EDIT_OPS.has(t) && moneyWorkflows.has(workflowId)) {
       money.push({
         machine: `${t}:${workflowId} (holds a money node)`,
