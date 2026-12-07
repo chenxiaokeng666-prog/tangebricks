@@ -8,7 +8,7 @@
 // that has no entry yet; it was used once to create the baseline. Any other value fails the test.
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Cookie, Page } from "@playwright/test";
 import type { Op } from "@tangebricks/blueprint";
 import {
   compareWithBaseline,
@@ -76,23 +76,23 @@ const SEED_REVISIONS: Array<{ author: Record<string, string>; summary: string; o
  * seeded users' orgs and projects (connections, deploys, connected projects), so measuring those would make the counts
  * depend on which specs ran first.
  */
-async function signUpWithSeededProject(page: Page): Promise<{ project: string; orgId: string }> {
+async function signUpWithSeededProject(request: APIRequestContext): Promise<{ project: string; orgId: string }> {
   // Unique across parallel workers and repeats (two can start in the same millisecond).
   const id = `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const email = `tells-${id}@example.com`;
   const password = "tellspassword123";
-  const signUp = await page.request.post("/api/auth/sign-up/email", { data: { name: "Tells Check", email, password } });
+  const signUp = await request.post("/api/auth/sign-up/email", { data: { name: "Tells Check", email, password } });
   expect(signUp.ok(), await signUp.text()).toBe(true);
-  const signIn = await page.request.post("/api/auth/sign-in/email", { data: { email, password } });
+  const signIn = await request.post("/api/auth/sign-in/email", { data: { email, password } });
   expect(signIn.ok(), await signIn.text()).toBe(true);
-  const org = await page.request.post("/api/orgs", { data: { name: "Tells Org", slug: `tells-${id}` } });
+  const org = await request.post("/api/orgs", { data: { name: "Tells Org", slug: `tells-${id}` } });
   expect(org.ok(), await org.text()).toBe(true);
   const orgId = ((await org.json()) as { org: { id: string } }).org.id;
   const project = `tells-${id}`;
-  const created = await page.request.post(`/api/orgs/${encodeURIComponent(orgId)}/projects`, { data: { project } });
+  const created = await request.post(`/api/orgs/${encodeURIComponent(orgId)}/projects`, { data: { project } });
   expect(created.ok(), await created.text()).toBe(true);
   for (const revision of SEED_REVISIONS) {
-    const res = await page.request.post(`/api/projects/${project}/ops`, { data: revision });
+    const res = await request.post(`/api/projects/${project}/ops`, { data: revision });
     expect(res.ok(), await res.text()).toBe(true);
   }
   return { project, orgId };
@@ -195,60 +195,71 @@ function describeFindings(findings: TellFinding[], tell: string): string[] {
 }
 
 test.describe("tells check", () => {
-  test("the key pages hold no tells beyond the baseline", async ({ page }) => {
-    test.setTimeout(240_000);
-    const seeded = await signUpWithSeededProject(page);
+  // Story 8.13: one test per key page, each with its own timeout, so a slow page (two builds sharing the machine) no
+  // longer spends the time of every page after it. The seeded user signs up once for the file; each page test opens
+  // with its session cookies.
+  let seeded: { project: string; orgId: string };
+  let cookies: Cookie[];
+  test.beforeAll(async ({ browser }, testInfo) => {
+    const { baseURL, extraHTTPHeaders } = testInfo.project.use;
+    const context = await browser.newContext({ baseURL, extraHTTPHeaders });
+    try {
+      seeded = await signUpWithSeededProject(context.request);
+      cookies = (await context.storageState()).cookies;
+    } finally {
+      await context.close();
+    }
+  });
 
-    const actual: Counts = {};
-    const findingsByPage = new Map<string, TellFinding[]>();
-    for (const keyPage of KEY_PAGES) {
+  for (const keyPage of KEY_PAGES) {
+    test(`${keyPage.key} holds no tells beyond the baseline`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.context().addCookies(cookies);
       await keyPage.open(page, seeded);
       await settleWithoutHighlights(page);
       const findings = await measureTells(page);
-      findingsByPage.set(keyPage.key, findings);
       if (process.env.TELLS_DEBUG)
         console.log("PAGE", keyPage.key, JSON.stringify(findings.map((f) => `${f.tell} ${f.signature.slice(0, 60)} ${f.sample.slice(0, 30)}`)));
-      actual[keyPage.key] = countTells(findings);
-    }
-    const measured = KEY_PAGES.map((p) => p.key);
+      const actual: Counts = { [keyPage.key]: countTells(findings) };
+      const measured = [keyPage.key];
 
-    const read = readUiBaseline();
-    expect(read.errors).toEqual([]);
-    let baseline = { lint: read.baseline.lint, tells: rekeyTells(read.baseline.tells) };
-    const mode = process.env.UI_BASELINE_UPDATE;
-    if (mode !== undefined && mode !== "" && mode !== "1" && mode !== "init") {
-      throw new Error(`UI_BASELINE_UPDATE must be 1 (lower counts) or init (also add legacy pages with no entry), got ${JSON.stringify(mode)}`);
-    }
-    if (mode === "1" || mode === "init") {
-      const tells = lowerBaseline(baseline.tells, actual, measured);
-      if (mode === "init") {
-        for (const key of measured) {
-          if (!(key in baseline.tells) && isLegacyTellsPage(key) && Object.keys(actual[key]!).length > 0) tells[key] = actual[key]!;
+      // Read per page: in update mode the page before this one may have lowered the file (the tests run one at a time).
+      const read = readUiBaseline();
+      expect(read.errors).toEqual([]);
+      let baseline = { lint: read.baseline.lint, tells: rekeyTells(read.baseline.tells) };
+      const mode = process.env.UI_BASELINE_UPDATE;
+      if (mode !== undefined && mode !== "" && mode !== "1" && mode !== "init") {
+        throw new Error(`UI_BASELINE_UPDATE must be 1 (lower counts) or init (also add legacy pages with no entry), got ${JSON.stringify(mode)}`);
+      }
+      if (mode === "1" || mode === "init") {
+        const tells = lowerBaseline(baseline.tells, actual, measured);
+        if (mode === "init" && !(keyPage.key in baseline.tells) && isLegacyTellsPage(keyPage.key) && Object.keys(actual[keyPage.key]!).length > 0) {
+          tells[keyPage.key] = actual[keyPage.key]!;
+        }
+        baseline = { lint: baseline.lint, tells };
+        writeUiBaseline(baseline);
+      }
+
+      const { grown, added, shrunk } = compareWithBaseline(actual, baseline.tells, measured);
+      const failures: string[] = [];
+      for (const [kind, changes] of [
+        ["added", added],
+        ["grown", grown],
+      ] as const) {
+        for (const c of changes) {
+          failures.push(formatChange(kind, c, "tell"));
+          failures.push(...describeFindings(findings, c.rule));
         }
       }
-      baseline = { lint: baseline.lint, tells };
-      writeUiBaseline(baseline);
-    }
-
-    const { grown, added, shrunk } = compareWithBaseline(actual, baseline.tells, measured);
-    const failures: string[] = [];
-    for (const [kind, changes] of [
-      ["added", added],
-      ["grown", grown],
-    ] as const) {
-      for (const c of changes) {
-        failures.push(formatChange(kind, c, "tell"));
-        failures.push(...describeFindings(findingsByPage.get(c.subject) ?? [], c.rule));
+      if (shrunk.length > 0) {
+        test.info().annotations.push({
+          type: "baseline",
+          description: `Fewer tells than the baseline allows; lower it with UI_BASELINE_UPDATE=1:\n${shrunk.map((c) => formatChange("shrunk", c, "tell")).join("\n")}`,
+        });
       }
-    }
-    if (shrunk.length > 0) {
-      test.info().annotations.push({
-        type: "baseline",
-        description: `Fewer tells than the baseline allows; lower it with UI_BASELINE_UPDATE=1:\n${shrunk.map((c) => formatChange("shrunk", c, "tell")).join("\n")}`,
-      });
-    }
-    expect(failures, `Tells beyond apps/studio-web/ui-baseline.json (the baseline may only shrink):\n${failures.join("\n")}`).toEqual([]);
-  });
+      expect(failures, `Tells beyond apps/studio-web/ui-baseline.json (the baseline may only shrink):\n${failures.join("\n")}`).toEqual([]);
+    });
+  }
 
   test("each tell is caught on a seeded fixture, and good UI shows none", async ({ page }) => {
     await page.goto("/_gallery");
