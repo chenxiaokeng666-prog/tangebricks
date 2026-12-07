@@ -673,7 +673,7 @@ export function createInMemoryBlueprintClient(catalog: Catalog, maxProjects = MA
 
       const nextState = applied.state;
       const nextHash = semanticHash(nextState);
-      const summary = input.summary?.trim() || summarizeProposalOps(parsedIncomingOps);
+      const summary = input.summary?.trim() || summarizeProposalOps(parsedIncomingOps, currentState);
 
       if (input.mode === "propose") {
         const proposalId = input.proposalId?.trim() || newProposalId();

@@ -123,4 +123,42 @@ describe("rename_workflow through the Studio API (story 9.4)", () => {
     const now = await call(`/api/projects/${project}`, owner);
     expect(now.body.revision).toBe(revision);
   });
+  test("an agent's direct rename of a workflow that moves money is refused and must be proposed; a plain one applies", async () => {
+    const project = `rename-wf-money-${crypto.randomUUID().slice(0, 8)}`;
+    const { headers: tokenHeaders } = await ensureTestProjectToken(studioEnv, project);
+    const seed = await postOpsWithReview(studioEnv, project, tokenHeaders, {
+      ops: [
+        { opId: "s1", type: "enable_brick", brickId: "multi-workspace" },
+        { opId: "s2", type: "enable_brick", brickId: "credit-wallet" },
+        {
+          opId: "s3",
+          type: "add_workflow",
+          workflow: {
+            id: "wf_topup",
+            name: "Top up",
+            nodes: [
+              { id: "t", type: "trigger.manual", data: {} },
+              { id: "c", type: "credit-wallet.credit", data: {} },
+            ],
+            edges: [{ id: "e", source: "t", target: "c", sourceHandle: "out", targetHandle: "in" }],
+          },
+        },
+        { opId: "s4", type: "add_workflow", workflow: { id: "wf_plain", name: "Plain", nodes: [], edges: [] } },
+      ],
+    });
+    expect(seed.status, await seed.clone().text()).toBe(200);
+    const { revision } = (await seed.json()) as StateBody;
+
+    const money = await call(`/api/projects/${project}/ops`, tokenHeaders, {
+      body: { baseRevision: revision, mode: "apply", ops: [{ opId: "rn-m", type: "rename_workflow", workflowId: "wf_topup", name: "Wallet top-up" }] },
+    });
+    expect(money.status).toBe(403);
+    expect(money.body.error.code).toBe("PROPOSAL_REQUIRED");
+
+    const plain = await call(`/api/projects/${project}/ops`, tokenHeaders, {
+      body: { baseRevision: revision, mode: "apply", ops: [{ opId: "rn-p", type: "rename_workflow", workflowId: "wf_plain", name: "Still plain" }] },
+    });
+    expect(plain.status, JSON.stringify(plain.body)).toBe(200);
+    expect(plain.body.revision).toBe(revision + 1);
+  });
 });

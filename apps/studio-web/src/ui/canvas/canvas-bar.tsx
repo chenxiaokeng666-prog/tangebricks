@@ -138,13 +138,18 @@ export interface CanvasNameFieldProps {
   /** What is being named, for assistive technology ("Workflow name"). */
   label: string;
   maxLength: number;
-  /** Called once: the typed name on Enter or leaving the field, null on Esc. */
-  onDone: (next: string | null) => void;
+  /**
+   * The typed name on Enter or leaving the field, null on Esc, and how it ended. Return false to keep the field open
+   * (the name can't be saved yet); the field then takes Enter again.
+   */
+  onDone: (next: string | null, how: "enter" | "escape" | "blur") => boolean | void;
+  /** Why the name can't be saved yet, shown beside the field and announced (a change still saving). */
+  message?: string | null;
   testId?: string;
 }
 
 /** Renames in the bar: the switcher becomes a sunk field. Enter or leaving it saves, Esc cancels. */
-export function CanvasNameField({ name, label, maxLength, onDone, testId }: CanvasNameFieldProps) {
+export function CanvasNameField({ name, label, maxLength, onDone, message = null, testId }: CanvasNameFieldProps) {
   const [value, setValue] = useState(name);
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
@@ -152,31 +157,36 @@ export function CanvasNameField({ name, label, maxLength, onDone, testId }: Canv
     ref.current?.focus();
     ref.current?.select();
   }, []);
-  const finish = (next: string | null) => {
+  const finish = (next: string | null, how: "enter" | "escape" | "blur") => {
     if (done.current) return;
     done.current = true;
-    onDone(next);
+    if (onDone(next, how) === false) done.current = false;
   };
   return (
-    <input
-      ref={ref}
-      aria-label={label}
-      data-testid={testId}
-      maxLength={maxLength}
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          finish(value);
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          finish(null);
-        }
-      }}
-      onBlur={() => finish(value)}
-      className={cn("h-control-height-dense w-sidebar-width min-w-0 shrink rounded elev-sunk px-2 type-label text-text-primary", FOCUS_RING)}
-    />
+    <>
+      <input
+        ref={ref}
+        aria-label={label}
+        data-testid={testId}
+        maxLength={maxLength}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            finish(value, "enter");
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            finish(null, "escape");
+          }
+        }}
+        onBlur={() => finish(value, "blur")}
+        className={cn("h-control-height-dense w-sidebar-width min-w-0 shrink rounded elev-sunk px-2 type-label text-text-primary", FOCUS_RING)}
+      />
+      <span role="status" data-testid={testId ? `${testId}-message` : undefined} className="min-w-0 truncate type-caption text-text-secondary">
+        {message}
+      </span>
+    </>
   );
 }

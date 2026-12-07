@@ -362,6 +362,57 @@ describe("Workflows page (story 9.1)", () => {
       expect(commitOps).not.toHaveBeenCalled();
     });
 
+    it("a name typed while another change saves stays open with the reason, and Enter sends it once saved", async () => {
+      signIn("owner", [billing], { activeWorkflowId: "wf-billing" });
+      useStudioStore.setState({ commitOps: commitOps as never });
+      render(<StudioApp />);
+      const field = await startRename();
+      act(() => useStudioStore.setState({ isMutating: true }));
+      fireEvent.change(field, { target: { value: "Billing top-up" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(commitOps).not.toHaveBeenCalled();
+      expect(workflowField()).not.toBeNull();
+      expect(screen.getByTestId("workflow-name-field-message").textContent).toBe(WORKFLOWS_COPY.renameBusy);
+      fireEvent.blur(workflowField()!);
+      expect(workflowField()).not.toBeNull();
+
+      act(() => useStudioStore.setState({ isMutating: false }));
+      fireEvent.keyDown(workflowField()!, { key: "Enter" });
+      expect(commitOps).toHaveBeenCalledTimes(1);
+      expect(commitOps.mock.calls[0]![0]).toEqual([expect.objectContaining({ type: "rename_workflow", name: "Billing top-up" })]);
+      expect(workflowField()).toBeNull();
+    });
+
+    it("focus returns to the switcher after Enter or Esc, not after saving by leaving the field", async () => {
+      signIn("owner", [billing], { activeWorkflowId: "wf-billing" });
+      useStudioStore.setState({ commitOps: commitOps as never });
+      // The header's focus move waits a frame; here frames run when the test says, after React has drawn the switcher
+      // again (as a browser's next frame would). Only around the finish, so the menu's own frames run as usual.
+      const finishWithFrames = (finish: () => void) => {
+        const queued: FrameRequestCallback[] = [];
+        const frames = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+          queued.push(cb);
+          return queued.length;
+        });
+        finish();
+        frames.mockRestore();
+        act(() => queued.forEach((cb) => cb(0)));
+      };
+      render(<StudioApp />);
+
+      let field = await startRename();
+      finishWithFrames(() => fireEvent.keyDown(field, { key: "Escape" }));
+      expect(document.activeElement).toBe(screen.getByTestId("workflow-switcher"));
+
+      field = await startRename();
+      fireEvent.change(field, { target: { value: "Billing by blur" } });
+      const elsewhere = screen.getByTestId("workflow-trigger-tag");
+      elsewhere.setAttribute("tabindex", "-1");
+      finishWithFrames(() => elsewhere.focus());
+      expect(commitOps).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(elsewhere);
+    });
+
     it("the legacy strip no longer renames by remove + add", () => {
       signIn("owner", [billing], { activeWorkflowId: "wf-billing" });
       render(<StudioApp />);

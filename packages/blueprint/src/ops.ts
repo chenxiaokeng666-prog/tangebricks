@@ -109,10 +109,18 @@ export const RemoveEntityOpSchema = z.strictObject({
   name: z.string().min(1),
 });
 
+/**
+ * `restore` (story 9.4 review): set only on an inverse op, which puts back a workflow or a name exactly as it was. A
+ * name stored before names were checked (for example whitespace only) can then still be undone; a new name is trimmed
+ * and must not be empty.
+ */
+const RestoreFlagSchema = z.literal(true).optional();
+
 export const AddWorkflowOpSchema = z.strictObject({
   opId: OpIdSchema,
   type: z.literal("add_workflow"),
   workflow: WorkflowInputSchema,
+  restore: RestoreFlagSchema,
 });
 
 export const RemoveWorkflowOpSchema = z.strictObject({
@@ -131,6 +139,7 @@ export const RenameWorkflowOpSchema = z.strictObject({
   type: z.literal("rename_workflow"),
   workflowId: z.string().min(1),
   name: z.string().max(120),
+  restore: RestoreFlagSchema,
 });
 
 export const AddNodeOpSchema = z.strictObject({
@@ -311,6 +320,8 @@ export interface AddWorkflowOp {
     nodes?: WorkflowNode[];
     edges?: WorkflowEdge[];
   };
+  /** Set on an inverse only: the workflow is put back exactly as it was, its name unchecked. */
+  restore?: true;
 }
 
 export interface RemoveWorkflowOp {
@@ -324,6 +335,8 @@ export interface RenameWorkflowOp {
   type: "rename_workflow";
   workflowId: string;
   name: string;
+  /** Set on an inverse only: the old name is put back exactly as it was, unchecked. */
+  restore?: true;
 }
 
 export interface AddNodeOp {

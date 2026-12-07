@@ -26,22 +26,44 @@ export interface WorkflowHeaderProps {
   onRename: (workflowId: string, name: string) => void;
   /** Why the workflow can't be renamed now (a viewer, a replay, compare), if it can't. */
   renameDisabledReason: string | null;
+  /** Why a typed name can't be saved yet (another change is still saving): the field stays open and says so. */
+  renameBusyReason: string | null;
 }
 
 /** The longest workflow name the blueprint takes. */
 const WORKFLOW_NAME_MAX = 120;
 
-export function WorkflowHeader({ workflows, current, triggerKind, syncStatus, readOnlyReason, onSelect, onRename, renameDisabledReason }: WorkflowHeaderProps) {
+export function WorkflowHeader({
+  workflows,
+  current,
+  triggerKind,
+  syncStatus,
+  readOnlyReason,
+  onSelect,
+  onRename,
+  renameDisabledReason,
+  renameBusyReason,
+}: WorkflowHeaderProps) {
   const items = workflows.some((wf) => wf.id === current.id) ? workflows : [current, ...workflows];
   const [renaming, setRenaming] = useState<string | null>(null);
   const editing = renaming === current.id && !renameDisabledReason;
 
-  const finishRename = (next: string | null) => {
-    setRenaming(null);
+  const [busyShown, setBusyShown] = useState(false);
+
+  const finishRename = (next: string | null, how: "enter" | "escape" | "blur"): boolean => {
     const name = next?.trim() ?? "";
-    if (name && name !== current.name) onRename(current.id, name);
-    // Back on the switcher, so the keyboard keeps its place.
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="workflow-switcher"]')?.focus());
+    const changed = Boolean(name) && name !== current.name;
+    // Story 9.4 review: a name typed while another change saves is kept, with the reason, until it can be sent.
+    if (changed && renameBusyReason) {
+      setBusyShown(true);
+      return false;
+    }
+    setRenaming(null);
+    setBusyShown(false);
+    if (changed) onRename(current.id, name);
+    // Back on the switcher after Enter or Esc, so the keyboard keeps its place; leaving the field moved focus on purpose.
+    if (how !== "blur") requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="workflow-switcher"]')?.focus());
+    return true;
   };
 
   return (
@@ -52,6 +74,7 @@ export function WorkflowHeader({ workflows, current, triggerKind, syncStatus, re
           label={WORKFLOWS_COPY.renameField}
           maxLength={WORKFLOW_NAME_MAX}
           onDone={finishRename}
+          message={busyShown ? renameBusyReason : null}
           testId="workflow-name-field"
         />
       ) : (

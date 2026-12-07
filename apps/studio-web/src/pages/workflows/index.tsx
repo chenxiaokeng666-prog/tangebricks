@@ -84,7 +84,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
         ? WORKFLOWS_COPY.renameDuringCompare
         : null;
   const rename = (workflowId: string, name: string) => {
-    if (renameDisabledReason || isMutating) return;
+    if (renameDisabledReason) return;
     void commitOps([{ opId: `rename-wf-${workflowId}-${Date.now()}`, type: "rename_workflow", workflowId, name }], WORKFLOWS_COPY.renameSummary(name));
   };
 
@@ -129,6 +129,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
               onSelect={open}
               onRename={rename}
               renameDisabledReason={renameDisabledReason}
+              renameBusyReason={isMutating ? WORKFLOWS_COPY.renameBusy : null}
             />
           ) : null
         }

@@ -57,4 +57,5 @@ export const WORKFLOWS_COPY = {
   renameSummary: (name: string) => `Rename workflow to ${name}`,
   renameDuringReplay: "Exit the replay to rename this workflow.",
   renameDuringCompare: "Exit compare to rename this workflow.",
+  renameBusy: "Another change is still saving. Press Enter again once it's saved.",
 } as const;

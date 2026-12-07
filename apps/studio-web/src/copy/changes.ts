@@ -83,8 +83,13 @@ export function describeAcceptRefusal(error: unknown, { partial, named }: { part
   return { sentence, reasons, details };
 }
 
+/** Names from before the change, when the caller knows them (a renamed workflow's old name). */
+interface ChangeNamesBefore {
+  workflow?: (id: string) => string | undefined;
+}
+
 /** One change, verb first ("Add the invoices data table"). */
-export function describeChange(op: Op): string {
+export function describeChange(op: Op, before: ChangeNamesBefore = {}): string {
   switch (op.type) {
     case "enable_brick":
       return `Turn on the ${op.brickId} brick`;
@@ -104,8 +109,10 @@ export function describeChange(op: Op): string {
       return `Add the ${op.workflow.name} workflow`;
     case "remove_workflow":
       return `Remove the ${op.workflowId} workflow`;
-    case "rename_workflow":
-      return `Rename the ${op.workflowId} workflow to ${op.name.trim()}`;
+    case "rename_workflow": {
+      const old = before.workflow?.(op.workflowId)?.trim();
+      return old ? `Rename ${old} to ${op.name.trim()}` : `Rename the ${op.workflowId} workflow to ${op.name.trim()}`;
+    }
     case "add_node":
       return `Add the step ${op.node.label ?? op.node.id} to ${op.workflowId}`;
     case "update_node":

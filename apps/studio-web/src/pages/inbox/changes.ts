@@ -100,7 +100,15 @@ function nodeLabelAfter(op: Extract<Op, { type: "update_node" }>): string | null
 }
 
 /** One change as a diff row, under the object it touches. */
-function changeRow(op: Op, proposal: ProposalRecord, names = namer(proposal)): DiffChange {
+/** A workflow's name in the project as it is now (before the suggestion), if it has one. */
+function nameNow(base: unknown, workflowId: string): string | undefined {
+  const list = (base as { workflows?: unknown } | null | undefined)?.workflows;
+  if (!Array.isArray(list)) return undefined;
+  const name = (list as Workflowish[]).find((wf) => wf?.id === workflowId)?.name;
+  return typeof name === "string" && name.trim() ? name.trim() : undefined;
+}
+
+function changeRow(op: Op, proposal: ProposalRecord, names = namer(proposal), base: unknown = null): DiffChange {
   const id = op.opId;
   const brick = (brickId: string) => ({ type: OBJECT_KIND.brick, name: plainName(brickId) || brickId });
   const workflow = (workflowId: string) => ({ type: OBJECT_KIND.workflow, name: names.workflow(workflowId) });
@@ -174,8 +182,21 @@ function changeRow(op: Op, proposal: ProposalRecord, names = namer(proposal)): D
       };
     case "remove_workflow":
       return { id, kind: "removed", object: workflow(op.workflowId), type: "Workflow", name: "Remove" };
-    case "rename_workflow":
-      return { id, kind: "changed", object: workflow(op.workflowId), type: "Workflow", name: "Rename", after: op.name.trim() };
+    case "rename_workflow": {
+      // Story 9.4 review: the old name comes from the project as it is now; once accepted it is the new name, so then
+      // there is no before to show.
+      const after = op.name.trim();
+      const old = nameNow(base, op.workflowId);
+      return {
+        id,
+        kind: "changed",
+        object: workflow(op.workflowId),
+        type: "Workflow",
+        name: "Rename",
+        ...(old && old !== after ? { before: old } : {}),
+        after,
+      };
+    }
     case "add_node":
       return {
         id,
@@ -277,9 +298,9 @@ function changeRow(op: Op, proposal: ProposalRecord, names = namer(proposal)): D
 }
 
 /** Every change of a suggested change as diff rows, in the order the agent sent them (the list groups them). */
-export function changeRows(proposal: ProposalRecord): DiffChange[] {
+export function changeRows(proposal: ProposalRecord, base: unknown = null): DiffChange[] {
   const names = namer(proposal);
-  return (proposal.ops ?? []).map((op) => changeRow(op, proposal, names));
+  return (proposal.ops ?? []).map((op) => changeRow(op, proposal, names, base));
 }
 
 /** The objects the changes touch, in first-seen order ("Invoice billing workflow", "invoices data table"). */
