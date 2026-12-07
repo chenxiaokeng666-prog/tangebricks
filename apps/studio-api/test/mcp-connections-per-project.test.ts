@@ -6,10 +6,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { applyMigration } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
-import { createDurableObjectBlueprintClient } from "../src/index.ts";
-import mcpMigrationSql from "../migrations/0001_mcp_server.sql?raw";
-import { app as studioApp, ensureStudioD1Schema, type StudioApiEnv } from "../../../apps/studio-api/src/index.ts";
-import { ensureTestProjectToken } from "../../../apps/studio-api/test/project-token.ts";
+import { createDurableObjectBlueprintClient } from "@tangebricks/mcp-server";
+import mcpMigrationSql from "../../../packages/mcp-server/migrations/0001_mcp_server.sql?raw";
+import { app as studioApp, ensureStudioD1Schema, type StudioApiEnv } from "../src/index.ts";
+import { ensureTestProjectToken } from "./project-token.ts";
 
 const studioEnv = env as unknown as StudioApiEnv;
 const db = (env as unknown as { DB: D1Like }).DB;
