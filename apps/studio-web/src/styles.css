@@ -18,7 +18,8 @@
  * tiers (legacy `rounded`, 4px, became bare `rounded`, the 4px control radius). The old 56px top bar's height alias
  * went with it (7.7): the new top bar is the token topbar-height, 52px. Story 7.11 removed the aliases no page used any
  * more (success, success-text, info, the base, left-panel-width and canvas-grid spacings, and the matching :root
- * variables); every name left here still has a user in src/components.
+ * variables); every name left here still has a user in src/components. Story 8.13 removed the violet shades, whose last
+ * user was the old pending-approvals panel (replaced by the Inbox in epic 8).
  */
 @theme {
   --color-surface-base: #020617;
@@ -103,9 +104,6 @@
   --color-slate-800: #1e293b;
   --color-slate-900: #0f172a;
   --color-slate-950: #020617;
-  --color-violet-200: #ddd6fe;
-  --color-violet-400: #a78bfa;
-  --color-violet-500: #8b5cf6;
   --color-white: #fff;
   --color-black: #000;
 

@@ -44,7 +44,18 @@ const LEGACY_TOKENS: Record<string, string> = {
 };
 
 // Story 7.11: names from the @theme block in src/styles.css (once tailwind.config.ts) that no page used any more, removed with their :root variables.
-const REMOVED_UNUSED = ["color-success", "color-success-text", "color-info", "spacing-base", "spacing-left-panel-width", "spacing-canvas-grid"];
+// Story 8.13: the violet shades, whose last user was the old pending-approvals panel (replaced by the Inbox in epic 8).
+const REMOVED_UNUSED = [
+  "color-success",
+  "color-success-text",
+  "color-info",
+  "spacing-base",
+  "spacing-left-panel-width",
+  "spacing-canvas-grid",
+  "color-violet-200",
+  "color-violet-400",
+  "color-violet-500",
+];
 
 // Default-palette shades the e2e suite reads through getComputedStyle; Tailwind 4 would give them as oklch().
 const PALETTE_IN_E2E: Record<string, string> = {
