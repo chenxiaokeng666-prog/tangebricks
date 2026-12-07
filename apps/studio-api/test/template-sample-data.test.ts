@@ -394,8 +394,14 @@ describe("Story 8.12 review fixes", () => {
 
     const b = await owner("org-b");
     expect((await call(`/api/orgs/${b.orgId}/projects`, { token: b.token, body: { project } })).status).toBe(201);
-    // The slug's Blueprint DO still holds the old blueprint (a blank create does not reset it), so the project declares a
-    // usage_ledgers table the template's rows would fit: only the cleared, org-scoped record keeps them out.
+    // The reused slug starts blank (its old state is purged). Org B then declares the same usage_ledgers table by a plain
+    // import (no template), so the template's rows would fit: only the cleared, org-scoped record keeps them out.
+    const imported = await call(`/api/projects/${project}/import`, {
+      token: b.token,
+      headers: b.headers,
+      body: { bundle: { ...STARTER_TEMPLATES["ai-credits-saas"].bundle, project }, mode: "replace" },
+    });
+    expect(imported.status, imported.text).toBe(200);
     const deployedB = await deploy({ ...b, project });
     expect(deployedB.sampleStep).toBeNull();
     expect(deployedB.steps.map((st) => st.stepName)).toContain("data_schema");
