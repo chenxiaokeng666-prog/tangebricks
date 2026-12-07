@@ -161,7 +161,11 @@ describe("story 17: generated-app entity tables stay out of STUDIO_DB", () => {
     const seedBody = (await seedRes.json()) as { insertedCount: number; dataStore: { kind: string; sandboxId: string } };
     expect(seedBody.insertedCount).toBe(1);
     expect(seedBody.dataStore).toEqual({ kind: "sandbox", sandboxId: deploy.sandboxId });
-    const sandboxRows = await sandboxDbA.prepare("SELECT id, title, status FROM ent_usage_ledgers").all<{ id: string; title: string; status: string }>();
+    // Story 8.12: the template's sample rows are in the sandbox too (workspace ws_default); this seed wrote ws_s17's.
+    const sandboxRows = await sandboxDbA
+      .prepare("SELECT id, title, status FROM ent_usage_ledgers WHERE workspace_id = ?")
+      .bind("ws_s17")
+      .all<{ id: string; title: string; status: string }>();
     expect(sandboxRows.results).toEqual([{ id: "s17_row_1", title: "Seeded into the sandbox", status: "active" }]);
     const readBackRes = await user.req(`/api/projects/${project}/environments/preview/data/tables/usage_ledgers/rows?workspaceId=ws_s17&orgId=${user.orgId}`);
     expect(readBackRes.status).toBe(200);

@@ -16,8 +16,8 @@ import type { ProvisionerDeploymentStep, ProvisionerDeploymentStepStart } from "
 /** The sandbox environment's name, as the sandbox routes already use it. */
 const SANDBOX_DEPLOY_ENV_NAME = "preview";
 
-/** The provisioner's resource kinds, plus the handler's own phases around it. */
-export type SandboxDeployStepKind = ProvisionerDeploymentStep["resourceKind"] | "build" | "data_schema";
+/** The provisioner's resource kinds, plus the handler's own phases around it (8.12: the template's sample rows). */
+export type SandboxDeployStepKind = ProvisionerDeploymentStep["resourceKind"] | "build" | "data_schema" | "sample_data";
 export type SandboxDeployStepAction = ProvisionerDeploymentStep["action"];
 
 export interface SandboxDeployFrameContext {

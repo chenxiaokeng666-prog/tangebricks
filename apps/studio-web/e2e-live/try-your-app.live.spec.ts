@@ -169,7 +169,7 @@ test("Try your app on the deployed Studio: a new template project shows each ste
   }
   record(
     "sample request",
-    `shown as "GET <studio>${samplePath.replace(project, "<project>")}"; Send request from the page ${SENDS} times -> ${pageStatuses.join(",")}, each showing the JSON; GET with the browser session ${SENDS} times -> ${directs.map((d) => d.status).join(",")} ${directs[0]?.type}, each { ok: true, table: "ent_usage_ledgers", rows: ${directs[0]?.body.rows?.length ?? 0} rows, truncated: false } (rows are empty until story 8.12 seeds them)`,
+    `shown as "GET <studio>${samplePath.replace(project, "<project>")}"; Send request from the page ${SENDS} times -> ${pageStatuses.join(",")}, each showing the JSON; GET with the browser session ${SENDS} times -> ${directs.map((d) => d.status).join(",")} ${directs[0]?.type}, each { ok: true, table: "ent_usage_ledgers", rows: ${directs[0]?.body.rows?.length ?? 0} rows, truncated: false }`,
   );
 
   const resultPath = process.env.STUDIO_LIVE_TRY_RESULT;

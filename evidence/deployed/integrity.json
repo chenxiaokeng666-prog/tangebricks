@@ -299,6 +299,11 @@
       "runTimestamp": "2026-11-30T15:56:48.279Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-sample-data-result.json": {
+      "sha256": "1d87f492e179eb4d70b18e50d8641cc0f37975cee586e65cbd88786bbf2b6a47",
+      "runTimestamp": "2026-12-06T20:59:55.272Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-sandbox-do-result.json": {
       "sha256": "785bb78738baea3b7307f6b84b61abe2e471f1cc5379523bf19828d99bbb7953",
       "runTimestamp": "2026-12-06T17:33:56.295Z",

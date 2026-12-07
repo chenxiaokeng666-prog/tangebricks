@@ -611,6 +611,14 @@ CREATE TABLE IF NOT EXISTS sandbox_deploys (
   failed_step TEXT
 );
 CREATE INDEX IF NOT EXISTS sandbox_deploys_project_idx ON sandbox_deploys(project_id, started_at);
+-- Story 8.12: the starter template a project's blueprint came from, so its first sandbox deploy can add sample rows.
+CREATE TABLE IF NOT EXISTS studio_project_templates (
+  project_id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  template_id TEXT NOT NULL,
+  revision INTEGER,
+  applied_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS onboarding_funnel_events (
   event_id TEXT PRIMARY KEY,
@@ -951,6 +959,9 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
       "CREATE TABLE IF NOT EXISTS sandbox_deploys (deploy_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, sandbox_id TEXT NOT NULL, env_name TEXT NOT NULL DEFAULT 'preview', status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')), started_at TEXT NOT NULL, finished_at TEXT, failed_at TEXT, duration_ms INTEGER, error_code TEXT, failed_step TEXT)",
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS sandbox_deploys_project_idx ON sandbox_deploys(project_id, started_at)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS studio_project_templates (project_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, template_id TEXT NOT NULL, revision INTEGER, applied_at TEXT NOT NULL)",
+    ),
     db.prepare(
       "CREATE TABLE IF NOT EXISTS onboarding_funnel_events (event_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT, actor_id TEXT NOT NULL, step TEXT NOT NULL CHECK (step IN ('wizard_opened', 'template_link_clicked', 'token_submitted', 'verification_failed', 'verification_succeeded', 'token_disconnected')), metadata_json TEXT, created_at TEXT NOT NULL)",
     ),

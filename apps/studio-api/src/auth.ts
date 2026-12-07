@@ -11,6 +11,7 @@ import { ensureStudioD1Schema } from "./blueprint-do.ts";
 import type { AuthorAttribution, StudioApiEnv } from "./blueprint-do.ts";
 import { recordStudioOnboardingEvent } from "./security/token-vault.ts";
 import { instantiateStarterTemplateForProject } from "./templates.ts";
+import { recordProjectTemplate } from "./template-sample-data.ts";
 import { hasLeftoverProjectState, purgeDeletedProjects, purgeProjectState, recordProjectPurgeFailure, retryPendingProjectPurges } from "./project-purge.ts";
 import type { PurgeProjectStateOptions } from "./project-purge.ts";
 
@@ -1953,11 +1954,12 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       .bind(projectSlug, orgId, initialRevision, initialHash, nowIso)
       .run();
 
+    let templateImport: Response | null = null;
     if (c.env.BLUEPRINT_DO) {
       const doId = c.env.BLUEPRINT_DO.idFromName(projectSlug);
       const stub = c.env.BLUEPRINT_DO.get(doId);
       if (templateInst) {
-        await stub.fetch("http://blueprint-do/import", {
+        templateImport = await stub.fetch("http://blueprint-do/import", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -1977,6 +1979,18 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         });
       }
     }
+
+    // Story 8.12: a project made from a template gets the template's sample rows on its first sandbox deploy, recorded
+    // only when the Blueprint DO took the template's import (at the revision it answered); a blank project is no
+    // template project, whatever an earlier project of this name was.
+    let recordedTemplate: { id: string; revision: number | null } | null = null;
+    if (templateInst && templateImport?.ok) {
+      const imported = (await templateImport.json().catch(() => null)) as { revision?: unknown } | null;
+      recordedTemplate = { id: templateInst.templateId, revision: typeof imported?.revision === "number" ? imported.revision : null };
+    }
+    await recordProjectTemplate(db, projectSlug, orgId, recordedTemplate?.id ?? null, recordedTemplate?.revision ?? null, nowIso).catch((error: unknown) =>
+      console.error("project template not recorded:", error instanceof Error ? error.message : error),
+    );
 
     const effectiveSource = templateInst ? "template" : parsed.success && parsed.data.source ? parsed.data.source : "blank";
 
@@ -2068,6 +2082,7 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       );
     }
 
+    await ensureStudioD1Schema(db);
     // Each project of the org gets a purge marker in the same batch that removes it (one statement, so a project created
     // meanwhile cannot slip between), then its state is purged (project-purge.ts). A purge that fails keeps its marker:
     // the slug is then claimed only through project create, which finishes the purge first.
@@ -2083,6 +2098,8 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       db.prepare("DELETE FROM studio_org_members WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM studio_mcp_tokens WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM projects WHERE org_id = ?").bind(orgId),
+      // Story 8.12: the org's projects are no longer template projects (a slug made again elsewhere starts afresh).
+      db.prepare("DELETE FROM studio_project_templates WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM studio_orgs WHERE id = ?").bind(orgId),
     ]);
     const marked = await db

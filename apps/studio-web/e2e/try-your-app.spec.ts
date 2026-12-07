@@ -4,6 +4,7 @@
 // mid-deploy) and coming back shows the same progress; a reload while a deploy is recorded as running resumes it from the
 // read without starting another (the read is stubbed: locally a deploy finishes in milliseconds). A refused deploy says
 // what, why and offers its fix. Axe and the tells run on the section in each state.
+// Story 8.12: the first deploy writes the template's sample rows, so the sample request answers them.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
@@ -93,6 +94,8 @@ test.describe("Story 8.11: Try your app", () => {
       await expect(steps(page).nth(i).locator('[data-slot="elapsed"]')).toHaveText(/\d+:\d\d/);
     }
     await expect(section(page).getByText("Start your app", { exact: true })).toBeVisible();
+    await expect(section(page).getByText("Add sample data", { exact: true })).toBeVisible();
+    await expect(section(page)).toContainText("Added 6 sample rows to usage_ledgers.");
     await expect(page.getByTestId("try-line")).toHaveText(/^Your app is running in the sandbox\. Done in \d+(\.\d)? seconds?\.$/);
 
     // The sample request: the app's usage_ledgers table, copyable, and Send request answers its JSON.
@@ -110,11 +113,21 @@ test.describe("Story 8.11: Try your app", () => {
     const response = section(page).getByTestId("try-response");
     await expect(response).toHaveAttribute("data-status", "200", { timeout: 15_000 });
     await expect(response).toContainText('"table": "ent_usage_ledgers"');
-    await expect(response).toContainText('"rows": []');
+    // Story 8.12: the first deploy wrote the template's sample rows, so the request answers them.
+    await expect(response).toContainText("Asha Rao bought 500 credits on the Starter plan");
     const direct = await page.request.get(`/api/projects/${project}/sandbox/app/data/usage_ledgers`);
     expect(direct.status()).toBe(200);
     expect(direct.headers()["content-type"]).toContain("application/json");
-    expect(await direct.json()).toEqual({ ok: true, table: "ent_usage_ledgers", rows: [], truncated: false });
+    const answer = (await direct.json()) as {
+      ok: boolean;
+      table: string;
+      rows: Array<{ title: string; status: string; workspace_id: string }>;
+      truncated: boolean;
+    };
+    expect(answer).toMatchObject({ ok: true, table: "ent_usage_ledgers", truncated: false });
+    expect(answer.rows).toHaveLength(6);
+    expect(answer.rows.every((row) => row.workspace_id === "ws_default")).toBe(true);
+    expect(answer.rows.map((row) => row.title)).toContain("Ben Okafor used 120 credits to draft three product descriptions");
     await expectAxeClean(page);
     await expectNoTells(page);
 

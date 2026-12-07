@@ -200,6 +200,24 @@ describe("where Try your app stands", () => {
       title: "Cron triggers",
       sentence: "Set 2 schedules",
     });
+    // Story 8.12: the sample data step says the server's own sentence once it ends, and its own copy otherwise.
+    expect(stepCopy({ stepName: "sample_data", resourceName: "ai-credits-saas", status: "running", summary: "" })).toEqual({
+      title: "Add sample data",
+      sentence: "Studio adds the template's sample rows to your app's data.",
+    });
+    expect(stepCopy({ stepName: "sample_data", resourceName: "", status: "succeeded", summary: "Added 6 sample rows to usage_ledgers." }).sentence).toBe(
+      "Added 6 sample rows to usage_ledgers.",
+    );
+    expect(
+      stepCopy({
+        stepName: "sample_data",
+        resourceName: "",
+        status: "skipped",
+        summary: "The sample rows were added on the first deploy, so your data is left as it is.",
+      }).sentence,
+    ).toBe("The sample rows were added on the first deploy, so your data is left as it is.");
+    expect(stepCopy({ stepName: "sample_data", resourceName: "", status: "skipped", summary: " " }).sentence).toBe("No sample rows were added.");
+    expect(stepCopy({ stepName: "sample_data", resourceName: "", status: "failed", summary: "" }).sentence).toBe("Add sample data didn't finish.");
     expect(measured(0)).toBe("0 seconds");
     expect(measured(2396)).toBe("2.4 seconds");
     expect(measured(1000)).toBe("1 second");
