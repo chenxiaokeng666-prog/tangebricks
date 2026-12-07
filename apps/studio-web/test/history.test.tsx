@@ -401,6 +401,8 @@ describe("the timeline's page logic", () => {
     expect(auditActionWords("project.approval.consume")).toBe("Used an approval");
     expect(auditActionWords("mcp.deploy_apply")).toBe("Asked to deploy from a coding agent");
     expect(auditActionWords("cloudflare_token.use")).toBe("Used the Cloudflare connection");
+    // any other changing MCP tool call (Studio logs each as mcp.<tool>) gets the plain fallback, not its name read out
+    expect(auditActionWords("mcp.enable_brick")).toBe("Used a coding agent tool");
     expect(auditActionWords("cloudflare_token.verify_and_save")).toBe("Changed the Cloudflare connection");
     expect(auditActionWords("custom.thing_done")).toBe("Custom thing done");
     expect(auditActorName({ actor: "user:usr_1", actorId: "usr_1", actorType: "human" }, "usr_1")).toBe("You");
