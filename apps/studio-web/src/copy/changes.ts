@@ -104,6 +104,8 @@ export function describeChange(op: Op): string {
       return `Add the ${op.workflow.name} workflow`;
     case "remove_workflow":
       return `Remove the ${op.workflowId} workflow`;
+    case "rename_workflow":
+      return `Rename the ${op.workflowId} workflow to ${op.name.trim()}`;
     case "add_node":
       return `Add the step ${op.node.label ?? op.node.id} to ${op.workflowId}`;
     case "update_node":

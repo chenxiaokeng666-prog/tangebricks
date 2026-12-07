@@ -176,6 +176,8 @@ export function summarizeProposalOps(ops: ReadonlyArray<Op>): string {
         return `Add workflow ${op.workflow.id}`;
       case "remove_workflow":
         return `Remove workflow ${op.workflowId}`;
+      case "rename_workflow":
+        return `Rename workflow ${op.workflowId} to ${op.name.trim()}`;
       case "add_node":
         return `Add node ${op.node.id} to ${op.workflowId}`;
       case "update_node":

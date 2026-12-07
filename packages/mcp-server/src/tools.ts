@@ -156,6 +156,12 @@ export const OP_SAFETY_METADATA: Readonly<Record<OpType, OpSafetyMetadata>> = {
     moneyAffectingHint: false,
     tool: "apply_ops",
   },
+  // Story 9.4: renames in place (the id, steps and runs are kept), and its inverse renames it back.
+  rename_workflow: {
+    destructiveHint: false,
+    moneyAffectingHint: false,
+    tool: "apply_ops",
+  },
   add_node: {
     destructiveHint: false,
     moneyAffectingHint: false,

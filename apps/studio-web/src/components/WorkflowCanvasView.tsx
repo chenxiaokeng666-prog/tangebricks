@@ -2309,11 +2309,9 @@ export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps
   const [paletteSearch, setPaletteSearch] = useState("");
   const [triggerLimitWarning, setTriggerLimitWarning] = useState<string | null>(null);
 
-  // Workflow create / rename / delete states
+  // Workflow create / delete states (story 9.4: rename is the header's, one rename_workflow op)
   const [showNewWorkflowForm, setShowNewWorkflowForm] = useState(false);
   const [newWorkflowName, setNewWorkflowName] = useState("");
-  const [showRenameWorkflowForm, setShowRenameWorkflowForm] = useState(false);
-  const [renameWorkflowValue, setRenameWorkflowValue] = useState("");
   const [pendingDeleteWorkflow, setPendingDeleteWorkflow] = useState<WorkflowDefinition | null>(null);
 
   // Disabled brick enable prompt from palette
@@ -2393,56 +2391,6 @@ export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps
       setNewWorkflowName("");
       setActiveWorkflowId(wfId);
       selectItem({ kind: "workflow", id: wfId });
-    }
-  };
-
-  const handleRenameWorkflow = async () => {
-    if (!activeWorkflow || isViewer || isMutating) return;
-    const trimmed = renameWorkflowValue.trim();
-    if (!trimmed || trimmed === activeWorkflow.name) {
-      setShowRenameWorkflowForm(false);
-      return;
-    }
-
-    const stamp = Date.now();
-    const ops: Array<Record<string, unknown>> = [
-      {
-        opId: `rename-rm-${activeWorkflow.id}-${stamp}`,
-        type: "remove_workflow",
-        workflowId: activeWorkflow.id,
-      },
-      {
-        opId: `rename-add-${activeWorkflow.id}-${stamp}`,
-        type: "add_workflow",
-        workflow: {
-          id: activeWorkflow.id,
-          name: trimmed,
-          ...(activeWorkflow.trigger ? { trigger: activeWorkflow.trigger } : {}),
-          nodes: [],
-          edges: [],
-        },
-      },
-    ];
-    for (const node of activeWorkflow.nodes) {
-      ops.push({
-        opId: `rename-node-${node.id}-${stamp}`,
-        type: "add_node",
-        workflowId: activeWorkflow.id,
-        node: structuredClone(node),
-      });
-    }
-    if (activeWorkflow.edges.length > 0) {
-      ops.push({
-        opId: `rename-edges-${activeWorkflow.id}-${stamp}`,
-        type: "connect_edges",
-        workflowId: activeWorkflow.id,
-        edges: structuredClone(activeWorkflow.edges),
-      });
-    }
-
-    const res = await commitOps(ops, `Rename workflow to ${trimmed}`);
-    if (res.ok) {
-      setShowRenameWorkflowForm(false);
     }
   };
 
@@ -2663,8 +2611,8 @@ export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps
 
   return (
     <div data-testid="view-workflows" className="space-y-4">
-      {/* Create, rename and delete a workflow, the palette and the outline view (legacy, until stories 9.4-9.10). The
-          workflow switcher is the page's floating header now (story 9.1). */}
+      {/* Create and delete a workflow, the palette and the outline view (legacy, until stories 9.5-9.10). The workflow
+          switcher and its rename are the page's floating header now (stories 9.1, 9.4). */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
@@ -2683,20 +2631,6 @@ export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps
 
         {activeWorkflow && (
           <>
-            <button
-              type="button"
-              data-testid="rename-workflow-button"
-              disabled={isViewer || isMutating}
-              title={editGate.reason ?? undefined}
-              onClick={() => {
-                if (isViewer) return;
-                setShowRenameWorkflowForm(true);
-                setRenameWorkflowValue(activeWorkflow.name);
-              }}
-              className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
-            >
-              Rename
-            </button>
             <button
               type="button"
               data-testid={`delete-workflow-button-${activeWorkflow.id}`}
@@ -2762,39 +2696,6 @@ export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps
           <button
             type="button"
             onClick={() => setShowNewWorkflowForm(false)}
-            className="px-2.5 py-1 rounded bg-surface-control border border-border text-text-muted"
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {/* Inline Rename Workflow Form */}
-      {showRenameWorkflowForm && activeWorkflow && (
-        <div data-testid="rename-workflow-form" className="p-3 rounded-lg bg-surface-raised border border-accent flex items-center gap-2 text-xs">
-          <label htmlFor="rename-workflow-input" className="font-semibold text-text-secondary">
-            Rename Workflow:
-          </label>
-          <input
-            id="rename-workflow-input"
-            type="text"
-            data-testid="rename-workflow-input"
-            value={renameWorkflowValue}
-            onChange={(e) => setRenameWorkflowValue(e.target.value)}
-            className="w-64 px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary"
-          />
-          <button
-            type="button"
-            data-testid="rename-workflow-save"
-            disabled={isViewer || isMutating || !renameWorkflowValue.trim()}
-            onClick={() => void handleRenameWorkflow()}
-            className="px-3 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
-          >
-            Save Name
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowRenameWorkflowForm(false)}
             className="px-2.5 py-1 rounded bg-surface-control border border-border text-text-muted"
           >
             Cancel

@@ -965,6 +965,56 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
       };
     }
 
+    case "rename_workflow": {
+      // Story 9.4 (AD-S2): one op renames a workflow in place; the id, steps, edges and layout are untouched.
+      const existing = state.workflows.find((w) => w.id === op.workflowId);
+      if (!existing) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "UNKNOWN_WORKFLOW",
+              path: `workflows.${op.workflowId}`,
+              message: `workflow "${op.workflowId}" does not exist`,
+              suggestedFix: "Rename a workflow that exists; get_blueprint_summary lists them",
+            },
+          ],
+        };
+      }
+      const name = op.name.trim();
+      if (name.length === 0) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "INVALID_WORKFLOW_NAME",
+              path: `workflows.${op.workflowId}.name`,
+              message: "a workflow name cannot be empty",
+              suggestedFix: "Give the workflow a name of 1-120 characters",
+            },
+          ],
+        };
+      }
+
+      const nextState = normalizeBlueprintState({
+        ...state,
+        workflows: state.workflows.map((w) => (w.id === op.workflowId ? { ...w, name } : w)),
+      });
+
+      return {
+        ok: true,
+        state: nextState,
+        inverseOps: [
+          {
+            opId: `${op.opId}:inv`,
+            type: "rename_workflow",
+            workflowId: op.workflowId,
+            name: existing.name,
+          },
+        ],
+      };
+    }
+
     case "add_node": {
       const wf = state.workflows.find((w) => w.id === op.workflowId);
       if (!wf) {

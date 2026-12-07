@@ -1077,6 +1077,8 @@ function summarizeOp(op: Op): string {
       return `add workflow ${op.workflow.id}`;
     case "remove_workflow":
       return `remove workflow ${op.workflowId}`;
+    case "rename_workflow":
+      return `rename workflow ${op.workflowId} to ${op.name.trim()}`;
     case "add_node":
       return `add node ${op.node.id} in ${op.workflowId}`;
     case "update_node":

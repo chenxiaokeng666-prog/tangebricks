@@ -174,6 +174,8 @@ function changeRow(op: Op, proposal: ProposalRecord, names = namer(proposal)): D
       };
     case "remove_workflow":
       return { id, kind: "removed", object: workflow(op.workflowId), type: "Workflow", name: "Remove" };
+    case "rename_workflow":
+      return { id, kind: "changed", object: workflow(op.workflowId), type: "Workflow", name: "Rename", after: op.name.trim() };
     case "add_node":
       return {
         id,
@@ -296,6 +298,7 @@ export function canvasWorkflowOf(proposal: ProposalRecord): string | null {
     switch (op.type) {
       case "add_workflow":
         return op.workflow.id;
+      case "rename_workflow":
       case "add_node":
       case "update_node":
       case "remove_node":

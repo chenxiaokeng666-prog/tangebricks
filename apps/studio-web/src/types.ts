@@ -845,7 +845,8 @@ export function extractAffectedTargets(rev: RevisionSummary): AffectedObjectTarg
         }
         break;
       }
-      case "remove_workflow": {
+      case "remove_workflow":
+      case "rename_workflow": {
         const workflowId = typeof rawOp.workflowId === "string" ? rawOp.workflowId : "";
         if (workflowId) {
           pushTarget({ kind: "workflow", id: workflowId, label: workflowId });
