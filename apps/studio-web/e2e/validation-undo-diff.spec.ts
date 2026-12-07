@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { fillSetting, saveStep, savedSettings, selectStep } from "./inspector-helpers.ts";
 import { e2eAgentOpsWithReview, e2eProjectToken } from "./project-token.ts";
 import { closeMenu, currentProject, newProject, openEnvironmentMenu, pickProject } from "./shell-helpers.ts";
 
@@ -96,18 +97,9 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await wireConnectBtn.click();
 
     // 2. Configure Format Template node to reference upstream `noopNodeId` (`{{steps.node-noop-2.output.out}}`) and save
-    await page.getByTestId(`canvas-node-${tplNodeId}`).click();
-    await expect(page.getByTestId("inspector-node-id")).toHaveText(tplNodeId);
-
-    const rawToggle = page.getByTestId("toggle-raw-expression-template");
-    if (await rawToggle.isVisible()) {
-      await rawToggle.click();
-      await page.getByTestId("raw-expression-input-template").fill(`Hello {{steps.${noopNodeId}.output.out}}`);
-    } else {
-      await page.getByTestId("node-config-input-template").fill(`Hello {{steps.${noopNodeId}.output.out}}`);
-    }
-    await page.getByTestId("inspector-node-save").click();
-    await expect(page.getByTestId("inspector-node-saved-badge")).toBeVisible();
+    await selectStep(page, tplNodeId);
+    await fillSetting(page, "template", `Hello {{steps.${noopNodeId}.output.out}}`);
+    await saveStep(page);
 
     // Delete `noopNodeId` and wire `trigNodeId -> tplNodeId` so `tplNodeId` now has a broken pill reference to deleted `noopNodeId`
     await page.getByTestId(`canvas-node-${noopNodeId}`).click();
@@ -155,19 +147,8 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await expect(page.getByTestId("inspector-highlighted-field")).toHaveAttribute("data-field-key", "template");
 
     // Fix the broken expression in the Inspector and save -> readiness badge transitions to Ready
-    const rawInput = page.getByTestId("raw-expression-input-template");
-    if (await rawInput.isVisible()) {
-      await rawInput.fill("Hello clean template v1");
-    } else {
-      const toggleRawAgain = page.getByTestId("toggle-raw-expression-template");
-      if (await toggleRawAgain.isVisible()) {
-        await toggleRawAgain.click();
-        await page.getByTestId("raw-expression-input-template").fill("Hello clean template v1");
-      } else {
-        await page.getByTestId("node-config-input-template").fill("Hello clean template v1");
-      }
-    }
-    await page.getByTestId("inspector-node-save").click();
+    await fillSetting(page, "template", "Hello clean template v1");
+    await saveStep(page);
     await expectReadiness(page, "Ready");
 
     // 3. Test Top Bar Undo / Redo + Ctrl+Z / Ctrl+Shift+Z
@@ -271,7 +252,7 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await expect(page.getByTestId(`diff-badge-removed-${httpNodeId}`)).toHaveText("Removed");
     await expect(page.getByTestId(`diff-badge-changed-${tplNodeId}`)).toHaveText("Changed");
 
-    // Click ~ Changed node to inspect side-by-side field diff in Right Dock Inspector
+    // Click ~ Changed node to inspect the field diff in the Inspector
     await page.getByTestId(`canvas-node-${tplNodeId}`).click();
     const sideBySide = page.getByTestId("inspector-node-side-by-side-diff");
     await expect(sideBySide).toBeVisible();
@@ -283,20 +264,9 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await expect(page.getByTestId("canvas-visual-diff-banner")).toHaveCount(0);
 
     // 5. Human + AI Same-Object Conflict Resolution Card
-    // Human edits `tplNodeId` in the Right Dock Inspector without saving yet (dirtyTarget)
-    await page.getByTestId(`canvas-node-${tplNodeId}`).click();
-    const tplRaw = page.getByTestId("raw-expression-input-template");
-    if (await tplRaw.isVisible()) {
-      await tplRaw.fill("Human draft template v3");
-    } else {
-      const toggleBtn = page.getByTestId("toggle-raw-expression-template");
-      if (await toggleBtn.isVisible()) {
-        await toggleBtn.click();
-        await page.getByTestId("raw-expression-input-template").fill("Human draft template v3");
-      } else {
-        await page.getByTestId("node-config-input-template").fill("Human draft template v3");
-      }
-    }
+    // Human edits `tplNodeId` in the Inspector without saving yet (dirtyTarget)
+    await selectStep(page, tplNodeId);
+    await fillSetting(page, "template", "Human draft template v3");
 
     // Concurrently, AI commits a conflicting update to the same node (`tplNodeId`)
     const conflictRes = await request.post(`http://127.0.0.1:8787/api/projects/${encodeURIComponent(projectSlug)}/ops`, {
@@ -325,21 +295,21 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     });
     expect(conflictRes.ok()).toBe(true);
 
-    // Same-Object Conflict Card appears in the Right Dock Inspector
-    const conflictCard = page.getByTestId("same-object-conflict-card");
+    // The conflict card appears in the Inspector
+    const conflictCard = page.locator("[data-slot=conflict-card]");
     await expect(conflictCard).toBeVisible();
     await expect(conflictCard).toContainText("Human draft template v3");
     await expect(conflictCard).toContainText("AI concurrent template v3");
 
     // Resolve via Keep mine and verify persistence across reload
-    await page.getByTestId("conflict-keep-mine-button").click();
+    await conflictCard.getByRole("button", { name: "Keep mine" }).click();
     await expect(conflictCard).toHaveCount(0);
 
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await pickProject(page, projectSlug);
     await page.getByTestId("sidebar-item-workflows").click();
-    await page.getByTestId(`canvas-node-${tplNodeId}`).click();
-    await expect(page.getByTestId("inspector-node-detail")).toContainText("Human draft template v3");
+    await selectStep(page, tplNodeId);
+    expect((await savedSettings(page)).template).toBe("Human draft template v3");
   });
 });

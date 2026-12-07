@@ -199,7 +199,13 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
       }
       const ops = saveOps(draft, node, defs, boundSecret, Date.now());
       const res = await commitOps(ops, INSPECTOR_COPY.saveSummary(name), { baseRevision: draft.baseRevision });
-      if (res.ok) onDiscard();
+      if (res.ok) {
+        // The live update of this save can arrive before its response, while the edits are still pending; it is not a
+        // conflict.
+        const echo = useStudioStore.getState().pendingConflict;
+        if (echo?.targetId === node.id && echo.conflictingRevision === res.revision) useStudioStore.setState({ pendingConflict: null });
+        onDiscard();
+      }
     } finally {
       setSaving(false);
     }
@@ -294,6 +300,7 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
     <Inspector
       key={node.id}
       handleRef={handleRef}
+      focusOnOpen={false}
       type={INSPECTOR_COPY.stepType(face.kind)}
       name={name}
       status={issues.length > 0 ? { status: "warn", word: INSPECTOR_COPY.sections.issues } : undefined}
@@ -560,7 +567,7 @@ function WorkflowDetails({ workflow, onClose }: { workflow: WorkflowDefinition; 
   const kind = workflowTriggerKind(workflow, (type) => isTriggerNodeType(type, catalog, integrations));
   const w = INSPECTOR_COPY.workflow;
   return (
-    <Inspector type={INSPECTOR_COPY.workflowType} name={workflow.name} onClose={onClose}>
+    <Inspector type={INSPECTOR_COPY.workflowType} name={workflow.name} onClose={onClose} focusOnOpen={false}>
       <div data-testid="inspector-workflow-detail" className="flex min-w-0 flex-col gap-5">
         <dl className="grid grid-cols-3 gap-x-3 gap-y-2 type-body">
           <dt className="text-text-secondary">{w.trigger}</dt>

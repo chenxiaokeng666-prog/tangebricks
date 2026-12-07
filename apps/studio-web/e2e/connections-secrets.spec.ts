@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { saveStep, selectStep } from "./inspector-helpers.ts";
 import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
 
 test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, and Zero-Leakage (Real Backend)", () => {
@@ -43,23 +44,23 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     const httpNodeId = "node-http-request-2";
     await expect(page.getByTestId(`canvas-node-${httpNodeId}`)).toBeVisible();
 
-    // 5. Inline create & bind a step secret directly from the Node Inspector
-    await page.getByTestId(`canvas-node-${httpNodeId}`).click();
-    await expect(page.getByTestId("inspector-node-secret-binding")).toBeVisible();
-    await page.getByTestId("inline-add-secret-button-node").click();
-    await page.getByTestId("inline-secret-handle-node").fill("sec_http_bearer_e2e");
-    await page.getByTestId("inline-secret-value-node").fill(CANARY_2);
-    await page.getByTestId("inline-secret-submit-node").click();
+    // 5. Add a new step secret in the Inspector; Save seals it under the step's handle and binds it in one revision
+    await selectStep(page, httpNodeId);
+    const secretBox = page.getByTestId("inspector-node-secret-binding");
+    await expect(secretBox).toBeVisible();
+    await secretBox.getByRole("radio", { name: "Add new" }).check();
+    await secretBox.getByLabel("Secret value").fill(CANARY_2);
+    await saveStep(page);
 
-    await expect(page.getByTestId("inspector-node-bound-secret-ref")).toContainText("sec_http_bearer_e2e");
+    await expect(page.getByTestId("inspector-node-bound-secret-ref")).toContainText("sec_node_http_request_2_key");
 
     // 6. Navigate to Connections & Secrets Center and add a secret bound to `core-auth`
     await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     // Verify the inline-created node secret is already listed with 4-char key hint
-    await expect(page.getByTestId("secret-row-sec_http_bearer_e2e")).toBeVisible();
-    await expect(page.getByTestId("secret-key-hint-sec_http_bearer_e2e")).toHaveText("••••5520");
+    await expect(page.getByTestId("secret-row-sec_node_http_request_2_key")).toBeVisible();
+    await expect(page.getByTestId("secret-key-hint-sec_node_http_request_2_key")).toHaveText("••••5520");
 
     await page.getByTestId("add-secret-button").click();
     await expect(page.getByTestId("add-secret-modal")).toBeVisible();
@@ -88,8 +89,8 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("secret-row-sec_core_auth_e2e")).toBeVisible();
     await expect(page.getByTestId("secret-key-hint-sec_core_auth_e2e")).toHaveText("••••9941");
-    await expect(page.getByTestId("secret-row-sec_http_bearer_e2e")).toBeVisible();
-    await expect(page.getByTestId("secret-key-hint-sec_http_bearer_e2e")).toHaveText("••••5520");
+    await expect(page.getByTestId("secret-row-sec_node_http_request_2_key")).toBeVisible();
+    await expect(page.getByTestId("secret-key-hint-sec_node_http_request_2_key")).toHaveText("••••5520");
 
     // 9. Rotate `sec_core_auth_e2e` and verify keyHint updates to ••••3388
     await page.getByTestId("rotate-secret-button-sec_core_auth_e2e").click();

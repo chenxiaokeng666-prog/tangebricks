@@ -170,6 +170,11 @@ export interface InspectorProps {
    * unsaved edits, and otherwise asks "Discard changes?" first (Keep editing cancels the change).
    */
   handleRef?: Ref<InspectorHandle>;
+  /**
+   * Opening moves focus into the panel (the default). Story 9.3: the canvas passes false, so moving between steps with
+   * the arrow keys keeps focus on the steps; Enter on a step moves focus in.
+   */
+  focusOnOpen?: boolean;
 }
 
 export interface InspectorHandle {
@@ -193,6 +198,7 @@ export function Inspector({
   showDiscard = false,
   returnFocusRef,
   handleRef,
+  focusOnOpen = true,
 }: InspectorProps) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
@@ -201,8 +207,9 @@ export function Inspector({
   const leaveTo = useRef<(() => void) | null>(null);
 
   // Opening moves focus in: to the panel, which reads the object's name. Tab then stays inside while it is open.
+  const focusOnOpenRef = useRef(focusOnOpen);
   useEffect(() => {
-    root?.focus({ preventScroll: true });
+    if (focusOnOpenRef.current) root?.focus({ preventScroll: true });
   }, [root]);
   useFocusTrap(root, !asking);
 

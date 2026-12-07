@@ -139,25 +139,28 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await page.keyboard.press("ArrowRight");
     await expect(actionNode).toBeFocused();
 
-    // 8. Press Enter on Action node to move focus into the Inspector, edit Params, switch to I/O & Test Step, and run Test Step
+    // 8. Press Enter on Action node to move focus into the Inspector, edit its URL, Save, switch to Test, and run Test Step
     await page.keyboard.press("Enter");
-    const paramsTab = page.getByTestId("inspector-node-tab-params");
-    await expect(paramsTab).toBeFocused();
+    const stepInspector = page.locator("[data-slot=inspector]");
+    await expect(stepInspector).toBeFocused();
 
-    // Edit URL field in Params
-    const urlInput = page.getByTestId("node-config-input-url");
+    // Edit the URL setting
+    const urlInput = page.getByTestId("step-inspector").locator('[data-setting="url"] [data-slot="expression-editor"]');
     await urlInput.focus();
     await page.keyboard.press("Control+a");
     await page.keyboard.type("https://api.example.com/v1/charge");
-    const saveNodeBtn = page.getByTestId("inspector-node-save");
+    const saveNodeBtn = stepInspector.getByRole("button", { name: "Save", exact: true });
     await saveNodeBtn.focus();
     await page.keyboard.press("Enter");
+    await expect(saveNodeBtn).toHaveCount(0);
 
-    // Switch to I/O & Test Step tab via ArrowRight on the subtab bar
-    await paramsTab.focus();
+    // Switch to the Test tab via ArrowRight on the tab list
+    const settingsTab = stepInspector.getByRole("tab", { name: "Settings" });
+    await settingsTab.focus();
     await page.keyboard.press("ArrowRight");
-    const ioTab = page.getByTestId("inspector-node-tab-io");
-    await expect(ioTab).toBeFocused();
+    const testTab = stepInspector.getByRole("tab", { name: "Test" });
+    await expect(testTab).toBeFocused();
+    await expect(testTab).toHaveAttribute("aria-selected", "true");
 
     // Run Test Step via Enter on run-test-step-button and focus output preview
     const runTestBtn = page.getByTestId("run-test-step-button");
@@ -181,7 +184,7 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await page.keyboard.press("ArrowDown");
     await expect(outlineStep2).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("inspector-node-id")).toHaveText("node-http-request-2");
+    await expect(page.getByTestId("step-inspector")).toHaveAttribute("data-step", "node-http-request-2");
 
     // Toggle Outline View off via Alt+O
     await page.keyboard.press("Alt+o");

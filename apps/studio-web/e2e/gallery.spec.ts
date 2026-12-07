@@ -78,7 +78,8 @@ const ERROR_CELLS: Record<string, string> = {
   slider: "A timeout of 0 stops every run. Use 1 or more.",
 };
 
-// Every state the gallery shows for each display component of story 7.5 (component-specs 5, 8, 9, 10, 14, 15, 21, 22).
+// Every state the gallery shows for each display component of story 7.5 (component-specs 5, 8, 9, 10, 14, 15, 21, 22),
+// and the conflict card of story 9.3.
 const DISPLAY_STATES: Record<string, string[]> = {
   tag: ["ok", "warn", "danger", "info", "neutral", "long"],
   "count-badge": ["hidden", "zero", "count", "capped"],
@@ -93,6 +94,7 @@ const DISPLAY_STATES: Record<string, string[]> = {
   "error-state": ["default", "details", "retrying"],
   "bound-plan": ["full", "not-recorded"],
   "fix-it": ["default"],
+  "conflict-card": ["default", "busy", "read-only"],
 };
 
 const LEVELS = ["sunk", "1", "2", "3", "4"];
