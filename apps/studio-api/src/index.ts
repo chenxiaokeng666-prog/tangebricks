@@ -105,6 +105,7 @@ import {
 } from "./auth.ts";
 import type { StudioAuditLogInput, StudioAuthSession, StudioAuthUser, StudioCaller, StudioMcpScope, StudioOrgRole, StudioOrgRoleInput } from "./auth.ts";
 import { BlueprintDO, STUDIO_API_MIGRATION_SQL, ensureStudioD1Schema, generateBatchSummary } from "./blueprint-do.ts";
+import { defaultSandboxIdFor } from "./project-purge.ts";
 import type {
   AcceptProposalInput,
   ApplyBatchOutcome,
@@ -1560,7 +1561,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   }
 
   // Mount Better Auth (/api/auth/*) and Organizations / Members / MCP Tokens (/api/orgs/*)
-  app.route("/", createStudioAuthAndOrgRoutes());
+  app.route("/", createStudioAuthAndOrgRoutes({ sandboxPlatformFor: () => studioSandboxPlatform }));
 
   // Studio MCP endpoint (/mcp and /api/mcp) enforcing scoped MCP tokens, org isolation, RBAC, and audit log
   const handleStudioMcp = async (c: { req: { raw: Request }; env: StudioApiEnv }) => {
@@ -3814,11 +3815,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       .prepare(
         `SELECT id, actor_type, actor_id, action, status, details_json, created_at
          FROM studio_audit_log
-         WHERE project_id = ?
+         WHERE project_id = ? AND org_id = ?
          ORDER BY created_at DESC
          LIMIT 300`,
       )
-      .bind(project)
+      .bind(project, authz.orgId)
       .all<{
         id: string;
         actor_type: string;
@@ -12919,12 +12920,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         expires_at: string;
       }>();
 
-    const sanitizedProjectSlug = project
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 28);
-    const sandboxId = bodyData?.sandboxId ?? existingActiveSandbox?.sandbox_id ?? `sbx-${sanitizedProjectSlug || "project"}`;
+    const sandboxId = bodyData?.sandboxId ?? existingActiveSandbox?.sandbox_id ?? defaultSandboxIdFor(project);
     // Story 16: a sandbox id held by another project is never reused (or overwritten) for this one.
     const sandboxOwner = await db
       .prepare("SELECT project_id FROM studio_sandboxes WHERE sandbox_id = ? LIMIT 1")

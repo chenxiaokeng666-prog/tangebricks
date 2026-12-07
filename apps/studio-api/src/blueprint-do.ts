@@ -270,6 +270,13 @@ const STUDIO_CONNECTED_PROJECTS_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS connected_project_groups (project_id TEXT NOT NULL, "group" TEXT NOT NULL, handler TEXT NOT NULL CHECK (handler IN ('brick', 'shadow')), first_seen_at TEXT NOT NULL, PRIMARY KEY (project_id, "group", handler))`,
 ];
 
+/**
+ * A deleted project whose state (Blueprint DO, sandboxes, per-project rows) has not been purged yet (see
+ * project-purge.ts and migration 0008). The row is removed once the purge succeeds.
+ */
+const STUDIO_PROJECT_PURGES_DDL =
+  "CREATE TABLE IF NOT EXISTS studio_project_purges (project_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, requested_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)";
+
 export const STUDIO_API_MIGRATION_SQL = `
 CREATE TABLE IF NOT EXISTS "user" (
   "id" text NOT NULL PRIMARY KEY,
@@ -868,6 +875,7 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     db.prepare("CREATE INDEX IF NOT EXISTS studio_sandboxes_expires_idx ON studio_sandboxes(status, expires_at)"),
     ...STUDIO_APPROVAL_REQUESTS_DDL.map((sql) => db.prepare(sql)),
     ...STUDIO_CONNECTED_PROJECTS_DDL.map((sql) => db.prepare(sql)),
+    db.prepare(STUDIO_PROJECT_PURGES_DDL),
   ]);
   await db
     .prepare("ALTER TABLE projects ADD COLUMN org_id TEXT NOT NULL DEFAULT 'org_default'")
@@ -1074,6 +1082,21 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
       // Column already exists
     }
     this.tablesInitialized = true;
+  }
+
+  /** Deletes all of this object's storage (every table and key) and its alarm, closes its sockets, and starts empty. */
+  public async purgeAllState(): Promise<void> {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(1000, "project deleted");
+      } catch {
+        // Already closed.
+      }
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.tablesInitialized = false;
+    this.ensureTables();
   }
 
   public initProject(project: string, orgId?: string): ProjectStatePayload {
@@ -2415,6 +2438,28 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> {
       const targetProject = body.project ?? project;
       const initialized = this.initProject(targetProject, body.orgId);
       return Response.json(initialized, { status: 200 });
+    }
+
+    // Its project was deleted (or its slug has just been claimed by a new project): everything this object holds goes,
+    // alarm included, and its sockets are closed. Refused while the slug belongs to a project other than the fresh claim
+    // of `claimedByOrgId`. The check and the wipe run with no other request in between (see project-purge.ts).
+    if (request.method === "POST" && url.pathname === "/purge") {
+      const body = (await request.json().catch(() => ({}))) as { project?: string; claimedByOrgId?: string | null };
+      const targetProject = body.project ?? project;
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const db = this.env.STUDIO_DB;
+        if (db) {
+          const row = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(targetProject).first<{ org_id: string }>();
+          if (row && row.org_id !== (body.claimedByOrgId ?? undefined)) {
+            return Response.json(
+              { error: { code: "PROJECT_STILL_EXISTS", message: `Project "${targetProject}" exists; its state is not purged` } },
+              { status: 409 },
+            );
+          }
+        }
+        await this.purgeAllState();
+        return Response.json({ ok: true, project: targetProject }, { status: 200 });
+      });
     }
 
     if (request.method === "GET" && url.pathname === "/state") {
