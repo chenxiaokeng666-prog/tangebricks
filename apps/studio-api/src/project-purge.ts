@@ -1,0 +1,257 @@
+import type { D1Like } from "@tangebricks/sdk";
+import type { StudioApiEnv } from "./blueprint-do.ts";
+
+// A project slug is global (`projects.project_id` is the primary key), and everything Studio keeps per project is keyed
+// by it: the Blueprint DO (named by the slug), the hosted sandbox (`sbx-<slug>` by default) and the per-project STUDIO_DB rows.
+// When a project goes (today: with its org), all of that goes with it, so a later project with the same slug, in any
+// org, starts empty.
+//
+// Design (fix/reused-project-slug-state):
+//  1. Org delete writes a purge marker (studio_project_purges) for each of its projects in the same batch that removes
+//     their rows, then purges each one and clears its marker. A purge that fails keeps its marker.
+//  2. Creating a project purges the slug's leftover state right after the creating org has claimed the slug and before
+//     the project is initialised, whether or not a marker is there (this also clears state left by deletes made before
+//     this fix). Only the request whose insert made the row purges (a lost race is refused with 409). If the purge
+//     fails, the marker is kept (or written) and the claim this request made is given back (503).
+//  3. A write that implicitly claims a slug with no project row (authorizeProjectAccess) is refused while the slug
+//     carries leftover state (a purge marker, or another org's history or rows); the project has to be created through
+//     the create route, which purges first. Migration 0009 (and a once-per-isolate step in ensureStudioD1Schema) writes
+//     markers for slugs left with state by deletes made before this fix.
+//  4. A purge never touches a project that exists: every step re-checks that the slug has no projects row, or only the
+//     row of the org that has just claimed it. The Blueprint DO makes that check and its wipe as one step, and the
+//     sandbox platform is re-checked right before each destroy; approval requests are deleted before the Blueprint DO (its expiry alarm reads them).
+//  5. Retries: studio-api has no scheduled handler, so org delete retries a few pending markers (fewest attempts
+//     first) after its own purges, and project create finishes the purge of the slug it claims. A cron is deferred.
+// Purges are idempotent: a retry deletes what is left and is a no-op once nothing is.
+//
+// Kept on purpose: the audit logs (studio_audit_log, studio_audit_logs) and the onboarding analytics are org-scoped
+// records of what an org did; every read of them is scoped to the reader's org, so they are not project state.
+
+/**
+ * STUDIO_DB tables that hold state of one project, keyed by its slug (`column`). A table that does not exist yet (made
+ * lazily, or by a later story) or lacks the column is skipped.
+ */
+const PROJECT_STATE_TABLES: ReadonlyArray<{ table: string; column: string }> = [
+  { table: "studio_builds", column: "project_id" },
+  { table: "builds", column: "project_id" },
+  { table: "project_environments", column: "project_id" },
+  { table: "project_deployments", column: "project_id" },
+  { table: "deployments", column: "project_id" },
+  { table: "deployment_steps", column: "project_id" },
+  { table: "deploy_restore_points", column: "project_id" },
+  { table: "sandbox_deploys", column: "project_id" },
+  { table: "studio_sandboxes", column: "project_id" },
+  { table: "studio_secret_vault", column: "project_id" },
+  { table: "studio_connections_metadata", column: "project_id" },
+  { table: "studio_oauth_states", column: "project_id" },
+  { table: "studio_connection_requests", column: "project_id" },
+  { table: "px_connections", column: "project_id" },
+  { table: "project_retention_settings", column: "project_id" },
+  { table: "studio_approval_requests", column: "project_id" },
+  { table: "data_browser_audit_log", column: "project_id" },
+  { table: "mcp_files", column: "project" },
+  { table: "mcp_builds", column: "project" },
+  { table: "px_runs", column: "project_id" },
+  { table: "px_step_events", column: "project_id" },
+  { table: "px_logs", column: "project_id" },
+  { table: "px_http_rollups", column: "project_id" },
+  { table: "px_queue_metrics", column: "project_id" },
+];
+
+/** The sandbox id Studio gives a project's sandbox when the caller names none (one per project). */
+export function defaultSandboxIdFor(project: string): string {
+  const sanitized = project
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 28);
+  return `sbx-${sanitized || "project"}`;
+}
+
+export class ProjectStillExistsError extends Error {
+  constructor(project: string) {
+    super(`Project "${project}" exists; its state is not purged`);
+    this.name = "ProjectStillExistsError";
+  }
+}
+
+export interface PurgeProjectStateOptions {
+  /** The org that has just claimed the slug (project create): its own fresh projects row does not stop the purge. */
+  claimedByOrgId?: string;
+  /** The hosted sandbox platform of the project (Studio's in-memory one in tests); its sandboxes are destroyed. */
+  sandboxPlatformFor?: (project: string) => { destroySandbox(dispatchNamespace: string, sandboxId: string): unknown };
+}
+
+function isMissingTableOrColumn(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
+  return /no such table|no such column/i.test(message);
+}
+
+async function assertPurgeable(db: D1Like, project: string, claimedByOrgId: string | undefined): Promise<void> {
+  const row = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(project).first<{ org_id: string }>();
+  if (row && row.org_id !== claimedByOrgId) throw new ProjectStillExistsError(project);
+}
+
+/**
+ * Deletes everything Studio keeps for `project`: its Blueprint DO storage (and alarm), its hosted sandboxes and its rows in the per-project STUDIO_DB tables (and in DB, the env database, when it is a separate one).
+ * Refuses (ProjectStillExistsError) while the slug belongs to a project, unless it is the fresh claim of
+ * `claimedByOrgId`. Safe to retry.
+ */
+export async function purgeProjectState(env: StudioApiEnv, project: string, options: PurgeProjectStateOptions = {}): Promise<void> {
+  const db = env.STUDIO_DB;
+  const claimedByOrgId = options.claimedByOrgId;
+  await assertPurgeable(db, project, claimedByOrgId);
+
+  // Approval requests go before the Blueprint DO: its expiry alarm reads them, so none is left for a later alarm.
+  await deleteGuardedRows(db, "studio_approval_requests", "project_id", project, claimedByOrgId);
+
+  // Sandboxes: every one recorded for the project, and the default id unless another project holds it.
+  const sandboxRows = await db
+    .prepare("SELECT sandbox_id, dispatch_namespace FROM studio_sandboxes WHERE project_id = ?")
+    .bind(project)
+    .all<{ sandbox_id: string; dispatch_namespace: string | null }>();
+  const sandboxes = new Map<string, string>();
+  for (const row of sandboxRows.results ?? []) sandboxes.set(row.sandbox_id, row.dispatch_namespace || "px-sandboxes");
+  const defaultId = defaultSandboxIdFor(project);
+  if (!sandboxes.has(defaultId)) {
+    const owner = await db.prepare("SELECT project_id FROM studio_sandboxes WHERE sandbox_id = ? LIMIT 1").bind(defaultId).first<{ project_id: string }>();
+    if (!owner) sandboxes.set(defaultId, "px-sandboxes");
+  }
+  // Studio's hosted sandboxes run on its in-memory platform (per isolate), keyed by sandbox id.
+  for (const [sandboxId, dispatchNamespace] of sandboxes) {
+    if (options.sandboxPlatformFor) {
+      // The in-memory platform has no guard of its own: the slug is checked again right before.
+      await assertPurgeable(db, project, claimedByOrgId);
+      await options.sandboxPlatformFor(project).destroySandbox(dispatchNamespace, sandboxId);
+    }
+  }
+
+  // The Blueprint DO checks that the slug is still free and wipes itself in one step (no other request runs between).
+  if (env.BLUEPRINT_DO) {
+    const stub = env.BLUEPRINT_DO.get(env.BLUEPRINT_DO.idFromName(project));
+    const res = await stub.fetch(`http://blueprint-do/purge?project=${encodeURIComponent(project)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ project, claimedByOrgId: claimedByOrgId ?? null }),
+    });
+    if (res.status === 409) throw new ProjectStillExistsError(project);
+    if (!res.ok) throw new Error(`Blueprint state of project ${project} was not purged (status ${res.status})`);
+  }
+
+  // STUDIO_DB rows: each delete holds its own guard, so a project created meanwhile keeps its rows.
+  for (const { table, column } of PROJECT_STATE_TABLES) {
+    await deleteGuardedRows(db, table, column, project, claimedByOrgId);
+  }
+  // DB (the env database) has no projects table to guard on, so the slug is checked again just before.
+  const envDb = env.DB;
+  if (envDb && envDb !== db) {
+    await assertPurgeable(db, project, claimedByOrgId);
+    for (const { table, column } of PROJECT_STATE_TABLES) {
+      try {
+        await envDb.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).bind(project).run();
+      } catch (error) {
+        if (!isMissingTableOrColumn(error)) throw error;
+      }
+    }
+  }
+}
+
+async function deleteGuardedRows(db: D1Like, table: string, column: string, project: string, claimedByOrgId: string | undefined): Promise<void> {
+  try {
+    await db
+      .prepare(`DELETE FROM ${table} WHERE ${column} = ?1 AND NOT EXISTS (SELECT 1 FROM projects WHERE project_id = ?1 AND org_id IS NOT ?2)`)
+      .bind(project, claimedByOrgId ?? null)
+      .run();
+  } catch (error) {
+    if (!isMissingTableOrColumn(error)) throw error;
+  }
+}
+
+/** Keeps (or writes) the slug's purge marker and counts the failed attempt. */
+export async function recordProjectPurgeFailure(db: D1Like, project: string, orgId: string, error: unknown): Promise<void> {
+  const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+  await db
+    .prepare(
+      `INSERT INTO studio_project_purges (project_id, org_id, requested_at, attempts, last_error) VALUES (?, ?, ?, 1, ?)
+       ON CONFLICT(project_id) DO UPDATE SET attempts = studio_project_purges.attempts + 1, last_error = excluded.last_error`,
+    )
+    .bind(project, orgId, new Date().toISOString(), message)
+    .run();
+}
+
+/** Org delete: purges each deleted project and clears its marker; a failure is recorded on the marker and returned. */
+export async function purgeDeletedProjects(
+  env: StudioApiEnv,
+  projects: readonly string[],
+  orgId: string,
+  options: Omit<PurgeProjectStateOptions, "claimedByOrgId"> = {},
+): Promise<string[]> {
+  const pending: string[] = [];
+  for (const project of projects) {
+    try {
+      await purgeProjectState(env, project, options);
+      await env.STUDIO_DB.prepare("DELETE FROM studio_project_purges WHERE project_id = ?").bind(project).run();
+    } catch (error) {
+      console.error(`purge of deleted project ${project} failed:`, error instanceof Error ? error.message : error);
+      await recordProjectPurgeFailure(env.STUDIO_DB, project, orgId, error).catch(() => {});
+      pending.push(project);
+    }
+  }
+  return pending;
+}
+
+/**
+ * Retries up to `limit` pending purges, fewest attempts first (studio-api has no scheduled handler yet, so org delete
+ * calls this after its own purges). A marker whose slug has since become a project again is dropped: project create
+ * purged before claiming it.
+ */
+export async function retryPendingProjectPurges(
+  env: StudioApiEnv,
+  options: Omit<PurgeProjectStateOptions, "claimedByOrgId"> = {},
+  limit = 3,
+): Promise<string[]> {
+  const rows = await env.STUDIO_DB.prepare("SELECT project_id, org_id FROM studio_project_purges ORDER BY attempts ASC, requested_at ASC LIMIT ?")
+    .bind(limit)
+    .all<{ project_id: string; org_id: string }>();
+  const purged: string[] = [];
+  for (const row of rows.results ?? []) {
+    try {
+      await purgeProjectState(env, row.project_id, options);
+      await env.STUDIO_DB.prepare("DELETE FROM studio_project_purges WHERE project_id = ?").bind(row.project_id).run();
+      purged.push(row.project_id);
+    } catch (error) {
+      if (error instanceof ProjectStillExistsError) {
+        await env.STUDIO_DB.prepare("DELETE FROM studio_project_purges WHERE project_id = ?").bind(row.project_id).run();
+        continue;
+      }
+      await recordProjectPurgeFailure(env.STUDIO_DB, row.project_id, row.org_id, error).catch(() => {});
+    }
+  }
+  return purged;
+}
+
+/**
+ * Whether a slug with no projects row still carries state of a deleted project that `orgId` must not inherit: a pending
+ * purge marker, audit history of another org, or per-project rows (another org's where the table records the org). A
+ * write must not claim such a slug; project create purges it first.
+ */
+export async function hasLeftoverProjectState(db: D1Like, project: string, orgId: string): Promise<boolean> {
+  try {
+    const row = await db
+      .prepare(
+        // One row of EXISTS terms (D1 caps compound SELECTs at a few terms); each term reads an index on the slug.
+        `SELECT (EXISTS (SELECT 1 FROM studio_project_purges WHERE project_id = ?1)
+            OR EXISTS (SELECT 1 FROM studio_audit_log WHERE project_id = ?1 AND org_id IS NOT ?2)
+            OR EXISTS (SELECT 1 FROM studio_secret_vault WHERE project_id = ?1 AND org_id IS NOT ?2)
+            OR EXISTS (SELECT 1 FROM studio_sandboxes WHERE project_id = ?1 AND org_id IS NOT ?2)
+            OR EXISTS (SELECT 1 FROM project_environments WHERE project_id = ?1 AND org_id IS NOT ?2)
+            OR EXISTS (SELECT 1 FROM studio_connections_metadata WHERE project_id = ?1 AND org_id IS NOT ?2)) AS hit`,
+      )
+      .bind(project, orgId)
+      .first<{ hit: number }>();
+    return Number(row?.hit ?? 0) === 1;
+  } catch (error) {
+    if (isMissingTableOrColumn(error)) return false;
+    throw error;
+  }
+}

@@ -213,6 +213,7 @@ function createNodeDurableObjectNamespace(getEnv: () => StudioApiEnv): {
     if (!entry) {
       const sqlite = new DatabaseSync(":memory:");
       let txDepth = 0;
+      let alarmAt: number | null = null;
       const acceptedSockets = new Set<{
         ws: BridgeServerSocket;
         tags: string[];
@@ -264,7 +265,23 @@ function createNodeDurableObjectNamespace(getEnv: () => StudioApiEnv): {
               throw err;
             }
           },
+          // Story fix/reused-project-slug-state: a purge deletes everything (every table) and the alarm.
+          async deleteAll(): Promise<void> {
+            const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>;
+            for (const { name } of tables) sqlite.exec(`DROP TABLE IF EXISTS "${name}"`);
+            alarmAt = null;
+          },
+          async getAlarm(): Promise<number | null> {
+            return alarmAt;
+          },
+          async setAlarm(at: number | Date): Promise<void> {
+            alarmAt = typeof at === "number" ? at : at.getTime();
+          },
+          async deleteAlarm(): Promise<void> {
+            alarmAt = null;
+          },
         },
+        blockConcurrencyWhile: <T>(callback: () => Promise<T>): Promise<T> => callback(),
         acceptWebSocket(ws: unknown, tags: string[] = []) {
           const bridgeWs = ws as BridgeServerSocket;
           if (doInstanceRef && bridgeWs._setDoOwner) {
@@ -340,25 +357,6 @@ function extractSessionCookie(res: Response): string {
 
 async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
   await ensureStudioD1Schema(env.STUDIO_DB);
-  // Story 1.17: a Studio run may name only one of the project's own preview workspaces. Here DB is the shared Studio
-  // database, which is not acme-saas's own data store and is never consulted, so the workspace the run specs use
-  // (ws_alpha) is made acme-saas's the other way: an earlier run of acme-saas names it.
-  await upsertRunRecord(
-    env.STUDIO_DB,
-    {
-      runId: "run_e2e_seed_ws_alpha",
-      workflowId: "wf_e2e_workspace_seed",
-      revision: 0,
-      triggerType: "manual",
-      workspaceId: "ws_alpha",
-      status: "succeeded",
-      durationMs: 0,
-      retries: 0,
-      startedAt: new Date().toISOString(),
-    },
-    { projectId: "acme-saas" },
-  );
-
   const apiCall = async (path: string, init: RequestInit = {}): Promise<Response> => {
     // Send the same-origin Origin header a browser sends; cookie-authenticated
     // mutating routes refuse requests without it (CSRF check, story 0.14).
@@ -449,6 +447,26 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
     },
     body: JSON.stringify({ project: "acme-saas" }),
   });
+
+  // Story 1.17: a Studio run may name only one of the project's own preview workspaces. Here DB is the shared Studio
+  // database, which is not acme-saas's own data store and is never consulted, so the workspace the run specs use
+  // (ws_alpha) is made acme-saas's the other way: an earlier run of acme-saas names it. It is seeded after the
+  // project is created: creating a project clears any state left under its slug, run history included.
+  await upsertRunRecord(
+    env.STUDIO_DB,
+    {
+      runId: "run_e2e_seed_ws_alpha",
+      workflowId: "wf_e2e_workspace_seed",
+      revision: 0,
+      triggerType: "manual",
+      workspaceId: "ws_alpha",
+      status: "succeeded",
+      durationMs: 0,
+      retries: 0,
+      startedAt: new Date().toISOString(),
+    },
+    { projectId: "acme-saas" },
+  );
 
   const r1Ops: Op[] = [
     { opId: "seed-1a", type: "enable_brick", brickId: "multi-workspace", config: {} },
