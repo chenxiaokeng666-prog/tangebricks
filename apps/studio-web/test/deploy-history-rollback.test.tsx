@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConnectionsView } from "../src/components/ConnectionsView.tsx";
 import { StudioShell } from "../src/components/StudioShell.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { openEnvironmentMenu } from "./top-bar-helpers.ts";
@@ -393,7 +392,7 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
       return new Response(JSON.stringify({}), { status: 200 });
     }) as unknown as typeof fetch;
 
-    render(<StudioShell renderConnections={() => <ConnectionsView />} />);
+    render(<StudioShell />);
 
     // The environment chip shows Preview at r2, and its menu says drift was found (story 7.7)
     await waitFor(() => {

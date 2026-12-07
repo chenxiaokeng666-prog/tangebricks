@@ -54,12 +54,6 @@ export interface StudioShellProps {
    * page the store's `activeNav` names.
    */
   children?: ReactNode;
-  renderOverview?: () => ReactNode;
-  renderBricks?: () => ReactNode;
-  renderData?: () => ReactNode;
-  renderWorkflows?: () => ReactNode;
-  renderConnections?: () => ReactNode;
-  renderHistory?: () => ReactNode;
 }
 
 /** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
@@ -84,7 +78,7 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   }
 }
 
-export function StudioShell({ children, renderOverview, renderBricks, renderData, renderWorkflows, renderConnections, renderHistory }: StudioShellProps = {}) {
+export function StudioShell({ children }: StudioShellProps = {}) {
   const user = useStudioStore((s) => s.user);
   const orgs = useStudioStore((s) => s.orgs);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
@@ -681,52 +675,30 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
                 ) : children !== undefined ? (
                   children
                 ) : activeNav === "overview" ? (
-                  renderOverview ? (
-                    renderOverview()
-                  ) : (
-                    // Story 8.8: the routed Overview is src/pages/overview; the store-driven shell (no project yet, or
-                    // the unit tests) shows only how to start one.
-                    <div data-testid="view-overview" data-state="no-project" className="rounded-md elev-sunk">
-                      <EmptyState
-                        title="Pick a project to see where it stands."
-                        body="Choose one in the project switcher at the top, or start a new one."
-                        action={{
-                          label: "New project",
-                          icon: PlusIcon,
-                          onClick: () => void handleCreateProject(),
-                          ...(createProjectGate.reason ? { disabledReason: createProjectGate.reason } : {}),
-                        }}
-                      />
-                    </div>
-                  )
+                  // Story 8.8: the routed Overview is src/pages/overview; the store-driven shell (no project yet, or
+                  // the unit tests) shows only how to start one.
+                  <div data-testid="view-overview" data-state="no-project" className="rounded-md elev-sunk">
+                    <EmptyState
+                      title="Pick a project to see where it stands."
+                      body="Choose one in the project switcher at the top, or start a new one."
+                      action={{
+                        label: "New project",
+                        icon: PlusIcon,
+                        onClick: () => void handleCreateProject(),
+                        ...(createProjectGate.reason ? { disabledReason: createProjectGate.reason } : {}),
+                      }}
+                    />
+                  </div>
                 ) : activeNav === "bricks" ? (
-                  renderBricks ? (
-                    renderBricks()
-                  ) : (
-                    <BricksView />
-                  )
+                  <BricksView />
                 ) : activeNav === "data" ? (
-                  renderData ? (
-                    renderData()
-                  ) : (
-                    <EntitiesView />
-                  )
+                  <EntitiesView />
                 ) : activeNav === "workflows" ? (
-                  renderWorkflows ? (
-                    renderWorkflows()
-                  ) : (
-                    <WorkflowCanvasView />
-                  )
+                  <WorkflowCanvasView />
                 ) : activeNav === "connections" ? (
-                  renderConnections ? (
-                    renderConnections()
-                  ) : (
-                    <ConnectionsView />
-                  )
+                  <ConnectionsView />
                 ) : activeNav === "connected" ? (
                   <ConnectedProjectsView />
-                ) : renderHistory ? (
-                  renderHistory()
                 ) : (
                   <HistoryAndLedgerView />
                 )}
