@@ -25,6 +25,7 @@ import { DiffList } from "../../ui/diff-row.tsx";
 import type { DiffChange } from "../../ui/diff-row.tsx";
 import { Field } from "../../ui/field.tsx";
 import { NOTIFICATION_ASK } from "../../copy/notifications.ts";
+import { ProposalPreviewStrip } from "../../shell/proposal-preview-strip.tsx";
 import { InboxPopups } from "../../ui/inbox-popup.tsx";
 import type { InboxArrival } from "../../ui/inbox-popup.tsx";
 import { Input } from "../../ui/input.tsx";
@@ -414,6 +415,7 @@ export function OverlaysGallery() {
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [belowPreview, setBelowPreview] = useState(false);
+  const [previewStrip, setPreviewStrip] = useState<HTMLElement | null>(null);
   const [askAnswer, setAskAnswer] = useState<string | null>(null);
   const [paletteChoice, setPaletteChoice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>(["c1"]);
@@ -623,7 +625,7 @@ export function OverlaysGallery() {
           remove(id);
         }}
         onDismiss={remove}
-        belowPreview={belowPreview}
+        under={belowPreview ? previewStrip : null}
         ask={
           asking && arrivals.length > 0
             ? {
@@ -642,6 +644,12 @@ export function OverlaysGallery() {
             : null
         }
       />
+      {/* Story 8.13: the real preview strip, where the shell shows it (under the 52px top bar), for the stack to sit under. */}
+      {belowPreview ? (
+        <div className="fixed inset-x-0 top-topbar-height z-30 bg-surface-0">
+          <ProposalPreviewStrip ref={setPreviewStrip} onBack={() => setBelowPreview(false)} onExit={() => setBelowPreview(false)} />
+        </div>
+      ) : null}
       <Toaster />
     </TooltipProvider>
   );

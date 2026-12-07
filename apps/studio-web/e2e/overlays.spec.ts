@@ -364,8 +364,23 @@ test.describe("overlays", () => {
     await ask.getByRole("button", { name: "Not now" }).click();
     await expect(ask).toHaveCount(0);
     await expect(cell(page, "inbox", "ask").getByRole("status")).toHaveText("Not now.");
-    // Under the preview strip while one shows (37px more).
+    // Under the preview strip while one shows: 12px under its measured bottom edge (story 8.13), here the 52px top bar and
+    // a one-line strip of 37px.
     await cell(page, "inbox", "below-preview").getByRole("button", { name: "Place under the preview strip" }).click();
+    const strip = page.getByTestId("proposal-preview-strip");
+    const stripBottom = async () => {
+      const box = (await strip.boundingBox())!;
+      return box.y + box.height;
+    };
+    const gapUnderStrip = async () => Math.round((await cards.first().boundingBox())!.y - (await stripBottom()));
+    expect(await stripBottom()).toBe(89);
+    await expect.poll(async () => (await cards.first().boundingBox())!.y).toBe(101);
+    // A narrow window wraps the strip onto more lines: the stack moves down with it and never covers it.
+    await page.setViewportSize({ width: 560, height: 900 });
+    await expect.poll(stripBottom).toBeGreaterThan(89);
+    await expect.poll(gapUnderStrip).toBe(12);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(gapUnderStrip).toBe(12);
     await expect.poll(async () => (await cards.first().boundingBox())!.y).toBe(101);
     await cell(page, "inbox", "below-preview").getByRole("button", { name: "Place under the top bar" }).click();
     await expect.poll(async () => (await cards.first().boundingBox())!.y).toBe(64);

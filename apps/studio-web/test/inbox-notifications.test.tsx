@@ -405,9 +405,26 @@ describe("review fixes", () => {
     const { update } = setup();
     update({ proposals: [proposal("p1")] });
     expect(stack()!.className).toContain("top-inbox-popup-top");
-    expect(stack()!.className).not.toContain("top-inbox-popup-top-preview");
-    update({ previewing: true });
-    expect(stack()!.className).toContain("top-inbox-popup-top-preview");
+    expect(stack()!.style.top).toBe("");
+    // Story 8.13: under the strip's measured bottom edge (12px below it, `mt-3`), not a one-line strip's assumed height:
+    // a strip that wraps, or a window that resizes, moves the stack with it.
+    const strip = document.createElement("section");
+    document.body.append(strip);
+    let bottom = 89;
+    strip.getBoundingClientRect = () => ({ bottom }) as DOMRect;
+    update({ previewStrip: strip });
+    expect(stack()!.className).not.toContain("top-inbox-popup-top");
+    expect(stack()!.className).toContain("mt-3");
+    expect(stack()!.style.top).toBe("89px");
+    bottom = 129;
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(stack()!.style.top).toBe("129px");
+    update({ previewStrip: null });
+    expect(stack()!.className).toContain("top-inbox-popup-top");
+    expect(stack()!.style.top).toBe("");
+    strip.remove();
   });
 
   it("2: the last card dismissed from the keyboard gives focus back to where it came from, else to the sidebar's Inbox", () => {

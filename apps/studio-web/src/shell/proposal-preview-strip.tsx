@@ -1,4 +1,5 @@
 import { ArrowLeftIcon, EyeIcon, XIcon } from "@phosphor-icons/react";
+import type { Ref } from "react";
 import { Button } from "../ui/button.tsx";
 
 // Story 8.5 (EXPERIENCE.md Inbox; R11): the slim strip above the pages while a suggested change is previewed on the
@@ -13,11 +14,14 @@ export interface ProposalPreviewStripProps {
   onBack: () => void;
   /** Ends the preview and stays on this page. */
   onExit: () => void;
+  /** The strip's element, which the Inbox pop-ups measure to sit under it (story 8.13). */
+  ref?: Ref<HTMLElement>;
 }
 
-export function ProposalPreviewStrip({ onBack, onExit }: ProposalPreviewStripProps) {
+export function ProposalPreviewStrip({ onBack, onExit, ref }: ProposalPreviewStripProps) {
   return (
     <section
+      ref={ref}
       aria-label="Suggested change preview"
       data-testid="proposal-preview-strip"
       className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-1 px-4 py-1"

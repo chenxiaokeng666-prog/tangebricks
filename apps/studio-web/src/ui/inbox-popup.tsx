@@ -1,6 +1,7 @@
 import { BellSimpleIcon, RobotIcon } from "@phosphor-icons/react";
 import { useId, useLayoutEffect, useRef } from "react";
 import { Button } from "./button.tsx";
+import { useBottomEdge } from "./lib/hooks.ts";
 import { ENTER_MOTION, cn } from "./lib/utils.ts";
 
 // Inbox pop-up (component-specs 13; DESIGN.md Elevation e3): a card at the top right for agent activity, apart from
@@ -20,7 +21,10 @@ import { ENTER_MOTION, cn } from "./lib/utils.ts";
 // only from that click.
 //
 // Story 8.6 review: the stack sits under the top bar (`inbox-popup-top`), and also under the suggested-change preview
-// strip while one is shown (`belowPreview`), so it never covers their controls; the Toaster keeps the bottom right.
+// strip while one is shown (`under`), so it never covers their controls; the Toaster keeps the bottom right. Story 8.13:
+// the strip's bottom edge is measured (`useBottomEdge`), not assumed one line tall, so a strip that wraps in a narrow
+// window, or sits under a banner, is not covered either. The measured edge is a position, not a design value: it goes
+// in `style`, and the gap under it is the spacing scale's `mt-3` (the 12px `inbox-popup-top` leaves under the top bar).
 // When the last card is acted on from the keyboard, or an ask button is pressed, focus goes back to where it was before
 // it entered the stack (or to `fallbackFocus`), never to the page body.
 
@@ -53,8 +57,8 @@ export interface InboxPopupsProps {
   announce?: boolean;
   /** An ask shown as the last card, such as turning on browser notifications. */
   ask?: InboxPopupAsk | null;
-  /** A suggested-change preview strip shows under the top bar: the stack sits under it too. */
-  belowPreview?: boolean;
+  /** A bar shown under the top bar, such as the suggested-change preview strip: the stack sits 12px under its measured bottom edge. */
+  under?: HTMLElement | null;
   /** Where focus goes when the stack gives it back and the element it came from is gone. */
   fallbackFocus?: () => HTMLElement | null;
 }
@@ -132,9 +136,10 @@ function InboxPopupAskCard({ ask, onAct }: { ask: InboxPopupAsk; onAct: () => vo
   );
 }
 
-export function InboxPopups({ items, onReview, onDismiss, announce = true, ask = null, belowPreview = false, fallbackFocus }: InboxPopupsProps) {
+export function InboxPopups({ items, onReview, onDismiss, announce = true, ask = null, under = null, fallbackFocus }: InboxPopupsProps) {
   const shown = items.slice(-INBOX_POPUP_LIMIT).reverse();
   const waiting = items.length - shown.length;
+  const underBottom = useBottomEdge(under);
   const stackRef = useRef<HTMLElement>(null);
   // The position of a card acted on from inside the stack, whose place gets the focus once the page removes it.
   const refocusAt = useRef<number | null>(null);
@@ -178,10 +183,8 @@ export function InboxPopups({ items, onReview, onDismiss, announce = true, ask =
         const from = event.relatedTarget;
         if (from instanceof HTMLElement && !event.currentTarget.contains(from)) cameFrom.current = from;
       }}
-      className={cn(
-        "fixed right-5 z-40 flex w-inbox-popup-width max-w-full flex-col gap-2",
-        belowPreview ? "top-inbox-popup-top-preview" : "top-inbox-popup-top",
-      )}
+      className={cn("fixed right-5 z-40 flex w-inbox-popup-width max-w-full flex-col gap-2", underBottom === null ? "top-inbox-popup-top" : "mt-3")}
+      style={underBottom === null ? undefined : { top: `${underBottom}px` }}
     >
       <ol className="flex flex-col gap-2">
         {shown.map((item) => (

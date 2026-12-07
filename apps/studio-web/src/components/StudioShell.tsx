@@ -113,6 +113,8 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
   const activeProposalId = useStudioStore((s) => s.activeProposalId);
   const returnToInbox = useStudioStore((s) => s.returnToInbox);
   const exitProposalReview = useStudioStore((s) => s.exitProposalReview);
+  // Story 8.13: the preview strip's element, which the Inbox pop-ups measure to sit under it.
+  const [previewStrip, setPreviewStrip] = useState<HTMLElement | null>(null);
 
   const selectOrg = useStudioStore((s) => s.selectOrg);
   const selectProject = useStudioStore((s) => s.selectProject);
@@ -543,7 +545,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           )}
 
           {/* Story 8.5: a suggested change previewed on the canvas; it is accepted or rejected only in Inbox */}
-          {activeProposalId ? <ProposalPreviewStrip onBack={returnToInbox} onExit={exitProposalReview} /> : null}
+          {activeProposalId ? <ProposalPreviewStrip ref={setPreviewStrip} onBack={returnToInbox} onExit={exitProposalReview} /> : null}
 
           {/* Action Error Alert Banner */}
           {actionError && (
@@ -761,7 +763,7 @@ export function StudioShell({ children, renderOverview, renderBricks, renderData
           userId={user?.id ?? null}
           onInboxPage={children !== undefined && activeNav === "inbox"}
           canApprove={approveGate.allowed}
-          previewing={Boolean(activeProposalId)}
+          previewStrip={activeProposalId ? previewStrip : null}
           onReview={(itemId) => {
             void router
               .navigate({
