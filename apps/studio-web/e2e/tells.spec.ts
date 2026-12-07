@@ -103,8 +103,15 @@ async function signUpWithSeededProject(request: APIRequestContext): Promise<{ pr
  * row or workflow step, and its author chip ("👤 <user>", "🤖 <agent>"). A page loaded just after the seed revisions can
  * catch them in the live catch-up; they are not part of the page, so they must be gone before it is measured.
  */
-const SEED_HIGHLIGHTS =
-  '[data-highlighted="true"], [data-testid^="brick-author-badge-"], [data-testid^="entity-author-badge-"], [data-testid^="node-author-badge-"]';
+// The gallery's step cards (story 9.1) show an author on purpose; they are part of that page, so they are left out.
+const SEED_HIGHLIGHTS = [
+  '[data-highlighted="true"]',
+  '[data-testid^="brick-author-badge-"]',
+  '[data-testid^="entity-author-badge-"]',
+  '[data-testid^="node-author-badge-"]',
+]
+  .map((selector) => `${selector}:not([data-testid="gallery-canvas"] *)`)
+  .join(", ");
 
 /** Waits until no revision highlight is shown (they expire on their own; no fixed sleep), then for the page to settle. */
 async function settleWithoutHighlights(page: Page) {

@@ -291,6 +291,13 @@ export function buildTokensCss(tokens: TokenGroup): string {
   backdrop-filter: blur(${dimension(tokens, bar.blur.$value)});
 }`;
 
+  // The light pool (DESIGN.md Elevation rules: under the selected canvas step): a radial falloff to transparent.
+  const pool = tokens.pool;
+  if (!isRecord(pool) || !isRecord(pool.color)) throw new Error("pool needs a color");
+  const poolUtility = `@utility light-pool {
+  background: radial-gradient(closest-side, ${color(tokens, pool.color.$value)}, transparent);
+}`;
+
   const materials: string[] = [];
   for (const [name, token] of tokensOf(tokens.material)) {
     const bg = token.background;
@@ -318,6 +325,9 @@ export function buildTokensCss(tokens: TokenGroup): string {
     "",
     "/* Materials (DESIGN.md Colors): platinum, a vertical gradient only on actions and checked states; raised, the secondary control fill. */",
     materials.join("\n\n"),
+    "",
+    "/* Light pool (DESIGN.md Elevation rules): the faint pool of light under the selected canvas step. */",
+    poolUtility,
     "",
     "/* Scrim (DESIGN.md Elevation, e4): the page behind a sheet or dialog, dimmed and blurred. */",
     scrimUtility,

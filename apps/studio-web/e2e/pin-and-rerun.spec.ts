@@ -127,18 +127,10 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     await page.getByTestId("canvas-node-step_trigger").click();
     await page.getByTestId("pin-node-output-button").click();
     const pinnedBadge = page.getByTestId("node-pinned-badge-step_trigger");
+    // Story 9.1: the step card says "Pinned" with a pin icon.
     await expect(pinnedBadge).toBeVisible();
-    const pinnedBadgeStyles = await pinnedBadge.evaluate((el) => {
-      const cs = window.getComputedStyle(el);
-      return {
-        display: cs.display,
-        borderRadius: cs.borderRadius,
-        backgroundColor: cs.backgroundColor,
-      };
-    });
-    expect(pinnedBadgeStyles.display).not.toBe("none");
-    expect(Number.parseFloat(pinnedBadgeStyles.borderRadius)).toBeGreaterThan(0);
-    expect(pinnedBadgeStyles.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(pinnedBadge).toHaveText("Pinned");
+    await expect(pinnedBadge.locator("svg")).toHaveCount(1);
 
     // Click `step_divide` and click `Re-run from this step`
     await page.getByTestId("canvas-node-step_divide").click();

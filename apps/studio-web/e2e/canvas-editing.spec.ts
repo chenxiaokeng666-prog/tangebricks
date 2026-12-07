@@ -30,7 +30,7 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await page.getByTestId("create-workflow-confirm").click();
 
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
-    await expect(page.getByTestId("workflow-selector-card-wf-invoice-processing-dag")).toBeVisible();
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-invoice-processing-dag");
 
     // 2. Search palette for "webhook" and add core.webhook trigger node
     const paletteSearch = page.getByTestId("palette-search-input");
@@ -74,7 +74,7 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
       return {
         paletteBg: window.getComputedStyle(palette).backgroundColor,
         paletteWidth: palette.getBoundingClientRect().width,
-        nodeBg: window.getComputedStyle(n1).backgroundColor,
+        nodeRole: n1.getAttribute("aria-roledescription"),
         n1Width: b1.width,
         overlap12: overlaps(b1, b2),
         overlap23: overlaps(b2, b3),
@@ -84,7 +84,8 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     expect(layoutGeometry).not.toBeNull();
     expect(layoutGeometry!.paletteBg).toBe("rgb(15, 23, 42)");
     expect(layoutGeometry!.paletteWidth).toBeGreaterThan(220);
-    expect(layoutGeometry!.nodeBg).toBe("rgb(15, 23, 42)");
+    // Story 9.1: steps are the redesigned step cards.
+    expect(layoutGeometry!.nodeRole).toBe("step");
     expect(layoutGeometry!.n1Width).toBeGreaterThan(100);
     expect(layoutGeometry!.overlap12).toBe(false);
     expect(layoutGeometry!.overlap23).toBe(false);
@@ -111,11 +112,10 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r7");
 
     // 7. Copy and Paste node-math-2 -> generates fresh ID and offset coordinates
-    // The checkbox's checked state comes from React Flow's node store, which updates one render after the click;
-    // locator.check() reads it immediately and fails on slow runners. Click, then wait for the checked state.
-    const mathToggle = page.getByTestId("node-multiselect-toggle-node-math-2");
-    await mathToggle.click();
-    await expect(mathToggle).toBeChecked();
+    // Story 9.1: a step is selected for copying by clicking its card (Shift-click adds to the selection).
+    const mathStep = page.getByTestId("canvas-node-node-math-2");
+    await mathStep.click();
+    await expect(mathStep).toHaveAttribute("data-multi-selected", "true");
     await page.getByTestId("canvas-copy-button").click();
     await page.getByTestId("canvas-paste-button").click();
 

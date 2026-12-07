@@ -1,0 +1,117 @@
+// Story 9.1's tracer: the workflows page on the new shell. /p/$project/workflows/$workflowId opens that workflow, the
+// header's switcher moves between workflows, a step's card lights when selected and keeps ?step= across a reload, a
+// rename on the card is one revision, and a viewer sees the lock instead of the rename. Axe and the tells check run on
+// the parts this story built: the header and the step cards.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { currentProject, newProject, pickWorkflow } from "./shell-helpers.ts";
+import { measureTells } from "./tells.ts";
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.goto("/");
+  await page.getByTestId("auth-email-input").fill(email);
+  await page.getByTestId("auth-password-input").fill(password);
+  await page.getByTestId("auth-submit-button").click();
+  await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+}
+
+async function revision(page: Page): Promise<number> {
+  const value = (await page.getByTestId("env-chip").getAttribute("data-current-revision")) ?? "r0";
+  return Number(value.slice(1));
+}
+
+async function newWorkflow(page: Page, name: string) {
+  await page.getByTestId("new-workflow-button").click();
+  await page.getByTestId("new-workflow-name-input").fill(name);
+  await page.getByTestId("create-workflow-confirm").click();
+}
+
+test.describe("Workflows page (story 9.1)", () => {
+  test("opens a workflow by URL, lights the selected step, keeps it on reload, renames in one revision, switches", async ({ page }) => {
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const project = await currentProject(page);
+
+    await page.getByTestId("sidebar-item-workflows").click();
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-state", "empty");
+
+    await newWorkflow(page, "Order Intake");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
+    await page.getByTestId("palette-search-input").fill("webhook");
+    await page.getByTestId("palette-add-node-core.webhook").click();
+    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+    await page.getByTestId("palette-search-input").fill("");
+    await page.getByTestId("palette-add-node-core.math").click();
+    await expect(page.getByTestId("canvas-node-node-math-2")).toBeVisible();
+    await newWorkflow(page, "Refunds");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-refunds");
+
+    // A workflow's own URL opens it.
+    await page.goto(`/p/${project}/workflows/wf-order-intake`);
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-workflow", "wf-order-intake");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
+    await expect(page.getByTestId("workflow-trigger-tag")).toBeVisible();
+    const math = page.getByTestId("canvas-node-node-math-2");
+    await expect(math).toBeVisible();
+    await expect(math).toHaveAttribute("aria-roledescription", "step");
+
+    // Selecting a step lights its card and puts it in the URL; a reload keeps it.
+    await math.click();
+    await expect(math).toHaveAttribute("data-selected", "true");
+    await expect(math.locator("[data-slot=light-pool]")).toHaveCount(1);
+    await expect.poll(() => new URL(page.url()).searchParams.get("step")).toBe("node-math-2");
+    await page.reload();
+    await expect(page.getByTestId("canvas-node-node-math-2")).toHaveAttribute("data-selected", "true", { timeout: 15_000 });
+    expect(new URL(page.url()).pathname).toBe(`/p/${project}/workflows/wf-order-intake`);
+
+    // A rename on the card is one revision.
+    const before = await revision(page);
+    await page.getByTestId("canvas-node-node-math-2").locator("[data-slot=step-name]").dblclick();
+    const field = page.getByRole("textbox", { name: "Step name" });
+    await expect(field).toBeFocused();
+    await field.fill("Total the order");
+    await field.press("Enter");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`);
+    await expect(page.getByTestId("canvas-node-node-math-2")).toContainText("Total the order");
+    await expect(page.getByTestId("workflow-save-state")).toHaveAttribute("data-state", "saved");
+
+    // Axe and the tells check, on the header and the cards.
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page })
+      .include("[data-testid=workflow-bar]")
+      .include("[aria-roledescription=step]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-testid=workflow-bar]")).toEqual([]);
+    expect(await measureTells(page, "[data-testid=canvas-node-node-math-2]")).toEqual([]);
+    expect(await measureTells(page, "[data-testid=canvas-node-node-webhook-1]")).toEqual([]);
+
+    // The switcher moves between workflows and the URL follows.
+    await pickWorkflow(page, "wf-refunds");
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/workflows/wf-refunds`);
+    await pickWorkflow(page, "wf-order-intake");
+    await expect(page.getByTestId("canvas-node-node-math-2")).toContainText("Total the order");
+  });
+
+  test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {
+    await signIn(page, "alice@example.com", "password12345");
+    await page.goto("/p/acme-saas/workflows/wf-gone");
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-state", "missing", { timeout: 15_000 });
+    await expect(page.getByText("This workflow doesn't exist.")).toBeVisible();
+  });
+
+  test("a viewer sees the lock and can't rename a step", async ({ page }) => {
+    await signIn(page, "viewer@example.com", "viewerpass123");
+    await page.goto("/p/acme-saas/workflows/wf-billing");
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-workflow", "wf-billing", { timeout: 15_000 });
+    await expect(page.getByTestId("workflow-read-only")).toContainText("Viewers can't change this project.");
+    const card = page.getByTestId("canvas-node-node-pick");
+    await expect(card).toBeVisible();
+    await card.locator("[data-slot=step-name]").dblclick();
+    await card.press("F2");
+    await expect(page.getByRole("textbox", { name: "Step name" })).toHaveCount(0);
+  });
+});

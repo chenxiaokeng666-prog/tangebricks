@@ -55,3 +55,16 @@ export async function pickTemplate(page: Page, name: string): Promise<void> {
   await expect(card).toBeVisible({ timeout: 15_000 });
   await card.click();
 }
+
+/**
+ * Story 9.1: picks a workflow through the Workflows page's switcher (the floating header's menu), as the old workflow
+ * <select> and selector cards did in one step. Nothing happens if it is already the one on the canvas.
+ */
+export async function pickWorkflow(page: Page, workflowId: string): Promise<void> {
+  const switcher = page.getByTestId("workflow-switcher");
+  await expect(switcher).toBeVisible();
+  if ((await switcher.getAttribute("data-current")) === workflowId) return;
+  await switcher.click();
+  await page.getByTestId(`workflow-switcher-item-${workflowId}`).click();
+  await expect(switcher).toHaveAttribute("data-current", workflowId);
+}

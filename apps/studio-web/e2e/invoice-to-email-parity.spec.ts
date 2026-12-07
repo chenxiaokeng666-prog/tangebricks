@@ -117,7 +117,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await page.getByTestId("new-workflow-button").click();
     await page.getByTestId("new-workflow-name-input").fill("invoice-paid-email");
     await page.getByTestId("create-workflow-confirm").click();
-    await expect(page.getByTestId("workflow-selector")).toHaveValue("wf-invoice-paid-email");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-invoice-paid-email");
 
     const trigNodeId = "node-brick-event-1";
     const ifNodeId = "node-if-2";

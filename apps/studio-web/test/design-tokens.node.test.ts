@@ -182,6 +182,19 @@ describe("design tokens", () => {
     expect(() => buildTokensCss(tokens)).toThrow(/bar/);
   });
 
+  // Story 9.1: the selected canvas step is lit (a platinum ring with a 4px platinum halo, hard rings with no blur), and a
+  // faint radial pool of light sits under it (DESIGN.md: the one brand moment).
+  it("has the lit elevation and the light pool", () => {
+    const css = committed();
+    expect(css).toContain(
+      "@utility elev-lit {\n  background: linear-gradient(180deg, #23262a 0%, #1a1c20 100%);\n  box-shadow: 0px 0px 0px 1px #d3d7dc, 0px 0px 0px 4px rgb(211 215 220 / 0.1),",
+    );
+    expect(css).toContain("@utility light-pool {\n  background: radial-gradient(closest-side, rgb(211 215 220 / 0.07), transparent);\n}");
+    const tokens = readTokens() as { pool?: unknown };
+    delete tokens.pool;
+    expect(() => buildTokensCss(tokens)).toThrow(/pool/);
+  });
+
   it("changing a font family or a platinum colour in tokens.json changes tokens.css", () => {
     const tokens = readTokens() as {
       font: Record<string, { $value: string[] }>;

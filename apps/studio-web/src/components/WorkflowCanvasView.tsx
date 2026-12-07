@@ -1,8 +1,11 @@
-import { Background, BackgroundVariant, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import type { Connection, Edge, Node, NodeProps } from "@xyflow/react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent, MouseEvent } from "react";
+import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import type { Connection, Edge } from "@xyflow/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
+import { paletteIndex, stepFace } from "../pages/workflows/step-face.ts";
+import { STEP_NODE_TYPES } from "../ui/canvas/step-node.tsx";
+import type { StepNodeData, StepNodeType } from "../ui/canvas/step-node.tsx";
 import { useStudioStore } from "../store.ts";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
@@ -17,17 +20,7 @@ import {
   isTriggerNodeType,
   validateWorkflowConnection,
 } from "../types.ts";
-import type {
-  BlueprintState,
-  BrickEnablePreview,
-  CatalogNodePort,
-  PaletteCategory,
-  PaletteNodeItem,
-  WorkflowDefinition,
-  WorkflowEdge,
-  WorkflowNode,
-  WorkflowTrigger,
-} from "../types.ts";
+import type { BlueprintState, BrickEnablePreview, PaletteCategory, PaletteNodeItem, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "../types.ts";
 
 // Ensure ResizeObserver and DOMMatrixReadOnly exist in jsdom test environments for @xyflow/react
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -37,35 +30,6 @@ if (typeof globalThis.ResizeObserver === "undefined") {
     disconnect() {}
   }
   (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = PolyfillResizeObserver;
-}
-
-interface StudioCanvasNodeData extends Record<string, unknown> {
-  nodeId: string;
-  workflowId: string;
-  label: string;
-  nodeType: string;
-  role: "trigger" | "logic" | "action";
-  inputPortLabel: string;
-  outputPortLabel: string;
-  inputs: CatalogNodePort[];
-  outputs: CatalogNodePort[];
-  isConnectable: boolean;
-  isMultiSelected: boolean;
-  onPortHover?: (nodeId: string, portId: string, side: "input" | "output") => void;
-  onPortLeave?: () => void;
-  onToggleMultiSelect?: (nodeId: string, additive: boolean) => void;
-  onOpenConnectMenu?: (nodeId: string) => void;
-  onFocusAdjacentNode?: (nodeId: string, direction: "next" | "prev") => void;
-  onDeleteNode?: (nodeId: string) => void;
-  hasValidationIssue: boolean;
-  validationMessage?: string;
-  authorBadge?: string;
-  isAgentAuthor?: boolean;
-  isHighlighted?: boolean;
-  diffStatus?: "added" | "removed" | "changed" | null;
-  telemetry?: NodeLiveTelemetryState;
-  isPinned?: boolean;
-  prefersReducedMotion?: boolean;
 }
 
 function computeEdgeItemCount(
@@ -113,41 +77,10 @@ function computeEdgeItemCount(
   };
 }
 
-function classifyNodeRole(type: string): {
-  role: "trigger" | "logic" | "action";
-  icon: string;
-  inputPort: string;
-  outputPort: string;
-} {
-  if (
-    type.startsWith("trigger.") ||
-    type === "core.webhook" ||
-    type === "core.schedule" ||
-    type === "core.brick_event" ||
-    type === "dynamic-entities.record_created" ||
-    type === "webhook-gateway.inbound_webhook"
-  ) {
-    return {
-      role: "trigger",
-      icon: "⚡",
-      inputPort: "event:in",
-      outputPort: "payload:json",
-    };
-  }
-  if (type.startsWith("logic.") || type.startsWith("transform.") || type.startsWith("util.") || type.startsWith("core.")) {
-    return {
-      role: "logic",
-      icon: "⑂",
-      inputPort: "val:in",
-      outputPort: "val:out",
-    };
-  }
-  return {
-    role: "action",
-    icon: "▣",
-    inputPort: "col:record",
-    outputPort: "res:record",
-  };
+/** The first line of a run's error, for the step card. */
+function firstLine(text: string): string {
+  const end = text.search(/\r?\n/);
+  return end === -1 ? text : text.slice(0, end);
 }
 
 export function computeDeterministicDagLayout(
@@ -213,365 +146,16 @@ export function computeDeterministicDagLayout(
       if (saved && typeof saved.x === "number" && Number.isFinite(saved.x) && typeof saved.y === "number" && Number.isFinite(saved.y)) {
         result[id] = { x: saved.x, y: saved.y };
       } else {
+        // Story 9.1: ports are on the top and bottom of a step, so levels run top to bottom.
         result[id] = {
-          x: lvl * 320 + 48,
-          y: idx * 190 + 48,
+          x: idx * 300 + 48,
+          y: lvl * 200 + 48,
         };
       }
     });
   }
 
   return result;
-}
-
-const StudioWorkflowNodeCard = memo(function StudioWorkflowNodeCard({ data, selected }: NodeProps<Node<StudioCanvasNodeData>>) {
-  const selectItem = useStudioStore((s) => s.selectItem);
-  const roleMeta = classifyNodeRole(data.nodeType);
-
-  const handleActivate = useCallback(
-    (e?: MouseEvent<HTMLDivElement>) => {
-      if (e && e.shiftKey && data.onToggleMultiSelect) {
-        e.stopPropagation();
-        data.onToggleMultiSelect(data.nodeId, true);
-      } else if (data.onToggleMultiSelect) {
-        data.onToggleMultiSelect(data.nodeId, false);
-      }
-      selectItem({
-        kind: "node",
-        id: data.nodeId,
-        workflowId: data.workflowId,
-      });
-    },
-    [selectItem, data],
-  );
-
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLDivElement>) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleActivate();
-        setTimeout(() => {
-          const inspectorEl = document.querySelector<HTMLElement>('[data-testid="inspector-node-tab-params"], [data-testid="inspector-node-label-input"]');
-          inspectorEl?.focus();
-        }, 0);
-        return;
-      }
-      if (e.key === " ") {
-        e.preventDefault();
-        handleActivate();
-        return;
-      }
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "c") {
-        e.preventDefault();
-        e.stopPropagation();
-        data.onOpenConnectMenu?.(data.nodeId);
-        return;
-      }
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        e.stopPropagation();
-        data.onFocusAdjacentNode?.(data.nodeId, "next");
-        return;
-      }
-      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        e.stopPropagation();
-        data.onFocusAdjacentNode?.(data.nodeId, "prev");
-        return;
-      }
-      if (e.key === "Delete" || e.key === "Backspace") {
-        e.preventDefault();
-        e.stopPropagation();
-        data.onDeleteNode?.(data.nodeId);
-      }
-    },
-    [handleActivate, data],
-  );
-
-  const inputPorts = data.inputs && data.inputs.length > 0 ? data.inputs : data.role !== "trigger" ? [{ id: "in", dataType: "any" as const }] : [];
-  const outputPorts = data.outputs && data.outputs.length > 0 ? data.outputs : [{ id: "out", dataType: "any" as const }];
-
-  const primaryInPort = inputPorts[0];
-  const primaryOutPort = outputPorts[0];
-
-  const isSelectedVisual = Boolean(selected || data.isMultiSelected);
-
-  return (
-    <div
-      tabIndex={0}
-      role="group"
-      aria-label={`Workflow node ${data.label} (${data.nodeType})`}
-      data-testid={`canvas-node-${data.nodeId}`}
-      data-node-id={data.nodeId}
-      data-node-type={data.nodeType}
-      data-selected={isSelectedVisual ? "true" : "false"}
-      data-highlighted={data.isHighlighted ? "true" : "false"}
-      onClick={handleActivate}
-      onKeyDown={handleKeyDown}
-      onMouseEnter={() => {
-        if (primaryInPort && data.onPortHover) {
-          data.onPortHover(data.nodeId, primaryInPort.id, "input");
-        }
-      }}
-      onMouseLeave={() => {
-        data.onPortLeave?.();
-      }}
-      className={`w-56 rounded-lg border px-3 py-2.5 text-xs select-none transition ${
-        data.diffStatus === "removed"
-          ? "bg-rose-950/30 border-dashed border-rose-500/80 opacity-75"
-          : data.diffStatus === "added"
-            ? "bg-surface-raised border-emerald-500 ring-2 ring-emerald-500/50"
-            : data.diffStatus === "changed"
-              ? "bg-surface-raised border-amber-400 ring-2 ring-amber-400/50"
-              : data.isHighlighted
-                ? "bg-surface-raised border-accent ring-2 ring-accent shadow-lg motion-safe:animate-pulse"
-                : isSelectedVisual
-                  ? "bg-surface-raised border-accent ring-2 ring-accent/70"
-                  : data.hasValidationIssue
-                    ? "bg-surface-raised border-rose-500/80"
-                    : "bg-surface-raised border-border-strong hover:border-slate-500"
-      }`}
-    >
-      {/* Typed Input Port Handles */}
-      {inputPorts.map((port, idx) => {
-        const topPct = inputPorts.length === 1 ? "50%" : `${Math.round(((idx + 1) / (inputPorts.length + 1)) * 100)}%`;
-        return (
-          <Handle
-            key={`in-${port.id}`}
-            type="target"
-            position={Position.Left}
-            id={port.id}
-            isConnectable={data.isConnectable}
-            style={{ top: topPct }}
-            data-testid={`node-handle-in-${data.nodeId}-${port.id}`}
-            data-port-type={port.dataType}
-            onMouseEnter={() => data.onPortHover?.(data.nodeId, port.id, "input")}
-            onMouseLeave={() => data.onPortLeave?.()}
-            className="w-3! h-3! bg-sky-400! border-slate-950!"
-          />
-        );
-      })}
-
-      {/* Header: Role Icon + Label + Multi-select + Badges */}
-      <div className="flex items-start justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span title={`Role: ${data.role}`} className="px-1.5 py-0.5 rounded bg-surface-control text-accent text-[11px] font-bold shrink-0">
-            {roleMeta.icon}
-          </span>
-          <span className={`font-bold truncate ${data.diffStatus === "removed" ? "line-through text-rose-300" : "text-text-primary"}`}>{data.label}</span>
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          {data.diffStatus === "added" && (
-            <span
-              data-testid={`diff-badge-added-${data.nodeId}`}
-              className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold shrink-0"
-            >
-              + Added
-            </span>
-          )}
-          {data.diffStatus === "removed" && (
-            <span
-              data-testid={`diff-badge-removed-${data.nodeId}`}
-              className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold shrink-0"
-            >
-              - Removed
-            </span>
-          )}
-          {data.diffStatus === "changed" && (
-            <span
-              data-testid={`diff-badge-changed-${data.nodeId}`}
-              className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold shrink-0"
-            >
-              ~ Changed
-            </span>
-          )}
-          {data.isPinned && (
-            <span
-              data-testid={`node-pinned-badge-${data.nodeId}`}
-              title="Pinned test output active for this step"
-              className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-bold shrink-0 inline-flex items-center gap-0.5"
-            >
-              <span aria-hidden="true">📌</span>
-              <span>Pinned</span>
-            </span>
-          )}
-          {data.hasValidationIssue && (
-            <span
-              data-testid={`node-validation-badge-${data.nodeId}`}
-              title={data.validationMessage ?? "Validation issue"}
-              className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold shrink-0"
-            >
-              ⚠ Issue
-            </span>
-          )}
-          <input
-            type="checkbox"
-            aria-label={`Select node ${data.nodeId}`}
-            data-testid={`node-multiselect-toggle-${data.nodeId}`}
-            checked={isSelectedVisual}
-            onClick={(e) => e.stopPropagation()}
-            onChange={() => data.onToggleMultiSelect?.(data.nodeId, true)}
-            className="h-3 w-3 rounded accent-amber-500 cursor-pointer"
-          />
-        </div>
-      </div>
-
-      {/* Inline validation error reason on canvas node */}
-      {data.hasValidationIssue && data.validationMessage && (
-        <div
-          data-testid={`inline-issue-badge-${data.nodeId}`}
-          className="mt-1.5 px-2 py-1 rounded bg-rose-500/15 border border-rose-500/40 text-[10px] text-rose-200 leading-snug"
-        >
-          ✕ {data.validationMessage}
-        </div>
-      )}
-
-      {/* Live Telemetry Status Overlay Badge (Queued / Running / Succeeded / Failed / Skipped) */}
-      {data.telemetry && (
-        <div className="mt-1.5 space-y-1">
-          <div
-            data-testid={`node-telemetry-badge-${data.nodeId}`}
-            data-status={data.telemetry.status}
-            data-reduced-motion={data.prefersReducedMotion ? "true" : "false"}
-            title={data.telemetry.status === "failed" ? (data.telemetry.errorStack ?? "Step execution failed") : `Status: ${data.telemetry.status}`}
-            className={`px-2 py-0.5 rounded border text-[10px] font-bold flex items-center justify-between gap-1.5 ${
-              data.telemetry.status === "queued"
-                ? "bg-slate-800/90 border-slate-600 text-slate-200"
-                : data.telemetry.status === "running"
-                  ? `bg-sky-500/20 border-sky-400 text-sky-200 ${data.prefersReducedMotion ? "" : "animate-pulse"}`
-                  : data.telemetry.status === "succeeded"
-                    ? "bg-emerald-500/20 border-emerald-500/60 text-emerald-300"
-                    : data.telemetry.status === "failed"
-                      ? "bg-rose-500/20 border-rose-500/60 text-rose-300"
-                      : "bg-slate-800/60 border-slate-700 text-slate-400"
-            }`}
-          >
-            <span className="inline-flex items-center gap-1">
-              <span
-                aria-hidden="true"
-                className={data.telemetry.status === "running" && !data.prefersReducedMotion ? "inline-block animate-spin" : "inline-block"}
-              >
-                {data.telemetry.status === "queued"
-                  ? "⏳"
-                  : data.telemetry.status === "running"
-                    ? "⟳"
-                    : data.telemetry.status === "succeeded"
-                      ? "✓"
-                      : data.telemetry.status === "failed"
-                        ? "✕"
-                        : "—"}
-              </span>
-              <span>
-                {data.telemetry.status === "queued"
-                  ? "Queued"
-                  : data.telemetry.status === "running"
-                    ? "Running"
-                    : data.telemetry.status === "succeeded"
-                      ? "Succeeded"
-                      : data.telemetry.status === "failed"
-                        ? "Failed"
-                        : "Skipped"}
-              </span>
-            </span>
-            {data.telemetry.status === "succeeded" && (
-              <span data-testid={`node-telemetry-duration-${data.nodeId}`} className="font-mono text-[10px] text-emerald-200">
-                {Math.round(data.telemetry.durationMs)} ms
-              </span>
-            )}
-          </div>
-          {data.telemetry.status === "failed" && data.telemetry.errorStack && (
-            <div
-              data-testid={`node-telemetry-error-${data.nodeId}`}
-              title={data.telemetry.errorStack}
-              className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/40 text-[10px] font-mono text-rose-200 truncate"
-            >
-              {data.telemetry.errorStack.split("\n")[0]}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Node Type & ID */}
-      <div className="font-mono text-[10px] text-text-muted truncate mt-1">
-        {data.nodeType} · <span className="text-text-secondary">{data.nodeId}</span>
-      </div>
-
-      {/* Typed Input / Output Port Indicators */}
-      <div className="mt-2 pt-1.5 border-t border-border flex items-center justify-between text-[10px] font-mono gap-1">
-        {data.role !== "trigger" && primaryInPort ? (
-          <span
-            data-testid={`node-port-in-${data.nodeId}`}
-            data-port-datatype={primaryInPort.dataType}
-            onMouseEnter={() => data.onPortHover?.(data.nodeId, primaryInPort.id, "input")}
-            className="inline-flex items-center gap-1 text-sky-400 truncate"
-          >
-            <span>◆</span>
-            <span>
-              {primaryInPort.id}:{primaryInPort.dataType} ({data.inputPortLabel})
-            </span>
-          </span>
-        ) : (
-          <span className="text-emerald-400">▶ trigger</span>
-        )}
-
-        {primaryOutPort && (
-          <span
-            data-testid={`node-port-out-${data.nodeId}`}
-            data-port-datatype={primaryOutPort.dataType}
-            className="inline-flex items-center gap-1 text-amber-400 truncate"
-          >
-            <span>
-              {primaryOutPort.id}:{primaryOutPort.dataType} ({data.outputPortLabel})
-            </span>
-            <span>●</span>
-          </span>
-        )}
-      </div>
-
-      {/* Author Chip if touched by an agent or human */}
-      {data.authorBadge && (
-        <div
-          data-testid={`node-author-badge-${data.nodeId}`}
-          className={`mt-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono truncate ${
-            data.isAgentAuthor ? "bg-sky-400/15 text-sky-300 border border-sky-400/30" : "bg-surface-control text-text-secondary"
-          }`}
-        >
-          {data.isAgentAuthor ? `🤖 ${data.authorBadge}` : `👤 ${data.authorBadge}`}
-        </div>
-      )}
-
-      {/* Typed Output Port Handles */}
-      {outputPorts.map((port, idx) => {
-        const topPct = outputPorts.length === 1 ? "50%" : `${Math.round(((idx + 1) / (outputPorts.length + 1)) * 100)}%`;
-        return (
-          <Handle
-            key={`out-${port.id}`}
-            type="source"
-            position={Position.Right}
-            id={port.id}
-            isConnectable={data.isConnectable}
-            style={{ top: topPct }}
-            data-testid={`node-handle-out-${data.nodeId}-${port.id}`}
-            data-port-type={port.dataType}
-            onMouseEnter={() => data.onPortHover?.(data.nodeId, port.id, "output")}
-            onMouseLeave={() => data.onPortLeave?.()}
-            className="w-3! h-3! bg-amber-500! border-slate-950!"
-          />
-        );
-      })}
-    </div>
-  );
-});
-
-const NODE_TYPES = {
-  studioNode: StudioWorkflowNodeCard,
-};
-
-function formatTriggerSummary(trigger?: WorkflowTrigger): string {
-  if (!trigger) return "manual";
-  if (typeof trigger === "string") return trigger;
-  return `${trigger.kind}${trigger.path ? ` (${trigger.path})` : trigger.cron ? ` (${trigger.cron})` : ""}`;
 }
 
 export function createSynthetic200NodeBlueprint(): BlueprintState {
@@ -666,9 +250,11 @@ interface InnerCanvasProps {
   isViewer: boolean;
   onAddPaletteNodeAt: (item: PaletteNodeItem, coords?: { x: number; y: number }) => Promise<void>;
   paletteItems: PaletteNodeItem[];
+  /** Story 9.1: the page's floating header, over the top of the canvas. */
+  overlay?: ReactNode;
 }
 
-function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems }: InnerCanvasProps) {
+function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems, overlay }: InnerCanvasProps) {
   // AD-13: running a test follows the role helper (the canvas's edit gate comes in as `isViewer`).
   const runGate = useCan("run_tests");
   const catalog = useStudioStore((s) => s.catalog);
@@ -1010,7 +596,40 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     return [...workflow.nodes, ...ghosts];
   }, [workflow.nodes, workflowVisualDiff]);
 
-  const baseRfNodes = useMemo<Array<Node<StudioCanvasNodeData>>>(() => {
+  // Story 9.1: each step is the ui/canvas step card. Its face (kind, icon, name, summary, ports) comes from the page's
+  // mapping; the step in the URL is lit; a builder renames it on the card as one revision.
+  const paletteByType = useMemo(() => paletteIndex(paletteItems), [paletteItems]);
+
+  const handleActivateStep = useCallback(
+    (nodeId: string, additive: boolean) => {
+      handleToggleMultiSelect(nodeId, additive);
+      selectItem({ kind: "node", id: nodeId, workflowId: workflow.id });
+    },
+    [handleToggleMultiSelect, selectItem, workflow.id],
+  );
+
+  const handleOpenStep = useCallback(
+    (nodeId: string) => {
+      handleActivateStep(nodeId, false);
+      setTimeout(() => {
+        document.querySelector<HTMLElement>('[data-testid="inspector-node-tab-params"], [data-testid="inspector-node-label-input"]')?.focus();
+      }, 0);
+    },
+    [handleActivateStep],
+  );
+
+  const handleRenameStep = useCallback(
+    (nodeId: string, name: string) => {
+      if (isViewer || isReplayMode) return;
+      void commitOps(
+        [{ opId: `rename-step-${nodeId}-${Date.now()}`, type: "update_node", workflowId: workflow.id, nodeId, label: name }],
+        `Rename step to ${name}`,
+      );
+    },
+    [isViewer, isReplayMode, commitOps, workflow.id],
+  );
+
+  const baseRfNodes = useMemo<Array<StepNodeType>>(() => {
     const ghostLayout = computeDeterministicDagLayout(
       effectiveCanvasNodes,
       [...workflow.edges, ...(workflowVisualDiff ? [...workflowVisualDiff.removedEdges.values()] : [])],
@@ -1018,7 +637,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     );
     return effectiveCanvasNodes.map((node) => {
       const pos = localPositionsRef.current[node.id] ?? basePositions[node.id] ?? ghostLayout[node.id] ?? { x: 48, y: 48 };
-      const roleMeta = classifyNodeRole(node.type);
+      const role = getCatalogNodeDefinition(node.type, catalog, projectState?.integrations).role;
       const effectivePorts = getEffectiveNodePorts(node, catalog, entities, projectState?.integrations);
       const issueMsg = issueByNode.get(node.id);
       const highlightKey = `node:${workflow.id}:${node.id}`;
@@ -1026,7 +645,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
       const highlight = highlightedTargets[highlightKey] ?? highlightedTargets[fallbackHighlightKey];
       const authorFromData = typeof node.data?.lastAuthor === "string" ? node.data.lastAuthor : undefined;
       const effectiveAuthor = highlight?.authorLabel ?? authorFromData;
-      const isSelected = (selection?.kind === "node" && selection.id === node.id) || selectedNodeIds.includes(node.id);
+      const isLit = selection?.kind === "node" && selection.id === node.id;
+      const isMultiSelected = selectedNodeIds.includes(node.id);
 
       let diffStatus: "added" | "removed" | "changed" | null = null;
       if (workflowVisualDiff) {
@@ -1038,43 +658,47 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
           diffStatus = "changed";
         }
       }
+      const editable = !isViewer && !isReplayMode && diffStatus === null;
+      const telemetry = wfTelemetry[node.id];
+
+      const data: StepNodeData = {
+        stepId: node.id,
+        face: stepFace(node, role, effectivePorts, paletteByType.get(node.type)),
+        run: telemetry
+          ? {
+              status: telemetry.status,
+              durationMs: telemetry.durationMs,
+              ...(telemetry.status === "failed" && telemetry.errorStack ? { detail: firstLine(telemetry.errorStack) } : {}),
+            }
+          : undefined,
+        issue: issueMsg,
+        review: diffStatus,
+        author: effectiveAuthor ? { label: effectiveAuthor, agent: highlight?.isAgent ?? effectiveAuthor.startsWith("agent:") } : undefined,
+        pinned: Boolean(pinnedOutputsByWorkflow[workflow.id]?.[node.id] || pinnedStepOutputs[`${workflow.id}:${node.id}`] || pinnedStepOutputs[node.id]),
+        highlighted: Boolean(highlight),
+        lit: isLit,
+        multiSelected: isMultiSelected,
+        reducedMotion: prefersReducedMotion,
+        connectable: !isViewer && !isReplayMode && diffStatus !== "removed",
+        onActivate: handleActivateStep,
+        onOpen: handleOpenStep,
+        onConnect: handleOpenConnectMenu,
+        onFocusAdjacent: handleFocusAdjacentNode,
+        onDelete: handleDeleteNodeFromCard,
+        ...(editable ? { onRename: handleRenameStep } : {}),
+        onPortHover: handlePortHover,
+        onPortLeave: handlePortLeave,
+      };
 
       return {
         id: node.id,
-        type: "studioNode",
+        type: "step" as const,
         position: pos,
-        selected: isSelected,
+        selected: isLit || isMultiSelected,
         focusable: false,
         draggable: !isViewer && !isReplayMode && diffStatus !== "removed",
         connectable: !isViewer && !isReplayMode && diffStatus !== "removed",
-        data: {
-          nodeId: node.id,
-          workflowId: workflow.id,
-          label: node.label ?? node.id,
-          nodeType: node.type,
-          role: roleMeta.role,
-          inputPortLabel: roleMeta.inputPort,
-          outputPortLabel: roleMeta.outputPort,
-          inputs: effectivePorts.inputs,
-          outputs: effectivePorts.outputs,
-          isConnectable: !isViewer && !isReplayMode && diffStatus !== "removed",
-          isMultiSelected: selectedNodeIds.includes(node.id),
-          onPortHover: handlePortHover,
-          onPortLeave: handlePortLeave,
-          onToggleMultiSelect: handleToggleMultiSelect,
-          onOpenConnectMenu: handleOpenConnectMenu,
-          onFocusAdjacentNode: handleFocusAdjacentNode,
-          onDeleteNode: handleDeleteNodeFromCard,
-          hasValidationIssue: Boolean(issueMsg),
-          validationMessage: issueMsg,
-          authorBadge: effectiveAuthor,
-          isAgentAuthor: highlight?.isAgent ?? Boolean(effectiveAuthor?.startsWith("agent:")),
-          isHighlighted: Boolean(highlight),
-          diffStatus,
-          telemetry: wfTelemetry[node.id],
-          isPinned: Boolean(pinnedOutputsByWorkflow[workflow.id]?.[node.id] || pinnedStepOutputs[`${workflow.id}:${node.id}`] || pinnedStepOutputs[node.id]),
-          prefersReducedMotion,
-        },
+        data,
       };
     });
   }, [
@@ -1087,6 +711,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     workflowVisualDiff,
     catalog,
     entities,
+    projectState?.integrations,
+    paletteByType,
     issueByNode,
     highlightedTargets,
     selection,
@@ -1095,7 +721,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     isReplayMode,
     handlePortHover,
     handlePortLeave,
-    handleToggleMultiSelect,
+    handleActivateStep,
+    handleOpenStep,
+    handleRenameStep,
     handleOpenConnectMenu,
     handleFocusAdjacentNode,
     handleDeleteNodeFromCard,
@@ -1136,9 +764,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     return map;
   }, [workflow.edges, wfTelemetry]);
 
+  // Story 9.1: the selected step's outgoing edges are part of its lit state: platinum, with a slow dash flow (none under
+  // reduced motion).
+  const litStepId = selection?.kind === "node" ? selection.id : null;
+
   const rfEdges = useMemo<Edge[]>(() => {
     const activeEdges: Edge[] = workflow.edges.map((edge) => {
       const isEdgeSelected = selectedEdgeIds.includes(edge.id);
+      const isLitEdge = litStepId !== null && edge.source === litStepId;
       const isAddedEdge = workflowVisualDiff?.addedEdges.has(edge.id) ?? false;
       const itemInfo = edgeItemCounts.get(edge.id);
       const isTraversed = Boolean(itemInfo);
@@ -1149,11 +782,20 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
         sourceHandle: edge.sourceHandle ?? "out",
         targetHandle: edge.targetHandle ?? "in",
         selected: isEdgeSelected,
-        animated: (isAddedEdge || wfTelemetry[edge.target]?.status === "running") && !prefersReducedMotion,
+        animated: (isLitEdge || isAddedEdge || wfTelemetry[edge.target]?.status === "running") && !prefersReducedMotion,
+        ...(isLitEdge ? { className: "step-lit-edge" } : {}),
         ...(itemInfo ? { label: itemInfo.label } : {}),
         style: {
-          stroke: isAddedEdge ? "#10b981" : isTraversed ? "#10b981" : isEdgeSelected ? "#38bdf8" : "#f59e0b",
-          strokeWidth: isAddedEdge || isEdgeSelected || isTraversed ? 2.5 : 1.5,
+          stroke: isAddedEdge
+            ? "#10b981"
+            : isTraversed
+              ? "#10b981"
+              : isEdgeSelected
+                ? "#38bdf8"
+                : isLitEdge
+                  ? "var(--color-platinum)"
+                  : "var(--color-border-4)",
+          strokeWidth: isAddedEdge || isEdgeSelected || isTraversed ? 2.5 : isLitEdge ? 1.75 : 1.5,
         },
       };
     });
@@ -1181,10 +823,10 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     }
 
     return activeEdges;
-  }, [workflow.edges, selectedEdgeIds, workflowVisualDiff, edgeItemCounts, wfTelemetry, prefersReducedMotion]);
+  }, [workflow.edges, selectedEdgeIds, litStepId, workflowVisualDiff, edgeItemCounts, wfTelemetry, prefersReducedMotion]);
 
   const handleNodeDrag = useCallback(
-    (_event: unknown, node: Node<StudioCanvasNodeData>) => {
+    (_event: unknown, node: StepNodeType) => {
       const rounded = {
         x: Math.round(node.position.x),
         y: Math.round(node.position.y),
@@ -1196,7 +838,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
   );
 
   const handleNodeDragStop = useCallback(
-    (_event: unknown, node: Node<StudioCanvasNodeData>) => {
+    (_event: unknown, node: StepNodeType) => {
       const rounded = {
         x: Math.round(node.position.x),
         y: Math.round(node.position.y),
@@ -2293,11 +1935,12 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
         }}
         className="w-full h-full flex-1 min-h-0 rounded-lg border border-border overflow-hidden relative"
       >
+        {overlay ? <div className="absolute inset-x-3 top-3 z-10 flex">{overlay}</div> : null}
         <ReactFlow
           forceColorMode="light" /* v13 defaults to the system colour mode; keep the v12 look */
           defaultNodes={baseRfNodes}
           edges={rfEdges}
-          nodeTypes={NODE_TYPES}
+          nodeTypes={STEP_NODE_TYPES}
           nodesConnectable={!isViewer}
           nodesDraggable={!isViewer}
           nodesFocusable={false}
@@ -2307,7 +1950,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
           onlyRenderVisibleElements={false}
           minZoom={0.15}
           maxZoom={2}
-          defaultViewport={{ x: 0, y: 0, zoom: 0.85 }}
+          defaultViewport={{ x: 0, y: 56, zoom: 0.85 }}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           isValidConnection={checkIsValidConnection}
@@ -2598,7 +2241,14 @@ const PALETTE_GROUPS: Array<{ key: PaletteCategory; title: string }> = [
   { key: "http", title: "HTTP & External" },
 ];
 
-export function WorkflowCanvasView() {
+export interface WorkflowCanvasViewProps {
+  /** Story 9.1: the Workflows page's floating header, shown over the canvas. */
+  bar?: ReactNode;
+  /** Story 9.1: the page's state for a project with no workflows; `newWorkflow` opens the create form below it. */
+  renderEmpty?: (newWorkflow: () => void) => ReactNode;
+}
+
+export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps = {}) {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
   const secrets = useStudioStore((s) => s.secrets);
@@ -2796,6 +2446,8 @@ export function WorkflowCanvasView() {
       setPendingDeleteWorkflow(null);
       const remaining = workflows.filter((w) => w.id !== targetId);
       setActiveWorkflowId(remaining[0]?.id ?? null);
+      // Story 9.1: the URL follows (it names the workflow on the canvas).
+      selectItem(remaining[0] ? { kind: "workflow", id: remaining[0].id } : null);
     }
   };
 
@@ -2994,110 +2646,76 @@ export function WorkflowCanvasView() {
 
   return (
     <div data-testid="view-workflows" className="space-y-4">
-      {/* Header + Workflow Selector + Create/Rename/Delete + Outline Toggle */}
-      <div className="p-4 rounded-lg bg-surface-raised border border-border flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-bold text-text-primary">Workflows — Graph Canvas ({workflows.length})</h2>
-          <p className="text-xs text-text-muted mt-0.5">
-            Projected directly from BlueprintState with searchable node palette, typed port validation, and deterministic DAG auto-layout.
-          </p>
-        </div>
+      {/* Create, rename and delete a workflow, the palette and the outline view (legacy, until stories 9.4-9.10). The
+          workflow switcher is the page's floating header now (story 9.1). */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          data-testid="new-workflow-button"
+          disabled={isViewer || isMutating}
+          title={editGate.reason ?? undefined}
+          onClick={() => {
+            if (isViewer) return;
+            setShowNewWorkflowForm(true);
+            setNewWorkflowName(`Workflow ${workflows.length + 1}`);
+          }}
+          className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          + New Workflow
+        </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {workflows.length > 0 && (
-            <div className="flex items-center gap-2">
-              <label htmlFor="workflow-select-dropdown" className="text-xs text-text-secondary">
-                Workflow:
-              </label>
-              <select
-                id="workflow-select-dropdown"
-                data-testid="workflow-selector"
-                value={activeWorkflow?.id ?? ""}
-                onChange={(e) => {
-                  setActiveWorkflowId(e.target.value);
-                  selectItem({ kind: "workflow", id: e.target.value });
-                }}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border-strong text-xs font-mono text-text-primary"
-              >
-                {workflows.map((wf) => (
-                  <option key={wf.id} value={wf.id}>
-                    {wf.name} ({wf.nodes.length} nodes, {wf.edges.length} edges)
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+        {activeWorkflow && (
+          <>
+            <button
+              type="button"
+              data-testid="rename-workflow-button"
+              disabled={isViewer || isMutating}
+              title={editGate.reason ?? undefined}
+              onClick={() => {
+                if (isViewer) return;
+                setShowRenameWorkflowForm(true);
+                setRenameWorkflowValue(activeWorkflow.name);
+              }}
+              className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
+            >
+              Rename
+            </button>
+            <button
+              type="button"
+              data-testid={`delete-workflow-button-${activeWorkflow.id}`}
+              disabled={isViewer || isMutating}
+              title={editGate.reason ?? undefined}
+              onClick={() => !isViewer && setPendingDeleteWorkflow(activeWorkflow)}
+              className="px-2.5 py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
+            >
+              Delete Workflow
+            </button>
+          </>
+        )}
 
-          <button
-            type="button"
-            data-testid="new-workflow-button"
-            disabled={isViewer || isMutating}
-            title={editGate.reason ?? undefined}
-            onClick={() => {
-              if (isViewer) return;
-              setShowNewWorkflowForm(true);
-              setNewWorkflowName(`Workflow ${workflows.length + 1}`);
-            }}
-            className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            + New Workflow
-          </button>
+        <button
+          type="button"
+          data-testid="toggle-palette-button"
+          aria-pressed={paletteOpen}
+          onClick={() => setPaletteOpen((p) => !p)}
+          className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
+            paletteOpen ? "bg-surface-control text-accent border-accent" : "bg-surface-control text-text-secondary border-border-strong"
+          }`}
+        >
+          {paletteOpen ? "◧ Hide Palette" : "◧ Node Palette"}
+        </button>
 
-          {activeWorkflow && (
-            <>
-              <button
-                type="button"
-                data-testid="rename-workflow-button"
-                disabled={isViewer || isMutating}
-                title={editGate.reason ?? undefined}
-                onClick={() => {
-                  if (isViewer) return;
-                  setShowRenameWorkflowForm(true);
-                  setRenameWorkflowValue(activeWorkflow.name);
-                }}
-                className="px-2.5 py-1.5 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
-              >
-                Rename
-              </button>
-              <button
-                type="button"
-                data-testid={`delete-workflow-button-${activeWorkflow.id}`}
-                disabled={isViewer || isMutating}
-                title={editGate.reason ?? undefined}
-                onClick={() => !isViewer && setPendingDeleteWorkflow(activeWorkflow)}
-                className="px-2.5 py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
-              >
-                Delete Workflow
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            data-testid="toggle-palette-button"
-            aria-pressed={paletteOpen}
-            onClick={() => setPaletteOpen((p) => !p)}
-            className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
-              paletteOpen ? "bg-surface-control text-accent border-accent" : "bg-surface-control text-text-secondary border-border-strong"
-            }`}
-          >
-            {paletteOpen ? "◧ Hide Palette" : "◧ Node Palette"}
-          </button>
-
-          <button
-            type="button"
-            data-testid="workflow-outline-toggle"
-            aria-pressed={outlineMode}
-            onClick={() => setOutlineMode(!outlineMode)}
-            className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
-              outlineMode
-                ? "bg-accent text-text-on-accent border-accent"
-                : "bg-surface-control text-text-secondary border-border-strong hover:text-text-primary"
-            }`}
-          >
-            {outlineMode ? "✓ Outline View (Accessible)" : "≡ Outline View"}
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="workflow-outline-toggle"
+          aria-pressed={outlineMode}
+          onClick={() => setOutlineMode(!outlineMode)}
+          className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
+            outlineMode ? "bg-accent text-text-on-accent border-accent" : "bg-surface-control text-text-secondary border-border-strong hover:text-text-primary"
+          }`}
+        >
+          {outlineMode ? "✓ Outline View (Accessible)" : "≡ Outline View"}
+        </button>
       </div>
 
       {/* Inline New Workflow Form */}
@@ -3167,45 +2785,18 @@ export function WorkflowCanvasView() {
         </div>
       )}
 
-      {/* Workflow List Bar (AC 1) */}
-      {workflows.length > 0 && (
-        <div data-testid="workflow-selector-cards" className="grid grid-cols-3 gap-3">
-          {workflows.map((wf) => {
-            const isSelected = activeWorkflow?.id === wf.id;
-            return (
-              <button
-                key={wf.id}
-                type="button"
-                data-testid={`workflow-selector-card-${wf.id}`}
-                onClick={() => {
-                  setActiveWorkflowId(wf.id);
-                  selectItem({ kind: "workflow", id: wf.id });
-                }}
-                className={`p-3 rounded-lg border text-left transition flex items-center justify-between ${
-                  isSelected
-                    ? "bg-surface-control border-accent text-text-primary ring-1 ring-accent"
-                    : "bg-surface-raised border-border text-text-secondary hover:border-border-strong"
-                }`}
-              >
-                <div>
-                  <div className="font-bold text-xs text-text-primary">{wf.name}</div>
-                  <div className="font-mono text-[11px] text-text-muted mt-0.5">
-                    {wf.id} · Trigger: {formatTriggerSummary(wf.trigger)}
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded bg-surface-base border border-border text-[10px] font-mono text-text-secondary">
-                  {wf.nodes.length}n / {wf.edges.length}e
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {!activeWorkflow ? (
-        <div className="p-6 rounded-lg bg-surface-raised border border-border text-center text-xs text-text-muted">
-          No workflows defined in this blueprint yet. Click <span className="font-bold text-accent">+ New Workflow</span> above to create one.
-        </div>
+        renderEmpty ? (
+          renderEmpty(() => {
+            if (isViewer) return;
+            setShowNewWorkflowForm(true);
+            setNewWorkflowName(`Workflow ${workflows.length + 1}`);
+          })
+        ) : (
+          <div className="p-6 rounded-lg bg-surface-raised border border-border text-center text-xs text-text-muted">
+            No workflows defined in this blueprint yet. Click <span className="font-bold text-accent">+ New Workflow</span> above to create one.
+          </div>
+        )
       ) : (
         <>
           {/* Accessible Outline View (AC 3) */}
@@ -3458,6 +3049,7 @@ export function WorkflowCanvasView() {
                 isViewer={isViewer}
                 onAddPaletteNodeAt={handleAddPaletteNodeAt}
                 paletteItems={paletteItems}
+                overlay={bar}
               />
             </ReactFlowProvider>
           </div>
