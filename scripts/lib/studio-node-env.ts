@@ -73,6 +73,7 @@ function createNodeDurableObjectNamespace(getEnv: () => StudioApiEnv): { namespa
     if (existing) return existing.instance;
     const sqlite = new DatabaseSync(":memory:");
     let txDepth = 0;
+    let alarmAt: number | null = null;
     const ctx = {
       id: { toString: () => name, equals: (other: { toString(): string }) => other.toString() === name, name },
       storage: {
@@ -107,7 +108,23 @@ function createNodeDurableObjectNamespace(getEnv: () => StudioApiEnv): { namespa
             throw error;
           }
         },
+        // Story fix/reused-project-slug-state: a purge deletes everything (every table) and the alarm.
+        async deleteAll(): Promise<void> {
+          const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>;
+          for (const { name } of tables) sqlite.exec(`DROP TABLE IF EXISTS "${name}"`);
+          alarmAt = null;
+        },
+        async getAlarm(): Promise<number | null> {
+          return alarmAt;
+        },
+        async setAlarm(at: number | Date): Promise<void> {
+          alarmAt = typeof at === "number" ? at : at.getTime();
+        },
+        async deleteAlarm(): Promise<void> {
+          alarmAt = null;
+        },
       },
+      blockConcurrencyWhile: <T>(callback: () => Promise<T>): Promise<T> => callback(),
       acceptWebSocket() {},
       getWebSockets: () => [],
     } as unknown as DurableObjectState;

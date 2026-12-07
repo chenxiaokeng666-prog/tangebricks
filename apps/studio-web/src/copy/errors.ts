@@ -71,6 +71,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   // Projects
   PROJECT_NOT_FOUND: { sentence: "That project doesn't exist or was deleted.", fix: "Pick another project from the project switcher." },
   PROJECT_ALREADY_EXISTS: { sentence: "A project with that name already exists.", fix: "Choose another name." },
+  PROJECT_NOT_CREATED: { sentence: "That project hasn't been created yet.", fix: "Create the project first, then try again." },
+  PROJECT_PURGE_FAILED: { sentence: "Data from an earlier project with this name couldn't be cleared yet.", fix: "Try again in a moment." },
+  PROJECT_STILL_EXISTS: { sentence: "That project still exists, so its data was kept.", fix: "Reload the page." },
+  PURGE_FAILED: { sentence: "The project's data couldn't be cleared.", fix: "Try again in a moment." },
   INVALID_PROJECT_SLUG: { sentence: "That project name isn't valid.", fix: "Use lowercase letters, numbers and dashes." },
   PROJECT_NOT_READY: { sentence: "The project still has issues to fix.", fix: "Open Needs attention on Overview and fix each one." },
   UNKNOWN_TEMPLATE: { sentence: "That template doesn't exist any more.", fix: "Pick another template." },
