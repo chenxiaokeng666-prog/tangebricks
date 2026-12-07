@@ -1941,6 +1941,34 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         await releaseApproval(c.env.STUDIO_DB, caller, { ...mcpRevertLease, reason: "the revert failed" }, { inbox: inboxTargetOf(c) });
       }
 
+      // Story 8.14 review: an agent's suggested change made here goes to the blueprint directly, not through the proposals
+      // route, so the project.proposal.create row that route writes for a suggestion is written here, in the same shape.
+      if (name === "apply_ops" && !toolResult.isError && authzOrgId !== null && targetProject !== undefined) {
+        const proposed = (() => {
+          try {
+            return JSON.parse(toolResult.text) as { proposalId?: unknown; revision?: unknown };
+          } catch {
+            return null;
+          }
+        })();
+        if (proposed && typeof proposed.proposalId === "string" && proposed.proposalId.length > 0) {
+          await recordStudioAuditLog(c.env.STUDIO_DB, {
+            orgId: authzOrgId,
+            projectId: targetProject,
+            actorType: author.type,
+            actorId: author.id,
+            action: "project.proposal.create",
+            status: "succeeded",
+            details: {
+              httpStatus: 200,
+              proposalId: proposed.proposalId,
+              baseRevision: typeof proposed.revision === "number" ? proposed.revision : null,
+              ...(author.client ? { client: author.client } : {}),
+            },
+          });
+        }
+      }
+
       if (mode === "mutate" && authzOrgId !== null) {
         await recordStudioAuditLog(c.env.STUDIO_DB, {
           orgId: authzOrgId,
@@ -3985,9 +4013,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           details: { ...details, status: row.status },
         });
       } else if (
+        // Story 8.14: not `mcp.deploy_apply`. That is the MCP call's own line (no environment, no deploy id): Studio's /mcp
+        // runs deploy_apply through the deploy route, which records the deploy itself, so it showed in History as a
+        // phantom "deploy to preview" (Failed while the call waited for approval).
         row.action === "deploy.apply" ||
         row.action === "deploy.rollback" ||
-        row.action === "mcp.deploy_apply" ||
         row.action === "environment.deploy" ||
         row.action === "environment.promote" ||
         row.action === "environment.rollback"

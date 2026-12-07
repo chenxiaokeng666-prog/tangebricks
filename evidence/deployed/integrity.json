@@ -279,6 +279,11 @@
       "runTimestamp": "2026-12-01T18:59:32.246Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-journeys-result.json": {
+      "sha256": "4fd17103fc4deab8383636c5f81a1cffaeeef98d1971078240fc8416f72d89ef",
+      "runTimestamp": "2026-12-07T10:24:28.807Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-overview-tracer-result.json": {
       "sha256": "1352cbdb50cc2e0590b7dca4744848f81ad7433ba6e6e3783dc45d1e00554e3f",
       "runTimestamp": "2026-12-03T15:09:54.858Z",

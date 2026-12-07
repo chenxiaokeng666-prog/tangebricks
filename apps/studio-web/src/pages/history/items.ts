@@ -1,4 +1,5 @@
 import type { PlainSummary } from "@tangebricks/blueprint";
+import { AUDIT_ACTION_WORDS } from "../../copy/audit.ts";
 import { changeCount, describeChange } from "../../copy/changes.ts";
 import type { StudioAuditLogEntry } from "../../api.ts";
 import type { TimelineActor, TimelineChange, TimelineDeploy, TimelineEntry } from "../../data/timeline.ts";
@@ -132,28 +133,9 @@ export function revertConsequence(target: number, latest: number, summary: Plain
 // ---------------------------------------------------------------------------------------------------------------------
 // The audit log.
 
-const AUDIT_ACTIONS: ReadonlyArray<[prefix: string, words: string]> = [
-  ["project.ops", "Changed the project"],
-  ["project.revert", "Went back to an earlier revision"],
-  ["project.retention_settings", "Changed the data retention settings"],
-  ["project.build", "Built the project"],
-  ["proposal.", "Reviewed a suggested change"],
-  ["approval.", "Decided an approval request"],
-  ["environment.deploy", "Deployed"],
-  ["environment.promote", "Promoted to production"],
-  ["environment.rollback", "Rolled back a deploy"],
-  ["deploy.", "Deployed"],
-  ["cloudflare_token.", "Changed the Cloudflare connection"],
-  ["connection.", "Changed a connection"],
-  ["secret.", "Changed a secret"],
-  ["org.mcp_token.", "Changed an agent's access"],
-  ["data_browser.", "Changed records"],
-  ["workflow.run", "Ran a workflow"],
-];
-
 /** What an audit entry's action means, in plain words; an action we have no words for is read out from its name. */
 export function auditActionWords(action: string): string {
-  const known = AUDIT_ACTIONS.find(([prefix]) => action.startsWith(prefix));
+  const known = AUDIT_ACTION_WORDS.find(([prefix]) => action.startsWith(prefix));
   if (known) return known[1];
   const words = action.replace(/[._]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Recorded an action";
