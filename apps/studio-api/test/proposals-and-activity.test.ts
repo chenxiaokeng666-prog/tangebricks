@@ -9,6 +9,7 @@ import type { BlueprintDoNamespaceLike } from "@tangebricks/mcp-server";
 import { applyMigration } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
 import mcpMigrationSql from "../../../packages/mcp-server/migrations/0001_mcp_server.sql?raw";
+import { recordStudioAuditLog } from "../src/auth.ts";
 import { app as studioApp } from "../src/index.ts";
 import type { ActivityFeedPayload, ProjectStatePayload, StudioApiEnv } from "../src/index.ts";
 import { ensureTestAuthForPath } from "./project-token.ts";
@@ -570,5 +571,31 @@ describe("Story 7.2 — Draft Branch / Proposal Mode, Per-Op Review & Unified Ac
     const windowRes = await studioReq(`/api/projects/${project}/activity?window=1h`);
     const windowFeed = (await windowRes.json()) as ActivityFeedPayload;
     expect(windowFeed.events.length).toBe(feed.events.length);
+  });
+
+  test("Story 8.14: an MCP deploy_apply call's own audit line is not a deploy (the deploy route records the real one)", async () => {
+    const project = "activity-mcp-deploy-call";
+    const seeded = await studioReq(`/api/projects/${project}/ops`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ summary: "Seed", ops: [{ opId: "m-1", type: "enable_brick", brickId: "multi-workspace" }] }),
+    });
+    expect(seeded.status).toBe(200);
+    const org = await studioEnv.STUDIO_DB.prepare("SELECT org_id FROM studio_audit_log WHERE project_id = ? LIMIT 1").bind(project).first<{ org_id: string }>();
+    expect(org?.org_id).toBeTruthy();
+    // What Studio's /mcp writes for a deploy_apply call: no environment, no deploy id; refused while it waits for approval.
+    for (const status of ["refused", "succeeded"]) {
+      await recordStudioAuditLog(studioEnv.STUDIO_DB, {
+        orgId: org!.org_id,
+        projectId: project,
+        actorType: "agent",
+        actorId: "mcp_tok_claude",
+        action: "mcp.deploy_apply",
+        status,
+        details: { isError: status === "refused", client: "Claude Code" },
+      });
+    }
+    const feed = (await (await studioReq(`/api/projects/${project}/activity`)).json()) as ActivityFeedPayload;
+    expect(feed.events.filter((e) => e.type === "deploy")).toEqual([]);
   });
 });

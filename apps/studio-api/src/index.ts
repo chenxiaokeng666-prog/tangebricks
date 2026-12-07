@@ -3985,9 +3985,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           details: { ...details, status: row.status },
         });
       } else if (
+        // Story 8.14: not `mcp.deploy_apply`. That is the MCP call's own line (no environment, no deploy id): Studio's /mcp
+        // runs deploy_apply through the deploy route, which records the deploy itself, so it showed in History as a
+        // phantom "deploy to preview" (Failed while the call waited for approval).
         row.action === "deploy.apply" ||
         row.action === "deploy.rollback" ||
-        row.action === "mcp.deploy_apply" ||
         row.action === "environment.deploy" ||
         row.action === "environment.promote" ||
         row.action === "environment.rollback"

@@ -392,6 +392,16 @@ describe("the timeline's page logic", () => {
   it("says what audit entries mean, keeping who did them", () => {
     expect(auditActionWords("project.revert")).toBe("Went back to an earlier revision");
     expect(auditActionWords("environment.promote")).toBe("Promoted to production");
+    // Story 8.14: the names studio-api writes for suggested changes and approval requests.
+    expect(auditActionWords("project.proposal.create")).toBe("Suggested a change");
+    expect(auditActionWords("project.proposal.accept")).toBe("Accepted a suggested change");
+    expect(auditActionWords("project.proposal.partially_accept")).toBe("Accepted part of a suggested change");
+    expect(auditActionWords("project.approval.request")).toBe("Asked for approval");
+    expect(auditActionWords("project.approval.approve")).toBe("Approved a request");
+    expect(auditActionWords("project.approval.consume")).toBe("Used an approval");
+    expect(auditActionWords("mcp.deploy_apply")).toBe("Asked to deploy from a coding agent");
+    expect(auditActionWords("cloudflare_token.use")).toBe("Used the Cloudflare connection");
+    expect(auditActionWords("cloudflare_token.verify_and_save")).toBe("Changed the Cloudflare connection");
     expect(auditActionWords("custom.thing_done")).toBe("Custom thing done");
     expect(auditActorName({ actor: "user:usr_1", actorId: "usr_1", actorType: "human" }, "usr_1")).toBe("You");
     expect(auditActorName({ actor: "agent:Claude Code", actorId: "tok", actorType: "agent" }, "usr_1")).toBe("Claude Code");
