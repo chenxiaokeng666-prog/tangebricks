@@ -1269,6 +1269,19 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
   }
 
   /** Deletes all of this object's storage (every table and key) and its alarm, closes its sockets, and starts empty. */
+  /** Whether this object holds nothing at all: no row in any of its tables, no open socket and no alarm. */
+  public async holdsNothing(): Promise<boolean> {
+    if (this.ctx.getWebSockets().length > 0) return false;
+    const tables = this.ctx.storage.sql
+      .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'")
+      .toArray();
+    for (const { name } of tables) {
+      const rows = this.ctx.storage.sql.exec<{ hit: number }>(`SELECT EXISTS (SELECT 1 FROM "${name.replace(/"/g, '""')}") AS hit`).toArray();
+      if (Number(rows[0]?.hit ?? 0) === 1) return false;
+    }
+    return (await this.ctx.storage.getAlarm()) === null;
+  }
+
   public async purgeAllState(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) {
       try {
@@ -2831,6 +2844,9 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
     if (request.method === "POST" && url.pathname === "/purge") {
       const body = (await request.json().catch(() => ({}))) as { project?: string; claimedByOrgId?: string | null };
       const targetProject = body.project ?? project;
+      // A fresh slug (the usual case at project create) has nothing here to purge: answered at once, with no lock and no
+      // D1 read.
+      if (await this.holdsNothing()) return Response.json({ ok: true, project: targetProject, purged: false }, { status: 200 });
       // The callback never throws (a throw there resets the object): a failure is answered as a 503.
       return this.ctx.blockConcurrencyWhile(async () => {
         try {
