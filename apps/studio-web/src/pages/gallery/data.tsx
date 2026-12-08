@@ -5,7 +5,7 @@ import { TableList } from "../../ui/table-list.tsx";
 import type { TableListGroup } from "../../ui/table-list.tsx";
 
 // Story 10.7: the table list (EXPERIENCE.md Data; component-specs 9), in each state. Every cell carries
-// `data-testid="gallery-data-<component>-<state>"`.
+// `data-testid="gallery-data-<component>-<state>"`. No author mark here: it reads as a live highlight to the tells check.
 
 function State({ component, state, label, children }: { component: string; state: string; label: string; children: ReactNode }) {
   return (
@@ -23,7 +23,7 @@ const GROUPS: TableListGroup[] = [
       { id: "users", name: "users", icon: TableIcon },
       { id: "invoices", name: "invoices", icon: TableIcon, tags: [{ status: "ok", word: "Added" }] },
       { id: "orders", name: "orders", icon: TableIcon, tags: [{ status: "warn", word: "Needs attention" }] },
-      { id: "projects", name: "projects", icon: TableIcon, author: { label: "Coding agent", agent: true } },
+      { id: "projects", name: "projects", icon: TableIcon },
     ],
   },
   {
@@ -49,7 +49,7 @@ export function DataGallery() {
         Data
       </h2>
       <div className="mt-4 flex min-w-0 flex-wrap items-start gap-8">
-        <State component="table-list" state="groups" label="Tables, then System ledgers; tags, an author, locks">
+        <State component="table-list" state="groups" label="Tables, then System ledgers; tags and locks">
           <ListDemo />
         </State>
         <State component="table-list" state="no-selection" label="No selection yet">
