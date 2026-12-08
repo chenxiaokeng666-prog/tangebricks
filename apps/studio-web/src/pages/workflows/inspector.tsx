@@ -6,6 +6,7 @@ import { INSPECTOR_COPY } from "../../copy/inspector.ts";
 import { readinessCopy, subjectOfIssue, subjectOfNeed } from "../../copy/readiness.ts";
 import { triggerTagText } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
+import { sealNewSecret } from "../../data/secrets.ts";
 import { replayLocked, useStudioStore } from "../../store.ts";
 import {
   DEFAULT_CATALOG,
@@ -117,7 +118,6 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
   const secrets = useStudioStore((s) => s.secrets);
   const user = useStudioStore((s) => s.user);
   const commitOps = useStudioStore((s) => s.commitOps);
-  const upsertSecret = useStudioStore((s) => s.upsertSecret);
   const selectItem = useStudioStore((s) => s.selectItem);
   const pendingConflict = useStudioStore((s) => s.pendingConflict);
   const resolvePendingConflict = useStudioStore((s) => s.resolvePendingConflict);
@@ -197,18 +197,16 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
     let sealedHandle = "";
     // A typed secret value is sealed under a fresh handle of this step (never over one in use), and bound in the same
     // commit; the step's old secret keeps working until that commit lands.
+    // Sealed create-only after the saved secrets load, so a handle in use is never overwritten (story 10.4 review).
     if (draft.secret?.kind === "new" && draft.secret.value.trim()) {
-      const state = useStudioStore.getState();
-      const taken = [...state.secrets.map((x) => x.ref), ...(state.projectState?.secretRefs ?? []).map((r) => r.ref)];
-      sealedHandle = stepSecretHandle(workflow.id, node.id, taken);
-      const sealed = await upsertSecret({
-        ref: sealedHandle,
+      const sealed = await sealNewSecret((taken) => stepSecretHandle(workflow.id, node.id, taken), {
         kind: node.type === "core.webhook" ? "webhook_secret" : "api_key",
         label: INSPECTOR_COPY.secretLabel(name),
         appOrBrick: node.type,
         value: draft.secret.value.trim(),
       });
       if (!sealed.ok) return;
+      sealedHandle = sealed.ref;
     }
     const ops = saveOps(draft, base.node, defs, boundSecret, Date.now(), sealedHandle);
     const res = await commitOps(ops, INSPECTOR_COPY.saveSummary(name), { baseRevision: base.revision });

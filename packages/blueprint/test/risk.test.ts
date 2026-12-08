@@ -276,3 +276,33 @@ describe("Story 10.3: a turn-off batch is classified as one", () => {
     expect(used.reasons).toContain("destructive: remove_brick:dynamic-entities");
   });
 });
+
+// Story 10.4: the brick inspector's Save commits configure_brick (the brick's full settings) and a bind_secret_ref per
+// changed secret as one batch. The AD-V8 gate is unchanged: on a money brick an agent token needs a proposal for that
+// batch, for the settings and for the keys alike; on any other brick it applies directly.
+describe("Story 10.4: a brick inspector save batch is classified as one", () => {
+  test("a money brick's settings and keys need a proposal for an agent; another brick's do not", () => {
+    const wallet = classifyApplyRisk([
+      { opId: "c1", type: "configure_brick", brickId: "credit-wallet", config: { creditsPerUnit: 25, minOrderAmount: 1 } },
+      { opId: "s1", type: "bind_secret_ref", targetKind: "brick", targetId: "credit-wallet", secretName: "PX_PAYMENT_SECRET_KEY", ref: "sec_wallet_key" },
+    ]);
+    expect(wallet).toEqual({
+      risky: true,
+      reasons: ["money setting: configure_brick:credit-wallet", "money setting: bind_secret_ref:credit-wallet"],
+    });
+
+    // A key alone on a money brick is a money change too.
+    expect(
+      classifyApplyRisk([
+        { opId: "s1", type: "bind_secret_ref", targetKind: "brick", targetId: "subscription-plans", secretName: "PX_PAYMENT_SECRET_KEY", ref: "sec_k" },
+      ]).risky,
+    ).toBe(true);
+
+    expect(
+      classifyApplyRisk([
+        { opId: "c1", type: "configure_brick", brickId: "rbac-policy", config: { allowCustomRoles: false } },
+        { opId: "s1", type: "bind_secret_ref", targetKind: "brick", targetId: "core-auth", secretName: "BETTER_AUTH_SECRET", ref: "sec_auth" },
+      ]),
+    ).toEqual({ risky: false, reasons: [] });
+  });
+});

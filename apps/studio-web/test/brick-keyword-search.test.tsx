@@ -1,10 +1,18 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { brickMatchesSearch } from "../src/brick-search.ts";
 import { DEFAULT_VIEW } from "../src/navigation.ts";
 import { BricksPage } from "../src/pages/bricks/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
+
+// Story 10.4: the page sits in an InspectorLayout (react-resizable-panels), which observes sizes; jsdom has none.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+if (typeof globalThis.ResizeObserver === "undefined") vi.stubGlobal("ResizeObserver", NoopResizeObserver);
 
 // Story 4.8 STUDIO_SEARCH: the brick search also matches the manifest's ui.keywords, as the MCP search_bricks tool does.
 describe("Studio brick search matches ui.keywords (story 4.8)", () => {

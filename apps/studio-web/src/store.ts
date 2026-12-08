@@ -421,7 +421,7 @@ export interface StudioState {
     mode?: "inverse" | "revert-to-parent",
   ) => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string }>;
   loadProjectSecrets: () => Promise<StudioSecretMetadata[]>;
-  upsertSecret: (input: UpsertSecretInput) => Promise<{ ok: true; secret: StudioSecretMetadata } | { ok: false; error: string }>;
+  upsertSecret: (input: UpsertSecretInput) => Promise<{ ok: true; secret: StudioSecretMetadata } | { ok: false; error: string; code?: string }>;
   removeSecret: (ref: string, unbind?: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
   commitOps: (
     ops: Array<Record<string, unknown>>,
@@ -2078,8 +2078,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     } catch (err) {
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : "Failed to save secret";
+      const code = (err as { code?: unknown }).code;
       set({ isMutating: false, mutationError: msg });
-      return { ok: false, error: msg };
+      return { ok: false, error: msg, ...(typeof code === "string" ? { code } : {}) };
     }
   },
 

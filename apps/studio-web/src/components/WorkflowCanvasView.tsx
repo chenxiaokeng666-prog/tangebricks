@@ -4,8 +4,9 @@ import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
+import { sealNewSecret } from "../data/secrets.ts";
 import { REPLAY_COPY, STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
-import { describeError } from "../copy/errors.ts";
+import { describeError, errorText } from "../copy/errors.ts";
 import { paletteIndex, stepFace, stepIcon } from "../pages/workflows/step-face.ts";
 import {
   addStepOps,
@@ -623,7 +624,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   // Picking a step sends one change: the step, the edge from that output and its place below it. A step from an off
   // brick links to the brick on Bricks; an app step with no connection asks for its key in place.
   const canAddSteps = !isViewer && !isReplayMode && !workflowVisualDiff;
-  const upsertSecret = useStudioStore((s) => s.upsertSecret);
   const loadProjectSecrets = useStudioStore((s) => s.loadProjectSecrets);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const viewEnv = useStudioStore((s) => s.view.environment);
@@ -798,17 +798,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
    */
   const handleConnectApp = async (value: string): Promise<string | null> => {
     if (!connectApp) return null;
-    const state = useStudioStore.getState();
-    const taken = [...state.secrets.map((x) => x.ref), ...(state.projectState?.secretRefs ?? []).map((r) => r.ref)];
-    const ref = stepSecretHandle(workflow.id, connectApp.stepId, taken);
-    const sealed = await upsertSecret({
-      ref,
+    // Create-only, after the saved secrets load: a handle in use is never overwritten (story 10.4 review).
+    const sealed = await sealNewSecret((taken) => stepSecretHandle(workflow.id, connectApp.stepId, taken), {
       kind: connectApp.authType === "hmac_webhook_only" ? "webhook_secret" : "api_key",
       label: STEP_PICKER_COPY.connectTitle(connectApp.appName),
       appOrBrick: connectApp.app,
       value,
     });
-    if (!sealed.ok) return describeError(sealed.error).text;
+    if (!sealed.ok) return sealed.code ? errorText(sealed.code) : describeError(sealed.error).text;
+    const ref = sealed.ref;
     const bound = await commitOps(
       [bindStepKeyOp(connectApp.stepId, { ref, secretName: stepSecretName(connectApp.stepType) }, Date.now())],
       STEP_PICKER_COPY.connectTitle(connectApp.appName),

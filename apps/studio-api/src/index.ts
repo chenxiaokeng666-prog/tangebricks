@@ -904,6 +904,18 @@ const ImportBodySchema = z.strictObject({
   templateId: z.string().min(1).max(80).optional(),
 });
 
+/** Marks the project's pending connection requests for these apps connected. */
+async function resolveConnectionRequests(db: D1Like, project: string, apps: readonly string[], nowIso: string): Promise<void> {
+  for (const app of new Set(apps)) {
+    await db
+      .prepare(
+        "UPDATE studio_connection_requests SET status = 'connected', resolved_at = ? WHERE project_id = ? AND app = ? AND status = 'pending_user_consent'",
+      )
+      .bind(nowIso, project, app)
+      .run();
+  }
+}
+
 const UpsertSecretBodySchema = z.strictObject({
   ref: z.string().min(1).max(128),
   kind: z.enum(["api_key", "webhook_secret", "brick_secret"]).default("api_key"),
@@ -912,6 +924,11 @@ const UpsertSecretBodySchema = z.strictObject({
   envScope: z.string().min(1).max(60).default("all"),
   value: z.string().min(1).max(8192),
   orgId: z.string().min(1).max(128).optional(),
+  /**
+   * Seal a new handle only: refuse with 409 SECRET_HANDLE_IN_USE when the handle exists, rather than overwrite it. A
+   * create-only seal also leaves the app's pending connection requests open; the commit that binds it resolves them.
+   */
+  createOnly: z.boolean().optional(),
   bindTarget: z
     .strictObject({
       targetKind: z.enum(["brick", "node", "connection"]),
@@ -3020,6 +3037,24 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const resultBody = (await response.json()) as Record<string, unknown>;
     if (response.status === 200 && effectiveMode !== "propose") {
+      // A secret sealed create-only (story 10.4) resolves its app's pending connection requests when it is bound.
+      const boundRefs = parsedBody.data.ops.flatMap((op) => {
+        const o = op as { type?: unknown; ref?: unknown };
+        return o.type === "bind_secret_ref" && typeof o.ref === "string" ? [o.ref] : [];
+      });
+      if (boundRefs.length > 0) {
+        const apps = await c.env.STUDIO_DB.prepare(
+          `SELECT DISTINCT app_or_brick FROM studio_secret_vault WHERE project_id = ? AND ref IN (${boundRefs.map(() => "?").join(", ")})`,
+        )
+          .bind(project, ...boundRefs)
+          .all<{ app_or_brick: string }>();
+        await resolveConnectionRequests(
+          c.env.STUDIO_DB,
+          project,
+          (apps.results ?? []).map((r) => r.app_or_brick),
+          new Date().toISOString(),
+        );
+      }
       await recordStudioOnboardingEvent(c.env.STUDIO_DB, {
         orgId: authz.orgId,
         projectId: project,
@@ -4884,14 +4919,37 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const sealed = await encryptSecretValue(parsedBody.data.value, vaultKeySecret);
     const nowIso = new Date().toISOString();
     const secretId = `vault_${project}_${parsedBody.data.ref}`;
+    const createOnly = parsedBody.data.createOnly === true;
+    const handleInUse = () =>
+      c.json(
+        {
+          error: {
+            code: "SECRET_HANDLE_IN_USE",
+            message: `Secret ref "${parsedBody.data.ref}" is already in use; seal the new value under another ref.`,
+          },
+        },
+        409,
+      );
 
-    await db
+    // A create-only seal refuses a handle a connection already holds (a Connections key has no vault row).
+    if (createOnly) {
+      const heldByConnection = await db
+        .prepare("SELECT 1 AS held FROM studio_connections_metadata WHERE project_id = ? AND ref = ? LIMIT 1")
+        .bind(project, parsedBody.data.ref)
+        .first<{ held: number }>();
+      if (heldByConnection) return handleInUse();
+    }
+
+    const vaultWrite = await db
       .prepare(
         `INSERT INTO studio_secret_vault (
            id, org_id, project_id, ref, kind, label, app_or_brick, env_scope,
            ciphertext_b64, iv_b64, key_hint, status, created_by, updated_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'valid', ?, ?)
-         ON CONFLICT(project_id, ref) DO UPDATE SET
+         ON CONFLICT(project_id, ref) DO ${
+           createOnly
+             ? "NOTHING"
+             : `UPDATE SET
            kind = excluded.kind,
            label = excluded.label,
            app_or_brick = excluded.app_or_brick,
@@ -4900,7 +4958,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
            iv_b64 = excluded.iv_b64,
            key_hint = excluded.key_hint,
            status = 'valid',
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at`
+         }`,
       )
       .bind(
         secretId,
@@ -4918,6 +4977,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         nowIso,
       )
       .run();
+    // The vault's insert is the claim: a handle sealed meanwhile is left alone, and nothing below is written.
+    if (createOnly && Number(vaultWrite.meta?.changes ?? 0) === 0) return handleInUse();
 
     // Also seal into Case A px_connections (environment D1) and record non-secret metadata in studio_connections_metadata
     const envDb = c.env.DB ?? db;
@@ -4975,12 +5036,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       )
       .run();
 
-    await db
-      .prepare(
-        "UPDATE studio_connection_requests SET status = 'connected', resolved_at = ? WHERE project_id = ? AND app = ? AND status = 'pending_user_consent'",
-      )
-      .bind(nowIso, project, parsedBody.data.appOrBrick)
-      .run();
+    // A create-only seal is not bound yet: its app's requests stay open until the commit that binds it.
+    if (!createOnly || parsedBody.data.bindTarget) await resolveConnectionRequests(db, project, [parsedBody.data.appOrBrick], nowIso);
 
     await recordStudioAuditLog(db, {
       orgId: authz.orgId,
