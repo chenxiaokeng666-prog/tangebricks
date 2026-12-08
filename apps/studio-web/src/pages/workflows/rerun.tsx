@@ -53,7 +53,6 @@ export interface RerunFromStepState {
   /** The steps from the picked one on that really send, in the workflow as it is now. */
   sending: string[];
   label: string;
-  historicalName: (id: string) => string;
   currentName: (id: string) => string;
   /** Starts the rerun; answers null when it started, else the alert's sentence and Details (AD-10). */
   start: () => Promise<{ text: string; details?: string } | null>;
@@ -107,7 +106,6 @@ export function useRerunFromStep(stepId: string | null): RerunFromStepState {
     reason,
     sending,
     label: stepId ? REPLAY_COPY.rerun(historicalName(stepId)) : REPLAY_COPY.rerunNoStep,
-    historicalName,
     currentName,
     start,
   };

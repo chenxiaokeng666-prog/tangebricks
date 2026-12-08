@@ -332,6 +332,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                   }
                   more={({ startRename }) => (
                     <WorkflowMore
+                      key={current.id}
                       workflow={current}
                       workflows={projectState?.workflows ?? []}
                       startRename={startRename}

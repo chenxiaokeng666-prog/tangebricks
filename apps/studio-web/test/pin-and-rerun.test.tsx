@@ -351,7 +351,7 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
     await chooseMore("more-pinned");
     expect(useStudioStore.getState().usePinnedData).toBe(false);
     const menu = await openMore();
-    expect(within(menu).getByTestId("more-pinned").getAttribute("data-checked")).toBe("false");
+    expect(within(menu).getByTestId("more-pinned").getAttribute("aria-checked")).toBe("false");
     expect(within(menu).getByTestId("more-pinned").textContent).toContain(MORE_COPY.pinnedOff);
     await userEvent.setup().click(within(menu).getByTestId("more-pinned"));
     expect(useStudioStore.getState().usePinnedData).toBe(true);

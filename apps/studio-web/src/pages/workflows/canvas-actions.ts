@@ -10,8 +10,6 @@ export interface CanvasActions {
   copyCount: number;
   /** How many steps are on the canvas clipboard. */
   clipboardCount: number;
-  /** How many steps the workflow on the canvas has. */
-  stepCount: number;
   copy: () => number;
   paste: () => Promise<CommitOutcome | null>;
   autoLayout: () => Promise<CommitOutcome | null>;

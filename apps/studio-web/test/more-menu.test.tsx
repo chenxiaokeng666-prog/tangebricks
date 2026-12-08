@@ -1,14 +1,15 @@
 // Story 9.9 (R9): the Workflows header's More menu. Each item works and says why when it can't; writes are one commitOps
 // batch on the revision More saw (a stale base refreshes and is refused); delete workflow asks first and undoes through
 // the stored inverse; 'Run for real in preview' names the steps that really send; comparing and a suggested change's
-// preview are read-only in the store (owner decision 2026-12-08), on the Workflows page only.
+// preview are read-only in the store (owner decision 2026-12-08), on every page.
 import { computeSemanticDiff, createEmptyBlueprint, normalizeBlueprintState } from "@tangebricks/blueprint";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { errorText } from "../src/copy/errors.ts";
 import { COMPARE_COPY, MORE_COPY, REPLAY_COPY } from "../src/copy/workflows.ts";
 import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
+import { CompareStrip } from "../src/shell/compare-strip.tsx";
 import { canvasLock, useStudioStore } from "../src/store.ts";
 import { applyStudioOps } from "../src/types.ts";
 import type { BlueprintState, WorkflowDefinition } from "../src/types.ts";
@@ -36,7 +37,7 @@ interface Sent {
 }
 
 /** A server that applies ops (refusing a stale base when asked), answers runs, and records every request. */
-function serve(options: { stale?: boolean; runFails?: boolean } = {}): Sent[] {
+function serve(options: { stale?: boolean; runFails?: boolean; failAfter?: number } = {}): Sent[] {
   const sent: Sent[] = [];
   let state = structuredClone(BLUEPRINT);
   let revision = 3;
@@ -46,6 +47,12 @@ function serve(options: { stale?: boolean; runFails?: boolean } = {}): Sent[] {
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     sent.push({ url, method, body });
     if (method === "POST" && url.endsWith("/ops")) {
+      if (options.failAfter !== undefined && revision - 3 >= options.failAfter) {
+        return json(
+          { error: { code: "VALIDATION_FAILED", issues: [{ code: "RESTORE_NOT_ALLOWED", path: "ops.op.restore", message: "no stored inverse" }] } },
+          422,
+        );
+      }
       if (options.stale && body?.baseRevision !== undefined) {
         return json({ error: { code: "CONFLICT", message: "stale", currentRevision: revision + 1, currentState: state } }, 409);
       }
@@ -107,13 +114,56 @@ describe("the store's canvas lock (owner decision 2026-12-08)", () => {
     expect(writes(sent)).toHaveLength(0);
   });
 
-  it("does not block another page's changes while a compare is left open", async () => {
+  it("holds on every page: a Bricks change during a compare is refused, and the strip says the project moved on", async () => {
     const sent = serve();
-    signIn("owner", { canvasVisualDiff: diff, activeNav: "bricks" });
-    expect(canvasLock(useStudioStore.getState())).toBeNull();
-    const res = await useStudioStore.getState().commitOps([{ opId: "x", type: "rename_workflow", workflowId: "wf-billing", name: "New" }]);
-    expect(res.ok).toBe(true);
-    expect(writes(sent)).toHaveLength(1);
+    signIn("owner", { canvasVisualDiff: diff, activeNav: "bricks", currentRevision: 5 });
+    expect(canvasLock(useStudioStore.getState())).toBe("compare");
+    const res = await useStudioStore.getState().commitOps([{ opId: "x", type: "remove_brick", brickId: "cron-alarms" }]);
+    expect(res).toMatchObject({ ok: false, error: COMPARE_COPY.readOnly });
+    expect(writes(sent)).toHaveLength(0);
+    // Off the Workflows page the refusal is not the canvas's alert.
+    expect(useStudioStore.getState().canvasAlert).toBeNull();
+    const onExit = vi.fn();
+    render(<CompareStrip fromRev={2} toRev={3} currentRevision={5} onExit={onExit} />);
+    expect(screen.getByTestId("compare-strip").textContent).toContain(COMPARE_COPY.stripBody);
+    expect(screen.getByTestId("compare-head-moved").textContent).toContain(COMPARE_COPY.headMoved(3, 5));
+    fireEvent.click(screen.getByTestId("compare-strip-exit"));
+    expect(onExit).toHaveBeenCalledOnce();
+  });
+
+  it("the strip says nothing about moving on while the compared version is the latest", () => {
+    render(<CompareStrip fromRev={2} toRev={3} currentRevision={3} onExit={() => {}} />);
+    expect(screen.queryByTestId("compare-head-moved")).toBeNull();
+  });
+
+  it("the canvas banner flags a head that moved past the compared version", async () => {
+    serve();
+    signIn("owner", { canvasVisualDiff: diff, currentRevision: 4 });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    expect((await screen.findByTestId("compare-head-moved")).textContent).toContain(COMPARE_COPY.headMoved(3, 4));
+  });
+
+  it("an undo while comparing says it is read-only in the page's one alert", async () => {
+    const sent = serve();
+    signIn("owner", { canvasVisualDiff: diff });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    await act(async () => {
+      await useStudioStore.getState().undoLastBatch();
+    });
+    expect((await screen.findByTestId("more-error")).textContent).toContain(COMPARE_COPY.readOnly);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(writes(sent)).toHaveLength(0);
+  });
+
+  it("Ctrl+V while comparing is refused with the read-only sentence", async () => {
+    const sent = serve();
+    signIn("owner", { canvasVisualDiff: diff });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+    expect((await screen.findByTestId("more-error")).textContent).toContain(COMPARE_COPY.readOnly);
+    expect(writes(sent)).toHaveLength(0);
   });
 
   it("the Delete key and More's writes send nothing while comparing", async () => {
@@ -202,7 +252,66 @@ describe("More", () => {
     ).toEqual(["Call the bank"]);
     await userEvent.setup().click(within(confirm).getByTestId("more-confirm-go"));
     await waitFor(() => expect(sent.some((r) => r.url.endsWith("/workflows/wf-billing/runs"))).toBe(true));
-    expect(sent.find((r) => r.url.endsWith("/workflows/wf-billing/runs"))?.body).toMatchObject({ mode: "run", env: "preview" });
+    expect(sent.find((r) => r.url.endsWith("/workflows/wf-billing/runs"))?.body).toMatchObject({ mode: "run", env: "preview", usePinnedOutputs: false });
+  });
+
+  it("Run for real never uses pinned data, even with Use pinned data on", async () => {
+    const sent = serve();
+    signIn("owner", { usePinnedData: true });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await chooseMore("more-run-real");
+    await userEvent.setup().click(within(await screen.findByTestId("more-confirm")).getByTestId("more-confirm-go"));
+    await waitFor(() => expect(sent.some((r) => r.url.endsWith("/workflows/wf-billing/runs"))).toBe(true));
+    expect(sent.find((r) => r.url.endsWith("/workflows/wf-billing/runs"))?.body).toMatchObject({ usePinnedOutputs: false });
+  });
+
+  it("a confirm is a labelled group with focus on Cancel", async () => {
+    serve();
+    signIn();
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await chooseMore("more-run-real");
+    const confirm = await screen.findByTestId("more-confirm");
+    expect(confirm.getAttribute("role")).toBe("group");
+    expect(confirm.getAttribute("aria-label")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-testid")).toBe("more-confirm-cancel"));
+  });
+
+  it("switching workflows drops an open Run for real confirm", async () => {
+    serve();
+    signIn();
+    const view = render(<WorkflowsPage workflowId="wf-billing" />);
+    await chooseMore("more-run-real");
+    expect(await screen.findByTestId("more-confirm")).toBeTruthy();
+    act(() => useStudioStore.setState({ activeWorkflowId: "wf-digest" }));
+    view.rerender(<WorkflowsPage workflowId="wf-digest" />);
+    await waitFor(() => expect(screen.queryByTestId("more-confirm")).toBeNull());
+  });
+
+  it("the delete toast's Undo shows a refused undo in the page's one alert", async () => {
+    const sent = serve({ failAfter: 1 });
+    signIn("owner", { selection: { kind: "node", id: "call", workflowId: "wf-billing" } });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    fireEvent.keyDown(window, { key: "Delete" });
+    fireEvent.click(await screen.findByTestId("canvas-undo-toast-button"));
+    const alert = await screen.findByTestId("more-error");
+    const squash = (text: string | null | undefined) => (text ?? "").replace(/\s/g, "");
+    expect(squash(alert.textContent)).toContain(squash(errorText("VALIDATION_FAILED")));
+    expect(alert.textContent).toContain("ops.op.restore");
+    expect(writes(sent)).toHaveLength(2);
+    expect(screen.queryByTestId("canvas-undo-toast")).toBeNull();
+  });
+
+  it("a stale Ctrl+V asks for the paste again in the page's one alert", async () => {
+    const sent = serve({ stale: true });
+    signIn("owner", { selection: { kind: "node", id: "call", workflowId: "wf-billing" } });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    fireEvent.keyDown(window, { key: "c", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+    expect((await screen.findByTestId("more-error")).textContent).toContain(MORE_COPY.pasteStale);
+    expect(writes(sent)[0]?.body).toMatchObject({ baseRevision: 3 });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
   it("a failed real run shows the copy module's sentence in the alert", async () => {

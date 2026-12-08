@@ -10,6 +10,7 @@ import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { OfflineBanner } from "../shell/offline-banner.tsx";
 import { paletteGroups, rememberRecent, withRecent } from "../shell/palette-groups.ts";
 import { ProjectSwitcher } from "../shell/project-switcher.tsx";
+import { CompareStrip } from "../shell/compare-strip.tsx";
 import { ProposalPreviewStrip } from "../shell/proposal-preview-strip.tsx";
 import { inboxCount } from "../shell/sidebar-items.ts";
 import { RememberSidebarPlaces, rememberedPlace, useRememberedPlacesVersion } from "../shell/sidebar-memory.ts";
@@ -104,6 +105,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   const activeProposalId = useStudioStore((s) => s.activeProposalId);
   const returnToInbox = useStudioStore((s) => s.returnToInbox);
   const exitProposalReview = useStudioStore((s) => s.exitProposalReview);
+  // Story 9.9 review: a compare is read-only on every page; off the canvas this strip says so, with Exit compare.
+  const compare = useStudioStore((s) => s.canvasVisualDiff);
+  const clearCanvasVisualDiff = useStudioStore((s) => s.clearCanvasVisualDiff);
   // Story 8.13: the preview strip's element, which the Inbox pop-ups measure to sit under it.
   const [previewStrip, setPreviewStrip] = useState<HTMLElement | null>(null);
 
@@ -537,6 +541,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
           {/* Story 8.5: a suggested change previewed on the canvas; it is accepted or rejected only in Inbox */}
           {activeProposalId ? <ProposalPreviewStrip ref={setPreviewStrip} onBack={returnToInbox} onExit={exitProposalReview} /> : null}
+          {compare && !activeProposalId && activeNav !== "workflows" ? (
+            <CompareStrip fromRev={compare.fromRev} toRev={compare.toRev} currentRevision={currentRevision} onExit={clearCanvasVisualDiff} />
+          ) : null}
 
           {/* Action Error Alert Banner */}
           {actionError && (

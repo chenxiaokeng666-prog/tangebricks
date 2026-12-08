@@ -223,6 +223,12 @@ export interface StudioState {
   ledgerAuthorFilter: string;
   diffComparison: DiffComparisonSelection | null;
   mutationError: string | null;
+  /**
+   * Story 9.9 review: the Workflows page's one alert (under More): a More action's failure, or a keyboard change the
+   * canvas refused (a stale paste, a change while read-only, an undo that failed).
+   */
+  canvasAlert: { text: string; details?: string } | null;
+  setCanvasAlert: (alert: { text: string; details?: string } | null) => void;
   isMutating: boolean;
   secrets: StudioSecretMetadata[];
   issuesDrawerOpen: boolean;
@@ -414,7 +420,7 @@ export interface StudioState {
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   startCanvasVisualDiff: (fromRev: number, toRev: number) => Promise<void>;
   clearCanvasVisualDiff: () => void;
-  undoLastBatch: () => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string }>;
+  undoLastBatch: () => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string; code?: string }>;
   redoLastBatch: () => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string }>;
   undoHistoricalRevision: (
     targetRevision: number,
@@ -526,6 +532,7 @@ const BASE_STATE = {
   ledgerAuthorFilter: "all",
   diffComparison: null as DiffComparisonSelection | null,
   mutationError: null as string | null,
+  canvasAlert: null as { text: string; details?: string } | null,
   isMutating: false,
   secrets: [] as StudioSecretMetadata[],
   issuesDrawerOpen: false,
@@ -664,12 +671,13 @@ export type CanvasLock = "replay" | "compare" | "proposal";
 
 /**
  * Story 9.9 (owner decision 2026-12-08, the deferred 9.1 review item): comparing versions and previewing a suggested
- * change are read-only like a replay, in the store and not only in the UI. A compare locks only the Workflows page:
- * it can be left open while another page (Bricks, Data, History) makes its own changes.
+ * change are read-only like a replay, in the store and not only in the UI. Bricks and Data draw the compared state too,
+ * so the lock holds on every page while a compare or a preview is open; the shell's strip says so, with Exit.
  */
-export function canvasLock(state: Pick<StudioState, "view" | "activeReplayRun" | "canvasVisualDiff" | "activeNav" | "activeProposalId">): CanvasLock | null {
+export function canvasLock(state: Pick<StudioState, "view" | "activeReplayRun" | "canvasVisualDiff" | "activeProposalId">): CanvasLock | null {
   if (replayLocked(state)) return "replay";
-  if (state.canvasVisualDiff && state.activeNav === "workflows") return state.activeProposalId ? "proposal" : "compare";
+  if (state.activeProposalId) return "proposal";
+  if (state.canvasVisualDiff) return "compare";
   return null;
 }
 
@@ -766,6 +774,7 @@ async function loadRunReplay(
 /** What a project switch clears: the open review and the page's view belong to the project they were opened on. */
 const PROJECT_SCOPED_RESET = {
   view: DEFAULT_VIEW,
+  canvasAlert: null as { text: string; details?: string } | null,
   runHistoryDrawerOpen: false,
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
@@ -1008,6 +1017,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setDiffComparison: (diffComparison) => set({ diffComparison }),
 
   setMutationError: (mutationError) => set({ mutationError }),
+  setCanvasAlert: (canvasAlert) => set({ canvasAlert }),
 
   setSecrets: (secrets) =>
     set((prev) => ({
@@ -1876,7 +1886,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const lock = canvasLock(current);
     if (lock) {
       const reason = canvasLockReason(lock);
-      set({ mutationError: reason });
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
       return { ok: false, error: reason };
     }
 
@@ -1938,7 +1949,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const lock = canvasLock(current);
     if (lock) {
       const reason = canvasLockReason(lock);
-      set({ mutationError: reason });
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
       return { ok: false, error: reason };
     }
     if (current.redoStack.length === 0) {
@@ -1977,7 +1989,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const lock = canvasLock(current);
     if (lock) {
       const reason = canvasLockReason(lock);
-      set({ mutationError: reason });
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
       return { ok: false, error: reason };
     }
 
@@ -2157,7 +2170,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const lock = canvasLock(current);
     if (lock) {
       const reason = canvasLockReason(lock);
-      set({ mutationError: reason });
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
       return { ok: false, error: reason };
     }
 

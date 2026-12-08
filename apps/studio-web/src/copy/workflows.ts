@@ -309,6 +309,8 @@ export const COMPARE_COPY = {
   exit: "Exit compare",
   readOnly: "You're comparing versions. Exit compare to make changes.",
   proposalReadOnly: "You're previewing a suggested change. Exit the preview to make changes.",
+  stripBody: "Nothing can be changed while you compare.",
+  headMoved: (to: number, current: number) => `The project has changed since r${to}: it's at r${current} now.`,
 } as const;
 
 // Story 9.9 (R9; EXPERIENCE.md Workflows "More (⋯)"): the header's More menu. Each item says why when it can't run.
@@ -325,6 +327,7 @@ export const MORE_COPY = {
   pasteNothing: "Copy a step first.",
   pasteCount: (n: number) => (n === 1 ? "1 step to paste" : `${n} steps to paste`),
   pasteSummary: (n: number) => (n === 1 ? "Paste 1 step" : `Paste ${n} steps`),
+  pasteStale: "This workflow changed. Paste again.",
   compare: "Compare with the previous version",
   compareExit: "Exit compare",
   compareNothing: "There's no earlier version to compare with yet.",

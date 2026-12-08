@@ -7,13 +7,13 @@ import {
   PaperPlaneTiltIcon,
   PencilSimpleIcon,
   PlayIcon,
-  PushPinIcon,
   TrashIcon,
   TreeStructureIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useState } from "react";
+import type { ReactNode } from "react";
 import { errorText } from "../../copy/errors.ts";
 import { MORE_COPY, REPLAY_COPY } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
@@ -39,7 +39,9 @@ import { DEFAULT_SAMPLE, reachesOutside, readJson } from "./test-run.ts";
 // rerun whose steps really send, ask first in an inline confirm under More. One alert under More shows a failure in the
 // copy module's words (AD-10); after an action, focus returns to More.
 
-type Panel = { kind: "delete" } | { kind: "run-real"; sending: string[] } | { kind: "rerun" };
+// Story 9.9 review: the steps a confirm names are worked out at render, from the workflow on the canvas, so a confirm never
+// names another workflow's steps (the page also keys More on the workflow, so a switch closes it).
+type Panel = { kind: "delete" } | { kind: "run-real" } | { kind: "rerun" };
 
 export interface WorkflowMoreProps {
   workflow: WorkflowDefinition;
@@ -79,8 +81,22 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
   const rerun = useRerunFromStep(replayedStep);
 
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [problem, setProblem] = useState<{ text: string; details?: string } | null>(null);
-  const focusMore = () => requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="workflow-more-button"]')?.focus());
+  // The page's one alert lives in the store, so the canvas's keyboard changes (a stale Ctrl+V, a refused Ctrl+Z) use it too.
+  const problem = useStudioStore((s) => s.canvasAlert);
+  const setProblem = useStudioStore((s) => s.setCanvasAlert);
+  // Back to More; after the last workflow is deleted there is no header, so focus goes to the empty state's action.
+  const focusMore = () =>
+    requestAnimationFrame(() =>
+      (
+        document.querySelector<HTMLElement>('[data-testid="workflow-more-button"]') ??
+        document.querySelector<HTMLElement>('[data-testid="workflows-empty"] button')
+      )?.focus(),
+    );
+  // A confirm takes focus on its Cancel once the menu has closed (the menu hands focus back to More first).
+  const openPanel = (next: Panel) => {
+    setPanel(next);
+    setTimeout(() => requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="more-confirm-cancel"]')?.focus()), 0);
+  };
 
   /** Runs an action: clears the last problem, shows a new one in the alert, and puts focus back on More. */
   const act = async (action: () => Promise<{ text: string; details?: string } | null>) => {
@@ -129,10 +145,13 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
                 : null;
   const deleteReason = !edit.allowed ? (edit.reason ?? "") : lock === "replay" ? MORE_COPY.deleteDuringReplay : lock ? MORE_COPY.deleteDuringCompare : busy;
 
+  const runRealSending = workflow.nodes.filter((n) => reachesOutside(n.type, catalog, integrations)).map((n) => n.id);
+
   const runReal = async () => {
     if (runRealReason || !parsed.ok) return null;
     // Owner decision 2026-12-08: a real run from the canvas always runs in preview, never on production data.
-    const res = await executeWorkflowTestRun(workflow.id, { triggerPayload: parsed.value, mode: "run", env: "preview" });
+    // Story 9.9 review: pinned data never stands in for a step in a real run, so the confirm's list of senders is true.
+    const res = await executeWorkflowTestRun(workflow.id, { triggerPayload: parsed.value, mode: "run", env: "preview", usePinnedOutputs: false });
     if (!res.ok) return res.code ? { text: errorText(res.code), details: `${res.code}: ${res.error}` } : { text: res.error };
     invalidateRuns(queryClient, project);
     return null;
@@ -202,14 +221,10 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
     },
     {
       label: MORE_COPY.pinned,
-      icon: PushPinIcon,
       testId: "more-pinned",
       description: usePinnedData ? MORE_COPY.pinnedOn : MORE_COPY.pinnedOff,
-      data: { "data-checked": String(usePinnedData) },
-      onSelect: () => {
-        setUsePinnedData(!usePinnedData);
-        focusMore();
-      },
+      checked: usePinnedData,
+      onSelect: () => setUsePinnedData(!usePinnedData),
       ...(pinnedReason !== null ? { disabledReason: pinnedReason } : {}),
     },
     { separator: true, key: "runs" },
@@ -217,7 +232,7 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
       label: rerun.replay ? rerun.label : MORE_COPY.rerun,
       icon: ArrowCounterClockwiseIcon,
       testId: "more-rerun",
-      onSelect: () => (rerun.sending.length > 0 ? setPanel({ kind: "rerun" }) : void act(rerun.start)),
+      onSelect: () => (rerun.sending.length > 0 ? openPanel({ kind: "rerun" }) : void act(rerun.start)),
       ...(rerun.reason !== null ? { disabledReason: rerun.reason } : {}),
     },
     {
@@ -226,8 +241,7 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
       testId: "more-run-real",
       description: MORE_COPY.runRealHelp,
       onSelect: () => {
-        const sending = workflow.nodes.filter((n) => reachesOutside(n.type, catalog, integrations)).map((n) => n.id);
-        if (sending.length > 0) setPanel({ kind: "run-real", sending });
+        if (runRealSending.length > 0) openPanel({ kind: "run-real" });
         else void act(runReal);
       },
       ...(runRealReason !== null ? { disabledReason: runRealReason } : {}),
@@ -238,7 +252,7 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
       icon: TrashIcon,
       testId: "more-delete",
       danger: true,
-      onSelect: () => setPanel({ kind: "delete" }),
+      onSelect: () => openPanel({ kind: "delete" }),
       ...(deleteReason !== null ? { disabledReason: deleteReason } : {}),
     },
   ];
@@ -248,46 +262,54 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
     focusMore();
   };
 
-  const confirm = (() => {
+  const confirm = ((): { title: string; body: ReactNode } | null => {
     if (!panel) return null;
     if (panel.kind === "delete") {
-      return (
-        <Callout variant="danger" title={MORE_COPY.deleteConfirmTitle(workflow.name)}>
+      const title = MORE_COPY.deleteConfirmTitle(workflow.name);
+      return {
+        title,
+        body: (
+          <Callout variant="danger" title={title}>
+            <div className="flex min-w-0 flex-col gap-2">
+              <p>{MORE_COPY.deleteConfirmBody(workflow.nodes.length)}</p>
+              <ConfirmButtons
+                confirmLabel={MORE_COPY.deleteConfirm}
+                danger
+                disabledReason={deleteReason}
+                onConfirm={() => void act(deleteWorkflow)}
+                onCancel={cancel}
+              />
+            </div>
+          </Callout>
+        ),
+      };
+    }
+    const isRerun = panel.kind === "rerun";
+    const sending = isRerun ? rerun.sending : runRealSending;
+    const title = isRerun ? REPLAY_COPY.confirmTitle(sending.length) : MORE_COPY.runRealConfirmTitle(sending.length);
+    return {
+      title,
+      body: (
+        <Callout variant="warn" title={title}>
           <div className="flex min-w-0 flex-col gap-2">
-            <p>{MORE_COPY.deleteConfirmBody(workflow.nodes.length)}</p>
+            <p>{isRerun ? REPLAY_COPY.confirmBody : MORE_COPY.runRealConfirmBody}</p>
+            <ul className="flex flex-col gap-1">
+              {sending.map((id) => (
+                <li key={id} data-testid="more-confirm-step" className="type-body text-text-primary">
+                  {isRerun ? rerun.currentName(id) : name(id)}
+                </li>
+              ))}
+            </ul>
             <ConfirmButtons
-              confirmLabel={MORE_COPY.deleteConfirm}
-              danger
-              disabledReason={deleteReason}
-              onConfirm={() => void act(deleteWorkflow)}
+              confirmLabel={isRerun ? REPLAY_COPY.confirm : MORE_COPY.runRealConfirm}
+              disabledReason={isRerun ? rerun.reason : runRealReason}
+              onConfirm={() => void act(isRerun ? rerun.start : runReal)}
               onCancel={cancel}
             />
           </div>
         </Callout>
-      );
-    }
-    const isRerun = panel.kind === "rerun";
-    const sending = isRerun ? rerun.sending : panel.sending;
-    return (
-      <Callout variant="warn" title={isRerun ? REPLAY_COPY.confirmTitle(sending.length) : MORE_COPY.runRealConfirmTitle(sending.length)}>
-        <div className="flex min-w-0 flex-col gap-2">
-          <p>{isRerun ? REPLAY_COPY.confirmBody : MORE_COPY.runRealConfirmBody}</p>
-          <ul className="flex flex-col gap-1">
-            {sending.map((id) => (
-              <li key={id} data-testid="more-confirm-step" className="type-body text-text-primary">
-                {isRerun ? rerun.currentName(id) : name(id)}
-              </li>
-            ))}
-          </ul>
-          <ConfirmButtons
-            confirmLabel={isRerun ? REPLAY_COPY.confirm : MORE_COPY.runRealConfirm}
-            disabledReason={isRerun ? rerun.reason : runRealReason}
-            onConfirm={() => void act(isRerun ? rerun.start : runReal)}
-            onCancel={cancel}
-          />
-        </div>
-      </Callout>
-    );
+      ),
+    };
   })();
 
   return (
@@ -300,8 +322,8 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
       {confirm || problem ? (
         <div className="absolute top-full right-0 z-20 mt-2 flex w-inspector-min max-w-full flex-col gap-2 rounded-md p-2 elev-3">
           {confirm ? (
-            <div data-testid="more-confirm" data-kind={panel?.kind}>
-              {confirm}
+            <div role="group" aria-label={confirm.title} data-testid="more-confirm" data-kind={panel?.kind}>
+              {confirm.body}
             </div>
           ) : null}
           {problem ? (
