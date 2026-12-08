@@ -728,6 +728,49 @@ test.describe("design gallery", () => {
     await expect(page.getByTestId("step-add-gallery-add-step-true")).toBeFocused();
   });
 
+  // Story 10.1: the brick card and the filter chip, each in every state.
+  test("shows the brick card and filter chip in every state, the selected card lit, and passes axe and the tells check", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery-bricks")).toBeVisible();
+    const cells = await page.locator("[data-bricks-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    const states = (component: string, list: string[]) => list.map((state) => `gallery-bricks-${component}-${state}`);
+    expect(cells).toEqual([
+      ...states("brick-card", [
+        "on",
+        "needs-setup",
+        "off",
+        "selected",
+        "experimental",
+        "busy",
+        "review-added",
+        "review-removed",
+        "author",
+        "app",
+        "imported",
+        "long",
+      ]),
+      ...states("filter-chip", ["group"]),
+    ]);
+
+    const selected = page.getByTestId("gallery-bricks-brick-card-selected").locator("[data-slot=brick-card]");
+    await expect(selected).toHaveAttribute("data-selected", "true");
+    const lit = await selected.evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(lit).toContain("rgb(211, 215, 220)");
+    await expect(page.getByTestId("gallery-bricks-brick-card-needs-setup")).toContainText("Needs setup");
+    const chip = page.getByTestId("gallery-bricks-filter-chip-group").getByRole("button", { name: "Money" });
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page }).include("[data-testid=gallery-bricks]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const serious = axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+    expect(
+      serious.map((v) => v.id),
+      JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
+    ).toEqual([]);
+    expect(await measureTells(page, "[data-testid=gallery-bricks]")).toEqual([]);
+  });
+
   // The JetBrains Mono stack is pinned by test/legacy-colour-aliases.node.test.ts.
   test("legacy text keeps its Inter stack, and the legacy page stays same-origin", async ({ page }) => {
     const requests: string[] = [];

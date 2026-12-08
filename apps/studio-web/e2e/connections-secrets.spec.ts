@@ -29,6 +29,8 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     // 3. Enable `core-auth` in Bricks view (declares BETTER_AUTH_SECRET)
     await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
+    // Story 10.1: the catalog is its own tab.
+    await page.getByRole("tab", { name: /^Catalog/ }).click();
     await page.getByTestId("catalog-brick-enable-core-auth").click();
     await page.getByTestId("brick-enable-confirm").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");

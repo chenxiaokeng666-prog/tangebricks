@@ -107,7 +107,7 @@ export type StudioOrgRole = "owner" | "admin" | "builder" | "viewer";
 
 export type BrickMaturity = "production" | "beta" | "experimental";
 
-export type BrickCategory = "identity" | "billing" | "data" | "automation" | "communication" | "ai" | "developer" | "governance";
+type BrickCategory = "identity" | "billing" | "data" | "automation" | "communication" | "ai" | "developer" | "governance";
 
 export type CatalogSettingDefinition =
   | {

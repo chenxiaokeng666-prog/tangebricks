@@ -35,11 +35,13 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     // 1. Enable bricks (`core-auth`, `credit-wallet` auto-enabling `multi-workspace`, `dynamic-entities`, `omnichannel-outbound`) and configure settings
     await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
+    // Story 10.1: the catalog is its own tab.
+    await page.getByRole("tab", { name: /^Catalog/ }).click();
 
     // Enable `core-auth` (also sets identity to `core-auth`)
     await page.getByTestId("catalog-brick-enable-core-auth").click();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-core-auth")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-core-auth")).not.toHaveAttribute("data-state", "off");
 
     // Enable `credit-wallet` -> Dependency Preview auto-enables `multi-workspace` (`workspace-context`)
     await page.getByTestId("catalog-brick-enable-credit-wallet").click();
@@ -47,19 +49,21 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("brick-enable-requires")).toContainText("Also turns on: multi-workspace (required)");
     await expect(page.getByTestId("brick-enable-req-multi-workspace")).toContainText("provides workspace-context");
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-multi-workspace")).toBeVisible();
-    await expect(page.getByTestId("enabled-brick-card-credit-wallet")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-multi-workspace")).not.toHaveAttribute("data-state", "off");
+    await expect(page.getByTestId("catalog-brick-card-credit-wallet")).not.toHaveAttribute("data-state", "off");
 
     // Enable `dynamic-entities`
     await page.getByTestId("catalog-brick-enable-dynamic-entities").click();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-dynamic-entities")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-dynamic-entities")).not.toHaveAttribute("data-state", "off");
 
     // Enable `omnichannel-outbound`
     await page.getByTestId("catalog-brick-enable-omnichannel-outbound").click();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-omnichannel-outbound")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-omnichannel-outbound")).not.toHaveAttribute("data-state", "off");
 
+    // Story 10.1: the project's bricks are the In your app tab.
+    await page.getByRole("tab", { name: /^In your app/ }).click();
     // Configure `credit-wallet` settings via Right Dock Inspector form (`creditsPerUnit = 25`, `minOrderAmount = 100`)
     await page.getByTestId("enabled-brick-card-credit-wallet").click();
     await expect(page.getByTestId("inspector-brick-detail")).toBeVisible();
