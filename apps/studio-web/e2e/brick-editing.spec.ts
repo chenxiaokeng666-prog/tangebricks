@@ -162,10 +162,14 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await page.getByTestId("enabled-brick-card-rbac-policy").click();
     await expect(page.getByTestId("setting-toggle-allowCustomRoles")).toHaveAttribute("aria-checked", "false");
 
-    // 9. Turn off scripting-sandbox via Disable modal and verify removal
+    // 9. Turn off scripting-sandbox via the turn-off sheet (story 10.3) and its inline confirm step, and verify removal
     await page.getByTestId("enabled-brick-disable-scripting-sandbox").click();
-    await expect(page.getByTestId("brick-disable-modal")).toBeVisible();
+    await expect(page.getByTestId("brick-disable-sheet")).toBeAttached();
     await page.getByTestId("brick-disable-confirm").click();
+    await page
+      .locator("[data-slot=sheet-confirm]")
+      .getByRole("button", { name: /^Turn off/ })
+      .click();
     await expect(page.getByTestId("enabled-brick-card-scripting-sandbox")).toHaveCount(0);
   });
 });

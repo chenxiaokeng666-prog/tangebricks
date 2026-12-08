@@ -186,15 +186,16 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
 
     render(<StudioApp />);
 
-    // Clicking Turn off on multi-workspace warns that credit-wallet and subscription-plans depend on workspace-context
+    // Clicking Turn off on multi-workspace opens the turn-off sheet (story 10.3): credit-wallet needs workspace-context
     fireEvent.click(screen.getByTestId("enabled-brick-disable-multi-workspace"));
-    expect(screen.getByTestId("brick-disable-modal")).toBeDefined();
-    expect(screen.getByTestId("brick-disable-dep-credit-wallet").textContent).toContain("requires workspace-context");
+    expect(screen.getByTestId("brick-disable-sheet")).toBeDefined();
+    expect(screen.getByTestId("brick-disable-dep-credit-wallet").textContent).toContain("Needs workspace-context");
     fireEvent.click(screen.getByTestId("brick-disable-cancel"));
 
-    // Clicking Turn off on credit-wallet warns that Checkout Flow (wf-checkout) uses credit-wallet.debit
+    // Clicking Turn off on credit-wallet says Checkout Flow uses its Debit Wallet step
     fireEvent.click(screen.getByTestId("enabled-brick-disable-credit-wallet"));
-    expect(screen.getByTestId("brick-disable-wf-wf-checkout").textContent).toContain("Checkout Flow (wf-checkout): nodes [n2]");
+    expect(screen.getByTestId("brick-disable-wf-wf-checkout").textContent).toContain("Checkout Flow");
+    expect(screen.getByTestId("brick-disable-wf-wf-checkout").textContent).toContain("Step: Debit Wallet");
   });
 
   it("4. renders auto-generated Inspector forms for 3 distinct brick settings shapes (integer + slider, enum select, boolean switch), validates live, and dispatches configure_brick + bind_secret_ref", async () => {

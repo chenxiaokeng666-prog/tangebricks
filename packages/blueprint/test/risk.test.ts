@@ -243,3 +243,36 @@ describe("Story 10.2: a turn-on batch is classified as one", () => {
     expect(classifyApplyRisk([{ opId: "e1", type: "enable_brick", brickId: "cron-alarms", config: {} }]).risky).toBe(false);
   });
 });
+
+// Story 10.3: Studio's turn-off sheet commits the identity reset, every brick that needs the brick and the brick as one
+// batch. remove_brick is destructive, so the AD-V8 gate makes an agent token's turn-off batch a proposal whatever it
+// removes; a money brick in the batch (turned off itself, or because it needs the brick) is named as a money change too.
+describe("Story 10.3: a turn-off batch is classified as one", () => {
+  test("any turn-off batch needs a proposal for an agent; one that removes a money brick says so", () => {
+    const plain = classifyApplyRisk([{ opId: "r1", type: "remove_brick", brickId: "cron-alarms" }]);
+    expect(plain).toEqual({ risky: true, reasons: ["destructive: remove_brick:cron-alarms"] });
+
+    // Turning off multi-workspace turns off the wallet that needs it.
+    const wallet = classifyApplyRisk([
+      { opId: "r1", type: "remove_brick", brickId: "credit-wallet" },
+      { opId: "r2", type: "remove_brick", brickId: "multi-workspace" },
+    ]);
+    expect(wallet.risky).toBe(true);
+    expect(wallet.reasons).toEqual([
+      "money setting: remove_brick:credit-wallet",
+      "destructive: remove_brick:credit-wallet",
+      "destructive: remove_brick:multi-workspace",
+    ]);
+
+    // A brick whose step a money workflow uses: still a proposal, with the identity reset in the same batch.
+    const used = classifyApplyRisk(
+      [
+        { opId: "i1", type: "set_identity", identity: "stub" },
+        { opId: "r1", type: "remove_brick", brickId: "dynamic-entities" },
+      ],
+      { currentState: moneyState },
+    );
+    expect(used.risky).toBe(true);
+    expect(used.reasons).toContain("destructive: remove_brick:dynamic-entities");
+  });
+});
