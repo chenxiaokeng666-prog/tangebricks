@@ -32,3 +32,48 @@ export const CANVAS_BAR_COPY = {
     offline: "Offline",
   },
 } as const;
+
+// Story 9.10 (R11; EXPERIENCE.md Workflows "Zoom cluster and minimap float bottom-left"): the canvas dock.
+export const CANVAS_DOCK_COPY = {
+  label: "View",
+  zoomOut: "Zoom out",
+  zoomIn: "Zoom in",
+  fit: "Fit the view",
+  fitKey: "F",
+  zoomLevel: (percent: number) => `${percent}%`,
+  zoomLevelLabel: (percent: number) => `Zoom ${percent}%`,
+  zoomInMax: "This is the closest zoom.",
+  zoomOutMin: "This is the farthest zoom.",
+  minimap: "Map of the workflow",
+} as const;
+
+// Story 9.10 (R11; WCAG 2.5.7): 'Connect to…', the keyboard's way to wire steps, and a wire's Remove.
+export const CONNECT_COPY = {
+  title: (step: string) => `Connect ${step} to…`,
+  body: "Pick the step this output feeds. The arrow keys move through the steps; Enter connects.",
+  outputs: "Output",
+  targets: "Steps",
+  noTargets: "No other step can take this wire yet. Add a step first.",
+  target: (step: string, port?: string) => (port ? `${step}: ${port}` : step),
+  wires: "Wires from this output",
+  noWires: "Nothing is connected to this output yet.",
+  removeWire: (to: string) => `Remove the wire to ${to}`,
+  remove: "Remove",
+  close: "Close",
+  // Why a step can't take this output's wire, in the steps' names (never ids or port ids).
+  cantSelf: "A step can't feed itself.",
+  cantTrigger: (to: string) => `${to} starts the workflow, so it takes no wires.`,
+  cantPort: (to: string) => `${to} has no input for this output.`,
+  cantType: (to: string, gives: string, takes: string) => `${to} takes ${takes} data, and this output gives ${gives}.`,
+  cantDuplicate: (from: string, to: string) => `${from} is already connected to ${to}.`,
+  cantCycle: (from: string, to: string) => `${to} already leads back to ${from}, so this wire would make a loop.`,
+  cantOther: (to: string) => `${to} can't take this wire.`,
+  // What happened, said inside the dialog (role=status or role=alert).
+  removed: (to: string) => `Removed the wire to ${to}. Ctrl+Z puts it back.`,
+  stale: "This workflow changed elsewhere. The list is up to date now; try again.",
+  failed: (problem: string) => `That didn't save. ${problem}`,
+} as const;
+
+export const WIRE_COPY = {
+  remove: (from: string, to: string) => `Remove the wire from ${from} to ${to}`,
+} as const;

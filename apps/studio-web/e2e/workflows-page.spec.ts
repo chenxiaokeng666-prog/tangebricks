@@ -842,6 +842,215 @@ test.describe("Workflows page (story 9.1)", () => {
     await atRevision(rev);
   });
 
+  test("story 9.10: builds trigger, If and a step, rewires, reorders, deletes and undoes, and fits the view with the keyboard only; a selected wire has Remove; axe and the tells check pass", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    await page.getByTestId("sidebar-item-workflows").click();
+    await page.getByTestId("workflows-empty").getByRole("button", { name: "New workflow" }).click();
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-workflow-1");
+    const chip = page.getByTestId("env-chip");
+    let rev = await revision(page);
+    const atRevision = (n: number) => expect(chip).toHaveAttribute("data-current-revision", `r${n}`);
+
+    // Build: the trigger with Enter on its kind; an If at the trigger's '+'; a step on the If's yes output.
+    await page.getByTestId("trigger-chooser-kind-webhook").focus();
+    await page.keyboard.press("Enter");
+    await atRevision((rev += 1));
+    const trigger = page.getByTestId("canvas-node-trigger");
+    await trigger.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("if condition");
+    await page.keyboard.press("Enter");
+    await atRevision((rev += 1));
+    const ifStep = page.getByTestId("canvas-node-node-if-2");
+    await expect(ifStep).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("step-add-node-if-2-true")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("format template");
+    await page.keyboard.press("Enter");
+    await atRevision((rev += 1));
+    const format = page.getByTestId("canvas-node-node-format-template-3");
+    await expect(format).toBeFocused();
+    await expect(page.getByTestId("rf__edge-e-node-if-2-true-node-format-template-3-in")).toHaveCount(1);
+
+    // Rewire with 'Connect to…' (C): on the If's yes output, Remove the wire to the step; then on its no output, connect it.
+    await ifStep.focus();
+    await page.keyboard.press("c");
+    const connect = page.getByRole("dialog", { name: /^Connect .+ to…$/ });
+    await expect(connect).toBeVisible();
+    await page.keyboard.press("Shift+Tab");
+    const yes = connect.getByRole("radio", { name: "yes" });
+    while (!(await yes.isChecked())) await page.keyboard.press("ArrowRight");
+    const removeYes = connect.getByTestId("connect-wire-remove-e-node-if-2-true-node-format-template-3-in");
+    await removeYes.focus();
+    await page.keyboard.press("Enter");
+    await atRevision((rev += 1));
+    await expect(removeYes).toHaveCount(0);
+    // Said inside the dialog.
+    await expect(connect.getByRole("status")).toHaveText(/^Removed the wire to /);
+    const target = connect.getByTestId("connect-to-option-node-format-template-3-in");
+    await expect(target).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("ArrowRight");
+    await expect(connect.getByRole("radio", { name: "no" })).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(target).toBeFocused();
+    // The dialog passes axe and the tells check.
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const connectAxe = await new AxeBuilder({ page }).include("[data-slot=dialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(connectAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-slot=dialog]")).toEqual([]);
+    // (The tells check moves focus to measure the rings; back on the step that can take the wire.)
+    await target.focus();
+    await page.keyboard.press("Enter");
+    await atRevision((rev += 1));
+    await expect(connect).toHaveCount(0);
+    await expect(ifStep).toBeFocused();
+    await expect(page.getByTestId("rf__edge-e-node-if-2-false-node-format-template-3-in")).toHaveCount(1);
+    await expect(page.getByTestId("rf__edge-e-node-if-2-true-node-format-template-3-in")).toHaveCount(0);
+    // One Ctrl+Z undoes the new wire, the next brings back the removed one; Ctrl+Shift+Z redoes both.
+    const noWire = page.getByTestId("rf__edge-e-node-if-2-false-node-format-template-3-in");
+    const yesWire = page.getByTestId("rf__edge-e-node-if-2-true-node-format-template-3-in");
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(noWire).toHaveCount(0);
+    await expect(yesWire).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(yesWire).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await atRevision((rev += 1));
+    await expect(yesWire).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await atRevision((rev += 1));
+    await expect(noWire).toHaveCount(1);
+    await expect(yesWire).toHaveCount(0);
+
+    // Reorder: select the step (Space), then More's Move step up swaps it with the If, in one revision; Tab follows.
+    const order = () => page.locator("[aria-roledescription=step]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(await order()).toEqual(["canvas-node-trigger", "canvas-node-node-if-2", "canvas-node-node-format-template-3"]);
+    await format.focus();
+    await page.keyboard.press("Space");
+    await expect(format).toHaveAttribute("data-selected", "true");
+    await page.getByTestId("workflow-more-button").focus();
+    await page.keyboard.press("Enter");
+    const more = page.getByRole("menu");
+    await expect(more).toBeVisible();
+    await more.getByTestId("more-move-up").focus();
+    await page.keyboard.press("Enter");
+    await atRevision((rev += 1));
+    await expect.poll(order).toEqual(["canvas-node-trigger", "canvas-node-node-format-template-3", "canvas-node-node-if-2"]);
+    // One Ctrl+Z puts it back.
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect.poll(order).toEqual(["canvas-node-trigger", "canvas-node-node-if-2", "canvas-node-node-format-template-3"]);
+
+    // Delete removes the step with the toast's Undo; one Ctrl+Z brings it back.
+    await format.focus();
+    await page.keyboard.press("Delete");
+    await atRevision((rev += 1));
+    const toastCard = page.getByTestId("canvas-undo-toast");
+    await expect(toastCard).toBeVisible();
+    await expect(toastCard).toContainText(/^Deleted /);
+    expect(await measureTells(page, "[data-testid=canvas-undo-toast]")).toEqual([]);
+    await expect(format).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(format).toBeVisible();
+    await expect(toastCard).toHaveCount(0);
+
+    // The zoom cluster floats bottom-left; zoom out from the keyboard, then F fits the view again.
+    const dock = page.getByTestId("canvas-dock");
+    const canvasEl = page.getByTestId("workflow-reactflow-canvas");
+    const canvasBox = (await canvasEl.boundingBox())!;
+    const dockBox = (await dock.boundingBox())!;
+    expect(dockBox.x - canvasBox.x).toBeLessThan(40);
+    expect(canvasBox.y + canvasBox.height - (dockBox.y + dockBox.height)).toBeLessThan(40);
+    const level = page.getByTestId("canvas-zoom-level");
+    await page.getByTestId("canvas-zoom-out").focus();
+    await page.keyboard.press("f");
+    // Fit glides for 150ms; read the level once it has settled.
+    let fitted = "";
+    await expect
+      .poll(async () => {
+        const now = (await level.textContent()) ?? "";
+        const settled = now === fitted;
+        fitted = now;
+        return settled;
+      })
+      .toBe(true);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await expect(level).not.toHaveText(fitted);
+    expect(await measureTells(page, "[data-testid=canvas-dock]")).toEqual([]);
+    await page.getByTestId("canvas-zoom-out").focus();
+    await page.keyboard.press("f");
+    await expect(level).toHaveText(fitted);
+
+    // A selected wire has a Remove control (the pointer's way); Ctrl+Z restores the wire.
+    const wire = page.getByTestId("rf__edge-e-trigger-out-node-if-2-in");
+    // The wire runs straight down from the trigger to the If: press its middle.
+    const from = (await trigger.boundingBox())!;
+    const to = (await ifStep.boundingBox())!;
+    await page.mouse.click(from.x + from.width / 2, (from.y + from.height + to.y) / 2);
+    const remove = page.getByTestId("wire-remove-e-trigger-out-node-if-2-in");
+    await expect(remove).toBeVisible();
+    await expect(remove).toHaveAccessibleName(/^Remove the wire from .+ to .+$/);
+    await remove.click();
+    await atRevision((rev += 1));
+    await expect(wire).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(wire).toHaveCount(1);
+
+    // Focus is never hidden under the floating header: with the trigger panned under it, moving to it from the keyboard
+    // pans it clear.
+    const bar = (await page.getByTestId("workflow-bar").boundingBox())!;
+    const before = (await trigger.boundingBox())!;
+    const grabX = canvasBox.x + canvasBox.width - 60;
+    const grabY = canvasBox.y + canvasBox.height - 60;
+    await page.mouse.move(grabX, grabY);
+    await page.mouse.down();
+    await page.mouse.move(grabX, grabY - (before.y - bar.y) - 6, { steps: 8 });
+    await page.mouse.up();
+    expect((await trigger.boundingBox())!.y).toBeLessThan(bar.y + bar.height);
+    await ifStep.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(trigger).toBeFocused();
+    await expect.poll(async () => (await trigger.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+
+    // Axe on the whole canvas with the inspector open, then the step picker, then the runs drawer.
+    const pageAxe = async () => {
+      const result = await new AxeBuilder({ page }).include("[data-testid=workflows-page]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      const serious = result.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+      expect(
+        serious.map((v) => v.id),
+        JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
+      ).toEqual([]);
+    };
+    await ifStep.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-slot=inspector]")).toBeFocused();
+    await pageAxe();
+    await format.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("step-picker")).toBeVisible();
+    await pageAxe();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("step-picker")).toHaveCount(0);
+    await page.getByTestId("workflow-runs-button").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("runs-drawer")).toBeVisible();
+    await pageAxe();
+  });
+
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {
     await signIn(page, "alice@example.com", "password12345");
     await page.goto("/p/acme-saas/workflows/wf-gone");

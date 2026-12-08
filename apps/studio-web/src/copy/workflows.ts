@@ -360,4 +360,36 @@ export const MORE_COPY = {
   busy: "Another change is still saving.",
   errorTitle: "That didn't work.",
   dismiss: "Dismiss",
+  // Story 9.10 (R11; WCAG 2.5.7): step order has menu actions. The order is the canvas's reading order.
+  moveUp: "Move step up",
+  moveDown: "Move step down",
+  moveHelp: "Swaps its place with the step before or after it on the canvas.",
+  moveNothing: "Select a step to move.",
+  moveFirst: "This step is already first.",
+  moveLast: "This step is already last.",
+  moveSummary: (step: string, direction: "up" | "down") => `Move ${step} ${direction}`,
+  moveStale: "This workflow changed. Move the step again.",
+} as const;
+
+// Story 9.10 (R11): what the canvas's keyboard and wire changes say: the delete toast, a stale change, a connection.
+export const CANVAS_EDIT_COPY = {
+  deleted: (names: string[]) => (names.length === 1 ? `Deleted ${names[0]}` : `Deleted ${names.length} steps`),
+  disconnected: (n: number) => (n === 1 ? "Removed 1 wire" : `Removed ${n} wires`),
+  deletedBoth: (steps: number, wires: number) => `Deleted ${steps === 1 ? "1 step" : `${steps} steps`} and ${wires === 1 ? "1 wire" : `${wires} wires`}`,
+  deleteSummary: (steps: number, wires: number) =>
+    steps === 0
+      ? wires === 1
+        ? "Remove 1 wire"
+        : `Remove ${wires} wires`
+      : wires === 0
+        ? steps === 1
+          ? "Delete 1 step"
+          : `Delete ${steps} steps`
+        : `Delete ${steps} steps and ${wires} wires`,
+  connectSummary: (from: string, to: string) => `Connect ${from} to ${to}`,
+  connected: (from: string, to: string) => `Connected ${from} to ${to}`,
+  removedWire: (from: string, to: string) => `Removed the wire from ${from} to ${to}`,
+  stale: "This workflow changed. Try again on the latest version.",
+  undo: "Undo",
+  undoBusy: "Saving a change. Undo is back in a moment.",
 } as const;

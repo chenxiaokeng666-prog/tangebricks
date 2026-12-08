@@ -15,6 +15,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { CanvasBar, CanvasBarDivider, CanvasBarFact, CanvasReadOnly, CanvasSaveStatus, CanvasSwitcher } from "../../ui/canvas/canvas-bar.tsx";
 import type { CanvasSaveState } from "../../ui/canvas/canvas-bar.tsx";
+import { ZoomCluster } from "../../ui/canvas/canvas-dock.tsx";
+import { ConnectDialog } from "../../ui/canvas/connect-dialog.tsx";
+import { Button } from "../../ui/button.tsx";
 import { StepCard } from "../../ui/canvas/step-card.tsx";
 import type { StepCardProps } from "../../ui/canvas/step-card.tsx";
 import { StepPicker } from "../../ui/canvas/step-picker.tsx";
@@ -157,6 +160,54 @@ function SwitcherDemo({ state, readOnly }: { state: CanvasSaveState; readOnly?: 
   );
 }
 
+/** Story 9.10: the zoom cluster, zooming a sample level in steps of 25%. */
+function ZoomDemo({ start }: { start: number }) {
+  const [zoom, setZoom] = useState(start);
+  return (
+    <ZoomCluster
+      zoom={zoom}
+      onZoomIn={() => setZoom((z) => Math.min(2, z + 0.25))}
+      onZoomOut={() => setZoom((z) => Math.max(0.25, z - 0.25))}
+      onFit={() => setZoom(1)}
+      zoomInDisabledReason={zoom >= 2 ? "This is the closest zoom." : null}
+      zoomOutDisabledReason={zoom <= 0.25 ? "This is the farthest zoom." : null}
+    />
+  );
+}
+
+/** Story 9.10: 'Connect to…' for an If: its two outputs, the steps they can feed (one can't, with the reason), its wires. */
+function ConnectDemo() {
+  const [open, setOpen] = useState(false);
+  const [output, setOutput] = useState("true");
+  const [wires, setWires] = useState([{ edgeId: "gallery-wire", to: "Send message" }]);
+  return (
+    <>
+      <Button data-testid="gallery-connect-open" onClick={() => setOpen(true)}>
+        Connect If balance is low to…
+      </Button>
+      <ConnectDialog
+        open={open}
+        onOpenChange={setOpen}
+        stepName="If balance is low"
+        outputs={[
+          { id: "true", label: "yes" },
+          { id: "false", label: "no" },
+        ]}
+        output={output}
+        onOutputChange={setOutput}
+        targets={[
+          { stepId: "gallery-send", port: "in", name: "Send message", reason: "Send message's input is already connected." },
+          { stepId: "gallery-wait", port: "in", name: "Wait a day" },
+          { stepId: "gallery-credits", port: "in", name: "Add credits" },
+        ]}
+        wires={output === "true" ? wires : []}
+        onConnect={() => setOpen(false)}
+        onRemoveWire={(edgeId) => setWires((list) => list.filter((w) => w.edgeId !== edgeId))}
+      />
+    </>
+  );
+}
+
 export function CanvasGallery() {
   return (
     <section aria-labelledby="gallery-canvas-heading" data-testid="gallery-canvas" className="mt-10">
@@ -164,7 +215,7 @@ export function CanvasGallery() {
         Canvas
       </h2>
       <p className="mt-1 type-caption text-text-secondary">
-        The step card and the floating bar. The selected step is the one brand moment: lit, over a pool of light.
+        The step card, the floating bar, the zoom cluster and Connect to…. The selected step is the one brand moment: lit, over a pool of light.
       </p>
 
       <div className="mt-4 grid grid-cols-3 gap-x-6 gap-y-4 rounded-md p-8 elev-1">
@@ -265,6 +316,18 @@ export function CanvasGallery() {
         </State>
         <State component="canvas-bar" state="read-only" label="Read only (viewer)">
           <SwitcherDemo state="saved" readOnly />
+        </State>
+      </div>
+
+      <div className="mt-6 grid grid-cols-3 gap-4 rounded-md p-6 elev-1">
+        <State component="zoom-cluster" state="default" label="Zoom cluster (bottom-left; F fits)">
+          <ZoomDemo start={1} />
+        </State>
+        <State component="zoom-cluster" state="closest" label="At the closest zoom: zoom in says why">
+          <ZoomDemo start={2} />
+        </State>
+        <State component="connect-dialog" state="open" label="Connect to… (C on a step)">
+          <ConnectDemo />
         </State>
       </div>
     </section>

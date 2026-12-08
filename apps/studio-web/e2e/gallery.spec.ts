@@ -694,6 +694,9 @@ test.describe("design gallery", () => {
         "add-step",
       ]),
       ...states("canvas-bar", ["saved", "saving", "offline", "read-only"]),
+      // Story 9.10: the zoom cluster and 'Connect to…'.
+      ...states("zoom-cluster", ["default", "closest"]),
+      ...states("connect-dialog", ["open"]),
     ]);
 
     const selected = page.getByTestId("gallery-canvas-step-card-selected").locator("[aria-roledescription=step]");
@@ -731,6 +734,20 @@ test.describe("design gallery", () => {
     await page.keyboard.press("Escape");
     await expect(picker).toHaveCount(0);
     await expect(page.getByTestId("step-add-gallery-add-step-true")).toBeFocused();
+
+    // Story 9.10: 'Connect to…' opens on the first step that can take the wire; the arrows move; it passes axe and tells.
+    await page.getByTestId("gallery-connect-open").click();
+    const connect = page.getByRole("dialog", { name: "Connect If balance is low to…" });
+    await expect(connect).toBeVisible();
+    await expect(connect.getByTestId("connect-to-option-gallery-wait-in")).toBeFocused();
+    await expect(connect.getByTestId("connect-to-option-gallery-send-in")).toBeDisabled();
+    await page.keyboard.press("ArrowDown");
+    await expect(connect.getByTestId("connect-to-option-gallery-credits-in")).toBeFocused();
+    const connectAxe = await new AxeBuilder({ page }).include("[data-slot=dialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(connectAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-slot=dialog]")).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(connect).toHaveCount(0);
   });
 
   // Story 10.1: the brick card and the filter chip, each in every state.

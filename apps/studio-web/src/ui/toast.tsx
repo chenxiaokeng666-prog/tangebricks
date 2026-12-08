@@ -42,6 +42,8 @@ export interface ToastOptions {
    * Link); `dismiss` closes the toast. Such a toast stays until dismissed (its close button, or `dismiss`).
    */
   action?: (dismiss: () => void) => ReactNode;
+  /** The card's `data-testid` (story 9.10: the canvas's delete toast keeps its id). */
+  testId?: string;
 }
 
 /** The Toaster: render it once, at the app root (or in the gallery). */
@@ -62,11 +64,20 @@ export function Toaster() {
   );
 }
 
-function ToastCard({ id, message, description, undo, undoLabel = "Undo", tone = "success", action }: ToastOptions & { id: string | number; message: string }) {
+function ToastCard({
+  id,
+  message,
+  description,
+  undo,
+  undoLabel = "Undo",
+  tone = "success",
+  action,
+  testId,
+}: ToastOptions & { id: string | number; message: string }) {
   const Icon = tone === "error" ? WarningOctagonIcon : CheckCircleIcon;
   return (
     <div className="w-full">
-      <div data-slot="toast" className="flex w-full min-w-0 items-start gap-3 rounded-md py-3 pr-2 pl-3 elev-3">
+      <div data-slot="toast" data-testid={testId} className="flex w-full min-w-0 items-start gap-3 rounded-md py-3 pr-2 pl-3 elev-3">
         <Icon size={16} aria-hidden="true" className={cn("mt-0.5 shrink-0", tone === "error" ? "text-status-danger" : "text-status-ok")} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="type-body text-text-primary">{message}</p>
