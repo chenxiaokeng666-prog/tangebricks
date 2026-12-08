@@ -134,7 +134,10 @@ export const STEP_PICKER_COPY = {
 // described, never sent; "Not sent" and "Sent for real" must never look alike.
 export const STEP_TEST_COPY = {
   heading: "Test this step",
-  intro: "Runs this step on its own with the input below. A brick step is checked and shows what it would do; nothing is sent.",
+  intro: "Runs this step on its own with the input below. A brick step is checked and shows what it would do, and is not sent.",
+  sendsForReal: "This step reaches outside Studio: testing it really sends the request.",
+  sendRequest: "Send test request",
+  stale: "This step's settings changed since that test run. Test it again to see the new result.",
   input: {
     label: "Input",
     sample: "Sample",
@@ -185,11 +188,12 @@ export const STEP_TEST_COPY = {
     retries: (n: number) => (n === 1 ? "1 retry" : `${n} retries`),
     truncated: "The recorded input or output is cut short at 16 KB.",
     failed: "The step failed",
+    failedBody: "It stopped with an error. Details shows what it reported.",
     input: "Recorded input",
     output: "Recorded output",
     rerun: "Rerun from this step",
     rerunHelp: "Runs the workflow again from this step, reusing the recorded output of the steps before it.",
-    testRun: "This was a test run: its brick steps weren't sent, so there's nothing real to rerun from. Run the workflow instead.",
+    testRun: "A test run can't be rerun. Start a new test from Test.",
     busy: "A run is already in progress.",
     resolvedBy: (runId: string) => `Resolved by retry ${runId}`,
   },
@@ -210,6 +214,7 @@ export const WORKFLOW_TEST_COPY = {
   duringCompare: "Exit compare to test the workflow.",
   busy: "A test is already running.",
   passed: "The test passed.",
+  sentCount: (n: number) => (n === 1 ? "1 step was sent for real" : `${n} steps were sent for real`),
   failed: "The test failed.",
   nothingLeft: "Nothing left Studio during this test.",
   notSent: "Not sent",

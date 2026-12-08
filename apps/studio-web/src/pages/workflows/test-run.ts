@@ -1,5 +1,7 @@
 import type { PinnedNodeOutputRecord, TestStepResponse, TestStepStructuredError, WorkflowRunApiResponse } from "../../api.ts";
-import type { WorkflowDefinition } from "../../types.ts";
+import { isDryOutput } from "../../dry-output.ts";
+import { DEFAULT_CATALOG, getCatalogNodeDefinition } from "../../types.ts";
+import type { CatalogBrickManifest, WorkflowDefinition } from "../../types.ts";
 import type { StepRunMark } from "../../ui/canvas/step-card.tsx";
 
 // Story 9.7 (R6, R7; story 9.2's server contract): what the Test tab and the header's Test read from a step test or a
@@ -22,9 +24,39 @@ function isDry(value: unknown): boolean {
   return isRecord(value) && value.sent === false && value.mode === "dry";
 }
 
-/** The same rule as the runtime's `isDryRunOutput`: the value, or its `out`, is a dry step's output. */
-export function isDryOutput(value: unknown): boolean {
-  return isDry(value) || (isRecord(value) && isDry(value.out));
+export { isDryOutput };
+
+/**
+ * Whether testing this step really reaches outside Studio (the runtime's isExternalStep): an HTTP request, an app
+ * operation, or a step that writes. A brick action is the exception: Studio tests it without sending (story 9.2).
+ */
+export function reachesOutside(
+  nodeType: string,
+  catalog: Record<string, CatalogBrickManifest> | null | undefined,
+  integrations?: Parameters<typeof getCatalogNodeDefinition>[2],
+): boolean {
+  if (nodeType === "core.http_request" || nodeType === "integration.operation" || nodeType.startsWith("int:")) return true;
+  const bricks = catalog ?? DEFAULT_CATALOG;
+  if (Object.values(bricks).some((brick) => (brick.nodes ?? []).some((n) => n.type === nodeType))) return false;
+  const def = getCatalogNodeDefinition(nodeType, bricks, integrations);
+  // An unknown type falls back to a guess; only a known definition says it writes.
+  return def.type === nodeType && def.executor !== nodeType && def.sideEffects === "write";
+}
+
+function sortedJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) : v,
+  );
+}
+
+/** Whether a step's settings differ from the ones the last test run used (`snapshot`, their JSON then). */
+export function settingsChanged(config: Record<string, unknown>, snapshot: string | undefined): boolean {
+  if (snapshot === undefined) return false;
+  try {
+    return sortedJson(config) !== sortedJson(JSON.parse(snapshot));
+  } catch {
+    return true;
+  }
 }
 
 /** A dry output's preview, or null for any other output. */
@@ -108,7 +140,8 @@ export interface PinSources {
 export function pinnedOutputOf(pins: PinSources, workflowId: string, nodeId: string): { pinned: boolean; output: unknown } {
   const record = pins.pinnedOutputsByWorkflow[workflowId]?.[nodeId];
   if (record) return { pinned: true, output: record.output };
-  const flat = pins.pinnedStepOutputs[`${workflowId}:${nodeId}`] ?? pins.pinnedStepOutputs[nodeId];
+  // Only this workflow's key: a bare step id may be another workflow's step.
+  const flat = pins.pinnedStepOutputs[`${workflowId}:${nodeId}`];
   return flat !== undefined ? { pinned: true, output: flat } : { pinned: false, output: undefined };
 }
 
@@ -164,13 +197,23 @@ function plainError(message: string): TestStepStructuredError {
   return { message, whatHappened: message, why: "", whatToDo: "" };
 }
 
-export function stepResultView(stepResult: TestStepResponse | null, lastRun: WorkflowRunApiResponse | null, nodeId: string): StepResultView | null {
+/**
+ * `external`: the step reaches outside Studio when it runs (reachesOutside). Its own test then really sent it, unless it
+ * came back dry.
+ */
+export function stepResultView(
+  stepResult: TestStepResponse | null,
+  lastRun: WorkflowRunApiResponse | null,
+  nodeId: string,
+  external = false,
+): StepResultView | null {
   if (stepResult) {
+    const dry = stepResult.mode === "dry" || isDryOutput(stepResult.output);
     return {
       origin: "step",
       status: stepResult.status,
-      dry: stepResult.mode === "dry" || isDryOutput(stepResult.output),
-      sentForReal: false,
+      dry,
+      sentForReal: external && !dry,
       notRun: false,
       durationMs: stepResult.durationMs,
       output: stepResult.output,

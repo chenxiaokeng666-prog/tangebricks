@@ -26,7 +26,9 @@ import {
   parsePreview,
   pinnedOutputOf,
   prettyPreview,
+  reachesOutside,
   readJson,
+  settingsChanged,
   stepResultView,
 } from "./test-run.ts";
 import type { InputSource, ResultRow, StepResultView } from "./test-run.ts";
@@ -43,9 +45,15 @@ function refusal(res: { error: string; code?: string }): { text: string; details
   return res.code ? { text: errorText(res.code), details: `${res.code}: ${res.error}` } : { text: res.error };
 }
 
-function Section({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
+/** `focusable`: a tab stop of its own, so a result with no control in it is still reached by keyboard. */
+function Section({ title, children, testId, focusable = false }: { title: string; children: ReactNode; testId?: string; focusable?: boolean }) {
   return (
-    <section data-testid={testId} aria-label={title} className="flex min-w-0 flex-col gap-3 border-t border-border-1 pt-4 first:border-t-0 first:pt-0">
+    <section
+      data-testid={testId}
+      aria-label={title}
+      {...(focusable ? { tabIndex: 0 } : {})}
+      className="flex min-w-0 flex-col gap-3 border-t border-border-1 pt-4 first:border-t-0 first:pt-0"
+    >
       <h3 className="type-caption text-text-muted">{title}</h3>
       {children}
     </section>
@@ -57,7 +65,7 @@ const RESULT_STATUS: Record<StepResultView["status"], Status> = { succeeded: "ok
 function ErrorCard({ error, onShowField }: { error: TestStepStructuredError; onShowField?: (field: string) => void }) {
   const field = error.field ?? null;
   return (
-    <div data-testid="test-step-error-card">
+    <div data-testid="test-step-error-card" tabIndex={-1}>
       <Callout variant="danger" title={STEP_TEST_COPY.status.failed}>
         <dl className="grid min-w-0 grid-cols-1 gap-1">
           <dt className="type-caption text-text-muted">{STEP_TEST_COPY.error.what}</dt>
@@ -107,12 +115,23 @@ function ResultTable({ label, rows }: { label: string; rows: ResultRow[] }) {
 }
 
 /** A step's latest result: its status, what it would do (a brick step), what failed, and the output as a table or JSON. */
-function StepResult({ result, stepName, onShowField }: { result: StepResultView; stepName: string; onShowField: (field: string) => void }) {
+function StepResult({
+  result,
+  stale,
+  stepName,
+  onShowField,
+}: {
+  result: StepResultView;
+  /** A last-run result whose step settings changed since. */
+  stale: boolean;
+  stepName: string;
+  onShowField: (field: string) => void;
+}) {
   const [view, setView] = useState<"table" | "json">("table");
   const dry = result.dry ? dryPreviewOf(result.output) : null;
   const rows = flattenRows(dry ? dry.wouldDo : result.output);
   return (
-    <Section title={STEP_TEST_COPY.table.label(stepName)} testId="test-step-result-container">
+    <Section title={STEP_TEST_COPY.table.label(stepName)} testId="test-step-result-container" focusable>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span data-testid="test-step-status-badge" data-status={result.status} className="inline-flex">
           <Tag status={RESULT_STATUS[result.status]}>{STEP_TEST_COPY.status[result.status]}</Tag>
@@ -134,6 +153,11 @@ function StepResult({ result, stepName, onShowField }: { result: StepResultView;
         ) : null}
       </div>
       {result.origin === "run" ? <p className="type-caption text-text-secondary">{STEP_TEST_COPY.fromRun}</p> : null}
+      {stale ? (
+        <p data-testid="test-step-stale" className="type-caption text-text-secondary">
+          {STEP_TEST_COPY.stale}
+        </p>
+      ) : null}
 
       {dry ? (
         <div data-testid="test-step-would-do">
@@ -230,14 +254,12 @@ function ReplayStep({ workflow, node }: { workflow: WorkflowDefinition; node: Wo
       ) : null}
       {step?.status === "failed" ? (
         <div data-testid="replay-node-error-card" className="flex min-w-0 flex-col gap-2">
-          <Callout variant="danger" title={STEP_TEST_COPY.replay.failed}>
-            <span data-testid="replay-node-error-message">{(step.errorStack ?? "").split("\n")[0]}</span>
-          </Callout>
-          {step.errorStack ? (
-            <div data-testid="replay-node-error-stack">
-              <CodeBlock label={STEP_TEST_COPY.replay.failed} code={step.errorStack} />
-            </div>
-          ) : null}
+          {/* The message is copy; the raw stack sits under Details, collapsed. */}
+          <div data-testid="replay-node-error-stack" className="min-w-0">
+            <Callout variant="danger" title={STEP_TEST_COPY.replay.failed} {...(step.errorStack ? { details: step.errorStack } : {})}>
+              <span data-testid="replay-node-error-message">{STEP_TEST_COPY.replay.failedBody}</span>
+            </Callout>
+          </div>
         </div>
       ) : null}
       {recordedDry ? <p className="type-body text-text-secondary">{STEP_TEST_COPY.notSentNote}</p> : null}
@@ -348,20 +370,32 @@ export function StepTest({ workflow, node, config, stepName, onShowField }: Step
   const runTestStep = useStudioStore((s) => s.runTestStep);
   const pinNodeOutput = useStudioStore((s) => s.pinNodeOutput);
   const unpinNodeOutput = useStudioStore((s) => s.unpinNodeOutput);
+  const setTestPayload = useStudioStore((s) => s.setTestPayload);
+  const catalog = useStudioStore((s) => s.catalog);
+  const integrations = useStudioStore((s) => s.projectState?.integrations);
+  const runSettings = useStudioStore((s) => s.testRunSettingsByWorkflow[workflow.id]?.[node.id]);
   const runGate = useCan("run_tests");
+  // HTTP and app steps really send when tested; a brick step is tested without sending.
+  const external = reachesOutside(node.type, catalog, integrations);
 
   const pins = { pinnedStepOutputs, pinnedOutputsByWorkflow };
   const choices = inputChoices(workflow, node.id, pins, stepTestResults, lastRun);
   const [picked, setPicked] = useState<InputSource>(() => defaultInputSource(choices));
   // A source that is no longer there (its pin removed) falls back to the sample.
   const source: InputSource = (picked === "pinned" && !choices.hasPinned) || (picked === "earlier" && !choices.hasEarlier) ? "sample" : picked;
-  // A trigger step starts from the workflow's sample payload, the one the header's Test sends.
-  const [sample, setSample] = useState(() => (choices.upstreamId ? DEFAULT_SAMPLE : (workflowSample ?? DEFAULT_SAMPLE)));
+  // A trigger step's sample is the workflow's sample payload, the one the header's Test sends: edits here write it back.
+  const [ownSample, setOwnSample] = useState(DEFAULT_SAMPLE);
+  const sample = choices.upstreamId ? ownSample : (workflowSample ?? DEFAULT_SAMPLE);
+  const setSample = (text: string) => {
+    if (choices.upstreamId) setOwnSample(text);
+    else setTestPayload(workflow.id, text);
+  };
   const parsed = readJson(sample);
   const [problem, setProblem] = useState<{ text: string; details?: string } | null>(null);
 
   const ownResult = stepTestResults[`${workflow.id}:${node.id}`] ?? null;
-  const result = stepResultView(ownResult, lastRun, node.id);
+  const result = stepResultView(ownResult, lastRun, node.id, external);
+  const stale = result?.origin === "run" && settingsChanged(config, runSettings);
   const pinned = pinnedOutputOf(pins, workflow.id, node.id).pinned;
   const upstreamName = choices.upstreamId ? stepName(choices.upstreamId) : "";
 
@@ -402,6 +436,11 @@ export function StepTest({ workflow, node, config, stepName, onShowField }: Step
 
       <Section title={STEP_TEST_COPY.heading} testId="test-step-input">
         <p className="type-body text-text-secondary">{STEP_TEST_COPY.intro}</p>
+        {external ? (
+          <div data-testid="test-step-sends-for-real">
+            <Callout variant="warn" title={STEP_TEST_COPY.sendsForReal} />
+          </div>
+        ) : null}
         {options.length > 1 ? (
           <RadioGroup
             label={STEP_TEST_COPY.input.label}
@@ -446,7 +485,7 @@ export function StepTest({ workflow, node, config, stepName, onShowField }: Step
             disabledReason={runReason ?? ""}
             onClick={() => void run()}
           >
-            {STEP_TEST_COPY.run}
+            {external ? STEP_TEST_COPY.sendRequest : STEP_TEST_COPY.run}
           </Button>
           {/* Only a real output can be pinned: a dry one was never sent (DRY_OUTPUT_NOT_PINNABLE). */}
           {!replaying && result && result.status === "succeeded" && !result.dry ? (
@@ -491,7 +530,9 @@ export function StepTest({ workflow, node, config, stepName, onShowField }: Step
         ) : null}
       </Section>
 
-      {result ? <StepResult key={`${result.origin}-${result.status}`} result={result} stepName={stepName(node.id)} onShowField={onShowField} /> : null}
+      {result ? (
+        <StepResult key={`${result.origin}-${result.status}`} result={result} stale={stale} stepName={stepName(node.id)} onShowField={onShowField} />
+      ) : null}
     </div>
   );
 }

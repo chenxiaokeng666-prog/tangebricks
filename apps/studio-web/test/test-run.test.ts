@@ -7,7 +7,10 @@ import {
   flattenRows,
   inputChoices,
   isDryOutput,
+  pinnedOutputOf,
+  reachesOutside,
   readJson,
+  settingsChanged,
   stepResultView,
   stepRunMark,
   testRunSummary,
@@ -181,5 +184,35 @@ describe("story 9.7: test results", () => {
     expect(readJson("")).toEqual({ ok: true, value: {} });
     expect(readJson('{"a":1}')).toEqual({ ok: true, value: { a: 1 } });
     expect(readJson("{a")).toMatchObject({ ok: false });
+  });
+
+  it("a step that reaches outside (HTTP, app operation, a known writing step) is external; a brick action and logic are not", () => {
+    expect(reachesOutside("core.http_request", null)).toBe(true);
+    expect(reachesOutside("int:stripe.create_charge", null)).toBe(true);
+    expect(reachesOutside("core.batch", null)).toBe(true);
+    expect(reachesOutside("omnichannel-outbound.send_message", null)).toBe(false);
+    expect(reachesOutside("core.if", null)).toBe(false);
+    expect(reachesOutside("made.up_type", null)).toBe(false);
+  });
+
+  it("an external step's own test that wasn't dry was sent for real; a dry one was not", () => {
+    const real = stepResultView(stepResult({ nodeId: "call", output: { out: { status: 200 } } }), null, "call", true);
+    expect(real).toMatchObject({ origin: "step", dry: false, sentForReal: true });
+    const dry = stepResultView(stepResult({ nodeId: "send", mode: "dry", sent: false, output: DRY }), null, "send", true);
+    expect(dry).toMatchObject({ dry: true, sentForReal: false });
+    expect(stepResultView(stepResult({ nodeId: "check", output: { out: {} } }), null, "check")).toMatchObject({ sentForReal: false });
+  });
+
+  it("a pin is read only under this workflow's key, never a bare step id from another workflow", () => {
+    const pins = { pinnedStepOutputs: { send: { out: { other: true } } }, pinnedOutputsByWorkflow: {} };
+    expect(pinnedOutputOf(pins, "wf_alert", "send").pinned).toBe(false);
+    const own = { pinnedStepOutputs: { "wf_alert:send": { out: { own: true } } }, pinnedOutputsByWorkflow: {} };
+    expect(pinnedOutputOf(own, "wf_alert", "send").pinned).toBe(true);
+  });
+
+  it("settings changed since a test run compares values, not key order", () => {
+    expect(settingsChanged({ a: 1, b: { c: 2, d: 3 } }, JSON.stringify({ b: { d: 3, c: 2 }, a: 1 }))).toBe(false);
+    expect(settingsChanged({ a: 2 }, JSON.stringify({ a: 1 }))).toBe(true);
+    expect(settingsChanged({ a: 2 }, undefined)).toBe(false);
   });
 });

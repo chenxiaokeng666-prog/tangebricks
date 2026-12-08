@@ -182,6 +182,13 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await expect(result).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("test-step-status-badge")).toHaveAttribute("data-status", /succeeded|failed/);
     await expect(runTestBtn).toBeFocused();
+    // The result is reached by keyboard: Tab from the button lands in it (its own tab stop or its view switch).
+    let inResult = false;
+    for (let i = 0; i < 15 && !inResult; i++) {
+      await page.keyboard.press("Tab");
+      inResult = await result.evaluate((el) => el.contains(document.activeElement));
+    }
+    expect(inResult).toBe(true);
 
     // 9. Toggle Accessible Outline View via Alt+O, navigate steps, and press Enter to focus Inspector
     await page.keyboard.press("Alt+o");

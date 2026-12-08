@@ -244,8 +244,8 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   REHEARSAL_DISPATCH_FAILED: { sentence: "The test step didn't start.", fix: "Check that preview is deployed, then try again." },
   REHEARSAL_FORBIDDEN_IN_PRODUCTION: { sentence: "Test steps can't run in production.", fix: "Run the test in preview." },
   TEST_RUN_NOT_RERUNNABLE: {
-    sentence: "That was a test run, so its brick steps weren't sent and there's nothing real to rerun from.",
-    fix: "Run the workflow instead.",
+    sentence: "A test run can't be rerun.",
+    fix: "Start a new test from Test.",
   },
   DRY_OUTPUT_NOT_PINNABLE: {
     sentence: "This output comes from a test that didn't send anything, so it can't be pinned.",

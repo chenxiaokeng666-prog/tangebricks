@@ -185,11 +185,23 @@ export function WorkflowTest({ workflow, disabledReason, onShowStep }: WorkflowT
           <div
             data-testid="workflow-test-result"
             data-passed={summary.passed ? "true" : "false"}
+            role="status"
             className="flex min-w-0 flex-col gap-3 border-t border-border-1 pt-3"
           >
-            <Callout variant={summary.passed ? "success" : "danger"} title={summary.passed ? WORKFLOW_TEST_COPY.passed : WORKFLOW_TEST_COPY.failed}>
-              {summary.sentForReal.length === 0 ? WORKFLOW_TEST_COPY.nothingLeft : null}
-            </Callout>
+            {/* A test that really sent something never reads as a plain pass: it says how many steps were sent. */}
+            {!summary.passed ? (
+              <Callout variant="danger" title={WORKFLOW_TEST_COPY.failed}>
+                {summary.sentForReal.length > 0 ? WORKFLOW_TEST_COPY.sentCount(summary.sentForReal.length) : WORKFLOW_TEST_COPY.nothingLeft}
+              </Callout>
+            ) : summary.sentForReal.length > 0 ? (
+              <div data-testid="workflow-test-sent-headline">
+                <Callout variant="warn" title={WORKFLOW_TEST_COPY.sentCount(summary.sentForReal.length)} />
+              </div>
+            ) : (
+              <Callout variant="success" title={WORKFLOW_TEST_COPY.passed}>
+                {WORKFLOW_TEST_COPY.nothingLeft}
+              </Callout>
+            )}
             <StepList
               testId="workflow-test-not-sent"
               title={WORKFLOW_TEST_COPY.notSent}

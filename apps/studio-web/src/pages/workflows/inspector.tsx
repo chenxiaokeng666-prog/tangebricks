@@ -846,6 +846,18 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): {
       if (!workflow) return;
       setTab("test");
       selectItem({ kind: "node", id: nodeId, workflowId: workflow.id });
+      // Focus lands on the step's error card, else its Test tab, not back on the header's Test: the popover hands focus
+      // back to its button as it closes, so this retries over a few frames.
+      let frames = 0;
+      const land = () => {
+        const target =
+          document.querySelector<HTMLElement>('[data-testid="test-step-error-card"]') ??
+          Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]')).find((t) => t.textContent?.trim() === INSPECTOR_COPY.tabs.test) ??
+          null;
+        if (target && document.activeElement !== target) target.focus();
+        if (++frames < 8) requestAnimationFrame(land);
+      };
+      requestAnimationFrame(land);
     },
     [workflow, selectItem],
   );

@@ -301,7 +301,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                   onNewWorkflow={() => void createWorkflow()}
                   newWorkflowDisabledReason={newWorkflowDisabledReason}
                   triggerChooser={triggerDisabledReason ? null : triggerChooser(current)}
-                  test={<WorkflowTest workflow={current} disabledReason={testDisabledReason(current)} onShowStep={showStepTest} />}
+                  test={<WorkflowTest key={current.id} workflow={current} disabledReason={testDisabledReason(current)} onShowStep={showStepTest} />}
                 />
               ) : null
             }

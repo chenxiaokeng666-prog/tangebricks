@@ -229,14 +229,100 @@ describe("story 9.7: test a step and the workflow", () => {
     expect(screen.getByTestId("workflow-test-error-why-send").textContent).toBe("The recipient isn't an email address or a phone number.");
     expect(screen.getByTestId("workflow-test-error-fix-send").textContent).toBe("Set the recipient to an email address.");
     expect(screen.getByTestId("workflow-test-sent-for-real-check").textContent).toBe("Below 50");
+    expect(screen.getByTestId("workflow-test-result").textContent).toContain(WORKFLOW_TEST_COPY.sentCount(1));
+    expect(screen.getByTestId("workflow-test-result").getAttribute("role")).toBe("status");
 
     fireEvent.click(screen.getByTestId("workflow-test-show-send"));
     await waitFor(() => expect(screen.getByTestId("step-inspector").getAttribute("data-step")).toBe("send"));
     expect(screen.getByRole("tab", { name: "Test" }).getAttribute("aria-selected")).toBe("true");
+    // Focus lands on the step's error card, not back on the header's Test.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("test-step-error-card")));
     expect(screen.getByTestId("test-step-error-why").textContent).toBe("The recipient isn't an email address or a phone number.");
     // The error jumps to the setting it names.
     fireEvent.click(screen.getByTestId("test-step-error-focus-field"));
     expect(useStudioStore.getState().highlightedInspectorField).toBe("recipient");
+  });
+
+  test("a test run that passed but sent steps for real says how many, as a warning, and announces it", async () => {
+    signIn("owner", { selection: { kind: "workflow", id: "wf_alert" } });
+    mockFetch((url, method) =>
+      url.endsWith("/workflows/wf_alert/runs") && method === "POST" ? json(testRunResponse({ notSent: [], sentForReal: ["check", "send"] })) : null,
+    );
+    render(<WorkflowsPage workflowId={null} />);
+    fireEvent.click(screen.getByTestId("workflow-test-button"));
+    fireEvent.click(within(await screen.findByTestId("workflow-test")).getByTestId("workflow-test-run"));
+    await waitFor(() => expect(screen.getByTestId("workflow-test-sent-headline").textContent).toContain("2 steps were sent for real"));
+    expect(screen.getByTestId("workflow-test-result").textContent).not.toContain(WORKFLOW_TEST_COPY.passed);
+    expect(useStudioStore.getState().liveAnnouncement).toContain("2 steps were sent for real");
+  });
+
+  test("an HTTP step says before the test that it really sends, and its result says Sent for real", async () => {
+    const state = structuredClone(BLUEPRINT);
+    state.workflows[0]!.nodes.push({ id: "call", type: "core.http_request", label: "Call API", data: { method: "post", url: "https://example.com/hook" } });
+    state.workflows[0]!.edges.push({ id: "e3", source: "check", target: "call", sourceHandle: "true", targetHandle: "in" });
+    signIn("owner", { projectState: state, selection: { kind: "node", id: "call", workflowId: "wf_alert" } });
+    const real = { out: { status: 200, body: { ok: true } } };
+    mockFetch((url) =>
+      url.endsWith("/nodes/call/test-step")
+        ? json({
+            ok: true,
+            runId: "rehearsal:call",
+            workflowId: "wf_alert",
+            revision: 4,
+            nodeId: "call",
+            nodeType: "core.http_request",
+            status: "succeeded",
+            durationMs: 40,
+            inputPreview: "{}",
+            outputPreview: JSON.stringify(real),
+            output: real,
+          })
+        : null,
+    );
+    render(<WorkflowsPage workflowId={null} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Test" }));
+    // Before it runs: a plain note, and the button says what it does.
+    expect(screen.getByTestId("test-step-sends-for-real").textContent).toContain(STEP_TEST_COPY.sendsForReal);
+    expect(screen.getByTestId("run-test-step-button").textContent).toContain(STEP_TEST_COPY.sendRequest);
+    fireEvent.click(screen.getByTestId("run-test-step-button"));
+    await waitFor(() => expect(screen.getByTestId("test-step-sent-for-real").textContent).toBe(STEP_TEST_COPY.sentForReal));
+    expect(screen.getByTestId("test-step-result-container").textContent).toContain(STEP_TEST_COPY.sentForRealNote);
+    expect(screen.queryByTestId("test-step-not-sent")).toBeNull();
+  });
+
+  test("a brick step has no send note and keeps the plain Test step label", () => {
+    signIn("owner", { selection: { kind: "node", id: "send", workflowId: "wf_alert" } });
+    mockFetch(() => null);
+    render(<WorkflowsPage workflowId={null} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Test" }));
+    expect(screen.queryByTestId("test-step-sends-for-real")).toBeNull();
+    expect(screen.getByTestId("run-test-step-button").textContent).toContain(STEP_TEST_COPY.run);
+  });
+
+  test("the trigger's sample is the workflow's sample payload; a last-run result goes stale once the step's settings change", async () => {
+    signIn("owner", { selection: { kind: "node", id: "trig", workflowId: "wf_alert" } });
+    mockFetch((url, method) => (url.endsWith("/workflows/wf_alert/runs") && method === "POST" ? json(testRunResponse()) : null));
+    render(<WorkflowsPage workflowId={null} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Test" }));
+    fireEvent.change(screen.getByTestId("test-step-input-editor"), { target: { value: '{"balance":7}' } });
+    expect(useStudioStore.getState().testPayloadByWorkflow.wf_alert).toBe('{"balance":7}');
+    fireEvent.click(screen.getByTestId("workflow-test-button"));
+    expect((within(await screen.findByTestId("workflow-test")).getByTestId("workflow-test-payload") as HTMLTextAreaElement).value).toBe('{"balance":7}');
+    fireEvent.click(screen.getByTestId("workflow-test-run"));
+    await waitFor(() => expect(screen.getByTestId("workflow-test-result")).toBeTruthy());
+
+    act(() => useStudioStore.getState().selectItem({ kind: "node", id: "check", workflowId: "wf_alert" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Test" }));
+    expect(screen.getByTestId("test-step-result-container").textContent).toContain(STEP_TEST_COPY.fromRun);
+    expect(screen.queryByTestId("test-step-stale")).toBeNull();
+    act(() =>
+      useStudioStore.setState((prev) => {
+        const next = structuredClone(prev.projectState!);
+        next.workflows[0]!.nodes[1]!.data = { field: "balance", operator: "lt", value: 10 };
+        return { projectState: next };
+      }),
+    );
+    expect(screen.getByTestId("test-step-stale").textContent).toBe(STEP_TEST_COPY.stale);
   });
 
   test("a refused test run says so through the copy, not the raw code", async () => {
@@ -342,5 +428,71 @@ describe("story 9.7: test a step and the workflow", () => {
     expect(res).toEqual({ ok: false, error: "dry", code: "DRY_OUTPUT_NOT_PINNABLE" });
     expect(useStudioStore.getState().pinnedOutputsByWorkflow.wf_alert?.send).toBeUndefined();
     expect(useStudioStore.getState().pinnedStepOutputs.send).toBeUndefined();
+  });
+
+  test("a pin that fails without an answer (offline) is taken back too, and an earlier pin of the step stays", async () => {
+    const earlier = { workflowId: "wf_alert", nodeId: "check", output: { out: { balance: 9 } }, pinnedAt: "2026-12-07T10:00:00.000Z", pinnedBy: "u_priya" };
+    signIn("owner", { pinnedOutputsByWorkflow: { wf_alert: { check: earlier } }, pinnedStepOutputs: { "wf_alert:check": { out: { balance: 9 } } } });
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) as unknown as typeof fetch;
+    const res = await useStudioStore.getState().pinNodeOutput("wf_alert", "check", { out: { balance: 20 } });
+    expect(res.ok).toBe(false);
+    expect(useStudioStore.getState().pinnedOutputsByWorkflow.wf_alert?.check).toEqual(earlier);
+    expect(useStudioStore.getState().pinnedStepOutputs["wf_alert:check"]).toEqual({ out: { balance: 9 } });
+  });
+
+  test("a step test sends only this workflow's earlier outputs, never a dry one", async () => {
+    const real = (output: unknown) => ({
+      ok: true,
+      runId: "r",
+      workflowId: "wf_alert",
+      revision: 4,
+      nodeId: "x",
+      nodeType: "t",
+      status: "succeeded",
+      durationMs: 1,
+      inputPreview: "{}",
+      outputPreview: "{}",
+      output,
+    });
+    signIn("owner", {
+      stepTestResults: {
+        "wf_alert:trig": real({ out: { balance: 20 } }),
+        "wf_alert:send": real(DRY),
+        "wf_other:check": real({ out: { other: true } }),
+      },
+      pinnedOutputsByWorkflow: { wf_other: { trig: { workflowId: "wf_other", nodeId: "trig", output: { out: { other: 1 } }, pinnedAt: "x", pinnedBy: "u" } } },
+      pinnedStepOutputs: { check: { out: { flat: true } } },
+    });
+    mockFetch((url) => (url.endsWith("/test-step") ? json(real({ out: {} })) : null));
+    await useStudioStore
+      .getState()
+      .runTestStep("wf_alert", "check", { nodeType: "core.if", config: {}, input: {}, upstreamSteps: { send: DRY.out, trig: { out: { balance: 20 } } } });
+    const call = requests.find((r) => r.url.endsWith("/test-step"));
+    expect(call?.body).toMatchObject({ upstreamSteps: { trig: { out: { balance: 20 } } } });
+    expect(Object.keys((call!.body as { upstreamSteps: object }).upstreamSteps)).toEqual(["trig"]);
+  });
+
+  test("test results, samples and last runs belong to their project: another project with the same workflow id starts empty", () => {
+    signIn("owner", {
+      projects: [
+        { project: "acme-saas", revision: 4 },
+        { project: "beta-saas", revision: 1 },
+      ],
+    });
+    act(() => {
+      useStudioStore.setState({
+        stepTestResults: { "wf_alert:send": { ok: true } as never },
+        lastTestRunByWorkflow: { wf_alert: testRunResponse() as never },
+        testPayloadByWorkflow: { wf_alert: '{"balance":20}' },
+        testRunSettingsByWorkflow: { wf_alert: { send: "{}" } },
+      });
+    });
+    mockFetch(() => null);
+    act(() => useStudioStore.getState().selectProject("beta-saas"));
+    const s = useStudioStore.getState();
+    expect(s.stepTestResults).toEqual({});
+    expect(s.lastTestRunByWorkflow).toEqual({});
+    expect(s.testPayloadByWorkflow).toEqual({});
+    expect(s.testRunSettingsByWorkflow).toEqual({});
   });
 });
