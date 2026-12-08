@@ -235,18 +235,23 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
   });
 
   // Story 6.13: the Import API dialog (with a previewed report) and a proposal importing an API pass the audit (story
-  // 8.5: its preview strip and its Inbox detail).
+  // 8.5: its preview strip and its Inbox detail). Story 10.6: the dialog is the import sheet, audited on each step.
   test("Story 6.13 import API: the dialog, its report and the imported-API diff pass the axe-core audit", async ({ page }) => {
     await stubImportApi(page);
     await signInAsAlice(page);
     await page.getByTestId("sidebar-item-bricks").click();
     await page.getByTestId("import-api-open").click();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Import API sheet, step 1 (source)");
     await page.getByTestId("import-api-url").fill("https://specs.example/petstore.json");
     await page.getByTestId("import-api-app").fill("petstore");
     await page.getByTestId("import-api-preview").click();
+    await expect(page.getByTestId("import-api-sheet")).toHaveAttribute("data-step", "2");
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Import API sheet, step 2 (operations)");
+    await page.getByTestId("import-api-review").click();
     await expect(page.getByTestId("import-api-report")).toBeVisible();
-    await assertZeroCriticalOrSeriousAxeViolations(page, "Import API dialog with a report");
-    await page.getByTestId("import-api-close").click();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Import API sheet, step 3 (review) with a report");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("import-api-sheet")).toHaveCount(0);
 
     await expect
       .poll(

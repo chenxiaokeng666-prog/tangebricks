@@ -3093,7 +3093,7 @@ export interface IntegrationImportRequest {
   summary?: string;
 }
 
-export type ImportReportStatus = "mapped" | "normalized" | "curated" | "approximated" | "unsupported";
+type ImportReportStatus = "mapped" | "normalized" | "curated" | "approximated" | "unsupported";
 
 interface ImportReportEntry {
   op: string | null;
@@ -3142,7 +3142,7 @@ export class IntegrationImportApiError extends Error {
   }
 }
 
-async function postIntegrationImport<T>(project: string, route: "preview" | "proposal", body: IntegrationImportRequest): Promise<T> {
+async function postIntegrationImport<T>(project: string, route: "preview" | "proposal", body: IntegrationImportRequest, signal?: AbortSignal): Promise<T> {
   const path = `/api/projects/${encodeURIComponent(project)}/integrations/import/${route}`;
   // An uploaded spec is sent as the raw body (the rest in the query), so Studio caps the spec's own bytes as they stream.
   const src = body.source;
@@ -3157,9 +3157,15 @@ async function postIntegrationImport<T>(project: string, route: "preview" | "pro
             ...(body.expectedSpecHash ? { expectedSpecHash: body.expectedSpecHash } : {}),
             ...(body.summary ? { summary: body.summary } : {}),
           }).toString()}`,
-          { method: "POST", headers: { "content-type": "application/octet-stream" }, credentials: "include", body: src.text },
+          { method: "POST", headers: { "content-type": "application/octet-stream" }, credentials: "include", body: src.text, ...(signal ? { signal } : {}) },
         )
-      : await studioFetch(path, { method: "POST", headers: { "content-type": "application/json" }, credentials: "include", body: JSON.stringify(body) });
+      : await studioFetch(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(body),
+          ...(signal ? { signal } : {}),
+        });
   const data = (await res.json().catch(() => null)) as (Record<string, unknown> & { error?: { code?: string; message?: string } }) | null;
   if (!res.ok || !data) {
     throw new IntegrationImportApiError(data?.error?.code ?? "IMPORT_FAILED", data?.error?.message ?? `Import request failed (${res.status})`, res.status);
@@ -3167,8 +3173,12 @@ async function postIntegrationImport<T>(project: string, route: "preview" | "pro
   return data as T;
 }
 
-export function previewIntegrationImport(project: string, body: IntegrationImportRequest): Promise<{ project: string; preview: IntegrationImportPreview }> {
-  return postIntegrationImport(project, "preview", body);
+export function previewIntegrationImport(
+  project: string,
+  body: IntegrationImportRequest,
+  signal?: AbortSignal,
+): Promise<{ project: string; preview: IntegrationImportPreview }> {
+  return postIntegrationImport(project, "preview", body, signal);
 }
 
 export function proposeIntegrationImport(

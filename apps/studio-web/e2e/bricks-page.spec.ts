@@ -93,7 +93,9 @@ test.describe("Bricks page (story 10.1)", () => {
     await expect(page.getByTestId("bricks-read-only")).toContainText("Viewers can't change this project.");
     await expect(page.getByTestId("catalog-brick-card-credit-wallet")).toBeVisible();
     await expect(page.locator("[data-testid^=catalog-brick-enable-], [data-testid^=catalog-brick-disable-]")).toHaveCount(0);
-    await expect(page.getByTestId("import-api-open")).toHaveAttribute("aria-disabled", "true");
+    // Story 10.6: a viewer gets the reason, never an Import button.
+    await expect(page.getByTestId("import-api-open")).toHaveCount(0);
+    await expect(page.getByTestId("import-api-reason")).toContainText("Viewers can't import APIs.");
     await page.getByTestId("catalog-brick-card-credit-wallet").click();
     await expect.poll(() => new URL(page.url()).pathname).toBe("/p/acme-saas/bricks/credit-wallet");
     await checkPage(page);

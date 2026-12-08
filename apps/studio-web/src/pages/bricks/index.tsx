@@ -1,12 +1,11 @@
-import { DownloadSimpleIcon, MagnifyingGlassIcon, PlugIcon, PlusIcon, PowerIcon, XIcon } from "@phosphor-icons/react";
+import { DownloadSimpleIcon, LockSimpleIcon, MagnifyingGlassIcon, PlugIcon, PlusIcon, PowerIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { BrickLegacyDialogs } from "../../components/BricksView.tsx";
-import { BRICKS_COPY, brickCategoryName } from "../../copy/bricks.ts";
+import { BRICKS_COPY, IMPORT_API_COPY, brickCategoryName } from "../../copy/bricks.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
 import type { BricksTab, StudioView } from "../../navigation.ts";
-import { useStudioStore } from "../../store.ts";
+import { canvasLock, canvasLockReason, useStudioStore } from "../../store.ts";
 import { TurnOffSheet } from "../_shared/turn-off-sheet.tsx";
 import { TurnOnSheet } from "../_shared/turn-on-sheet.tsx";
 import { DEFAULT_INTEGRATIONS, computeStudioValidationIssues } from "../../types.ts";
@@ -21,6 +20,7 @@ import { InspectorLayout } from "../../ui/inspector.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { brickCategory, brickState, cardMaturity, categoryIcon, groupByCategory, tabCategories, visibleApps, visibleBricks } from "./brick-face.ts";
 import type { BrickFilters } from "./brick-face.ts";
+import { ImportApiSheet } from "./import-sheet.tsx";
 import { useBrickInspector } from "./inspector.tsx";
 import { BricksToolbar } from "./toolbar.tsx";
 
@@ -29,7 +29,8 @@ import { BricksToolbar } from "./toolbar.tsx";
 // in the URL (`tab`, `q`, `category`, `experimental`, mirrored into the store's view). Bricks show as cards grouped by
 // category with their state; the curated integrations sit under Apps in Catalog, read-only, pointing to Connections.
 // Selecting a card puts the brick in the path, and the brick inspector (story 10.4, ./inspector.tsx) opens beside the
-// cards. Turning a brick on or off opens its sheet (10.2, 10.3); importing an API still opens the legacy dialog (10.6).
+// cards. Turning a brick on or off opens its sheet (10.2, 10.3); Import an API opens the import sheet (10.6,
+// ./import-sheet.tsx), and an accepted import lands on Imported APIs.
 
 /** The bricks the page shows as the project's: the project's, or while comparing, the compared state's plus the removed. */
 function pageBricks(projectState: BlueprintState | null, diff: { fromState: BlueprintState; toState: BlueprintState } | null): Array<{ id: string }> {
@@ -79,10 +80,11 @@ export function BricksPage() {
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const setMutationError = useStudioStore((s) => s.setMutationError);
 
-  // AD-13: the role helper decides what the page offers; the turn-on and turn-off sheets and the import dialog ask again
-  // where they open.
+  // AD-13: the role helper decides what the page offers; the turn-on, turn-off and import sheets ask again where they
+  // open. A viewer sees why there is no Import, never the button; a replay, comparison or preview disables it, saying so.
   const edit = useCan("edit_blueprint");
   const importGate = useCan("import_api");
+  const lock = useStudioStore((s) => canvasLock(s));
 
   const [enableBrickId, setEnableBrickId] = useState<string | null>(null);
   const [disableBrickId, setDisableBrickId] = useState<string | null>(null);
@@ -116,6 +118,26 @@ export function BricksPage() {
   const changeTab = (tab: BricksTab) => setView({ bricksTab: tab, bricksCategory: "", ...(tab === "catalog" ? {} : { bricksExperimental: false }) });
   const clearFilters = () => changeView({ bricksQuery: "", bricksCategory: "", bricksExperimental: false });
   const busyReason = isMutating ? BRICKS_COPY.busy : null;
+
+  // Story 10.6: the control that opened the import sheet; focus goes back to it (else the header's Import) on close.
+  const importOpener = useRef<HTMLElement | null>(null);
+  const importLockReason = lock ? canvasLockReason(lock) : null;
+  const openImport = () => {
+    if (!importGate.allowed || importLockReason) return;
+    const active = document.activeElement;
+    importOpener.current = active instanceof HTMLElement ? active : null;
+    setImportOpen(true);
+  };
+  const closeImport = (imported: string | null) => {
+    setImportOpen(false);
+    if (imported && view.bricksTab !== "imported") changeTab("imported");
+    const opener = importOpener.current;
+    importOpener.current = null;
+    requestAnimationFrame(() => {
+      const target = opener?.isConnected === true ? opener : document.querySelector<HTMLElement>("[data-testid=import-api-open]");
+      target?.focus();
+    });
+  };
 
   // The control that opened the turn-on sheet; focus goes back to it (or to its card) when the sheet closes.
   const enableOpener = useRef<HTMLElement | null>(null);
@@ -231,7 +253,6 @@ export function BricksPage() {
 
   let content: ReactNode;
   if (filters.tab === "imported") {
-    const importReason = importGate.allowed ? null : importGate.reason;
     const q = filters.query.trim().toLowerCase();
     const shownImported = imported.filter(([app, record]) => !q || app.toLowerCase().includes(q) || record.manifest.ui.displayName.toLowerCase().includes(q));
     content =
@@ -240,12 +261,17 @@ export function BricksPage() {
           <EmptyState
             title={BRICKS_COPY.importedEmptyTitle}
             body={BRICKS_COPY.importedEmptyBody}
-            action={{
-              label: BRICKS_COPY.importApi,
-              icon: DownloadSimpleIcon,
-              onClick: () => setImportOpen(true),
-              ...(importReason ? { disabledReason: importReason } : {}),
-            }}
+            action={
+              importGate.allowed
+                ? {
+                    label: BRICKS_COPY.importApi,
+                    icon: DownloadSimpleIcon,
+                    onClick: openImport,
+                    ...(importLockReason ? { disabledReason: importLockReason } : {}),
+                  }
+                : // A viewer gets no Import (the header says why); the catalog is what they can look at instead.
+                  { label: BRICKS_COPY.appEmptyAction, icon: MagnifyingGlassIcon, onClick: () => changeTab("catalog") }
+            }
           />
         </div>
       ) : shownImported.length === 0 ? (
@@ -261,6 +287,8 @@ export function BricksPage() {
               // keep the raw base URL
             }
             const source = record.source.kind === "url" ? record.source.url : BRICKS_COPY.importedUpload(record.source.filename);
+            // Story 10.6: how faithfully it matches its spec, when the record says (older records may not).
+            const fidelity = (m.fidelity as { level?: string } | undefined)?.level;
             return (
               <BrickCard
                 key={app}
@@ -272,6 +300,7 @@ export function BricksPage() {
                   { label: BRICKS_COPY.importedOperations, value: String(m.operations.length) },
                   { label: BRICKS_COPY.importedAuth, value: m.auth.type },
                   { label: BRICKS_COPY.importedSource, value: source },
+                  ...(fidelity ? [{ label: IMPORT_API_COPY.importedFidelity, value: IMPORT_API_COPY.fidelity[fidelity] ?? fidelity }] : []),
                 ]}
                 testId={`imported-integration-card-${app}`}
               />
@@ -348,7 +377,6 @@ export function BricksPage() {
     { value: "imported", label: BRICKS_COPY.tabs.imported, count: imported.length },
   ];
   const categories = filters.tab === "imported" ? [] : tabCategories(manifests, enabledIds, filters, apps.length > 0);
-  const importDisabledReason = !importGate.allowed ? importGate.reason : null;
 
   return (
     <div data-testid="view-bricks" data-state="ready" data-tab={filters.tab} className="flex h-full min-h-0 min-w-0 flex-col">
@@ -358,15 +386,22 @@ export function BricksPage() {
             title={BRICKS_COPY.title}
             description={BRICKS_COPY.description}
             actions={
-              <Button
-                icon={DownloadSimpleIcon}
-                data-testid="import-api-open"
-                onClick={() => setImportOpen(true)}
-                disabled={Boolean(importDisabledReason)}
-                disabledReason={importDisabledReason ?? ""}
-              >
-                {BRICKS_COPY.importApi}
-              </Button>
+              importGate.allowed ? (
+                <Button
+                  icon={DownloadSimpleIcon}
+                  data-testid="import-api-open"
+                  onClick={openImport}
+                  disabled={Boolean(importLockReason)}
+                  disabledReason={importLockReason ?? ""}
+                >
+                  {BRICKS_COPY.importApi}
+                </Button>
+              ) : (
+                <span data-testid="import-api-reason" className="inline-flex min-w-0 items-center gap-1.5 type-caption text-text-secondary">
+                  <LockSimpleIcon size={14} aria-hidden="true" className="shrink-0" />
+                  <span>{importGate.reason}</span>
+                </span>
+              )
             }
             tabs={{
               label: BRICKS_COPY.tabsLabel,
@@ -425,7 +460,7 @@ export function BricksPage() {
           if (disableBrickId) closeDisable(disableBrickId);
         }}
       />
-      <BrickLegacyDialogs importProject={importOpen ? project : null} onCloseImport={() => setImportOpen(false)} />
+      <ImportApiSheet project={importOpen ? project : null} onClose={closeImport} />
     </div>
   );
 }

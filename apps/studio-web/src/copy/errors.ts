@@ -298,6 +298,7 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   IMPORT_SPEC_UNAVAILABLE: { sentence: "The spec URL couldn't be fetched.", fix: "Check the address, or upload the file." },
   IMPORT_SPEC_TIMEOUT: { sentence: "The spec URL didn't answer in time.", fix: "Try again, or upload the file." },
   IMPORT_SPEC_TOO_LARGE: { sentence: "The spec is larger than 2 MiB.", fix: "Trim it to the operations you need and upload that." },
+  IMPORT_REQUEST_TOO_LARGE: { sentence: "The import request is larger than Studio accepts.", fix: "Upload the spec as a file rather than sending it inline." },
   IMPORT_SPEC_INVALID: { sentence: "The file isn't an OpenAPI 3.x, Swagger 2.0 or Google Discovery document.", fix: "Check you picked the API's spec file." },
   IMPORT_APP_INVALID: { sentence: "The app id isn't valid.", fix: "Use a lowercase name of 2 to 40 letters, numbers and dashes." },
   INTEGRATION_APP_EXISTS: {
