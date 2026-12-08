@@ -11,9 +11,10 @@ import type { TriggerChooserProps } from "../../ui/canvas/trigger-chooser.tsx";
 import { Popover } from "../../ui/popover.tsx";
 
 // Story 9.1 (EXPERIENCE.md Workflows, State Patterns; AD-13): the Workflows page's floating header. The workflow
-// switcher, the trigger tag, the save state (Saved, Saving, Offline) and, for a viewer, the lock and the reason. Runs,
-// More joins it in stories 9.8-9.9; until then their legacy controls stay in the canvas toolbar. Story 9.7: Test (the
-// page passes it in, test-run-popover.tsx) closes the bar as its primary action.
+// switcher, the trigger tag, the save state (Saved, Saving, Offline) and, for a viewer, the lock and the reason. More
+// joins it in story 9.9; until then its legacy controls stay in the canvas toolbar. Story 9.8: Runs (the page passes it
+// in; it opens the runs drawer). Story 9.7: Test (the page passes it in, test-run-popover.tsx) closes the bar as its
+// primary action.
 // Story 9.4 (R10; AD-S2, AD-13): the switcher's menu holds Rename workflow; the name is edited in the bar and saved as
 // one rename_workflow op (the page sends it). Unavailable to a viewer, during a replay or while comparing, with the reason.
 // Story 9.5 (R2): the switcher's menu holds New workflow, and the trigger tag opens 'Change the trigger' (the same
@@ -43,6 +44,8 @@ export interface WorkflowHeaderProps {
   newWorkflowDisabledReason: string | null;
   /** The trigger chooser the tag opens, or null when the trigger can't be changed here (the tag is then a fact). */
   triggerChooser: Omit<TriggerChooserProps, "testId"> | null;
+  /** Story 9.8: the header's Runs, before Test. */
+  runs?: ReactNode;
   /** Story 9.7: the header's Test (primary), last in the bar. */
   test?: ReactNode;
 }
@@ -63,6 +66,7 @@ export function WorkflowHeader({
   onNewWorkflow,
   newWorkflowDisabledReason,
   triggerChooser,
+  runs,
   test,
 }: WorkflowHeaderProps) {
   const [changingTrigger, setChangingTrigger] = useState(false);
@@ -169,6 +173,7 @@ export function WorkflowHeader({
       <span className="pr-1.5">
         <CanvasSaveStatus state={SAVE_STATE[syncStatus]} testId="workflow-save-state" />
       </span>
+      {runs ? <span className="shrink-0">{runs}</span> : null}
       {test ? <span className="shrink-0 pr-0.5">{test}</span> : null}
     </CanvasBar>
   );

@@ -737,7 +737,7 @@ export interface RunHistoryPageResponse {
   hasMore: boolean;
 }
 
-export async function fetchProjectRuns(project: string, filters: RunHistoryFilterParams = {}): Promise<RunHistoryPageResponse> {
+export async function fetchProjectRuns(project: string, filters: RunHistoryFilterParams = {}, signal?: AbortSignal): Promise<RunHistoryPageResponse> {
   const search = new URLSearchParams();
   if (filters.env) search.set("env", filters.env);
   if (filters.workflowId && filters.workflowId !== "all") {
@@ -755,13 +755,21 @@ export async function fetchProjectRuns(project: string, filters: RunHistoryFilte
   if (filters.limit !== undefined) search.set("limit", String(filters.limit));
 
   const qs = search.toString();
-  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs${qs ? `?${qs}` : ""}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs${qs ? `?${qs}` : ""}`, {
+    credentials: "include",
+    ...(signal ? { signal } : {}),
+  });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: { code?: string; message?: string };
       message?: string;
     } | null;
-    throw new Error(errBody?.error?.message ?? errBody?.message ?? `Failed to load run history (${res.status})`);
+    // Story 9.8: the code is kept, so the runs drawer says what happened in plain words (AD-10).
+    throw new StudioApiError(
+      res.status,
+      errBody?.error?.code ?? "REQUEST_FAILED",
+      errBody?.error?.message ?? errBody?.message ?? `Failed to load run history (${res.status})`,
+    );
   }
   return (await res.json()) as RunHistoryPageResponse;
 }
@@ -784,10 +792,14 @@ export async function fetchProjectRunDetail(project: string, runId: string, env:
   });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: { code?: string; message?: string };
       message?: string;
     } | null;
-    throw new Error(errBody?.error?.message ?? errBody?.message ?? `Failed to load run replay detail (${res.status})`);
+    throw new StudioApiError(
+      res.status,
+      errBody?.error?.code ?? "REQUEST_FAILED",
+      errBody?.error?.message ?? errBody?.message ?? `Failed to load run replay detail (${res.status})`,
+    );
   }
   return (await res.json()) as RunReplayDetailResponse;
 }

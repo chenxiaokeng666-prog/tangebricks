@@ -1,4 +1,5 @@
 import type { PinnedNodeOutputRecord, TestStepResponse, TestStepStructuredError, WorkflowRunApiResponse } from "../../api.ts";
+import { STEP_TEST_COPY } from "../../copy/workflows.ts";
 import { isDryOutput } from "../../dry-output.ts";
 import { DEFAULT_CATALOG, getCatalogNodeDefinition } from "../../types.ts";
 import type { CatalogBrickManifest, WorkflowDefinition } from "../../types.ts";
@@ -292,3 +293,14 @@ export function readJson(text: string): { ok: true; value: unknown } | { ok: fal
 }
 
 export const DEFAULT_SAMPLE = "{}";
+
+/**
+ * Story 9.8: why Rerun from a step of a replayed run is not offered now, or null: the person can't run tests (AD-13), the
+ * run was a test run (story 9.2's server refuses to rerun one), or a run is already going.
+ */
+export function rerunDisabledReason(gate: { allowed: boolean; reason?: string | null }, testRun: boolean, busy: boolean): string | null {
+  if (!gate.allowed) return gate.reason ?? "";
+  if (testRun) return STEP_TEST_COPY.replay.testRun;
+  if (busy) return STEP_TEST_COPY.replay.busy;
+  return null;
+}

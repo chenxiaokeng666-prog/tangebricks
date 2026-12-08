@@ -8,7 +8,8 @@
 // with the step picker, from the keyboard; an off brick's step says 'Turn on first'; an app step connects inline.
 // Story 9.7: the header's Test runs trigger, If and Send message with a sample payload; every dot is green, Send message
 // is marked Not sent and its Test tab shows the message that would be sent as a table; a failing step says what, why and
-// what to do; the popover and the Test tab pass axe and the tells check.
+// what to do; the popover and the Test tab pass axe and the tells check. Story 9.8: Runs replays a failed run
+// read-only from the URL, and Open in Monitor reaches that run's logs.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -406,6 +407,128 @@ test.describe("Workflows page (story 9.1)", () => {
     await popover.getByTestId("workflow-test-show-send").click();
     await expect(page.getByTestId("test-step-error-card")).toBeVisible();
     for (const part of ["what", "why", "todo"]) await expect(page.getByTestId(`test-step-error-${part}`)).not.toBeEmpty();
+  });
+
+  test("story 9.8: Runs replays a failed run read-only with its failed step marked; reload and Back keep the replay; Open in Monitor shows that run's logs", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const project = `e2e-runs-${Date.now().toString(36)}`;
+    const headers = { authorization: `Bearer ${await e2eProjectToken(project)}`, "content-type": "application/json" };
+    // A webhook -> divide workflow; b = 0 makes the divide step fail (a real core.math step, no brick executor needed).
+    const ops = await request.post(`/api/projects/${project}/ops`, {
+      headers,
+      data: {
+        author: { type: "human", id: "alice" },
+        mode: "apply",
+        ops: [
+          {
+            opId: "op-wf",
+            type: "add_workflow",
+            workflow: {
+              id: "wf_runs_e2e",
+              name: "Split orders",
+              trigger: "core.webhook",
+              nodes: [
+                { id: "step_trigger", type: "core.webhook", label: "Order received", data: { method: "post" } },
+                { id: "step_divide", type: "core.math", label: "Split the amount", data: { operation: "div", b: 0 } },
+              ],
+              edges: [{ id: "e1", source: "step_trigger", sourceHandle: "out", target: "step_divide", targetHandle: "in" }],
+            },
+          },
+        ],
+      },
+    });
+    expect(ops.ok()).toBe(true);
+    const runId = "run_e2e_runs_fail";
+    const run = await request.post(`/api/projects/${project}/workflows/wf_runs_e2e/runs`, {
+      headers,
+      data: { runId, triggerType: "manual", triggerPayload: { a: 120 } },
+    });
+    expect(((await run.json()) as { runStatus: string }).runStatus).toBe("failed");
+
+    await signIn(page, "alice@example.com", "password12345");
+    await page.goto(`/p/${project}/workflows/wf_runs_e2e`);
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-workflow", "wf_runs_e2e", { timeout: 15_000 });
+    const param = (name: string) => new URL(page.url()).searchParams.get(name);
+
+    // Runs opens the drawer: the run, its status in a word and the step that failed.
+    await page.getByTestId("workflow-runs-button").click();
+    await expect.poll(() => param("drawer")).toBe("runs");
+    const drawer = page.getByTestId("runs-drawer");
+    const row = drawer.getByRole("option", { name: new RegExp(`${runId} · `) });
+    await expect(row).toContainText("Failed");
+    await expect(row).toContainText("Failed at Split the amount");
+    const drawerAxe = await new AxeBuilder({ page }).include("[data-testid=runs-drawer]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(drawerAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    await row.focus();
+    expect(await measureTells(page, "[data-testid=runs-drawer]")).toEqual([]);
+
+    // Picking it replays it: the banner, the failed step marked, the canvas read-only, all in the URL.
+    await row.click();
+    const banner = page.getByTestId("run-replay-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("Failed at Split the amount");
+    await expect.poll(() => param("run")).toBe(runId);
+    await expect.poll(() => param("step")).toBe("step_divide");
+    await expect(page.getByTestId("node-telemetry-badge-step_divide")).toHaveAttribute("data-status", "failed");
+    await expect(page.getByTestId("workflow-read-only")).toContainText("past run");
+
+    // An edit during the replay is refused: an arrow move in the runs list then Backspace, Delete on the selected
+    // step, Ctrl+Z and Ctrl+V send no change, and Auto-Layout is off. The step is still there.
+    const writes: string[] = [];
+    const onRequest = (req: { method(): string; url(): string }) => {
+      if (req.method() !== "GET" && /\/(ops|undo|redo)\b/.test(req.url())) writes.push(req.url());
+    };
+    page.on("request", onRequest);
+    await row.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Backspace");
+    await page.getByTestId("canvas-node-step_divide").click();
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(page.getByTestId("workflow-autolayout-button")).toBeDisabled();
+    await expect(page.getByTestId("canvas-node-step_divide")).toBeVisible();
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible();
+    page.off("request", onRequest);
+    expect(writes).toEqual([]);
+    const bannerAxe = await new AxeBuilder({ page })
+      .include("[data-testid=run-replay-banner]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(bannerAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    await page.getByTestId("replay-open-in-monitor").focus();
+    expect(await measureTells(page, "[data-testid=run-replay-banner]")).toEqual([]);
+
+    // A reload is back in the same replay, drawer open.
+    await page.reload();
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("node-telemetry-badge-step_divide")).toHaveAttribute("data-status", "failed");
+    await expect(page.getByTestId("runs-drawer")).toBeVisible();
+
+    // Exit leaves the replay (a push) and puts focus back on Runs, and Back returns to it.
+    await page.getByTestId("exit-run-replay-button").click();
+    await expect(page.getByTestId("run-replay-banner")).toHaveCount(0);
+    await expect.poll(() => param("run")).toBeNull();
+    await expect(page.getByTestId("workflow-runs-button")).toBeFocused();
+    await page.goBack();
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
+
+    // Open in Monitor: the Monitor stand-in (the logs drawer), filtered to this run; the replay is left.
+    await page.getByTestId("replay-open-in-monitor").click();
+    await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => param("drawer")).toBe("logs");
+    await expect.poll(() => param("logRunId")).toBe(runId);
+    await expect(page.getByTestId("logs-filter-run")).toHaveValue(runId);
+    await expect(page.getByTestId("run-replay-banner")).toHaveCount(0);
+
+    // Back returns to the replay Open in Monitor left.
+    await page.goBack();
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => param("run")).toBe(runId);
+    await expect(page.getByTestId("node-telemetry-badge-step_divide")).toHaveAttribute("data-status", "failed");
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {
