@@ -49,7 +49,7 @@ function installBackendFetchHandler() {
   return fetchSpy;
 }
 
-describe("Editable Workflow Canvas, Searchable Node Palette, and Typed Port Validation", () => {
+describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () => {
   beforeEach(() => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "alice@example.com", name: "Alice" },
@@ -67,8 +67,9 @@ describe("Editable Workflow Canvas, Searchable Node Palette, and Typed Port Vali
     cleanup();
   });
 
-  it("1. creates a workflow via add_workflow, searches the palette, enforces max 1 trigger per workflow, and prompts to enable disabled bricks from the palette", async () => {
-    installBackendFetchHandler();
+  it("1. creates a workflow via add_workflow, adds steps at the '+' with the step picker (search, Enter, a branch output), and marks an off brick's step 'Turn on first'", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
     render(<StudioApp />);
 
     // Create a new workflow
@@ -81,32 +82,58 @@ describe("Editable Workflow Canvas, Searchable Node Palette, and Typed Port Vali
       expect(useStudioStore.getState().projectState?.workflows).toHaveLength(1);
     });
     expect(useStudioStore.getState().projectState?.workflows[0]?.id).toBe("wf-invoice-alert-flow");
+    // Story 9.6: there is no permanent palette.
+    expect(screen.queryByTestId("workflow-node-palette")).toBeNull();
+    expect(screen.queryByTestId("toggle-palette-button")).toBeNull();
 
-    // Search palette for "webhook" and add core.webhook trigger node
-    const paletteSearch = screen.getByTestId("palette-search-input");
-    fireEvent.change(paletteSearch, { target: { value: "webhook" } });
-    fireEvent.click(screen.getByTestId("palette-add-node-core.webhook"));
-
+    // The trigger comes from 'Choose a trigger' (story 9.5).
+    fireEvent.click(await screen.findByTestId("trigger-chooser-kind-webhook"));
     await waitFor(() => {
       expect(useStudioStore.getState().projectState?.workflows[0]?.nodes).toHaveLength(1);
     });
 
-    // Verify trigger limit warning appears and second trigger is blocked
-    expect(screen.getByTestId("palette-trigger-limit-warning")).toBeDefined();
-    expect((screen.getByTestId("palette-add-node-core.webhook") as HTMLButtonElement).disabled).toBe(true);
-
-    // Clear search and click a disabled brick action (credit-wallet.debit) -> opens Turn on Brick modal
-    fireEvent.change(paletteSearch, { target: { value: "" } });
-    fireEvent.click(screen.getByTestId("palette-disabled-brick-node-credit-wallet.debit"));
-
-    expect(screen.getByTestId("palette-enable-brick-modal")).toBeDefined();
-    fireEvent.click(screen.getByTestId("palette-confirm-enable-brick"));
-
+    // The '+' under the trigger opens the picker; a search and Enter add the first match, connected, in one revision.
+    const commits = () => fetchSpy.mock.calls.filter(([url, init]) => String(url).endsWith("/ops") && init?.method === "POST");
+    const before = commits().length;
+    fireEvent.click(await screen.findByTestId("step-add-trigger-out"));
+    const search = await screen.findByTestId("step-picker-search");
+    expect(screen.queryByTestId("step-picker-item-core.webhook")).toBeNull();
+    fireEvent.change(search, { target: { value: "if cond" } });
+    expect(screen.getByTestId("step-picker-item-core.if")).toBeDefined();
+    fireEvent.keyDown(search, { key: "Enter" });
     await waitFor(() => {
-      const state = useStudioStore.getState().projectState!;
-      expect(state.bricks.some((b) => b.id === "credit-wallet")).toBe(true);
-      expect(state.workflows[0]?.nodes).toHaveLength(2);
+      const wf = useStudioStore.getState().projectState!.workflows[0]!;
+      expect(wf.nodes.map((n) => n.id).sort()).toEqual(["node-if-2", "trigger"]);
+      expect(wf.edges).toEqual([expect.objectContaining({ source: "trigger", sourceHandle: "out", target: "node-if-2", targetHandle: "in" })]);
     });
+    expect(commits()).toHaveLength(before + 1);
+    const sent = JSON.parse(String(commits().at(-1)![1]!.body)) as { ops: Array<{ type: string }> };
+    expect(sent.ops.map((op) => op.type)).toEqual(["add_node", "connect_edges", "set_metadata"]);
+
+    // On the If's 'yes' output, a click adds a step from that branch.
+    fireEvent.click(await screen.findByTestId("step-add-node-if-2-true"));
+    fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "format" } });
+    fireEvent.click(screen.getByTestId("step-picker-item-core.format_template"));
+    await waitFor(() => {
+      const wf = useStudioStore.getState().projectState!.workflows[0]!;
+      expect(wf.edges).toContainEqual(expect.objectContaining({ source: "node-if-2", sourceHandle: "true", target: "node-format-template-3" }));
+    });
+
+    // A step from an off brick says 'Turn on first', with the reason and the way to the brick; nothing is added.
+    fireEvent.click(await screen.findByTestId("step-add-node-format-template-3-out"));
+    const offSearch = await screen.findByTestId("step-picker-search");
+    fireEvent.change(offSearch, { target: { value: "credit wallet debit" } });
+    const offRow = screen.getByTestId("step-picker-item-credit-wallet.debit");
+    expect(offRow.textContent).toContain("Turn on first");
+    expect(screen.getByTestId("step-picker-off").textContent).toContain("Ledger & Credit Wallet is off");
+    expect(screen.getByTestId("step-picker-turn-on-credit-wallet").textContent).toBe("Turn on Ledger & Credit Wallet on Bricks");
+    fireEvent.keyDown(offSearch, { key: "Enter" });
+    await waitFor(() => {
+      expect(useStudioStore.getState().activeNav).toBe("bricks");
+    });
+    expect(useStudioStore.getState().selection).toEqual({ kind: "brick", id: "credit-wallet" });
+    expect(useStudioStore.getState().projectState!.workflows[0]!.nodes).toHaveLength(3);
+    expect(useStudioStore.getState().projectState!.bricks.some((b) => b.id === "credit-wallet")).toBe(false);
   });
 
   it("2. blocks incompatible port connections with reason banner ('Cannot connect number output to array input') and connects valid ports via connect_edges", async () => {
@@ -266,5 +293,120 @@ describe("Editable Workflow Canvas, Searchable Node Palette, and Typed Port Vali
     });
     const hashAfterAutoLayout = semanticHash(useStudioStore.getState().projectState!);
     expect(hashAfterAutoLayout).toBe(hashBeforeAutoLayout);
+  });
+
+  const triggerOnly = (role: "owner" | "viewer") => ({
+    user: { id: "usr_1", email: "alice@example.com", name: "Alice" },
+    orgs: [{ id: "org_1", slug: "acme", name: "Acme", role }],
+    activeOrgId: "org_1",
+    activeProjectId: "wf-editing-demo",
+    activeNav: "workflows" as const,
+    currentRevision: 1,
+    projectState: {
+      ...emptyWorkflowBlueprint,
+      workflows: [
+        {
+          id: "wf-apps",
+          name: "App Flow",
+          trigger: { kind: "webhook" as const },
+          nodes: [{ id: "trigger", type: "core.webhook", label: "Webhook", data: {} }],
+          edges: [],
+        },
+      ],
+    },
+  });
+
+  it("4. story 9.6: an app step with no connection asks for its key in the picker, and binds it to the new step", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    const secretCalls: Array<Record<string, unknown>> = [];
+    const opsHandler = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/secrets") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        secretCalls.push(body);
+        const secret = {
+          id: "sec_1",
+          ref: body.ref,
+          kind: body.kind,
+          label: body.label,
+          appOrBrick: body.appOrBrick,
+          envScope: "all",
+          keyHint: "…-key",
+          status: "active",
+          usedBy: [],
+          updatedAt: new Date().toISOString(),
+        };
+        return new Response(JSON.stringify({ secret }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return opsHandler(input, init);
+    });
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    useStudioStore.getState().resetStore(triggerOnly("owner"));
+    render(<StudioApp />);
+
+    fireEvent.click(await screen.findByTestId("step-add-trigger-out"));
+    fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "slack post message" } });
+    const row = screen.getAllByTestId(/^step-picker-item-int:slack\./)[0]!;
+    const type = row.getAttribute("data-testid")!.replace("step-picker-item-", "");
+    fireEvent.click(row);
+
+    // The step is added (one change), and the picker turns into Connect Slack.
+    const form = await screen.findByTestId("step-picker-connect");
+    expect(form.textContent).toContain("Connect Slack");
+    const step = useStudioStore.getState().projectState!.workflows[0]!.nodes.find((n) => n.type === type)!;
+    expect(step).toBeDefined();
+
+    // An empty key says what to do; a key is saved as a secret bound to the new step.
+    fireEvent.click(screen.getByTestId("step-picker-connect-submit"));
+    expect(await screen.findByText("Paste a Slack key, or skip and connect it later from the step's settings.")).toBeDefined();
+    fireEvent.change(screen.getByTestId("step-picker-connect-value"), { target: { value: "placeholder-slack-key" } });
+    fireEvent.click(screen.getByTestId("step-picker-connect-submit"));
+    await waitFor(() => expect(secretCalls).toHaveLength(1));
+    expect(secretCalls[0]).toMatchObject({
+      ref: "sec_slack",
+      appOrBrick: "slack",
+      value: "placeholder-slack-key",
+      bindTarget: { targetKind: "node", targetId: step.id, secretName: "CONNECTION_REF" },
+    });
+    await waitFor(() => expect(screen.queryByTestId("step-picker-connect")).toBeNull());
+  });
+
+  it("5. story 9.6: a viewer has no '+' (the canvas is read-only), and a builder has one under each output", async () => {
+    installBackendFetchHandler();
+    useStudioStore.getState().resetStore(triggerOnly("viewer"));
+    const { unmount } = render(<StudioApp />);
+    expect(await screen.findByTestId("canvas-node-trigger")).toBeDefined();
+    expect(screen.queryByTestId("step-add-trigger-out")).toBeNull();
+    unmount();
+
+    useStudioStore.getState().resetStore(triggerOnly("owner"));
+    render(<StudioApp />);
+    const plus = await screen.findByTestId("step-add-trigger-out");
+    // The last step's '+' shows without hover.
+    expect(plus.getAttribute("data-always")).toBe("true");
+    expect(plus.getAttribute("aria-label")).toBe("Add a step after Webhook");
+  });
+
+  it("6. story 9.6: a step whose input can't take the output's data is not added, and the picker says why", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    const state = triggerOnly("owner");
+    state.projectState.workflows[0]!.nodes.push({ id: "node-math-2", type: "core.math", label: "Total", data: {} });
+    state.projectState.workflows[0]!.edges.push({ id: "e1", source: "trigger", target: "node-math-2", sourceHandle: "out", targetHandle: "in" } as never);
+    useStudioStore.getState().resetStore(state);
+    render(<StudioApp />);
+
+    fireEvent.click(await screen.findByTestId("step-add-node-math-2-out"));
+    fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "bounded loop" } });
+    fireEvent.click(screen.getByTestId("step-picker-item-core.loop"));
+    expect((await screen.findByTestId("step-picker-error")).textContent).toBe(
+      "Bounded Loop can't follow this output. Cannot connect number output to array input",
+    );
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/ops"))).toHaveLength(0);
+    expect(useStudioStore.getState().projectState!.workflows[0]!.nodes).toHaveLength(2);
   });
 });

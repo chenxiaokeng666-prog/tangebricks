@@ -3,6 +3,7 @@ import { Handle, Position } from "@xyflow/react";
 import type { Node, NodeProps } from "@xyflow/react";
 import { memo } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
+import { STEP_CARD_COPY } from "../../copy/canvas.ts";
 import { cn } from "../lib/utils.ts";
 import { StepCard } from "./step-card.tsx";
 import type { StepCardOutput, StepCardPort, StepReviewMark, StepRunStatus } from "./step-card.tsx";
@@ -13,7 +14,8 @@ import type { StepCardOutput, StepCardPort, StepReviewMark, StepRunStatus } from
 //
 // Keyboard, on a focused step: Enter opens it (the inspector), Space selects it, Shift+Space adds it to or removes it
 // from the multi-selection, C opens "Connect to…", the arrow keys move to the next or previous step, Delete removes it,
-// and F2 renames it (the card's own key).
+// and F2 renames it (the card's own key). Story 9.6: Tab moves from a step to the '+' under each of its outputs, and
+// Enter there opens the step picker.
 
 /** A step's face: what the card shows, worked out by the page from the step and the catalog. */
 export interface StepFace {
@@ -52,6 +54,16 @@ export interface StepNodeData extends Record<string, unknown> {
   onRename?: (stepId: string, name: string) => void;
   onPortHover?: (stepId: string, portId: string, side: "input" | "output") => void;
   onPortLeave?: () => void;
+  /**
+   * Story 9.6: present when steps can be added after this one: the '+' under each output opens the step picker there.
+   * `always` shows the '+' without hover or focus (a step with nothing after it); `openPort` is the output whose picker
+   * is open.
+   */
+  addStep?: {
+    always: boolean;
+    openPort: string | null;
+    onOpen: (stepId: string, portId: string, button: HTMLButtonElement) => void;
+  };
 }
 
 export type StepNodeType = Node<StepNodeData, "step">;
@@ -112,6 +124,16 @@ const StepNode = memo(function StepNode({ data }: NodeProps<StepNodeType>) {
       multiSelected={data.multiSelected}
       reducedMotion={data.reducedMotion}
       onRename={data.onRename ? (name) => data.onRename?.(stepId, name) : undefined}
+      addStep={
+        data.addStep
+          ? {
+              always: data.addStep.always,
+              openPort: data.addStep.openPort,
+              label: (output) => STEP_CARD_COPY.addStep(face.name, output.label),
+              onOpen: (portId, button) => data.addStep?.onOpen(stepId, portId, button),
+            }
+          : undefined
+      }
       renderPort={renderPort}
       rootProps={{
         "aria-label": label,
