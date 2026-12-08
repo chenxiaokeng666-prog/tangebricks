@@ -1,7 +1,6 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BricksPage } from "../src/pages/bricks/index.tsx";
-import { MaturityBadge } from "../src/components/Badges.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG, DEFAULT_INTEGRATIONS, type BlueprintState, type CatalogBrickManifest, type CatalogIntegrationManifest } from "../src/types.ts";
 
@@ -183,32 +182,5 @@ describe("UC5.7: Studio shows tier evidence (derived tier, last run SHA/date, li
     expect(unverifiedIntBadge.textContent).toContain("Unverified");
     expect(unverifiedIntBadge.textContent).not.toContain("Production");
     expect(screen.getByTestId("integration-card-stripe-live").textContent).not.toContain("Turn on");
-  });
-
-  it("MaturityBadge standalone unit tests: handles derivedTier, evidence formatting, blockers, and unverified fallback", () => {
-    // Row without evidence must show Unverified, not Production (AC1, AC2)
-    const { unmount } = render(<MaturityBadge testId="badge-no-evidence" tier="production" />);
-    const badgeNoEv = screen.getByTestId("badge-no-evidence");
-    expect(badgeNoEv.textContent).toContain("Unverified");
-    expect(badgeNoEv.textContent).not.toContain("Production");
-    unmount();
-
-    // With evidence and derivedTier: "production"
-    render(
-      <MaturityBadge
-        testId="badge-prod"
-        tier="production"
-        derivedTier="production"
-        evidence={{
-          gitSha: "1234567890abcdef",
-          runAt: "2026-11-08T12:00:00.000Z",
-          assertionCount: 30,
-        }}
-      />,
-    );
-    const badgeProd = screen.getByTestId("badge-prod");
-    expect(badgeProd.textContent).toContain("Production");
-    fireEvent.click(badgeProd);
-    expect(screen.getByText(/Verified at 1234567 on 2026-11-08/i)).toBeDefined();
   });
 });

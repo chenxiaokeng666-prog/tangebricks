@@ -1,19 +1,16 @@
-import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { DOCK_TABLE_COPY } from "../copy/data.ts";
 import { useStudioStore } from "../store.ts";
-import { formatEntityDdl } from "../types.ts";
+import { Button } from "../ui/button.tsx";
 import { SameObjectConflictCard } from "./HistoryAndLedgerView.tsx";
 
 export function RightDock() {
-  const activeNav = useStudioStore((s) => s.activeNav);
   const open = useStudioStore((s) => s.rightDockOpen);
   const selection = useStudioStore((s) => s.selection);
   const projectState = useStudioStore((s) => s.projectState);
   const revisions = useStudioStore((s) => s.revisions);
   const toggleRightDock = useStudioStore((s) => s.toggleRightDock);
-
-  // Story 10.4: the Bricks page has its own inspector beside the cards (src/pages/bricks/inspector.tsx), so the dock
-  // stays off there, and it no longer shows bricks anywhere.
-  if (activeNav === "bricks") return null;
+  const selectItem = useStudioStore((s) => s.selectItem);
 
   if (!open) {
     return (
@@ -36,52 +33,6 @@ export function RightDock() {
       </aside>
     );
   }
-
-  const renderEntityInspector = (entityName: string) => {
-    const entity = projectState?.entities.find((e) => e.name === entityName);
-    if (!entity) {
-      return (
-        <div className="text-xs text-text-muted">
-          Entity <span className="font-mono">{entityName}</span> not found in blueprint.
-        </div>
-      );
-    }
-
-    const ddl = formatEntityDdl(entity);
-    const baseRoute = `/api/entities/${entity.name}`;
-
-    return (
-      <div data-testid="inspector-entity-detail" className="space-y-4 text-xs">
-        <div>
-          <h3 className="text-sm font-bold text-text-primary">Entity: {entity.name}</h3>
-          <div className="font-mono text-[11px] text-text-muted mt-0.5">
-            Table: ent_{entity.name} · {entity.fields.length} fields · workspace_id isolated
-          </div>
-        </div>
-
-        <div className="space-y-1.5 border-t border-border pt-3">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Generated REST CRUD Routes</div>
-          <ul data-testid="inspector-entity-routes" className="space-y-1 font-mono text-[11px] text-sky-400">
-            <li>GET {baseRoute}</li>
-            <li>POST {baseRoute}</li>
-            <li>GET {baseRoute}/:id</li>
-            <li>PATCH {baseRoute}/:id</li>
-            <li>DELETE {baseRoute}/:id</li>
-          </ul>
-        </div>
-
-        <div className="space-y-1.5 border-t border-border pt-3">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Deterministic SQLite DDL Preview</div>
-          <pre
-            data-testid="inspector-entity-ddl"
-            className="p-2.5 rounded bg-surface-base border border-border font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap"
-          >
-            {ddl}
-          </pre>
-        </div>
-      </div>
-    );
-  };
 
   const renderWorkflowOrNodeInspector = () => {
     if (!selection) return null;
@@ -142,10 +93,28 @@ export function RightDock() {
           <SameObjectConflictCard />
           {!selection ? (
             <div data-testid="inspector-empty" className="p-4 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
-              Select a table, workflow or revision to inspect its read-only configuration and schema.
+              Select a workflow or revision to inspect its read-only configuration.
             </div>
           ) : selection.kind === "entity" ? (
-            renderEntityInspector(selection.id)
+            // Story 10.12: a table's records, fields, routes and SQL are on the Data page, so the dock names it and
+            // opens it there (the Data page list's own action).
+            <div data-testid="inspector-table-card" className="flex min-w-0 flex-col gap-2 rounded-md elev-1 p-3">
+              <span className="type-label text-text-secondary">{DOCK_TABLE_COPY.kind}</span>
+              <span className="type-mono text-text-primary break-all">{selection.id}</span>
+              <p className="type-body text-text-secondary">{DOCK_TABLE_COPY.body}</p>
+              <div>
+                <Button
+                  variant="secondary"
+                  size="dense"
+                  icon={ArrowRightIcon}
+                  aria-label={DOCK_TABLE_COPY.openLabel(selection.id)}
+                  data-testid="inspector-table-open"
+                  onClick={() => selectItem({ kind: "entity", id: selection.id }, "data")}
+                >
+                  {DOCK_TABLE_COPY.open}
+                </Button>
+              </div>
+            </div>
           ) : (
             renderWorkflowOrNodeInspector()
           )}

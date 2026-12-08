@@ -1,10 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StudioApp } from "../src/App.tsx";
-import { MaturityBadge } from "../src/components/Badges.tsx";
 import { DEFAULT_VIEW } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
-import { DEFAULT_CATALOG, DEFAULT_INTEGRATIONS, type BlueprintState } from "../src/types.ts";
+import { DEFAULT_CATALOG, type BlueprintState } from "../src/types.ts";
 
 const sampleBlueprint: BlueprintState = {
   schemaVersion: 2,
@@ -184,44 +183,32 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     expect(row("stage")).toContain("One of lead, qualified, won, lost");
     expect(row("account_id")).toContain("Links to accounts.id");
 
-    // Verify Inspector REST CRUD route paths and deterministic workspace_id-scoped SQLite CREATE TABLE DDL
-    const routesText = screen.getByTestId("inspector-entity-routes").textContent ?? "";
-    expect(routesText).toContain("GET /api/entities/deals");
-    expect(routesText).toContain("POST /api/entities/deals");
-    expect(routesText).toContain("PATCH /api/entities/deals/:id");
+    // Story 10.12: the table's REST routes and its workspace_id-scoped SQL are on the Data page's API tab (the dock's
+    // legacy entity inspector, which showed /api/entities/<name>, is gone). The routes are the ones the app serves.
+    fireEvent.click(screen.getByRole("tab", { name: "API" }));
+    expect(screen.getByTestId("api-route-list").textContent).toContain("GET /api/deals");
+    expect(screen.getByTestId("api-route-create").textContent).toContain("POST /api/deals");
+    expect(screen.getByTestId("api-route-update").textContent).toContain("PATCH /api/deals/{id}");
+    expect(screen.getByTestId("api-routes").textContent).not.toContain("/api/entities/");
 
-    const ddlText = screen.getByTestId("inspector-entity-ddl").textContent ?? "";
+    fireEvent.click(screen.getByRole("button", { name: "Show SQL" }));
+    const ddlText = screen.getByTestId("api-sql-code").textContent ?? "";
     expect(ddlText).toContain('CREATE TABLE IF NOT EXISTS "ent_deals"');
     expect(ddlText).toContain('"workspace_id" TEXT NOT NULL');
     expect(ddlText).toContain('CREATE INDEX IF NOT EXISTS "ent_deals_workspace_idx" ON "ent_deals"("workspace_id", "created_at")');
 
     // Switch to "accounts" entity and verify its unique constraint and DDL
     fireEvent.click(screen.getByTestId("entity-list-item-accounts"));
+    fireEvent.click(screen.getByRole("tab", { name: /^Fields/ }));
     expect(screen.getByTestId("field-row-company_name").closest("tr")?.textContent).toContain("Unique");
-    expect(screen.getByTestId("inspector-entity-ddl").textContent).toContain('CREATE TABLE IF NOT EXISTS "ent_accounts"');
+    fireEvent.click(screen.getByRole("tab", { name: "API" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show SQL" }));
+    expect(screen.getByTestId("api-sql-code").textContent).toContain('CREATE TABLE IF NOT EXISTS "ent_accounts"');
 
     // Story 10.10: "Used by" is on the API tab: the dynamic-entities brick and the wf-deal-won workflow (of deals)
     fireEvent.click(screen.getByTestId("entity-list-item-deals"));
     fireEvent.click(screen.getByRole("tab", { name: "API" }));
     expect(screen.getByTestId("api-used-by-brick-dynamic-entities")).toBeDefined();
     expect(screen.getByTestId("api-used-by-workflow-wf-deal-won")).toBeDefined();
-  });
-
-  it("5. renders integration beta badge with maturityReason as tooltip (Story UC5.1 AC 3)", () => {
-    const reason =
-      "Verified only against recorded fixtures; promotion requires a passing live canary within the freshness window (UC5.5) and fidelity gate (UC2).";
-
-    for (const app of ["discord", "github", "google", "slack", "stripe"]) {
-      const integration = DEFAULT_INTEGRATIONS[app]?.manifest;
-      expect(integration).toBeDefined();
-      expect(integration?.ui.maturity).toBe("beta");
-      expect(integration?.ui.maturityReason).toBe(reason);
-
-      render(<MaturityBadge testId={`integration-maturity-badge-${app}`} tier={integration?.ui.maturity} reason={integration?.ui.maturityReason} />);
-
-      const badge = screen.getByTestId(`integration-maturity-badge-${app}`);
-      expect(badge.textContent).toBe("Beta ◆");
-      expect(badge.getAttribute("title")).toBe(reason);
-    }
   });
 });

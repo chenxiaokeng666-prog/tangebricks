@@ -702,9 +702,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
               </main>
             </div>
 
-            {/* Collapsible Right Dock. Story 9.3: the Workflows page has its own inspector (src/pages/workflows), so the
-                dock stays off there; it keeps bricks, tables and revisions on the other pages until their epics. */}
-            {activeNav === "workflows" ? null : <RightDock />}
+            {/* Collapsible Right Dock. The Workflows page (story 9.3) and the Bricks page (story 10.4) have their own
+                inspectors, so the dock stays off there; elsewhere it holds conflicts, workflows and revisions. */}
+            {activeNav === "workflows" || activeNav === "bricks" ? null : <RightDock />}
           </div>
         </div>
       </div>
