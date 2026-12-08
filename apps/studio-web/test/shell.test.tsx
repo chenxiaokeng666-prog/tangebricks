@@ -275,6 +275,7 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     await user.keyboard("{Enter}");
 
     await waitFor(() => expect(screen.getByTestId("view-workflows")).toBeDefined());
-    expect(screen.getByTestId("inspector-node-detail").textContent).toContain("Send Welcome Alert");
+    // Story 9.3: the step opens in the Workflows page's own inspector.
+    await waitFor(() => expect(document.querySelector("[data-slot=inspector] h2")?.textContent).toBe("Send Welcome Alert"));
   });
 });

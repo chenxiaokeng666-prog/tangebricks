@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { RightDock } from "../src/components/RightDock.tsx";
-import { WorkflowCanvasView } from "../src/components/WorkflowCanvasView.tsx";
+import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
@@ -221,12 +220,8 @@ describe("Run History Drawer, Historical Revision Replay & Run Replay Inspector"
       );
     });
 
-    render(
-      <div>
-        <WorkflowCanvasView />
-        <RightDock />
-      </div>,
-    );
+    // Story 9.3: the Workflows page holds the canvas and the step's inspector (RightDock is off on this page).
+    render(<WorkflowsPage workflowId={null} />);
 
     // Initially at r2: `step_removed_in_r2` is NOT on the canvas
     expect(screen.queryByTestId("canvas-node-step_removed_in_r2")).toBeNull();

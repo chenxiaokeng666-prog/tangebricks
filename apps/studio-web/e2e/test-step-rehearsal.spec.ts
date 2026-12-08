@@ -60,10 +60,11 @@ test.describe("Inspector I/O & Test Step Rehearsal (Real Backend E2E)", () => {
 
     // Select the Split Amount node (step_divide)
     await page.getByTestId("canvas-node-step_divide").click();
-    await expect(page.getByTestId("inspector-node-detail")).toBeVisible();
+    await expect(page.getByTestId("step-inspector")).toHaveAttribute("data-step", "step_divide");
 
-    // Switch to I/O & Test Step tab in the Right Dock Inspector
-    await page.getByTestId("inspector-node-tab-io").click();
+    // Switch to the Inspector's Test tab
+    await page.locator("[data-slot=inspector]").getByRole("tab", { name: "Test" }).click();
+    await expect(page.getByTestId("inspector-node-detail")).toBeVisible();
     await expect(page.getByTestId("inspector-test-step-panel")).toBeVisible();
 
     // Supply custom test input JSON and click Test step

@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { BoundPlan } from "../../ui/bound-plan.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
+import { ConflictCard } from "../../ui/conflict-card.tsx";
+import type { ConflictCardProps } from "../../ui/conflict-card.tsx";
 import { Card } from "../../ui/card.tsx";
 import { CountBadge } from "../../ui/count-badge.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
@@ -65,6 +67,21 @@ function Section({
     </section>
   );
 }
+
+const CONFLICT: ConflictCardProps = {
+  title: "claude-code changed this step while you were editing it.",
+  body: "Keep your version, or use the latest one and drop your edits.",
+  rows: [
+    { label: "Condition", mine: "lt", latest: "gt" },
+    { label: "Value", mine: "50", latest: "100" },
+    { label: "Subject", latest: "Low balance" },
+  ],
+  labels: { setting: "Setting", mine: "Yours", latest: "Latest", empty: "Not set" },
+  keepMineLabel: "Keep mine",
+  useLatestLabel: "Use latest",
+  onKeepMine: () => undefined,
+  onUseLatest: () => undefined,
+};
 
 interface Invoice extends Record<string, unknown> {
   id: string;
@@ -505,6 +522,18 @@ export function DisplayGallery() {
           >
             Send receipt isn't connected to the trigger.
           </Callout>
+        </State>
+      </Section>
+
+      <Section id="conflict-card" title="Conflict card" note="A stale save that overlaps another change: both versions, then Keep mine or Use latest.">
+        <State component="conflict-card" state="default" label="default">
+          <ConflictCard {...CONFLICT} />
+        </State>
+        <State component="conflict-card" state="busy" label="busy, an action in flight">
+          <ConflictCard {...CONFLICT} busy />
+        </State>
+        <State component="conflict-card" state="read-only" label="read-only, with the reason">
+          <ConflictCard {...CONFLICT} disabledReason="Viewers can't change this project." />
         </State>
       </Section>
 

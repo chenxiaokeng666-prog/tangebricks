@@ -5,6 +5,7 @@ import { canonicalSemanticPayload, semanticHash, toAssemblerBlueprint } from "@t
 import type { BlueprintState } from "@tangebricks/blueprint";
 import { computeBuildHash } from "../../studio-api/src/index.ts";
 import { e2eProjectToken } from "./project-token.ts";
+import { chooseSavedSecret, chooseSetting, fillSetting, insertPill, pills, saveStep, selectStep } from "./inspector-helpers.ts";
 import { newProject } from "./shell-helpers.ts";
 
 test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proof (Real Backend)", () => {
@@ -137,14 +138,12 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId(`canvas-node-${emailNodeId}`)).toBeVisible();
 
     // Configure Trigger node: bind to `invoices` entity
-    await page.getByTestId(`canvas-node-${trigNodeId}`).click();
-    await expect(page.getByTestId("inspector-node-id")).toHaveText(trigNodeId);
-    await page.getByTestId("node-entity-select").selectOption("invoices");
-    await expect(page.getByTestId("dynamic-port-out-col-amount")).toContainText("col-amount:number");
-    await expect(page.getByTestId("dynamic-port-out-col-status")).toContainText("col-status:string");
-    await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toContainText("col-customer_email:string");
-    await page.getByTestId("inspector-node-save").click();
-    await expect(page.getByTestId("inspector-node-saved-badge")).toBeVisible();
+    await selectStep(page, trigNodeId);
+    await chooseSetting(page, "entity", "invoices");
+    await expect(page.getByTestId("dynamic-port-out-col-amount")).toHaveText("amount: number");
+    await expect(page.getByTestId("dynamic-port-out-col-status")).toHaveText("status: string");
+    await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toHaveText("customer_email: string");
+    await saveStep(page);
 
     // Connect wires: trigNodeId::out -> ifNodeId::in, ifNodeId::true -> formatNodeId::in, formatNodeId::out -> emailNodeId::in
     const wireSource = page.getByTestId("wire-source-select");
@@ -164,45 +163,30 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await wireConnectBtn.click();
 
     // Configure `ifNodeId` via Data-Pill Picker (zero typed '{{' characters): status == "paid"
-    await page.getByTestId(`canvas-node-${ifNodeId}`).click();
-    await expect(page.getByTestId("inspector-node-id")).toHaveText(ifNodeId);
-    await page.getByTestId("open-pill-picker-field").click();
-    await page.getByTestId(`pill-option-${trigNodeId}-status`).click();
-    await expect(page.getByTestId("data-pill-chip-field-status")).toBeVisible();
-    await page.getByTestId("node-config-input-value").fill("paid");
-    await page.getByTestId("inspector-node-save").click();
-    await expect(page.getByTestId("inspector-node-saved-badge")).toBeVisible();
+    await selectStep(page, ifNodeId);
+    await insertPill(page, "field", trigNodeId, "status");
+    await expect(pills(page, "field")).toHaveText(["status"]);
+    await fillSetting(page, "value", "paid");
+    await saveStep(page);
 
-    // Configure `formatNodeId` via Data-Pill Picker (zero typed '{{' characters): to = customer_email, template = amount
-    await page.getByTestId(`canvas-node-${formatNodeId}`).click();
-    await expect(page.getByTestId("inspector-node-id")).toHaveText(formatNodeId);
-    await page.getByTestId("open-pill-picker-to").click();
-    await page.getByTestId(`pill-option-${trigNodeId}-customer_email`).click();
-    await expect(page.getByTestId("data-pill-chip-to-customer_email")).toBeVisible();
+    // Configure `formatNodeId`: map `customer_email` and `amount` through "Data from earlier steps"
+    await selectStep(page, formatNodeId);
+    await insertPill(page, "to", trigNodeId, "customer_email");
+    await expect(pills(page, "to")).toHaveText(["customer_email"]);
+    await insertPill(page, "template", trigNodeId, "amount");
+    await expect(pills(page, "template")).toHaveText(["amount"]);
+    await saveStep(page);
 
-    await page.getByTestId("open-pill-picker-template").click();
-    await page.getByTestId(`pill-option-${trigNodeId}-amount`).click();
-    await expect(page.getByTestId("data-pill-chip-template-amount")).toBeVisible();
-
-    await page.getByTestId("inspector-node-save").click();
-    await expect(page.getByTestId("inspector-node-saved-badge")).toBeVisible();
-
-    // Configure `emailNodeId`: bind `sec_email_api_key` via `bind_secret_ref` and map `customer_email` + formatted `out` via Data-Pill Picker
-    await page.getByTestId(`canvas-node-${emailNodeId}`).click();
-    await expect(page.getByTestId("inspector-node-id")).toHaveText(emailNodeId);
-    await page.getByTestId("select-existing-secret-node").selectOption("sec_email_api_key");
+    // Configure `emailNodeId`: bind `sec_email_api_key` and map `customer_email` + formatted `out`; Save sends
+    // `update_node` and `bind_secret_ref` as one revision
+    await selectStep(page, emailNodeId);
+    await chooseSavedSecret(page, "sec_email_api_key");
+    await insertPill(page, "to", trigNodeId, "customer_email");
+    await expect(pills(page, "to")).toHaveText(["customer_email"]);
+    await insertPill(page, "body", formatNodeId, "out");
+    await expect(pills(page, "body")).toHaveCount(1);
+    await saveStep(page);
     await expect(page.getByTestId("inspector-node-bound-secret-ref")).toContainText("sec_email_api_key");
-
-    await page.getByTestId("open-pill-picker-to").click();
-    await page.getByTestId(`pill-option-${trigNodeId}-customer_email`).click();
-    await expect(page.getByTestId("data-pill-chip-to-customer_email")).toBeVisible();
-
-    await page.getByTestId("open-pill-picker-body").click();
-    await page.getByTestId(`pill-option-${formatNodeId}-out`).click();
-    await expect(page.getByTestId("data-pill-chip-body-out")).toBeVisible();
-
-    await page.getByTestId("inspector-node-save").click();
-    await expect(page.getByTestId("inspector-node-saved-badge")).toBeVisible();
 
     // 5. Reload the page (F5) and verify all bricks, entities, secret bindings, and workflow nodes/edges persist from BlueprintDO
     await page.reload();
@@ -392,7 +376,6 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
                 type: "core.format_template",
                 label: "Format Template",
                 data: {
-                  subject: "",
                   template: `{{steps.${trigNodeId}.output.amount}}`,
                   to: `{{steps.${trigNodeId}.output.customer_email}}`,
                 },
@@ -404,7 +387,6 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
                 data: {
                   body: `{{steps.${formatNodeId}.output.out}}`,
                   channel: "email",
-                  subject: "",
                   to: `{{steps.${trigNodeId}.output.customer_email}}`,
                 },
               },

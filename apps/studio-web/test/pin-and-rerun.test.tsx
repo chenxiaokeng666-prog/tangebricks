@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { RightDock } from "../src/components/RightDock.tsx";
-import { WorkflowCanvasView } from "../src/components/WorkflowCanvasView.tsx";
+import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
@@ -292,15 +291,11 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
       });
     });
 
-    render(
-      <div>
-        <WorkflowCanvasView />
-        <RightDock />
-      </div>,
-    );
+    // Story 9.3: the Workflows page holds the canvas and the step's inspector (RightDock is off on this page).
+    render(<WorkflowsPage workflowId={null} />);
 
     // 1. Switch Node Inspector to `I/O & Test Step` tab and click `pin-node-output-button`
-    fireEvent.click(screen.getByTestId("inspector-node-tab-io"));
+    fireEvent.click(screen.getByRole("tab", { name: "Test" }));
     fireEvent.change(screen.getByTestId("test-step-input-editor"), {
       target: { value: '{"orderId":"ord_pinned_ui","amount":40}' },
     });

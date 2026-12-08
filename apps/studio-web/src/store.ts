@@ -381,6 +381,12 @@ export interface StudioState {
   /** `navigate: false` when the caller opens the issue's page through the router itself (Overview's Fix, story 8.8). */
   jumpToValidationIssue: (issue: StudioValidationIssue, options?: { navigate?: boolean }) => void;
   setDirtyTarget: (dirty: DirtyTargetState | null) => void;
+  /**
+   * Story 9.3: a page with unsaved edits asks before the user leaves it. `setActiveNav` and a `selectItem` that goes
+   * to another page call it first; it returns true when it took over (it asks, and runs `proceed` if the user discards).
+   */
+  leaveGuard: ((proceed: () => void) => boolean) | null;
+  setLeaveGuard: (guard: ((proceed: () => void) => boolean) | null) => void;
   resolvePendingConflict: (
     resolution: "mine" | "ai" | "merged",
     fieldChoices?: Record<string, "mine" | "ai">,
@@ -504,6 +510,7 @@ const BASE_STATE = {
   redoStack: [] as UndoRedoEntry[],
   canvasVisualDiff: null as CanvasVisualDiffState | null,
   dirtyTarget: null as DirtyTargetState | null,
+  leaveGuard: null as ((proceed: () => void) => boolean) | null,
   pendingConflict: null as PendingConflictState | null,
   stepTestResults: {} as Record<string, TestStepResponse>,
   pinnedStepOutputs: {} as Record<string, Record<string, unknown>>,
@@ -806,6 +813,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setRevisions: (revisions) => set({ revisions }),
 
   setActiveNav: (activeNav) => {
+    const guard = get().leaveGuard;
+    if (guard && activeNav !== get().activeNav && guard(() => get().setActiveNav(activeNav))) return;
     set({ activeNav });
     navigate();
   },
@@ -813,6 +822,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleRightDock: () => set((state) => ({ rightDockOpen: !state.rightDockOpen })),
 
   selectItem: (selection, navigateTo, options) => {
+    const guard = get().leaveGuard;
+    if (guard && navigateTo && navigateTo !== get().activeNav && guard(() => get().selectItem(selection, navigateTo, options))) return;
     set((state) => ({
       selection,
       // Story 8.8 review fix 4: a field highlighted by a Fix belongs to what was selected then; another selection clears it.
@@ -877,6 +888,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   setDirtyTarget: (dirtyTarget) => set({ dirtyTarget }),
+
+  setLeaveGuard: (leaveGuard) => set({ leaveGuard }),
 
   setStepTestResult: (workflowId, nodeId, result) =>
     set((state) => ({

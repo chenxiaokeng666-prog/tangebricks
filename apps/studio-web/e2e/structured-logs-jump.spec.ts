@@ -229,6 +229,6 @@ test.describe("Story 6.3 — Structured Logs & Errors Correlated to Runs & Nodes
     await expect(page.getByTestId("run-replay-banner")).toBeVisible();
     await expect(page.getByTestId("run-replay-banner")).toContainText("run_e2e_charge_f");
     await expect(page.getByTestId("canvas-node-node-charge")).toBeVisible();
-    await expect(page.getByTestId("right-dock")).toContainText("node-charge");
+    await expect(page.getByTestId("step-inspector")).toHaveAttribute("data-step", "node-charge");
   });
 });

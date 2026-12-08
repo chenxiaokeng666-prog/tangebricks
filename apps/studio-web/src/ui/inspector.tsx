@@ -161,6 +161,11 @@ export interface InspectorProps {
   onClose: () => void;
   /** Throws the unsaved edits away; called before `onClose` when the user discards. */
   onDiscard?: () => void;
+  /** Story 9.3: the footer also offers Discard beside Save (it calls `onDiscard` and keeps the inspector open). */
+  showDiscard?: boolean;
+  /** The Discard button's label, and the reason it is off while a save is in flight (copy from the page). */
+  discardLabel?: string;
+  savingReason?: string;
   /** The selected item: focus returns to it when the inspector closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
   /**
@@ -168,6 +173,11 @@ export interface InspectorProps {
    * unsaved edits, and otherwise asks "Discard changes?" first (Keep editing cancels the change).
    */
   handleRef?: Ref<InspectorHandle>;
+  /**
+   * Opening moves focus into the panel (the default). Story 9.3: the canvas passes false, so moving between steps with
+   * the arrow keys keeps focus on the steps; Enter on a step moves focus in.
+   */
+  focusOnOpen?: boolean;
 }
 
 export interface InspectorHandle {
@@ -188,8 +198,12 @@ export function Inspector({
   saveDisabledReason,
   onClose,
   onDiscard,
+  showDiscard = false,
   returnFocusRef,
   handleRef,
+  focusOnOpen = true,
+  discardLabel = "Discard",
+  savingReason = "Saving",
 }: InspectorProps) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
@@ -198,8 +212,9 @@ export function Inspector({
   const leaveTo = useRef<(() => void) | null>(null);
 
   // Opening moves focus in: to the panel, which reads the object's name. Tab then stays inside while it is open.
+  const focusOnOpenRef = useRef(focusOnOpen);
   useEffect(() => {
-    root?.focus({ preventScroll: true });
+    if (focusOnOpenRef.current) root?.focus({ preventScroll: true });
   }, [root]);
   useFocusTrap(root, !asking);
 
@@ -325,6 +340,11 @@ export function Inspector({
           <span role="status" className="min-w-0 truncate type-caption text-text-secondary tabular-nums">
             {fields}
           </span>
+          {showDiscard && onDiscard ? (
+            <Button variant="ghost" className="ml-auto" disabled={saving} disabledReason={savingReason} onClick={saving ? undefined : onDiscard}>
+              {discardLabel}
+            </Button>
+          ) : null}
           <Button
             variant="primary"
             loading={saving}

@@ -43,9 +43,9 @@
     },
     "H7": {
       "verdict": "pass",
-      "measured": "0.452 seconds",
+      "measured": "0.364 seconds",
       "reasons": [],
-      "recordedAt": "2026-12-07T16:26:47.072Z"
+      "recordedAt": "2026-12-08T03:57:02.078Z"
     },
     "H8": {
       "verdict": "pass",
@@ -107,8 +107,8 @@
     }
   },
   "provenance": {
-    "generatedAt": "2026-12-07T16:23:15.867Z",
-    "gitSha": "ada06a7f2e88dfa003a437ee59a2498ef1581044",
+    "generatedAt": "2026-12-08T03:54:38.834Z",
+    "gitSha": "ad15a3ff07ed3f9f8cf15d155e18763f388e9bda",
     "gitDirty": false,
     "generator": "scripts/verify.ts",
     "inputKind": "measured"

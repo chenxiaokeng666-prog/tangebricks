@@ -337,6 +337,29 @@ describe("Inspector", () => {
     await waitFor(() => expect(document.activeElement).toBe(item));
   });
 
+  it("with focusOnOpen false, opening leaves focus where it is (story 9.3: the canvas keeps arrow keys on its steps)", async () => {
+    function Quiet() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>Open quietly</Button>
+          {open ? (
+            <Inspector type="Step" name="Quiet step" focusOnOpen={false} onClose={() => setOpen(false)}>
+              <p>Body</p>
+            </Inspector>
+          ) : null}
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Quiet />);
+    const opener = screen.getByRole("button", { name: "Open quietly" });
+    await user.click(opener);
+    await screen.findByRole("complementary", { name: "Quiet step" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("with 2 unsaved fields, Esc or close asks Discard changes?; Cancel keeps the edits, Discard throws them away", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

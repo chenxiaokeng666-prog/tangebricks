@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { RightDock } from "../src/components/RightDock.tsx";
+import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
@@ -139,11 +139,10 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
       );
     }) as unknown as typeof fetch;
 
-    render(<RightDock />);
+    render(<WorkflowsPage workflowId={null} />);
 
-    // Switch to I/O & Test Step tab
-    const ioTab = screen.getByTestId("inspector-node-tab-io");
-    fireEvent.click(ioTab);
+    // Story 9.3: the step's inspector is the Workflows page's; the test panel is under its Test tab.
+    fireEvent.click(screen.getByRole("tab", { name: "Test" }));
 
     expect(screen.getByTestId("inspector-test-step-panel")).toBeDefined();
     expect(screen.getByTestId("test-step-input-source-badge").textContent).toContain("Last output from step_trigger");
@@ -187,34 +186,36 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
   });
 
   test("renders structured error details (what happened -> why -> what to do) on step failure and focuses offending field in Params tab", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          ok: false,
-          runId: "rehearsal:debit-fail-1",
-          workflowId: "wf_order_created",
-          revision: 3,
-          nodeId: "step_debit",
-          nodeType: "credit-wallet.debit",
-          status: "failed",
-          durationMs: 7,
-          inputPreview: '{"balance":2}',
-          outputPreview: "{}",
-          output: {},
-          error: {
-            message: "credit-wallet.debit (step_debit): insufficient balance (2 < 10)",
-            whatHappened: 'Step "step_debit" (credit-wallet.debit) failed during rehearsal.',
-            why: "credit-wallet.debit (step_debit): insufficient balance (2 < 10)",
-            whatToDo: 'Increase the input "balance" value or lower the configured "amount" setting in the Params tab.',
-            field: "amount",
-          },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      ),
+    // A fresh response per call: the Workflows page's canvas fetches too (story 9.3), so one shared body would be used up.
+    globalThis.fetch = vi.fn().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: false,
+            runId: "rehearsal:debit-fail-1",
+            workflowId: "wf_order_created",
+            revision: 3,
+            nodeId: "step_debit",
+            nodeType: "credit-wallet.debit",
+            status: "failed",
+            durationMs: 7,
+            inputPreview: '{"balance":2}',
+            outputPreview: "{}",
+            output: {},
+            error: {
+              message: "credit-wallet.debit (step_debit): insufficient balance (2 < 10)",
+              whatHappened: 'Step "step_debit" (credit-wallet.debit) failed during rehearsal.',
+              why: "credit-wallet.debit (step_debit): insufficient balance (2 < 10)",
+              whatToDo: 'Increase the input "balance" value or lower the configured "amount" setting in the Params tab.',
+              field: "amount",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
     ) as unknown as typeof fetch;
 
-    render(<RightDock />);
-    fireEvent.click(screen.getByTestId("inspector-node-tab-io"));
+    render(<WorkflowsPage workflowId={null} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Test" }));
 
     // Trigger via Ctrl+Enter keyboard shortcut on editor
     const editor = screen.getByTestId("test-step-input-editor");
@@ -233,6 +234,8 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
     // Click Focus field button to jump to Params tab and highlight "amount"
     fireEvent.click(screen.getByTestId("test-step-error-focus-field"));
     expect(useStudioStore.getState().highlightedInspectorField).toBe("amount");
-    expect(screen.getByTestId("inspector-highlighted-field").getAttribute("data-field-key")).toBe("amount");
+    // Settings opens with the field highlighted.
+    await waitFor(() => expect(screen.getByTestId("inspector-highlighted-field").getAttribute("data-field-key")).toBe("amount"));
+    expect(screen.getByRole("tab", { name: "Settings" }).getAttribute("aria-selected")).toBe("true");
   });
 });
