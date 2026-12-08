@@ -378,8 +378,9 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
   } else if (nav === "bricks") {
     view.bricksTab = search.tab === "catalog" || search.tab === "imported" ? search.tab : "app";
     view.bricksQuery = search.q ?? "";
-    view.bricksCategory = search.category && (BRICK_CATEGORY_IDS as readonly string[]).includes(search.category) ? search.category : "";
-    view.bricksExperimental = search.experimental === "1";
+    view.bricksCategory =
+      view.bricksTab !== "imported" && search.category && (BRICK_CATEGORY_IDS as readonly string[]).includes(search.category) ? search.category : "";
+    view.bricksExperimental = view.bricksTab === "catalog" && search.experimental === "1";
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
@@ -443,8 +444,9 @@ export function hrefForState(state: StudioNavigationState): string | null {
       if (selection?.kind === "brick") path = `${base}/bricks/${enc(selection.id)}`;
       put("tab", state.view.bricksTab !== "app" ? state.view.bricksTab : null);
       put("q", state.view.bricksQuery);
-      put("category", state.view.bricksCategory);
-      put("experimental", state.view.bricksExperimental ? "1" : null);
+      // No dead params in a shared link: Imported APIs has no categories, and only Catalog has "Include experimental".
+      put("category", state.view.bricksTab !== "imported" ? state.view.bricksCategory : null);
+      put("experimental", state.view.bricksTab === "catalog" && state.view.bricksExperimental ? "1" : null);
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
       put("tab", state.view.dataTab !== "schema" ? state.view.dataTab : null);

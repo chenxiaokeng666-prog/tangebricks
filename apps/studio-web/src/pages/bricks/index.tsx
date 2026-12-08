@@ -1,8 +1,9 @@
 import { DownloadSimpleIcon, MagnifyingGlassIcon, PlugIcon, PlusIcon, PowerIcon, XIcon } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { BrickLegacyDialogs } from "../../components/BricksView.tsx";
 import { BRICKS_COPY, brickCategoryName } from "../../copy/bricks.ts";
+import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
 import type { BricksTab, StudioView } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
@@ -66,6 +67,12 @@ export function BricksPage() {
   const [enableBrickId, setEnableBrickId] = useState<string | null>(null);
   const [disableBrickId, setDisableBrickId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  // A dialog opened for one project never stays open on another.
+  useEffect(() => {
+    setEnableBrickId(null);
+    setDisableBrickId(null);
+    setImportOpen(false);
+  }, [activeProjectId]);
 
   const filters = bricksFilters(view);
   const project = activeProjectId ?? projectState?.project ?? null;
@@ -84,7 +91,9 @@ export function BricksPage() {
     return marks;
   }, [canvasVisualDiff]);
 
+  // Typing and chips replace the history entry; a tab switch adds one, so Back undoes it.
   const changeView = (patch: Partial<StudioView>) => setView(patch, { replace: true });
+  const changeTab = (tab: BricksTab) => setView({ bricksTab: tab, bricksCategory: "", ...(tab === "catalog" ? {} : { bricksExperimental: false }) });
   const clearFilters = () => changeView({ bricksQuery: "", bricksCategory: "", bricksExperimental: false });
   const busyReason = isMutating ? BRICKS_COPY.busy : null;
 
@@ -127,6 +136,9 @@ export function BricksPage() {
     const highlight = highlightedTargets[`brick:${manifest.id}`] ?? highlightedTargets[manifest.id];
     const review = reviewMarks.get(manifest.id) ?? null;
     const on = state !== "off";
+    // Story 10.1 review: a card that needs setup says why, in the readiness copy's plain sentence (AD-10).
+    const firstIssue = state === "needs-setup" ? issues.find((issue) => issue.brickId === manifest.id) : undefined;
+    const note = firstIssue ? readinessCopy(firstIssue.code, subjectOfIssue(firstIssue), { withDetails: false }).sentence : undefined;
     return (
       <BrickCard
         key={manifest.id}
@@ -137,6 +149,7 @@ export function BricksPage() {
         version={manifest.version}
         maturity={cardMaturity(manifest)}
         review={review}
+        note={note}
         highlighted={Boolean(highlight)}
         author={highlight ? { label: highlight.authorLabel, agent: highlight.isAgent } : undefined}
         selected={selection?.kind === "brick" && selection.id === manifest.id}
@@ -175,6 +188,8 @@ export function BricksPage() {
   let content: ReactNode;
   if (filters.tab === "imported") {
     const importReason = importGate.allowed ? null : importGate.reason;
+    const q = filters.query.trim().toLowerCase();
+    const shownImported = imported.filter(([app, record]) => !q || app.toLowerCase().includes(q) || record.manifest.ui.displayName.toLowerCase().includes(q));
     content =
       imported.length === 0 ? (
         <div data-testid="bricks-imported-empty" className="rounded-md elev-1">
@@ -189,38 +204,35 @@ export function BricksPage() {
             }}
           />
         </div>
+      ) : shownImported.length === 0 ? (
+        noMatch
       ) : (
         grid(
-          imported
-            .filter(([app, record]) => {
-              const q = filters.query.trim().toLowerCase();
-              return !q || app.toLowerCase().includes(q) || record.manifest.ui.displayName.toLowerCase().includes(q);
-            })
-            .map(([app, record]) => {
-              const m = record.manifest;
-              let host = m.baseUrl;
-              try {
-                host = new URL(m.baseUrl).host;
-              } catch {
-                // keep the raw base URL
-              }
-              const source = record.source.kind === "url" ? record.source.url : BRICKS_COPY.importedUpload(record.source.filename);
-              return (
-                <BrickCard
-                  key={app}
-                  name={m.ui.displayName}
-                  icon={PlugIcon}
-                  tag={BRICKS_COPY.importedTag}
-                  facts={[
-                    { label: BRICKS_COPY.importedHost, value: host },
-                    { label: BRICKS_COPY.importedOperations, value: String(m.operations.length) },
-                    { label: BRICKS_COPY.importedAuth, value: m.auth.type },
-                    { label: BRICKS_COPY.importedSource, value: source },
-                  ]}
-                  testId={`imported-integration-card-${app}`}
-                />
-              );
-            }),
+          shownImported.map(([app, record]) => {
+            const m = record.manifest;
+            let host = m.baseUrl;
+            try {
+              host = new URL(m.baseUrl).host;
+            } catch {
+              // keep the raw base URL
+            }
+            const source = record.source.kind === "url" ? record.source.url : BRICKS_COPY.importedUpload(record.source.filename);
+            return (
+              <BrickCard
+                key={app}
+                name={m.ui.displayName}
+                icon={PlugIcon}
+                tag={BRICKS_COPY.importedTag}
+                facts={[
+                  { label: BRICKS_COPY.importedHost, value: host },
+                  { label: BRICKS_COPY.importedOperations, value: String(m.operations.length) },
+                  { label: BRICKS_COPY.importedAuth, value: m.auth.type },
+                  { label: BRICKS_COPY.importedSource, value: source },
+                ]}
+                testId={`imported-integration-card-${app}`}
+              />
+            );
+          }),
         )
       );
   } else if (filters.tab === "app" && appBricks.length === 0 && missing.length === 0) {
@@ -229,7 +241,7 @@ export function BricksPage() {
         <EmptyState
           title={BRICKS_COPY.appEmptyTitle}
           body={BRICKS_COPY.appEmptyBody}
-          action={{ label: BRICKS_COPY.appEmptyAction, icon: MagnifyingGlassIcon, onClick: () => changeView({ bricksTab: "catalog", bricksCategory: "" }) }}
+          action={{ label: BRICKS_COPY.appEmptyAction, icon: MagnifyingGlassIcon, onClick: () => changeTab("catalog") }}
         />
       </div>
     );
@@ -313,7 +325,7 @@ export function BricksPage() {
         tabs={{
           label: BRICKS_COPY.tabsLabel,
           value: filters.tab,
-          onValueChange: (value) => changeView({ bricksTab: value as BricksTab, bricksCategory: "" }),
+          onValueChange: (value) => changeTab(value as BricksTab),
           items: tabItems,
           panel: (
             <div className="flex min-w-0 flex-col gap-6">

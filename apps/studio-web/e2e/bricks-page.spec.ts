@@ -44,6 +44,10 @@ test.describe("Bricks page (story 10.1)", () => {
     await expect(page.getByTestId("bricks-app-empty")).toBeVisible();
     await page.getByRole("button", { name: "Browse the catalog" }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get("tab")).toBe("catalog");
+    // A tab switch is a history entry: Back returns to In your app.
+    await page.goBack();
+    await expect(page.getByTestId("view-bricks")).toHaveAttribute("data-tab", "app");
+    await expect.poll(() => new URL(page.url()).searchParams.get("tab")).toBeNull();
 
     // The URL names the tab and the category; an unknown category is dropped.
     await page.goto(`/p/${project}/bricks?tab=catalog&category=billing`);

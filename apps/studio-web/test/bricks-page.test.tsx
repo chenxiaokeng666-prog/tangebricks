@@ -9,7 +9,8 @@ import { DEFAULT_VIEW, bricksSearchSchema, hrefForState, viewFromSearch } from "
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { BricksPage } from "../src/pages/bricks/index.tsx";
 import { useStudioStore } from "../src/store.ts";
-import { DEFAULT_CATALOG } from "../src/types.ts";
+import { readinessCopy, subjectOfIssue } from "../src/copy/readiness.ts";
+import { DEFAULT_CATALOG, computeStudioValidationIssues } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
 
 const blueprint = (bricks: string[]): BlueprintState => ({
@@ -66,6 +67,18 @@ describe("the bricks search schema and the URL (story 10.1)", () => {
     };
     expect(hrefForState(state)).toBe("/p/acme-saas/bricks/credit-wallet?tab=catalog&q=pay&category=billing&experimental=1");
     expect(hrefForState({ ...state, selection: null, view: DEFAULT_VIEW })).toBe("/p/acme-saas/bricks");
+    // The environment rides after the view; Imported APIs carries no category, and only Catalog carries experimental.
+    expect(hrefForState({ ...state, view: { ...view, environment: "production" } })).toBe(
+      "/p/acme-saas/bricks/credit-wallet?tab=catalog&q=pay&category=billing&experimental=1&env=production",
+    );
+    expect(hrefForState({ ...state, selection: null, view: { ...view, bricksTab: "imported", environment: "production" } })).toBe(
+      "/p/acme-saas/bricks?tab=imported&q=pay&env=production",
+    );
+    expect(hrefForState({ ...state, selection: null, view: { ...view, bricksTab: "app" } })).toBe("/p/acme-saas/bricks?q=pay&category=billing");
+    expect(viewFromSearch("bricks", { tab: "imported", category: "billing", experimental: "1" }, DEFAULT_VIEW)).toMatchObject({
+      bricksCategory: "",
+      bricksExperimental: false,
+    });
     // Another page's search does not touch the bricks view.
     expect(viewFromSearch("data", { tab: "browser" }, view)).toMatchObject({ bricksTab: "catalog", bricksCategory: "billing" });
   });
@@ -177,5 +190,45 @@ describe("Bricks page (story 10.1)", () => {
     expect(useStudioStore.getState().view.bricksQuery).toBe("subscription");
     expect(screen.getByTestId("catalog-brick-card-subscription-plans")).toBeTruthy();
     expect(screen.queryByTestId("catalog-brick-card-credit-wallet")).toBeNull();
+  });
+
+  it("Imported APIs says when the search matches none of the project's imports, and Clear filters brings them back", () => {
+    signIn("owner", [], { bricksTab: "imported", bricksQuery: "zzzz" });
+    useStudioStore.setState((s) => ({
+      projectState: {
+        ...s.projectState!,
+        integrations: {
+          petstore: {
+            manifest: { app: "petstore", baseUrl: "https://api.petstore.example", operations: [], auth: { type: "none" }, ui: { displayName: "Petstore" } },
+            source: { kind: "url", url: "https://specs.example/petstore.json" },
+          },
+        } as never,
+      },
+    }));
+    render(<BricksPage />);
+    expect(screen.queryByTestId("imported-integration-card-petstore")).toBeNull();
+    fireEvent.click(within(screen.getByTestId("bricks-no-match")).getByText(BRICKS_COPY.noMatchAction));
+    expect(screen.getByTestId("imported-integration-card-petstore")).toBeTruthy();
+  });
+
+  it("a card that needs setup says why, in the readiness copy's plain sentence", () => {
+    const enabled = ["core-auth", "checkout-gateway", "credit-wallet", "multi-workspace"];
+    signIn("owner", enabled);
+    const { projectState, catalog, secrets, readiness } = useStudioStore.getState();
+    const issue = computeStudioValidationIssues(projectState, catalog, secrets, readiness).find((i) => i.brickId && enabled.includes(i.brickId));
+    expect(issue).toBeDefined();
+    render(<BricksPage />);
+    const card = screen.getByTestId(`enabled-brick-card-${issue!.brickId}`);
+    expect(card.getAttribute("data-state")).toBe("needs-setup");
+    const sentence = readinessCopy(issue!.code, subjectOfIssue(issue!), { withDetails: false }).sentence;
+    expect(card.textContent).toContain(sentence);
+    expect(card.textContent).not.toContain(issue!.code);
+  });
+
+  it("switching tabs drops a category Imported can't use and experimental outside Catalog", () => {
+    signIn("owner", [], { bricksTab: "catalog", bricksCategory: "billing", bricksExperimental: true });
+    render(<BricksPage />);
+    fireEvent.click(screen.getByRole("tab", { name: /Imported APIs/ }));
+    expect(useStudioStore.getState().view).toMatchObject({ bricksTab: "imported", bricksCategory: "", bricksExperimental: false });
   });
 });
