@@ -9,6 +9,7 @@ import { Callout } from "../../ui/callout.tsx";
 import { Checkbox } from "../../ui/checkbox.tsx";
 import { ChipList } from "../../ui/chip-list.tsx";
 import { Sheet, SheetSection } from "../../ui/sheet.tsx";
+import type { SheetProps } from "../../ui/sheet.tsx";
 import { brickName, moneyStepNames, turnOnOps, turnOnSummary } from "./turn-on.ts";
 import type { StudioOp } from "./turn-on.ts";
 
@@ -25,11 +26,15 @@ export interface TurnOnSheetProps {
   extraOps?: readonly StudioOp[];
   /** The revision's summary in place of "Turn on {brick}". */
   label?: string;
+  /** Names what the extra ops add ("Send message after If: yes"); a line says it is added in the same change. */
+  stepNote?: string;
+  /** Where focus goes when the sheet closes (the Sheet's `finalFocus`); the opener when omitted. */
+  finalFocus?: SheetProps["finalFocus"];
   /** Called when the sheet closes; `turnedOn` is the brick when it was turned on. */
   onClose: (turnedOn: string | null) => void;
 }
 
-export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetProps) {
+export function TurnOnSheet({ brickId, extraOps, label, stepNote, finalFocus, onClose }: TurnOnSheetProps) {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
   const isMutating = useStudioStore((s) => s.isMutating);
@@ -106,6 +111,7 @@ export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetPr
       }}
       title={TURN_ON_COPY.title(name)}
       description={preview.manifest.ui?.summary}
+      {...(finalFocus === undefined ? {} : { finalFocus })}
       footer={
         <>
           <Button data-testid="brick-enable-cancel" onClick={() => close(null)}>
@@ -124,6 +130,11 @@ export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetPr
       }
     >
       <div data-testid="brick-enable-sheet" className="contents">
+        {extraOps && extraOps.length > 0 ? (
+          <p data-testid="brick-enable-extra-step" className="type-body text-text-primary">
+            {TURN_ON_COPY.extraStep(stepNote)}
+          </p>
+        ) : null}
         {outcome === "stale" ? (
           <div data-testid="brick-enable-stale">
             <Callout variant="warn" title={TURN_ON_COPY.changedTitle}>

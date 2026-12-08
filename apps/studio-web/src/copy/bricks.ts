@@ -115,6 +115,8 @@ export const TURN_ON_COPY = {
   changedBody: "Nothing was turned on. Check what turns on now, then confirm again.",
   alreadyOn: (name: string) => `${name} is already on.`,
   summary: (name: string, needed: string[]) => (needed.length > 0 ? `Turn on ${name} and ${needed.join(", ")}` : `Turn on ${name}`),
+  // Story 9.11: a caller's extra ops (the step picker's new step) land in the same change.
+  extraStep: (step?: string) => (step ? `This also adds ${step}, in the same change.` : "This also adds your step, in the same change."),
 } as const;
 
 // Story 10.3 (EXPERIENCE.md Bricks): the turn-off sheet. It names the bricks that stop working without the brick, the

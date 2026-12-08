@@ -1097,6 +1097,7 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(page.getByTestId("brick-enable-requires")).toBeVisible();
     await expect(page.getByTestId("brick-enable-adds")).toContainText("Send Outbound Message");
     await expect(page.getByTestId("brick-enable-conflicts")).toHaveCount(0);
+    await expect(page.getByTestId("brick-enable-extra-step")).toHaveText(/^This also adds Send Outbound Message after .+: yes, in the same change\.$/);
 
     // axe with the sheet open.
     const axe = await new AxeBuilder({ page }).include("[data-slot=sheet]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

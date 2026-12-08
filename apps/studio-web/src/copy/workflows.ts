@@ -120,6 +120,7 @@ export const STEP_PICKER_COPY = {
   offAction: (brick: string) => `Pick it to see what turning on ${brick} adds, then turn it on and add the step at once.`,
   busy: "Another change is still saving.",
   turnOnSummary: (brick: string, step: string, after: string) => `Turn on ${brick} and add ${step} after ${after}`,
+  turnOnStep: (step: string, after: string, output?: string) => (output ? `${step} after ${after}: ${output}` : `${step} after ${after}`),
   summary: (step: string, after: string) => `Add ${step} after ${after}`,
   cantConnect: (step: string, reason: string) => `${step} can't follow this output. ${reason}`,
   stale: "This workflow changed. Pick the step again.",

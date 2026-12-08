@@ -931,7 +931,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         setPickerError(plan.error);
         return;
       }
-      setTurnOn({ brickId: item.brickId, type: item.type, stepId: picker.stepId, portId: picker.portId, opener: picker.anchor });
+      openTurnOn({ brickId: item.brickId, type: item.type, stepId: picker.stepId, portId: picker.portId, opener: picker.anchor });
       closePicker();
       return;
     }
@@ -1058,26 +1058,58 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const turnOnSource = turnOn ? workflow.nodes.find((n) => n.id === turnOn.stepId) : undefined;
   const turnOnPlan = turnOn && turnOnItem && turnOnSource ? planPickedStep(turnOnItem, turnOnSource, { stepId: turnOn.stepId, portId: turnOn.portId }) : null;
   const turnOnStep = turnOnPlan?.ok ? turnOnPlan : null;
-  // A sheet whose step can no longer be added (its step removed, a replay, the output can't feed it now) closes.
+  // Where focus goes when the sheet closes without adding the step: the '+' it was picked at, else (that step is gone)
+  // its source's card, else the canvas's first step. Read when the sheet closes, so it is never a stale element.
+  const turnOnOpener = useRef<{ opener: HTMLElement; stepId: string } | null>(null);
+  const turnOnAdded = useRef(false);
+  const turnOnReturnFocus = useCallback((): HTMLElement | null => {
+    const from = turnOnOpener.current;
+    if (from?.opener.isConnected) return from.opener;
+    const root = containerRef.current;
+    if (!root) return null;
+    const card = from ? root.querySelector<HTMLElement>(`[data-testid="canvas-node-${CSS.escape(from.stepId)}"]`) : null;
+    return card ?? root.querySelector<HTMLElement>("[aria-roledescription=step]");
+  }, []);
+  // The sheet's final focus: nothing when the step was added (its card takes focus), else the place above.
+  const turnOnFinalFocus = useCallback(() => (turnOnAdded.current ? false : (turnOnReturnFocus() ?? true)), [turnOnReturnFocus]);
+  // A sheet whose step can no longer be added (its step removed, a replay, the output can't feed it now) closes, says
+  // why in the page's alert, and gives focus back.
   const turnOnGone = turnOn !== null && (!canAddSteps || !turnOnStep);
+  const turnOnGoneReason = !turnOnGone || !canAddSteps ? null : turnOnPlan && !turnOnPlan.ok ? turnOnPlan.error : STEP_PICKER_COPY.stale;
   useEffect(() => {
-    if (turnOnGone) setTurnOn(null);
-  }, [turnOnGone]);
+    if (!turnOnGone) return;
+    setTurnOn(null);
+    if (turnOnGoneReason) setCanvasAlert({ text: turnOnGoneReason });
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      turnOnReturnFocus()?.focus();
+    });
+  }, [turnOnGone, turnOnGoneReason, setCanvasAlert, turnOnReturnFocus]);
+  const openTurnOn = (next: { brickId: string; type: string; stepId: string; portId: string; opener: HTMLElement }) => {
+    turnOnOpener.current = { opener: next.opener, stepId: next.stepId };
+    turnOnAdded.current = false;
+    setTurnOn(next);
+  };
   const closeTurnOn = (turnedOn: string | null) => {
-    const opener = turnOn?.opener ?? null;
     const added = turnedOn && turnOnStep ? turnOnStep.stepId : null;
+    turnOnAdded.current = added !== null;
     setTurnOn(null);
     if (added) {
       // On: the new step is selected and its card takes focus, as after any pick.
       selectItem({ kind: "node", id: added, workflowId: workflow.id });
       focusCardWhenShown(added);
-      return;
     }
-    // Cancel: focus goes back to the '+' the step was picked at.
-    requestAnimationFrame(() => {
-      if (opener?.isConnected) opener.focus();
-    });
+    // Cancel: the sheet's final focus puts focus back on the '+' (turnOnFinalFocus).
   };
+
+  // The output the sheet's step hangs off ("yes"), named only when its step has more than one.
+  const turnOnOutput = (() => {
+    if (!turnOn || !turnOnSource) return undefined;
+    const outputs = getEffectiveNodePorts(turnOnSource, catalog, entities, projectState?.integrations).outputs;
+    const port = outputs.find((p) => p.id === turnOn.portId);
+    return outputs.length > 1 ? stepOutputLabel(turnOn.portId, port?.label) : undefined;
+  })();
 
   const pickerSource = picker ? workflow.nodes.find((n) => n.id === picker.stepId) : undefined;
   const pickerSourceName = pickerSource ? pickerSource.label?.trim() || pickerSource.id : "";
@@ -2322,6 +2354,10 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             ? STEP_PICKER_COPY.turnOnSummary(turnOnItem.brickDisplayName ?? turnOn?.brickId ?? "", turnOnItem.label, turnOnSource.label ?? turnOnSource.id)
             : undefined
         }
+        stepNote={
+          turnOnItem && turnOnSource ? STEP_PICKER_COPY.turnOnStep(turnOnItem.label, turnOnSource.label?.trim() || turnOnSource.id, turnOnOutput) : undefined
+        }
+        finalFocus={turnOnFinalFocus}
         onClose={closeTurnOn}
       />
 
