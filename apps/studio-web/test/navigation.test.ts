@@ -284,8 +284,10 @@ describe("old links", () => {
     expect(dataCorrection("/p/acme-saas/data", { tab: "ledger", env: "production" })).toBe(`/p/acme-saas/data/${WALLET_LEDGER_ID}?env=production`);
   });
 
-  it("story 10.7: a Data URL keeps no dead params (a tab only on a table, a workspace only on Records)", () => {
-    expect(dataCorrection(`/p/acme-saas/data/${WALLET_LEDGER_ID}`, { tab: "fields", ws: "ws_1" })).toBe(`/p/acme-saas/data/${WALLET_LEDGER_ID}`);
+  it("story 10.7: a Data URL keeps no dead params (a tab only on a table, a workspace only on Records and the wallet ledger)", () => {
+    // Story 10.11: the wallet ledger reads its workspace from `ws`.
+    expect(dataCorrection(`/p/acme-saas/data/${WALLET_LEDGER_ID}`, { tab: "fields", ws: "ws_1" })).toBe(`/p/acme-saas/data/${WALLET_LEDGER_ID}?ws=ws_1`);
+    expect(dataCorrection(`/p/acme-saas/data/${WALLET_LEDGER_ID}`, { ws: "ws_1" })).toBeNull();
     expect(dataCorrection("/p/acme-saas/data", { tab: "api", ws: "ws_1" })).toBe("/p/acme-saas/data");
     expect(dataCorrection("/p/acme-saas/data/invoices", { tab: "fields", ws: "ws_1" })).toBe("/p/acme-saas/data/invoices?tab=fields");
     expect(dataCorrection("/p/acme-saas/data/invoices", { ws: "ws_1" })).toBeNull();
@@ -298,11 +300,11 @@ describe("old links", () => {
     expect(dataCorrection("/p/data/data", { tab: "browser", browse: "orders" })).toBe("/p/data/data/orders");
   });
 
-  it("story 10.7: a Data link has no dead params (no tab on the wallet ledger, a workspace only on Records)", () => {
+  it("story 10.7: a Data link has no dead params (no tab on the wallet ledger, a workspace only on Records and the wallet ledger)", () => {
     const view = { ...DEFAULT_VIEW, dataTab: "fields" as const, browserWorkspace: "ws_1" };
     expect(hrefForState(navState({ activeNav: "data", selection: { kind: "entity", id: "invoices" }, view }))).toBe("/p/acme-saas/data/invoices?tab=fields");
     expect(hrefForState(navState({ activeNav: "data", selection: { kind: "entity", id: WALLET_LEDGER_ID }, view }))).toBe(
-      `/p/acme-saas/data/${WALLET_LEDGER_ID}`,
+      `/p/acme-saas/data/${WALLET_LEDGER_ID}?ws=ws_1`,
     );
     expect(hrefForState(navState({ activeNav: "data", selection: null, view }))).toBe("/p/acme-saas/data");
     const records = { ...view, dataTab: "records" as const };

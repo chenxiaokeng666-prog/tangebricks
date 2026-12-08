@@ -2348,7 +2348,7 @@ export async function fetchDataBrowserAuditLog(
   };
 }
 
-export interface WorkspaceUsageSummaryItemPayload {
+interface WorkspaceUsageSummaryItemPayload {
   metricKey: string;
   periodStart: string;
   periodEnd: string;
@@ -2400,6 +2400,7 @@ export async function fetchWorkspaceLedger(
     limit?: number;
     orgId?: string;
   },
+  signal?: AbortSignal,
 ): Promise<WorkspaceLedgerResponse> {
   const search = new URLSearchParams();
   search.set("workspaceId", params.workspaceId);
@@ -2408,6 +2409,7 @@ export async function fetchWorkspaceLedger(
   if (params.orgId) search.set("orgId", params.orgId);
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/ledger?${search.toString()}`, {
     credentials: "include",
+    signal,
   });
   if (!res.ok) {
     await throwDataBrowserReadError(res, "Failed to load workspace ledger");

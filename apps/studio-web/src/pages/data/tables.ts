@@ -27,7 +27,7 @@ export const LEDGER_TABLES: ReadonlySet<string> = new Set([
   "meter_aggregates",
 ]);
 
-/** The bricks whose ledgers the wallet ledger page reads (today's WalletLedgerView). */
+/** The bricks whose ledgers the wallet ledger page reads (story 10.11). */
 const WALLET_LEDGER_BRICKS = ["credit-wallet", "usage-metering", "metered-usage"];
 
 /** The brick the wallet ledger's teaching state points to when none of them is on. */
