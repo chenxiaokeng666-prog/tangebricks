@@ -88,8 +88,6 @@ export const RECORDS_COPY = {
     production: "Production is read-only. Switch to Preview to add or edit records.",
     brick: (brick: string) => `The ${brick} brick keeps this table, so its records are read-only here.`,
     readOnly: "This table is read-only, so its records can't be changed here.",
-    replay: "You're looking at a past run. Exit the replay to edit records.",
-    compare: "You're comparing revisions. Close the comparison to edit records.",
     notHere: "This table isn't in this environment yet. Deploy it to add records.",
   },
   busy: "Another change is still saving.",

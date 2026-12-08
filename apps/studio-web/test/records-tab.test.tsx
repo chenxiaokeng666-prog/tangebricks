@@ -13,7 +13,7 @@ import { can } from "../src/data/permissions.ts";
 import { DEFAULT_VIEW, registerStudioNavigator } from "../src/navigation.ts";
 import { columnType, RecordsTab } from "../src/pages/data/records-tab.tsx";
 import { recordsLockReason } from "../src/pages/data/records-lock.ts";
-import { useStudioStore } from "../src/store.ts";
+import { canvasLockReason, useStudioStore } from "../src/store.ts";
 import type { StudioState } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
 import type { BlueprintState, EntityDefinition } from "../src/types.ts";
@@ -148,7 +148,7 @@ afterEach(() => {
 describe("recordsLockReason (story 10.8)", () => {
   const owner = can("edit_records", "owner");
   const entity = { category: "entity" as const, readOnly: false };
-  const base = { environment: "preview" as const, edit: owner, replaying: false, comparing: false, table: entity };
+  const base = { environment: "preview" as const, edit: owner, canvas: null, table: entity };
 
   it("lets a builder edit an entity table in Preview or Sandbox", () => {
     expect(recordsLockReason(base)).toBeNull();
@@ -159,8 +159,9 @@ describe("recordsLockReason (story 10.8)", () => {
     const viewer = can("edit_records", "viewer");
     expect(recordsLockReason({ ...base, environment: "production", edit: viewer })).toBe(RECORDS_COPY.lock.production);
     expect(recordsLockReason({ ...base, edit: viewer })).toBe(viewer.reason);
-    expect(recordsLockReason({ ...base, replaying: true })).toBe(RECORDS_COPY.lock.replay);
-    expect(recordsLockReason({ ...base, comparing: true })).toBe(RECORDS_COPY.lock.compare);
+    expect(recordsLockReason({ ...base, canvas: "replay" })).toBe(canvasLockReason("replay"));
+    expect(recordsLockReason({ ...base, canvas: "compare" })).toBe(canvasLockReason("compare"));
+    expect(recordsLockReason({ ...base, canvas: "proposal" })).toBe(canvasLockReason("proposal"));
     expect(recordsLockReason({ ...base, table: { category: "brick", readOnly: true }, brickName: "Credit wallet" })).toBe(
       RECORDS_COPY.lock.brick("Credit wallet"),
     );
@@ -210,11 +211,11 @@ describe("Records tab (story 10.8)", () => {
     expect(screen.getByTestId("records-tab").textContent).toContain(RECORDS_COPY.lock.brick("Credit wallet"));
   });
 
-  it("a replay or a comparison on screen locks the records", async () => {
+  it("a replay, a comparison or a proposal preview on screen locks the records", async () => {
     signIn("owner", { view: { ...DEFAULT_VIEW, browserWorkspace: "ws_1", replayRun: "run_1" } });
     renderTab();
     await screen.findByText("inv_1");
-    expect(screen.getByTestId("records-tab").textContent).toContain(RECORDS_COPY.lock.replay);
+    expect(screen.getByTestId("records-tab").textContent).toContain(canvasLockReason("replay"));
   });
 
   it("adds a record after a confirm and returns to the grid", async () => {

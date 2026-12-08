@@ -8,7 +8,7 @@ import { useCan } from "../../data/permissions.ts";
 import { RECORDS_WINDOW, StaleProjectError, useRecordAudit, useRecordTables, useRecordWorkspaces, useRecords, useWriteRecord } from "../../data/records.ts";
 import type { RecordFilter, RecordFilterOp, RecordWrite, RecordsEnv } from "../../data/records.ts";
 import type { StudioView } from "../../navigation.ts";
-import { getActiveOrg, replayLocked, useStudioStore } from "../../store.ts";
+import { canvasLock, getActiveOrg, useStudioStore } from "../../store.ts";
 import type { EntityDefinition } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
@@ -27,7 +27,7 @@ import type { DataTableEntry } from "./tables.ts";
 // Environment, workspace and filter wells; the ui Table with a sticky header showing each column's type, 25 per page;
 // Add record and Edit record in a sheet whose Save asks a confirm; the latest audited change and "Audit trail". In
 // Production, for a viewer, for a brick's table, and while a replay or a comparison is on screen the grid is read-only
-// with a lock and the reason (records-lock.ts decides). The data-browser endpoints and write rules are unchanged.
+// with a lock and the reason (records-lock.ts decides, with the store's canvasLock). The data-browser endpoints and write rules are unchanged.
 
 const ENVIRONMENTS: StudioView["environment"][] = ["preview", "production", "sandbox"];
 const FILTER_OPS: RecordFilterOp[] = ["eq", "contains", "gt", "lt"];
@@ -50,8 +50,7 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
   const environment = useStudioStore((s) => s.view.environment);
   const selectedWorkspace = useStudioStore((s) => s.view.browserWorkspace);
   const setView = useStudioStore((s) => s.setView);
-  const replaying = useStudioStore((s) => replayLocked(s));
-  const comparing = useStudioStore((s) => Boolean(s.canvasVisualDiff));
+  const canvas = useStudioStore((s) => canvasLock(s));
   const edit = useCan("edit_records");
   const orgId = getActiveOrg({ orgs, activeOrgId })?.id;
   // Studio's data routes take Preview or Production; a sandbox is the project's preview target, so it reads Preview.
@@ -91,8 +90,7 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
   const lock = recordsLockReason({
     environment,
     edit,
-    replaying,
-    comparing,
+    canvas,
     // Until the tables are known nothing is offered (canWrite below), but the table's own reason waits for them.
     table: tablesKnown ? payload : { category: "entity", readOnly: false },
     brickName: table.source.kind === "brick" || table.source.kind === "ledger" ? table.source.brickName : null,
