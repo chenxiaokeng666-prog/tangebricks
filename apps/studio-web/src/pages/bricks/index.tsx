@@ -148,8 +148,9 @@ export function BricksPage() {
     disableOpener.current = null;
     returnFocus(opener, brickId);
   };
-  // Story 10.4: the selected brick's inspector; "Turn on" beside a brick it needs opens the turn-on sheet.
-  const brickInspector = useBrickInspector({ onTurnOn: openEnable });
+  // Story 10.4: the selected brick's inspector; "Turn on" beside a brick it needs opens the turn-on sheet. Story 10.5:
+  // its footer's Turn off opens the turn-off sheet.
+  const brickInspector = useBrickInspector({ onTurnOn: openEnable, onTurnOff: openDisable });
 
   if (!projectState) {
     return (

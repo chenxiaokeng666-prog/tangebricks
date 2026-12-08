@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { StudioApiError, fetchProjectEnvironments } from "../api.ts";
+import { environmentUpgradesKey } from "./upgrades.ts";
 
 // Story 8.8 (AD-7): a project's deploy environments as server state: `GET /api/projects/:project/environments` (preview
 // and production with the revision each one runs, the running sandbox's summary, and whether a Cloudflare account is
@@ -73,7 +74,10 @@ export function invalidateEnvironmentsOnFrame(client: QueryClient | null | undef
   const typed = frame as { type?: unknown; event?: unknown };
   if (isDeployOutcomeFrame(typed)) {
     void client.invalidateQueries({ queryKey: environmentsKey(projectId) });
+    // Story 10.5: what an environment runs changed, so the upgrades waiting there did too.
+    void client.invalidateQueries({ queryKey: environmentUpgradesKey(projectId) });
   } else if (typed.type === "connected" && client.getQueryData(environmentsKey(projectId)) !== undefined) {
     void client.invalidateQueries({ queryKey: environmentsKey(projectId) }, { cancelRefetch: false });
+    void client.invalidateQueries({ queryKey: environmentUpgradesKey(projectId) }, { cancelRefetch: false });
   }
 }

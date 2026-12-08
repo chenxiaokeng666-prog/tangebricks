@@ -89,7 +89,17 @@ const storing = () =>
 const HANDLE = "sec_integration_connections_px_conn_key_key";
 
 const panel = () => document.querySelector<HTMLElement>("[data-slot=inspector]")!;
-const footer = () => document.querySelector<HTMLElement>("[data-slot=inspector] footer");
+/**
+ * The footer while edits are pending: its unsaved count, Save or Discard. Story 10.5's footer otherwise holds only Turn
+ * off, so null means none of the three is there.
+ */
+const footer = () => {
+  const el = document.querySelector<HTMLElement>("[data-slot=inspector] footer");
+  if (!el) return null;
+  const pending =
+    el.querySelector("[role=status]") || within(el).queryByRole("button", { name: "Save" }) || within(el).queryByRole("button", { name: "Discard" });
+  return pending ? el : null;
+};
 const slider = (key: string) => within(screen.getByTestId(`inspector-setting-${key}`)).getByRole("slider");
 const textbox = (key: string) => within(screen.getByTestId(`inspector-setting-${key}`)).getByRole("textbox") as HTMLInputElement;
 
@@ -520,9 +530,12 @@ describe("the brick inspector on the Bricks page (story 10.4)", () => {
     expect(textbox("rate").getAttribute("inputmode")).toBe("decimal");
     expect(screen.getByTestId("inspector-setting-rate").textContent).toContain("Exit the replay to change this brick.");
     unmount();
+    // Story 10.5: the maturity and its reason are in About.
     signIn("owner", blueprint(WALLET), "credit-wallet");
     render(<StudioApp />);
-    expect(screen.getByTestId("inspector-brick-maturity-reason").textContent).toMatch(/^Beta: /);
+    fireEvent.click(within(panel()).getByRole("tab", { name: "About" }));
+    expect(within(screen.getByTestId("brick-about-maturity")).getByText("Beta")).toBeTruthy();
+    expect(screen.getByTestId("inspector-brick-maturity-reason").textContent).not.toBe("");
   });
 
   it("closing or selecting another brick with an edit asks Discard changes? first; Keep editing keeps the edit", async () => {

@@ -172,6 +172,10 @@ export const TURN_OFF_COPY = {
 // adds, the settings form, and what it needs. Edits stay pending until Save sends them as one revision.
 export const BRICK_INSPECTOR_COPY = {
   type: (category: string) => `Brick · ${category}`,
+  // Story 10.5: the inspector's tabs and its footer's Turn off.
+  tabs: { settings: "Settings", about: "About", upgrades: "Upgrades" },
+  turnOff: "Turn off",
+  turnOffPending: "Save or discard your changes first.",
   sections: {
     need: "What it needs first",
     adds: "What it adds",
@@ -209,7 +213,6 @@ export const BRICK_INSPECTOR_COPY = {
   },
   needOthers: "The bricks it's about",
   openOther: (name: string) => `Open ${name}`,
-  maturity: (tier: string, reason: string) => `${tier}: ${reason}`,
   saveBlocked: (errors: number) => `Fix the ${errors} ${errors === 1 ? "error" : "errors"} above to save`,
   saveWhileConflict: "Choose Keep mine or Use latest first",
   busy: "Another change is still saving.",
@@ -237,4 +240,49 @@ export const BRICK_INSPECTOR_COPY = {
     confirm: "Discard changes",
     cancel: "Keep editing",
   },
+} as const;
+
+/** Story 10.5: the brick inspector's About tab. */
+export const BRICK_ABOUT_COPY = {
+  sections: {
+    purpose: "What it's for",
+    maturity: "Maturity",
+    version: "Version",
+    provides: "What it provides",
+  },
+  noSummary: "The catalog has no summary for this brick.",
+  maturityReason: {
+    production: "Tested and ready for production.",
+    beta: "Works, and is still being tested.",
+    experimental: "Early: it may change or break.",
+    unverified: "Its tests haven't been checked for this version.",
+  },
+  version: (version: string) => `Version ${version}`,
+  provides: "Provides",
+  requires: "Requires",
+  migrations: "Database changes",
+  providesNothing: "It provides no capability to other bricks.",
+  requiresNothing: "It needs no capability from other bricks.",
+} as const;
+
+/** Story 10.5: the brick inspector's Upgrades tab. Applying an upgrade happens in the deploy plan. */
+export const BRICK_UPGRADES_COPY = {
+  intro: "What the next deploy to each environment would change in this brick. Upgrades are applied when you deploy.",
+  environments: { preview: "Preview", production: "Production" },
+  loading: (env: string) => `Checking ${env} for upgrades`,
+  kind: { patch: "Patch", minor: "Minor", major: "Major" },
+  kindTag: (kind: string) => `${kind} upgrade`,
+  move: (from: string, to: string) => `${from} → ${to}`,
+  moveLabel: (from: string, to: string) => `From version ${from} to ${to}`,
+  current: (env: string) => `Up to date in ${env}.`,
+  notDeployed: (env: string) => `Not deployed to ${env} yet.`,
+  brickNotDeployed: (env: string) => `This brick isn't deployed to ${env} yet. The next deploy adds it.`,
+  retired: (env: string) => `${env} runs this brick, and Studio's catalog no longer has it.`,
+  downgrade: (env: string, from: string, to: string) => `${env} runs ${from}, newer than Studio's ${to}. The next deploy won't move it back.`,
+  notes: (version: string) => `What's new in ${version}`,
+  noNotes: (version: string) => `No release notes for ${version}.`,
+  major: "A major upgrade can change how the brick works. The deploy plan asks you to acknowledge it first.",
+  openDeploy: "Review in the deploy plan",
+  failed: (env: string) => `Couldn't check ${env} for upgrades.`,
+  retry: "Try again",
 } as const;

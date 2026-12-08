@@ -76,7 +76,9 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     const inspector = page.locator("[data-slot=inspector]");
     await expect(inspector.locator("footer [role=status]")).toHaveText("2 unsaved fields");
     await inspector.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(inspector.locator("footer")).toHaveCount(0);
+    await expect(inspector.locator("footer [role=status]")).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
 
     // 2. Create entity `invoices` (`amount: number`, `status: enum(draft|paid|void)`, `customer_email: string`) in Visual Entity Designer
     await page.getByTestId("sidebar-item-data").click();
