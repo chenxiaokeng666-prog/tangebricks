@@ -69,15 +69,13 @@ test("the bricks page on the deployed Studio: tab and category by URL, state wor
   await expect(wallet).toHaveAttribute("data-state", "off");
   const groups = await page.locator("[data-testid^=bricks-group-]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
   expect(groups).toEqual(["bricks-group-billing"]);
-  const cards = await page
-    .locator("[data-slot=brick-card]")
-    .evaluateAll((els) =>
-      els.map((el) => ({
-        id: el.getAttribute("data-testid"),
-        state: el.getAttribute("data-state"),
-        word: el.querySelector("[data-slot=brick-state]")?.textContent ?? null,
-      })),
-    );
+  const cards = await page.locator("[data-slot=brick-card]").evaluateAll((els) =>
+    els.map((el) => ({
+      id: el.getAttribute("data-testid"),
+      state: el.getAttribute("data-state"),
+      word: el.querySelector("[data-slot=brick-state]")?.textContent ?? null,
+    })),
+  );
   expect(cards.length).toBeGreaterThan(1);
   expect(cards.every((c) => c.word === "Off")).toBe(true);
   const before = await pageChecks(page);
