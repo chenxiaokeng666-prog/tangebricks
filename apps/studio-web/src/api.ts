@@ -401,6 +401,8 @@ export interface UpsertSecretInput {
   appOrBrick: string;
   envScope?: string;
   value: string;
+  /** Seal a new handle only: the server refuses one in use with 409 SECRET_HANDLE_IN_USE rather than overwrite it. */
+  createOnly?: boolean;
   bindTarget?: {
     targetKind: "brick" | "node" | "connection";
     targetId: string;
@@ -425,10 +427,14 @@ export async function upsertProjectSecret(project: string, input: UpsertSecretIn
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: { message?: string; code?: string };
       message?: string;
     } | null;
-    throw new Error(body?.error?.message ?? body?.message ?? `Failed to save secret (${res.status})`);
+    // The code stays on the error, so a caller can tell a handle in use (SECRET_HANDLE_IN_USE) from a failure.
+    throw Object.assign(
+      new Error(body?.error?.message ?? body?.message ?? `Failed to save secret (${res.status})`),
+      body?.error?.code ? { code: body.error.code } : {},
+    );
   }
   return (await res.json()) as UpsertSecretResponse;
 }

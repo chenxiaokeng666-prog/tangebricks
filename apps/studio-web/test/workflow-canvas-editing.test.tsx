@@ -385,7 +385,7 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     fireEvent.click(screen.getByTestId("step-picker-connect-submit"));
     await waitFor(() => expect(secretCalls).toHaveLength(1));
     const handle = `sec_wf_apps_${step.id.replace(/-/g, "_")}_key`;
-    expect(secretCalls[0]).toMatchObject({ ref: handle, appOrBrick: "slack", value: "placeholder-slack-key" });
+    expect(secretCalls[0]).toMatchObject({ ref: handle, appOrBrick: "slack", value: "placeholder-slack-key", createOnly: true });
     expect(secretCalls[0]).not.toHaveProperty("bindTarget");
     await waitFor(() => expect(screen.queryByTestId("step-picker-connect")).toBeNull());
     const bodies = opsBodies(fetchSpy);

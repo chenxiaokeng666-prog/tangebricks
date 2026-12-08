@@ -226,6 +226,10 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
+      // The saved secrets are listed before a new one is sealed (story 10.4 review): none yet.
+      if (String(url).endsWith("/secrets")) {
+        return new Response(JSON.stringify({ secrets: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (!String(url).endsWith("/ops")) {
         return new Response(JSON.stringify({}), { status: 404 });
       }
@@ -351,7 +355,7 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
 
     await waitFor(() => expect(sentPayloads).toHaveLength(4));
     expect(sealed).toHaveLength(1);
-    expect(sealed[0]).toMatchObject({ ref: "sec_core_auth_better_auth_secret_key", kind: "brick_secret", appOrBrick: "core-auth" });
+    expect(sealed[0]).toMatchObject({ ref: "sec_core_auth_better_auth_secret_key", kind: "brick_secret", appOrBrick: "core-auth", createOnly: true });
     expect(sentPayloads[3]?.ops).toEqual([
       expect.objectContaining({
         type: "bind_secret_ref",

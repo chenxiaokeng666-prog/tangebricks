@@ -11,6 +11,7 @@ import {
   blockingNeed,
   boundBrickSecrets,
   brickConfig,
+  brickConflictRows,
   brickNeeds,
   brickSaveOps,
   brickSecretFields,
@@ -19,6 +20,9 @@ import {
   brickSettingFields,
   changedBrickKeys,
   emptyBrickDraft,
+  isEmptyBrickDraft,
+  needOtherBricks,
+  withBrickSetting,
 } from "../src/pages/bricks/brick-settings.ts";
 import { useStudioStore, type StudioState } from "../src/store.ts";
 import { DEFAULT_CATALOG, computeStudioReadiness, computeStudioValidationIssues } from "../src/types.ts";
@@ -67,6 +71,23 @@ function signIn(role: "owner" | "viewer", state: BlueprintState, brickId: string
   });
 }
 
+/** A loadProjectSecrets that lists these saved secrets (into the store, as the real one does). */
+const listed = (...refs: string[]) =>
+  vi.fn<StudioState["loadProjectSecrets"]>(async () => {
+    useStudioStore.setState({ secrets: refs.map(saved) });
+    return useStudioStore.getState().secrets;
+  });
+
+/** An upsertSecret that stores the secret, as the server does. */
+const storing = () =>
+  vi.fn<StudioState["upsertSecret"]>(async (input) => {
+    const secret = saved(input.ref);
+    useStudioStore.setState((st) => ({ secrets: [...st.secrets, secret] }));
+    return { ok: true as const, secret };
+  });
+
+const HANDLE = "sec_integration_connections_px_conn_key_key";
+
 const panel = () => document.querySelector<HTMLElement>("[data-slot=inspector]")!;
 const footer = () => document.querySelector<HTMLElement>("[data-slot=inspector] footer");
 const slider = (key: string) => within(screen.getByTestId(`inspector-setting-${key}`)).getByRole("slider");
@@ -101,7 +122,7 @@ describe("brick settings, worked out without React (story 10.4)", () => {
   it("counts only real changes, and Save is configure_brick with the full settings plus a bind per changed secret", () => {
     const fields = brickSettingFields(wallet);
     const config = { creditsPerUnit: 1, minOrderAmount: 1 };
-    const draft = { ...emptyBrickDraft("credit-wallet", 7), config: { creditsPerUnit: 1, minOrderAmount: "100" } };
+    const draft = { ...emptyBrickDraft("credit-wallet", 7, config), config: { creditsPerUnit: 1, minOrderAmount: "100" } };
     expect(changedBrickKeys(draft, config, fields, {})).toEqual(["minOrderAmount"]);
     const withSecrets = {
       ...draft,
@@ -121,9 +142,13 @@ describe("brick settings, worked out without React (story 10.4)", () => {
     ]);
     // Only a secret changed: no configure_brick.
     expect(
-      brickSaveOps({ ...emptyBrickDraft("credit-wallet", 7), secrets: { PX_PAYMENT_KEY_ID: { kind: "saved", handle: "sec_pay" } } }, config, fields, {}, 1).map(
-        (o) => o.type,
-      ),
+      brickSaveOps(
+        { ...emptyBrickDraft("credit-wallet", 7, config), secrets: { PX_PAYMENT_KEY_ID: { kind: "saved", handle: "sec_pay" } } },
+        config,
+        fields,
+        {},
+        1,
+      ).map((o) => o.type),
     ).toEqual(["bind_secret_ref"]);
   });
 
@@ -133,7 +158,37 @@ describe("brick settings, worked out without React (story 10.4)", () => {
       ...brickSettingFields(manifest),
       { key: "replyTo", kind: "text" as const, label: "Reply to", def: { type: "string" as const, default: "" } },
     ];
-    expect(brickConfig({ ...emptyBrickDraft("omnichannel-outbound", 1), config: { replyTo: "" } }, {}, fields)).toEqual({ defaultChannel: "email" });
+    expect(brickConfig({ ...emptyBrickDraft("omnichannel-outbound", 1, {}), config: { replyTo: "" } }, {}, fields)).toEqual({ defaultChannel: "email" });
+  });
+
+  it("a field set back to its value is no edit, and the draft goes when nothing is left", () => {
+    const [credits, minOrder] = brickSettingFields(wallet);
+    const config = { creditsPerUnit: 1, minOrderAmount: 1 };
+    let draft = withBrickSetting(emptyBrickDraft("credit-wallet", 7, config), minOrder!, "100", config);
+    expect(draft.config).toEqual({ minOrderAmount: "100" });
+    // Typing keeps what was typed ("1." on the way to "1.5"); the exact value drops the override.
+    expect(withBrickSetting(draft, credits!, "1.", config).config).toMatchObject({ creditsPerUnit: "1." });
+    draft = withBrickSetting(draft, minOrder!, "1", config);
+    expect(draft.config).toEqual({});
+    expect(isEmptyBrickDraft(draft)).toBe(true);
+  });
+
+  it("Keep mine puts only the draft's changed settings over the latest ones, and the card lists only those", () => {
+    const fields = brickSettingFields(wallet);
+    const base = { creditsPerUnit: 1, minOrderAmount: 1 };
+    const latest = { creditsPerUnit: 40, minOrderAmount: 1 };
+    // "01" is the base's 1 written another way: not a change, so their 40 stays.
+    const draft = { ...emptyBrickDraft("credit-wallet", 7, base), config: { creditsPerUnit: "01", minOrderAmount: "100" } };
+    expect(brickConfig(draft, latest, fields)).toEqual({ creditsPerUnit: 40, minOrderAmount: 100 });
+    expect(brickConflictRows(fields, draft, latest)).toEqual([{ label: "Min order amount", mine: "100", latest: "1" }]);
+  });
+
+  it("names the bricks a conflict-type need is about", () => {
+    const parsing = DEFAULT_CATALOG["document-parsing"]!;
+    expect(needOtherBricks("BRICK_CONFLICT", parsing, new Set(["document-parsing", "document-pdf", "feature-flags"]), DEFAULT_CATALOG)).toEqual([
+      "document-pdf",
+    ]);
+    expect(needOtherBricks("UNKNOWN_BRICK", parsing, new Set(["document-parsing", "document-pdf"]), DEFAULT_CATALOG)).toEqual([]);
   });
 
   it("seals a new value under a fresh handle of the brick, never one in use", () => {
@@ -193,7 +248,7 @@ describe("the brick inspector on the Bricks page (story 10.4)", () => {
     expect(footer()).toBeNull();
   });
 
-  it("shows the blocking need first; Fix focuses the secret's field and highlights it", async () => {
+  it("shows the blocking need first; Fix (and Fix again) focuses the secret's field and highlights it", async () => {
     signIn("owner", blueprint([{ id: "integration-connections" }]), "integration-connections");
     render(<StudioApp />);
     const need = screen.getByTestId("brick-blocking-need");
@@ -208,6 +263,11 @@ describe("the brick inspector on the Bricks page (story 10.4)", () => {
     // No saved secret yet: focus lands on the value's input.
     await waitFor(() => expect(document.activeElement?.getAttribute("type")).toBe("password"));
     expect(field.contains(document.activeElement)).toBe(true);
+    // Fix again, with the field still highlighted: focus lands on the value again.
+    const fix = within(need).getByRole("button", { name: "Fix" });
+    act(() => fix.focus());
+    fireEvent.click(fix);
+    await waitFor(() => expect(document.activeElement?.getAttribute("type")).toBe("password"));
   });
 
   it("a missing brick's Fix lands on What it needs, whose Turn on opens the turn-on sheet for the provider", async () => {
@@ -269,14 +329,14 @@ describe("the brick inspector on the Bricks page (story 10.4)", () => {
   it("a secret that can't be stored stops the save: one alert, nothing committed, the edit kept", async () => {
     signIn("owner", blueprint([{ id: "integration-connections" }]), "integration-connections");
     const upsertSecret = vi.fn<StudioState["upsertSecret"]>(async () => ({ ok: false as const, error: "vault unavailable" }));
-    useStudioStore.setState({ commitOps, upsertSecret });
+    useStudioStore.setState({ commitOps, upsertSecret, loadProjectSecrets: listed() });
     render(<StudioApp />);
     const box = screen.getByTestId("inspector-secret-PX_CONN_KEY");
     fireEvent.change(within(box).getByLabelText("Secret value"), { target: { value: "k_123" } });
     fireEvent.click(within(footer()!).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByTestId("brick-inspector-error").textContent).toContain("The secret couldn't be stored."));
     expect(upsertSecret).toHaveBeenCalledWith(
-      expect.objectContaining({ ref: "sec_integration_connections_px_conn_key_key", appOrBrick: "integration-connections" }),
+      expect.objectContaining({ ref: "sec_integration_connections_px_conn_key_key", appOrBrick: "integration-connections", createOnly: true }),
     );
     expect(commitOps).not.toHaveBeenCalled();
     expect(footer()?.textContent).toContain("1 unsaved field");
@@ -320,6 +380,149 @@ describe("the brick inspector on the Bricks page (story 10.4)", () => {
     await waitFor(() => expect(resolvePendingConflict).toHaveBeenCalledWith("ai"));
     await waitFor(() => expect(footer()).toBeNull());
     expect(useStudioStore.getState().dirtyTarget).toBeNull();
+  });
+
+  it("a save before the saved secrets have loaded waits for them, and never seals over a handle in use", async () => {
+    signIn("owner", blueprint([{ id: "integration-connections" }]), "integration-connections");
+    let finish: () => void = () => {};
+    const loadProjectSecrets = vi.fn<StudioState["loadProjectSecrets"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            useStudioStore.setState({ secrets: [saved(HANDLE)] });
+            resolve(useStudioStore.getState().secrets);
+          };
+        }),
+    );
+    const upsertSecret = storing();
+    const removeSecret = vi.fn<StudioState["removeSecret"]>(async () => ({ ok: true as const }));
+    useStudioStore.setState({ commitOps, upsertSecret, removeSecret, loadProjectSecrets });
+    render(<StudioApp />);
+    const box = screen.getByTestId("inspector-secret-PX_CONN_KEY");
+    fireEvent.change(within(box).getByLabelText("Secret value"), { target: { value: "k_123" } });
+    fireEvent.click(within(footer()!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(loadProjectSecrets.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(upsertSecret).not.toHaveBeenCalled();
+    await act(async () => finish());
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
+    expect(upsertSecret).toHaveBeenCalledTimes(1);
+    expect(upsertSecret.mock.calls[0]![0]).toMatchObject({ ref: `${HANDLE}2`, createOnly: true });
+    expect(commitOps.mock.calls[0]![0]).toEqual([expect.objectContaining({ type: "bind_secret_ref", ref: `${HANDLE}2` })]);
+    // Saved: the handle the commit bound stays.
+    await waitFor(() => expect(footer()).toBeNull());
+    expect(removeSecret).not.toHaveBeenCalled();
+  });
+
+  it("a failed load of the saved secrets stops the save with an error; nothing is sealed", async () => {
+    signIn("owner", blueprint([{ id: "integration-connections" }]), "integration-connections");
+    const upsertSecret = storing();
+    const loadProjectSecrets = vi.fn<StudioState["loadProjectSecrets"]>(async () => {
+      throw new Error("503");
+    });
+    useStudioStore.setState({ commitOps, upsertSecret, loadProjectSecrets });
+    render(<StudioApp />);
+    fireEvent.change(within(screen.getByTestId("inspector-secret-PX_CONN_KEY")).getByLabelText("Secret value"), { target: { value: "k_123" } });
+    fireEvent.click(within(footer()!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("brick-inspector-error").textContent).toContain("Studio couldn't load the saved secrets."));
+    expect(upsertSecret).not.toHaveBeenCalled();
+    expect(commitOps).not.toHaveBeenCalled();
+  });
+
+  it("a handle taken meanwhile (SECRET_HANDLE_IN_USE) is retried once under the next free one", async () => {
+    signIn("owner", blueprint([{ id: "integration-connections" }]), "integration-connections");
+    const stored = storing();
+    const upsertSecret = vi.fn<StudioState["upsertSecret"]>(async (input) =>
+      input.ref === HANDLE ? { ok: false as const, error: "in use", code: "SECRET_HANDLE_IN_USE" } : stored(input),
+    );
+    useStudioStore.setState({ commitOps, upsertSecret, loadProjectSecrets: listed() });
+    render(<StudioApp />);
+    fireEvent.change(within(screen.getByTestId("inspector-secret-PX_CONN_KEY")).getByLabelText("Secret value"), { target: { value: "k_123" } });
+    fireEvent.click(within(footer()!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
+    expect(upsertSecret.mock.calls.map(([i]) => i.ref)).toEqual([HANDLE, `${HANDLE}2`]);
+    expect(commitOps.mock.calls[0]![0][0]).toMatchObject({ ref: `${HANDLE}2` });
+  });
+
+  it("a retry after a failed commit binds the handle already sealed; Discard removes it, as it was never bound", async () => {
+    signIn("owner", blueprint([{ id: "integration-connections" }]), "integration-connections");
+    const upsertSecret = storing();
+    const removeSecret = vi.fn<StudioState["removeSecret"]>(async () => ({ ok: true as const }));
+    commitOps.mockImplementation(async () => ({ ok: false as const, error: "500" }));
+    useStudioStore.setState({ commitOps, upsertSecret, removeSecret, loadProjectSecrets: listed() });
+    render(<StudioApp />);
+    fireEvent.change(within(screen.getByTestId("inspector-secret-PX_CONN_KEY")).getByLabelText("Secret value"), { target: { value: "k_123" } });
+    fireEvent.click(within(footer()!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("brick-inspector-error")).toBeTruthy());
+    fireEvent.click(within(footer()!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(2));
+    expect(upsertSecret).toHaveBeenCalledTimes(1);
+    expect(commitOps.mock.calls[1]![0][0]).toMatchObject({ ref: HANDLE });
+    expect(removeSecret).not.toHaveBeenCalled();
+    fireEvent.click(within(footer()!).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(removeSecret).toHaveBeenCalledWith(HANDLE, false));
+  });
+
+  it("a field set back to its value leaves nothing pending: no footer, no dirty target", async () => {
+    signIn("owner", blueprint(WALLET), "credit-wallet");
+    render(<StudioApp />);
+    fireEvent.change(textbox("minOrderAmount"), { target: { value: "100" } });
+    await waitFor(() => expect(footer()?.textContent).toContain("1 unsaved field"));
+    fireEvent.change(textbox("minOrderAmount"), { target: { value: "1" } });
+    await waitFor(() => expect(footer()).toBeNull());
+    expect(useStudioStore.getState().dirtyTarget).toBeNull();
+  });
+
+  it("a conflict-type need names the other brick with a link to it", async () => {
+    // Both, with what they need on, so the conflict is the need that blocks first.
+    const ids = new Set(["document-parsing", "document-pdf"]);
+    for (let added = true; added;) {
+      added = false;
+      for (const id of Array.from(ids)) {
+        for (const n of brickNeeds(DEFAULT_CATALOG[id]!, ids, DEFAULT_CATALOG)) {
+          if (n.suggested && !ids.has(n.suggested)) {
+            ids.add(n.suggested);
+            added = true;
+          }
+        }
+      }
+    }
+    const state = blueprint([...ids].map((id) => ({ id })));
+    const readiness = computeStudioReadiness(state, DEFAULT_CATALOG);
+    // The server's readiness carries the conflict (Studio's own computes no BRICK_CONFLICT).
+    const conflictNeed = { code: "BRICK_CONFLICT", path: "bricks.document-parsing", message: "conflicts with document-pdf" };
+    signIn("owner", state, "document-parsing", { readiness: { ...readiness, ready: false, needs: [...readiness.needs, conflictNeed] } });
+    render(<StudioApp />);
+    const need = screen.getByTestId("brick-blocking-need");
+    expect(need.textContent).toContain("can't run beside another brick");
+    const fix = within(need).getByRole("button", { name: "Fix" });
+    fireEvent.click(fix);
+    const target = document.getElementById("brick-field-requires")!;
+    await waitFor(() => expect(target.contains(document.activeElement)).toBe(true));
+    act(() => fix.focus());
+    fireEvent.click(fix);
+    await waitFor(() => expect(target.contains(document.activeElement)).toBe(true));
+    fireEvent.click(within(need).getByTestId("brick-need-other-document-pdf"));
+    await waitFor(() => expect(useStudioStore.getState().selection).toEqual({ kind: "brick", id: "document-pdf" }));
+  });
+
+  it("is read-only while a replay is open, and a decimal setting asks for a decimal keyboard; a beta brick says why", () => {
+    const decimal = {
+      ...DEFAULT_CATALOG["feature-flags"]!,
+      id: "rate-brick",
+      settings: { rate: { type: "number" as const, default: 0.5 } },
+      secrets: [],
+    };
+    signIn("owner", blueprint([{ id: "rate-brick" }, ...WALLET]), "rate-brick", {
+      catalog: { ...DEFAULT_CATALOG, "rate-brick": decimal },
+      view: { ...useStudioStore.getState().view, replayRun: "run_1" },
+    });
+    const { unmount } = render(<StudioApp />);
+    expect(textbox("rate").getAttribute("inputmode")).toBe("decimal");
+    expect(screen.getByTestId("inspector-setting-rate").textContent).toContain("Exit the replay to change this brick.");
+    unmount();
+    signIn("owner", blueprint(WALLET), "credit-wallet");
+    render(<StudioApp />);
+    expect(screen.getByTestId("inspector-brick-maturity-reason").textContent).toMatch(/^Beta: /);
   });
 
   it("closing or selecting another brick with an edit asks Discard changes? first; Keep editing keeps the edit", async () => {

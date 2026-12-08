@@ -3,9 +3,12 @@ import { useBlocker, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { BRICKS_COPY, BRICK_CARD_COPY, BRICK_INSPECTOR_COPY, brickCategoryName } from "../../copy/bricks.ts";
+import { errorText } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
+import { plainMaturityReason } from "../../components/tier-blockers.ts";
 import { useCan } from "../../data/permissions.ts";
-import { useStudioStore } from "../../store.ts";
+import { sealNewSecret } from "../../data/secrets.ts";
+import { replayLocked, useStudioStore } from "../../store.ts";
 import { computeBrickEnablePreview, computeStudioValidationIssues, formatAuthorBadge, hasSchedulingOrQueueTriggers } from "../../types.ts";
 import type { AuthorAttribution, CatalogBrickManifest } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -25,7 +28,7 @@ import { Slider } from "../../ui/slider.tsx";
 import { Switch } from "../../ui/switch.tsx";
 import { Tag } from "../../ui/tag.tsx";
 import type { Status } from "../../ui/tag.tsx";
-import { brickCategory, brickState } from "./brick-face.ts";
+import { brickCategory, brickState, cardMaturity } from "./brick-face.ts";
 import {
   asText,
   blockingNeed,
@@ -42,6 +45,10 @@ import {
   changedBrickKeys,
   currentBrickValue,
   emptyBrickDraft,
+  isEmptyBrickDraft,
+  needOtherBricks,
+  withBrickSecret,
+  withBrickSetting,
 } from "./brick-settings.ts";
 import type { BrickDraft, BrickSecretDraft, BrickSettingField } from "./brick-settings.ts";
 
@@ -112,7 +119,14 @@ function Target({
 }) {
   const on = highlighted === fieldKey;
   return (
-    <div id={id} data-testid={on ? "inspector-highlighted-field" : testId} data-field-key={on ? fieldKey : undefined} className="rounded">
+    <div
+      id={id}
+      // A focus fallback for a jump, when the field holds no control that can take focus.
+      tabIndex={-1}
+      data-testid={on ? "inspector-highlighted-field" : testId}
+      data-field-key={on ? fieldKey : undefined}
+      className="rounded outline-hidden"
+    >
       {children}
     </div>
   );
@@ -122,7 +136,8 @@ interface BrickInspectorProps {
   manifest: CatalogBrickManifest;
   draft: BrickDraft | null;
   onDraftChange: (update: (draft: BrickDraft) => BrickDraft) => void;
-  onDiscard: () => void;
+  /** Drops the draft; `bound` are handles it sealed that the commit just bound, kept rather than removed. */
+  onDiscard: (bound?: readonly string[]) => void;
   onClose: () => void;
   onTurnOn: (brickId: string) => void;
   readOnlyReason: string | null;
@@ -138,7 +153,8 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   const user = useStudioStore((s) => s.user);
   const isMutating = useStudioStore((s) => s.isMutating);
   const commitOps = useStudioStore((s) => s.commitOps);
-  const upsertSecret = useStudioStore((s) => s.upsertSecret);
+  const removeSecret = useStudioStore((s) => s.removeSecret);
+  const selectItem = useStudioStore((s) => s.selectItem);
   const setMutationError = useStudioStore((s) => s.setMutationError);
   const pendingConflict = useStudioStore((s) => s.pendingConflict);
   const resolvePendingConflict = useStudioStore((s) => s.resolvePendingConflict);
@@ -177,8 +193,11 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   const editable = !readOnlyReason;
   const nameOf = (id: string) => catalog[id]?.ui?.displayName ?? id;
 
-  const setData = (key: string, next: unknown) => onDraftChange((d) => ({ ...d, config: { ...d.config, [key]: next } }));
-  const setSecret = (secretName: string, next: BrickSecretDraft) => onDraftChange((d) => ({ ...d, secrets: { ...d.secrets, [secretName]: next } }));
+  // A value back at the brick's current one is no edit: the override (or secret choice) is dropped.
+  const setData = (field: BrickSettingField, next: unknown) => onDraftChange((d) => withBrickSetting(d, field, next, config));
+  const setSecret = (secretName: string, next: BrickSecretDraft) => onDraftChange((d) => withBrickSecret(d, secretName, next, bound[secretName]));
+  // Each Fix press jumps again, even to the field already highlighted.
+  const [jumps, setJumps] = useState(0);
 
   // The saved secrets a secret field offers: the vault's list, loaded when a brick with secrets opens.
   const [loadingSecrets, setLoadingSecrets] = useState(false);
@@ -205,44 +224,54 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
       if (!field) return;
       highlightField(field);
       // The first control that can take focus: a secret field's "Use a saved secret" is off when there is none yet.
-      for (const selector of TAKES_FOCUS) {
-        const control = field.querySelector<HTMLElement>(selector);
-        if (control) {
-          control.focus({ preventScroll: true });
-          break;
-        }
-      }
+      // With none (a read-only field), the field itself.
+      const control = TAKES_FOCUS.map((selector) => field.querySelector<HTMLElement>(selector)).find(Boolean) ?? field;
+      control.focus({ preventScroll: true });
     }, 0);
     return () => clearTimeout(timer);
-  }, [highlighted, brickId, secretNames]);
+  }, [highlighted, jumps, brickId, secretNames]);
 
   /**
-   * Save, or Keep mine on the conflict card: seal each typed secret value under a fresh handle of this brick, then one
-   * commit of configure_brick and the secret bindings on the given base. Keep mine builds it on the latest settings at
-   * the conflicting revision, so the other author's settings the draft did not touch stay.
+   * Save, or Keep mine on the conflict card: seal each typed secret value under a new handle of this brick (create-only,
+   * after the saved secrets load, so one in use is never overwritten), then one commit of configure_brick and the
+   * secret bindings on the given base. A value a failed Save already sealed is bound under the same handle, not sealed
+   * again. Keep mine builds it on the latest settings at the conflicting revision, with only the draft's changed
+   * settings over them, so the other author's settings the draft did not change stay.
    */
   const commitDraft = async (base: { revision: number; config: Record<string, unknown> | undefined }) => {
     if (!draft) return;
     setFailure(null);
+    // A replay opened meanwhile: nothing is sealed or sent.
+    if (replayLocked(useStudioStore.getState())) return;
     const sealed: Record<string, string> = {};
     for (const [secretName, secret] of Object.entries(draft.secrets)) {
       if (secret.kind !== "new" || !secret.value.trim()) continue;
-      const st = useStudioStore.getState();
-      const taken = [...st.secrets.map((x) => x.ref), ...(st.projectState?.secretRefs ?? []).map((r) => r.ref), ...Object.values(sealed)];
-      const handle = brickSecretHandle(brickId, secretName, taken);
-      const res = await upsertSecret({
-        ref: handle,
-        kind: "brick_secret",
-        label: BRICK_INSPECTOR_COPY.secretLabel(name, secretName),
-        appOrBrick: brickId,
-        value: secret.value.trim(),
-      });
+      const value = secret.value.trim();
+      const prior = draft.sealed[secretName];
+      if (prior && prior.value === value) {
+        sealed[secretName] = prior.handle;
+        continue;
+      }
+      // The value changed since a failed Save sealed it: that handle was never bound, so it goes.
+      if (prior) {
+        await removeSecret(prior.handle, false);
+        onDraftChange((d) => {
+          const { [secretName]: _gone, ...rest } = d.sealed;
+          return { ...d, sealed: rest };
+        });
+      }
+      const res = await sealNewSecret(
+        (taken) => brickSecretHandle(brickId, secretName, taken),
+        { kind: "brick_secret", label: BRICK_INSPECTOR_COPY.secretLabel(name, secretName), appOrBrick: brickId, value },
+        Object.values(sealed),
+      );
       if (!res.ok) {
         setMutationError(null);
-        setFailure({ title: BRICK_INSPECTOR_COPY.sealFailed, details: res.error });
+        setFailure({ title: BRICK_INSPECTOR_COPY.sealFailed, details: res.code ? errorText(res.code) : res.error });
         return;
       }
-      sealed[secretName] = handle;
+      sealed[secretName] = res.ref;
+      onDraftChange((d) => ({ ...d, sealed: { ...d.sealed, [secretName]: { handle: res.ref, value } } }));
     }
     const ops = brickSaveOps(draft, base.config, fields, bound, Date.now(), sealed);
     if (ops.length === 0) {
@@ -251,7 +280,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
     }
     const res = await commitOps(ops, BRICK_INSPECTOR_COPY.saveSummary(name), { baseRevision: base.revision });
     if (res.ok) {
-      onDiscard();
+      onDiscard(Object.values(sealed));
       return;
     }
     // The conflict card is the message for a collision; anything else is one alert here, not also the page's banner.
@@ -301,6 +330,12 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   const routes = preview?.adds.routes ?? [];
   const tables = preview?.adds.tables ?? [];
   const scheduling = hasSchedulingOrQueueTriggers(manifest, config ?? {});
+  // A conflict-type need names the bricks it is about, each a link to it (an unknown brick has none to name).
+  const otherBricks = need ? needOtherBricks(need.code, manifest, enabledIds, catalog) : [];
+  // The card's maturity tag says the tier; the panel keeps the reason in one line until About (story 10.5) shows it.
+  const maturity = cardMaturity(manifest);
+  const maturityReason = plainMaturityReason(manifest.ui?.maturityReason);
+  const maturityWarning = maturity && maturityReason ? BRICK_INSPECTOR_COPY.maturity(BRICK_CARD_COPY.maturity[maturity], maturityReason) : null;
 
   const settingControl = (field: BrickSettingField) => {
     const current = value(field);
@@ -313,7 +348,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
           label={field.label}
           description={field.helper}
           checked={current === true}
-          onCheckedChange={(next) => setData(field.key, next)}
+          onCheckedChange={(next) => setData(field, next)}
           {...(reason ? { disabledReason: reason } : {})}
         />
       );
@@ -326,7 +361,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
           max={field.def.max}
           defaultValue={field.def.default}
           value={Number.isFinite(n) ? n : field.def.default}
-          onValueChange={(next) => setData(field.key, next)}
+          onValueChange={(next) => setData(field, next)}
           error={error}
           {...(reason ? { disabledReason: reason } : {})}
         />
@@ -334,7 +369,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
     } else if (field.kind === "choice") {
       control = (
         <Field label={field.label} helper={field.helper} error={error} disabledReason={reason}>
-          <Select options={field.options ?? []} value={asText(current)} onValueChange={(next) => next !== null && setData(field.key, next)} />
+          <Select options={field.options ?? []} value={asText(current)} onValueChange={(next) => next !== null && setData(field, next)} />
         </Field>
       );
     } else {
@@ -342,9 +377,9 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
         <Field label={field.label} helper={field.helper} error={error} disabledReason={reason}>
           <Input
             mono={field.kind === "number"}
-            inputMode={field.kind === "number" ? "numeric" : undefined}
+            inputMode={field.kind !== "number" ? undefined : field.def.type === "integer" ? "numeric" : "decimal"}
             value={asText(current)}
-            onChange={(event) => setData(field.key, event.target.value)}
+            onChange={(event) => setData(field, event.target.value)}
           />
         </Field>
       );
@@ -424,7 +459,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
       saving={saving}
       saveDisabledReason={saveReason}
       onSave={() => void save()}
-      onDiscard={onDiscard}
+      onDiscard={() => onDiscard()}
       showDiscard
       discardLabel={BRICK_INSPECTOR_COPY.discard}
       savingReason={BRICK_INSPECTOR_COPY.saving}
@@ -441,7 +476,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
           <ConflictCard
             title={BRICK_INSPECTOR_COPY.conflict.title(authorWord(conflict.conflictingAuthor, user?.id))}
             body={BRICK_INSPECTOR_COPY.conflict.body}
-            rows={brickConflictRows(fields, conflict.mineData, conflict.aiData)}
+            rows={brickConflictRows(fields, draft!, conflict.aiState.bricks.find((b) => b.id === brickId)?.config)}
             labels={{
               setting: BRICK_INSPECTOR_COPY.conflict.setting,
               mine: BRICK_INSPECTOR_COPY.conflict.mine,
@@ -463,10 +498,30 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
               sentence={needCopy.sentence}
               targetId={brickFieldElementId(need.fieldKey ?? "requires", secretNames)}
               fixLabel={BRICK_INSPECTOR_COPY.fix}
-              onFix={() => setHighlighted(need.fieldKey ?? "requires")}
+              onFix={() => {
+                setHighlighted(need.fieldKey ?? "requires");
+                setJumps((n) => n + 1);
+              }}
             />
             {needCopy.fix ? <p className="type-caption text-text-secondary">{needCopy.fix}</p> : null}
+            {otherBricks.length > 0 ? (
+              <ul aria-label={BRICK_INSPECTOR_COPY.needOthers} className="flex min-w-0 flex-wrap items-center gap-2">
+                {otherBricks.map((id) => (
+                  <li key={id}>
+                    <Button size="dense" variant="ghost" data-testid={`brick-need-other-${id}`} onClick={() => selectItem({ kind: "brick", id })}>
+                      {BRICK_INSPECTOR_COPY.openOther(nameOf(id))}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </Section>
+        ) : null}
+
+        {maturityWarning ? (
+          <p data-testid="inspector-brick-maturity-reason" className="type-caption text-status-warn">
+            {maturityWarning}
+          </p>
         ) : null}
 
         <Section title={BRICK_INSPECTOR_COPY.sections.adds} testId="inspector-brick-adds">
@@ -547,6 +602,16 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   );
 }
 
+/** Removes the secrets a failed Save sealed for this draft that no binding uses (Discard, Use latest, leaving). */
+function removeUnboundSealed(draft: BrickDraft | null, bound: readonly string[] = []): void {
+  if (!draft) return;
+  const st = useStudioStore.getState();
+  const inUse = new Set([...(st.projectState?.secretRefs ?? []).map((r) => r.ref), ...bound]);
+  for (const { handle } of Object.values(draft.sealed)) {
+    if (!inUse.has(handle)) void st.removeSecret(handle, false);
+  }
+}
+
 /**
  * The router's side of the leave guard. A sidebar link, Back or a typed URL that leaves the Bricks page while edits are
  * pending waits on "Discard changes?"; moving between bricks (a new `$brickId`) is the selection guard's.
@@ -590,6 +655,8 @@ export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) =>
   const setDirtyTarget = useStudioStore((s) => s.setDirtyTarget);
   const selectItem = useStudioStore((s) => s.selectItem);
   const comparing = useStudioStore((s) => Boolean(s.canvasVisualDiff));
+  // Story 9.8: while the URL names a replayed run, nothing is changed (nor sealed).
+  const replaying = useStudioStore((s) => replayLocked(s));
   const edit = useCan("edit_blueprint");
   const [draft, setDraft] = useState<BrickDraft | null>(null);
   // A pending "Discard changes?": where the user was heading (`proceed`), and what keeps them here (`stay`).
@@ -622,11 +689,13 @@ export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) =>
   const name = manifest?.ui?.displayName ?? brickId ?? "";
   const readOnlyReason = !edit.allowed
     ? (edit.reason ?? "")
-    : comparing
-      ? BRICK_INSPECTOR_COPY.readOnly.compare
-      : !enabled
-        ? BRICK_INSPECTOR_COPY.readOnly.off(name)
-        : null;
+    : replaying
+      ? BRICK_INSPECTOR_COPY.readOnly.replay
+      : comparing
+        ? BRICK_INSPECTOR_COPY.readOnly.compare
+        : !enabled
+          ? BRICK_INSPECTOR_COPY.readOnly.off(name)
+          : null;
 
   // Leaving the page with pending edits asks first: the store's page changes through the leave guard, the router's (a
   // sidebar link, Back) through its blocker below.
@@ -648,6 +717,7 @@ export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) =>
   // Gone from the page: the edits are gone, so nothing may still treat this brick as dirty.
   useEffect(
     () => () => {
+      removeUnboundSealed(draftRef.current);
       const st = useStudioStore.getState();
       if (st.dirtyTarget?.kind === "brick") st.setDirtyTarget(null);
       const id = draftRef.current?.brickId;
@@ -667,7 +737,7 @@ export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) =>
         draftData: brickConfig(draft, config, brickSettingFields(draftManifest)),
         baseRevision: draft.baseRevision,
       });
-    } else if (dirtyTarget?.kind === "brick" && dirtyTarget.id === draft?.brickId) {
+    } else if (dirtyTarget?.kind === "brick" && (!draft || dirtyTarget.id === draft.brickId)) {
       setDirtyTarget(null);
     }
     // dirtyTarget is written here, so it is not a dependency.
@@ -679,7 +749,7 @@ export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) =>
     if (!draft) return;
     if (brickId === draft.brickId) return;
     if (pendingCount === 0) {
-      setDraft(null);
+      discard();
       return;
     }
     const to = selection;
@@ -688,27 +758,40 @@ export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) =>
     // Runs on a change of selection only.
   }, [selection]);
 
-  // Discard (and a Save or Use latest that went through): no edits, so no dirty target and no conflict card.
-  const discard = useCallback(() => {
-    const id = draftRef.current?.brickId;
-    dirtyRef.current = false;
-    setDraft(null);
-    const st = useStudioStore.getState();
-    if (st.dirtyTarget?.kind === "brick") setDirtyTarget(null);
-    if (id && st.pendingConflict?.targetKind === "brick" && st.pendingConflict.targetId === id) useStudioStore.setState({ pendingConflict: null });
-  }, [setDirtyTarget]);
+  // Discard (and a Save or Use latest that went through): no edits, so no dirty target and no conflict card, and no
+  // secret a failed Save sealed that nothing bound.
+  const discard = useCallback(
+    (bound: readonly string[] = []) => {
+      removeUnboundSealed(draftRef.current, bound);
+      const id = draftRef.current?.brickId;
+      dirtyRef.current = false;
+      setDraft(null);
+      const st = useStudioStore.getState();
+      if (st.dirtyTarget?.kind === "brick") setDirtyTarget(null);
+      if (id && st.pendingConflict?.targetKind === "brick" && st.pendingConflict.targetId === id) useStudioStore.setState({ pendingConflict: null });
+    },
+    [setDirtyTarget],
+  );
 
   const onDraftChange = useCallback(
     (update: (d: BrickDraft) => BrickDraft) => {
       if (!brickId) return;
       setDraft((prev) => {
         const kept = prev && prev.brickId === brickId ? prev : null;
-        // A draft with nothing pending starts again on the current revision, so a change seen since is not a conflict.
-        const base = !kept ? emptyBrickDraft(brickId, currentRevision) : pending(kept) === 0 ? { ...kept, baseRevision: currentRevision } : kept;
-        return update(base);
+        // A draft with nothing pending starts again on the current revision and settings, so a change seen since is not
+        // a conflict.
+        const config = projectState?.bricks.find((b) => b.id === brickId)?.config;
+        const base = !kept
+          ? emptyBrickDraft(brickId, currentRevision, config)
+          : pending(kept) === 0
+            ? { ...kept, baseRevision: currentRevision, baseConfig: config }
+            : kept;
+        const next = update(base);
+        // Nothing left (every field back at its value): no draft.
+        return isEmptyBrickDraft(next) ? null : next;
       });
     },
-    [brickId, currentRevision, pending],
+    [brickId, currentRevision, pending, projectState],
   );
 
   const close = useCallback(() => selectItem(null), [selectItem]);

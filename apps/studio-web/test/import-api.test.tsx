@@ -9,6 +9,15 @@ import { useStudioStore } from "../src/store.ts";
 import { getCatalogNodeDefinition, getEffectiveNodePorts, getPaletteCatalogItems } from "../src/types.ts";
 import type { IntegrationImportPreview } from "../src/api.ts";
 
+// The Bricks page sits in InspectorLayout (story 10.4), whose panels measure themselves; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+// Set directly, not stubbed: the suite's afterEach unstubs every global.
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver;
+
 // Story 6.13: import your own API in Studio: the import dialog (preview, selection, acknowledgement, approve), the
 // project's imported APIs in the palette and the bricks view, and the reviewer's diff section.
 

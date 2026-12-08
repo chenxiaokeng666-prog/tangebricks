@@ -39,12 +39,24 @@ export interface BrickDraft {
   brickId: string;
   /** The revision the first edit was made on; Save sends it, so an overlapping change made since is a conflict. */
   baseRevision: number;
+  /** The settings when the first edit was made: an override equal to its value there is no change (Keep mine skips it). */
+  baseConfig: Readonly<Record<string, unknown>> | undefined;
   config: Record<string, unknown>;
   secrets: Record<string, BrickSecretDraft>;
+  /**
+   * Typed values already sealed by a Save that didn't land, by secret name: a retry or Keep mine binds the same handle
+   * rather than sealing again, and Discard or Use latest removes the ones never bound.
+   */
+  sealed: Record<string, { handle: string; value: string }>;
 }
 
-export function emptyBrickDraft(brickId: string, revision: number): BrickDraft {
-  return { brickId, baseRevision: revision, config: {}, secrets: {} };
+export function emptyBrickDraft(brickId: string, revision: number, config: Readonly<Record<string, unknown>> | undefined): BrickDraft {
+  return { brickId, baseRevision: revision, baseConfig: config, config: {}, secrets: {}, sealed: {} };
+}
+
+/** True when the draft holds nothing: no override, no secret choice, no sealed handle. */
+export function isEmptyBrickDraft(draft: BrickDraft): boolean {
+  return Object.keys(draft.config).length === 0 && Object.keys(draft.secrets).length === 0 && Object.keys(draft.sealed).length === 0;
 }
 
 function kindOf(def: CatalogSettingDefinition): BrickSettingKind {
@@ -149,6 +161,35 @@ export function brickSettingError(def: CatalogSettingDefinition, value: unknown)
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/**
+ * The draft with a setting edited: a value that is the brick's current one (as typed, so "1." stays while typing) drops
+ * the override, so a reverted field is no edit.
+ */
+export function withBrickSetting(draft: BrickDraft, field: BrickSettingField, raw: unknown, config: Readonly<Record<string, unknown>> | undefined): BrickDraft {
+  const current = currentBrickValue(field, config);
+  const { [field.key]: _dropped, ...rest } = draft.config;
+  const reverted = same(raw, current) || (typeof raw === "string" && typeof current !== "string" && raw === asText(current));
+  return { ...draft, config: reverted ? rest : { ...rest, [field.key]: raw } };
+}
+
+/** The draft with a secret chosen: picking the handle already bound drops the choice. */
+export function withBrickSecret(draft: BrickDraft, name: string, next: BrickSecretDraft, bound: string | undefined): BrickDraft {
+  const { [name]: _dropped, ...rest } = draft.secrets;
+  const reverted = next.kind === "saved" && (next.handle === "" || next.handle === (bound ?? ""));
+  return { ...draft, secrets: reverted ? rest : { ...rest, [name]: next } };
+}
+
+/** The settings the draft changes from where its edits started (`baseConfig`), by key, as they would be stored. */
+function draftOverrides(draft: BrickDraft, fields: readonly BrickSettingField[]): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  for (const field of fields) {
+    if (!(field.key in draft.config)) continue;
+    const value = storedBrickValue(field.def, draft.config[field.key]);
+    if (!same(value, currentBrickValue(field, draft.baseConfig))) out.set(field.key, value);
+  }
+  return out;
+}
+
 /** The secret's change key in the unsaved list. */
 const secretKey = (name: string) => `secret:${name}`;
 
@@ -187,10 +228,11 @@ export function brickConfig(
   config: Readonly<Record<string, unknown>> | undefined,
   fields: readonly BrickSettingField[],
 ): Record<string, unknown> {
+  // Only the settings the draft changed go over `config`: on Keep mine, the latest settings keep everything else.
+  const overrides = draft ? draftOverrides(draft, fields) : new Map<string, unknown>();
   const next: Record<string, unknown> = {};
   for (const field of fields) {
-    const raw = draft && field.key in draft.config ? draft.config[field.key] : currentBrickValue(field, config);
-    const value = storedBrickValue(field.def, raw);
+    const value = overrides.has(field.key) ? overrides.get(field.key) : storedBrickValue(field.def, currentBrickValue(field, config));
     if (value === "" && (field.def.default ?? "") === "") continue;
     next[field.key] = value;
   }
@@ -290,16 +332,36 @@ export function brickNeeds(
   });
 }
 
-/** The conflict card's rows: each setting whose two versions differ, with its plain label. */
+/** The conflict card's rows: the settings the draft changed (what Keep mine writes), yours beside the latest. */
 export function brickConflictRows(
   fields: readonly BrickSettingField[],
-  mine: Readonly<Record<string, unknown>>,
-  latest: Readonly<Record<string, unknown>>,
+  draft: BrickDraft,
+  latest: Readonly<Record<string, unknown>> | undefined,
 ): Array<{ label: string; mine?: string; latest?: string }> {
-  const label = (key: string) => fields.find((f) => f.key === key)?.label ?? humanizeSettingKey(key);
-  const text = (v: unknown) => (v === undefined || v === null ? undefined : typeof v === "string" ? v : JSON.stringify(v));
-  return [...new Set([...Object.keys(mine), ...Object.keys(latest)])]
-    .filter((key) => !same(mine[key], latest[key]))
-    .sort()
-    .map((key) => ({ label: label(key), mine: text(mine[key]), latest: text(latest[key]) }));
+  const text = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : typeof v === "string" ? v : JSON.stringify(v));
+  const overrides = draftOverrides(draft, fields);
+  return fields
+    .filter((f) => overrides.has(f.key))
+    .map((f) => ({ label: f.label, mine: text(overrides.get(f.key)), latest: text(currentBrickValue(f, latest)) }));
+}
+
+/**
+ * The bricks on that a conflict-type need is about: for BRICK_CONFLICT the bricks either side declares it can't run
+ * beside, for DUPLICATE_CAPABILITY_PROVIDER the others providing a capability this one provides. UNKNOWN_BRICK has none.
+ */
+export function needOtherBricks(
+  code: string,
+  manifest: CatalogBrickManifest,
+  enabledIds: ReadonlySet<string>,
+  catalog: Readonly<Record<string, CatalogBrickManifest>>,
+): string[] {
+  const others = [...enabledIds].filter((id) => id !== manifest.id).sort();
+  if (code === "BRICK_CONFLICT") {
+    return others.filter((id) => (manifest.conflicts ?? []).some((c) => c.brick === id) || (catalog[id]?.conflicts ?? []).some((c) => c.brick === manifest.id));
+  }
+  if (code === "DUPLICATE_CAPABILITY_PROVIDER") {
+    const mine = new Set(manifest.provides.map(capabilityName));
+    return others.filter((id) => (catalog[id]?.provides ?? []).some((p) => mine.has(capabilityName(p))));
+  }
+  return [];
 }

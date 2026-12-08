@@ -203,7 +203,11 @@ export const BRICK_INSPECTOR_COPY = {
   readOnly: {
     off: (name: string) => `Turn on ${name} to change its settings.`,
     compare: "You're comparing revisions. Close the comparison to change this brick.",
+    replay: "You're looking at a past run. Exit the replay to change this brick.",
   },
+  needOthers: "The bricks it's about",
+  openOther: (name: string) => `Open ${name}`,
+  maturity: (tier: string, reason: string) => `${tier}: ${reason}`,
   saveBlocked: (errors: number) => `Fix the ${errors} ${errors === 1 ? "error" : "errors"} above to save`,
   saveWhileConflict: "Choose Keep mine or Use latest first",
   busy: "Another change is still saving.",
