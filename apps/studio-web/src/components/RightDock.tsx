@@ -1,5 +1,7 @@
-import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { DOCK_TABLE_COPY } from "../copy/data.ts";
 import { useStudioStore } from "../store.ts";
+import { Button } from "../ui/button.tsx";
 import { SameObjectConflictCard } from "./HistoryAndLedgerView.tsx";
 
 export function RightDock() {
@@ -8,6 +10,7 @@ export function RightDock() {
   const projectState = useStudioStore((s) => s.projectState);
   const revisions = useStudioStore((s) => s.revisions);
   const toggleRightDock = useStudioStore((s) => s.toggleRightDock);
+  const selectItem = useStudioStore((s) => s.selectItem);
 
   if (!open) {
     return (
@@ -88,11 +91,29 @@ export function RightDock() {
       <div className="flex-1 overflow-y-auto p-3">
         <div data-testid="right-dock-inspector-panel" className="space-y-3">
           <SameObjectConflictCard />
-          {/* Story 10.12: a table opens on the Data page (its routes and SQL are on the API tab), so the dock shows only
-              a conflict on it. */}
           {!selection ? (
             <div data-testid="inspector-empty" className="p-4 rounded bg-surface-base border border-border text-text-muted text-xs text-center">
-              Select a table, workflow or revision to inspect its read-only configuration and schema.
+              Select a workflow or revision to inspect its read-only configuration.
+            </div>
+          ) : selection.kind === "entity" ? (
+            // Story 10.12: a table's records, fields, routes and SQL are on the Data page, so the dock names it and
+            // opens it there (the Data page list's own action).
+            <div data-testid="inspector-table-card" className="flex min-w-0 flex-col gap-2 rounded-md elev-1 p-3">
+              <span className="type-label text-text-secondary">{DOCK_TABLE_COPY.kind}</span>
+              <span className="type-mono text-text-primary break-all">{selection.id}</span>
+              <p className="type-body text-text-secondary">{DOCK_TABLE_COPY.body}</p>
+              <div>
+                <Button
+                  variant="secondary"
+                  size="dense"
+                  icon={ArrowRightIcon}
+                  aria-label={DOCK_TABLE_COPY.openLabel(selection.id)}
+                  data-testid="inspector-table-open"
+                  onClick={() => selectItem({ kind: "entity", id: selection.id }, "data")}
+                >
+                  {DOCK_TABLE_COPY.open}
+                </Button>
+              </div>
             </div>
           ) : (
             renderWorkflowOrNodeInspector()
