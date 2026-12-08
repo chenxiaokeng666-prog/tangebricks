@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { addField, pickOption } from "./data-helpers.ts";
 import { currentProject, newProject } from "./shell-helpers.ts";
 
-test.describe("Data tables: New table, the Fields tab, and the SQL, route and workspace_id isolation previews (Real Backend)", () => {
-  test("creates invoices from New table (turning on dynamic-entities), rejects reserved route prefixes, adds 4 typed fields, previews SQL DDL / CRUD routes / workspace_id isolation, persists across F5 reload, and guards destructive field removal with a typed confirm", async ({
+test.describe("Data tables: New table, the Fields tab, and the API tab's routes and SQL (Real Backend)", () => {
+  test("creates invoices from New table (turning on dynamic-entities), rejects reserved route prefixes, adds 4 typed fields, shows its routes and generated SQL on the API tab, persists across F5 reload, and guards destructive field removal with a typed confirm", async ({
     page,
   }) => {
     await page.goto("/");
@@ -55,36 +55,34 @@ test.describe("Data tables: New table, the Fields tab, and the SQL, route and wo
     await addField(page, { name: "paid_at", type: "datetime" });
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r4");
 
-    // 5. The field table and the SQL preview render as a table and in mono
-    const designerStyles = await page.evaluate(() => {
+    // 5. The field table renders as a table
+    const tableStyles = await page.evaluate(() => {
       const table = document.querySelector('[data-testid="fields-tab"] table');
       const row = document.querySelector('[data-testid="field-row-amount"]')?.closest("tr");
-      const ddl = document.querySelector('[data-testid="entity-sql-ddl-code"]');
-      if (!table || !row || !ddl) return null;
+      if (!table || !row) return null;
       return {
         tableDisplay: window.getComputedStyle(table).display,
         tableWidth: table.getBoundingClientRect().width,
         rowDisplay: window.getComputedStyle(row).display,
-        ddlFontFamily: window.getComputedStyle(ddl).fontFamily,
       };
     });
-    expect(designerStyles).not.toBeNull();
-    expect(designerStyles!.tableDisplay).toBe("table");
-    expect(designerStyles!.tableWidth).toBeGreaterThan(400);
-    expect(designerStyles!.rowDisplay).toBe("table-row");
-    expect(designerStyles!.ddlFontFamily.toLowerCase()).toContain("mono");
+    expect(tableStyles).not.toBeNull();
+    expect(tableStyles!.tableDisplay).toBe("table");
+    expect(tableStyles!.tableWidth).toBeGreaterThan(400);
+    expect(tableStyles!.rowDisplay).toBe("table-row");
 
-    // 6. The SQLite DDL, REST CRUD routes and workspace_id isolation previews of the saved table
-    const ddlCode = page.getByTestId("entity-sql-ddl-code");
+    // 6. Story 10.10: the API tab shows the table's routes where the app serves them, and Show SQL the migration the
+    //    deploy runs, in mono
+    await page.getByRole("tab", { name: "API" }).click();
+    await expect(page.getByTestId("api-route-create")).toContainText("POST /api/invoices");
+    await page.getByRole("button", { name: "Show SQL" }).click();
+    const ddlCode = page.getByRole("region", { name: "SQL of invoices" });
     await expect(ddlCode).toContainText('CREATE TABLE IF NOT EXISTS "ent_invoices"');
     await expect(ddlCode).toContainText('"workspace_id" TEXT NOT NULL');
     await expect(ddlCode).toContainText(`"status" TEXT NOT NULL CHECK ("status" IN ('draft', 'paid', 'void'))`);
-    await expect(ddlCode).toContainText('UNIQUE("workspace_id", "customer_email")');
-    await expect(ddlCode).toContainText(
-      'CREATE INDEX IF NOT EXISTS "idx_ent_invoices_workspace_customer_email" ON "ent_invoices"("workspace_id", "customer_email")',
-    );
-    await expect(page.getByTestId("entity-crud-routes-preview")).toContainText("POST /api/entities/invoices");
-    await expect(page.getByTestId("entity-isolation-sql-code")).toContainText('WHERE "workspace_id" = :ctx.workspaceId');
+    await expect(ddlCode).toContainText('"customer_email" TEXT NOT NULL CHECK (length("customer_email") <= 500)');
+    await expect(ddlCode).toContainText('CREATE INDEX IF NOT EXISTS "ent_invoices_workspace_idx" ON "ent_invoices"("workspace_id", "created_at")');
+    expect((await ddlCode.evaluate((el) => window.getComputedStyle(el.querySelector("pre")!).fontFamily)).toLowerCase()).toContain("mono");
 
     // 7. Reload page (F5) and verify invoices and its 4 fields, in order, persist from BlueprintDO
     await page.reload();
@@ -114,6 +112,9 @@ test.describe("Data tables: New table, the Fields tab, and the SQL, route and wo
     await dialog.getByRole("button", { name: /^Remove field/ }).click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r5");
     await expect(page.getByTestId("field-row-paid_at")).toHaveCount(0);
+    await page.getByRole("tab", { name: "API" }).click();
+    await page.getByRole("button", { name: "Show SQL" }).click();
+    await expect(ddlCode).toContainText('CREATE TABLE IF NOT EXISTS "ent_invoices"');
     await expect(ddlCode).not.toContainText('"paid_at"');
   });
 });

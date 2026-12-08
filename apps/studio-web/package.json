@@ -21,6 +21,7 @@
     "@phosphor-icons/react": "2.1.10",
     "@tangebricks/assembler": "workspace:*",
     "@tangebricks/blueprint": "workspace:*",
+    "@tangebricks/sdk": "workspace:*",
     "@tanstack/react-query": "5.108.2",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-table": "9.3.1",

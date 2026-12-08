@@ -1,6 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, ListIcon, PencilSimpleIcon, PlusIcon, PuzzlePieceIcon, TrashIcon } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
-import { EntitiesView } from "../../components/EntitiesView.tsx";
 import { DATA_COPY, FIELDS_COPY } from "../../copy/data.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useCan } from "../../data/permissions.ts";
@@ -24,8 +23,8 @@ import type { DataTableEntry } from "./tables.ts";
 // table. Each save is one commitOps batch on the revision shown (a stale base refreshes and says so): one revision, one
 // Ctrl+Z. Removing a field or the table, and renaming or retyping a field, name the data lost and the workflows
 // affected, and wait for the name to be typed. Viewers, Production, a replay, a comparison and a proposal preview see
-// the lock and the reason; while a change saves, every edit says "Another change is still saving.". The legacy designer's
-// read-only panels (Used by, SQL, routes) stay below the table until story 10.10.
+// the lock and the reason; while a change saves, every edit says "Another change is still saving.". The table's routes,
+// what uses it and its SQL are on the API tab (story 10.10).
 
 export interface FieldsTabProps {
   table: DataTableEntry;
@@ -42,12 +41,7 @@ export interface FieldsTabProps {
 export function FieldsTab({ table, entity, saved, onOpenBrick, onOpenRecords, onTableRemoved }: FieldsTabProps) {
   const source = table.source;
   if (source.kind === "blueprint" && entity) {
-    return (
-      <>
-        <FieldsEditor entity={entity} saved={saved ?? false} onTableRemoved={onTableRemoved} />
-        <EntitiesView table={entity.name} />
-      </>
-    );
+    return <FieldsEditor entity={entity} saved={saved ?? false} onTableRemoved={onTableRemoved} />;
   }
   if (source.kind === "brick" || source.kind === "ledger") {
     return (

@@ -97,8 +97,10 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
     await expect(page.getByTestId("view-data")).toBeVisible();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
     await page.getByTestId("entity-list-item-invoices").click();
-    await page.getByRole("tab", { name: /Fields/ }).click();
-    await expect(page.getByTestId("entity-sql-ddl-code")).toContainText('CREATE TABLE IF NOT EXISTS "ent_invoices"');
+    // Story 10.10: the generated SQL is on the API tab, behind Show SQL.
+    await page.getByRole("tab", { name: "API" }).click();
+    await page.getByRole("button", { name: "Show SQL" }).click();
+    await expect(page.getByRole("region", { name: "SQL of invoices" })).toContainText('CREATE TABLE IF NOT EXISTS "ent_invoices"');
 
     // 4. Workflows Canvas View
     await page.getByTestId("sidebar-item-workflows").click();

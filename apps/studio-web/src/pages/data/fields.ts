@@ -219,7 +219,9 @@ export function tablesLinkingTo(entities: readonly EntityDefinition[], table: st
 /** The workflows a change reaches: a step's data or a `col-*` port that names the table, and the field when given. */
 export function affectedWorkflows(workflows: readonly WorkflowDefinition[], table: string, field?: string): Array<{ id: string; name: string }> {
   const out: Array<{ id: string; name: string }> = [];
-  const namesTable = (data: string) => data.includes(`"${table}"`) || data.includes(`${table}.`);
+  // The table as a whole string, or as `<table>.` after a non-name character (so `pro_invoices.amount` is not invoices).
+  const tableRef = new RegExp(`(^|[^a-z0-9_])${table}\\.`);
+  const namesTable = (data: string) => data.includes(`"${table}"`) || tableRef.test(data);
   for (const wf of workflows) {
     const steps = wf.nodes.map((node) => ({ node, data: JSON.stringify(node.data ?? {}) }));
     const touchesTable = steps.some(({ node, data }) => node.data?.entity === table || namesTable(data));

@@ -250,8 +250,10 @@ describe("Fields tab (story 10.9)", () => {
     expect(screen.getByTestId("field-type-amount").textContent).toContain(FIELDS_COPY.types.integer);
     expect(screen.getByRole("button", { name: FIELDS_COPY.addField })).toBeDefined();
     expect(screen.getByRole("button", { name: FIELDS_COPY.removeTable })).toBeDefined();
-    // The legacy designer's read-only panels stay below until story 10.10.
-    expect(screen.getByTestId("entity-sql-ddl-code").textContent).toContain('CREATE TABLE IF NOT EXISTS "ent_invoices"');
+    // Story 10.10: the routes, what uses the table and its SQL moved to the API tab; the legacy designer is gone.
+    expect(screen.queryByText(/CREATE TABLE/)).toBeNull();
+    expect(screen.queryByText(/Used by/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show SQL" })).toBeNull();
   });
 
   it("adds a field in one revision on the revision shown", async () => {
