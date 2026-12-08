@@ -291,7 +291,9 @@ describe("GET /message-outbox is gated by the access key or a platform operator"
     // inside one window for this test.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 0, 1, 0, 5, 30));
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const app = appFor();
     const unmounted = await get(app, "/api/no-such-route");
     for (let i = 0; i < OUTBOX_READS_PER_MINUTE + 5; i += 1) {
