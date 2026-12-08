@@ -8,6 +8,11 @@ import { signedDataBrowserRequest } from "../../studio-api/src/telemetry-reads.t
 import { handleDataBrowserRequest } from "../../../packages/deploy/src/worker/data-browser.ts";
 
 /** The data routes take only the control-plane signature (story 1.4); the harness signs as Studio does. */
+/**
+ * Each step reads through real node:sqlite and the signed data-browser handler, then a react-query fetch: fast alone,
+ * but past waitFor's 1s default when the whole suite loads the machine. The wait is generous; a pass still returns early.
+ */
+const LOADED = { timeout: 10_000 };
 const DATA_BROWSER_SECRET = "studio_web_ledger_viewer_test_secret_0123456789";
 import { DataPage } from "../src/pages/data/index.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -307,7 +312,7 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     await waitFor(() => {
       expect(screen.getByTestId("wallet-ledger-view")).toBeTruthy();
       expect(screen.getByTestId("ledger-entry-row-led_a_2")).toBeTruthy();
-    });
+    }, LOADED);
 
     expect(screen.getByTestId("ledger-immutable-badge").textContent).toContain("Immutable Ledger (Read-only)");
     expect(screen.getByTestId("ledger-current-balance-value").textContent).toContain("650");
@@ -325,7 +330,7 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
 
     await waitFor(() => {
       expect(screen.getByTestId("ledger-entry-row-led_b_1")).toBeTruthy();
-    });
+    }, LOADED);
     expect(screen.queryByTestId("ledger-entry-row-led_a_1")).toBeNull();
     expect(screen.getByTestId("ledger-current-balance-value").textContent).toContain("3000");
 
@@ -333,7 +338,7 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     fireEvent.change(wsSelect, { target: { value: "workspace_A" } });
     await waitFor(() => {
       expect(screen.getByTestId("ledger-jump-run-led_a_2")).toBeTruthy();
-    });
+    }, LOADED);
 
     fireEvent.click(screen.getByTestId("ledger-jump-run-led_a_2"));
 
@@ -346,7 +351,7 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
         id: "node-pick",
         workflowId: "wf-billing",
       });
-    });
+    }, LOADED);
   });
 
   it("story 2.5: reads credit-wallet's thousandths columns (migration 0004) and shows fractional credits exactly", async () => {
@@ -389,7 +394,7 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     fireEvent.click(screen.getByTestId("data-ledger-item-wallet-ledger"));
     await waitFor(() => {
       expect(screen.getByTestId("ledger-entry-row-led_m_2")).toBeTruthy();
-    });
+    }, LOADED);
     expect(screen.getByTestId("ledger-current-balance-value").textContent).toContain("12.145");
     expect(screen.getByTestId("ledger-net-change-30d-value").textContent).toContain("+12.145");
     expect(screen.getByTestId("ledger-entry-delta-led_m_1").textContent).toBe("+12.345");

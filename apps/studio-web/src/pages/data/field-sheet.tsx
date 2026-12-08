@@ -10,7 +10,7 @@ import { Input } from "../../ui/input.tsx";
 import { Select } from "../../ui/select.tsx";
 import { Sheet, SheetSection } from "../../ui/sheet.tsx";
 import type { SheetConfirm } from "../../ui/sheet.tsx";
-import { FIELD_TYPES, affectedWorkflows, fieldChange, fieldProblems, fieldWithType, normalizeField, splitList } from "./fields.ts";
+import { FIELD_TYPES, affectedWorkflows, fieldChange, fieldProblems, fieldRisks, fieldWithType, normalizeField, splitList } from "./fields.ts";
 
 // Story 10.9 (EXPERIENCE.md Data, Fields; component-specs 12): adding or editing one field. The Type select lists the
 // 12 types, the chosen one explained in a line under it; a type's own settings (values, currencies, the table it links
@@ -47,6 +47,8 @@ export function FieldSheet({ mode, table, others, tables, workflows, blockedReas
   const unchanged = mode.kind === "edit" && JSON.stringify(normalizeField(draft)) === JSON.stringify(mode.field);
   const reason = blockedReason ?? firstProblem ?? (unchanged ? FIELDS_COPY.sheet.nothingChanged : null);
   const change = mode.kind === "edit" ? fieldChange(mode.field, draft) : null;
+  // A change that keeps the values but may leave some records not fitting: a warning, not a typed confirm.
+  const risks = mode.kind === "edit" ? fieldRisks(mode.field, normalizeField(draft)) : [];
   const setFlag = (flag: "required" | "unique" | "indexed", on: boolean) => setDraft((prev) => ({ ...prev, [flag]: on }) as EntityField);
 
   const save = () => {
@@ -117,6 +119,13 @@ export function FieldSheet({ mode, table, others, tables, workflows, blockedReas
           <div role="alert" data-testid="field-sheet-error">
             <Callout variant="danger" title={FIELDS_COPY.failedTitle} details={failure.details ?? undefined}>
               {failure.text}
+            </Callout>
+          </div>
+        ) : null}
+        {risks.length > 0 ? (
+          <div data-testid="field-sheet-risks">
+            <Callout variant="warn" title={FIELDS_COPY.risks.title}>
+              {risks.join(" ")} {FIELDS_COPY.risks.body}
             </Callout>
           </div>
         ) : null}

@@ -15,7 +15,7 @@ import { Tag } from "../../ui/tag.tsx";
 import { TruncatedText } from "../../ui/truncated-text.tsx";
 import { FieldSheet, ImpactText } from "./field-sheet.tsx";
 import type { FieldSheetMode } from "./field-sheet.tsx";
-import { MAX_FIELDS, affectedWorkflows, blankField, fieldDetails, fieldsLockReason, moveField, updateFieldsOp } from "./fields.ts";
+import { MAX_FIELDS, affectedWorkflows, blankField, fieldDetails, fieldsLockReason, moveField, tablesLinkingTo, updateFieldsOp } from "./fields.ts";
 import type { DataTableEntry } from "./tables.ts";
 
 // Story 10.9 (EXPERIENCE.md Data, Fields; component-specs 10, 12; AD-10, AD-13; R9, R13): a table's fields. The ui
@@ -79,6 +79,12 @@ function refusal(res: { error: string; code?: string }): Failure {
   return { text: described.text, details: described.details };
 }
 
+/** Two fields alike in every setting, whatever order their keys were written in. */
+function sameField(a: EntityField, b: EntityField): boolean {
+  const canonical = (f: EntityField) => JSON.stringify(Object.fromEntries(Object.entries(f).sort(([x], [y]) => (x < y ? -1 : 1))));
+  return canonical(a) === canonical(b);
+}
+
 function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinition; saved: boolean; onTableRemoved: (table: string) => void }) {
   const projectState = useStudioStore((s) => s.projectState);
   const environment = useStudioStore((s) => s.view.environment);
@@ -92,15 +98,23 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
   const name = entity.name;
   const fields = entity.fields;
   const workflows = projectState?.workflows ?? [];
-  const tables = (projectState?.entities ?? []).map((e) => e.name).filter((t) => t !== name);
+  // A relation can link to any table, this one included (a parent record, a manager).
+  const tables = (projectState?.entities ?? []).map((e) => e.name);
+  const linkedFrom = tablesLinkingTo(projectState?.entities ?? [], name);
 
   const lock = fieldsLockReason({ environment, edit, canvas });
   // True only while this tab's own commit is in flight; another change saving disables the edits instead.
   const [saving, setSaving] = useState(false);
-  const busyReason = isMutating ? FIELDS_COPY.busy : undefined;
+  // This tab's own save shows its spinner, not "another change".
+  const busyReason = isMutating && !saving ? FIELDS_COPY.busy : undefined;
   const blocked = lock ?? busyReason ?? null;
 
   const [sheet, setSheet] = useState<FieldSheetMode | null>(null);
+  // The revision the open sheet was opened on: its save is sent on it, so a change made meanwhile (another tab, an
+  // agent) is refused as stale instead of being overwritten.
+  const [sheetBase, setSheetBase] = useState(0);
+  // Bumped when a stale save restarts the open sheet from the latest field (a new draft).
+  const [sheetRound, setSheetRound] = useState(0);
   const [sheetFailure, setSheetFailure] = useState<Failure | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [removingTable, setRemovingTable] = useState(false);
@@ -118,30 +132,38 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
    * Sends one batch built from the table as it is now (`build` gets the latest fields), on the revision it was built
    * from. The send site asks again: the role, the environment, a lock, and a change still saving.
    */
-  const commit = async (build: (latest: EntityDefinition) => Array<Record<string, unknown>> | null, summary: string, onFailure: (failure: Failure) => void) => {
+  const commit = async (
+    build: (latest: EntityDefinition) => Array<Record<string, unknown>> | null,
+    summary: string,
+    onFailure: (failure: Failure) => void,
+    baseRevision?: number,
+  ): Promise<"ok" | "stale" | "failed"> => {
     const now = useStudioStore.getState();
     const nowLock = fieldsLockReason({ environment: now.view.environment, edit, canvas: canvasLock(now) });
     if (nowLock || now.isMutating) {
       onFailure({ text: nowLock ?? FIELDS_COPY.busy, details: null });
-      return false;
+      return "failed";
     }
     const latest = (now.projectState?.entities ?? []).find((e) => e.name === name);
     const ops = latest ? build(latest) : null;
     if (!ops) {
       setStale(true);
-      return false;
+      return "stale";
     }
     setFailure(null);
     setStale(false);
     setSaving(true);
-    const res = await commitOps(ops, summary, { baseRevision: now.currentRevision, onStale: "refresh" });
+    const res = await commitOps(ops, summary, { baseRevision: baseRevision ?? now.currentRevision, onStale: "refresh" });
     setSaving(false);
-    if (res.ok) return true;
+    if (res.ok) return "ok";
     // The tab shows its own error, not the page's banner.
     setMutationError(null);
-    if (res.stale) setStale(true);
-    else onFailure(refusal(res));
-    return false;
+    if (res.stale) {
+      setStale(true);
+      return "stale";
+    }
+    onFailure(refusal(res));
+    return "failed";
   };
 
   // AD-13: each sheet and confirm asks again where it opens.
@@ -150,6 +172,7 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
     setSheetFailure(null);
     setFailure(null);
     setStale(false);
+    setSheetBase(useStudioStore.getState().currentRevision);
     setSheet(mode);
   };
 
@@ -160,9 +183,9 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
     const done = await commit(
       (latest) => {
         if (mode.kind === "add") return [updateFieldsOp(latest, [...latest.fields, field])];
-        // The field by its saved name, wherever it is now; gone means the table changed meanwhile.
+        // The field by its saved name, wherever it is now; gone or changed means the table changed meanwhile.
         const at = latest.fields.findIndex((f) => f.name === mode.field.name);
-        if (at < 0) return null;
+        if (at < 0 || !sameField(latest.fields[at]!, mode.field)) return null;
         return [
           updateFieldsOp(
             latest,
@@ -172,8 +195,22 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
       },
       mode.kind === "add" ? FIELDS_COPY.summary.add(name, field.name) : FIELDS_COPY.summary.edit(name, mode.field.name),
       setSheetFailure,
+      sheetBase,
     );
-    if (done) setSheet(null);
+    if (done === "ok") {
+      setSheet(null);
+      return;
+    }
+    if (done !== "stale") return;
+    // The sheet stays open, starting again from the field as it is now (a draft built on the old one would put its old
+    // settings back), with the "table changed" notice; its next save goes on the revision shown now.
+    const now = useStudioStore.getState();
+    setSheetBase(now.currentRevision);
+    setSheetRound((n) => n + 1);
+    if (mode.kind === "edit") {
+      const current = now.projectState?.entities.find((e) => e.name === name)?.fields.find((f) => f.name === mode.field.name);
+      if (current) setSheet({ kind: "edit", field: current });
+    }
   };
 
   const move = (fieldName: string, by: -1 | 1) => {
@@ -197,7 +234,7 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
       FIELDS_COPY.summary.remove(name, fieldName),
       setFailure,
     );
-    if (done) focusAdd();
+    if (done === "ok") focusAdd();
   };
 
   const removeTable = async () => {
@@ -206,7 +243,7 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
       FIELDS_COPY.summary.removeTable(name),
       setFailure,
     );
-    if (done) onTableRemoved(name);
+    if (done === "ok") onTableRemoved(name);
   };
 
   // While comparing versions, each field says whether it was added or changed.
@@ -329,11 +366,11 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
             icon: TrashIcon,
             edits: true,
             onSelect: () => {
-              if (blocked) return;
+              if (blocked || linkedFrom.length > 0) return;
               setFailure(null);
               setRemovingTable(true);
             },
-            disabledReason: busyReason,
+            disabledReason: busyReason ?? (linkedFrom.length > 0 ? FIELDS_COPY.linkedFrom(linkedFrom) : undefined),
           },
         ]}
         empty={{
@@ -351,7 +388,7 @@ function FieldsEditor({ entity, saved, onTableRemoved }: { entity: EntityDefinit
 
       {sheet ? (
         <FieldSheet
-          key={sheet.kind === "edit" ? `edit:${sheet.field.name}` : "add"}
+          key={`${sheet.kind === "edit" ? `edit:${sheet.field.name}` : "add"}:${sheetRound}`}
           mode={sheet}
           table={name}
           others={fields.filter((f) => sheet.kind === "add" || f.name !== sheet.field.name)}

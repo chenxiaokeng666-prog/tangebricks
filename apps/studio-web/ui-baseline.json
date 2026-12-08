@@ -27,7 +27,7 @@
     },
     "src/components/EntitiesView.tsx": {
       "arbitrary-value": 9,
-      "off-scale-radius": 5
+      "off-scale-radius": 4
     },
     "src/components/HistoryAndLedgerView.tsx": {
       "arbitrary-value": 63,

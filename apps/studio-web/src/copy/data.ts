@@ -272,6 +272,17 @@ export const FIELDS_COPY = {
     undo: "Undo brings back the field, not the values.",
     undoTable: "Undo brings back the table, not its records.",
   },
+  risks: {
+    title: "Some records may no longer fit.",
+    body: "Their values are kept; saving or changing such a record later is refused until it fits.",
+    retyped: (from: string, to: string) => `The values stay as they are: some ${from} values may not read as ${to}.`,
+    valuesRemoved: (values: readonly string[]) => `Records set to ${values.join(", ")} keep a value that is no longer allowed.`,
+    currenciesRemoved: (codes: readonly string[]) => `Amounts in ${codes.join(", ")} keep a currency that is no longer allowed.`,
+    nowRequired: "Records without a value stay empty until they are changed.",
+    shorter: (max: number) => `Values longer than ${max.toLocaleString("en-US")} characters stay as they are.`,
+  },
+  linkedFrom: (tables: readonly string[]) =>
+    `${tables.length === 1 ? `The table ${tables[0]} links` : `The tables ${tables.join(", ")} link`} to this table. Remove those links first.`,
   newTable: {
     title: "New table",
     description: "A data table your app and its workflows read and write. Each workspace keeps its own records.",
@@ -284,4 +295,20 @@ export const FIELDS_COPY = {
     create: "Create table",
     cancel: "Cancel",
   },
+} as const;
+
+// Story 10.9: the words of the legacy schema designer's read-only panels, which the Fields tab still shows below its
+// field table until story 10.10 moves them to the API tab.
+export const LEGACY_TABLE_PANELS_COPY = {
+  usedBy: "Used by bricks and workflows",
+  brick: (id: string) => `Brick: ${id}`,
+  workflow: (name: string, id: string) => `Workflow: ${name} (${id})`,
+  usedByNone: "No brick or workflow that is on uses this table yet.",
+  ddl: "Generated SQLite DDL, scoped by workspace_id",
+  crudRoute: (table: string) => `REST CRUD: /api/entities/${table}`,
+  routes: "REST CRUD routes and request and response schemas",
+  requestSchema: "POST and PATCH body schema",
+  responseSchema: "Response item schema",
+  isolation: "Workspace isolation of every query",
+  isolationWhere: 'WHERE "workspace_id" = :ctx.workspaceId',
 } as const;

@@ -18,11 +18,13 @@ import {
   affectedWorkflows,
   fieldChange,
   fieldDetails,
+  fieldRisks,
   fieldProblems,
   fieldWithType,
   fieldsLockReason,
   moveField,
   tableNameProblem,
+  tablesLinkingTo,
 } from "../src/pages/data/fields.ts";
 import { NewTableSheet } from "../src/pages/data/new-table-sheet.tsx";
 import { canvasLockReason, useStudioStore } from "../src/store.ts";
@@ -175,8 +177,34 @@ describe("Fields tab helpers (story 10.9)", () => {
     expect(money).toEqual({ name: "total", type: "money", required: true, unique: true, currencies: ["INR"] });
     expect(fieldWithType(money, "relation", ["accounts"])).toMatchObject({ type: "relation", relation: "accounts.id" });
     expect(fieldChange(invoices.fields[0]!, { ...invoices.fields[0]!, name: "name" })).toBe("rename");
-    expect(fieldChange(invoices.fields[0]!, fieldWithType(invoices.fields[0]!, "longtext"))).toBe("retype");
+    expect(fieldChange(invoices.fields[0]!, fieldWithType(invoices.fields[0]!, "number"))).toBe("retype");
+    // Same storage (a TEXT or an INTEGER column, as the deploy maps them): the values stay, so no typed confirm.
+    expect(fieldChange(invoices.fields[0]!, fieldWithType(invoices.fields[0]!, "longtext"))).toBeNull();
+    expect(fieldChange(invoices.fields[0]!, fieldWithType(invoices.fields[0]!, "string"))).toBeNull();
+    expect(fieldChange(invoices.fields[1]!, fieldWithType(invoices.fields[1]!, "number"))).toBeNull();
     expect(fieldChange(invoices.fields[0]!, { ...invoices.fields[0]!, required: false } as EntityField)).toBeNull();
+  });
+
+  it("warns, without a typed confirm, when kept values may no longer fit", () => {
+    const status = invoices.fields[2]!;
+    const r = FIELDS_COPY.risks;
+    expect(fieldRisks(status, { ...status, values: ["draft"] } as EntityField)).toEqual([r.valuesRemoved(["paid"])]);
+    expect(fieldRisks(status, { ...status, values: ["draft", "paid", "void"] } as EntityField)).toEqual([]);
+    expect(fieldRisks(status, { ...status, required: true })).toEqual([r.nowRequired]);
+    const total: EntityField = { name: "total", type: "money", currencies: ["INR", "USD"] };
+    expect(fieldRisks(total, { ...total, currencies: ["INR"] })).toEqual([r.currenciesRemoved(["USD"])]);
+    const title = invoices.fields[0]!;
+    expect(fieldRisks(title, fieldWithType(title, "string"))).toEqual([r.retyped("text", "string")]);
+    expect(fieldRisks(title, { ...title, maxLength: 80 } as EntityField)).toEqual([r.shorter(80)]);
+    // A destructive change gets the typed confirm instead.
+    expect(fieldRisks(title, { ...title, name: "name" })).toEqual([]);
+  });
+
+  it("finds the tables that link to a table", () => {
+    const orders: EntityDefinition = { name: "orders", workspaceScoped: true, fields: [{ name: "invoice", type: "relation", relation: "invoices.id" }] };
+    const self: EntityDefinition = { name: "invoices", workspaceScoped: true, fields: [{ name: "parent", type: "relation", relation: "invoices.id" }] };
+    expect(tablesLinkingTo([self, orders], "invoices")).toEqual(["orders"]);
+    expect(tablesLinkingTo([self, orders], "orders")).toEqual([]);
   });
 
   it("moves a field up or down, and not past either end", () => {
@@ -333,6 +361,66 @@ describe("Fields tab (story 10.9)", () => {
       fireEvent.click(within(sheet).getByRole("button", { name: FIELDS_COPY.confirm.changeLabel }));
     });
     expect((commits[0]!.ops[0]!.entity as EntityDefinition).fields.map((f) => f.name)).toEqual(["title", "amount_cents", "status"]);
+  });
+
+  it("sends an edit on the revision the sheet opened on, and a field changed meanwhile is not overwritten", async () => {
+    signIn("owner");
+    renderTab();
+    fireEvent.click(menu("status"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: FIELDS_COPY.editField }));
+    const sheet = () => screen.getByTestId("field-sheet").closest("[data-slot=sheet]") as HTMLElement;
+    fireEvent.click(within(sheet()).getByRole("checkbox", { name: FIELDS_COPY.sheet.unique }));
+    // Another tab or an agent changes status (adds a value) at r8 while the sheet is open.
+    act(() => {
+      const state = useStudioStore.getState().projectState!;
+      const entities = state.entities.map((e) => ({
+        ...e,
+        fields: e.fields.map((f) => (f.name === "status" ? { ...f, values: ["draft", "paid", "void"] } : f)),
+      }));
+      useStudioStore.setState({ projectState: { ...state, entities } as BlueprintState, currentRevision: 8 });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("field-sheet-save"));
+    });
+    // Nothing is sent over the other change; the sheet says the table changed and starts again from the latest field.
+    expect(commits).toHaveLength(0);
+    expect(within(sheet()).getByTestId("field-sheet-stale").textContent).toContain(FIELDS_COPY.staleTitle);
+    const unique = within(sheet()).getByRole("checkbox", { name: FIELDS_COPY.sheet.unique });
+    expect(unique.getAttribute("aria-checked") ?? String((unique as HTMLInputElement).checked)).not.toBe("true");
+    fireEvent.click(unique);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("field-sheet-save"));
+    });
+    expect(commits).toHaveLength(1);
+    expect(commits[0]!.options).toEqual({ baseRevision: 8, onStale: "refresh" });
+    const status = (commits[0]!.ops[0]!.entity as EntityDefinition).fields.find((f) => f.name === "status");
+    expect(status).toMatchObject({ unique: true, values: ["draft", "paid", "void"] });
+  });
+
+  it("sends the opening revision, so a change elsewhere in the project meanwhile is refused as stale by the server", async () => {
+    signIn("owner");
+    renderTab();
+    fireEvent.click(menu("amount"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: FIELDS_COPY.editField }));
+    fireEvent.click(within(screen.getByTestId("field-sheet")).getByRole("checkbox", { name: FIELDS_COPY.sheet.indexed }));
+    act(() => useStudioStore.setState({ currentRevision: 8 }));
+    answer = () => ({ ok: false, error: "stale", stale: true });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("field-sheet-save"));
+    });
+    expect(commits[0]!.options).toEqual({ baseRevision: 7, onStale: "refresh" });
+    expect(screen.getByTestId("field-sheet-stale")).toBeDefined();
+  });
+
+  it("disables Remove table, naming the tables that link to it", () => {
+    const orders: EntityDefinition = { name: "orders", workspaceScoped: true, fields: [{ name: "invoice", type: "relation", relation: "invoices.id" }] };
+    signIn("owner", { projectState: blueprint(undefined, [invoices, orders]) });
+    renderTab();
+    const remove = screen.getByRole("button", { name: FIELDS_COPY.removeTable });
+    expect(disabled(remove)).toBe(true);
+    expect(document.body.textContent).toContain(FIELDS_COPY.linkedFrom(["orders"]));
+    fireEvent.click(remove);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("removes the table after its name is typed, and tells the page", async () => {

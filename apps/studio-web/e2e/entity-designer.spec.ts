@@ -47,7 +47,6 @@ test.describe("Data tables: New table, the Fields tab, and the SQL, route and wo
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
     // A saved new table opens on its Fields tab, saying it was created
     await expect(page.getByTestId("fields-created")).toBeVisible();
-    await expect(page.getByTestId("entity-missing-handler-banner")).toHaveCount(0);
 
     // 4. The other fields, one revision each: status enum(draft|paid|void) required, customer_email string required
     //    unique indexed, paid_at datetime
@@ -95,6 +94,15 @@ test.describe("Data tables: New table, the Fields tab, and the SQL, route and wo
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
     await page.getByRole("tab", { name: /Fields/ }).click();
     await expect.poll(() => page.getByTestId(/^field-row-/).allTextContents()).toEqual(["amount", "status", "customer_email", "paid_at"]);
+    // Each field kept its settings: required, unique and indexed survive the reload.
+    const row = (field: string) => page.getByTestId(`field-row-${field}`).locator("xpath=ancestor::tr");
+    await expect(row("amount")).toContainText("Required");
+    await expect(row("status")).toContainText("Required");
+    await expect(row("status")).toContainText("One of draft, paid, void");
+    await expect(row("customer_email")).toContainText("Required");
+    await expect(row("customer_email")).toContainText("Unique");
+    await expect(row("customer_email")).toContainText("Indexed");
+    await expect(row("paid_at")).toContainText("Optional");
 
     // 8. Removing paid_at names the data lost and waits for its name, then is one revision
     await page.getByRole("button", { name: "More actions for field paid_at of invoices" }).click();

@@ -167,11 +167,53 @@ export function tableNameProblem(name: string, tables: readonly string[], reserv
   return undefined;
 }
 
-/** How a saved field changes into the draft: a rename or a new type drops the stored values. */
+/**
+ * The column a type is stored in, as the deploy maps it (packages/blueprint toSdkEntity, packages/sdk columnSql): text,
+ * string, json, datetime and longtext are all a TEXT column, number and integer an INTEGER one. A change between two
+ * types of the same storage keeps the column and its values.
+ */
+function storageOf(type: EntityFieldType): string {
+  if (type === "text" || type === "string" || type === "json" || type === "datetime" || type === "longtext") return "text";
+  if (type === "number" || type === "integer") return "integer";
+  return type;
+}
+
+/** How a saved field changes into the draft: a rename, or a new type stored differently, drops the stored values. */
 export function fieldChange(before: EntityField, after: EntityField): "rename" | "retype" | null {
   if (before.name !== after.name.trim()) return "rename";
-  if (before.type !== after.type) return "retype";
+  if (storageOf(before.type) !== storageOf(after.type)) return "retype";
   return null;
+}
+
+/**
+ * What a change that keeps the values may make them break, in the copy's words (a warning, not a confirm): a value no
+ * longer allowed, required on a field records may have left empty, a shorter limit, a new type of the same storage.
+ */
+export function fieldRisks(before: EntityField, after: EntityField): string[] {
+  const r = FIELDS_COPY.risks;
+  const risks: string[] = [];
+  if (fieldChange(before, after)) return risks;
+  if (before.type !== after.type) risks.push(r.retyped(before.type, after.type));
+  if (before.type === "enum" && after.type === "enum") {
+    const gone = before.values.filter((v) => !after.values.includes(v));
+    if (gone.length > 0) risks.push(r.valuesRemoved(gone));
+  }
+  if (before.type === "money" && after.type === "money") {
+    const gone = before.currencies.filter((c) => !after.currencies.includes(c));
+    if (gone.length > 0) risks.push(r.currenciesRemoved(gone));
+  }
+  if (!before.required && after.required) risks.push(r.nowRequired);
+  const beforeMax = "maxLength" in before ? before.maxLength : undefined;
+  const afterMax = "maxLength" in after ? after.maxLength : undefined;
+  if (beforeMax !== undefined && afterMax !== undefined && afterMax < beforeMax) risks.push(r.shorter(afterMax));
+  return risks;
+}
+
+/** The other tables with a relation field linking to `table`, which its removal would leave pointing nowhere. */
+export function tablesLinkingTo(entities: readonly EntityDefinition[], table: string): string[] {
+  return entities
+    .filter((e) => e.name !== table && e.fields.some((f) => f.type === "relation" && (f.relation === table || (f.relation ?? "").startsWith(`${table}.`))))
+    .map((e) => e.name);
 }
 
 /** The workflows a change reaches: a step's data or a `col-*` port that names the table, and the field when given. */
