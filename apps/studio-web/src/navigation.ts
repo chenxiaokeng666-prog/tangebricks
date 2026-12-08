@@ -364,8 +364,8 @@ export const WALLET_LEDGER_ID = "wallet-ledger";
 /**
  * The Data route's `beforeLoad` (story 10.7): an old link's sub-tab becomes the new page's place (`tab=schema` is
  * Fields, `tab=browser` is Records on its `browse` table, which wins over the path's, `tab=ledger` is the wallet
- * ledger), and no dead param survives (a tab only on a table, a workspace only on its Records tab), then the search is
- * corrected as every route's is, with a replace.
+ * ledger), and no dead param survives (a tab only on a table, a workspace only on its Records tab or on the wallet
+ * ledger, story 10.11), then the search is corrected as every route's is, with a replace.
  */
 export function correctDataSearch({ location }: { location: { pathname: string; search: unknown } }): void {
   const raw = (location.search ?? {}) as Record<string, unknown>;
@@ -394,7 +394,9 @@ export function correctDataSearch({ location }: { location: { pathname: string; 
   const view = dataViewSchema.parse(next);
   const tabbed = table !== undefined && table !== WALLET_LEDGER_ID;
   if (!tabbed) delete view.tab;
-  if (!tabbed || view.tab !== undefined) delete view.ws;
+  // The wallet ledger reads its workspace from `ws` (story 10.11), as Records does.
+  const walletLedger = table === WALLET_LEDGER_ID && raw.tab !== "ledger";
+  if (!walletLedger && (!tabbed || view.tab !== undefined)) delete view.ws;
   if (pathname === canonicalPath(location.pathname) && sameSearch(raw, view)) return;
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(view)) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
@@ -592,11 +594,12 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
       // No dead params in a shared link: only a table has tabs (not the wallet ledger, not an empty selection), and only
-      // Records has a workspace.
+      // Records and the wallet ledger (story 10.11) have a workspace.
       const tabbed = selection?.kind === "entity" && selection.id !== WALLET_LEDGER_ID;
+      const walletLedger = selection?.kind === "entity" && selection.id === WALLET_LEDGER_ID;
       put("tab", tabbed && state.view.dataTab !== "records" ? state.view.dataTab : null);
       put("env", state.view.environment !== "preview" ? state.view.environment : null);
-      put("ws", tabbed && state.view.dataTab === "records" ? state.view.browserWorkspace : null);
+      put("ws", (tabbed && state.view.dataTab === "records") || walletLedger ? state.view.browserWorkspace : null);
     } else if (nav === "workflows") {
       if (selection?.kind === "workflow") path = `${base}/workflows/${enc(selection.id)}`;
       if (selection?.kind === "node") {

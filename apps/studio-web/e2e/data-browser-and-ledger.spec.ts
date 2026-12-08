@@ -216,28 +216,27 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     await page.getByTestId("data-ledger-item-wallet-ledger").click();
     await expect(page.getByTestId("wallet-ledger-view")).toBeVisible();
 
-    // 3. The preview sandbox's credit-wallet tables are empty: the immutable ledger renders with a zero balance
-    await expect(page.getByTestId("ledger-immutable-badge")).toContainText("Immutable Ledger (Read-only)");
-    await expect(page.getByTestId("ledger-current-balance-value")).toContainText("0");
-    await expect(page.getByTestId("ledger-no-data-store")).toHaveCount(0);
-    await expect(page.getByTestId("ledger-error-alert")).toHaveCount(0);
+    // 3. The preview sandbox's credit-wallet tables are empty: the read-only ledger (story 10.11's page) renders with a
+    // zero balance, the lock and its reason, and the journal's teaching empty state
+    await expect(page.getByTestId("wallet-ledger-lock")).toContainText("Read-only in every environment.");
+    await expect(page.getByTestId("wallet-ledger-balance-value")).toHaveText("0");
+    await expect(page.getByTestId("wallet-ledger-no-data-store")).toHaveCount(0);
+    await expect(page.getByTestId("wallet-ledger-error")).toHaveCount(0);
+    await expect(page.getByRole("table", { name: "Journal" })).toBeVisible();
     const ledgerStyles = await page.evaluate(() => {
       const view = document.querySelector('[data-testid="wallet-ledger-view"]');
-      const badge = document.querySelector('[data-testid="ledger-immutable-badge"]');
-      const balanceCard = document.querySelector('[data-testid="ledger-current-balance"]');
-      if (!view || !badge || !balanceCard) return null;
+      const balanceTile = document.querySelector('[data-testid="wallet-ledger-balance"]');
+      if (!view || !balanceTile) return null;
       return {
         viewDisplay: window.getComputedStyle(view).display,
         viewWidth: view.getBoundingClientRect().width,
-        badgeBg: window.getComputedStyle(badge).backgroundColor,
-        balanceBg: window.getComputedStyle(balanceCard).backgroundColor,
+        balanceElevated: balanceTile.classList.contains("elev-1"),
       };
     });
     expect(ledgerStyles).not.toBeNull();
     expect(ledgerStyles!.viewDisplay).toBe("flex");
     expect(ledgerStyles!.viewWidth).toBeGreaterThan(500);
-    expect(ledgerStyles!.badgeBg).not.toBe("rgba(0, 0, 0, 0)");
-    expect(ledgerStyles!.balanceBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(ledgerStyles!.balanceElevated).toBe(true);
 
     // 4. Production has no data store Studio can reach: the API answers 503 NOT_CONFIGURED
     const prodLedgerRes = await page.request.get("/api/projects/acme-saas/environments/production/ledger?workspaceId=workspace_A");
@@ -260,6 +259,6 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     // (the wallet ledger is in the path, /data/wallet-ledger; the sidebar's Data link opens the page fresh, on its first table)
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("wallet-ledger-view")).toBeVisible();
-    await expect(page.getByTestId("ledger-immutable-badge")).toBeVisible();
+    await expect(page.getByTestId("wallet-ledger-lock")).toBeVisible();
   });
 });

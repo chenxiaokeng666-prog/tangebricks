@@ -76,6 +76,9 @@ export const RECORDS_COPY = {
   emptyTitle: "No records in this workspace yet.",
   emptyBody: "Add one here in Preview, or let your app and its workflows write them.",
   emptyFilteredTitle: "No records match this filter.",
+  ledgerEmptyTitle: "No entries in this ledger for this workspace yet.",
+  ledgerEmptyBody: (brick: string | null) => `${brick ? `The ${brick} brick` : "Its brick"} adds entries as your app runs. Nobody edits them here.`,
+  ledgerNoBrick: "Studio doesn't know which brick keeps this ledger.",
   emptyFilteredBody: "Change the filter or clear it.",
   noDataStoreTitle: "This environment has no data store Studio can reach.",
   noDataStoreProduction: "Studio can't read production records here. Switch to Preview to browse records.",
@@ -86,6 +89,8 @@ export const RECORDS_COPY = {
   deleteRecord: "Delete record",
   recordLabel: (table: string, id: string) => `record ${id} in ${table}`,
   lock: {
+    ledger: (brick: string | null) =>
+      `System ledgers are read-only in every environment. Only ${brick ? `the ${brick} brick` : "their brick"} adds entries, so the history can be trusted.`,
     production: "Production is read-only. Switch to Preview to add or edit records.",
     brick: (brick: string) => `The ${brick} brick keeps this table, so its records are read-only here.`,
     readOnly: "This table is read-only, so its records can't be changed here.",
@@ -311,4 +316,34 @@ export const LEGACY_TABLE_PANELS_COPY = {
   responseSchema: "Response item schema",
   isolation: "Workspace isolation of every query",
   isolationWhere: 'WHERE "workspace_id" = :ctx.workspaceId',
+} as const;
+
+// Story 10.11 (AD-10; EXPERIENCE.md Data, State Patterns; R11): the wallet ledger under "System ledgers". Credits, not
+// "milli"; a run by its id, in mono; read-only everywhere, and the page always says why.
+export const WALLET_LEDGER_COPY = {
+  readOnly: "Read-only: ",
+  lock: "Read-only in every environment. Balances and entries change only through the wallet and usage bricks, so the history can be trusted.",
+  loading: "Loading the wallet ledger",
+  summaryLabel: "Wallet summary",
+  balance: "Balance",
+  netChange: "Net change, last 30 days",
+  netChangeUnknown: "This deploy doesn't report the last 30 days yet. Deploy again to see it.",
+  usage: "Usage this period",
+  noUsage: "No metered usage this period.",
+  updated: (when: string) => `Updated ${when}`,
+  entries: (count: number) => (count === 1 ? "From 1 journal entry in the last 30 days" : `From ${count} journal entries in the last 30 days`),
+  journal: "Journal",
+  columns: { when: "When", change: "Change", balanceAfter: "Balance after", reason: "Reason", key: "Idempotency key", run: "Run" },
+  entryLabel: (id: string) => `journal entry ${id}`,
+  openRun: "Open the replay of run",
+  atStep: "at step",
+  noRun: "No run",
+  newest: (shown: number, total: number) => `Showing the newest ${shown} of ${total} entries.`,
+  emptyTitle: "No journal entries in this workspace yet.",
+  emptyBody: "Entries appear when the wallet is topped up or a workflow spends credits. Each one links to the run behind it.",
+  emptyAction: "Open the credit wallet brick",
+  failed: "The wallet ledger didn't load.",
+  noDataStoreTitle: "This environment has no data store Studio can reach.",
+  noDataStoreProduction: "Studio can't read the production ledger here. Switch to Preview to see the wallet ledger.",
+  noDataStorePreview: "Deploy a preview to see the wallet ledger.",
 } as const;
