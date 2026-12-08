@@ -1,7 +1,6 @@
 import { CoinsIcon, LockSimpleIcon, PlusIcon, PowerIcon, TableIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { EntitiesView } from "../../components/EntitiesView.tsx";
 import { DATA_COPY } from "../../copy/data.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
@@ -19,6 +18,7 @@ import type { TableListItem, TableListSelectHow } from "../../ui/table-list.tsx"
 import type { Status } from "../../ui/tag.tsx";
 import { ApiTab } from "./api-tab.tsx";
 import { FieldsTab } from "./fields-tab.tsx";
+import { NewTableSheet } from "./new-table-sheet.tsx";
 import { RecordsTab } from "./records-tab.tsx";
 import { DATA_TABLES_BRICK, WALLET_BRICK, dataTables, findTable, pageEntities } from "./tables.ts";
 import type { DataTableEntry } from "./tables.ts";
@@ -62,10 +62,10 @@ export function DataPage() {
   const setView = useStudioStore((s) => s.setView);
   const selectItem = useStudioStore((s) => s.selectItem);
 
-  // AD-13: the role helper decides what the page offers; the legacy designer asks again where it changes a table.
+  // AD-13: the role helper decides what the page offers; the New table sheet and the Fields tab ask again.
   const edit = useCan("edit_blueprint");
 
-  // A new table being created belongs to the project it was started on.
+  // The New table sheet is open; it belongs to the project it was started on.
   const [creating, setCreating] = useState(false);
   // The table just created, whose Fields say it was saved.
   const [createdTable, setCreatedTable] = useState<string | null>(null);
@@ -95,8 +95,8 @@ export function DataPage() {
   // once the store has moved to another page (a run link to Workflows) while this one is still mounted.
   const onPage = activeNav === "data";
   useEffect(() => {
-    if (onPage && loaded && !selectedId && firstId && !creating) selectItem({ kind: "entity", id: firstId }, undefined, { replace: true });
-  }, [onPage, loaded, selectedId, firstId, creating, selectItem]);
+    if (onPage && loaded && !selectedId && firstId) selectItem({ kind: "entity", id: firstId }, undefined, { replace: true });
+  }, [onPage, loaded, selectedId, firstId, selectItem]);
 
   const select = (id: string, how: TableListSelectHow) => {
     setCreating(false);
@@ -125,6 +125,15 @@ export function DataPage() {
   const startCreating = () => {
     if (!edit.allowed) return;
     setCreating(true);
+  };
+  // A removed table leaves for the next one in the list (or the page's empty state), replacing the entry it named;
+  // focus moves to that table in the list, as the button that removed it is gone.
+  const listColumn = useRef<HTMLElement>(null);
+  const removed = (name: string) => {
+    setCreatedTable(null);
+    const next = list.tables.find((t) => t.id !== name) ?? list.ledgers[0];
+    selectItem(next ? { kind: "entity", id: next.id } : null, undefined, { replace: true });
+    requestAnimationFrame(() => listColumn.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"], button')?.focus());
   };
 
   if (!loaded) {
@@ -176,14 +185,7 @@ export function DataPage() {
   let detail: ReactNode;
   // Whether the detail shows a page header, whose title is then the page's one h1.
   let detailTitled = true;
-  if (creating) {
-    detail = (
-      <>
-        <PageHeader title={DATA_COPY.newTable} />
-        <EntitiesView key="new" table={null} creating onCreatingChange={setCreating} onCreated={created} />
-      </>
-    );
-  } else if (empty && !selected) {
+  if (empty && !selected) {
     detailTitled = false;
     detail = list.dataTablesBrickOn ? (
       <div data-testid="data-empty-no-tables" className="rounded-md elev-1">
@@ -236,11 +238,11 @@ export function DataPage() {
         <FieldsTab
           key={selected.id}
           table={selected}
-          creating={false}
+          entity={entity}
           saved={createdTable === selected.id}
-          onCreatingChange={setCreating}
           onOpenBrick={openBrick}
           onOpenRecords={() => changeTab("records")}
+          onTableRemoved={removed}
         />
       );
     } else if (tab === "api") {
@@ -278,7 +280,7 @@ export function DataPage() {
 
   return (
     <div data-testid="view-data" data-state={empty ? "empty" : "ready"} className="flex min-w-0 items-start gap-6">
-      <aside aria-label={DATA_COPY.listLabel} data-testid="data-list-column" className="flex w-sidebar-width shrink-0 flex-col gap-3">
+      <aside ref={listColumn} aria-label={DATA_COPY.listLabel} data-testid="data-list-column" className="flex w-sidebar-width shrink-0 flex-col gap-3">
         <div className="flex min-w-0 items-center justify-between gap-2">
           {/* One h1 per page: the table's name when one is open, else the page's name. */}
           {detailTitled ? <h2 className="type-h1 text-text-primary">{DATA_COPY.title}</h2> : <h1 className="type-h1 text-text-primary">{DATA_COPY.title}</h1>}
@@ -295,7 +297,7 @@ export function DataPage() {
             label={DATA_COPY.listLabel}
             data-testid="data-table-list"
             lockedLabel={DATA_COPY.ledgerLocked}
-            selectedId={creating ? null : selectedId}
+            selectedId={selectedId}
             onSelect={select}
             groups={[
               { id: "tables", items: list.tables.map(item) },
@@ -314,6 +316,7 @@ export function DataPage() {
         ) : null}
         {detail}
       </section>
+      {creating && edit.allowed ? <NewTableSheet onClose={() => setCreating(false)} onCreated={created} /> : null}
     </div>
   );
 }

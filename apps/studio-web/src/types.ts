@@ -1,9 +1,6 @@
 import { enabledSchedules } from "@tangebricks/assembler/schedules";
 import type { ScheduleSettingCondition } from "@tangebricks/assembler/schedules";
 import {
-  ENTITY_NAME_PATTERN,
-  ENTITY_RELATION_PATTERN,
-  ENUM_VALUE_PATTERN,
   MONEY_AFFECTING_BRICKS,
   applyOp,
   applyOps,
@@ -15,7 +12,6 @@ import {
   normalizeBlueprintState,
   semanticHash as canonicalSemanticHash,
 } from "@tangebricks/blueprint";
-import { RESERVED_FIELD_NAMES } from "@tangebricks/sdk";
 import { extractStepExpressionPills, extractTemplatePlaceholders, validateStepExpression } from "@tangebricks/runtime/expressions";
 import type {
   BlueprintMetadata,
@@ -1106,7 +1102,8 @@ export function formatEntityDdl(entity: EntityDefinition, previousEntity?: Entit
   return ddl;
 }
 
-function getReservedEntityRoutePrefixes(catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG): Set<string> {
+/** The route prefixes the catalog's bricks serve (`/api/<prefix>`), which a table's name can't take. */
+export function getReservedEntityRoutePrefixes(catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG): Set<string> {
   const reserved = new Set<string>();
   for (const manifest of Object.values(catalog)) {
     for (const prefix of manifest.routePrefixes ?? []) {
@@ -1114,131 +1111,6 @@ function getReservedEntityRoutePrefixes(catalog: Record<string, CatalogBrickMani
     }
   }
   return reserved;
-}
-
-export interface EntityDraftValidationResult {
-  ok: boolean;
-  nameError?: string;
-  fieldErrors: Record<number, string>;
-  generalErrors: string[];
-}
-
-export function validateEntityDraft(
-  draft: EntityDefinition,
-  existingEntities: ReadonlyArray<EntityDefinition>,
-  catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
-  editingOriginalName: string | null = null,
-): EntityDraftValidationResult {
-  const fieldErrors: Record<number, string> = {};
-  const generalErrors: string[] = [];
-  let nameError: string | undefined;
-
-  const trimmedName = draft.name.trim();
-  if (!trimmedName) {
-    nameError = "Entity name is required.";
-  } else if (!ENTITY_NAME_PATTERN.test(trimmedName)) {
-    nameError = "Entity name must start with a lowercase letter and use only lowercase letters, digits, or underscores (max 40 chars).";
-  } else {
-    const reserved = getReservedEntityRoutePrefixes(catalog);
-    if (reserved.has(trimmedName)) {
-      nameError = `Entity "${trimmedName}" collides with a reserved brick route prefix (/api/${trimmedName}).`;
-    } else if (existingEntities.some((e) => e.name === trimmedName && e.name !== editingOriginalName)) {
-      nameError = `Entity "${trimmedName}" is already declared in this project.`;
-    }
-  }
-
-  if (draft.fields.length === 0) {
-    generalErrors.push("Entity must declare at least 1 field.");
-  } else if (draft.fields.length > 30) {
-    generalErrors.push("Entity cannot declare more than 30 fields.");
-  }
-
-  const seenNames = new Set<string>();
-  draft.fields.forEach((field, idx) => {
-    const fName = field.name.trim();
-    if (!fName) {
-      fieldErrors[idx] = "Field name is required.";
-      return;
-    }
-    if (RESERVED_FIELD_NAMES.has(fName)) {
-      fieldErrors[idx] = `Field name "${fName}" is reserved by the system (id, workspace_id, created_at, updated_at, rowid).`;
-      return;
-    }
-    if (!ENTITY_NAME_PATTERN.test(fName)) {
-      fieldErrors[idx] = "Field name must be snake_case (lowercase letters, digits, underscores, starting with a letter).";
-      return;
-    }
-    if (seenNames.has(fName)) {
-      fieldErrors[idx] = `Field "${fName}" is declared twice.`;
-      return;
-    }
-    seenNames.add(fName);
-
-    if (field.type === "enum") {
-      if (!field.values || field.values.length === 0) {
-        fieldErrors[idx] = "Enum field must specify at least 1 allowed value.";
-        return;
-      }
-      if (field.values.length > 20) {
-        fieldErrors[idx] = "Enum field cannot exceed 20 values.";
-        return;
-      }
-      const badVal = field.values.find((v) => !ENUM_VALUE_PATTERN.test(v));
-      if (badVal !== undefined) {
-        fieldErrors[idx] = `Enum value "${badVal}" must use lowercase letters, digits, or underscores.`;
-        return;
-      }
-      if (new Set(field.values).size !== field.values.length) {
-        fieldErrors[idx] = "Enum values must be unique.";
-        return;
-      }
-    }
-
-    if (field.type === "number" || field.type === "integer") {
-      if (field.min !== undefined && field.max !== undefined && field.min > field.max) {
-        fieldErrors[idx] = `Field "${fName}" has min (${field.min}) > max (${field.max}).`;
-        return;
-      }
-    }
-
-    if (field.type === "money") {
-      const currencies = field.currencies ?? [];
-      if (currencies.length === 0 || currencies.length > 20) {
-        fieldErrors[idx] = "Money field must list 1 to 20 currencies.";
-        return;
-      }
-      const badCode = currencies.find((c) => !/^[A-Z]{3}$/.test(c));
-      if (badCode !== undefined) {
-        fieldErrors[idx] = `Currency "${badCode}" must be a 3-letter upper-case ISO-4217 code such as INR.`;
-        return;
-      }
-      if (new Set(currencies).size !== currencies.length) {
-        fieldErrors[idx] = "Currencies must be unique.";
-        return;
-      }
-    }
-
-    if (field.type === "longtext" && field.maxLength !== undefined && (field.maxLength < 1 || field.maxLength > 100000)) {
-      fieldErrors[idx] = "Long text max length must be between 1 and 100000.";
-      return;
-    }
-
-    if (field.type === "relation" || field.relation) {
-      const rel = (field.relation ?? "").trim();
-      if (field.type === "relation" && !rel) {
-        fieldErrors[idx] = "Relation field must select a target entity.";
-        return;
-      }
-      if (rel && !ENTITY_RELATION_PATTERN.test(rel)) {
-        fieldErrors[idx] = `Invalid relation target "${rel}".`;
-        return;
-      }
-    }
-  });
-
-  const ok = !nameError && Object.keys(fieldErrors).length === 0 && generalErrors.length === 0;
-
-  return { ok, nameError, fieldErrors, generalErrors };
 }
 
 export function formatEntityCrudPreview(entity: EntityDefinition): {
@@ -1330,98 +1202,6 @@ export function formatEntityIsolationPreview(entity: EntityDefinition): string {
     `UPDATE ${table} SET ... WHERE "id" = ? AND "workspace_id" = :ctx.workspaceId;`,
     `DELETE FROM ${table} WHERE "id" = ? AND "workspace_id" = :ctx.workspaceId;`,
   ].join("\n");
-}
-
-export interface DestructiveEntityImpact {
-  isDestructive: boolean;
-  action: "remove_entity" | "update_entity";
-  entityName: string;
-  reasons: string[];
-  droppedFields: string[];
-  retypedFields: Array<{ name: string; fromType: string; toType: string }>;
-  affectedWorkflows: Array<{
-    workflowId: string;
-    workflowName: string;
-    nodeIds: string[];
-  }>;
-}
-
-export function computeDestructiveEntityImpact(
-  action: "remove_entity" | "update_entity",
-  entityName: string,
-  beforeEntity: EntityDefinition | null | undefined,
-  afterEntity: EntityDefinition | null | undefined,
-  workflows: ReadonlyArray<WorkflowDefinition>,
-): DestructiveEntityImpact {
-  const reasons: string[] = [];
-  const droppedFields: string[] = [];
-  const retypedFields: Array<{ name: string; fromType: string; toType: string }> = [];
-
-  if (action === "remove_entity") {
-    reasons.push(`Drops table "ent_${entityName}" and permanently deletes all tenant rows in every workspace.`);
-    if (beforeEntity) {
-      for (const f of beforeEntity.fields) {
-        droppedFields.push(f.name);
-      }
-    }
-  } else if (action === "update_entity" && beforeEntity && afterEntity) {
-    const afterMap = new Map(afterEntity.fields.map((f) => [f.name, f]));
-    for (const prevField of beforeEntity.fields) {
-      const nextField = afterMap.get(prevField.name);
-      if (!nextField) {
-        droppedFields.push(prevField.name);
-        reasons.push(`Drops column "${prevField.name}" (${prevField.type}) from "ent_${entityName}", losing stored values in that column.`);
-      } else if (prevField.type !== nextField.type) {
-        retypedFields.push({
-          name: prevField.name,
-          fromType: prevField.type,
-          toType: nextField.type,
-        });
-        reasons.push(`Changes column "${prevField.name}" type from ${prevField.type} to ${nextField.type} on "ent_${entityName}".`);
-      }
-    }
-  }
-
-  const affectedWorkflows: Array<{
-    workflowId: string;
-    workflowName: string;
-    nodeIds: string[];
-  }> = [];
-
-  for (const wf of workflows) {
-    const matchingNodes: string[] = [];
-    for (const node of wf.nodes) {
-      const dataStr = JSON.stringify(node.data ?? {});
-      const touchesEntity =
-        node.data?.entity === entityName ||
-        (node.type.startsWith("dynamic-entities.") && dataStr.includes(entityName)) ||
-        dataStr.includes(`"${entityName}"`) ||
-        dataStr.includes(`${entityName}.`);
-      const touchesField = droppedFields.some(
-        (f) => dataStr.includes(f) || wf.edges.some((e) => e.sourceHandle === `col-${f}` || e.targetHandle === `col-${f}`),
-      );
-      if (touchesEntity || touchesField) {
-        matchingNodes.push(node.id);
-      }
-    }
-    if (matchingNodes.length > 0) {
-      affectedWorkflows.push({
-        workflowId: wf.id,
-        workflowName: wf.name,
-        nodeIds: matchingNodes,
-      });
-    }
-  }
-
-  return {
-    isDestructive: action === "remove_entity" || droppedFields.length > 0 || retypedFields.length > 0,
-    action,
-    entityName,
-    reasons,
-    droppedFields,
-    retypedFields,
-    affectedWorkflows,
-  };
 }
 
 interface BrickEnableConflict {

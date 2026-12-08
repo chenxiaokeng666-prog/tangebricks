@@ -177,10 +177,12 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     expect(screen.getByTestId("entity-list-item-accounts")).toBeDefined();
 
     // First entity ("deals") is selected by default; verify its fields and constraints
-    expect(screen.getByTestId("entity-field-row-title").textContent).toContain("maxLength: 160");
-    expect(screen.getByTestId("entity-field-row-value_cents").textContent).toContain("min: 0 · max: 100000000");
-    expect(screen.getByTestId("entity-field-row-stage").textContent).toContain("values: [lead, qualified, won, lost]");
-    expect(screen.getByTestId("entity-field-row-account_id").textContent).toContain("relation: accounts.id");
+    // Story 10.9: the Fields tab says each field's settings in words.
+    const row = (field: string) => screen.getByTestId(`field-row-${field}`).closest("tr")?.textContent ?? "";
+    expect(row("title")).toContain("Up to 160 characters");
+    expect(row("value_cents")).toContain("From 0 to 100,000,000");
+    expect(row("stage")).toContain("One of lead, qualified, won, lost");
+    expect(row("account_id")).toContain("Links to accounts.id");
 
     // Verify "Used by" panel lists dynamic-entities brick and wf-deal-won workflow
     expect(screen.getByTestId("entity-used-by-brick-dynamic-entities")).toBeDefined();
@@ -199,7 +201,7 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
 
     // Switch to "accounts" entity and verify its unique constraint and DDL
     fireEvent.click(screen.getByTestId("entity-list-item-accounts"));
-    expect(screen.getByTestId("entity-field-row-company_name").textContent).toContain("✓ Unique");
+    expect(screen.getByTestId("field-row-company_name").closest("tr")?.textContent).toContain("Unique");
     expect(screen.getByTestId("inspector-entity-ddl").textContent).toContain('CREATE TABLE IF NOT EXISTS "ent_accounts"');
   });
 

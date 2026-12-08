@@ -7,6 +7,7 @@ import { computeBuildHash } from "../../studio-api/src/index.ts";
 import { e2eProjectToken } from "./project-token.ts";
 import { chooseSavedSecret, chooseSetting, fillSetting, insertPill, pills, saveStep, selectStep } from "./inspector-helpers.ts";
 import { addStep, chooseTrigger } from "./canvas-helpers.ts";
+import { createTable } from "./data-helpers.ts";
 import { newProject } from "./shell-helpers.ts";
 
 test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proof (Real Backend)", () => {
@@ -81,29 +82,12 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
-    // Story 10.7: New table (the Data list) opens the designer
-    await page.getByTestId("data-new-table").click();
-    await page.getByTestId("entity-name-input").fill("invoices");
-
-    // Field 0: amount (number, required)
-    await page.getByTestId("field-name-input-0").fill("amount");
-    await page.getByTestId("field-type-select-0").selectOption("number");
-
-    // Field 1: status (enum: draft, paid, void, required)
-    await page.getByTestId("add-field-button").click();
-    await page.getByTestId("field-name-input-1").fill("status");
-    await page.getByTestId("field-type-select-1").selectOption("enum");
-    await page.getByTestId("field-enum-values-input-1").fill("draft, paid, void");
-    await page.getByTestId("field-required-toggle-1").check();
-
-    // Field 2: customer_email (text/string, required)
-    await page.getByTestId("add-field-button").click();
-    await page.getByTestId("field-name-input-2").fill("customer_email");
-    await page.getByTestId("field-type-select-2").selectOption("text");
-    await page.getByTestId("field-required-toggle-2").check();
-
-    await page.getByTestId("save-entity-button").click();
-    await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
+    // Story 10.9: New table (the name and the first field), then each other field under Fields
+    await createTable(page, "invoices", [
+      { name: "amount", type: "number", required: true },
+      { name: "status", type: "enum", values: "draft, paid, void", required: true },
+      { name: "customer_email", type: "text", required: true },
+    ]);
 
     // 3. Create secret `email_api_key` (`sec_email_api_key`) in Connections & Secrets Center and bind via `bind_secret_ref`
     await page.getByTestId("sidebar-item-connections").click();
