@@ -30,6 +30,8 @@ export interface TableRoutes {
   routes: TableRoute[];
   /** Whether a brick that serves declared tables is on; when not, the routes are what it will serve. */
   served: boolean;
+  /** The SDK refuses the table's declaration, so no routes can be shown for it. */
+  refused: boolean;
 }
 
 const METHODS = ["get", "post", "patch", "delete"] as const;
@@ -38,10 +40,23 @@ const OPERATION_PREFIX: Record<string, Operation> = { list: "list", create: "cre
 /** Single quotes for the shell: a ' inside ends the quote, adds an escaped one, and opens it again. */
 const shellQuote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
 
+/**
+ * A uuid shown in a request in place of a fresh one: openapi-sample makes a uuid with crypto.randomUUID, which a browser
+ * offers only in a secure context (not on a plain-HTTP address), and a sample does not need to be unique.
+ */
+const SAMPLE_UUID = "00000000-0000-4000-8000-000000000000";
+const isPlainUuid = (field: FieldLike) => field.format === "uuid" && typeof field["x-relation"] !== "string";
+
 /** A sample value; a relation gets a placeholder naming the table whose record id it needs. */
 function sample(name: string, field: FieldLike): unknown {
+  if (isPlainUuid(field)) return SAMPLE_UUID;
   const target = field["x-relation"];
   return sampleValue(field, name, typeof target === "string" ? API_COPY.relationPlaceholder(target) : "");
+}
+
+/** A different value for an update (a uuid keeps the sample one, for the same reason). */
+function updated(name: string, field: FieldLike): unknown {
+  return isPlainUuid(field) ? SAMPLE_UUID : updatedValue(field, sample(name, field));
 }
 
 function curl(method: string, url: string, headers: string[], body: Record<string, unknown> | null): string {
@@ -50,7 +65,11 @@ function curl(method: string, url: string, headers: string[], body: Record<strin
   return lines.map((line, i) => (i === 0 ? line : `  ${line}`)).join(" \\\n");
 }
 
-/** The brick that serves declared tables: the one that is on, else the catalog's Data tables brick. */
+/**
+ * The brick that serves declared tables: the one that is on, else the catalog's Data tables brick. It assumes at most
+ * one such brick is on (the catalog has one, dynamic-entities, as the assembler's own lookup assumes); were there two,
+ * the first in the blueprint's order would be the one shown.
+ */
 function servingBrick(
   brickIds: readonly string[],
   catalog: Record<string, CatalogBrickManifest>,
@@ -77,7 +96,7 @@ function sdkEntity(entity: EntityDefinition) {
 export function tableRoutes(entity: EntityDefinition, brickIds: readonly string[], catalog: Record<string, CatalogBrickManifest>): TableRoutes {
   const brick = servingBrick(brickIds, catalog);
   const sdk = sdkEntity(entity);
-  if (!brick || !sdk) return { routes: [], served: Boolean(brick?.on) };
+  if (!brick || !sdk) return { routes: [], served: Boolean(brick?.on), refused: !sdk };
   // Studio's catalog holds the same manifest file the assembler reads (catalog-data.json is generated from it).
   const spec = generateOpenApiSpec({ project: "app", identity: "stub", bricks: [brick.id], entities: [sdk] }, [
     { id: brick.id, manifest: brick.manifest as unknown as BrickManifestFile },
@@ -102,7 +121,7 @@ export function tableRoutes(entity: EntityDefinition, brickIds: readonly string[
         body = Object.fromEntries(fields.map(([name, field]) => [name, sample(name, field)]));
       } else if (method === "patch") {
         const changed = updateFieldOf(fields);
-        body = changed ? { [changed[0]]: updatedValue(changed[1], sample(changed[0], changed[1])) } : {};
+        body = changed ? { [changed[0]]: updated(changed[0], changed[1]) } : {};
       }
       const upper = method.toUpperCase() as TableRoute["method"];
       routes.push({ method: upper, path, operation: kind, request: curl(upper, `$APP_URL${path.replace("{id}", "$RECORD_ID")}`, headers, body) });
@@ -110,7 +129,7 @@ export function tableRoutes(entity: EntityDefinition, brickIds: readonly string[
   }
   const rank: Operation[] = ["list", "create", "get", "update", "delete"];
   routes.sort((a, b) => rank.indexOf(a.operation) - rank.indexOf(b.operation));
-  return { routes, served: brick.on };
+  return { routes, served: brick.on, refused: false };
 }
 
 /** The SQL the deploy creates the table with, or null when the SDK refuses the declaration. */

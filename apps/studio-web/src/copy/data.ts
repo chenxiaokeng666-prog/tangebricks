@@ -300,7 +300,9 @@ export const API_COPY = {
   routesTitle: "Routes",
   routesLead:
     "Your app serves this table at these routes. Each request acts in the workspace its X-Workspace-Id names, and sees only that workspace's records. Set APP_URL to your app's address, TOKEN to a session or API key and WORKSPACE_ID to a workspace first.",
+  routesPlaceholders: "A value in angle brackets, such as <id of a customers record>, is a placeholder: replace it before you send the request.",
   routesBrickOff: "These routes are served once the Data tables brick is on.",
+  routesUnavailable: "Studio could not work out this table's routes from its fields. Check them under Fields.",
   routesLabel: (table: string) => `Routes of ${table}`,
   purpose: {
     list: "Lists the workspace's records, newest first.",

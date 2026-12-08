@@ -53,6 +53,9 @@ export function ApiTab({ table, entity, brickIds, onOpenBrick, onOpenRecords }: 
 
 type CopyStatus = { route: TableRoute; ok: boolean } | null;
 
+/** How long the copy status stays empty before it is filled, so a repeated message is announced again. */
+const REANNOUNCE_MS = 100;
+
 function TableApi({ entity, brickIds, onOpenBrick }: { entity: EntityDefinition; brickIds: readonly string[]; onOpenBrick: (brickId: string) => void }) {
   const catalog = useStudioStore((s) => s.catalog);
   const projectState = useStudioStore((s) => s.projectState);
@@ -61,7 +64,7 @@ function TableApi({ entity, brickIds, onOpenBrick }: { entity: EntityDefinition;
   const workflows = canvasVisualDiff?.toState.workflows ?? projectState?.workflows;
 
   const name = entity.name;
-  const { routes, served } = useMemo(() => tableRoutes(entity, brickIds, catalog), [entity, brickIds, catalog]);
+  const { routes, served, refused } = useMemo(() => tableRoutes(entity, brickIds, catalog), [entity, brickIds, catalog]);
   const usedBy = useMemo(() => tableUsedBy(name, brickIds, catalog, workflows ?? []), [name, brickIds, catalog, workflows]);
   const ddl = useMemo(() => tableDdl(entity), [entity]);
 
@@ -76,9 +79,14 @@ function TableApi({ entity, brickIds, onOpenBrick }: { entity: EntityDefinition;
     } catch {
       ok = false;
     }
-    setStatus({ route, ok });
+    // A second copy within the 4 s says it again: the status is emptied first, then filled after a beat, so the screen
+    // reader hears a change even when the words are the same.
     if (reset.current) clearTimeout(reset.current);
-    reset.current = setTimeout(() => setStatus(null), 4000);
+    setStatus(null);
+    reset.current = setTimeout(() => {
+      setStatus({ route, ok });
+      reset.current = setTimeout(() => setStatus(null), 4000);
+    }, REANNOUNCE_MS);
   };
 
   const [showSql, setShowSql] = useState(false);
@@ -94,6 +102,12 @@ function TableApi({ entity, brickIds, onOpenBrick }: { entity: EntityDefinition;
           {API_COPY.routesTitle}
         </h2>
         <p className="type-body text-text-secondary">{API_COPY.routesLead}</p>
+        <p className="type-body text-text-secondary">{API_COPY.routesPlaceholders}</p>
+        {refused ? (
+          <p data-testid="api-routes-unavailable" className="type-body text-text-primary">
+            {API_COPY.routesUnavailable}
+          </p>
+        ) : null}
         {served ? null : (
           <div data-testid="api-routes-brick-off" className="flex min-w-0 flex-wrap items-center gap-3">
             <p className="type-body text-text-primary">{API_COPY.routesBrickOff}</p>

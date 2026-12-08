@@ -1,6 +1,6 @@
 // Story 10.10: the API tab on the real backend. Open a table's API tab, copy a route's request (the clipboard holds the
 // curl and a polite status says so), see the workflow that uses the table under Used by, expand Show SQL to the
-// generated DDL, and pass axe and the tells check. The legacy schema designer is mounted on no tab.
+// generated DDL, and pass axe and the tells check. Fields no longer shows the legacy designer's SQL, routes or Used by.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -116,11 +116,15 @@ test.describe("API tab (story 10.10)", () => {
     await axeClean(page, "[data-testid=data-api-tab]");
     expect(await measureTells(page, "[data-testid=data-api-tab]")).toEqual([]);
 
-    // The legacy schema designer is mounted on no tab.
-    await expect(page.getByTestId("entities-designer")).toHaveCount(0);
+    // The legacy schema designer's panels are gone from Fields: no SQL, routes or Used by there.
     await page.getByRole("tab", { name: /Fields/ }).click();
     await expect(page.getByTestId("fields-tab")).toBeVisible();
-    await expect(page.getByTestId("entities-designer")).toHaveCount(0);
+    const panel = page.getByTestId("data-tab-panel");
+    await expect(panel.getByRole("button", { name: "Show SQL" })).toHaveCount(0);
+    await expect(panel.getByRole("region", { name: /^SQL of / })).toHaveCount(0);
+    await expect(panel.getByText(/CREATE TABLE/)).toHaveCount(0);
+    await expect(panel.getByText("Used by", { exact: true })).toHaveCount(0);
+    await expect(panel.getByText("/api/invoices")).toHaveCount(0);
 
     // Opening the workflow from Used by goes to it.
     await page.getByRole("tab", { name: "API" }).click();

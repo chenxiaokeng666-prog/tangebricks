@@ -251,7 +251,9 @@ describe("Fields tab (story 10.9)", () => {
     expect(screen.getByRole("button", { name: FIELDS_COPY.addField })).toBeDefined();
     expect(screen.getByRole("button", { name: FIELDS_COPY.removeTable })).toBeDefined();
     // Story 10.10: the routes, what uses the table and its SQL moved to the API tab; the legacy designer is gone.
-    expect(screen.queryByTestId("entities-designer")).toBeNull();
+    expect(screen.queryByText(/CREATE TABLE/)).toBeNull();
+    expect(screen.queryByText(/Used by/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show SQL" })).toBeNull();
   });
 
   it("adds a field in one revision on the revision shown", async () => {

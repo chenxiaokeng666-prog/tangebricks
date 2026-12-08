@@ -197,10 +197,14 @@ describe("Data page (story 10.7)", () => {
     fireEvent.click(screen.getByRole("tab", { name: DATA_COPY.tabs.api }));
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=api", replace: false });
     expect(within(screen.getByTestId("data-api-tab")).getByTestId("api-route-create").textContent).toContain("POST /api/invoices");
-    // Story 10.10: nothing of the legacy schema designer is mounted on any tab.
-    expect(document.querySelector("[data-testid=entities-designer]")).toBeNull();
+    // Story 10.10: the routes, Used by and SQL are the API tab's alone; Fields no longer shows the legacy panels.
+    expect(screen.getByRole("button", { name: "Show SQL" })).toBeDefined();
     fireEvent.click(screen.getByRole("tab", { name: /Fields/ }));
-    expect(document.querySelector("[data-testid=entities-designer]")).toBeNull();
+    expect(screen.getByTestId("fields-tab")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show SQL" })).toBeNull();
+    expect(screen.queryByRole("region", { name: /^SQL of / })).toBeNull();
+    expect(screen.queryByText(/CREATE TABLE/)).toBeNull();
+    expect(screen.queryByText(/Used by/)).toBeNull();
   });
 
   it("a Fix for a table's problem lands on its Fields tab, where the offending field is shown", () => {

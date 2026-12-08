@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API_COPY, DATA_COPY } from "../src/copy/data.ts";
 import { DEFAULT_VIEW, registerStudioNavigator } from "../src/navigation.ts";
 import { tableDdl, tableRoutes, tableUsedBy } from "../src/pages/data/api.ts";
+import { affectedWorkflows } from "../src/pages/data/fields.ts";
 import { ApiTab } from "../src/pages/data/api-tab.tsx";
 import { useStudioStore } from "../src/store.ts";
 import type { StudioState } from "../src/store.ts";
@@ -137,6 +138,24 @@ describe("API tab helpers (story 10.10)", () => {
     expect(Object.keys(update)).toEqual(["title"]);
   });
 
+  it("builds the requests without crypto.randomUUID (a plain-HTTP address is not a secure context)", () => {
+    // Shadow the method, as a browser leaves it undefined outside a secure context.
+    Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined });
+    try {
+      const { routes } = tableRoutes(invoices, ON, DEFAULT_CATALOG);
+      expect(routes).toHaveLength(5);
+      expect(routes.find((r) => r.operation === "create")!.request).toContain(API_COPY.relationPlaceholder("customers"));
+    } finally {
+      Reflect.deleteProperty(crypto, "randomUUID");
+    }
+  });
+
+  it("a declaration the SDK refuses has no routes and says so", () => {
+    const refused: EntityDefinition = { name: "broken", workspaceScoped: true, fields: [] };
+    expect(tableRoutes(refused, ON, DEFAULT_CATALOG)).toEqual({ routes: [], served: true, refused: true });
+    expect(tableDdl(refused)).toBeNull();
+  });
+
   it("with the Data tables brick off, the routes are what it will serve", () => {
     const { routes, served } = tableRoutes(invoices, ["multi-workspace"], DEFAULT_CATALOG);
     expect(served).toBe(false);
@@ -163,6 +182,17 @@ describe("API tab helpers (story 10.10)", () => {
     expect(usedBy.bricks.map((b) => b.id)).toEqual(["dynamic-entities"]);
     expect(usedBy.workflows).toEqual([{ id: "wf-notify", name: "Notify on paid" }]);
   });
+
+  it("a step naming another table whose name ends in this one's (pro_invoices.amount) does not use it", () => {
+    const pro: WorkflowDefinition = {
+      ...other,
+      id: "wf-pro",
+      nodes: [{ id: "n", type: "core.if", label: "If", data: { field: "{{pro_invoices.amount}}", operator: "eq", value: 1 } }],
+    };
+    const dotted: WorkflowDefinition = { ...pro, id: "wf-dotted", nodes: [{ ...pro.nodes[0]!, data: { field: "{{invoices.amount}}" } }] };
+    expect(affectedWorkflows([pro, dotted], "invoices").map((w) => w.id)).toEqual(["wf-dotted"]);
+    expect(affectedWorkflows([pro, dotted], "invoices", "amount").map((w) => w.id)).toEqual(["wf-dotted"]);
+  });
 });
 
 describe("API tab (story 10.10)", () => {
@@ -181,6 +211,19 @@ describe("API tab (story 10.10)", () => {
     expect(written[0]).toContain('curl -X POST "$APP_URL/api/invoices"');
     expect(document.activeElement).toBe(button);
     expect(screen.getAllByRole("status")).toHaveLength(1);
+
+    // A second copy within the 4 s empties the status, then says it again.
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe(""));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe(API_COPY.copied("POST", "/api/invoices")));
+    expect(written).toHaveLength(2);
+  });
+
+  it("a table whose routes can't be worked out says so", () => {
+    signIn("owner");
+    renderTab(ON, { name: "broken", workspaceScoped: true, fields: [] });
+    expect(screen.getByTestId("api-routes-unavailable").textContent).toBe(API_COPY.routesUnavailable);
+    expect(screen.queryAllByTestId(/^api-route-/)).toHaveLength(0);
   });
 
   it("says how to copy by hand when the clipboard refuses", async () => {
