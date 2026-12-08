@@ -4,11 +4,38 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { e2eAgentOpsWithReview } from "./project-token.ts";
 import { pickProject } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
-const PROJECT = "acme-saas";
+// A project of the spec's own, in Acme (so the seeded viewer sees it too). acme-saas is shared: earlier specs change
+// its bricks and deploy its sandbox, so a deploy here would land on whatever they left behind.
+const PROJECT = `records-${Date.now().toString(36)}`;
 const WS = "ws_records";
+
+/** The project with the bricks and the invoices table this spec reads and writes. */
+async function seedProject() {
+  const res = await e2eAgentOpsWithReview(PROJECT, {
+    summary: "Seed the records project",
+    ops: [
+      { opId: "rec-1", type: "enable_brick", brickId: "multi-workspace", config: {} },
+      { opId: "rec-2", type: "enable_brick", brickId: "dynamic-entities", config: {} },
+      {
+        opId: "rec-3",
+        type: "add_entity",
+        entity: {
+          name: "invoices",
+          workspaceScoped: true,
+          fields: [
+            { name: "title", type: "text", required: true, maxLength: 160 },
+            { name: "amount_cents", type: "number", required: true, min: 0 },
+          ],
+        },
+      },
+    ],
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+}
 
 async function signIn(page: Page, email: string, password: string) {
   await page.goto("/");
@@ -34,8 +61,9 @@ test.describe("Records tab (story 10.8)", () => {
     browser,
   }) => {
     test.setTimeout(180_000);
+    await seedProject();
     await signIn(page, "alice@example.com", "password12345");
-    await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", PROJECT);
+    await pickProject(page, PROJECT);
 
     // The project's records live in its preview sandbox's D1: deploy one and seed a workspace of its own.
     expect((await page.request.post(`/api/projects/${PROJECT}/sandbox/deploy`, { data: {} })).status()).toBe(200);
