@@ -251,6 +251,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
     sentence: "This output comes from a test that didn't send anything, so it can't be pinned.",
     fix: "Pin the output of a real run instead.",
   },
+  RESTORE_NOT_ALLOWED: {
+    sentence: "That undo no longer matches a saved change, so it wasn't applied.",
+    fix: "Reload to see the latest version, then make the change again.",
+  },
   RESERVED_TRIGGER_TYPE: { sentence: "Only a test run can be recorded as a test.", fix: "Start it as a test run, or pick another trigger." },
   LOGS_ROUTE_NOT_FOUND: { sentence: "This environment's app is older than the logs view.", fix: "Deploy the latest changes, then try again." },
   METRICS_ROUTE_NOT_FOUND: { sentence: "This environment's app is older than the health view.", fix: "Deploy the latest changes, then try again." },
