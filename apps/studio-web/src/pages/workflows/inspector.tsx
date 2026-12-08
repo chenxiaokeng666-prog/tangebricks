@@ -2,7 +2,6 @@ import { TrashIcon } from "@phosphor-icons/react";
 import { useBlocker, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { LegacyStepTestPanel } from "../../components/RightDock.tsx";
 import { INSPECTOR_COPY } from "../../copy/inspector.ts";
 import { readinessCopy, subjectOfIssue, subjectOfNeed } from "../../copy/readiness.ts";
 import { triggerTagText } from "../../copy/workflows.ts";
@@ -36,6 +35,7 @@ import { Select } from "../../ui/select.tsx";
 import { Switch } from "../../ui/switch.tsx";
 import { Tag } from "../../ui/tag.tsx";
 import { paletteIndex, stepFace, workflowTriggerKind } from "./step-face.ts";
+import { StepTest } from "./step-test.tsx";
 import {
   ancestorFieldMap,
   asText,
@@ -66,7 +66,7 @@ import type { SettingField, StepDraft } from "./step-settings.ts";
 // with Discard and Save) until Save sends one revision with the base revision the edits started on. A save that
 // collides with someone else's change to the step (the server's 409, or their revision arriving first) shows the
 // conflict card: Keep mine, or Use latest. Closing, or selecting something else, with pending edits asks "Discard
-// changes?". Test holds the legacy test, pin and replay panel until story 9.7.
+// changes?". Test (story 9.7, step-test.tsx) tests the step alone and shows its result, or this step in a replayed run.
 //
 // Read-only: a viewer (AD-13), a replayed run and a comparison disable every field with the reason.
 
@@ -367,11 +367,15 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
           />
         ) : null}
         {tab === "test" ? (
-          <LegacyStepTestPanel
-            nodeId={node.id}
+          <StepTest
             workflow={workflow}
+            node={node}
             config={config}
-            onFocusField={(key) => {
+            stepName={(id) => {
+              const step = workflow.nodes.find((n) => n.id === id);
+              return step ? (step.label ?? step.id) : id;
+            }}
+            onShowField={(key) => {
               useStudioStore.getState().setHighlightedInspectorField(key);
               setTab("settings");
             }}
@@ -641,7 +645,12 @@ function RouterLeaveBlocker({
  * The Workflows page's inspector for the workflow on the canvas: the panel (or nothing, when nothing of this workflow
  * is selected) and the "Discard changes?" question asked when the selection moves away from a step with pending edits.
  */
-export function useWorkflowInspector(workflow: WorkflowDefinition | null): { inspector: ReactNode; guard: ReactNode } {
+export function useWorkflowInspector(workflow: WorkflowDefinition | null): {
+  inspector: ReactNode;
+  guard: ReactNode;
+  /** Story 9.7: selects a step and opens its Test tab (a failed step in the header's test result). */
+  showStepTest: (nodeId: string) => void;
+} {
   const selection = useStudioStore((s) => s.selection);
   const currentRevision = useStudioStore((s) => s.currentRevision);
   const dirtyTarget = useStudioStore((s) => s.dirtyTarget);
@@ -832,5 +841,14 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): { ins
     </>
   );
 
-  return { inspector, guard };
+  const showStepTest = useCallback(
+    (nodeId: string) => {
+      if (!workflow) return;
+      setTab("test");
+      selectItem({ kind: "node", id: nodeId, workflowId: workflow.id });
+    },
+    [workflow, selectItem],
+  );
+
+  return { inspector, guard, showStepTest };
 }

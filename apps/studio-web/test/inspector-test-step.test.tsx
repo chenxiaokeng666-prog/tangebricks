@@ -53,7 +53,7 @@ const TEST_BLUEPRINT: BlueprintState = {
   secretRefs: [],
 };
 
-describe("RightDock Inspector — I/O & Test Step tab", () => {
+describe("Workflows inspector — Test tab (story 9.7)", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
@@ -145,8 +145,12 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Test" }));
 
     expect(screen.getByTestId("inspector-test-step-panel")).toBeDefined();
-    expect(screen.getByTestId("test-step-input-source-badge").textContent).toContain("Last output from step_trigger");
+    // Story 9.7: the input starts from the step before's last output, shown read-only.
+    expect((screen.getByRole("radio", { name: "Last output of Order Created" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    expect(JSON.parse(screen.getByTestId("test-step-input-preview").textContent ?? "{}")).toEqual({ balance: 200, workspaceId: "ws_acme" });
 
+    // Sample starts from that input, so it can be edited.
+    fireEvent.click(screen.getByRole("radio", { name: /^Sample/ }));
     const editor = screen.getByTestId("test-step-input-editor") as HTMLTextAreaElement;
     expect(JSON.parse(editor.value)).toEqual({
       balance: 200,
@@ -162,11 +166,22 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
     fireEvent.click(screen.getByTestId("run-test-step-button"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("test-step-status-badge").textContent).toContain("✓ Succeeded");
+      expect(screen.getByTestId("test-step-status-badge").textContent).toContain("Succeeded");
     });
 
     expect(screen.getByTestId("test-step-duration-badge").textContent).toContain("11 ms");
+    // A real output can be pinned; it is not marked "Not sent".
+    expect(screen.getByTestId("pin-node-output-button")).toBeDefined();
+    expect(screen.queryByTestId("test-step-not-sent")).toBeNull();
 
+    // The result shows as a table first.
+    const tableOutput = screen.getByTestId("test-step-output-table");
+    expect(tableOutput.textContent).toContain("out.balanceAfter");
+    expect(tableOutput.textContent).toContain("290");
+    expect(tableOutput.textContent).toContain("ws_custom");
+
+    // Switch to JSON
+    fireEvent.click(screen.getByRole("radio", { name: "JSON" }));
     const jsonOutput = screen.getByTestId("test-step-output-json");
     expect(JSON.parse(jsonOutput.textContent ?? "{}")).toEqual({
       out: {
@@ -176,13 +191,6 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
         workspaceId: "ws_custom",
       },
     });
-
-    // Switch to Table / Tree view
-    fireEvent.click(screen.getByTestId("test-step-view-mode-table"));
-    const tableOutput = screen.getByTestId("test-step-output-table");
-    expect(tableOutput.textContent).toContain("out.balanceAfter");
-    expect(tableOutput.textContent).toContain("290");
-    expect(tableOutput.textContent).toContain("ws_custom");
   });
 
   test("renders structured error details (what happened -> why -> what to do) on step failure and focuses offending field in Params tab", async () => {
@@ -222,7 +230,7 @@ describe("RightDock Inspector — I/O & Test Step tab", () => {
     fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
 
     await waitFor(() => {
-      expect(screen.getByTestId("test-step-status-badge").textContent).toContain("✕ Failed");
+      expect(screen.getByTestId("test-step-status-badge").textContent).toContain("Failed");
     });
 
     const errCard = screen.getByTestId("test-step-error-card");

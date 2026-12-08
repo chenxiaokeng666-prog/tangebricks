@@ -6,11 +6,15 @@
 // a new workflow opens on 'Choose a trigger'; an event trigger comes from a brick's declared events; picking and
 // changing the trigger are one revision each, and one Ctrl+Z undoes a change. Story 9.6: steps are added at the '+'
 // with the step picker, from the keyboard; an off brick's step says 'Turn on first'; an app step connects inline.
+// Story 9.7: the header's Test runs trigger, If and Send message with a sample payload; every dot is green, Send message
+// is marked Not sent and its Test tab shows the message that would be sent as a table; a failing step says what, why and
+// what to do; the popover and the Test tab pass axe and the tells check.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { addStep, chooseTrigger } from "./canvas-helpers.ts";
-import { currentProject, newProject, pickWorkflow } from "./shell-helpers.ts";
+import { e2eProjectToken } from "./project-token.ts";
+import { currentProject, newProject, pickProject, pickWorkflow } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
 async function signIn(page: Page, email: string, password: string) {
@@ -299,6 +303,107 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.keyboard.press("Enter");
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/bricks/credit-wallet`);
     expect(await revision(page)).toBe(r4);
+  });
+
+  test("story 9.7: Test runs trigger, If and Send message with a sample payload: dots green, the message that would be sent as a table, Not sent, and a failing step's what, why and fix", async ({
+    page,
+    request,
+  }) => {
+    // The workflow J2 builds (9.2's API test shape): a brick event trigger, If balance < 50, Send message on yes.
+    const project = `e2e-test-run-${Date.now().toString(36)}`;
+    const headers = { authorization: `Bearer ${await e2eProjectToken(project)}`, "content-type": "application/json" };
+    const ops = await request.post(`/api/projects/${project}/ops`, {
+      headers,
+      data: {
+        author: { type: "human", id: "alice" },
+        mode: "apply",
+        ops: [
+          { opId: "op-mw", type: "enable_brick", brickId: "multi-workspace" },
+          { opId: "op-out", type: "enable_brick", brickId: "omnichannel-outbound" },
+          {
+            opId: "op-wf",
+            type: "add_workflow",
+            workflow: {
+              id: "wf_alert",
+              name: "Low balance alert",
+              trigger: "core.brick_event",
+              nodes: [
+                { id: "trig", type: "core.brick_event", label: "Balance changed", data: {} },
+                { id: "check", type: "core.if", label: "Below 50", data: { field: "balance", operator: "lt", value: 50 } },
+                { id: "send", type: "omnichannel-outbound.send_message", label: "Send message", data: { channel: "email" } },
+              ],
+              edges: [
+                { id: "e1", source: "trig", sourceHandle: "out", target: "check", targetHandle: "in" },
+                { id: "e2", source: "check", sourceHandle: "true", target: "send", targetHandle: "in" },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(ops.ok()).toBe(true);
+
+    await signIn(page, "alice@example.com", "password12345");
+    await pickProject(page, project);
+    await page.getByTestId("sidebar-item-workflows").click();
+    await pickWorkflow(page, "wf_alert");
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+
+    // The header's Test: a sample payload, Run test.
+    await page.getByTestId("workflow-test-button").click();
+    const popover = page.getByTestId("workflow-test");
+    await expect(popover).toBeVisible();
+    await popover
+      .getByTestId("workflow-test-payload")
+      .fill(JSON.stringify({ balance: 20, recipient: "priya@example.com", subject: "Low balance", body: "Your balance is below 50 credits." }));
+    await popover.getByTestId("workflow-test-run").click();
+    const result = popover.getByTestId("workflow-test-result");
+    await expect(result).toHaveAttribute("data-passed", "true", { timeout: 15_000 });
+    await expect(popover.getByTestId("workflow-test-not-sent-send")).toHaveText("Send message");
+    await expect(popover.getByTestId("workflow-test-sent-for-real")).toHaveCount(0);
+
+    // Every status dot is green; Send message says Not sent.
+    for (const id of ["trig", "check", "send"]) {
+      await expect(page.getByTestId(`node-telemetry-badge-${id}`)).toHaveAttribute("data-status", "succeeded");
+      await expect(page.getByTestId(`node-telemetry-badge-${id}`).locator("[data-slot=status-dot]")).toHaveAttribute("data-status", "ok");
+    }
+    await expect(page.getByTestId("node-test-mark-send")).toHaveAttribute("data-mark", "not_sent");
+    await expect(page.getByTestId("node-test-mark-send")).toHaveText("Not sent");
+
+    // The popover passes axe and the tells check.
+    await expect(popover).toBeVisible();
+    const popoverAxe = await new AxeBuilder({ page }).include("[data-testid=workflow-test]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(popoverAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    // The tells check presses Tab once: from the payload it lands on Run test, still inside the popover (focus leaving
+    // a popover closes it).
+    await popover.getByTestId("workflow-test-payload").focus();
+    expect(await measureTells(page, "[data-testid=workflow-test]")).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+
+    // Send message's Test tab: the message that would be sent, as a table, marked Not sent; nothing to pin.
+    await page.getByTestId("canvas-node-send").click();
+    await page.locator("[data-slot=inspector]").getByRole("tab", { name: "Test" }).click();
+    await expect(page.getByTestId("test-step-not-sent")).toHaveText("Not sent");
+    await expect(page.getByTestId("test-step-would-do")).toContainText("priya@example.com");
+    const table = page.getByTestId("test-step-output-table");
+    await expect(table).toContainText("priya@example.com");
+    await expect(table).toContainText("Your balance is below 50 credits.");
+    await expect(page.getByTestId("pin-node-output-button")).toHaveCount(0);
+    const tabAxe = await new AxeBuilder({ page }).include("[data-slot=inspector]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(tabAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-testid=inspector-test-step-panel]")).toEqual([]);
+
+    // A recipient that isn't an address: Send message fails, with what happened, why and what to do.
+    await page.getByTestId("workflow-test-button").click();
+    await popover.getByTestId("workflow-test-payload").fill(JSON.stringify({ balance: 20, recipient: "nobody", subject: "Low balance", body: "Hi" }));
+    await popover.getByTestId("workflow-test-run").click();
+    await expect(result).toHaveAttribute("data-passed", "false", { timeout: 15_000 });
+    for (const part of ["what", "why", "fix"]) await expect(popover.getByTestId(`workflow-test-error-${part}-send`)).not.toBeEmpty();
+    await expect(page.getByTestId("node-telemetry-badge-send")).toHaveAttribute("data-status", "failed");
+    await popover.getByTestId("workflow-test-show-send").click();
+    await expect(page.getByTestId("test-step-error-card")).toBeVisible();
+    for (const part of ["what", "why", "todo"]) await expect(page.getByTestId(`test-step-error-${part}`)).not.toBeEmpty();
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {

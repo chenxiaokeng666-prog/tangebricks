@@ -269,7 +269,7 @@ describe("Run History Drawer, Historical Revision Replay & Run Replay Inspector"
     await waitFor(() => {
       expect(screen.getByTestId("replay-preview-truncated-notice")).toBeTruthy();
     });
-    expect(screen.getByTestId("replay-preview-truncated-notice").textContent).toContain("truncated at 16 KB");
+    expect(screen.getByTestId("replay-preview-truncated-notice").textContent).toContain("cut short at 16 KB");
 
     // Exit Replay -> restores current r2 graph without `step_removed_in_r2`
     fireEvent.click(screen.getByTestId("exit-run-replay-button"));

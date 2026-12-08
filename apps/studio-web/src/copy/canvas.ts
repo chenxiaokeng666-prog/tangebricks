@@ -14,6 +14,8 @@ export const STEP_CARD_COPY = {
     changed: "Changed",
     removed: "Removed",
   },
+  // Story 9.7: what a test run did with the step.
+  mark: { not_sent: "Not sent", sent_for_real: "Sent for real", not_run: "Not run" },
   issue: "Needs a fix",
   pinned: "Pinned",
   nameField: "Step name",

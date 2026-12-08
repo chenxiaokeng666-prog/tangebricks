@@ -18,6 +18,7 @@ import {
   stepPickerGroups,
 } from "../pages/workflows/step-picker.ts";
 import { stepSecretHandle, stepSecretName } from "../pages/workflows/step-settings.ts";
+import { stepRunMark } from "../pages/workflows/test-run.ts";
 import { STEP_NODE_TYPES } from "../ui/canvas/step-node.tsx";
 import { StepPicker } from "../ui/canvas/step-picker.tsx";
 import type { StepPickerGroup } from "../ui/canvas/step-picker.tsx";
@@ -304,8 +305,6 @@ const INITIAL_FIT = { padding: "6.5%" } as const;
 
 function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay, emptyCanvas }: InnerCanvasProps) {
   const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
-  // AD-13: running a test follows the role helper (the canvas's edit gate comes in as `isViewer`).
-  const runGate = useCan("run_tests");
   const catalog = useStudioStore((s) => s.catalog);
   const projectState = useStudioStore((s) => s.projectState);
   const entities = useMemo(() => projectState?.entities ?? [], [projectState?.entities]);
@@ -323,11 +322,10 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
   const selectItem = useStudioStore((s) => s.selectItem);
   const commitOps = useStudioStore((s) => s.commitOps);
   const nodeTelemetryByWorkflow = useStudioStore((s) => s.nodeTelemetryByWorkflow);
-  const isRunningWorkflow = useStudioStore((s) => s.isRunningWorkflow);
   const prefersReducedMotion = useStudioStore((s) => s.prefersReducedMotion);
-  const executeWorkflowTestRun = useStudioStore((s) => s.executeWorkflowTestRun);
   const clearWorkflowTelemetry = useStudioStore((s) => s.clearWorkflowTelemetry);
   const activeReplayRun = useStudioStore((s) => s.activeReplayRun);
+  const lastTestRun = useStudioStore((s) => s.lastTestRunByWorkflow[workflow.id] ?? null);
   const exitRunReplay = useStudioStore((s) => s.exitRunReplay);
   const runsList = useStudioStore((s) => s.runsList);
   const runsFilters = useStudioStore((s) => s.runsFilters);
@@ -393,31 +391,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
       return true;
     });
   }, [runsList, runsFilters]);
-
-  const [showTestWorkflowPanel, setShowTestWorkflowPanel] = useState(false);
-  const [testWorkflowPayloadText, setTestWorkflowPayloadText] = useState('{\n  "amount": 50,\n  "balance": 200,\n  "workspaceId": "ws_preview"\n}');
-  const [testWorkflowEnv, setTestWorkflowEnv] = useState<"preview" | "production">("preview");
-  const [testWorkflowError, setTestWorkflowError] = useState<string | null>(null);
-
-  const handleRunWorkflowNow = useCallback(async () => {
-    if (!runGate.allowed || isRunningWorkflow) return;
-    let parsedPayload: unknown = {};
-    try {
-      parsedPayload = testWorkflowPayloadText.trim() ? JSON.parse(testWorkflowPayloadText) : {};
-      setTestWorkflowError(null);
-    } catch (err) {
-      setTestWorkflowError(`Invalid trigger JSON: ${err instanceof Error ? err.message : String(err)}`);
-      return;
-    }
-    const res = await executeWorkflowTestRun(workflow.id, {
-      triggerPayload: parsedPayload,
-      env: testWorkflowEnv,
-      usePinnedOutputs: usePinnedData,
-    });
-    if (!res.ok) {
-      setTestWorkflowError(res.error);
-    }
-  }, [runGate.allowed, isRunningWorkflow, testWorkflowPayloadText, executeWorkflowTestRun, workflow.id, testWorkflowEnv, usePinnedData]);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const reactFlow = useReactFlow();
@@ -963,6 +936,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
               status: telemetry.status,
               durationMs: telemetry.durationMs,
               ...(telemetry.status === "failed" && telemetry.errorStack ? { detail: firstLine(telemetry.errorStack) } : {}),
+              // Story 9.7: what a test run did with the step (not sent, sent for real, not run).
+              ...(() => {
+                const mark = stepRunMark(node.id, telemetry, activeReplayRun ? null : lastTestRun);
+                return mark ? { mark } : {};
+              })(),
             }
           : undefined,
         issue: issueMsg,
@@ -1031,6 +1009,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
     handleFocusAdjacentNode,
     handleDeleteNodeFromCard,
     wfTelemetry,
+    lastTestRun,
+    activeReplayRun,
     pinnedOutputsByWorkflow,
     pinnedStepOutputs,
     prefersReducedMotion,
@@ -1752,16 +1732,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
           >
             ⇄ Compare on Canvas
           </button>
-          <button
-            type="button"
-            data-testid="test-workflow-button"
-            disabled={!runGate.allowed || isRunningWorkflow || workflow.nodes.length === 0}
-            onClick={() => void handleRunWorkflowNow()}
-            title={runGate.reason ?? "Run whole workflow against preview and stream live telemetry onto the canvas"}
-            className="px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isRunningWorkflow ? "⟳ Running workflow…" : "▶ Test workflow"}
-          </button>
           <label
             title="Short-circuit pinned nodes and feed their pinned outputs to downstream steps during preview rehearsal runs"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-semibold cursor-pointer select-none transition ${
@@ -1777,19 +1747,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
             />
             <span>📌 Use pinned data</span>
           </label>
-          <button
-            type="button"
-            data-testid="toggle-test-workflow-payload-button"
-            aria-expanded={showTestWorkflowPanel}
-            onClick={() => setShowTestWorkflowPanel((prev) => !prev)}
-            className={`px-2 py-1 rounded border text-xs font-mono transition ${
-              showTestWorkflowPanel
-                ? "bg-accent/20 text-accent border-accent"
-                : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
-            }`}
-          >
-            ⚙ Payload
-          </button>
           <button
             type="button"
             data-testid="toggle-run-history-drawer"
@@ -1891,57 +1848,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
           >
             Exit Replay ✕
           </button>
-        </div>
-      )}
-
-      {/* Test Workflow Custom Trigger Payload Drawer */}
-      {showTestWorkflowPanel && (
-        <div data-testid="test-workflow-panel" className="p-3 rounded-lg bg-surface-raised border border-emerald-500/40 space-y-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-bold text-emerald-300">▶ Test Workflow Trigger Payload ({workflow.name})</span>
-            <div className="flex items-center gap-2">
-              <label htmlFor="test-workflow-env-select" className="text-[11px] text-text-secondary">
-                Environment:
-              </label>
-              <select
-                id="test-workflow-env-select"
-                data-testid="test-workflow-env-select"
-                value={testWorkflowEnv}
-                onChange={(e) => setTestWorkflowEnv(e.target.value === "production" ? "production" : "preview")}
-                className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
-              >
-                <option value="preview">preview (default)</option>
-                <option value="production">production</option>
-              </select>
-              <button
-                type="button"
-                data-testid="run-workflow-confirm-button"
-                disabled={!runGate.allowed || isRunningWorkflow}
-                title={runGate.reason ?? undefined}
-                onClick={() => void handleRunWorkflowNow()}
-                className="px-3 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40"
-              >
-                {isRunningWorkflow ? "Running…" : "▶ Run Workflow Now"}
-              </button>
-            </div>
-          </div>
-          <textarea
-            aria-label="Test workflow trigger payload JSON"
-            data-testid="test-workflow-payload-input"
-            rows={4}
-            value={testWorkflowPayloadText}
-            onChange={(e) => setTestWorkflowPayloadText(e.target.value)}
-            className="w-full px-2.5 py-2 rounded bg-slate-950 border border-border-strong font-mono text-[11px] text-text-primary focus:outline-hidden focus:ring-2 focus:ring-emerald-400"
-          />
-          {testWorkflowError && (
-            <div
-              role="alert"
-              data-testid="test-workflow-error"
-              className="px-2.5 py-1.5 rounded bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200"
-            >
-              {testWorkflowError}
-            </div>
-          )}
         </div>
       )}
 

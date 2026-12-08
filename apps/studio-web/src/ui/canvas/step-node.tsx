@@ -6,7 +6,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { STEP_CARD_COPY } from "../../copy/canvas.ts";
 import { cn } from "../lib/utils.ts";
 import { StepCard } from "./step-card.tsx";
-import type { StepCardOutput, StepCardPort, StepReviewMark, StepRunStatus } from "./step-card.tsx";
+import type { StepCardOutput, StepCardPort, StepReviewMark, StepRunMark, StepRunStatus } from "./step-card.tsx";
 
 // The canvas step (component-specs 17; story 9.1): the step card as a React Flow node. Its ports are React Flow handles,
 // the input on top and the outputs along the bottom, each output keeping its port id so edges and branch labels stay
@@ -31,7 +31,7 @@ export interface StepFace {
 export interface StepNodeData extends Record<string, unknown> {
   stepId: string;
   face: StepFace;
-  run?: { status: StepRunStatus; detail?: string; durationMs?: number };
+  run?: { status: StepRunStatus; detail?: string; durationMs?: number; mark?: StepRunMark };
   issue?: string;
   review?: StepReviewMark | null;
   author?: { label: string; agent: boolean };

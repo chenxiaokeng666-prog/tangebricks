@@ -201,6 +201,24 @@ export function CanvasGallery() {
         <State component="step-card" state="issue" label="Needs a fix">
           <StepCard stepId="gallery-issue" {...BASE} issue="Choose the value to check." />
         </State>
+        <State component="step-card" state="not-sent" label="Test run: not sent">
+          <StepCard
+            stepId="gallery-not-sent"
+            kind="Omnichannel outbound"
+            icon={PaperPlaneTiltIcon}
+            name="Send message"
+            summary="to: user.email"
+            inputs={["in"]}
+            outputs={[{ id: "out" }]}
+            run={{ status: "succeeded", durationMs: 4, mark: "not_sent" }}
+          />
+        </State>
+        <State component="step-card" state="sent-for-real" label="Test run: sent for real">
+          <StepCard stepId="gallery-sent-for-real" {...BASE} run={{ status: "succeeded", durationMs: 120, mark: "sent_for_real" }} />
+        </State>
+        <State component="step-card" state="not-run" label="Test run: not run">
+          <StepCard stepId="gallery-not-run" {...BASE} run={{ status: "skipped", mark: "not_run" }} />
+        </State>
         <State component="step-card" state="skipped" label="Skipped">
           <StepCard stepId="gallery-skipped" {...BASE} run={{ status: "skipped" }} />
         </State>
