@@ -653,10 +653,10 @@ function openRequestedProposal(): void {
 
 /**
  * Story 9.8 review: a replay is read-only for real, not only in the UI. While the URL names a replayed run (loading,
- * failed or shown), no change to the blueprint is sent: the canvas, undo and redo all stop here.
+ * failed or shown) or a replayed run is on the canvas, no change to the blueprint is sent: the canvas, undo and redo all stop here.
  */
-export function replayLocked(state: Pick<StudioState, "view">): boolean {
-  return Boolean(state.view.replayRun);
+export function replayLocked(state: Pick<StudioState, "view" | "activeReplayRun">): boolean {
+  return Boolean(state.view.replayRun || state.activeReplayRun);
 }
 
 /** Story 9.8: the environment runs are read in: the page's, with Sandbox runs read from Preview. */
