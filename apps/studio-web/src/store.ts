@@ -67,6 +67,7 @@ import type {
   SyncStatus,
   WorkflowDefinition,
 } from "./types.ts";
+import { REPLAY_COPY } from "./copy/workflows.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
 import { isDryOutput } from "./dry-output.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, studioHistoryBack, studioHistoryIndex, viewFromSearch } from "./navigation.ts";
@@ -138,6 +139,13 @@ interface ActiveRunReplayState {
   isHistoricalRevision: boolean;
   historicalState: BlueprintState;
   historicalWorkflow: WorkflowDefinition | null;
+  /** Story 9.8 review: which run in which environment this is (`replayKey`); an environment change loads it again. */
+  key?: string;
+}
+
+/** Story 9.8 review: a replay is one run in one environment. */
+function replayKey(env: "preview" | "production", runId: string): string {
+  return `${env}:${runId}`;
 }
 
 export interface IncomingTelemetryFrame {
@@ -252,8 +260,9 @@ export interface StudioState {
    * Story 9.8: the run the URL's `run=` names while its detail loads, and why it could not be shown (the code is kept,
    * the page says it in words, AD-10). A replay that fails to load never shows a made-up run.
    */
+  /** The `replayKey` loading. */
   replayLoading: string | null;
-  replayProblem: { runId: string; code: string | null; message: string } | null;
+  replayProblem: { runId: string; key: string; code: string | null; message: string } | null;
   proposals: ProposalRecord[];
   /** The project `proposals` was loaded for (null before the first load): an id the URL names is judged against it. */
   proposalsProject: string | null;
@@ -543,7 +552,7 @@ const BASE_STATE = {
   runHistoryDrawerOpen: false,
   activeReplayRun: null as ActiveRunReplayState | null,
   replayLoading: null as string | null,
-  replayProblem: null as { runId: string; code: string | null; message: string } | null,
+  replayProblem: null as { runId: string; key: string; code: string | null; message: string } | null,
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
   activeProposalId: null as string | null,
@@ -642,6 +651,14 @@ function openRequestedProposal(): void {
   state.startProposalReview(requested, state.activeNav, { replace: true });
 }
 
+/**
+ * Story 9.8 review: a replay is read-only for real, not only in the UI. While the URL names a replayed run (loading,
+ * failed or shown), no change to the blueprint is sent: the canvas, undo and redo all stop here.
+ */
+export function replayLocked(state: Pick<StudioState, "view">): boolean {
+  return Boolean(state.view.replayRun);
+}
+
 /** Story 9.8: the environment runs are read in: the page's, with Sandbox runs read from Preview. */
 function runsEnvironment(view: StudioView): "preview" | "production" {
   return view.environment === "production" ? "production" : "preview";
@@ -656,18 +673,21 @@ function runsEnvironment(view: StudioView): "preview" | "production" {
 async function loadRunReplay(
   runId: string,
   targetNodeId: string | null,
+  keepUrlStep = true,
 ): Promise<{ ok: true; detail: ActiveRunReplayState } | { ok: false; error: string; code?: string }> {
   const epoch = sessionOf();
   const state = useStudioStore.getState();
   const project = state.activeProjectId ?? state.projectState?.project;
   if (!project) return { ok: false, error: "No active project selected" };
+  const env = runsEnvironment(state.view);
+  const key = replayKey(env, runId);
   const stillWanted = () => {
     const now = useStudioStore.getState();
-    return !ended(epoch) && now.activeProjectId === project && now.view.replayRun === runId;
+    return !ended(epoch) && now.activeProjectId === project && now.view.replayRun === runId && runsEnvironment(now.view) === env;
   };
-  useStudioStore.setState({ replayLoading: runId, replayProblem: null });
+  useStudioStore.setState({ replayLoading: key, replayProblem: null });
   try {
-    const detail: RunReplayDetailResponse = await fetchProjectRunDetail(project, runId, runsEnvironment(state.view));
+    const detail: RunReplayDetailResponse = await fetchProjectRunDetail(project, runId, env);
     if (!stillWanted()) return { ok: false, error: SIGNED_OUT };
     const now = useStudioStore.getState();
     const nodeMap: Record<string, NodeLiveTelemetryState> = {};
@@ -696,11 +716,14 @@ async function loadRunReplay(
       isHistoricalRevision: detail.isHistoricalRevision ?? detail.run.revision !== now.currentRevision,
       historicalState: detail.historicalState ?? now.projectState ?? createEmptyBlueprint(project),
       historicalWorkflow: detail.historicalWorkflow,
+      key,
     };
     const workflowId = detail.run.workflowId;
     const steps = detail.historicalWorkflow?.nodes ?? [];
     const urlStep =
-      now.selection?.kind === "node" && now.selection.workflowId === workflowId && steps.some((n) => n.id === now.selection?.id) ? now.selection.id : null;
+      keepUrlStep && now.selection?.kind === "node" && now.selection.workflowId === workflowId && steps.some((n) => n.id === now.selection?.id)
+        ? now.selection.id
+        : null;
     const stepId = urlStep ?? targetNodeId ?? detail.run.failedNodeId ?? detail.stepEvents?.[detail.stepEvents.length - 1]?.nodeId ?? steps[0]?.id ?? null;
     useStudioStore.setState({
       activeReplayRun,
@@ -716,7 +739,7 @@ async function loadRunReplay(
     if (!stillWanted()) return { ok: false, error: SIGNED_OUT };
     const code = err instanceof StudioApiError ? err.code : null;
     const message = err instanceof Error ? err.message : String(err);
-    useStudioStore.setState({ replayLoading: null, activeReplayRun: null, replayProblem: { runId, code, message } });
+    useStudioStore.setState({ replayLoading: null, activeReplayRun: null, replayProblem: { runId, key, code, message } });
     return { ok: false, error: message, ...(code ? { code } : {}) };
   }
 }
@@ -740,7 +763,7 @@ const PROJECT_SCOPED_RESET = {
   // Story 9.8: a replayed run is the project's it came from.
   activeReplayRun: null as ActiveRunReplayState | null,
   replayLoading: null as string | null,
-  replayProblem: null as { runId: string; code: string | null; message: string } | null,
+  replayProblem: null as { runId: string; key: string; code: string | null; message: string } | null,
 } satisfies Partial<StudioState>;
 
 /**
@@ -803,14 +826,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     // Story 9.8: the replayed run is the Workflows page's `run=`; without it (or on another page) there is no replay.
     const replayRun = route.nav === "workflows" ? view.replayRun : "";
     if (route.nav !== "workflows" && view.replayRun) patch.view = { ...view, replayRun: "" };
-    const replayShown = projectChanged ? null : (state.activeReplayRun?.run.runId ?? null);
+    // Keyed on the run and the environment: the environment chip changing loads the run again from that environment.
+    const wanted = replayRun ? replayKey(runsEnvironment(view), replayRun) : null;
+    const replayShown = projectChanged ? null : (state.activeReplayRun?.key ?? null);
     const replayPending = projectChanged ? null : state.replayLoading;
-    const replayFailed = projectChanged ? null : (state.replayProblem?.runId ?? null);
-    const loadReplay = Boolean(replayRun) && replayRun !== replayShown && replayRun !== replayPending && replayRun !== replayFailed;
+    const replayFailed = projectChanged ? null : (state.replayProblem?.key ?? null);
+    const loadReplay = wanted !== null && wanted !== replayShown && wanted !== replayPending && wanted !== replayFailed;
     if (!replayRun && (state.activeReplayRun || state.replayLoading || state.replayProblem)) {
       Object.assign(patch, { activeReplayRun: null, replayLoading: null, replayProblem: null });
     }
-    if (replayRun && replayShown && replayShown !== replayRun) patch.activeReplayRun = null;
+    // The run shown stays until the next one lands (moving through the runs list does not flash an empty canvas).
     const proposal = route.search.proposal ?? null;
     const activeProposalId = projectChanged ? null : state.activeProposalId;
     const requestedProposalId = projectChanged ? null : state.requestedProposalId;
@@ -1142,13 +1167,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!gate.allowed) {
       return { ok: false, error: gate.reason ?? "" };
     }
+    // Story 9.8 review: reruns use preview; from a production view nothing is sent.
+    if (state.view.environment === "production") {
+      return { ok: false, error: REPLAY_COPY.rerunPreviewOnly };
+    }
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     set({ isRunningWorkflow: true, mutationError: null });
     try {
       const response = await rerunWorkflowFromNode(project, runId, {
         fromNodeId,
         useCurrentDraftRev,
-        env: runsEnvironment(state.view),
+        // Story 9.8 review: a rerun runs the current draft, so it always runs in preview, never on production data.
+        env: "preview",
       });
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       if (Array.isArray(response.stepEvents) && response.stepEvents.length > 0) {
@@ -1347,16 +1377,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const state = get();
     // A run from another page (the wallet ledger, a log entry) opens the Workflows page in that run's environment.
     const environment = env && env !== runsEnvironment(state.view) ? env : null;
+    const nextView = { ...state.view, replayRun: runId, ...(environment ? { environment } : {}) };
     set({
       activeNav: "workflows",
-      view: { ...state.view, replayRun: runId, ...(environment ? { environment } : {}) },
-      ...(state.activeReplayRun?.run.runId === runId ? {} : { activeReplayRun: null }),
+      view: nextView,
       // Marked as loading before the URL changes, so the route does not start a second load of the same run.
-      replayLoading: runId,
+      replayLoading: replayKey(runsEnvironment(nextView), runId),
       replayProblem: null,
     });
     navigate(options);
-    return loadRunReplay(runId, targetNodeId ?? null);
+    // A run picked now opens on its own failed step, not on the step the last replay had selected.
+    return loadRunReplay(runId, targetNodeId ?? null, false);
   },
 
   exitRunReplay: () => {
@@ -1823,6 +1854,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
+    if (replayLocked(current)) {
+      set({ mutationError: REPLAY_COPY.readOnly });
+      return { ok: false, error: REPLAY_COPY.readOnly };
+    }
 
     let entry: UndoRedoEntry | undefined = current.undoStack[current.undoStack.length - 1];
     let remainingUndo = current.undoStack.slice(0, -1);
@@ -1879,6 +1914,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
+    if (replayLocked(current)) {
+      set({ mutationError: REPLAY_COPY.readOnly });
+      return { ok: false, error: REPLAY_COPY.readOnly };
+    }
     if (current.redoStack.length === 0) {
       return { ok: false, error: "Nothing to redo." };
     }
@@ -1911,6 +1950,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const project = current.activeProjectId ?? current.projectState?.project;
     if (!project) {
       return { ok: false, error: "No active project selected." };
+    }
+    if (replayLocked(current)) {
+      set({ mutationError: REPLAY_COPY.readOnly });
+      return { ok: false, error: REPLAY_COPY.readOnly };
     }
 
     const rev = current.revisions.find((r) => r.revision === targetRevision);
@@ -2085,6 +2128,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const msg = "No active project selected.";
       set({ mutationError: msg });
       return { ok: false, error: msg };
+    }
+    if (replayLocked(current)) {
+      set({ mutationError: REPLAY_COPY.readOnly });
+      return { ok: false, error: REPLAY_COPY.readOnly };
     }
 
     const stamp = Date.now();

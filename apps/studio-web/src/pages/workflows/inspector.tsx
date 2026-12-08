@@ -6,7 +6,7 @@ import { INSPECTOR_COPY } from "../../copy/inspector.ts";
 import { readinessCopy, subjectOfIssue, subjectOfNeed } from "../../copy/readiness.ts";
 import { triggerTagText } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
-import { useStudioStore } from "../../store.ts";
+import { replayLocked, useStudioStore } from "../../store.ts";
 import {
   DEFAULT_CATALOG,
   computeStudioValidationIssues,
@@ -660,6 +660,8 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): {
   const integrations = useStudioStore((s) => s.projectState?.integrations);
   const secretRefs = useStudioStore((s) => s.projectState?.secretRefs);
   const replaying = useStudioStore((s) => Boolean(s.activeReplayRun));
+  // Story 9.8 review: the fields are read-only from the moment the URL names a replay, not only once it has loaded.
+  const replayLock = useStudioStore((s) => replayLocked(s));
   const comparing = useStudioStore((s) => Boolean(s.canvasVisualDiff));
   const edit = useCan("edit_blueprint");
   const [draft, setDraft] = useState<StepDraft | null>(null);
@@ -675,7 +677,7 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): {
   }, [replaying]);
   const handleRef = useRef<InspectorHandle | null>(null);
 
-  const readOnlyReason = !edit.allowed ? (edit.reason ?? "") : replaying ? INSPECTOR_COPY.readOnly.replay : comparing ? INSPECTOR_COPY.readOnly.compare : null;
+  const readOnlyReason = !edit.allowed ? (edit.reason ?? "") : replayLock ? INSPECTOR_COPY.readOnly.replay : comparing ? INSPECTOR_COPY.readOnly.compare : null;
   const node = selection?.kind === "node" && workflow ? (workflow.nodes.find((n) => n.id === selection.id) ?? null) : null;
   const draftNode = draft && workflow ? (workflow.nodes.find((n) => n.id === draft.nodeId) ?? null) : null;
 

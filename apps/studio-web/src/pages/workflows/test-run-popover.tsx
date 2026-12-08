@@ -84,15 +84,23 @@ export interface WorkflowTestProps {
   disabledReason: string | null;
   /** Selects a step and opens its Test tab. */
   onShowStep: (nodeId: string) => void;
+  /** Controlled open state, so the runs drawer's empty state can open the Test popover. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function WorkflowTest({ workflow, disabledReason, onShowStep }: WorkflowTestProps) {
+export function WorkflowTest({ workflow, disabledReason, onShowStep, open: openProp, onOpenChange }: WorkflowTestProps) {
   const payload = useStudioStore((s) => s.testPayloadByWorkflow[workflow.id]) ?? DEFAULT_SAMPLE;
   const setTestPayload = useStudioStore((s) => s.setTestPayload);
   const executeWorkflowTestRun = useStudioStore((s) => s.executeWorkflowTestRun);
   const isRunningWorkflow = useStudioStore((s) => s.isRunningWorkflow);
   const lastRun = useStudioStore((s) => s.lastTestRunByWorkflow[workflow.id] ?? null);
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [problem, setProblem] = useState<{ text: string; details?: string } | null>(null);
   const parsed = readJson(payload);
   const runReason = isRunningWorkflow ? WORKFLOW_TEST_COPY.busy : !parsed.ok ? WORKFLOW_TEST_COPY.fixJson : null;

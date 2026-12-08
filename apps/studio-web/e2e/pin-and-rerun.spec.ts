@@ -149,7 +149,11 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     });
     expect(resolvedBadgeStyles.display).not.toBe("none");
     expect(Number.parseFloat(resolvedBadgeStyles.borderRadius)).toBeGreaterThan(0);
-    await expect(failedRun).toContainText("Resolved by retry");
+    // In Runs, the failed run carries a "Resolved by retry" tag in the ok colour: its status dot is filled, not clear.
+    const resolvedTag = failedRun.locator('[data-slot="tag"]', { hasText: "Resolved by retry" });
+    await expect(resolvedTag).toHaveAttribute("data-status", "ok");
+    const dotColour = await resolvedTag.locator('[data-slot="status-dot"]').evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(dotColour).not.toBe("rgba(0, 0, 0, 0)");
 
     // 7. Verify F5 reload persistence of Pinned badge on canvas and Resolved by retry badge (the replay is in the URL)
     await page.reload();

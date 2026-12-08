@@ -4,7 +4,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
-import { STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
+import { REPLAY_COPY, STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
 import { describeError } from "../copy/errors.ts";
 import { paletteIndex, stepFace, stepIcon } from "../pages/workflows/step-face.ts";
 import {
@@ -27,7 +27,7 @@ import { Field } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { Link } from "../ui/link.tsx";
 import type { StepNodeData, StepNodeType } from "../ui/canvas/step-node.tsx";
-import { useStudioStore } from "../store.ts";
+import { replayLocked as replayLockedOf, useStudioStore } from "../store.ts";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
 import {
@@ -305,7 +305,12 @@ interface InnerCanvasProps {
 /** The fit a workflow opens at: Fit view's padding, at once (no glide from the default viewport). */
 const INITIAL_FIT = { padding: "6.5%" } as const;
 
-function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay, emptyCanvas, banner }: InnerCanvasProps) {
+function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteItems, overlay, emptyCanvas, banner }: InnerCanvasProps) {
+  // Story 9.8 review: while the URL names a replayed run (loading, failed or shown) the canvas is read-only for real:
+  // every guard below that stops a viewer stops a replay too (paste, Auto-Layout, wires, undo, Delete), and commitOps
+  // refuses as well.
+  const replayLocked = useStudioStore((s) => replayLockedOf(s));
+  const isViewer = viewerRole || replayLocked;
   const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
   const catalog = useStudioStore((s) => s.catalog);
   const projectState = useStudioStore((s) => s.projectState);
@@ -345,7 +350,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
     void loadWorkflowPins(workflow.id);
   }, [workflow.id, loadWorkflowPins]);
 
-  const isReplayMode = Boolean(activeReplayRun);
+  const isReplayMode = Boolean(activeReplayRun) || replayLocked;
 
   const wfTelemetry = useMemo(
     () => (activeReplayRun ? activeReplayRun.nodeMap : (nodeTelemetryByWorkflow[workflow.id] ?? {})),
@@ -2169,7 +2174,10 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
 
   // AD-13: changing workflows follows the role helper; a denial shows its reason on the controls.
   const editGate = useCan("edit_blueprint");
-  const isViewer = !editGate.allowed;
+  // Story 9.8 review: a replay locks the workflow controls (create, delete) as a viewer's role does, with its reason.
+  const replayLocked = useStudioStore((s) => replayLockedOf(s));
+  const isViewer = !editGate.allowed || replayLocked;
+  const lockReason = editGate.reason ?? (replayLocked ? REPLAY_COPY.readOnly : null);
 
   const workflows = useMemo(() => {
     if (!canvasVisualDiff) {
@@ -2272,7 +2280,7 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
           type="button"
           data-testid="new-workflow-button"
           disabled={isViewer || isMutating}
-          title={editGate.reason ?? undefined}
+          title={lockReason ?? undefined}
           onClick={() => {
             if (isViewer) return;
             setShowNewWorkflowForm(true);
@@ -2289,7 +2297,7 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
               type="button"
               data-testid={`delete-workflow-button-${activeWorkflow.id}`}
               disabled={isViewer || isMutating}
-              title={editGate.reason ?? undefined}
+              title={lockReason ?? undefined}
               onClick={() => !isViewer && setPendingDeleteWorkflow(activeWorkflow)}
               className="px-2.5 py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
             >

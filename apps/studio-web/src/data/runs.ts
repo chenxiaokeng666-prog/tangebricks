@@ -50,7 +50,8 @@ export function runsRequest(filters: RunsFilters, now: number = Date.now()): Run
 export function useWorkflowRuns(projectId: string, filters: RunsFilters, enabled = true) {
   return useQuery({
     queryKey: workflowRunsKey(projectId, filters),
-    queryFn: async (): Promise<RunHistoryItem[]> => (await fetchProjectRuns(projectId, runsRequest(filters))).runs ?? [],
+    // A superseded request (a filter changed, the drawer closed) is aborted.
+    queryFn: async ({ signal }): Promise<RunHistoryItem[]> => (await fetchProjectRuns(projectId, runsRequest(filters), signal)).runs ?? [],
     enabled: enabled && Boolean(projectId) && Boolean(filters.workflowId),
     // A filter change keeps the last list on screen until the new one lands.
     placeholderData: keepPreviousData,
@@ -81,4 +82,9 @@ export function invalidateRunsOnFrame(
   const isNew = !seen.has(frame.runId);
   seen.add(frame.runId);
   if (isNew || frame.runStatus === "succeeded" || frame.runStatus === "failed") invalidateRuns(client, projectId);
+}
+
+/** Forgets the runs seen for a project, when the page leaves it (its live connection closes). */
+export function forgetSeenRuns(projectId: string | null | undefined): void {
+  if (projectId) seenRuns.delete(projectId);
 }

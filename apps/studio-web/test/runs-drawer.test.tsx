@@ -3,12 +3,14 @@
 // runs list's invalidation by telemetry frames.
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunHistoryItem } from "../src/api.ts";
 import { errorCopy } from "../src/copy/errors.ts";
+import { REPLAY_COPY } from "../src/copy/workflows.ts";
 import { invalidateRunsOnFrame, runsKey, runsRequest } from "../src/data/runs.ts";
 import { registerStudioNavigator } from "../src/navigation.ts";
+import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { ReplayBanner } from "../src/pages/workflows/replay-banner.tsx";
 import { RunsDrawer, runRows } from "../src/pages/workflows/runs-drawer.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -367,5 +369,199 @@ describe("the drawer's empty states and the banner's Rerun", () => {
     const testRerun = screen.getByTestId("replay-banner-rerun");
     expect(testRerun.getAttribute("aria-disabled") ?? String((testRerun as HTMLButtonElement).disabled)).toMatch(/true/);
     expect(document.body.textContent).toContain("A test run can't be rerun.");
+  });
+});
+
+// Story 9.8 review (HIGH 1, HIGH 2, MEDIUM 3-5, LOW 7): a rerun always runs in preview and asks first when a step from
+// there on really sends; a replay is read-only for real (no change is sent, whatever the keyboard or toolbar does).
+describe("reruns use preview; a replay is read-only", () => {
+  const originalFetch = globalThis.fetch;
+  let unregister: () => void = () => {};
+  let requests: Array<{ url: string; method: string; body: string }> = [];
+
+  // Now: Start -> Call bank (an HTTP request: it sends) -> Charge card. Then the run's revision also had "Old step".
+  const SENDING: WorkflowDefinition = {
+    id: "wf-billing",
+    name: "Billing",
+    nodes: [
+      { id: "trigger", type: "trigger.manual", label: "Start", data: {} },
+      { id: "call", type: "core.http_request", label: "Call bank", data: { url: "https://bank.example.com", method: "POST" } },
+      { id: "charge", type: "core.math", label: "Charge card", data: {} },
+    ],
+    edges: [
+      { id: "e1", source: "trigger", target: "call" },
+      { id: "e2", source: "call", target: "charge" },
+    ],
+  };
+  const THEN: WorkflowDefinition = { ...SENDING, nodes: [...SENDING.nodes, { id: "old", type: "core.math", label: "Old step", data: {} }] };
+
+  function signIn(environment: "preview" | "production" = "preview") {
+    useStudioStore.getState().resetStore({
+      user: { id: "u_1", email: "a@example.com", name: "A" },
+      orgs: [{ id: "org_a", slug: "a", name: "A", role: "owner" }],
+      activeOrgId: "org_a",
+      activeProjectId: "acme-saas",
+      projectState: { ...structuredClone(BLUEPRINT), workflows: [structuredClone(SENDING)] },
+      currentRevision: 3,
+      activeNav: "workflows",
+      activeWorkflowId: "wf-billing",
+    });
+    if (environment === "production") useStudioStore.setState((s) => ({ view: { ...s.view, environment: "production" } }));
+  }
+
+  beforeEach(() => {
+    requests = [];
+    unregister = registerStudioNavigator(() => {});
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      requests.push({ url, method, body: String(init?.body ?? "") });
+      if (url.includes("/rerun")) return json({ runId: "run_new", retryOfRunId: "run_fail", workflowId: "wf-billing", status: "succeeded", stepEvents: [] });
+      if (url.includes("/runs/run_fail")) return json({ ...detail(run()), historicalWorkflow: THEN });
+      if (url.includes("/runs")) return json({ runs: [run()] });
+      return json({ ok: true });
+    });
+  });
+
+  afterEach(() => {
+    unregister();
+    cleanup();
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  const sent = (part: string) => requests.filter((r) => r.method !== "GET" && r.url.includes(part));
+  const select = (id: string) => act(() => useStudioStore.setState({ selection: { kind: "node", id, workflowId: "wf-billing" } }));
+
+  it("a production replay can't rerun: the button says why and the store sends nothing", async () => {
+    signIn("production");
+    await useStudioStore.getState().startRunReplay("run_fail");
+    expect(requests[0]?.url).toContain("env=production");
+    render(<ReplayBanner />);
+    const rerun = screen.getByTestId("replay-banner-rerun");
+    expect(rerun.getAttribute("aria-disabled") ?? String((rerun as HTMLButtonElement).disabled)).toMatch(/true/);
+    expect(document.body.textContent).toContain(REPLAY_COPY.rerunPreviewOnly);
+    const res = await useStudioStore.getState().rerunFromNode("run_fail", "charge", true);
+    expect(res).toMatchObject({ ok: false, error: REPLAY_COPY.rerunPreviewOnly });
+    expect(sent("/rerun")).toHaveLength(0);
+  });
+
+  it("a rerun sends env preview; from a step before a sending step it asks first, naming the steps that send", async () => {
+    signIn();
+    await useStudioStore.getState().startRunReplay("run_fail");
+    render(<ReplayBanner />);
+    // From Charge card on nothing sends: the rerun starts at once, in preview.
+    expect(screen.getByTestId("run-replay-banner").textContent).toContain("Rerun from Charge card");
+    act(() => screen.getByTestId("replay-banner-rerun").click());
+    await waitFor(() => expect(sent("/rerun")).toHaveLength(1));
+    expect(JSON.parse(sent("/rerun")[0]!.body)).toMatchObject({ fromNodeId: "charge", env: "preview" });
+    expect(screen.queryByTestId("replay-banner-rerun-confirm")).toBeNull();
+
+    // From Start on, Call bank sends: a confirm names it, and nothing is sent until Rerun and send.
+    select("trigger");
+    act(() => screen.getByTestId("replay-banner-rerun").click());
+    const confirm = screen.getByTestId("replay-banner-rerun-confirm");
+    expect(
+      within(confirm)
+        .getAllByTestId("replay-banner-rerun-confirm-step")
+        .map((li) => li.textContent),
+    ).toEqual(["Call bank"]);
+    expect(sent("/rerun")).toHaveLength(1);
+    act(() => screen.getByTestId("replay-banner-rerun-confirm-send").click());
+    await waitFor(() => expect(sent("/rerun")).toHaveLength(2));
+    expect(JSON.parse(sent("/rerun")[1]!.body)).toMatchObject({ fromNodeId: "trigger", env: "preview" });
+  });
+
+  it("a step that is no longer in the workflow can't be rerun from; otherwise Rerun says it runs the current version", async () => {
+    signIn();
+    await useStudioStore.getState().startRunReplay("run_fail");
+    render(<ReplayBanner />);
+    select("old");
+    const rerun = screen.getByTestId("replay-banner-rerun");
+    expect(rerun.getAttribute("aria-disabled") ?? String((rerun as HTMLButtonElement).disabled)).toMatch(/true/);
+    expect(document.body.textContent).toContain("Old step");
+    expect(document.body.textContent).toContain(REPLAY_COPY.rerunMissingStep("Old step"));
+    select("charge");
+    expect((screen.getByTestId("replay-banner-rerun") as HTMLButtonElement).disabled).toBe(false);
+    // The run was at r3 and the workflow is at r4 now: Rerun says it runs the workflow as it is now.
+    act(() => useStudioStore.setState({ currentRevision: 4 }));
+    expect(screen.getByTestId("replay-banner-rerun-note").textContent).toBe(REPLAY_COPY.rerunCurrentVersion);
+  });
+
+  it("the replay is keyed on run and environment: changing the environment loads the run again from there", async () => {
+    signIn();
+    useStudioStore.getState().applyRoute({ nav: "workflows", project: "acme-saas", selection: null, search: { run: "run_fail" } });
+    await waitFor(() => expect(useStudioStore.getState().activeReplayRun).not.toBeNull());
+    expect(requests.filter((r) => r.url.includes("/runs/run_fail")).map((r) => new URL(r.url, "http://x").searchParams.get("env"))).toEqual(["preview"]);
+    useStudioStore.getState().applyRoute({ nav: "workflows", project: "acme-saas", selection: null, search: { run: "run_fail", env: "production" } });
+    await waitFor(() => expect(useStudioStore.getState().activeReplayRun?.key).toBe("production:run_fail"));
+    expect(requests.filter((r) => r.url.includes("/runs/run_fail")).map((r) => new URL(r.url, "http://x").searchParams.get("env"))).toEqual([
+      "preview",
+      "production",
+    ]);
+  });
+
+  it("commitOps, undo and redo send nothing while the URL names a run, even before it has loaded", async () => {
+    signIn();
+    useStudioStore.setState((s) => ({ view: { ...s.view, replayRun: "run_fail" } }));
+    const res = await useStudioStore.getState().commitOps([{ opId: "x", type: "rename_workflow", workflowId: "wf-billing", name: "New" }], "rename");
+    expect(res).toMatchObject({ ok: false, error: REPLAY_COPY.readOnly });
+    await useStudioStore.getState().undoLastBatch();
+    await useStudioStore.getState().redoLastBatch();
+    expect(requests.filter((r) => r.method !== "GET")).toHaveLength(0);
+  });
+
+  it("on the page: an arrow move in the runs list then Backspace deletes nothing; Auto-Layout and Paste are refused", async () => {
+    signIn();
+    useStudioStore.getState().setWorkflowDrawer("runs");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WorkflowsPage workflowId={null} />
+      </QueryClientProvider>,
+    );
+    const option = await screen.findByRole("option", { name: /run_fail/ });
+    act(() => option.click());
+    await screen.findByTestId("run-replay-banner");
+    fireEvent.keyDown(option, { key: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "Backspace" });
+    fireEvent.keyDown(window, { key: "Delete" });
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+    expect((screen.getByTestId("workflow-autolayout-button") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("canvas-paste-button") as HTMLButtonElement).disabled).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(requests.filter((r) => r.method !== "GET")).toHaveLength(0);
+    expect(useStudioStore.getState().projectState?.workflows[0]?.nodes.map((n) => n.id)).toEqual(["trigger", "call", "charge"]);
+  });
+
+  it("Close and Exit replay put focus back on Runs; a run that failed to load can be picked again", async () => {
+    signIn();
+    useStudioStore.getState().setWorkflowDrawer("runs");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WorkflowsPage workflowId={null} />
+      </QueryClientProvider>,
+    );
+    const option = await screen.findByRole("option", { name: /run_fail/ });
+    act(() => option.click());
+    await screen.findByTestId("run-replay-banner");
+    act(() => screen.getByTestId("exit-run-replay-button").click());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("workflow-runs-button")));
+
+    // A run whose load failed: picking it again tries again.
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requests.push({ url, method: "GET", body: "" });
+      return url.includes("/runs/run_fail") ? json({ error: { code: "RUN_NOT_FOUND", message: "gone" } }, 404) : json({ runs: [run()] });
+    });
+    act(() => screen.getByRole("option", { name: /run_fail/ }).click());
+    await screen.findByTestId("run-replay-problem");
+    const before = requests.filter((r) => r.url.includes("/runs/run_fail")).length;
+    act(() => screen.getByRole("option", { name: /run_fail/ }).click());
+    await waitFor(() => expect(requests.filter((r) => r.url.includes("/runs/run_fail")).length).toBe(before + 1));
+
+    act(() => screen.getByTestId("runs-drawer-close").click());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("workflow-runs-button")));
   });
 });

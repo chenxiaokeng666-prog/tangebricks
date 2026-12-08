@@ -6,7 +6,7 @@ import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
 import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, invalidateEnvironmentsOnFrame } from "./data/environments.ts";
 import { applySandboxDeployFrame, invalidateDeployStateOnUpdate, invalidateSandboxOnFrame } from "./data/sandbox.ts";
-import { invalidateRunsOnFrame } from "./data/runs.ts";
+import { forgetSeenRuns, invalidateRunsOnFrame } from "./data/runs.ts";
 import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
 import { useStudioStore } from "./store.ts";
@@ -276,6 +276,7 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
 
     return () => {
       disposed = true;
+      forgetSeenRuns(activeProjectId);
       connection.socketGone();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) {

@@ -191,12 +191,17 @@ test.describe("Run History drawer, filtering, historical revision replay, and Ru
         display: cs.display,
         borderRadius: cs.borderRadius,
         backgroundImage: cs.backgroundImage,
+        boxShadow: cs.boxShadow,
+        elevated: el.classList.contains("elev-2"),
       };
     });
     expect(bannerStyles.display).toBe("flex");
     expect(Number.parseFloat(bannerStyles.borderRadius)).toBeGreaterThan(0);
-    // Story 9.8: the banner is a raised panel (an elevation token's surface), not a bare strip.
-    expect(bannerStyles.backgroundImage).not.toBe("none");
+    // Story 9.8: the banner is a raised panel on the elev-2 token (DESIGN.md Elevation): its gradient surface and its
+    // 1px ring at 11% white, not a bare strip.
+    expect(bannerStyles.elevated).toBe(true);
+    expect(bannerStyles.backgroundImage).toContain("linear-gradient");
+    expect(bannerStyles.boxShadow).toContain("rgba(255, 255, 255, 0.11) 0px 0px 0px 1px");
 
     await expect(page.getByTestId("run-replay-historical-rev-badge")).toBeVisible();
     await expect(page.getByTestId("canvas-node-step_audit_r1")).toBeVisible();

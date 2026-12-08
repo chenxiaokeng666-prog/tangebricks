@@ -84,15 +84,18 @@ export interface RunsDrawerProps {
   onTest: () => void;
   /** Why the workflow can't be tested now, if it can't (the empty state's action says so). */
   testDisabledReason: string | null;
+  /** After Close: focus goes back to the header's Runs button. */
+  onClose?: () => void;
 }
 
-export function RunsDrawer({ workflow, onTest, testDisabledReason }: RunsDrawerProps) {
+export function RunsDrawer({ workflow, onTest, testDisabledReason, onClose }: RunsDrawerProps) {
   const project = useStudioStore((s) => s.activeProjectId ?? "");
   const environment = useStudioStore((s) => s.view.environment);
   const status = useStudioStore((s) => s.view.runsStatus);
   const trigger = useStudioStore((s) => s.view.runsTrigger);
   const since = useStudioStore((s) => s.view.runsSince);
   const replayRun = useStudioStore((s) => s.view.replayRun);
+  const replayProblem = useStudioStore((s) => s.replayProblem);
   const setView = useStudioStore((s) => s.setView);
   const setWorkflowDrawer = useStudioStore((s) => s.setWorkflowDrawer);
   const startRunReplay = useStudioStore((s) => s.startRunReplay);
@@ -112,7 +115,8 @@ export function RunsDrawer({ workflow, onTest, testDisabledReason }: RunsDrawerP
   // A filter is how the list is viewed: it replaces the history entry (AD-2).
   const setFilter = (patch: Partial<StudioView>) => setView(patch, { replace: true });
   const pick = (id: string, how: ListSelectHow) => {
-    if (id === replayRun) return;
+    // The run already shown is not reloaded; one that failed to load is tried again.
+    if (id === replayRun && replayProblem?.runId !== id) return;
     void startRunReplay(id, undefined, null, how === "move" ? { replace: true } : undefined);
   };
 
@@ -132,7 +136,10 @@ export function RunsDrawer({ workflow, onTest, testDisabledReason }: RunsDrawerP
           iconOnly
           aria-label={RUNS_COPY.close}
           data-testid="runs-drawer-close"
-          onClick={() => setWorkflowDrawer(null)}
+          onClick={() => {
+            setWorkflowDrawer(null);
+            onClose?.();
+          }}
         />
       </div>
       <div className="flex min-w-0 flex-wrap items-end gap-3">

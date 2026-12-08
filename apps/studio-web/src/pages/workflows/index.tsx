@@ -1,11 +1,11 @@
 import { ClockIcon, FlowArrowIcon, HandTapIcon, LightningIcon, ListBulletsIcon, PlusIcon, QueueIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { WorkflowCanvasView } from "../../components/WorkflowCanvasView.tsx";
 import { REPLAY_COPY, RUNS_COPY, TRIGGER_CHOOSER_COPY, TRIGGER_KINDS, WORKFLOWS_COPY, WORKFLOW_TEST_COPY, triggerTagText } from "../../copy/workflows.ts";
 import type { TriggerKind } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
-import { useStudioStore } from "../../store.ts";
+import { replayLocked, useStudioStore } from "../../store.ts";
 import { DEFAULT_CATALOG, getPaletteCatalogItems, isTriggerNodeType } from "../../types.ts";
 import type { BlueprintState, PaletteNodeItem, WorkflowDefinition, WorkflowNode } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -140,10 +140,16 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const selectItem = useStudioStore((s) => s.selectItem);
   const edit = useCan("edit_blueprint");
   const runTests = useCan("run_tests");
-  const replaying = useStudioStore((s) => Boolean(s.activeReplayRun));
+  // Story 9.8 review: a replay is read-only from the moment the URL names it (loading, failed or shown).
+  const replaying = useStudioStore((s) => replayLocked(s));
   const runsOpen = useStudioStore((s) => s.runHistoryDrawerOpen && s.view.drawerTab === "runs");
   const replayShown = useStudioStore((s) => Boolean(s.activeReplayRun || s.replayLoading || s.replayProblem));
   const setWorkflowDrawer = useStudioStore((s) => s.setWorkflowDrawer);
+  // Closing the runs drawer or exiting a replay puts focus back on Runs (the control that opened them).
+  const runsButton = useRef<HTMLButtonElement>(null);
+  const focusRuns = () => requestAnimationFrame(() => runsButton.current?.focus());
+  // The runs drawer's empty state opens the header's Test popover (the workflow it was opened for).
+  const [testOpenFor, setTestOpenFor] = useState<string | null>(null);
   const catalog = useStudioStore((s) => s.catalog);
   const commitOps = useStudioStore((s) => s.commitOps);
   const isMutating = useStudioStore((s) => s.isMutating);
@@ -186,7 +192,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   // URL, steps, runs and pins stay with the workflow. Not for a viewer, during a replay or while comparing.
   const renameDisabledReason = !edit.allowed
     ? edit.reason
-    : replayed
+    : replaying
       ? WORKFLOWS_COPY.renameDuringReplay
       : canvasVisualDiff
         ? WORKFLOWS_COPY.renameDuringCompare
@@ -199,7 +205,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   // Story 9.5: a new workflow is one add_workflow op; it opens on its 'Choose a trigger' card.
   const newWorkflowDisabledReason = !edit.allowed
     ? edit.reason
-    : replayed
+    : replaying
       ? WORKFLOWS_COPY.newWorkflowDuringReplay
       : canvasVisualDiff
         ? WORKFLOWS_COPY.newWorkflowDuringCompare
@@ -223,7 +229,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const isTrigger = (type: string) => isTriggerNodeType(type, catalog, integrations);
   const triggerDisabledReason = !edit.allowed
     ? edit.reason
-    : replayed
+    : replaying
       ? TRIGGER_CHOOSER_COPY.duringReplay
       : canvasVisualDiff
         ? TRIGGER_CHOOSER_COPY.duringCompare
@@ -314,6 +320,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                       variant="ghost"
                       size="dense"
                       icon={ListBulletsIcon}
+                      ref={runsButton}
                       data-testid="workflow-runs-button"
                       aria-expanded={runsOpen}
                       onClick={() => setWorkflowDrawer(runsOpen ? null : "runs")}
@@ -321,7 +328,16 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                       {RUNS_COPY.button}
                     </Button>
                   }
-                  test={<WorkflowTest key={current.id} workflow={current} disabledReason={testDisabledReason(current)} onShowStep={showStepTest} />}
+                  test={
+                    <WorkflowTest
+                      key={current.id}
+                      workflow={current}
+                      disabledReason={testDisabledReason(current)}
+                      onShowStep={showStepTest}
+                      open={testOpenFor === current.id}
+                      onOpenChange={(next) => setTestOpenFor(next ? current.id : null)}
+                    />
+                  }
                 />
               ) : null
             }
@@ -339,7 +355,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                 />
               </div>
             )}
-            banner={replayShown ? <ReplayBanner /> : null}
+            banner={replayShown ? <ReplayBanner onExit={focusRuns} /> : null}
             emptyCanvas={
               current && !replayed && !canvasVisualDiff ? (
                 <section
@@ -359,11 +375,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
             }
           />
           {current && runsOpen ? (
-            <RunsDrawer
-              workflow={current}
-              testDisabledReason={testDisabledReason(current)}
-              onTest={() => document.querySelector<HTMLElement>('[data-testid="workflow-test-button"]')?.click()}
-            />
+            <RunsDrawer workflow={current} testDisabledReason={testDisabledReason(current)} onTest={() => setTestOpenFor(current.id)} onClose={focusRuns} />
           ) : null}
         </div>
       </InspectorLayout>

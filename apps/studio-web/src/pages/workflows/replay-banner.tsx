@@ -1,16 +1,12 @@
-import { ArrowCounterClockwiseIcon, ArrowSquareOutIcon, XIcon } from "@phosphor-icons/react";
-import { QueryClientContext } from "@tanstack/react-query";
-import { useContext, useState } from "react";
-import { describeError, errorText } from "../../copy/errors.ts";
+import { ArrowSquareOutIcon, XIcon } from "@phosphor-icons/react";
+import { errorText } from "../../copy/errors.ts";
 import { REPLAY_COPY, RUNS_COPY } from "../../copy/workflows.ts";
-import { useCan } from "../../data/permissions.ts";
-import { invalidateRuns } from "../../data/runs.ts";
 import { useStudioStore } from "../../store.ts";
 import { Button } from "../../ui/button.tsx";
-import { Callout } from "../../ui/callout.tsx";
+import { ErrorState } from "../../ui/error-state.tsx";
 import { Tag } from "../../ui/tag.tsx";
 import type { Status } from "../../ui/tag.tsx";
-import { rerunDisabledReason } from "./test-run.ts";
+import { RerunFromStep } from "./rerun.tsx";
 
 // Story 9.8 (R8; EXPERIENCE.md Workflows; the epic's 2026-12-07 decisions): the banner over a replayed run. It says
 // which run this is (its status, when, its revision, the step that failed), that the canvas is how the workflow was then
@@ -26,25 +22,32 @@ function startedAt(iso: string): string {
   return Number.isNaN(at.getTime()) ? iso : at.toLocaleString();
 }
 
-export function ReplayBanner() {
+export interface ReplayBannerProps {
+  /** After Exit replay: focus goes back to the header's Runs button. */
+  onExit?: () => void;
+}
+
+export function ReplayBanner({ onExit }: ReplayBannerProps = {}) {
   const replay = useStudioStore((s) => s.activeReplayRun);
   const loading = useStudioStore((s) => s.replayLoading);
   const problem = useStudioStore((s) => s.replayProblem);
   const currentRevision = useStudioStore((s) => s.currentRevision);
   const selection = useStudioStore((s) => s.selection);
-  const isRunningWorkflow = useStudioStore((s) => s.isRunningWorkflow);
-  const project = useStudioStore((s) => s.activeProjectId);
   const exitRunReplay = useStudioStore((s) => s.exitRunReplay);
   const startRunReplay = useStudioStore((s) => s.startRunReplay);
   const openRunInMonitor = useStudioStore((s) => s.openRunInMonitor);
-  const rerunFromNode = useStudioStore((s) => s.rerunFromNode);
-  const runGate = useCan("run_tests");
-  // Without a query client (a unit test rendering the page alone) there is no runs list to refresh.
-  const queryClient = useContext(QueryClientContext) ?? null;
-  const [rerunProblem, setRerunProblem] = useState<{ runId: string; text: string; details?: string } | null>(null);
 
   const exit = (
-    <Button variant="ghost" size="dense" icon={XIcon} data-testid="exit-run-replay-button" onClick={exitRunReplay}>
+    <Button
+      variant="ghost"
+      size="dense"
+      icon={XIcon}
+      data-testid="exit-run-replay-button"
+      onClick={() => {
+        exitRunReplay();
+        onExit?.();
+      }}
+    >
       {REPLAY_COPY.exit}
     </Button>
   );
@@ -52,18 +55,13 @@ export function ReplayBanner() {
   if (!replay && problem) {
     return (
       <div data-testid="run-replay-problem" className="flex min-w-0 flex-col gap-2">
-        <Callout
-          variant="danger"
-          title={REPLAY_COPY.problemTitle}
-          details={problem.code ? `${problem.code}: ${problem.message}` : problem.message}
-          action={{
-            label: REPLAY_COPY.retry,
-            icon: ArrowCounterClockwiseIcon,
-            onClick: () => void startRunReplay(problem.runId, undefined, null, { replace: true }),
-          }}
-        >
-          {errorText(problem.code)}
-        </Callout>
+        <p className="type-label text-text-primary">{REPLAY_COPY.problemTitle}</p>
+        <ErrorState
+          sentence={errorText(problem.code)}
+          retryLabel={REPLAY_COPY.retry}
+          onRetry={() => void startRunReplay(problem.runId, undefined, null, { replace: true })}
+          {...(problem.code ? { details: `${problem.code}: ${problem.message}` } : problem.message ? { details: problem.message } : {})}
+        />
         <span className="self-start">{exit}</span>
       </div>
     );
@@ -87,8 +85,6 @@ export function ReplayBanner() {
   const historical = replay.isHistoricalRevision || run.revision !== currentRevision;
   const step =
     selection?.kind === "node" && selection.workflowId === run.workflowId && workflow?.nodes.some((n) => n.id === selection.id) ? selection.id : null;
-  const rerunReason = rerunDisabledReason(runGate, run.triggerType === "test", isRunningWorkflow) ?? (step ? null : REPLAY_COPY.rerunPick);
-  const shownProblem = rerunProblem?.runId === run.runId ? rerunProblem : null;
 
   return (
     <section
@@ -110,27 +106,7 @@ export function ReplayBanner() {
           </span>
         ) : null}
         <span className="flex-1" />
-        <Button
-          size="dense"
-          icon={ArrowCounterClockwiseIcon}
-          data-testid="replay-banner-rerun"
-          disabled={rerunReason !== null}
-          disabledReason={rerunReason ?? ""}
-          loading={isRunningWorkflow && rerunReason === null}
-          onClick={async () => {
-            if (!step) return;
-            setRerunProblem(null);
-            const res = await rerunFromNode(run.runId, step, true);
-            if (res.ok) {
-              invalidateRuns(queryClient, project);
-              return;
-            }
-            const described = res.code ? { text: errorText(res.code), details: `${res.code}: ${res.error}` } : describeError(res.error);
-            setRerunProblem({ runId: run.runId, text: described.text, ...(described.details ? { details: described.details } : {}) });
-          }}
-        >
-          {step ? REPLAY_COPY.rerun(stepName(step)) : REPLAY_COPY.rerunNoStep}
-        </Button>
+        <RerunFromStep stepId={step} testId="replay-banner-rerun" errorTestId="replay-banner-rerun-error" />
         <Button
           variant="ghost"
           size="dense"
@@ -147,11 +123,6 @@ export function ReplayBanner() {
         <p data-testid="run-replay-historical-rev-badge" className="type-caption text-text-secondary">
           {REPLAY_COPY.historical(run.revision, currentRevision)}
         </p>
-      ) : null}
-      {shownProblem ? (
-        <div data-testid="replay-banner-rerun-error">
-          <Callout variant="danger" title={shownProblem.text} {...(shownProblem.details ? { details: shownProblem.details } : {})} />
-        </div>
       ) : null}
     </section>
   );

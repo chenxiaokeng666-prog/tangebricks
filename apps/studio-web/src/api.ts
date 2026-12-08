@@ -737,7 +737,7 @@ export interface RunHistoryPageResponse {
   hasMore: boolean;
 }
 
-export async function fetchProjectRuns(project: string, filters: RunHistoryFilterParams = {}): Promise<RunHistoryPageResponse> {
+export async function fetchProjectRuns(project: string, filters: RunHistoryFilterParams = {}, signal?: AbortSignal): Promise<RunHistoryPageResponse> {
   const search = new URLSearchParams();
   if (filters.env) search.set("env", filters.env);
   if (filters.workflowId && filters.workflowId !== "all") {
@@ -755,7 +755,10 @@ export async function fetchProjectRuns(project: string, filters: RunHistoryFilte
   if (filters.limit !== undefined) search.set("limit", String(filters.limit));
 
   const qs = search.toString();
-  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs${qs ? `?${qs}` : ""}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs${qs ? `?${qs}` : ""}`, {
+    credentials: "include",
+    ...(signal ? { signal } : {}),
+  });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
       error?: { code?: string; message?: string };

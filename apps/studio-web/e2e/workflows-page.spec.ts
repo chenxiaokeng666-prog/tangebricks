@@ -474,6 +474,26 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect.poll(() => param("step")).toBe("step_divide");
     await expect(page.getByTestId("node-telemetry-badge-step_divide")).toHaveAttribute("data-status", "failed");
     await expect(page.getByTestId("workflow-read-only")).toContainText("past run");
+
+    // An edit during the replay is refused: an arrow move in the runs list then Backspace, Delete on the selected
+    // step, Ctrl+Z and Ctrl+V send no change, and Auto-Layout is off. The step is still there.
+    const writes: string[] = [];
+    const onRequest = (req: { method(): string; url(): string }) => {
+      if (req.method() !== "GET" && /\/(ops|undo|redo)\b/.test(req.url())) writes.push(req.url());
+    };
+    page.on("request", onRequest);
+    await row.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Backspace");
+    await page.getByTestId("canvas-node-step_divide").click();
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(page.getByTestId("workflow-autolayout-button")).toBeDisabled();
+    await expect(page.getByTestId("canvas-node-step_divide")).toBeVisible();
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible();
+    page.off("request", onRequest);
+    expect(writes).toEqual([]);
     const bannerAxe = await new AxeBuilder({ page })
       .include("[data-testid=run-replay-banner]")
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -488,10 +508,11 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(page.getByTestId("node-telemetry-badge-step_divide")).toHaveAttribute("data-status", "failed");
     await expect(page.getByTestId("runs-drawer")).toBeVisible();
 
-    // Exit leaves the replay (a push), and Back returns to it.
+    // Exit leaves the replay (a push) and puts focus back on Runs, and Back returns to it.
     await page.getByTestId("exit-run-replay-button").click();
     await expect(page.getByTestId("run-replay-banner")).toHaveCount(0);
     await expect.poll(() => param("run")).toBeNull();
+    await expect(page.getByTestId("workflow-runs-button")).toBeFocused();
     await page.goBack();
     await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
 
@@ -502,6 +523,12 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect.poll(() => param("logRunId")).toBe(runId);
     await expect(page.getByTestId("logs-filter-run")).toHaveValue(runId);
     await expect(page.getByTestId("run-replay-banner")).toHaveCount(0);
+
+    // Back returns to the replay Open in Monitor left.
+    await page.goBack();
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => param("run")).toBe(runId);
+    await expect(page.getByTestId("node-telemetry-badge-step_divide")).toHaveAttribute("data-status", "failed");
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {
