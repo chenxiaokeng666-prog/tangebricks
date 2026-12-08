@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **npm publishing from a release tag (story 4.5).** Pushing a `v*` tag runs the new release workflow: after the
+  owner's approval in the `npm-publish` environment and `pnpm release:check`, `pnpm release:publish` publishes the 44
+  packages on the publish list to npm with provenance, in dependency order. It refuses a tag that differs from the
+  packages' version. A re-run skips versions npm already has with identical files. A brick whose content changed without
+  a version bump fails the publish. The first publish uses a 7-day bootstrap token; then `pnpm npm:trust -- --apply`
+  sets up trusted publishing on every package, the token is deleted, and the packages are set to require 2FA and
+  disallow tokens. See [RELEASING.md](RELEASING.md).
+- **Release candidates and release versions.** `v0.x.y-rc.N` tags are releases. `pnpm release:prepare` now stamps the
+  release's version into the ten release-version packages (sdk, telemetry, cli, create, mcp-server, assembler,
+  blueprint, runtime, core-nodes, gateway-adapters), which were still at `0.0.0`. `pnpm release` refuses while any of
+  them is not at the release's version (`--publish-dry-run` warns). A release candidate publishes them under `next`;
+  bricks keep their own versions, under `next` too while a first-party peer they name is a pre-release.
+- `node scripts/create-live.ts --from-npm <version>` runs the `npm create @tangebricks` live drill from the real npm
+  registry, with its own evidence file.
+
+### Changed
+
+- **Bricks name their first-party packages as peers.** Every `@tangebricks/*` runtime dependency of a brick (and
+  gateway-adapters' dependency on credit-wallet) is now a `peerDependency` (`workspace:^`, packed as `^<version>`), so
+  an app holds exactly one copy of each package and a mismatch fails at install. Apps made by `projectx eject` and
+  `npm create @tangebricks` pin the SDK and every first-party peer. A brick already on npm whose only change is a
+  first-party range that still accepts this release's versions is not republished. The published `package.json` drops
+  `devDependencies`.
+
 ### Fixed
 
 - **Studio API: intermittent HTTP 500s on Cloudflare Workers.** About 1 in 20 requests (sign-in, `/api/auth/me`, orgs,
