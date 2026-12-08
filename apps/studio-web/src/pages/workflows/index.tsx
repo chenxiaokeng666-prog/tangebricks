@@ -1,13 +1,14 @@
-import { ClockIcon, FlowArrowIcon, HandTapIcon, LightningIcon, PlusIcon, QueueIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
+import { ClockIcon, FlowArrowIcon, HandTapIcon, LightningIcon, ListBulletsIcon, PlusIcon, QueueIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useMemo } from "react";
 import { WorkflowCanvasView } from "../../components/WorkflowCanvasView.tsx";
-import { TRIGGER_CHOOSER_COPY, TRIGGER_KINDS, WORKFLOWS_COPY, WORKFLOW_TEST_COPY, triggerTagText } from "../../copy/workflows.ts";
+import { REPLAY_COPY, RUNS_COPY, TRIGGER_CHOOSER_COPY, TRIGGER_KINDS, WORKFLOWS_COPY, WORKFLOW_TEST_COPY, triggerTagText } from "../../copy/workflows.ts";
 import type { TriggerKind } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useStudioStore } from "../../store.ts";
 import { DEFAULT_CATALOG, getPaletteCatalogItems, isTriggerNodeType } from "../../types.ts";
 import type { BlueprintState, PaletteNodeItem, WorkflowDefinition, WorkflowNode } from "../../types.ts";
+import { Button } from "../../ui/button.tsx";
 import { TriggerChooser } from "../../ui/canvas/trigger-chooser.tsx";
 import type { TriggerChooserProps } from "../../ui/canvas/trigger-chooser.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
@@ -15,6 +16,8 @@ import { InspectorLayout } from "../../ui/inspector.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { WorkflowHeader } from "./header.tsx";
 import { useWorkflowInspector } from "./inspector.tsx";
+import { ReplayBanner } from "./replay-banner.tsx";
+import { RunsDrawer } from "./runs-drawer.tsx";
 import { triggerEventChoices, triggerStepOf, workflowTriggerKind } from "./step-face.ts";
 import { WorkflowTest } from "./test-run-popover.tsx";
 
@@ -24,6 +27,8 @@ import { WorkflowTest } from "./test-run-popover.tsx";
 // The page owns its states: loading, no workflows (teaching, with New workflow), and a workflow the URL names that does
 // not exist. The canvas itself is still the legacy WorkflowCanvasView, mounted here until the stories that replace its
 // pieces (palette, inspector, runs drawer, test panel, toolbar) land; it draws the steps with ui/canvas.
+// Story 9.8 (R8; AD-2): Runs in the header opens the runs drawer under the canvas (`?drawer=runs`); a picked run is
+// replayed on the canvas, read-only, under the replay banner (`?run=`), so a reload or Back keeps both.
 
 /** The workflows the canvas can show: the project's, or while comparing, the compared state's plus the removed ones. */
 function canvasWorkflows(projectState: BlueprintState | null, diff: { fromState: BlueprintState; toState: BlueprintState } | null): WorkflowDefinition[] {
@@ -136,6 +141,9 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const edit = useCan("edit_blueprint");
   const runTests = useCan("run_tests");
   const replaying = useStudioStore((s) => Boolean(s.activeReplayRun));
+  const runsOpen = useStudioStore((s) => s.runHistoryDrawerOpen && s.view.drawerTab === "runs");
+  const replayShown = useStudioStore((s) => Boolean(s.activeReplayRun || s.replayLoading || s.replayProblem));
+  const setWorkflowDrawer = useStudioStore((s) => s.setWorkflowDrawer);
   const catalog = useStudioStore((s) => s.catalog);
   const commitOps = useStudioStore((s) => s.commitOps);
   const isMutating = useStudioStore((s) => s.isMutating);
@@ -293,7 +301,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                   current={current}
                   triggerKind={workflowTriggerKind(current, (type) => isTriggerNodeType(type, catalog, projectState?.integrations))}
                   syncStatus={syncStatus}
-                  readOnlyReason={edit.allowed ? null : edit.reason}
+                  readOnlyReason={edit.allowed ? (replaying ? REPLAY_COPY.readOnly : null) : edit.reason}
                   onSelect={open}
                   onRename={rename}
                   renameDisabledReason={renameDisabledReason}
@@ -301,6 +309,18 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                   onNewWorkflow={() => void createWorkflow()}
                   newWorkflowDisabledReason={newWorkflowDisabledReason}
                   triggerChooser={triggerDisabledReason ? null : triggerChooser(current)}
+                  runs={
+                    <Button
+                      variant="ghost"
+                      size="dense"
+                      icon={ListBulletsIcon}
+                      data-testid="workflow-runs-button"
+                      aria-expanded={runsOpen}
+                      onClick={() => setWorkflowDrawer(runsOpen ? null : "runs")}
+                    >
+                      {RUNS_COPY.button}
+                    </Button>
+                  }
                   test={<WorkflowTest key={current.id} workflow={current} disabledReason={testDisabledReason(current)} onShowStep={showStepTest} />}
                 />
               ) : null
@@ -319,6 +339,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                 />
               </div>
             )}
+            banner={replayShown ? <ReplayBanner /> : null}
             emptyCanvas={
               current && !replayed && !canvasVisualDiff ? (
                 <section
@@ -337,6 +358,13 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
               ) : null
             }
           />
+          {current && runsOpen ? (
+            <RunsDrawer
+              workflow={current}
+              testDisabledReason={testDisabledReason(current)}
+              onTest={() => document.querySelector<HTMLElement>('[data-testid="workflow-test-button"]')?.click()}
+            />
+          ) : null}
         </div>
       </InspectorLayout>
       {guard}

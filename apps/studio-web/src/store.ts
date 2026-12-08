@@ -7,7 +7,6 @@ import {
   fetchProjectProposals,
   fetchProjectRevisionState,
   fetchProjectRunDetail,
-  fetchProjectRuns,
   fetchProjectSecrets,
   fetchWorkflowPins,
   StudioApiError,
@@ -23,7 +22,6 @@ import type {
   ActivityFeedEventPayload,
   CommitOpsError,
   PinnedNodeOutputRecord,
-  RunHistoryFilterParams,
   RunHistoryItem,
   RunNodeTestStepInput,
   RunReplayDetailResponse,
@@ -129,16 +127,6 @@ export interface NodeLiveTelemetryState {
   errorStack?: string | null;
   runStatus?: "queued" | "running" | "succeeded" | "failed";
   timestamp: string;
-}
-
-interface StudioRunsFilterState {
-  env: "preview" | "production";
-  workflowId: string;
-  status: string;
-  trigger: string;
-  timeRange: string;
-  from: string;
-  to: string;
 }
 
 interface ActiveRunReplayState {
@@ -258,11 +246,14 @@ export interface StudioState {
   lastTelemetryCursor: number;
   isRunningWorkflow: boolean;
   prefersReducedMotion: boolean;
-  runsList: RunHistoryItem[];
-  runsFilters: StudioRunsFilterState;
   runHistoryDrawerOpen: boolean;
-  isLoadingRuns: boolean;
   activeReplayRun: ActiveRunReplayState | null;
+  /**
+   * Story 9.8: the run the URL's `run=` names while its detail loads, and why it could not be shown (the code is kept,
+   * the page says it in words, AD-10). A replay that fails to load never shows a made-up run.
+   */
+  replayLoading: string | null;
+  replayProblem: { runId: string; code: string | null; message: string } | null;
   proposals: ProposalRecord[];
   /** The project `proposals` was loaded for (null before the first load): an id the URL names is judged against it. */
   proposalsProject: string | null;
@@ -340,16 +331,22 @@ export interface StudioState {
     useCurrentDraftRev?: boolean,
   ) => Promise<{ ok: true; response: WorkflowRunApiResponse } | { ok: false; error: string; code?: string }>;
 
-  setRunHistoryDrawerOpen: (open: boolean) => void;
-  toggleRunHistoryDrawer: () => void;
-  setRunsFilters: (patch: Partial<StudioRunsFilterState>) => void;
-  loadProjectRuns: (overrideFilters?: Partial<StudioRunsFilterState>) => Promise<RunHistoryItem[]>;
+  /** Story 9.8: opens the Workflows page's runs drawer or its logs drawer (the Monitor stand-in), or closes it (push). */
+  setWorkflowDrawer: (tab: "runs" | "logs" | null) => void;
+  /**
+   * Replays a run on the canvas (story 9.8: its URL is `/workflows/<workflow>?run=<id>&step=<step>`). A push, or a
+   * replace for `move` (arrow keys in the runs drawer). Wallet ledger and log entries reach a replay through it too.
+   */
   startRunReplay: (
     runId: string,
     env?: "preview" | "production",
     targetNodeId?: string | null,
-  ) => Promise<{ ok: true; detail: ActiveRunReplayState } | { ok: false; error: string }>;
+    options?: StudioNavigateOptions,
+  ) => Promise<{ ok: true; detail: ActiveRunReplayState } | { ok: false; error: string; code?: string }>;
+  /** Leaves the replay (a push, so Back returns to it). */
   exitRunReplay: () => void;
+  /** Story 9.8: leaves the replay for the Monitor stand-in (the logs drawer) filtered to the run (a push). */
+  openRunInMonitor: (run: { runId: string; workflowId: string }) => void;
 
   setStepTestResult: (workflowId: string, nodeId: string, result: TestStepResponse) => void;
   runTestStep: (
@@ -543,19 +540,10 @@ const BASE_STATE = {
   lastTelemetryCursor: 0,
   isRunningWorkflow: false,
   prefersReducedMotion: false,
-  runsList: [] as RunHistoryItem[],
-  runsFilters: {
-    env: "preview" as const,
-    workflowId: "all",
-    status: "all",
-    trigger: "all",
-    timeRange: "all",
-    from: "",
-    to: "",
-  } as StudioRunsFilterState,
   runHistoryDrawerOpen: false,
-  isLoadingRuns: false,
   activeReplayRun: null as ActiveRunReplayState | null,
+  replayLoading: null as string | null,
+  replayProblem: null as { runId: string; code: string | null; message: string } | null,
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
   activeProposalId: null as string | null,
@@ -654,6 +642,85 @@ function openRequestedProposal(): void {
   state.startProposalReview(requested, state.activeNav, { replace: true });
 }
 
+/** Story 9.8: the environment runs are read in: the page's, with Sandbox runs read from Preview. */
+function runsEnvironment(view: StudioView): "preview" | "production" {
+  return view.environment === "production" ? "production" : "preview";
+}
+
+/**
+ * Story 9.8: loads the run the URL's `run=` names and shows it on the canvas, read-only. The URL is the source: an answer
+ * for a run the URL no longer names is dropped. Once it lands, the path is corrected to the run's workflow and the
+ * selected step (the URL's step when it is one of the run's workflow, else `targetNodeId`, the failed step, the last step
+ * that ran, the first step), with a replace. A run that cannot be loaded leaves `replayProblem`, never a made-up run.
+ */
+async function loadRunReplay(
+  runId: string,
+  targetNodeId: string | null,
+): Promise<{ ok: true; detail: ActiveRunReplayState } | { ok: false; error: string; code?: string }> {
+  const epoch = sessionOf();
+  const state = useStudioStore.getState();
+  const project = state.activeProjectId ?? state.projectState?.project;
+  if (!project) return { ok: false, error: "No active project selected" };
+  const stillWanted = () => {
+    const now = useStudioStore.getState();
+    return !ended(epoch) && now.activeProjectId === project && now.view.replayRun === runId;
+  };
+  useStudioStore.setState({ replayLoading: runId, replayProblem: null });
+  try {
+    const detail: RunReplayDetailResponse = await fetchProjectRunDetail(project, runId, runsEnvironment(state.view));
+    if (!stillWanted()) return { ok: false, error: SIGNED_OUT };
+    const now = useStudioStore.getState();
+    const nodeMap: Record<string, NodeLiveTelemetryState> = {};
+    for (const ev of detail.stepEvents ?? []) {
+      nodeMap[ev.nodeId] = {
+        runId: ev.runId,
+        workflowId: ev.workflowId,
+        revision: ev.revision,
+        nodeId: ev.nodeId,
+        status: ev.status,
+        durationMs: ev.durationMs,
+        retries: ev.retries ?? 0,
+        inputPreview: ev.inputPreview,
+        outputPreview: ev.outputPreview,
+        errorStack: ev.errorStack ?? null,
+        runStatus: detail.run.status,
+        timestamp: ev.createdAt,
+      };
+    }
+    const activeReplayRun: ActiveRunReplayState = {
+      run: detail.run,
+      stepEvents: detail.stepEvents ?? [],
+      nodeMap,
+      currentRevision: detail.currentRevision ?? now.currentRevision,
+      historicalRevision: detail.historicalRevision ?? detail.run.revision,
+      isHistoricalRevision: detail.isHistoricalRevision ?? detail.run.revision !== now.currentRevision,
+      historicalState: detail.historicalState ?? now.projectState ?? createEmptyBlueprint(project),
+      historicalWorkflow: detail.historicalWorkflow,
+    };
+    const workflowId = detail.run.workflowId;
+    const steps = detail.historicalWorkflow?.nodes ?? [];
+    const urlStep =
+      now.selection?.kind === "node" && now.selection.workflowId === workflowId && steps.some((n) => n.id === now.selection?.id) ? now.selection.id : null;
+    const stepId = urlStep ?? targetNodeId ?? detail.run.failedNodeId ?? detail.stepEvents?.[detail.stepEvents.length - 1]?.nodeId ?? steps[0]?.id ?? null;
+    useStudioStore.setState({
+      activeReplayRun,
+      replayLoading: null,
+      activeWorkflowId: workflowId,
+      rightDockOpen: true,
+      selection: stepId ? { kind: "node", id: stepId, workflowId } : { kind: "workflow", id: workflowId },
+      liveAnnouncement: `Replaying run ${runId} at r${detail.run.revision}`,
+    });
+    navigate({ replace: true });
+    return { ok: true, detail: activeReplayRun };
+  } catch (err) {
+    if (!stillWanted()) return { ok: false, error: SIGNED_OUT };
+    const code = err instanceof StudioApiError ? err.code : null;
+    const message = err instanceof Error ? err.message : String(err);
+    useStudioStore.setState({ replayLoading: null, activeReplayRun: null, replayProblem: { runId, code, message } });
+    return { ok: false, error: message, ...(code ? { code } : {}) };
+  }
+}
+
 /** What a project switch clears: the open review and the page's view belong to the project they were opened on. */
 const PROJECT_SCOPED_RESET = {
   view: DEFAULT_VIEW,
@@ -670,6 +737,10 @@ const PROJECT_SCOPED_RESET = {
   lastTestRunByWorkflow: {} as Record<string, WorkflowRunApiResponse>,
   testPayloadByWorkflow: {} as Record<string, string>,
   testRunSettingsByWorkflow: {} as Record<string, Record<string, string>>,
+  // Story 9.8: a replayed run is the project's it came from.
+  activeReplayRun: null as ActiveRunReplayState | null,
+  replayLoading: null as string | null,
+  replayProblem: null as { runId: string; code: string | null; message: string } | null,
 } satisfies Partial<StudioState>;
 
 /**
@@ -729,6 +800,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const drawerOpen = route.search.drawer === "runs" || route.search.drawer === "logs";
       if (drawerOpen !== state.runHistoryDrawerOpen) patch.runHistoryDrawerOpen = drawerOpen;
     }
+    // Story 9.8: the replayed run is the Workflows page's `run=`; without it (or on another page) there is no replay.
+    const replayRun = route.nav === "workflows" ? view.replayRun : "";
+    if (route.nav !== "workflows" && view.replayRun) patch.view = { ...view, replayRun: "" };
+    const replayShown = projectChanged ? null : (state.activeReplayRun?.run.runId ?? null);
+    const replayPending = projectChanged ? null : state.replayLoading;
+    const replayFailed = projectChanged ? null : (state.replayProblem?.runId ?? null);
+    const loadReplay = Boolean(replayRun) && replayRun !== replayShown && replayRun !== replayPending && replayRun !== replayFailed;
+    if (!replayRun && (state.activeReplayRun || state.replayLoading || state.replayProblem)) {
+      Object.assign(patch, { activeReplayRun: null, replayLoading: null, replayProblem: null });
+    }
+    if (replayRun && replayShown && replayShown !== replayRun) patch.activeReplayRun = null;
     const proposal = route.search.proposal ?? null;
     const activeProposalId = projectChanged ? null : state.activeProposalId;
     const requestedProposalId = projectChanged ? null : state.requestedProposalId;
@@ -743,6 +825,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (Object.keys(patch).length > 0) set(patch);
     // A proposal the URL names opens as soon as it is known; opened from the URL, it keeps the page the URL names.
     if (proposal) openRequestedProposal();
+    if (loadReplay) void loadRunReplay(replayRun, null);
   },
 
   setView: (patch, options) => {
@@ -1065,32 +1148,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const response = await rerunWorkflowFromNode(project, runId, {
         fromNodeId,
         useCurrentDraftRev,
-        env: state.runsFilters.env,
+        env: runsEnvironment(state.view),
       });
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       if (Array.isArray(response.stepEvents) && response.stepEvents.length > 0) {
         get().reconcileTelemetryEvents(response.stepEvents);
       }
-      const failedNodeId = Object.keys(response.failed ?? {})[0] ?? response.stepEvents?.find((e) => e.status === "failed")?.nodeId ?? null;
       const newStatus = response.runStatus ?? response.status;
-      const summaryItem: RunHistoryItem = {
-        runId: response.runId,
-        workflowId: response.workflowId,
-        revision: response.revision,
-        triggerType: response.triggerType ?? "manual",
-        workspaceId: response.workspaceId ?? "ws_default",
-        status: newStatus,
-        durationMs: response.durationMs,
-        retries: 0,
-        retryOfRunId: runId,
-        startedAt: response.stepEvents?.[0]?.createdAt ?? new Date().toISOString(),
-        endedAt: new Date().toISOString(),
-        failedNodeId,
-        stepCount: new Set((response.stepEvents ?? []).map((e) => e.nodeId)).size,
-      };
 
       set((prev) => {
-        const updatedRuns = prev.runsList.map((r) => (r.runId === runId && newStatus === "succeeded" ? { ...r, resolvedByRunId: response.runId } : r));
         const nextReplayRun =
           prev.activeReplayRun && prev.activeReplayRun.run.runId === runId && newStatus === "succeeded"
             ? {
@@ -1103,7 +1169,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             : prev.activeReplayRun;
         return {
           isRunningWorkflow: false,
-          runsList: [summaryItem, ...updatedRuns.filter((r) => r.runId !== summaryItem.runId)],
           activeReplayRun: nextReplayRun,
           liveAnnouncement: newStatus === "succeeded" ? `Re-run from ${fromNodeId} succeeded (${response.runId}).` : `Re-run from ${fromNodeId} failed.`,
         };
@@ -1270,211 +1335,56 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setPrefersReducedMotion: (reduced) => set({ prefersReducedMotion: reduced }),
 
-  setRunHistoryDrawerOpen: (open) => {
-    set({ runHistoryDrawerOpen: open });
+  setWorkflowDrawer: (tab) => {
+    set((state) => ({
+      runHistoryDrawerOpen: tab !== null,
+      ...(tab ? { view: { ...state.view, drawerTab: tab } } : {}),
+    }));
     navigate();
   },
 
-  toggleRunHistoryDrawer: () => {
-    set((prev) => ({ runHistoryDrawerOpen: !prev.runHistoryDrawerOpen }));
-    navigate();
-  },
-
-  setRunsFilters: (patch) =>
-    set((prev) => {
-      const nextFilters: StudioRunsFilterState = {
-        ...prev.runsFilters,
-        ...patch,
-      };
-      if (patch.timeRange !== undefined) {
-        const now = Date.now();
-        if (patch.timeRange === "1h") {
-          nextFilters.from = new Date(now - 3_600_000).toISOString();
-          nextFilters.to = "";
-        } else if (patch.timeRange === "24h") {
-          nextFilters.from = new Date(now - 86_400_000).toISOString();
-          nextFilters.to = "";
-        } else if (patch.timeRange === "7d") {
-          nextFilters.from = new Date(now - 7 * 86_400_000).toISOString();
-          nextFilters.to = "";
-        } else if (patch.timeRange === "14d") {
-          nextFilters.from = new Date(now - 14 * 86_400_000).toISOString();
-          nextFilters.to = "";
-        } else if (patch.timeRange === "all") {
-          nextFilters.from = "";
-          nextFilters.to = "";
-        }
-      }
-      return { runsFilters: nextFilters };
-    }),
-
-  loadProjectRuns: async (overrideFilters) => {
-    const epoch = sessionOf();
+  startRunReplay: async (runId, env, targetNodeId, options) => {
     const state = get();
-    const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
-    const mergedFilters: StudioRunsFilterState = {
-      ...state.runsFilters,
-      ...overrideFilters,
-    };
-    if (overrideFilters) {
-      set({ runsFilters: mergedFilters, isLoadingRuns: true });
-    } else {
-      set({ isLoadingRuns: true });
-    }
-    try {
-      const params: RunHistoryFilterParams = {
-        env: mergedFilters.env,
-        ...(mergedFilters.workflowId !== "all" ? { workflowId: mergedFilters.workflowId } : {}),
-        ...(mergedFilters.status !== "all" ? { status: mergedFilters.status } : {}),
-        ...(mergedFilters.trigger !== "all" ? { trigger: mergedFilters.trigger } : {}),
-        ...(mergedFilters.from ? { from: mergedFilters.from } : {}),
-        ...(mergedFilters.to ? { to: mergedFilters.to } : {}),
-      };
-      const page = await fetchProjectRuns(project, params);
-      if (ended(epoch)) return [];
-      set({ runsList: page.runs ?? [], isLoadingRuns: false });
-      return page.runs ?? [];
-    } catch {
-      if (ended(epoch)) return [];
-      set({ isLoadingRuns: false });
-      return get().runsList;
-    }
-  },
-
-  startRunReplay: async (runId, env, targetNodeId) => {
-    const epoch = sessionOf();
-    const state = get();
-    const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
-    const targetEnv = env ?? state.runsFilters.env ?? "preview";
-    try {
-      const detail: RunReplayDetailResponse = await fetchProjectRunDetail(project, runId, targetEnv);
-      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
-      const nodeMap: Record<string, NodeLiveTelemetryState> = {};
-      for (const ev of detail.stepEvents ?? []) {
-        nodeMap[ev.nodeId] = {
-          runId: ev.runId,
-          workflowId: ev.workflowId,
-          revision: ev.revision,
-          nodeId: ev.nodeId,
-          status: ev.status,
-          durationMs: ev.durationMs,
-          retries: ev.retries ?? 0,
-          inputPreview: ev.inputPreview,
-          outputPreview: ev.outputPreview,
-          errorStack: ev.errorStack ?? null,
-          runStatus: detail.run.status,
-          timestamp: ev.createdAt,
-        };
-      }
-      const activeReplayRun: ActiveRunReplayState = {
-        run: detail.run,
-        stepEvents: detail.stepEvents ?? [],
-        nodeMap,
-        currentRevision: detail.currentRevision ?? state.currentRevision,
-        historicalRevision: detail.historicalRevision ?? detail.run.revision,
-        isHistoricalRevision: detail.isHistoricalRevision ?? detail.run.revision !== state.currentRevision,
-        historicalState: detail.historicalState ?? state.projectState ?? createEmptyBlueprint(project),
-        historicalWorkflow: detail.historicalWorkflow,
-      };
-      const targetSelectNodeId =
-        targetNodeId ?? detail.run.failedNodeId ?? detail.stepEvents?.[detail.stepEvents.length - 1]?.nodeId ?? detail.historicalWorkflow?.nodes[0]?.id ?? null;
-
-      set({
-        activeReplayRun,
-        runHistoryDrawerOpen: true,
-        activeNav: "workflows",
-        activeWorkflowId: detail.run.workflowId,
-        rightDockOpen: true,
-        ...(targetSelectNodeId
-          ? {
-              selection: {
-                kind: "node",
-                id: targetSelectNodeId,
-                workflowId: detail.run.workflowId,
-              },
-            }
-          : {}),
-        liveAnnouncement: `Entered Run Replay for ${runId} at r${detail.run.revision}`,
-      });
-      navigate();
-      return { ok: true, detail: activeReplayRun };
-    } catch {
-      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
-      const fallbackWf =
-        state.projectState?.workflows.find((w) => (targetNodeId && w.nodes.some((n) => n.id === targetNodeId)) || w.id === state.activeWorkflowId) ??
-        state.projectState?.workflows[0] ??
-        null;
-      const fallbackWfId = fallbackWf?.id ?? state.activeWorkflowId ?? "wf-billing";
-      const selectedNode = targetNodeId ?? fallbackWf?.nodes[0]?.id ?? "node-trigger";
-      const nowIso = new Date().toISOString();
-      const fallbackRun: RunHistoryItem = {
-        runId,
-        workflowId: fallbackWfId,
-        revision: state.currentRevision,
-        triggerType: "manual",
-        workspaceId: "workspace_A",
-        status: "succeeded",
-        durationMs: 42,
-        retries: 0,
-        startedAt: nowIso,
-        endedAt: nowIso,
-        failedNodeId: null,
-        stepCount: fallbackWf?.nodes.length ?? 1,
-      };
-      const nodeMap: Record<string, NodeLiveTelemetryState> = {};
-      if (selectedNode) {
-        nodeMap[selectedNode] = {
-          runId,
-          workflowId: fallbackWfId,
-          revision: state.currentRevision,
-          nodeId: selectedNode,
-          status: "succeeded",
-          durationMs: 42,
-          retries: 0,
-          inputPreview: "{}",
-          outputPreview: "{}",
-          errorStack: null,
-          runStatus: "succeeded",
-          timestamp: nowIso,
-        };
-      }
-      const activeReplayRun: ActiveRunReplayState = {
-        run: fallbackRun,
-        stepEvents: [],
-        nodeMap,
-        currentRevision: state.currentRevision,
-        historicalRevision: state.currentRevision,
-        isHistoricalRevision: false,
-        historicalState: state.projectState ?? createEmptyBlueprint(project),
-        historicalWorkflow: fallbackWf,
-      };
-      set({
-        activeReplayRun,
-        runHistoryDrawerOpen: true,
-        activeNav: "workflows",
-        activeWorkflowId: fallbackWfId,
-        rightDockOpen: true,
-        ...(selectedNode
-          ? {
-              selection: {
-                kind: "node",
-                id: selectedNode,
-                workflowId: fallbackWfId,
-              },
-            }
-          : {}),
-        liveAnnouncement: `Entered Run Replay for ${runId} at r${state.currentRevision}`,
-      });
-      navigate();
-      return { ok: true, detail: activeReplayRun };
-    }
-  },
-
-  exitRunReplay: () =>
+    // A run from another page (the wallet ledger, a log entry) opens the Workflows page in that run's environment.
+    const environment = env && env !== runsEnvironment(state.view) ? env : null;
     set({
+      activeNav: "workflows",
+      view: { ...state.view, replayRun: runId, ...(environment ? { environment } : {}) },
+      ...(state.activeReplayRun?.run.runId === runId ? {} : { activeReplayRun: null }),
+      // Marked as loading before the URL changes, so the route does not start a second load of the same run.
+      replayLoading: runId,
+      replayProblem: null,
+    });
+    navigate(options);
+    return loadRunReplay(runId, targetNodeId ?? null);
+  },
+
+  exitRunReplay: () => {
+    set((state) => ({
       activeReplayRun: null,
-      liveAnnouncement: "Exited Run Replay mode",
-    }),
+      replayLoading: null,
+      replayProblem: null,
+      view: { ...state.view, replayRun: "" },
+      liveAnnouncement: "Left the replay",
+    }));
+    navigate();
+  },
+
+  openRunInMonitor: (run) => {
+    set((state) => ({
+      activeReplayRun: null,
+      replayLoading: null,
+      replayProblem: null,
+      runHistoryDrawerOpen: true,
+      view: {
+        ...state.view,
+        replayRun: "",
+        drawerTab: "logs",
+        logFilters: { ...DEFAULT_VIEW.logFilters, env: runsEnvironment(state.view), workflowId: run.workflowId, runId: run.runId },
+      },
+    }));
+    navigate();
+  },
 
   executeWorkflowTestRun: async (workflowId, body = {}) => {
     const epoch = sessionOf();
@@ -1535,21 +1445,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (Array.isArray(response.stepEvents) && response.stepEvents.length > 0) {
         get().reconcileTelemetryEvents(response.stepEvents);
       }
-      const failedNodeId = Object.keys(response.failed ?? {})[0] ?? response.stepEvents?.find((e) => e.status === "failed")?.nodeId ?? null;
-      const summaryItem: RunHistoryItem = {
-        runId: response.runId,
-        workflowId: response.workflowId,
-        revision: response.revision,
-        triggerType: response.triggerType ?? "manual",
-        workspaceId: response.workspaceId ?? "ws_default",
-        status: response.runStatus ?? response.status,
-        durationMs: response.durationMs,
-        retries: 0,
-        startedAt: response.stepEvents?.[0]?.createdAt ?? new Date().toISOString(),
-        endedAt: new Date().toISOString(),
-        failedNodeId,
-        stepCount: new Set((response.stepEvents ?? []).map((e) => e.nodeId)).size,
-      };
       // Story 9.7: a test run is the newest result for each of its steps, so their older step tests give way to it.
       const isTest = response.mode === "test" || effectiveBody.mode === "test";
       const stepIds = new Set((wf?.nodes ?? []).map((n) => n.id));
@@ -1560,7 +1455,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
       set((prev) => ({
         isRunningWorkflow: false,
-        runsList: [summaryItem, ...prev.runsList.filter((r) => r.runId !== summaryItem.runId)],
         ...(isTest
           ? {
               lastTestRunByWorkflow: { ...prev.lastTestRunByWorkflow, [workflowId]: response },

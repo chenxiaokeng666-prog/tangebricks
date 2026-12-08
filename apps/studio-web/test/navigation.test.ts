@@ -14,6 +14,7 @@ import {
   pageSearchSchema,
   registerStudioNavigator,
   canonicalPath,
+  correctWorkflowsSearch,
   sameSearch,
   signInSearchSchema,
   viewFromSearch,
@@ -167,6 +168,65 @@ describe("the URL of the store's state", () => {
     expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
       "/p/acme-saas/workflows?drawer=logs&logEnv=production&logLevel=warn&logQ=timeout",
     );
+  });
+});
+
+describe("story 9.8: the runs drawer and the replayed run", () => {
+  const runsView = {
+    ...DEFAULT_VIEW,
+    drawerTab: "runs" as const,
+    replayRun: "run_7",
+    runsStatus: "failed" as const,
+    runsTrigger: "webhook" as const,
+    runsSince: "24h" as const,
+  };
+
+  it("writes the replayed run, and the drawer's filters only while the runs drawer is open", () => {
+    const replaying = { activeNav: "workflows" as const, selection: { kind: "node" as const, id: "charge", workflowId: "wf-billing" } };
+    expect(hrefForState(navState({ ...replaying, view: runsView, runHistoryDrawerOpen: true }))).toBe(
+      "/p/acme-saas/workflows/wf-billing?step=charge&drawer=runs&run=run_7&runStatus=failed&runTrigger=webhook&runSince=24h",
+    );
+    // Closed, or showing the logs: no dead filter params; the replay stays.
+    expect(hrefForState(navState({ ...replaying, view: runsView, runHistoryDrawerOpen: false }))).toBe(
+      "/p/acme-saas/workflows/wf-billing?step=charge&run=run_7",
+    );
+    expect(hrefForState(navState({ ...replaying, view: { ...runsView, drawerTab: "logs" }, runHistoryDrawerOpen: true }))).toBe(
+      "/p/acme-saas/workflows/wf-billing?step=charge&drawer=logs&run=run_7",
+    );
+    // Another page never carries them.
+    expect(hrefForState(navState({ activeNav: "history", view: runsView, runHistoryDrawerOpen: true }))).toBe("/p/acme-saas/history");
+  });
+
+  it("round-trips the drawer's search, and drops filters without the runs drawer and unknown values", () => {
+    const search = workflowsSearchSchema.parse({ drawer: "runs", run: "run_7", runStatus: "failed", runTrigger: "brick-event", runSince: "7d" });
+    const view = viewFromSearch("workflows", search, DEFAULT_VIEW);
+    expect(view).toMatchObject({ replayRun: "run_7", runsStatus: "failed", runsTrigger: "brick-event", runsSince: "7d" });
+    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
+      "/p/acme-saas/workflows?drawer=runs&run=run_7&runStatus=failed&runTrigger=brick-event&runSince=7d",
+    );
+    expect(workflowsSearchSchema.parse({ runStatus: "sideways", runSince: "1y", runTrigger: "fax" })).toMatchObject({
+      runStatus: undefined,
+      runSince: undefined,
+      runTrigger: undefined,
+    });
+    expect(viewFromSearch("workflows", workflowsSearchSchema.parse({ drawer: "logs", runStatus: "failed" }), DEFAULT_VIEW).runsStatus).toBe("");
+  });
+
+  it("corrects a link whose filters have no runs drawer, with a replace", () => {
+    const thrown = (() => {
+      try {
+        correctWorkflowsSearch({ location: { pathname: "/p/acme-saas/workflows/wf-billing", search: { drawer: "logs", runStatus: "failed", run: "run_7" } } });
+      } catch (redirect) {
+        return redirect as { options?: { href?: string; replace?: boolean }; href?: string; replace?: boolean };
+      }
+      return null;
+    })();
+    expect(thrown).not.toBeNull();
+    const target = thrown?.options ?? thrown;
+    expect(target?.href).toBe("/p/acme-saas/workflows/wf-billing?drawer=logs&run=run_7");
+    expect(target?.replace).toBe(true);
+    // A canonical link passes.
+    expect(() => correctWorkflowsSearch({ location: { pathname: "/p/acme-saas/workflows", search: { drawer: "runs", runStatus: "failed" } } })).not.toThrow();
   });
 });
 

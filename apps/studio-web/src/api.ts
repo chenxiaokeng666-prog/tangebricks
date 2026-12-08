@@ -758,10 +758,15 @@ export async function fetchProjectRuns(project: string, filters: RunHistoryFilte
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/runs${qs ? `?${qs}` : ""}`, { credentials: "include" });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: { code?: string; message?: string };
       message?: string;
     } | null;
-    throw new Error(errBody?.error?.message ?? errBody?.message ?? `Failed to load run history (${res.status})`);
+    // Story 9.8: the code is kept, so the runs drawer says what happened in plain words (AD-10).
+    throw new StudioApiError(
+      res.status,
+      errBody?.error?.code ?? "REQUEST_FAILED",
+      errBody?.error?.message ?? errBody?.message ?? `Failed to load run history (${res.status})`,
+    );
   }
   return (await res.json()) as RunHistoryPageResponse;
 }
@@ -784,10 +789,14 @@ export async function fetchProjectRunDetail(project: string, runId: string, env:
   });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: { code?: string; message?: string };
       message?: string;
     } | null;
-    throw new Error(errBody?.error?.message ?? errBody?.message ?? `Failed to load run replay detail (${res.status})`);
+    throw new StudioApiError(
+      res.status,
+      errBody?.error?.code ?? "REQUEST_FAILED",
+      errBody?.error?.message ?? errBody?.message ?? `Failed to load run replay detail (${res.status})`,
+    );
   }
   return (await res.json()) as RunReplayDetailResponse;
 }

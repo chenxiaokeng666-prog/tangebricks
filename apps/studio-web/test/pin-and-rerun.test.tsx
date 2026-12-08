@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -313,7 +314,13 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
     });
 
     // Story 9.3: the Workflows page holds the canvas and the step's inspector (RightDock is off on this page).
-    render(<WorkflowsPage workflowId={null} />);
+    // Story 9.8: the runs drawer reads the runs through react-query.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WorkflowsPage workflowId={null} />
+      </QueryClientProvider>,
+    );
 
     // 1. Open the inspector's Test tab, test the step, and pin its output (story 9.7: only a result can be pinned).
     fireEvent.click(screen.getByRole("tab", { name: "Test" }));
@@ -354,12 +361,13 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
       expect(screen.queryByTestId("node-pinned-badge-step_trigger")).toBeNull();
     });
 
-    // 5. Open Run History drawer, replay `run_failed_101`, and click `rerun-from-node-button` on `step_debit`
-    fireEvent.click(screen.getByTestId("toggle-run-history-drawer"));
+    // 5. Open Runs (story 9.8's drawer), replay `run_failed_101`, and click `rerun-from-node-button` on `step_debit`
+    fireEvent.click(screen.getByTestId("workflow-runs-button"));
+    const drawer = await screen.findByTestId("runs-drawer");
     await waitFor(() => {
-      expect(screen.getByTestId("run-row-run_failed_101")).toBeTruthy();
+      expect(within(drawer).getByRole("option", { name: /run_failed_101/ })).toBeTruthy();
     });
-    fireEvent.click(screen.getByTestId("replay-run-button-run_failed_101"));
+    fireEvent.click(within(drawer).getByRole("option", { name: /run_failed_101/ }));
 
     await waitFor(() => {
       expect(screen.getByTestId("inspector-run-replay-panel")).toBeTruthy();
@@ -372,6 +380,10 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
     await waitFor(() => {
       expect(screen.getByTestId("run-resolved-by-retry-badge-run_failed_101")).toBeTruthy();
     });
-    expect(screen.getByTestId("run-resolved-by-retry-badge-run_failed_101").textContent).toContain("Resolved by retry (run_retry_202)");
+    expect(screen.getByTestId("run-resolved-by-retry-badge-run_failed_101").textContent).toContain("Resolved by retry run_retry_202");
+    // The rerun refreshes the drawer's list: the failed run is marked resolved there too.
+    await waitFor(() => {
+      expect(within(drawer).getByRole("option", { name: /run_failed_101/ }).textContent).toContain("Resolved by retry");
+    });
   });
 });

@@ -144,10 +144,16 @@ test.describe("real URLs", () => {
     await page.reload();
     await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
     expect(await storeState(page, "view.logFilters.level")).toBe("error");
-    await page.getByTestId("toggle-run-history-drawer").click();
+    // Story 9.8: Runs in the header opens the runs drawer (`drawer=runs`); its filters live only with it.
+    await page.getByTestId("workflow-runs-button").click();
     await expect.poll(() => param(page, "drawer")).toBe("runs");
+    await expect(page.getByTestId("runs-drawer")).toBeVisible();
+    await page.goto(`/p/${PROJECT}/workflows?drawer=logs&runStatus=failed`);
+    await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => param(page, "runStatus")).toBeNull();
     await page.goto(`/p/${PROJECT}/workflows?drawer=sideways`);
-    await expect(page.getByTestId("run-history-drawer")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId("runs-drawer")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId("logs-drawer")).toHaveCount(0);
     await expect.poll(() => param(page, "drawer")).toBeNull();
 
     // Story 8.8: the Overview's old health panel params are unknown now, and dropped from the URL.

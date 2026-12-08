@@ -79,9 +79,8 @@
       "raw-color": 15
     },
     "src/components/WorkflowCanvasView.tsx": {
-      "arbitrary-value": 42,
-      "off-scale-height": 1,
-      "off-scale-radius": 14,
+      "arbitrary-value": 24,
+      "off-scale-radius": 13,
       "raw-color": 10
     },
     "src/useLiveProjectSync.ts": {

@@ -298,12 +298,14 @@ interface InnerCanvasProps {
   overlay?: ReactNode;
   /** Story 9.5: what an empty workflow's canvas shows in its middle ('Choose a trigger'). */
   emptyCanvas?: ReactNode;
+  /** Story 9.8: the replay banner, above the canvas while a run is replayed. */
+  banner?: ReactNode;
 }
 
 /** The fit a workflow opens at: Fit view's padding, at once (no glide from the default viewport). */
 const INITIAL_FIT = { padding: "6.5%" } as const;
 
-function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay, emptyCanvas }: InnerCanvasProps) {
+function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay, emptyCanvas, banner }: InnerCanvasProps) {
   const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
   const catalog = useStudioStore((s) => s.catalog);
   const projectState = useStudioStore((s) => s.projectState);
@@ -326,39 +328,18 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
   const clearWorkflowTelemetry = useStudioStore((s) => s.clearWorkflowTelemetry);
   const activeReplayRun = useStudioStore((s) => s.activeReplayRun);
   const lastTestRun = useStudioStore((s) => s.lastTestRunByWorkflow[workflow.id] ?? null);
-  const exitRunReplay = useStudioStore((s) => s.exitRunReplay);
-  const runsList = useStudioStore((s) => s.runsList);
-  const runsFilters = useStudioStore((s) => s.runsFilters);
   const runHistoryDrawerOpen = useStudioStore((s) => s.runHistoryDrawerOpen);
-  const isLoadingRuns = useStudioStore((s) => s.isLoadingRuns);
-  const toggleRunHistoryDrawer = useStudioStore((s) => s.toggleRunHistoryDrawer);
-  const setRunHistoryDrawerOpen = useStudioStore((s) => s.setRunHistoryDrawerOpen);
-  const setRunsFilters = useStudioStore((s) => s.setRunsFilters);
-  const loadProjectRuns = useStudioStore((s) => s.loadProjectRuns);
-  const startRunReplay = useStudioStore((s) => s.startRunReplay);
+  const setWorkflowDrawer = useStudioStore((s) => s.setWorkflowDrawer);
   const pinnedStepOutputs = useStudioStore((s) => s.pinnedStepOutputs);
   const pinnedOutputsByWorkflow = useStudioStore((s) => s.pinnedOutputsByWorkflow);
   const usePinnedData = useStudioStore((s) => s.usePinnedData);
   const setUsePinnedData = useStudioStore((s) => s.setUsePinnedData);
   const loadWorkflowPins = useStudioStore((s) => s.loadWorkflowPins);
 
-  // The open drawer and its tab are the workflows page's `?drawer=` (story 7.8), mirrored in the store.
+  // The open drawer and its tab are the workflows page's `?drawer=` (story 7.8), mirrored in the store. Story 9.8: the
+  // runs drawer is the page's (pages/workflows/runs-drawer.tsx); this one shows only the logs (the Monitor stand-in).
   const drawerSubTab = useStudioStore((s) => s.view.drawerTab);
-  const setView = useStudioStore((s) => s.setView);
-  const setDrawerSubTab = useCallback((tab: "runs" | "logs") => setView({ drawerTab: tab }), [setView]);
-
-  // A drawer the URL opens (`?drawer=runs`, kept across a reload) loads its runs, as the button does.
-  const runsDrawerOpen = runHistoryDrawerOpen && drawerSubTab === "runs";
-  const runsRequestedRef = useRef(false);
-  useEffect(() => {
-    if (!runsDrawerOpen) {
-      runsRequestedRef.current = false;
-      return;
-    }
-    if (runsRequestedRef.current || isLoadingRuns || runsList.length > 0) return;
-    runsRequestedRef.current = true;
-    void loadProjectRuns();
-  }, [runsDrawerOpen, isLoadingRuns, runsList.length, loadProjectRuns]);
+  const logsDrawerOpen = runHistoryDrawerOpen && drawerSubTab === "logs";
 
   useEffect(() => {
     void loadWorkflowPins(workflow.id);
@@ -370,27 +351,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
     () => (activeReplayRun ? activeReplayRun.nodeMap : (nodeTelemetryByWorkflow[workflow.id] ?? {})),
     [activeReplayRun, nodeTelemetryByWorkflow, workflow.id],
   );
-
-  const filteredClientRuns = useMemo(() => {
-    return runsList.filter((r) => {
-      if (runsFilters.workflowId !== "all" && r.workflowId !== runsFilters.workflowId) {
-        return false;
-      }
-      if (runsFilters.status !== "all" && r.status !== runsFilters.status) {
-        return false;
-      }
-      if (runsFilters.trigger !== "all" && r.triggerType !== runsFilters.trigger) {
-        return false;
-      }
-      if (runsFilters.from && r.startedAt < runsFilters.from) {
-        return false;
-      }
-      if (runsFilters.to && r.startedAt > runsFilters.to) {
-        return false;
-      }
-      return true;
-    });
-  }, [runsList, runsFilters]);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const reactFlow = useReactFlow();
@@ -1749,42 +1709,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
           </label>
           <button
             type="button"
-            data-testid="toggle-run-history-drawer"
-            aria-expanded={runHistoryDrawerOpen && drawerSubTab === "runs"}
-            onClick={() => {
-              if (runHistoryDrawerOpen && drawerSubTab === "runs") {
-                toggleRunHistoryDrawer();
-              } else {
-                setDrawerSubTab("runs");
-                setRunHistoryDrawerOpen(true);
-                void loadProjectRuns();
-              }
-            }}
-            className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
-              runHistoryDrawerOpen && drawerSubTab === "runs"
-                ? "bg-accent/20 text-accent border-accent"
-                : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
-            }`}
-          >
-            ◷ Run History ({runsList.length})
-          </button>
-          <button
-            type="button"
             data-testid="open-structured-logs-button"
-            aria-expanded={runHistoryDrawerOpen && drawerSubTab === "logs"}
-            onClick={() => {
-              if (runHistoryDrawerOpen && drawerSubTab === "logs") {
-                setDrawerSubTab("runs");
-                setRunHistoryDrawerOpen(false);
-              } else {
-                setDrawerSubTab("logs");
-                setRunHistoryDrawerOpen(true);
-              }
-            }}
+            aria-expanded={logsDrawerOpen}
+            onClick={() => setWorkflowDrawer(logsDrawerOpen ? null : "logs")}
             className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
-              runHistoryDrawerOpen && drawerSubTab === "logs"
-                ? "bg-accent/20 text-accent border-accent"
-                : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
+              logsDrawerOpen ? "bg-accent/20 text-accent border-accent" : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
             }`}
           >
             ▤ Logs &amp; Errors
@@ -1806,50 +1735,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
         </div>
       </div>
 
-      {/* Run Replay Top Banner (AC 4) */}
-      {activeReplayRun && (
-        <div
-          data-testid="run-replay-banner"
-          className="p-3 rounded-lg bg-slate-900/95 border border-sky-400/60 flex flex-wrap items-center justify-between gap-3 text-xs"
-        >
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-bold text-[11px]">⏮ Run Replay</span>
-            <span className="font-mono font-bold text-text-primary">
-              Replay: Run {activeReplayRun.run.runId.slice(0, 16)} · Revision r{activeReplayRun.run.revision} · {activeReplayRun.run.startedAt}
-            </span>
-            <span
-              data-testid="run-replay-status-badge"
-              className={`px-2 py-0.5 rounded font-bold text-[10px] border ${
-                activeReplayRun.run.status === "succeeded"
-                  ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
-                  : activeReplayRun.run.status === "failed"
-                    ? "bg-rose-500/20 border-rose-500/50 text-rose-300"
-                    : "bg-slate-800 border-slate-600 text-slate-300"
-              }`}
-            >
-              {activeReplayRun.run.status === "succeeded" ? "✓ Succeeded" : activeReplayRun.run.status === "failed" ? "✕ Failed" : activeReplayRun.run.status}
-              {" · "}
-              {Math.round(activeReplayRun.run.durationMs)} ms
-            </span>
-            {(activeReplayRun.isHistoricalRevision || activeReplayRun.run.revision !== currentRevision) && (
-              <span
-                data-testid="run-replay-historical-rev-badge"
-                className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-200 font-mono text-[11px]"
-              >
-                ⚠ Historical graph at r{activeReplayRun.run.revision} — graph has changed in current r{currentRevision}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            data-testid="exit-run-replay-button"
-            onClick={exitRunReplay}
-            className="px-3 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs font-bold text-text-primary"
-          >
-            Exit Replay ✕
-          </button>
-        </div>
-      )}
+      {/* Story 9.8: the replay banner (status, revision, Open in Monitor, Exit), from the page. */}
+      {banner}
 
       {/* Traversed Edge Item-Count Pills Bar (AC 4) */}
       {edgeItemCounts.size > 0 && (
@@ -2245,241 +2132,10 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
         testId="step-picker"
       />
 
-      {/* Run History & Structured Logs Bottom Drawer (AC 3 / CP6 Story 6.3) */}
-      {runHistoryDrawerOpen && (
-        <section
-          aria-label="Run History Drawer"
-          data-testid="run-history-drawer"
-          className="p-3.5 rounded-lg bg-surface-raised border border-border space-y-3 text-xs"
-        >
-          {/* Drawer Sub-Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
-            <div role="tablist" aria-label="Runs and Logs tabs" className="flex items-center gap-1.5">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerSubTab === "runs"}
-                data-testid="runs-drawer-subtab-history"
-                onClick={() => {
-                  setDrawerSubTab("runs");
-                  void loadProjectRuns();
-                }}
-                className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
-                  drawerSubTab === "runs" ? "bg-accent/20 text-accent border-accent" : "bg-surface-control hover:bg-slate-700 border-border text-text-secondary"
-                }`}
-              >
-                ◷ Run History ({filteredClientRuns.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerSubTab === "logs"}
-                data-testid="runs-drawer-subtab-logs"
-                onClick={() => setDrawerSubTab("logs")}
-                className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
-                  drawerSubTab === "logs" ? "bg-accent/20 text-accent border-accent" : "bg-surface-control hover:bg-slate-700 border-border text-text-secondary"
-                }`}
-              >
-                ▤ Structured Logs &amp; Errors
-              </button>
-            </div>
-          </div>
-
-          {drawerSubTab === "logs" ? (
-            <StructuredLogsPanel project={projectState?.project} />
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-text-primary">◷ Run History &amp; Execution Logs ({filteredClientRuns.length})</span>
-                  <span className="text-[11px] text-text-muted">Click any run to enter historical Run Replay on the canvas</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label="Filter runs by workflow"
-                    data-testid="runs-filter-workflow"
-                    value={runsFilters.workflowId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setRunsFilters({ workflowId: val });
-                      void loadProjectRuns({ workflowId: val });
-                    }}
-                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
-                  >
-                    <option value="all">All workflows</option>
-                    {(projectState?.workflows ?? []).map((wf) => (
-                      <option key={wf.id} value={wf.id}>
-                        {wf.name} ({wf.id})
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    aria-label="Filter runs by status"
-                    data-testid="runs-filter-status"
-                    value={runsFilters.status}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setRunsFilters({ status: val });
-                      void loadProjectRuns({ status: val });
-                    }}
-                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
-                  >
-                    <option value="all">All statuses</option>
-                    <option value="succeeded">succeeded</option>
-                    <option value="failed">failed</option>
-                    <option value="running">running</option>
-                    <option value="queued">queued</option>
-                  </select>
-
-                  <select
-                    aria-label="Filter runs by trigger"
-                    data-testid="runs-filter-trigger"
-                    value={runsFilters.trigger}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setRunsFilters({ trigger: val });
-                      void loadProjectRuns({ trigger: val });
-                    }}
-                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
-                  >
-                    <option value="all">All triggers</option>
-                    <option value="manual">manual</option>
-                    <option value="webhook">webhook</option>
-                    <option value="schedule">schedule</option>
-                    <option value="brick-event">brick-event</option>
-                    <option value="rehearsal">rehearsal</option>
-                  </select>
-
-                  <select
-                    aria-label="Filter runs by time window"
-                    data-testid="runs-filter-time"
-                    value={runsFilters.timeRange}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setRunsFilters({ timeRange: val });
-                      const nextFilters = useStudioStore.getState().runsFilters;
-                      void loadProjectRuns(nextFilters);
-                    }}
-                    className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
-                  >
-                    <option value="all">All time (retention ≤ 14d)</option>
-                    <option value="1h">Last 1 hour</option>
-                    <option value="24h">Last 24 hours</option>
-                    <option value="7d">Last 7 days</option>
-                    <option value="14d">Last 14 days</option>
-                  </select>
-
-                  <button
-                    type="button"
-                    data-testid="refresh-runs-button"
-                    onClick={() => void loadProjectRuns()}
-                    className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
-                  >
-                    {isLoadingRuns ? "Loading…" : "↻ Refresh"}
-                  </button>
-                </div>
-              </div>
-
-              {filteredClientRuns.length === 0 ? (
-                <div data-testid="runs-empty-state" className="p-3 rounded bg-surface-base border border-border text-text-muted text-center">
-                  No matching workflow runs found for the current filters.
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-64 overflow-y-auto">
-                  {filteredClientRuns.map((run) => {
-                    const isActiveReplay = activeReplayRun?.run.runId === run.runId;
-                    return (
-                      <div
-                        key={run.runId}
-                        data-testid={`run-row-${run.runId}`}
-                        onClick={() => void startRunReplay(run.runId, runsFilters.env)}
-                        className={`p-2.5 rounded border flex flex-wrap items-center justify-between gap-2 cursor-pointer transition ${
-                          isActiveReplay ? "bg-sky-950/40 border-sky-400/60" : "bg-surface-base hover:bg-surface-control border-border"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            data-testid={`run-row-status-${run.runId}`}
-                            className={`px-2 py-0.5 rounded font-bold text-[10px] border ${
-                              run.status === "succeeded"
-                                ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
-                                : run.status === "failed"
-                                  ? "bg-rose-500/20 border-rose-500/50 text-rose-300"
-                                  : run.status === "running"
-                                    ? "bg-sky-500/20 border-sky-400/50 text-sky-200"
-                                    : "bg-slate-800 border-slate-600 text-slate-300"
-                            }`}
-                          >
-                            {run.status === "succeeded"
-                              ? "✓ Succeeded"
-                              : run.status === "failed"
-                                ? "✕ Failed"
-                                : run.status === "running"
-                                  ? "⟳ Running"
-                                  : "⏳ Queued"}
-                          </span>
-                          <span className="font-mono font-semibold text-text-primary">{run.runId}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-surface-control font-mono text-[10px] text-accent">r{run.revision}</span>
-                          <span className="font-mono text-[11px] text-text-secondary">{run.workflowId}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-text-muted">
-                            trigger: {run.triggerType}
-                          </span>
-                          {run.failedNodeId && (
-                            <span
-                              data-testid={`run-row-failed-node-${run.runId}`}
-                              className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 font-mono text-[10px] text-rose-300"
-                            >
-                              Failed node: {run.failedNodeId}
-                            </span>
-                          )}
-                          {run.retryOfRunId && (
-                            <span
-                              data-testid={`run-row-retry-of-${run.runId}`}
-                              className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 font-mono text-[10px] text-sky-200"
-                            >
-                              ↻ Retry of {run.retryOfRunId}
-                            </span>
-                          )}
-                          {run.resolvedByRunId && (
-                            <button
-                              type="button"
-                              data-testid={`run-resolved-by-retry-badge-${run.runId}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void startRunReplay(run.resolvedByRunId!, runsFilters.env);
-                              }}
-                              title={`Resolved by retry run ${run.resolvedByRunId}`}
-                              className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 font-semibold text-[10px] text-emerald-300"
-                            >
-                              ✓ Resolved by retry ({run.resolvedByRunId})
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono text-[11px] text-text-muted">
-                            {Math.round(run.durationMs)} ms · {run.startedAt}
-                          </span>
-                          <button
-                            type="button"
-                            data-testid={`replay-run-button-${run.runId}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void startRunReplay(run.runId, runsFilters.env);
-                            }}
-                            className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-semibold text-[11px]"
-                          >
-                            {isActiveReplay ? "Replaying…" : "⏮ Replay on canvas"}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
+      {/* Structured Logs Bottom Drawer (CP6 Story 6.3): the Monitor stand-in until epic-studio-ship-pages. */}
+      {logsDrawerOpen && (
+        <section aria-label="Logs and errors" data-testid="logs-drawer" className="p-3.5 rounded-lg bg-surface-raised border border-border space-y-3 text-xs">
+          <StructuredLogsPanel project={projectState?.project} />
         </section>
       )}
     </div>
@@ -2493,9 +2149,11 @@ export interface WorkflowCanvasViewProps {
   renderEmpty?: (newWorkflow: () => void) => ReactNode;
   /** Story 9.5: shown in the middle of an empty workflow's canvas ('Choose a trigger'). */
   emptyCanvas?: ReactNode;
+  /** Story 9.8: the replay banner (pages/workflows/replay-banner.tsx), above the canvas. */
+  banner?: ReactNode;
 }
 
-export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCanvasViewProps = {}) {
+export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: WorkflowCanvasViewProps = {}) {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
   const isMutating = useStudioStore((s) => s.isMutating);
@@ -2824,6 +2482,7 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCa
                 paletteItems={paletteItems}
                 overlay={bar}
                 emptyCanvas={emptyCanvas}
+                banner={banner}
               />
             </ReactFlowProvider>
           </div>

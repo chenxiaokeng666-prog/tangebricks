@@ -1,10 +1,12 @@
 import { ArrowCounterClockwiseIcon, CheckCircleIcon, PlayIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useContext, useState } from "react";
 import type { ReactNode } from "react";
 import type { TestStepStructuredError } from "../../api.ts";
 import { errorText } from "../../copy/errors.ts";
 import { STEP_TEST_COPY } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
+import { invalidateRuns } from "../../data/runs.ts";
 import { useStudioStore } from "../../store.ts";
 import type { WorkflowDefinition, WorkflowNode } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -28,6 +30,7 @@ import {
   prettyPreview,
   reachesOutside,
   readJson,
+  rerunDisabledReason,
   settingsChanged,
   stepResultView,
 } from "./test-run.ts";
@@ -201,7 +204,9 @@ function ReplayStep({ workflow, node }: { workflow: WorkflowDefinition; node: Wo
   const pinnedStepOutputs = useStudioStore((s) => s.pinnedStepOutputs);
   const pinnedOutputsByWorkflow = useStudioStore((s) => s.pinnedOutputsByWorkflow);
   const isRunningWorkflow = useStudioStore((s) => s.isRunningWorkflow);
-  const runHistoryDrawerOpen = useStudioStore((s) => s.runHistoryDrawerOpen);
+  const project = useStudioStore((s) => s.activeProjectId);
+  // Without a query client (a unit test rendering the page alone) there is no runs list to refresh.
+  const queryClient = useContext(QueryClientContext) ?? null;
   const pinNodeOutput = useStudioStore((s) => s.pinNodeOutput);
   const unpinNodeOutput = useStudioStore((s) => s.unpinNodeOutput);
   const rerunFromNode = useStudioStore((s) => s.rerunFromNode);
@@ -221,13 +226,7 @@ function ReplayStep({ workflow, node }: { workflow: WorkflowDefinition; node: Wo
     step?.status === "succeeded" || step?.status === "failed" || step?.status === "skipped"
       ? STEP_TEST_COPY.status[step.status]
       : STEP_TEST_COPY.replay.notExecuted;
-  const rerunReason = !runGate.allowed
-    ? (runGate.reason ?? "")
-    : testRun
-      ? STEP_TEST_COPY.replay.testRun
-      : isRunningWorkflow
-        ? STEP_TEST_COPY.replay.busy
-        : null;
+  const rerunReason = rerunDisabledReason(runGate, testRun, isRunningWorkflow);
 
   return (
     <Section title={STEP_TEST_COPY.replay.heading(replay.run.revision)} testId="inspector-run-replay-panel">
@@ -304,7 +303,7 @@ function ReplayStep({ workflow, node }: { workflow: WorkflowDefinition; node: Wo
             {STEP_TEST_COPY.unpin}
           </Button>
         ) : null}
-        {replay.run.resolvedByRunId && !runHistoryDrawerOpen ? (
+        {replay.run.resolvedByRunId ? (
           <Button
             size="dense"
             variant="ghost"
@@ -335,6 +334,8 @@ function ReplayStep({ workflow, node }: { workflow: WorkflowDefinition; node: Wo
           setRerunProblem(null);
           const res = await rerunFromNode(replay.run.runId, node.id, true);
           if (!res.ok) setRerunProblem(refusal(res));
+          // Story 9.8: the new run (and the replayed run's "Resolved by retry") shows in the runs drawer.
+          else invalidateRuns(queryClient, project);
         }}
       >
         {STEP_TEST_COPY.replay.rerun}

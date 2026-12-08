@@ -38,6 +38,14 @@ const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
 export type DataSubTab = "records" | "fields" | "api";
 type RunsDrawerTab = "runs" | "logs";
 
+/** The runs drawer's filters (story 9.8): a run's status, how it started, and how far back. */
+export const RUN_STATUS_FILTERS = ["failed", "succeeded", "running", "queued"] as const;
+export type RunStatusFilter = (typeof RUN_STATUS_FILTERS)[number];
+export const RUN_TRIGGER_FILTERS = ["manual", "webhook", "schedule", "brick-event", "test", "rehearsal"] as const;
+export type RunTriggerFilter = (typeof RUN_TRIGGER_FILTERS)[number];
+export const RUN_SINCE_FILTERS = ["1h", "24h", "7d", "14d"] as const;
+export type RunSinceFilter = (typeof RUN_SINCE_FILTERS)[number];
+
 /** The Bricks page's tabs: In your app, Catalog, Imported APIs (story 10.1). */
 export type BricksTab = "app" | "catalog" | "imported";
 
@@ -62,6 +70,15 @@ export interface StudioView {
   drawerTab: RunsDrawerTab;
   /** Workflows page: the structured logs facets (`logEnv`, `logLevel`, ...). */
   logFilters: StructuredLogsFilterState;
+  /** Workflows page (story 9.8): the run replayed on the canvas (`run`), or "" for none. */
+  replayRun: string;
+  /**
+   * Workflows page (story 9.8): the runs drawer's filters (`runStatus`, `runTrigger`, `runSince`), all runs when "".
+   * Written only while the runs drawer is open.
+   */
+  runsStatus: "" | RunStatusFilter;
+  runsTrigger: "" | RunTriggerFilter;
+  runsSince: "" | RunSinceFilter;
   /** Any page: the slug the "+ New Project" button uses (`newProject`). */
   newProject: string;
   /**
@@ -102,6 +119,10 @@ export const DEFAULT_VIEW: StudioView = {
   browserWorkspace: "",
   drawerTab: "runs",
   logFilters: DEFAULT_LOG_FILTERS,
+  replayRun: "",
+  runsStatus: "",
+  runsTrigger: "",
+  runsSince: "",
   newProject: "",
   inboxItem: "",
   inboxShow: "pending",
@@ -185,6 +206,11 @@ export const workflowsSearchSchema = z.object({
   logNodeId: text,
   logQ: text,
   liveTail: choice(["0"]),
+  // Story 9.8: the replayed run, and the runs drawer's filters (only with `drawer=runs`).
+  run: text,
+  runStatus: choice(RUN_STATUS_FILTERS),
+  runTrigger: choice(RUN_TRIGGER_FILTERS),
+  runSince: choice(RUN_SINCE_FILTERS),
 });
 
 /**
@@ -368,6 +394,27 @@ export function correctDataSearch({ location }: { location: { pathname: string; 
   throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
 }
 
+/**
+ * The Workflows route's `beforeLoad` (story 9.8): the runs drawer's filters only while the runs drawer is open (no dead
+ * params), then the search is corrected as every route's is, with a replace.
+ */
+export function correctWorkflowsSearch({ location }: { location: { pathname: string; search: unknown } }): void {
+  const raw = (location.search ?? {}) as Record<string, unknown>;
+  if (raw.drawer !== "runs" && (raw.runStatus !== undefined || raw.runTrigger !== undefined || raw.runSince !== undefined)) {
+    const rest: Record<string, unknown> = { ...raw };
+    delete rest.runStatus;
+    delete rest.runTrigger;
+    delete rest.runSince;
+    const view = workflowsSearchSchema.parse(rest);
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(view)) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+    const text = query.toString();
+    const pathname = canonicalPath(location.pathname);
+    throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
+  }
+  correctSearch(workflowsSearchSchema)({ location });
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Route -> store.
 
@@ -432,6 +479,14 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
       q: search.logQ ?? "",
       liveTail: search.liveTail !== "0",
     };
+    view.replayRun = search.run ?? "";
+    // Story 9.8: the drawer's filters belong to the open runs drawer; with it closed they are not part of the view.
+    const runsOpen = search.drawer === "runs";
+    const pick = <T extends string>(values: readonly T[], value: string | undefined): "" | T =>
+      runsOpen && value !== undefined && (values as readonly string[]).includes(value) ? (value as T) : "";
+    view.runsStatus = pick(RUN_STATUS_FILTERS, search.runStatus);
+    view.runsTrigger = pick(RUN_TRIGGER_FILTERS, search.runTrigger);
+    view.runsSince = pick(RUN_SINCE_FILTERS, search.runSince);
   } else if (nav === "bricks") {
     view.bricksTab = search.tab === "catalog" || search.tab === "imported" ? search.tab : "app";
     view.bricksQuery = search.q ?? "";
@@ -522,6 +577,12 @@ export function hrefForState(state: StudioNavigationState): string | null {
         }
       }
       put("drawer", state.runHistoryDrawerOpen ? state.view.drawerTab : null);
+      // Story 9.8: the replayed run, and the runs drawer's filters only while it is open (no dead params).
+      put("run", state.view.replayRun);
+      const runsOpen = state.runHistoryDrawerOpen && state.view.drawerTab === "runs";
+      put("runStatus", runsOpen ? state.view.runsStatus : null);
+      put("runTrigger", runsOpen ? state.view.runsTrigger : null);
+      put("runSince", runsOpen ? state.view.runsSince : null);
       const logs = state.view.logFilters;
       put("logEnv", logs.env === "production" ? "production" : null);
       put("logLevel", logs.level !== "all" ? logs.level : null);
