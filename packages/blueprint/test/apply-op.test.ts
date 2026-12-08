@@ -77,8 +77,8 @@ describe("BlueprintStateSchema v2 & sha256HexSync", () => {
 });
 
 describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", () => {
-  test("covers all 19 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
-    expect(OP_TYPES).toHaveLength(19);
+  test("covers all 20 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
+    expect(OP_TYPES).toHaveLength(20);
 
     let state = createEmptyBlueprint("studio-contract");
 
@@ -275,6 +275,17 @@ describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", (
       workflowId: "wf-onboarding",
       nodeId: "p2",
     });
+    expect(state.workflows[0]?.nodes.map((n) => n.id)).toEqual(["p1", "t1"]);
+    expect(state.workflows[0]?.edges.map((e) => e.id)).toEqual(["e-t1-p1"]);
+
+    // 14b. rename_workflow (story 9.4): the id, steps and edges stay; the inverse renames it back
+    state = assertInverseRestoresSemanticHash(state, {
+      opId: "op-14b",
+      type: "rename_workflow",
+      workflowId: "wf-onboarding",
+      name: "Account onboarding",
+    });
+    expect(state.workflows[0]?.name).toBe("Account onboarding");
     expect(state.workflows[0]?.nodes.map((n) => n.id)).toEqual(["p1", "t1"]);
     expect(state.workflows[0]?.edges.map((e) => e.id)).toEqual(["e-t1-p1"]);
 

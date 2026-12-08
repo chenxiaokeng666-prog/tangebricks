@@ -91,9 +91,9 @@ export function InboxDetail({ project, proposal, userId, now, onShowOnCanvas }: 
   const note = proposal.summary?.trim() ?? "";
   const plain = proposal.plainSummary?.trim() ?? "";
   const risk = riskTag(proposal);
-  const rows = useMemo(() => changeRows(proposal), [proposal]);
   // Review fix 1: the files and imported APIs to read before accepting (story 3.1's code review), in full.
   const baseState = useStudioStore((s) => (s.projectState?.project === project ? s.projectState : null));
+  const rows = useMemo(() => changeRows(proposal, baseState), [proposal, baseState]);
   const code = useMemo(() => codeReviewOf(proposal, baseState), [proposal, baseState]);
   const objects = useMemo(() => touchedObjects(rows), [rows]);
   const n = rows.length;

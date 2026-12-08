@@ -646,6 +646,22 @@ const PROJECT_SCOPED_RESET = {
   canvasVisualDiff: null,
 } satisfies Partial<StudioState>;
 
+/**
+ * What a switch to another project clears besides PROJECT_SCOPED_RESET: the last project's blueprint, its revision and
+ * its history. Kept, the revision showed on the next project until its own load landed (env-chip read r10 on a project
+ * at r3), live catch-up frames were applied over the old blueprint, and a commit was based on the wrong revision. The
+ * revision starts from the project list's summary, as setProjects does on first load.
+ */
+function projectSwitchReset(state: Pick<StudioState, "projects" | "projectState">, projectId: string | null): Partial<StudioState> {
+  const summary = projectId ? state.projects.find((p) => p.project === projectId) : undefined;
+  return {
+    ...PROJECT_SCOPED_RESET,
+    currentRevision: typeof summary?.revision === "number" ? summary.revision : 0,
+    revisions: [],
+    ...(state.projectState && state.projectState.project !== projectId ? { projectState: null } : {}),
+  };
+}
+
 /** The session an action starts in; `ended(epoch)` is true once it has ended (a sign-out), so its answer is dropped. */
 const sessionOf = () => useStudioStore.getState().sessionEpoch;
 const ended = (epoch: number) => sessionOf() !== epoch;
@@ -660,7 +676,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (route.org && route.org !== state.activeOrgId) patch.activeOrgId = route.org;
     const projectChanged = route.project !== undefined && route.project !== state.activeProjectId;
     if (projectChanged) {
-      Object.assign(patch, PROJECT_SCOPED_RESET);
+      Object.assign(patch, projectSwitchReset(state, route.project ?? null));
       patch.activeProjectId = route.project ?? null;
       if (state.selection) patch.selection = null;
     }
@@ -742,6 +758,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const orgProjects = state.projects.filter((p) => p.orgId === orgId);
       const nextProjectId = orgProjects[0]?.project ?? null;
       return {
+        ...(nextProjectId !== state.activeProjectId ? projectSwitchReset(state, nextProjectId) : {}),
         activeOrgId: orgId,
         activeProjectId: nextProjectId,
         // An org with no project opens its org-level page.
@@ -764,7 +781,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   selectProject: (projectId) => {
     set((state) => ({
-      ...(projectId !== state.activeProjectId ? PROJECT_SCOPED_RESET : {}),
+      ...(projectId !== state.activeProjectId ? projectSwitchReset(state, projectId) : {}),
       activeProjectId: projectId,
       selection: null,
       // The connected page is the org's; a project opens on its own page.

@@ -302,6 +302,40 @@ describe("the store navigates through the bridge", () => {
     expect(useStudioStore.getState().view.logFilters.level).toBe("all");
   });
 
+  it("story 9.4: a project switch drops the last project's revision, history and blueprint", () => {
+    // A reload of /p/<project>/... picked the first project at sign-in, then the URL's: the first project's revision
+    // stayed, so the env chip read r10 on a project at r3 and a live catch-up was counted from r10.
+    useStudioStore.setState({ currentRevision: 10, projectState: createEmptyBlueprint("acme-saas"), revisions: [{ revision: 10 } as never] });
+    useStudioStore.getState().applyRoute({ nav: "workflows", project: "fresh-app", selection: null, search: {} });
+    let after = useStudioStore.getState();
+    expect(after.activeProjectId).toBe("fresh-app");
+    expect(after.currentRevision).toBe(0);
+    expect(after.revisions).toEqual([]);
+    expect(after.projectState).toBeNull();
+
+    // A live catch-up for the new project then counts from its own revisions.
+    useStudioStore.getState().applyIncomingCatchup([
+      {
+        project: "fresh-app",
+        revision: 1,
+        author: { type: "human", id: "u" },
+        ops: [{ opId: "w-1", type: "add_workflow", workflow: { id: "wf-a", name: "A", nodes: [], edges: [] } }],
+      },
+    ] as never);
+    after = useStudioStore.getState();
+    expect(after.currentRevision).toBe(1);
+    expect(after.projectState?.project).toBe("fresh-app");
+
+    // Switching to a listed project starts from its summary's revision; staying on a project keeps what it has.
+    useStudioStore.getState().selectProject("beta-app");
+    expect(useStudioStore.getState().currentRevision).toBe(1);
+    expect(useStudioStore.getState().projectState).toBeNull();
+    useStudioStore.setState({ currentRevision: 4, projectState: createEmptyBlueprint("beta-app") });
+    useStudioStore.getState().applyRoute({ nav: "overview", project: "beta-app", selection: null, search: {} });
+    expect(useStudioStore.getState().currentRevision).toBe(4);
+    expect(useStudioStore.getState().projectState?.project).toBe("beta-app");
+  });
+
   it("follows an agent's change with a replace, not a new history entry", () => {
     useStudioStore.setState({ followAi: true, activeNav: "overview", projectState: createEmptyBlueprint("acme-saas") });
     useStudioStore.getState().applyIncomingRevision({

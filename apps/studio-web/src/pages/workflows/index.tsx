@@ -65,6 +65,8 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const selectItem = useStudioStore((s) => s.selectItem);
   const edit = useCan("edit_blueprint");
   const catalog = useStudioStore((s) => s.catalog);
+  const commitOps = useStudioStore((s) => s.commitOps);
+  const isMutating = useStudioStore((s) => s.isMutating);
 
   const workflows = useMemo(() => canvasWorkflows(projectState, canvasVisualDiff), [projectState, canvasVisualDiff]);
   const state = workflowsPageState({ loaded: projectState !== null, workflows, workflowId, activeWorkflowId, replayed });
@@ -74,6 +76,20 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const open = (id: string) => {
     setActiveWorkflowId(id);
     selectItem({ kind: "workflow", id });
+  };
+
+  // Story 9.4 (R10; AD-S2): a rename is one rename_workflow op, so one revision and one undo; the id is kept, so the
+  // URL, steps, runs and pins stay with the workflow. Not for a viewer, during a replay or while comparing.
+  const renameDisabledReason = !edit.allowed
+    ? edit.reason
+    : replayed
+      ? WORKFLOWS_COPY.renameDuringReplay
+      : canvasVisualDiff
+        ? WORKFLOWS_COPY.renameDuringCompare
+        : null;
+  const rename = (workflowId: string, name: string) => {
+    if (renameDisabledReason) return;
+    void commitOps([{ opId: `rename-wf-${workflowId}-${Date.now()}`, type: "rename_workflow", workflowId, name }], WORKFLOWS_COPY.renameSummary(name));
   };
 
   if (state.kind === "loading") {
@@ -122,6 +138,9 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                   syncStatus={syncStatus}
                   readOnlyReason={edit.allowed ? null : edit.reason}
                   onSelect={open}
+                  onRename={rename}
+                  renameDisabledReason={renameDisabledReason}
+                  renameBusyReason={isMutating ? WORKFLOWS_COPY.renameBusy : null}
                 />
               ) : null
             }

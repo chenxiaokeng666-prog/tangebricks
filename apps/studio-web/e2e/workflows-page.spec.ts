@@ -1,7 +1,8 @@
 // Story 9.1's tracer: the workflows page on the new shell. /p/$project/workflows/$workflowId opens that workflow, the
 // header's switcher moves between workflows, a step's card lights when selected and keeps ?step= across a reload, a
 // rename on the card is one revision, and a viewer sees the lock instead of the rename. Axe and the tells check run on
-// the parts this story built: the header and the step cards.
+// the parts this story built: the header and the step cards. Story 9.4: renaming the workflow from the switcher is one
+// rename_workflow revision, undone with one Ctrl+Z; a viewer's Rename workflow is disabled with the reason.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -97,6 +98,45 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(page.getByTestId("canvas-node-node-math-2")).toContainText("Total the order");
   });
 
+  test("story 9.4: renames the workflow from the switcher in one revision and one Ctrl+Z undoes it", async ({ page }) => {
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    const project = await currentProject(page);
+    await page.getByTestId("sidebar-item-workflows").click();
+    await newWorkflow(page, "Order Intake");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
+    await page.getByTestId("palette-search-input").fill("webhook");
+    await page.getByTestId("palette-add-node-core.webhook").click();
+    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+
+    const before = await revision(page);
+    await page.getByTestId("workflow-switcher").click();
+    await page.getByTestId("workflow-rename").click();
+    const field = page.getByRole("textbox", { name: "Workflow name" });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("Order Intake");
+    await field.fill("Paid orders");
+    await field.press("Enter");
+
+    // One revision; the id (and so the URL and the steps) stays.
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`);
+    await expect(page.getByTestId("workflow-switcher")).toContainText("Paid orders");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
+    expect(new URL(page.url()).pathname).toBe(`/p/${project}/workflows/wf-order-intake`);
+    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+    await expect(page.getByTestId("workflow-save-state")).toHaveAttribute("data-state", "saved");
+
+    const axe = await new AxeBuilder({ page }).include("[data-testid=workflow-bar]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+
+    // One Ctrl+Z restores the old name, as one more revision; the step is still there.
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 2}`);
+    await expect(page.getByTestId("workflow-switcher")).toContainText("Order Intake");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
+    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+  });
+
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {
     await signIn(page, "alice@example.com", "password12345");
     await page.goto("/p/acme-saas/workflows/wf-gone");
@@ -114,5 +154,11 @@ test.describe("Workflows page (story 9.1)", () => {
     await card.locator("[data-slot=step-name]").dblclick();
     await card.press("F2");
     await expect(page.getByRole("textbox", { name: "Step name" })).toHaveCount(0);
+
+    // Story 9.4: the switcher's Rename workflow is there, disabled with the reason.
+    await page.getByTestId("workflow-switcher").click();
+    const rename = page.getByTestId("workflow-rename");
+    await expect(rename).toHaveAttribute("aria-disabled", "true");
+    await expect(rename).toContainText("Viewers can't change this project.");
   });
 });
