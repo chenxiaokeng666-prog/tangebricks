@@ -166,7 +166,12 @@ describe("fixTarget (AD-2)", () => {
       params: { project: "acme", brickId: "billing" },
       search: {},
     });
-    expect(fixTarget(issue({ nav: "data", entityName: "invoices" }), "acme")).toMatchObject({ to: "/p/$project/data/$table", params: { table: "invoices" } });
+    expect(fixTarget(issue({ nav: "data", entityName: "invoices" }), "acme")).toEqual({
+      to: "/p/$project/data/$table",
+      params: { project: "acme", table: "invoices" },
+      search: { tab: "fields" },
+    });
+    expect(fixTarget(issue({ nav: "data" }), "acme")).toEqual({ to: "/p/$project/data", params: { project: "acme" }, search: {} });
     expect(fixTarget(issue({ nav: "workflows", workflowId: "wf-1", nodeId: "n-2" }), "acme")).toEqual({
       to: "/p/$project/workflows/$workflowId",
       params: { project: "acme", workflowId: "wf-1" },

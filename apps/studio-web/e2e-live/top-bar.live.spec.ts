@@ -156,7 +156,8 @@ test("the top bar and the environment chip on the deployed Studio", async ({ pag
     await page.getByTestId(`environment-option-${picked}`).click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", picked);
     await page.getByTestId("sidebar-item-data").click();
-    await page.getByTestId("data-subtab-browser").click();
+    // The project's first data table (any name): its Records tab is the data browser.
+    await page.getByTestId("data-table-list").getByRole("group").first().getByRole("option").first().click();
     await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
     await expect.poll(retrying(page, () => param(page, "env"))).toBe(picked);
     await page.getByTestId("data-browser-env-preview").click();

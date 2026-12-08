@@ -3,21 +3,6 @@ import { formatMaturityBadge } from "../types.ts";
 import type { BrickMaturity, DisplayMaturity } from "../types.ts";
 import { humanizeBlocker, plainMaturityReason } from "./tier-blockers.ts";
 
-export interface AuthorBadgeProps {
-  testId: string;
-  authorLabel: string;
-  isAgent: boolean;
-}
-
-export function AuthorBadge({ testId, authorLabel, isAgent }: AuthorBadgeProps) {
-  return (
-    <span data-testid={testId} className="px-2 py-0.5 rounded bg-sky-400/15 border border-sky-400/30 text-sky-300 font-mono text-[10px] break-all">
-      {isAgent ? "🤖 " : "👤 "}
-      {authorLabel}
-    </span>
-  );
-}
-
 export interface MaturityBadgeProps {
   testId: string;
   tier?: BrickMaturity;

@@ -155,17 +155,18 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   record("back/forward", "step -> workflows -> brick -> bricks -> step", "each step restored");
 
   // Tabs, drawer and filters: validated search params that survive a reload.
-  await page.goto(`/p/${project}/data?tab=ledger`);
-  await expect(page.getByTestId("data-subtab-ledger")).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
-  await page.getByTestId("data-subtab-browser").click();
-  await expect.poll(retrying(page, () => param(page, "tab"))).toBe("browser");
+  // Story 10.7: an old link's sub-tab is corrected to the Data page's new tabs.
+  await page.goto(`/p/${project}/data/invoices?tab=schema`);
+  await expect.poll(retrying(page, () => param(page, "tab"))).toBe("fields");
+  await page.getByRole("tab", { name: "API" }).click();
+  await expect.poll(retrying(page, () => param(page, "tab"))).toBe("api");
   await page.reload();
-  await expect(page.getByTestId("data-subtab-browser")).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
-  record("tab", "/p/<project>/data?tab=browser", "browser sub-tab after reload");
-  await page.goto(`/p/${project}/data?tab=records&bogus=1`);
-  await expect(page.getByTestId("data-subtab-schema")).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
+  await expect(page.getByRole("tab", { name: "API" })).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
+  record("tab", "/p/<project>/data/invoices?tab=api", "API tab after reload");
+  await page.goto(`/p/${project}/data/invoices?tab=bogus&bogus=1`);
+  await expect(page.getByRole("tab", { name: "Records" })).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   await expect.poll(retrying(page, () => new URL(page.url()).search)).toBe("");
-  record("invalid search", "/p/<project>/data?tab=records&bogus=1", "schema sub-tab; URL corrected to no search");
+  record("invalid search", "/p/<project>/data/invoices?tab=bogus&bogus=1", "Records tab; URL corrected to no search");
   await page.goto(`/p/${project}/workflows?drawer=logs`);
   await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("logs-level-pill-error").click();

@@ -26,6 +26,8 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
+    // Story 10.7: New table opens the designer, which offers to turn on dynamic-entities
+    await page.getByTestId("data-new-table").click();
     await page.getByTestId("turn-on-dynamic-entities-button").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 

@@ -1,0 +1,326 @@
+// Story 10.7: the Data page on the new shell. The left list holds the project's tables (the blueprint's, then the
+// workspace tables of the bricks that are on), then "System ledgers" with a lock; Up and Down move the selection (the
+// path) and the detail follows; the tabs Records, Fields and API are the search (a tab change pushes, a list move
+// replaces); the teaching empty states, loading, partial, review marks and the viewer's lock.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { DATA_COPY } from "../src/copy/data.ts";
+import { DEFAULT_VIEW, WALLET_LEDGER_ID, registerStudioNavigator } from "../src/navigation.ts";
+import { DataPage } from "../src/pages/data/index.tsx";
+import { useStudioStore } from "../src/store.ts";
+import type { StudioState } from "../src/store.ts";
+import { DEFAULT_CATALOG } from "../src/types.ts";
+import type { BlueprintState, EntityDefinition } from "../src/types.ts";
+
+const invoices: EntityDefinition = { name: "invoices", workspaceScoped: true, fields: [{ name: "title", type: "text", required: true, maxLength: 120 }] };
+const orders: EntityDefinition = { name: "orders", workspaceScoped: true, fields: [{ name: "total", type: "number", required: true }] };
+
+const blueprint = (bricks: string[], entities: EntityDefinition[]): BlueprintState => ({
+  schemaVersion: 2,
+  project: "acme-saas",
+  identity: "stub",
+  bricks: bricks.map((id) => ({ id, config: {} })),
+  entities,
+  workflows: [],
+  secretRefs: [],
+});
+
+function signIn(role: "owner" | "viewer", state: BlueprintState | null, patch: Partial<StudioState> = {}) {
+  useStudioStore.getState().resetStore({
+    user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
+    orgs: [{ id: "org_1", slug: "acme", name: "Acme", role }],
+    activeOrgId: "org_1",
+    projects: [
+      { project: "acme-saas", orgId: "org_1", revision: 1, semanticHash: "h", updatedAt: "2026-12-08T00:00:00.000Z" },
+      { project: "beta-app", orgId: "org_1", revision: 1, semanticHash: "h", updatedAt: "2026-12-08T00:00:00.000Z" },
+    ],
+    activeProjectId: "acme-saas",
+    projectState: state,
+    catalog: DEFAULT_CATALOG,
+    activeNav: "data",
+    view: DEFAULT_VIEW,
+    ...patch,
+  });
+}
+
+let navigations: Array<{ href: string; replace: boolean }> = [];
+let unregister: () => void = () => {};
+
+beforeEach(() => {
+  navigations = [];
+  unregister = registerStudioNavigator((href, { replace }) => navigations.push({ href, replace: Boolean(replace) }));
+});
+
+afterEach(() => {
+  unregister();
+  cleanup();
+});
+
+const selection = () => useStudioStore.getState().selection;
+const title = () => screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent);
+
+describe("Data page (story 10.7)", () => {
+  it("shows a skeleton at the list and detail layout while the project loads", () => {
+    signIn("owner", null);
+    render(<DataPage />);
+    expect(screen.getByTestId("view-data").getAttribute("data-state")).toBe("loading");
+    expect(screen.getByRole("status", { name: DATA_COPY.loading })).toBeDefined();
+  });
+
+  it("lists your tables, then the bricks' tables, then System ledgers with a lock, and opens on the first table with a replace", () => {
+    signIn("owner", blueprint(["multi-workspace", "dynamic-entities", "credit-wallet"], [invoices, orders]));
+    render(<DataPage />);
+    const list = screen.getByTestId("data-table-list");
+    const groups = within(list).getAllByRole("group");
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual([DATA_COPY.listLabel, DATA_COPY.ledgersGroup]);
+    const tableIds = within(groups[0]!)
+      .getAllByRole("option")
+      .map((o) => o.getAttribute("data-testid"));
+    expect(tableIds.slice(0, 2)).toEqual(["entity-list-item-invoices", "entity-list-item-orders"]);
+    expect(tableIds).toContain("entity-list-item-credit_paid_marks");
+    const ledgers = within(groups[1]!).getAllByRole("option");
+    expect(ledgers[0]!.getAttribute("data-testid")).toBe(`data-ledger-item-${WALLET_LEDGER_ID}`);
+    expect(ledgers.map((o) => o.getAttribute("data-testid"))).toContain("data-ledger-item-credit_ledger");
+    for (const ledger of ledgers) {
+      expect(ledger.getAttribute("data-locked")).toBe("true");
+      expect(ledger.textContent).toContain(DATA_COPY.ledgerLocked);
+    }
+    expect(selection()).toEqual({ kind: "entity", id: "invoices" });
+    expect(navigations).toEqual([{ href: "/p/acme-saas/data/invoices", replace: true }]);
+    expect(title()).toContain("invoices");
+    expect(screen.getByText(DATA_COPY.source.blueprint)).toBeDefined();
+  });
+
+  it("Up and Down move the selection (a replace) and the detail follows; a click adds a history entry", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, orders]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    const first = screen.getByTestId("entity-list-item-invoices");
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(selection()).toEqual({ kind: "entity", id: "orders" });
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/orders", replace: true });
+    expect(title()).toContain("orders");
+    expect(document.activeElement).toBe(screen.getByTestId("entity-list-item-orders"));
+    fireEvent.keyDown(screen.getByTestId("entity-list-item-orders"), { key: "ArrowUp" });
+    expect(selection()).toEqual({ kind: "entity", id: "invoices" });
+    fireEvent.click(screen.getByTestId("entity-list-item-orders"));
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/orders", replace: false });
+  });
+
+  it("holding an arrow key loads the records only where the selection stops", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const customers: EntityDefinition = { name: "customers", workspaceScoped: true, fields: [{ name: "email", type: "text" }] };
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, orders, customers]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    expect(screen.getByTestId("data-browser-view")).toBeDefined();
+    act(() => screen.getByTestId("entity-list-item-invoices").focus());
+    fireEvent.keyDown(screen.getByTestId("entity-list-item-invoices"), { key: "ArrowDown" });
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    fireEvent.keyDown(screen.getByTestId("entity-list-item-orders"), { key: "ArrowDown" });
+    expect(title()).toContain("customers");
+    // The browser waits for the selection to rest.
+    expect(screen.queryByTestId("data-browser-view")).toBeNull();
+    expect(within(screen.getByTestId("data-tab-panel")).getByRole("status", { name: DATA_COPY.loading })).toBeDefined();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByTestId("data-browser-view")).toBeDefined();
+  });
+
+  it("has one h1: the open table's name, with Data as the list's heading; Data when no table is open", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    expect(title()).toEqual(["invoices"]);
+    expect(within(screen.getByTestId("data-list-column")).getByRole("heading", { level: 2, name: DATA_COPY.title })).toBeDefined();
+    cleanup();
+    signIn("owner", blueprint(["dynamic-entities"], []));
+    render(<DataPage />);
+    expect(title()).toEqual([DATA_COPY.title]);
+  });
+
+  it("a table that needs attention says why, as the row's description", () => {
+    const broken: EntityDefinition = { name: "broken", workspaceScoped: true, fields: [{ name: "owner", type: "relation", relation: "people.id" }] };
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, broken]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    const row = screen.getByTestId("entity-list-item-broken");
+    expect(screen.getByTestId("inline-issue-badge-broken")).toBeDefined();
+    const describedBy = row.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const note = document.getElementById(describedBy!)!.textContent ?? "";
+    expect(note.length).toBeGreaterThan(10);
+    expect(note).not.toBe(DATA_COPY.needsAttention);
+    expect(screen.getByTestId("entity-list-item-invoices").getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("a tab change adds a history entry and shows that tab: Fields mounts the schema designer, API points to Fields", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("records");
+    fireEvent.click(screen.getByRole("tab", { name: /Fields/ }));
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=fields", replace: false });
+    expect(screen.getByTestId("entity-detail-panel-invoices")).toBeDefined();
+    fireEvent.click(screen.getByRole("tab", { name: DATA_COPY.tabs.api }));
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=api", replace: false });
+    fireEvent.click(within(screen.getByTestId("data-api-tab")).getByRole("button", { name: DATA_COPY.apiAction }));
+    expect(useStudioStore.getState().view.dataTab).toBe("fields");
+  });
+
+  it("a Fix for a table's problem lands on its Fields tab, where the offending field is shown", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, orders]), { activeNav: "overview" });
+    act(() =>
+      useStudioStore.getState().jumpToValidationIssue({
+        id: "i",
+        code: "BROKEN_ENTITY_RELATION",
+        severity: "error",
+        category: "entity",
+        message: "title is too long",
+        nav: "data",
+        entityName: "invoices",
+        fieldKey: "title",
+        selection: { kind: "entity", id: "invoices" },
+      }),
+    );
+    expect(useStudioStore.getState().view.dataTab).toBe("fields");
+    expect(navigations.at(-1)?.href).toBe("/p/acme-saas/data/invoices?tab=fields");
+    render(<DataPage />);
+    expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("fields");
+    expect((screen.getByTestId("field-name-input-0") as HTMLInputElement).value).toBe("title");
+    expect(useStudioStore.getState().highlightedInspectorField).toBe("title");
+  });
+
+  it("a brick's table says where it came from, and its Fields link to the brick on Bricks (In your app)", () => {
+    signIn("owner", blueprint(["credit-wallet"], []), { selection: { kind: "entity", id: "credit_paid_marks" }, view: { ...DEFAULT_VIEW, dataTab: "fields" } });
+    render(<DataPage />);
+    const brick = DEFAULT_CATALOG["credit-wallet"]!.ui!.displayName!;
+    expect(screen.getByText(DATA_COPY.source.brick(brick))).toBeDefined();
+    fireEvent.click(within(screen.getByTestId("data-fields-brick")).getByRole("button", { name: DATA_COPY.openBrick }));
+    expect(useStudioStore.getState().activeNav).toBe("bricks");
+    expect(selection()).toEqual({ kind: "brick", id: "credit-wallet" });
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/bricks/credit-wallet", replace: false });
+  });
+
+  it("a table the page does not list (from the URL) shows as found in the environment's database", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices]), {
+      selection: { kind: "entity", id: "legacy_rows" },
+      view: { ...DEFAULT_VIEW, dataTab: "api" },
+    });
+    render(<DataPage />);
+    expect(title()).toContain("legacy_rows");
+    expect(screen.getByText(DATA_COPY.source.unknown)).toBeDefined();
+    expect(screen.getByText(DATA_COPY.unknownFields)).toBeDefined();
+  });
+
+  it("teaches when the data tables brick is off, and Turn on opens that brick in the Catalog", () => {
+    signIn("owner", blueprint([], []));
+    render(<DataPage />);
+    const empty = screen.getByTestId("data-empty-brick-off");
+    expect(empty.textContent).toContain(DATA_COPY.brickOffTitle);
+    fireEvent.click(within(empty).getByRole("button", { name: DATA_COPY.turnOn }));
+    expect(selection()).toEqual({ kind: "brick", id: "dynamic-entities" });
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/bricks/dynamic-entities?tab=catalog", replace: false });
+  });
+
+  it("teaches when there are no tables yet, and New table opens the designer to create one (reset on a project switch)", () => {
+    signIn("owner", blueprint(["dynamic-entities"], []));
+    const { rerender } = render(<DataPage />);
+    const empty = screen.getByTestId("data-empty-no-tables");
+    fireEvent.click(within(empty).getByRole("button", { name: DATA_COPY.newTable }));
+    expect(screen.getByTestId("entity-detail-panel-new")).toBeDefined();
+    act(() => useStudioStore.setState({ activeProjectId: "beta-app" }));
+    rerender(<DataPage />);
+    expect(screen.queryByTestId("entity-detail-panel-new")).toBeNull();
+    expect(screen.getByTestId("data-empty-no-tables")).toBeDefined();
+    fireEvent.click(screen.getByTestId("data-new-table"));
+    expect(screen.getByTestId("entity-detail-panel-new")).toBeDefined();
+  });
+
+  it("a saved new table opens on its Fields, saying it was saved", async () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
+    const commitOps = async (ops: Array<Record<string, unknown>>) => {
+      const entity = ops[0]!.entity as EntityDefinition;
+      const state = useStudioStore.getState().projectState!;
+      useStudioStore.setState({ projectState: { ...state, entities: [...state.entities, entity] } });
+      return { ok: true as const };
+    };
+    useStudioStore.setState({ commitOps: commitOps as never });
+    render(<DataPage />);
+    fireEvent.click(screen.getByTestId("data-new-table"));
+    fireEvent.change(screen.getByTestId("entity-name-input"), { target: { value: "orders" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("save-entity-button"));
+    });
+    expect(selection()).toEqual({ kind: "entity", id: "orders" });
+    // One new entry and nothing rewritten, so Back returns to invoices, where the user was.
+    expect(navigations).toEqual([{ href: "/p/acme-saas/data/orders?tab=fields", replace: false }]);
+    expect(screen.getByTestId("entity-detail-panel-orders")).toBeDefined();
+    expect(screen.getByTestId("entity-saved-badge")).toBeDefined();
+  });
+
+  it("a viewer sees the lock and the reason, no New table, and the empty state's action disabled with the reason", () => {
+    signIn("viewer", blueprint(["dynamic-entities"], []));
+    render(<DataPage />);
+    const lock = screen.getByTestId("data-read-only");
+    expect(lock.textContent).toMatch(/Viewers can't change this project/);
+    expect(screen.queryByTestId("data-new-table")).toBeNull();
+    const action = within(screen.getByTestId("data-empty-no-tables")).getByRole("button", { name: DATA_COPY.newTable });
+    expect(action.getAttribute("aria-disabled") === "true" || action.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("shows the rest and a callout when a brick that is on is missing from the catalog (partial)", () => {
+    signIn("owner", blueprint(["dynamic-entities", "gone-brick"], [invoices]));
+    render(<DataPage />);
+    expect(screen.getByTestId("data-partial").textContent).toContain(DATA_COPY.partialTitle(1));
+    expect(screen.getByTestId("entity-list-item-invoices")).toBeDefined();
+  });
+
+  it("while comparing, marks added, changed and removed tables on their rows", () => {
+    const from = blueprint(["dynamic-entities"], [invoices, orders]);
+    const changed = { ...invoices, fields: [...invoices.fields, { name: "due", type: "date" as const, required: false }] };
+    const audit: EntityDefinition = { name: "audit_logs", workspaceScoped: true, fields: [{ name: "action", type: "text", required: true }] };
+    const to = blueprint(["dynamic-entities"], [changed, audit]);
+    signIn("owner", from, {
+      canvasVisualDiff: {
+        fromRev: 1,
+        toRev: 2,
+        fromState: from,
+        toState: to,
+        diff: { entities: { added: [audit], removed: [orders], updated: [{ name: "invoices" }] }, bricks: { added: [], removed: [], updated: [] } } as never,
+      },
+    });
+    render(<DataPage />);
+    expect(screen.getByTestId("diff-badge-entity-added-audit_logs").textContent).toContain(DATA_COPY.review.added);
+    expect(screen.getByTestId("diff-badge-entity-changed-invoices").textContent).toContain(DATA_COPY.review.changed);
+    expect(screen.getByTestId("diff-badge-entity-removed-orders").textContent).toContain(DATA_COPY.review.removed);
+  });
+
+  it("the wallet ledger from a link with no wallet or usage brick on teaches, and opens the credit wallet on Bricks", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: WALLET_LEDGER_ID } });
+    render(<DataPage />);
+    const empty = screen.getByTestId("data-empty-wallet-off");
+    expect(screen.queryByRole("tab")).toBeNull();
+    fireEvent.click(within(empty).getByRole("button", { name: DATA_COPY.openBrick }));
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/bricks/credit-wallet?tab=catalog", replace: false });
+  });
+
+  it("the wallet ledger has no tabs and says it is read-only", () => {
+    signIn("owner", blueprint(["credit-wallet"], []), { selection: { kind: "entity", id: WALLET_LEDGER_ID }, view: { ...DEFAULT_VIEW, dataTab: "fields" } });
+    // The legacy wallet ledger loads its data on mount; this test looks only at the page around it.
+    const fetchBefore = globalThis.fetch;
+    globalThis.fetch = (() => new Promise(() => {})) as typeof fetch;
+    try {
+      render(<DataPage />);
+      expect(title()).toContain(DATA_COPY.walletLedgerName);
+      expect(screen.getByText(DATA_COPY.source.walletLedger)).toBeDefined();
+      expect(screen.queryByRole("tab")).toBeNull();
+      expect(screen.getByTestId("wallet-ledger-view")).toBeDefined();
+    } finally {
+      globalThis.fetch = fetchBefore;
+    }
+  });
+});

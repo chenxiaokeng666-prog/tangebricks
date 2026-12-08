@@ -899,6 +899,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeNav: issue.nav,
       activeWorkflowId: issue.workflowId ?? state.activeWorkflowId,
       selection: issue.selection,
+      // Story 10.7: a table's problem is fixed on its Fields tab, where the highlighted field is shown.
+      view: issue.nav === "data" ? { ...state.view, dataTab: "fields" } : state.view,
       rightDockOpen: true,
       highlightedInspectorField: issue.fieldKey ?? null,
       workflowNodeSearch: issue.nodeId ?? "",

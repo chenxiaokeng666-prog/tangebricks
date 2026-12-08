@@ -25,9 +25,13 @@ interface PendingWriteAction {
 export interface DataBrowserViewProps {
   project?: string;
   orgId?: string;
+  /** Story 10.7: the Data page's selected table (its path), whose records show. */
+  table: string;
+  /** Story 10.7: picking a table here selects it on the Data page. */
+  onSelectTable: (table: string) => void;
 }
 
-export function DataBrowserView(props: DataBrowserViewProps = {}) {
+export function DataBrowserView(props: DataBrowserViewProps) {
   const projectState = useStudioStore((s) => s.projectState);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const orgs = useStudioStore((s) => s.orgs);
@@ -41,13 +45,14 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   const project = props.project ?? projectState?.project ?? activeProjectId ?? "default-project";
   const orgId = props.orgId ?? activeOrg?.id;
 
-  // Environment, workspace and table are the data page's `?env=`, `?ws=` and `?browse=` (story 7.8), in the store. The
+  // Environment and workspace are the data page's `?env=` and `?ws=` (story 7.8), in the store; the table is the page's
+  // selected one (story 10.7, its path). The
   // environment is the page's one (story 7.7): the top bar's chip and this toggle read and write the same value. Studio's
   // data routes take preview or production; a sandbox is the project's preview target, so its data is read there.
   const environment = useStudioStore((s) => s.view.environment);
   const envName: "preview" | "production" = environment === "production" ? "production" : "preview";
   const selectedWorkspace = useStudioStore((s) => s.view.browserWorkspace);
-  const selectedTableName = useStudioStore((s) => s.view.browserTable);
+  const selectedTableName = props.table;
   const setView = useStudioStore((s) => s.setView);
 
   const [workspaces, setWorkspaces] = useState<string[]>([]);
@@ -119,7 +124,7 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
   };
 
   const handleSelectTable = (tbl: string) => {
-    setView({ browserTable: tbl });
+    props.onSelectTable(tbl);
     setOffset(0);
     setFilterCol("");
     setFilterVal("");
@@ -155,14 +160,9 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
         setView({ browserWorkspace: effectiveWs }, { replace: true });
       }
 
-      const tblList = tblRes.tables ?? [];
-      setTables(tblList);
-
-      const effectiveTbl = selectedTableName && tblList.some((t) => t.name === selectedTableName) ? selectedTableName : (tblList[0]?.name ?? "");
-
-      if (effectiveTbl && effectiveTbl !== selectedTableName) {
-        setView({ browserTable: effectiveTbl }, { replace: true });
-      }
+      // Story 10.7: the table is the Data page's selection; a table this environment lacks shows no rows rather than
+      // another table's.
+      setTables(tblRes.tables ?? []);
     } catch (err) {
       if (reqId === catalogReqIdRef.current && isDataStoreNotConfiguredError(err)) {
         setNoDataStore(true);
@@ -174,13 +174,13 @@ export function DataBrowserView(props: DataBrowserViewProps = {}) {
         setErrorBanner(err instanceof Error ? err.message : "Failed to load Data Browser catalog");
       }
     }
-  }, [project, envName, orgId, selectedWorkspace, selectedTableName]);
+  }, [project, envName, orgId, selectedWorkspace]);
 
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
 
-  const activeTable = useMemo(() => tables.find((t) => t.name === selectedTableName) ?? tables[0] ?? null, [tables, selectedTableName]);
+  const activeTable = useMemo(() => tables.find((t) => t.name === selectedTableName) ?? null, [tables, selectedTableName]);
   // Story 3.11: the rows load keys on the table's name, not the table object. Every catalog load returns new objects, so
   // keying on the object made each catalog reload start a second rows reload; the two raced, and a test that waited for
   // the requests to finish could catch the table between them (empty or still loading).

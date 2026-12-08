@@ -96,6 +96,8 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
+    await page.getByTestId("entity-list-item-invoices").click();
+    await page.getByRole("tab", { name: /Fields/ }).click();
     await expect(page.getByTestId("entity-sql-ddl-code")).toContainText('CREATE TABLE IF NOT EXISTS "ent_invoices"');
 
     // 4. Workflows Canvas View
