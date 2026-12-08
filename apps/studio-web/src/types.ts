@@ -1464,6 +1464,8 @@ export interface BrickEnablePreview {
    * packages/blueprint (AD-9). Studio only shows it; studio-api's AD-V8 gate decides what an agent may apply.
    */
   moneyBricks: string[];
+  /** Story 10.2: the bricks this turn-on would turn on (needed bricks and the brick) that are experimental. */
+  experimentalBricks: string[];
 }
 
 const PREFERRED_CAPABILITY_PROVIDER: Record<string, string> = {
@@ -1597,6 +1599,7 @@ export function computeBrickEnablePreview(
     isExperimental: (manifest.ui?.maturity ?? "production") === "experimental",
     maturityReason: manifest.ui?.maturityReason,
     moneyBricks: candidateBatchIds.filter((id) => (MONEY_AFFECTING_BRICKS as readonly string[]).includes(id)),
+    experimentalBricks: candidateBatchIds.filter((id) => catalog[id]?.ui?.maturity === "experimental"),
   };
 }
 

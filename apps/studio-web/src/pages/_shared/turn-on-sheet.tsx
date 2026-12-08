@@ -9,7 +9,7 @@ import { Callout } from "../../ui/callout.tsx";
 import { Checkbox } from "../../ui/checkbox.tsx";
 import { ChipList } from "../../ui/chip-list.tsx";
 import { Sheet, SheetSection } from "../../ui/sheet.tsx";
-import { brickName, turnOnOps, turnOnSummary } from "./turn-on.ts";
+import { brickName, moneyStepNames, turnOnOps, turnOnSummary } from "./turn-on.ts";
 import type { StudioOp } from "./turn-on.ts";
 
 // Story 10.2 (EXPERIENCE.md Bricks; component-specs 12; R4, R13): the turn-on sheet, a page piece shared by the Bricks
@@ -34,15 +34,20 @@ export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetPr
   const catalog = useStudioStore((s) => s.catalog);
   const isMutating = useStudioStore((s) => s.isMutating);
   const mutationError = useStudioStore((s) => s.mutationError);
+  const currentRevision = useStudioStore((s) => s.currentRevision);
   const commitOps = useStudioStore((s) => s.commitOps);
+  const setMutationError = useStudioStore((s) => s.setMutationError);
   const edit = useCan("edit_blueprint");
   const [understood, setUnderstood] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What happened to this sheet's last confirm: refused (an error), or stale (the project changed under it).
+  const [outcome, setOutcome] = useState<"failed" | "stale" | null>(null);
+  // True only while this sheet's own commit is in flight; another change saving disables confirm instead.
+  const [saving, setSaving] = useState(false);
 
-  // A new brick starts unticked, with no failure from the last one.
+  // A new brick starts unticked, with no outcome from the last one.
   useEffect(() => {
     setUnderstood(false);
-    setFailed(false);
+    setOutcome(null);
   }, [brickId]);
 
   const preview = useMemo(
@@ -54,28 +59,43 @@ export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetPr
   const name = brickName(preview);
   const needed = preview.missingProviders;
   const nameOf = (id: string) => catalog[id]?.ui?.displayName ?? id;
+  const needsTick = preview.experimentalBricks.length > 0;
   const firstConflict = preview.conflicts[0];
   const conflictOther = firstConflict ? (firstConflict.brickA === preview.brickId ? firstConflict.brickB : firstConflict.brickA) : null;
   const blockedReason = firstConflict
     ? TURN_ON_COPY.blockedByConflict(nameOf(conflictOther ?? ""), firstConflict.reason)
-    : preview.isExperimental && !understood
+    : needsTick && !understood
       ? TURN_ON_COPY.needsExperimentalTick
-      : null;
+      : isMutating && !saving
+        ? TURN_ON_COPY.busy
+        : null;
+  const experimentalNeeded = preview.experimentalBricks.filter((id) => id !== preview.brickId).map(nameOf);
+  const moneyNames = [...preview.moneyBricks.map(nameOf), ...moneyStepNames(extraOps ?? [])];
+  const turningOn = needed.length + (preview.alreadyEnabled ? 0 : 1);
   const steps = preview.adds.nodes.map((n) => TURN_ON_COPY.step(n.label, n.role));
   const addsNothing = preview.adds.routes.length === 0 && steps.length === 0 && preview.adds.tables.length === 0;
 
   const close = (turnedOn: string | null) => {
+    // The sheet showed its own error; it does not leave it behind for the page's banner.
+    if (outcome === "failed") setMutationError(null);
     setUnderstood(false);
-    setFailed(false);
+    setOutcome(null);
     onClose(turnedOn);
   };
 
   const confirm = async () => {
     if (blockedReason || isMutating) return;
-    setFailed(false);
-    const res = await commitOps(turnOnOps(preview, projectState?.identity, extraOps), turnOnSummary(preview, label));
+    setOutcome(null);
+    setSaving(true);
+    // The preview was worked out at currentRevision: a stale base is refused (409), the store takes the server's state,
+    // and the sheet stays open on the recomputed preview with a sentence saying what happened.
+    const res = await commitOps(turnOnOps(preview, projectState, extraOps), turnOnSummary(preview, label), {
+      baseRevision: currentRevision,
+      onStale: "refresh",
+    });
+    setSaving(false);
     if (res.ok) close(preview.brickId);
-    else setFailed(true);
+    else setOutcome(res.stale ? "stale" : "failed");
   };
 
   return (
@@ -93,19 +113,26 @@ export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetPr
           </Button>
           {blockedReason ? (
             <Button data-testid="brick-enable-confirm" variant="primary" disabled disabledReason={blockedReason}>
-              {TURN_ON_COPY.confirm(needed.length + 1, name)}
+              {TURN_ON_COPY.confirm(turningOn, name)}
             </Button>
           ) : (
-            <Button data-testid="brick-enable-confirm" variant="primary" loading={isMutating} onClick={() => void confirm()}>
-              {TURN_ON_COPY.confirm(needed.length + 1, name)}
+            <Button data-testid="brick-enable-confirm" variant="primary" loading={saving} onClick={() => void confirm()}>
+              {TURN_ON_COPY.confirm(turningOn, name)}
             </Button>
           )}
         </>
       }
     >
       <div data-testid="brick-enable-sheet" className="contents">
-        {failed && mutationError ? (
-          <div data-testid="brick-enable-error">
+        {outcome === "stale" ? (
+          <div data-testid="brick-enable-stale">
+            <Callout variant="warn" title={TURN_ON_COPY.changedTitle}>
+              {TURN_ON_COPY.changedBody}
+            </Callout>
+          </div>
+        ) : null}
+        {outcome === "failed" && mutationError ? (
+          <div data-testid="brick-enable-error" role="alert">
             <Callout variant="danger" title={TURN_ON_COPY.failed} details={mutationError} />
           </div>
         ) : null}
@@ -125,6 +152,7 @@ export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetPr
 
         <SheetSection title={TURN_ON_COPY.alsoTurnsOnTitle}>
           <div data-testid="brick-enable-requires" className="flex flex-col gap-2">
+            {preview.alreadyEnabled ? <p className="type-body text-text-primary">{TURN_ON_COPY.alreadyOn(name)}</p> : null}
             {needed.length === 0 ? (
               <p className="type-body text-text-secondary">{TURN_ON_COPY.nothingElse}</p>
             ) : (
@@ -152,20 +180,25 @@ export function TurnOnSheet({ brickId, extraOps, label, onClose }: TurnOnSheetPr
           </div>
         </SheetSection>
 
-        {preview.moneyBricks.length > 0 ? (
+        {moneyNames.length > 0 ? (
           <div data-testid="brick-enable-money">
-            <Callout variant="info" title={TURN_ON_COPY.moneyTitle(preview.moneyBricks.map(nameOf))}>
+            <Callout variant="info" title={TURN_ON_COPY.moneyTitle(moneyNames)}>
               {TURN_ON_COPY.moneyBody}
             </Callout>
           </div>
         ) : null}
 
-        {preview.isExperimental ? (
+        {needsTick ? (
           <SheetSection title={TURN_ON_COPY.experimentalTitle}>
             <div data-testid="experimental-confirm-box">
               <Checkbox
                 label={TURN_ON_COPY.experimentalLabel}
-                description={plainMaturityReason(preview.maturityReason) ?? TURN_ON_COPY.experimentalFallback}
+                description={[
+                  preview.isExperimental ? (plainMaturityReason(preview.maturityReason) ?? TURN_ON_COPY.experimentalFallback) : null,
+                  experimentalNeeded.length > 0 ? TURN_ON_COPY.experimentalNeeded(experimentalNeeded) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
                 checked={understood}
                 onCheckedChange={setUnderstood}
               />

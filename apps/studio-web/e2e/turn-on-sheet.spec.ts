@@ -58,6 +58,8 @@ test.describe("Turn-on sheet (story 10.2)", () => {
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`);
     await expect(page.getByTestId("catalog-brick-card-credit-wallet")).not.toHaveAttribute("data-state", "off");
     await expect(page.getByTestId("catalog-brick-card-multi-workspace")).not.toHaveAttribute("data-state", "off");
+    // Focus goes back to the card's control, which now turns the brick off.
+    await expect(page.getByTestId("catalog-brick-disable-credit-wallet")).toBeFocused();
 
     // One Ctrl+Z turns both off again.
     await page.keyboard.press("Control+z");
@@ -74,7 +76,19 @@ test.describe("Turn-on sheet (story 10.2)", () => {
     await expect(page.getByTestId("brick-enable-confirm")).toBeDisabled();
     await expect(page.locator("[data-slot=sheet]")).toContainText("Turn off Subscription & Plan Entitlements first");
     await checkSheet(page);
+    // Enter on the focused, disabled confirm sends nothing.
+    let opsRequests = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/ops")) opsRequests += 1;
+    });
+    await page.getByTestId("brick-enable-confirm").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(500);
+    expect(opsRequests).toBe(0);
+    await expect(page.locator("[data-slot=sheet]")).toBeVisible();
+    // Escape closes it and focus goes back to the Turn on that opened it.
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-slot=sheet]")).toHaveCount(0);
+    await expect(page.getByTestId("catalog-brick-enable-outbound-webhooks")).toBeFocused();
   });
 });

@@ -376,10 +376,12 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
     fireEvent.click(screen.getByTestId("catalog-brick-enable-cron-alarms"));
     fireEvent.click(screen.getByTestId("brick-enable-confirm"));
 
+    // Story 10.2: the turn-on sheet shows the refusal itself, as an alert; the page's banner waits until it closes.
     await waitFor(() => {
-      expect(screen.getByTestId("mutation-error-alert")).toBeDefined();
+      expect(screen.getByTestId("brick-enable-error").getAttribute("role")).toBe("alert");
     });
-    expect(screen.getByTestId("mutation-error-alert").textContent).toContain("422");
+    expect(screen.getByTestId("brick-enable-error").textContent).toContain("422");
+    expect(screen.queryByTestId("mutation-error-alert")).toBeNull();
     // Server state is preserved — cron-alarms was NOT fake-enabled locally
     expect(useStudioStore.getState().projectState?.bricks.some((b) => b.id === "cron-alarms")).toBe(false);
   });

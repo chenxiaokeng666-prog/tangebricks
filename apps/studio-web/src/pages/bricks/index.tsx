@@ -1,5 +1,5 @@
 import { DownloadSimpleIcon, MagnifyingGlassIcon, PlugIcon, PlusIcon, PowerIcon, XIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { BrickLegacyDialogs } from "../../components/BricksView.tsx";
 import { BRICKS_COPY, brickCategoryName } from "../../copy/bricks.ts";
@@ -98,10 +98,28 @@ export function BricksPage() {
   const clearFilters = () => changeView({ bricksQuery: "", bricksCategory: "", bricksExperimental: false });
   const busyReason = isMutating ? BRICKS_COPY.busy : null;
 
+  // The control that opened the turn-on sheet; focus goes back to it (or to its card) when the sheet closes.
+  const enableOpener = useRef<HTMLElement | null>(null);
   const openEnable = (brickId: string) => {
     if (!edit.allowed) return;
     setMutationError(null);
+    const active = document.activeElement;
+    enableOpener.current = active instanceof HTMLElement ? active : null;
     setEnableBrickId(brickId);
+  };
+  const closeEnable = (brickId: string, turnedOn: string | null) => {
+    setEnableBrickId(null);
+    if (turnedOn) selectItem({ kind: "brick", id: turnedOn });
+    const opener = enableOpener.current;
+    enableOpener.current = null;
+    // After the sheet has unmounted: the opener (the card's action, now Turn off after a turn-on), else the card.
+    requestAnimationFrame(() => {
+      const target =
+        opener?.isConnected === true
+          ? opener
+          : document.querySelector<HTMLElement>(`[data-testid$="-brick-card-${CSS.escape(brickId)}"] [data-slot=brick-card-open]`);
+      target?.focus();
+    });
   };
   const openDisable = (brickId: string) => {
     if (!edit.allowed) return;
@@ -343,7 +361,7 @@ export function BricksPage() {
                 }
                 readOnlyReason={edit.allowed ? null : edit.reason}
               />
-              {mutationError ? (
+              {mutationError && !enableBrickId ? (
                 <div data-testid="mutation-error-alert">
                   <Callout
                     variant="danger"
@@ -368,8 +386,7 @@ export function BricksPage() {
       <TurnOnSheet
         brickId={enableBrickId}
         onClose={(turnedOn) => {
-          setEnableBrickId(null);
-          if (turnedOn) selectItem({ kind: "brick", id: turnedOn });
+          if (enableBrickId) closeEnable(enableBrickId, turnedOn);
         }}
       />
       <BrickLegacyDialogs

@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TURN_ON_COPY } from "../src/copy/bricks.ts";
 import { TurnOnSheet } from "../src/pages/_shared/turn-on-sheet.tsx";
-import { turnOnOps, turnOnSummary } from "../src/pages/_shared/turn-on.ts";
+import { moneyStepNames, turnOnOps, turnOnSummary } from "../src/pages/_shared/turn-on.ts";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG, computeBrickEnablePreview } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
@@ -33,17 +33,34 @@ function signIn(role: "owner" | "viewer", bricks: string[]) {
   });
 }
 
-type OpsBody = { ops: Array<Record<string, unknown>>; summary?: string };
+type OpsBody = { ops: Array<Record<string, unknown>>; summary?: string; baseRevision?: number };
 
 /** A fake /ops endpoint that applies enable_brick, remove_brick, add_node and remove_node, one revision per request. */
-function fakeOps(fail = false) {
+function fakeOps(fail = false, server?: { state: BlueprintState; revision: number }) {
   const bodies: OpsBody[] = [];
-  let state = useStudioStore.getState().projectState!;
-  let revision = 0;
+  let state = server?.state ?? useStudioStore.getState().projectState!;
+  let revision = server?.revision ?? 0;
   globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     if (!String(url).endsWith("/ops")) return new Response("{}", { status: 404 });
     const body = JSON.parse(String(init?.body ?? "{}")) as OpsBody;
     bodies.push(body);
+    // Like studio-api: a stale base whose ops touch what changed since is refused with the current state.
+    if (body.baseRevision !== undefined && body.baseRevision !== revision) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "CONFLICT",
+            message: "Base revision is stale",
+            baseRevision: body.baseRevision,
+            currentRevision: revision,
+            conflicts: [],
+            currentState: state,
+            interveningOps: [],
+          },
+        }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      );
+    }
     if (fail) {
       return new Response(JSON.stringify({ error: { code: "VALIDATION_FAILED", issues: [] } }), {
         status: 422,
@@ -90,7 +107,7 @@ afterEach(() => {
 describe("the turn-on batch (story 10.2)", () => {
   it("turns on the needed bricks, then the brick, then the identity switch, then the caller's ops", () => {
     const wallet = computeBrickEnablePreview("credit-wallet", blueprint([]), DEFAULT_CATALOG)!;
-    expect(turnOnOps(wallet, "stub", [debitStep], 1).map((op) => [op.type, op.brickId ?? op.opId])).toEqual([
+    expect(turnOnOps(wallet, blueprint([]), [debitStep], 1).map((op) => [op.type, op.brickId ?? op.opId])).toEqual([
       ["enable_brick", "multi-workspace"],
       ["enable_brick", "credit-wallet"],
       ["add_node", "add-debit"],
@@ -99,9 +116,24 @@ describe("the turn-on batch (story 10.2)", () => {
     expect(turnOnSummary(wallet, "  Add a debit step  ")).toBe("Add a debit step");
 
     const auth = computeBrickEnablePreview("core-auth", blueprint([]), DEFAULT_CATALOG)!;
-    const authOps = turnOnOps(auth, "stub", [], 1);
+    const authOps = turnOnOps(auth, blueprint([]), [], 1);
     expect(authOps.at(-1)).toMatchObject({ type: "set_identity", identity: "core-auth" });
-    expect(turnOnOps(auth, "core-auth", [], 1).some((op) => op.type === "set_identity")).toBe(false);
+    expect(turnOnOps(auth, { ...blueprint([]), identity: "core-auth" }, [], 1).some((op) => op.type === "set_identity")).toBe(false);
+  });
+
+  it("leaves out a needed brick, or the brick itself, that is already on in the current state (no settings reset)", () => {
+    // The preview was worked out before someone else turned multi-workspace on.
+    const wallet = computeBrickEnablePreview("credit-wallet", blueprint([]), DEFAULT_CATALOG)!;
+    expect(wallet.missingProviders.map((p) => p.brickId)).toEqual(["multi-workspace"]);
+    expect(turnOnOps(wallet, blueprint(["multi-workspace"]), [debitStep], 1).map((op) => op.brickId ?? op.opId)).toEqual(["credit-wallet", "add-debit"]);
+    // With the brick already on too, only the caller's op is left.
+    expect(turnOnOps(wallet, blueprint(["multi-workspace", "credit-wallet"]), [debitStep], 1).map((op) => op.opId)).toEqual(["add-debit"]);
+  });
+
+  it("names a caller's money steps, by label", () => {
+    expect(moneyStepNames([debitStep, { opId: "x", type: "add_node", workflowId: "wf-bill", node: { id: "n3", type: "transform.pick", data: {} } }])).toEqual([
+      "Debit Credits",
+    ]);
   });
 
   it("the preview only gains fields: the tables a brick adds and the money bricks it turns on", () => {
@@ -127,7 +159,7 @@ describe("the turn-on sheet (story 10.2)", () => {
     expect(adds.textContent).toContain("/api/wallet");
     expect(screen.getByRole("list", { name: TURN_ON_COPY.addsSteps }).textContent).toContain("Debit Credits");
     expect(screen.getByRole("list", { name: TURN_ON_COPY.addsTables }).textContent).toContain("credit_wallets");
-    expect(screen.getByTestId("brick-enable-money").textContent).toContain("Ledger & Credit Wallet moves money.");
+    expect(screen.getByTestId("brick-enable-money").textContent).toContain("Ledger & Credit Wallet and Debit Credits move money.");
     expect(screen.getByTestId("brick-enable-confirm").textContent).toBe("Turn on 2 bricks");
 
     fireEvent.click(screen.getByTestId("brick-enable-confirm"));
@@ -191,6 +223,61 @@ describe("the turn-on sheet (story 10.2)", () => {
     await waitFor(() => expect(screen.getByTestId("brick-enable-error").textContent).toContain(TURN_ON_COPY.failed));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByTestId("brick-enable-sheet")).toBeTruthy();
+    // Closing takes the sheet's error with it, so the page does not show it a second time.
+    fireEvent.click(screen.getByTestId("brick-enable-cancel"));
+    expect(useStudioStore.getState().mutationError).toBeNull();
+  });
+
+  it("a stale preview is refused (409): the sheet stays open on the project as it is now, then confirms against it", async () => {
+    signIn("owner", []);
+    // Someone else turned multi-workspace on (revision 1) after this sheet's preview was worked out at revision 0.
+    const bodies = fakeOps(false, { state: blueprint(["multi-workspace"]), revision: 1 });
+    const onClose = vi.fn();
+    render(<TurnOnSheet brickId="credit-wallet" onClose={onClose} />);
+    expect(screen.getByTestId("brick-enable-requires").textContent).toContain("Multi-Tenant Hierarchy");
+
+    fireEvent.click(screen.getByTestId("brick-enable-confirm"));
+    await waitFor(() => expect(screen.getByTestId("brick-enable-stale").textContent).toContain(TURN_ON_COPY.changedTitle));
+    expect(bodies[0]!.baseRevision).toBe(0);
+    expect(onClose).not.toHaveBeenCalled();
+    const store = useStudioStore.getState();
+    expect(store.currentRevision).toBe(1);
+    expect(store.projectState!.bricks.map((b) => b.id)).toEqual(["multi-workspace"]);
+    expect(store.pendingConflict).toBeNull();
+    expect(store.mutationError).toBeNull();
+    // The preview recomputed: nothing else turns on now.
+    expect(screen.getByTestId("brick-enable-requires").textContent).toContain(TURN_ON_COPY.nothingElse);
+    expect(screen.getByTestId("brick-enable-confirm").textContent).toBe("Turn on Ledger & Credit Wallet");
+
+    fireEvent.click(screen.getByTestId("brick-enable-confirm"));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith("credit-wallet"));
+    expect(bodies[1]!.baseRevision).toBe(1);
+    expect(bodies[1]!.ops.map((op) => op.brickId)).toEqual(["credit-wallet"]);
+  });
+
+  it("another change in flight disables confirm with the reason; the sheet's own commit only shows loading", () => {
+    signIn("owner", []);
+    useStudioStore.setState({ isMutating: true });
+    render(<TurnOnSheet brickId="multi-workspace" onClose={() => undefined} />);
+    expect(screen.getByTestId("brick-enable-confirm").getAttribute("aria-disabled")).toBe("true");
+    expect(document.body.textContent).toContain(TURN_ON_COPY.busy);
+  });
+
+  it("the money note also names a money step the caller adds", () => {
+    signIn("owner", []);
+    render(<TurnOnSheet brickId="multi-workspace" extraOps={[debitStep]} onClose={() => undefined} />);
+    expect(screen.getByTestId("brick-enable-money").textContent).toContain("Debit Credits moves money.");
+  });
+
+  it("a needed brick that is experimental needs the tick too, and the sheet says which", () => {
+    const mw = DEFAULT_CATALOG["multi-workspace"]!;
+    signIn("owner", []);
+    useStudioStore.setState({ catalog: { ...DEFAULT_CATALOG, "multi-workspace": { ...mw, ui: { ...mw.ui!, maturity: "experimental" } } } });
+    render(<TurnOnSheet brickId="credit-wallet" onClose={() => undefined} />);
+    expect(screen.getByTestId("brick-enable-confirm").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("experimental-confirm-box").textContent).toContain("It also turns on Multi-Tenant Hierarchy, which is experimental.");
+    fireEvent.click(screen.getByRole("checkbox", { name: TURN_ON_COPY.experimentalLabel }));
+    expect(screen.getByTestId("brick-enable-confirm").getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("asks the role where it opens: a viewer gets no sheet", () => {
