@@ -3,13 +3,16 @@
 // inline confirm step; confirming commits one request (one revision) built from the current state, and one undo brings
 // every brick back with its settings. A stale base keeps the sheet open on the recomputed impact; a refused commit
 // shows one error; another change in flight disables it; a viewer gets nothing.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { collectOpTargets } from "@tangebricks/blueprint";
+import type { BlueprintState as CanonicalState, Op } from "@tangebricks/blueprint";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TURN_OFF_COPY } from "../src/copy/bricks.ts";
 import { TurnOffSheet } from "../src/pages/_shared/turn-off-sheet.tsx";
 import { turnOffOps, turnOffSummary } from "../src/pages/_shared/turn-off.ts";
 import { useStudioStore } from "../src/store.ts";
-import { DEFAULT_CATALOG, computeBrickDisableImpact } from "../src/types.ts";
+import { readinessCopy, subjectOfIssue } from "../src/copy/readiness.ts";
+import { DEFAULT_CATALOG, computeBrickDisableImpact, computeStudioValidationIssues } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
 
 const WALLET_CONFIG = { creditsPerUnit: 25, minOrderAmount: 1 };
@@ -98,6 +101,50 @@ const SPLITS = splits.ui?.displayName ?? "marketplace-splits";
 
 const confirmStep = () => screen.getByRole("group", { name: /^Turn off .*\?$/ });
 
+/**
+ * A fake /ops endpoint that rebases a stale batch the way studio-api does: it refuses (409) only when one of the batch's
+ * ops shares a conflict target (collectOpTargets) with an op committed since its base revision, else applies it.
+ */
+function rebasingServer(start: BlueprintState, history: Array<Array<Record<string, unknown>>>) {
+  const bodies: OpsBody[] = [];
+  let state = start;
+  const revisions = [...history];
+  globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+    if (!String(url).endsWith("/ops")) return new Response("{}", { status: 404 });
+    const body = JSON.parse(String(init?.body ?? "{}")) as OpsBody;
+    bodies.push(body);
+    const base = body.baseRevision ?? revisions.length;
+    const canonical = state as unknown as CanonicalState;
+    const keys = (op: Record<string, unknown>) => collectOpTargets(op as unknown as Op, canonical, canonical);
+    const touched = new Set(revisions.slice(base).flatMap((ops) => ops.flatMap(keys)));
+    const conflicts = body.ops.flatMap((op) => keys(op).filter((key) => touched.has(key)));
+    if (conflicts.length > 0) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "CONFLICT",
+            message: "Base revision is stale",
+            baseRevision: base,
+            currentRevision: revisions.length,
+            conflicts: conflicts.map((target) => ({ opId: "x", target })),
+            currentState: state,
+            interveningOps: [],
+          },
+        }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      );
+    }
+    for (const op of body.ops) {
+      if (op.type === "enable_brick") state = { ...state, bricks: [...state.bricks, { id: String(op.brickId), config: { ...(op.config as object) } }] };
+      if (op.type === "remove_brick") state = { ...state, bricks: state.bricks.filter((b) => b.id !== op.brickId) };
+      if (op.type === "set_identity") state = { ...state, identity: String(op.identity) };
+    }
+    revisions.push(body.ops);
+    return new Response(JSON.stringify({ revision: revisions.length, state }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+  return bodies;
+}
+
 const originalFetch = globalThis.fetch;
 beforeEach(() => useStudioStore.getState().resetStore());
 afterEach(() => {
@@ -146,6 +193,30 @@ describe("the turn-off impact and batch (story 10.3)", () => {
     expect(turnOffOps(auth, authState, 1).map((op) => op.type)).toEqual(["set_identity", "remove_brick", "remove_brick"]);
     expect(turnOffOps(auth, authState, 1)[0]).toMatchObject({ identity: "stub" });
     expect(turnOffOps(auth, blueprint([]), 1)).toEqual([]);
+  });
+});
+
+describe("a step whose brick is off (story 10.3 review)", () => {
+  it("is flagged with a plain sentence whose action opens the brick on Bricks; with the brick on it is not", () => {
+    const off = blueprint(["multi-workspace"]);
+    const issue = computeStudioValidationIssues(off, DEFAULT_CATALOG).find((i) => i.code === "STEP_BRICK_OFF");
+    expect(issue).toMatchObject({
+      nav: "bricks",
+      selection: { kind: "brick", id: "credit-wallet" },
+      brickId: "credit-wallet",
+      workflowId: "wf-pay",
+      nodeId: "n2",
+    });
+    const copy = readinessCopy("STEP_BRICK_OFF", subjectOfIssue(issue!, off));
+    expect(copy).toMatchObject({
+      known: true,
+      sentence: 'The step "Debit Credits" in "Charge Customer" comes from the credit-wallet brick, which is off.',
+      fix: "Turn the brick back on, or remove the step.",
+      action: "Open the brick",
+    });
+    expect(computeStudioValidationIssues(blueprint(["multi-workspace", "credit-wallet"]), DEFAULT_CATALOG).some((i) => i.code === "STEP_BRICK_OFF")).toBe(
+      false,
+    );
   });
 });
 
@@ -242,6 +313,62 @@ describe("the turn-off sheet (story 10.3)", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledWith("multi-workspace"));
     expect(bodies[1]!.baseRevision).toBe(1);
     expect(bodies[1]!.ops.map((op) => op.brickId)).toEqual(["multi-workspace"]);
+  });
+
+  it("a brick turned on meanwhile that needs it is not rebased past: the server refuses, and the sheet then lists it", async () => {
+    // The sheet opened at revision 1 (multi-workspace on); revision 2, by someone else, turned on cron-alarms, which needs it.
+    signIn("owner", blueprint(["multi-workspace"]));
+    useStudioStore.setState({ currentRevision: 1 });
+    const bodies = rebasingServer(blueprint(["multi-workspace", "cron-alarms"]), [
+      [{ opId: "s1", type: "enable_brick", brickId: "multi-workspace", config: {} }],
+      [{ opId: "s2", type: "enable_brick", brickId: "cron-alarms", config: {} }],
+    ]);
+    const onClose = vi.fn();
+    render(<TurnOffSheet brickId="multi-workspace" onClose={onClose} />);
+    expect(screen.getByTestId("brick-disable-dependents").textContent).toContain(TURN_OFF_COPY.noDependents);
+    fireEvent.click(screen.getByTestId("brick-disable-confirm"));
+    fireEvent.click(within(confirmStep()).getByRole("button", { name: "Turn off Multi-Tenant Hierarchy" }));
+    await waitFor(() => expect(screen.getByTestId("brick-disable-stale")).toBeTruthy());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(useStudioStore.getState().projectState!.bricks.map((b) => b.id)).toEqual(["multi-workspace", "cron-alarms"]);
+    expect(screen.getByTestId("brick-disable-dep-cron-alarms")).toBeTruthy();
+
+    // Confirming again, against revision 2, turns both off in one batch.
+    fireEvent.click(screen.getByTestId("brick-disable-confirm"));
+    fireEvent.click(within(confirmStep()).getByRole("button", { name: "Turn off 2 bricks" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith("multi-workspace"));
+    expect(bodies[1]!.baseRevision).toBe(2);
+    expect(bodies[1]!.ops.map((op) => op.brickId)).toEqual(["cron-alarms", "multi-workspace"]);
+  });
+
+  it("turning off the sign-in brick says sign-in goes back to the test sign-in, and one undo brings the brick and sign-in back", async () => {
+    signIn("owner", blueprint(["core-auth", "user-profile"], "core-auth"));
+    const bodies = fakeOps();
+    const onClose = vi.fn();
+    render(<TurnOffSheet brickId="core-auth" onClose={onClose} />);
+    expect(screen.getByTestId("brick-disable-identity").textContent).toContain(TURN_OFF_COPY.signInTitle);
+    fireEvent.click(screen.getByTestId("brick-disable-confirm"));
+    expect(confirmStep().textContent).toContain("Sign-in goes back to the test sign-in.");
+    fireEvent.click(within(confirmStep()).getByRole("button", { name: "Turn off 2 bricks" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith("core-auth"));
+    expect(bodies[0]!.ops.map((op) => op.type)).toEqual(["set_identity", "remove_brick", "remove_brick"]);
+    expect(useStudioStore.getState().projectState!.identity).toBe("stub");
+
+    const undone = await useStudioStore.getState().undoLastBatch();
+    expect(undone.ok).toBe(true);
+    const after = useStudioStore.getState().projectState!;
+    expect(after.identity).toBe("core-auth");
+    expect(after.bricks.map((b) => b.id).sort()).toEqual(["core-auth", "user-profile"]);
+  });
+
+  it("an open confirm step closes when Turn off becomes blocked", () => {
+    signIn("owner", blueprint(["multi-workspace"]));
+    render(<TurnOffSheet brickId="multi-workspace" onClose={() => undefined} />);
+    fireEvent.click(screen.getByTestId("brick-disable-confirm"));
+    expect(confirmStep()).toBeTruthy();
+    act(() => useStudioStore.setState({ isMutating: true }));
+    act(() => useStudioStore.setState({ isMutating: false }));
+    expect(screen.queryByRole("group", { name: /^Turn off .*\?$/ })).toBeNull();
   });
 
   it("another change in flight disables Turn off with the reason, and Enter or a click on it sends nothing", () => {

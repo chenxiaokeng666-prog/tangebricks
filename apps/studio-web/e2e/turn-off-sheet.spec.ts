@@ -123,4 +123,41 @@ test.describe("Turn-off sheet (story 10.3)", () => {
     await expect(page.getByTestId("enabled-brick-disable-marketplace-splits")).toBeFocused();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 2}`);
   });
+
+  test("turning off the sign-in brick says sign-in goes back to the test sign-in; one Ctrl+Z brings the brick and sign-in back", async ({ page }) => {
+    await signIn(page);
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const project = await currentProject(page);
+    const seeded = await page.request.post(`/api/projects/${project}/ops`, {
+      data: {
+        summary: "Seed sign-in",
+        ops: [
+          { opId: "i-1", type: "enable_brick", brickId: "core-auth", config: {} },
+          { opId: "i-2", type: "enable_brick", brickId: "user-profile", config: {} },
+          { opId: "i-3", type: "set_identity", identity: "core-auth" },
+        ],
+      },
+    });
+    expect(seeded.ok(), await seeded.text()).toBe(true);
+    const identity = async () => ((await (await page.request.get(`/api/projects/${project}`)).json()) as { state: { identity: string } }).state.identity;
+
+    await page.goto(`/p/${project}/bricks`);
+    await expect(page.getByTestId("enabled-brick-card-core-auth")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("enabled-brick-disable-core-auth").click();
+    await expect(page.getByTestId("brick-disable-identity")).toContainText("Sign-in goes back to the test sign-in.");
+    await expect(page.getByTestId("brick-disable-dep-user-profile")).toBeVisible();
+    const before = await revision(page);
+    await page.getByTestId("brick-disable-confirm").click();
+    const step = page.locator("[data-slot=sheet-confirm]");
+    await expect(step).toContainText("Sign-in goes back to the test sign-in.");
+    await step.getByRole("button", { name: "Turn off 2 bricks" }).click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`);
+    expect(await identity()).toBe("stub");
+
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 2}`);
+    await expect(page.getByTestId("enabled-brick-card-core-auth")).toBeVisible();
+    expect(await identity()).toBe("core-auth");
+  });
 });

@@ -1648,7 +1648,11 @@ function brickTables(manifest: CatalogBrickManifest): string[] {
   return [...new Set([...(manifest.workspaceData?.tables ?? []).map((t) => t.table), ...(manifest.globalTables ?? []).map((t) => t.table)])];
 }
 
-/** A capability without its version ("oidc-verifier@^1.0.0" -> "oidc-verifier"). */
+/**
+ * A capability without its version ("oidc-verifier@^1.0.0" -> "oidc-verifier"). Story 10.3: the turn-off impact
+ * matches requirements to providers by name and ignores versions on purpose, as readiness and the assembler compare
+ * capability names, so a brick needing "oidc-verifier@^1.0.0" is a dependent of one providing "oidc-verifier@1.0.0".
+ */
 const capabilityName = (cap: string) => (cap.includes("@") ? cap.slice(0, cap.indexOf("@")) : cap);
 
 export function computeBrickDisableImpact(
@@ -2569,6 +2573,21 @@ export function computeStudioValidationIssues(
         selection: parsedBrickId ? { kind: "brick", id: parsedBrickId } : null,
         fieldKey: parsedSecretName ?? "secrets",
         brickId: parsedBrickId,
+      });
+    } else if (need.code === "STEP_BRICK_OFF") {
+      // Story 10.3 review: `bricks.<brick>.steps.<workflow>.<step>`; the fix opens the brick on Bricks.
+      pushIssue({
+        id: `need:step-brick-off:${need.path}`,
+        code: need.code,
+        severity: "error",
+        category: "brick",
+        message: need.message,
+        suggestedFix: need.suggestedFix,
+        nav: "bricks",
+        selection: parsedBrickId ? { kind: "brick", id: parsedBrickId } : null,
+        brickId: parsedBrickId,
+        workflowId: pathParts[3],
+        nodeId: pathParts[4],
       });
     } else if (
       need.code === "BRICK_CONFLICT" ||

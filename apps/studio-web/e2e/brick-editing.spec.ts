@@ -164,7 +164,7 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
 
     // 9. Turn off scripting-sandbox via the turn-off sheet (story 10.3) and its inline confirm step, and verify removal
     await page.getByTestId("enabled-brick-disable-scripting-sandbox").click();
-    await expect(page.getByTestId("brick-disable-sheet")).toBeAttached();
+    await expect(page.getByRole("dialog", { name: /^Turn off/ })).toBeVisible();
     await page.getByTestId("brick-disable-confirm").click();
     await page
       .locator("[data-slot=sheet-confirm]")

@@ -138,10 +138,12 @@ export const TURN_OFF_COPY = {
   step: (label: string, role: "trigger" | "action" | "logic") => (role === "trigger" ? `${label} (trigger)` : label),
   moneyTitle: (names: string[]) => (names.length === 1 ? `${names[0]} moves money.` : `${names.join(" and ")} move money.`),
   moneyBody: "An agent can only suggest a change like this; you're making it yourself, and History records who did.",
+  signInTitle: "Sign-in goes back to the test sign-in.",
+  signInBody: (name: string) => `${name} signs people in to your app. Until you turn on another sign-in brick, your app uses the test sign-in.`,
   cancel: "Cancel",
   confirm: (count: number, name: string) => (count > 1 ? `Turn off ${count} bricks` : `Turn off ${name}`),
   confirmTitle: (name: string) => `Turn off ${name}?`,
-  confirmConsequence: (name: string, others: number, workflows: number) =>
+  confirmConsequence: (name: string, others: number, workflows: number, signIn = false) =>
     [
       others === 0
         ? `${name} turns off.`
@@ -149,6 +151,7 @@ export const TURN_OFF_COPY = {
           ? `${name} and 1 brick that needs it turn off.`
           : `${name} and ${others} bricks that need it turn off.`,
       workflows === 0 ? "" : workflows === 1 ? "1 workflow loses steps it uses." : `${workflows} workflows lose steps they use.`,
+      signIn ? "Sign-in goes back to the test sign-in." : "",
       "Ctrl+Z brings it all back.",
     ]
       .filter(Boolean)

@@ -11,6 +11,7 @@ import {
   applyOps,
   collectBlueprintActionableIssues,
   computeReadiness,
+  collectOpTargets,
   createEmptyBlueprint,
   semanticHash,
   sha256HexSync,
@@ -1152,6 +1153,43 @@ describe("Purity and targetKey extraction", () => {
       random.mockRestore();
       uuid.mockRestore();
     }
+  });
+
+  test("Story 10.3 review: a workflow step whose brick is off is a readiness need (STEP_BRICK_OFF); with the brick on it is not", () => {
+    const withStep = (bricks: string[]): BlueprintState => ({
+      ...createEmptyBlueprint("step-brick-off"),
+      bricks: bricks.map((id) => ({ id, config: {} })),
+      workflows: [
+        {
+          id: "wf-pay",
+          name: "Charge",
+          nodes: [
+            { id: "t1", type: "trigger.manual", data: {} },
+            { id: "d1", type: "credit-wallet.debit", data: { amount: 5 } },
+          ],
+          edges: [{ id: "e1", source: "t1", target: "d1", sourceHandle: "out", targetHandle: "in" }],
+        },
+      ],
+    });
+    const off = computeReadiness(withStep(["multi-workspace"]), catalog).needs.filter((n) => n.code === "STEP_BRICK_OFF");
+    expect(off).toEqual([
+      {
+        code: "STEP_BRICK_OFF",
+        path: "bricks.credit-wallet.steps.wf-pay.d1",
+        message: 'workflow "wf-pay" step "d1" (credit-wallet.debit) needs brick "credit-wallet", which is not enabled',
+        suggestedFix: 'Enable brick "credit-wallet" with enable_brick, or remove step "d1" from workflow "wf-pay"',
+      },
+    ]);
+    expect(computeReadiness(withStep(["multi-workspace"]), catalog).ready).toBe(false);
+    expect(computeReadiness(withStep(["multi-workspace", "credit-wallet"]), catalog).needs.some((n) => n.code === "STEP_BRICK_OFF")).toBe(false);
+  });
+
+  test("Story 10.3 review: turning a brick on or off claims the shared brick set; a settings change does not", () => {
+    const state = createEmptyBlueprint("brick-set");
+    const keys = (op: Parameters<typeof collectOpTargets>[0]) => collectOpTargets(op, state, state);
+    expect(keys({ opId: "1", type: "enable_brick", brickId: "cron-alarms" })).toEqual(["brick:cron-alarms", "bricks:set"]);
+    expect(keys({ opId: "2", type: "remove_brick", brickId: "multi-workspace" })).toEqual(["brick:multi-workspace", "bricks:set"]);
+    expect(keys({ opId: "3", type: "configure_brick", brickId: "multi-workspace", config: {} })).toEqual(["brick:multi-workspace"]);
   });
 
   test("targetKey extracts deterministic logical targets for ops", () => {

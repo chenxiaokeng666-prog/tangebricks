@@ -49,11 +49,19 @@ export function TurnOffSheet({ brickId, onClose }: TurnOffSheetProps) {
     () => (brickId && edit.allowed ? computeBrickDisableImpact(brickId, projectState, catalog) : null),
     [brickId, edit.allowed, projectState, catalog],
   );
+  const isOn = Boolean(impact && (projectState?.bricks ?? []).some((b) => b.id === impact.brickId));
+  // A confirm step left open when Turn off becomes blocked (the brick went off, another change started) closes.
+  const blocked = Boolean(impact) && (!isOn || (isMutating && !saving));
+  useEffect(() => {
+    if (blocked) setAsking(false);
+  }, [blocked]);
   if (!impact) return null;
 
   const name = impact.manifest.ui?.displayName ?? impact.brickId;
   const nameOf = (id: string) => catalog[id]?.ui?.displayName ?? id;
-  const isOn = (projectState?.bricks ?? []).some((b) => b.id === impact.brickId);
+  // The batch resets sign-in to the test sign-in when the sign-in brick is one of the bricks it turns off.
+  const identity = projectState?.identity ?? "stub";
+  const resetsSignIn = isOn && identity !== "stub" && [impact.brickId, ...impact.dependentBricks.map((d) => d.brickId)].includes(identity);
   const dependents = impact.dependentBricks;
   const workflows = impact.dependentWorkflows;
   const turningOff = isOn ? dependents.length + 1 : 0;
@@ -104,7 +112,7 @@ export function TurnOffSheet({ brickId, onClose }: TurnOffSheetProps) {
               tone: "danger",
               objectName: name,
               title: TURN_OFF_COPY.confirmTitle(name),
-              consequence: TURN_OFF_COPY.confirmConsequence(name, dependents.length, workflows.length),
+              consequence: TURN_OFF_COPY.confirmConsequence(name, dependents.length, workflows.length, resetsSignIn),
               confirmLabel: label,
               cancelLabel: TURN_OFF_COPY.keepOn,
               onConfirm: () => void confirm(),
@@ -194,6 +202,14 @@ export function TurnOffSheet({ brickId, onClose }: TurnOffSheetProps) {
             {impact.removes.tables.length > 0 ? <ChipList label={TURN_OFF_COPY.removesTables} items={impact.removes.tables} mono /> : null}
           </div>
         </SheetSection>
+
+        {resetsSignIn ? (
+          <div data-testid="brick-disable-identity">
+            <Callout variant="warn" title={TURN_OFF_COPY.signInTitle}>
+              {TURN_OFF_COPY.signInBody(nameOf(identity))}
+            </Callout>
+          </div>
+        ) : null}
 
         {moneyNames.length > 0 ? (
           <div data-testid="brick-disable-money">
