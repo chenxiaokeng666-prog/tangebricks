@@ -27,6 +27,9 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     // Navigate to Bricks view
     await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
+    // Story 10.1: the catalog is its own tab; a brick turned on there shows its state on its card.
+    await page.getByRole("tab", { name: /^Catalog/ }).click();
+    await expect(page.getByTestId("view-bricks")).toHaveAttribute("data-tab", "catalog");
 
     // Verify experimental bricks are hidden by default (AD-S8)
     await expect(page.getByTestId("catalog-brick-card-scripting-sandbox")).toHaveCount(0);
@@ -63,14 +66,14 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     // Confirm enabling credit-wallet (+ multi-workspace in one atomic batch)
     await page.getByTestId("brick-enable-confirm").click();
     await expect(enableModal).toHaveCount(0);
-    await expect(page.getByTestId("enabled-brick-card-multi-workspace")).toBeVisible();
-    await expect(page.getByTestId("enabled-brick-card-credit-wallet")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-multi-workspace")).not.toHaveAttribute("data-state", "off");
+    await expect(page.getByTestId("catalog-brick-card-credit-wallet")).not.toHaveAttribute("data-state", "off");
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     // 2. Turn on subscription-plans, then verify conflict blocking on outbound-webhooks
     await page.getByTestId("catalog-brick-enable-subscription-plans").click();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-subscription-plans")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-subscription-plans")).not.toHaveAttribute("data-state", "off");
 
     await page.getByTestId("catalog-brick-enable-outbound-webhooks").click();
     await expect(page.getByTestId("brick-enable-conflicts")).toContainText("Both mount routes under the /api/subscriptions prefix");
@@ -86,16 +89,19 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await page.getByTestId("experimental-confirm-checkbox").check();
     await expect(page.getByTestId("brick-enable-confirm")).toBeEnabled();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-scripting-sandbox")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-scripting-sandbox")).not.toHaveAttribute("data-state", "off");
 
     // 4. Turn on omnichannel-outbound and rbac-policy so we have 3 distinct settings shapes enabled
     await page.getByTestId("catalog-brick-enable-omnichannel-outbound").click();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-omnichannel-outbound")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-omnichannel-outbound")).not.toHaveAttribute("data-state", "off");
 
     await page.getByTestId("catalog-brick-enable-rbac-policy").click();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("enabled-brick-card-rbac-policy")).toBeVisible();
+    await expect(page.getByTestId("catalog-brick-card-rbac-policy")).not.toHaveAttribute("data-state", "off");
+
+    // Story 10.1: the project's bricks are the In your app tab.
+    await page.getByRole("tab", { name: /^In your app/ }).click();
 
     // 5. Configure Brick 1 (credit-wallet: integer input + slider + live validation)
     await page.getByTestId("enabled-brick-card-credit-wallet").click();

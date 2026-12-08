@@ -45,5 +45,7 @@ test("Story 6.13: import an API from a spec URL, review the report, acknowledge 
   expect(proposalBodies[0]).toMatchObject({ app: "petstore", operations: ["listPets"], source: { kind: "url", url: "https://specs.example/petstore.json" } });
 
   await page.getByTestId("import-api-close").click();
+  // Story 10.1: the project's imports are the Imported APIs tab.
+  await page.getByRole("tab", { name: /^Imported APIs/ }).click();
   await expect(page.getByTestId("imported-integration-card-petstore")).toContainText("Imported");
 });

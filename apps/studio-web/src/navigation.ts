@@ -37,6 +37,12 @@ const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
 type DataSubTab = "schema" | "browser" | "ledger";
 type RunsDrawerTab = "runs" | "logs";
 
+/** The Bricks page's tabs: In your app, Catalog, Imported APIs (story 10.1). */
+export type BricksTab = "app" | "catalog" | "imported";
+
+/** The Bricks page's category chips: the catalog's brick categories, and Apps for the curated integrations. */
+export const BRICK_CATEGORY_IDS = ["identity", "billing", "data", "automation", "communication", "ai", "developer", "governance", "apps"] as const;
+
 /** The environments a page can be viewed in (AD-2: `?env=`, Preview when omitted). */
 type StudioEnvironment = "preview" | "production" | "sandbox";
 
@@ -79,6 +85,15 @@ export interface StudioView {
   historySince: "" | "24h" | "7d" | "30d";
   historyCompare: string;
   historyDeploy: string;
+  /**
+   * Bricks page (story 10.1): the tab (`tab=catalog|imported`, In your app when omitted), the search (`q`), the category
+   * chip (`category`) and whether experimental bricks show (`experimental=1`). Kept here so a navigation the store asks
+   * for on Bricks (selecting a card, the environment chip) keeps them.
+   */
+  bricksTab: BricksTab;
+  bricksQuery: string;
+  bricksCategory: string;
+  bricksExperimental: boolean;
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -99,6 +114,10 @@ export const DEFAULT_VIEW: StudioView = {
   historySince: "",
   historyCompare: "",
   historyDeploy: "",
+  bricksTab: "app",
+  bricksQuery: "",
+  bricksCategory: "",
+  bricksExperimental: false,
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -187,13 +206,28 @@ export const historySearchSchema = z.object({
   deploy: text,
 });
 
+/**
+ * Story 10.1 (AD-2): the Bricks page's view. The tab (In your app by default), the search, the category chip and
+ * "Include experimental" (off by default). The selected brick is the path (`/bricks/$brickId`).
+ */
+export const bricksSearchSchema = z.object({
+  ...commonSearch,
+  tab: choice(["app", "catalog", "imported"], "app"),
+  q: text,
+  category: choice(BRICK_CATEGORY_IDS),
+  experimental: choice(["1"]),
+});
+
 type OverviewSearch = z.output<typeof overviewSearchSchema>;
 type DataSearch = z.output<typeof dataSearchSchema>;
 type WorkflowsSearch = z.output<typeof workflowsSearchSchema>;
 type InboxSearch = z.output<typeof inboxSearchSchema>;
 export type HistorySearch = z.output<typeof historySearchSchema>;
+type BricksSearch = z.output<typeof bricksSearchSchema>;
 /** Every page's search, as one bag of optional strings. */
-export type StudioSearch = Partial<Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch | keyof HistorySearch, string>>;
+export type StudioSearch = Partial<
+  Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch | keyof HistorySearch | keyof BricksSearch, string>
+>;
 
 const SIGN_IN_PATH = "/sign-in";
 
@@ -341,6 +375,12 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
       q: search.logQ ?? "",
       liveTail: search.liveTail !== "0",
     };
+  } else if (nav === "bricks") {
+    view.bricksTab = search.tab === "catalog" || search.tab === "imported" ? search.tab : "app";
+    view.bricksQuery = search.q ?? "";
+    view.bricksCategory =
+      view.bricksTab !== "imported" && search.category && (BRICK_CATEGORY_IDS as readonly string[]).includes(search.category) ? search.category : "";
+    view.bricksExperimental = view.bricksTab === "catalog" && search.experimental === "1";
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
@@ -402,6 +442,11 @@ export function hrefForState(state: StudioNavigationState): string | null {
     path = `${base}/${nav}`;
     if (nav === "bricks") {
       if (selection?.kind === "brick") path = `${base}/bricks/${enc(selection.id)}`;
+      put("tab", state.view.bricksTab !== "app" ? state.view.bricksTab : null);
+      put("q", state.view.bricksQuery);
+      // No dead params in a shared link: Imported APIs has no categories, and only Catalog has "Include experimental".
+      put("category", state.view.bricksTab !== "imported" ? state.view.bricksCategory : null);
+      put("experimental", state.view.bricksTab === "catalog" && state.view.bricksExperimental ? "1" : null);
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
       put("tab", state.view.dataTab !== "schema" ? state.view.dataTab : null);

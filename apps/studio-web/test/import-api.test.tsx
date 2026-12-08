@@ -4,7 +4,7 @@ import { computeSemanticDiff } from "@tangebricks/blueprint";
 import type { BlueprintState, ProjectIntegration } from "@tangebricks/blueprint";
 import { ImportApiDialog } from "../src/components/ImportApiDialog.tsx";
 import { IntegrationsDiffSection } from "../src/components/IntegrationsDiffSection.tsx";
-import { BricksView } from "../src/components/BricksView.tsx";
+import { BricksPage } from "../src/pages/bricks/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { getCatalogNodeDefinition, getEffectiveNodePorts, getPaletteCatalogItems } from "../src/types.ts";
 import type { IntegrationImportPreview } from "../src/api.ts";
@@ -124,8 +124,8 @@ describe("story 6.13: import your own API in Studio", () => {
   });
 
   test("the bricks view lists imported APIs as Imported cards and opens the dialog; a viewer cannot import", () => {
-    useStudioStore.setState({ projectState: WITH_IMPORT });
-    render(<BricksView />);
+    useStudioStore.setState((s) => ({ projectState: WITH_IMPORT, view: { ...s.view, bricksTab: "imported" } }));
+    render(<BricksPage />);
     const card = screen.getByTestId("imported-integration-card-petstore");
     expect(card.textContent).toContain("Imported");
     expect(card.textContent).toContain("api.petstore.example");
@@ -133,8 +133,10 @@ describe("story 6.13: import your own API in Studio", () => {
     expect(screen.getByTestId("import-api-dialog")).toBeTruthy();
     cleanup();
     useStudioStore.setState({ orgs: [{ id: "org_1", slug: "acme", name: "Acme Org", role: "viewer" }] });
-    render(<BricksView />);
-    expect((screen.getByTestId("import-api-open") as HTMLButtonElement).disabled).toBe(true);
+    render(<BricksPage />);
+    expect(screen.getByTestId("import-api-open").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByTestId("import-api-open"));
+    expect(screen.queryByTestId("import-api-dialog")).toBeNull();
   });
 
   test("the dialog previews, gates approve on blocking operations and the acknowledgement, then proposes and accepts", async () => {

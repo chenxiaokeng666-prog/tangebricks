@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { MaturityBadge } from "../src/components/Badges.tsx";
 import { useStudioStore } from "../src/store.ts";
-import { DEFAULT_INTEGRATIONS, type BlueprintState } from "../src/types.ts";
+import { DEFAULT_CATALOG, DEFAULT_INTEGRATIONS, type BlueprintState } from "../src/types.ts";
 
 const sampleBlueprint: BlueprintState = {
   schemaVersion: 2,
@@ -57,7 +57,7 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     cleanup();
   });
 
-  it("1. renders maturity badges (Production ✓, Beta ◆, Experimental ⚠) with icon + text, maturityReason, and 'Needs scheduling / queues' markers (AC 1, AC 3)", () => {
+  it("1. brick cards show the version for a production brick and a Beta or Experimental tag otherwise, with their state words (AC 1, AC 3; story 10.1)", () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
       orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
@@ -68,33 +68,28 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
 
     render(<StudioApp />);
 
-    // Production badge on dynamic-entities, Beta on core-auth
-    expect(screen.getByTestId("enabled-brick-maturity-dynamic-entities").textContent).toBe("Production ✓");
-    expect(screen.getByTestId("enabled-brick-maturity-core-auth").textContent).toBe("Production ✓"); // production since story 3.2
+    // In your app: a production brick shows its version in mono, a beta one its tag (no glyphs).
+    expect(screen.getByTestId("enabled-brick-maturity-dynamic-entities").textContent).toBe(`v${DEFAULT_CATALOG["dynamic-entities"]!.version}`);
+    expect(screen.getByTestId("enabled-brick-maturity-core-auth").textContent).toBe(`v${DEFAULT_CATALOG["core-auth"]!.version}`);
+    expect(screen.getByTestId("enabled-brick-maturity-llm-gateway").textContent).toBe("Beta");
+    expect(screen.getByTestId("enabled-brick-card-dynamic-entities").getAttribute("data-state")).not.toBe("off");
 
-    // Beta badge + maturityReason on llm-gateway (agent-sandbox, used here before, is quarantined since story 0.11)
-    expect(screen.getByTestId("enabled-brick-maturity-llm-gateway").textContent).toBe("Beta ◆");
-    expect(screen.getByTestId("enabled-brick-reason-llm-gateway").textContent).toContain("Persists prompt templates and token usage logs in D1");
-
-    // "Needs scheduling / queues" marker on cron-alarms and queue-jobs
-    expect(screen.getByTestId("enabled-brick-scheduling-cron-alarms").textContent).toContain("Needs scheduling / queues");
-    expect(screen.getByTestId("catalog-brick-scheduling-queue-jobs").textContent).toContain("Needs scheduling / queues");
-
-    // Enable experimental toggle to verify Experimental ⚠ badge and maturityReason
+    // Catalog, with Include experimental: an experimental brick shows its tag, and an Off brick says Off.
+    act(() => useStudioStore.getState().setView({ bricksTab: "catalog" }));
     fireEvent.click(screen.getByTestId("bricks-experimental-toggle"));
-    expect(screen.getByTestId("catalog-brick-maturity-scripting-sandbox").textContent).toBe("Experimental ⚠");
-    expect(screen.getByTestId("catalog-brick-reason-scripting-sandbox").textContent).toContain("Executes in isolated Worker");
-    expect(screen.getByTestId("catalog-brick-scheduling-workflow-dag").textContent).toContain("Needs scheduling / queues");
+    expect(screen.getByTestId("catalog-brick-maturity-scripting-sandbox").textContent).toBe("Experimental");
+    expect(screen.getByTestId("catalog-brick-card-scripting-sandbox").getAttribute("data-state")).toBe("off");
+    expect(screen.getByTestId("catalog-brick-card-scripting-sandbox").textContent).toContain("Off");
   });
 
-  it("2. hides experimental bricks in the Brick Catalog by default until toggled on, and filters by search and category (AC 1, AC 3)", () => {
+  it("2. hides experimental bricks in the Catalog tab by default until toggled on, and filters by search and category chip (AC 1, AC 3; story 10.1)", () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
       orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
       activeOrgId: "org_1",
       projectState: {
         ...sampleBlueprint,
-        // Even if an experimental brick is enabled in the project, it remains visible in Enabled in Project
+        // Even if an experimental brick is enabled in the project, it remains visible in In your app
         bricks: [...sampleBlueprint.bricks, { id: "scripting-sandbox", config: {} }],
       },
       activeNav: "bricks",
@@ -102,22 +97,22 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
 
     render(<StudioApp />);
 
-    // Enabled in Project always shows scripting-sandbox even when Include experimental is off
+    // In your app always shows scripting-sandbox even when Include experimental is off
     expect(screen.getByTestId("enabled-brick-card-scripting-sandbox")).toBeDefined();
 
-    // Brick Catalog hides experimental bricks (scripting-sandbox, workflow-dag) by default
-    expect(screen.queryByTestId("catalog-brick-card-scripting-sandbox")).toBeNull();
+    // Catalog hides experimental bricks (workflow-dag) by default; one the project has stays listed with its state
+    act(() => useStudioStore.getState().setView({ bricksTab: "catalog" }));
+    expect(screen.getByTestId("catalog-brick-card-scripting-sandbox")).toBeDefined();
     expect(screen.queryByTestId("catalog-brick-card-workflow-dag")).toBeNull();
 
     // Toggle "Include experimental" on -> experimental bricks appear in catalog
     fireEvent.click(screen.getByTestId("bricks-experimental-toggle"));
-    expect(screen.getByTestId("catalog-brick-card-scripting-sandbox")).toBeDefined();
+    expect(screen.getByTestId("bricks-experimental-toggle").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("catalog-brick-card-workflow-dag")).toBeDefined();
 
-    // Category filter: filter to "billing"
-    fireEvent.change(screen.getByTestId("bricks-category-filter"), {
-      target: { value: "billing" },
-    });
+    // Category chip: Money (billing)
+    fireEvent.click(screen.getByTestId("bricks-category-billing"));
+    expect(screen.getByTestId("bricks-category-billing").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("catalog-brick-card-credit-wallet")).toBeDefined();
     expect(screen.queryByTestId("catalog-brick-card-core-auth")).toBeNull();
 
@@ -127,6 +122,12 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     });
     expect(screen.getByTestId("catalog-brick-card-subscription-plans")).toBeDefined();
     expect(screen.queryByTestId("catalog-brick-card-credit-wallet")).toBeNull();
+    expect(useStudioStore.getState().view).toMatchObject({
+      bricksTab: "catalog",
+      bricksCategory: "billing",
+      bricksQuery: "subscription",
+      bricksExperimental: true,
+    });
   });
 
   it("3. opens the Right Dock Inspector when a brick is clicked, displaying capabilities, routes, migrations, secrets, and read-only config settings (AC 1, AC 3)", () => {
