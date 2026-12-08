@@ -1034,6 +1034,124 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
       };
     }
 
+    case "set_workflow_trigger": {
+      // Story 9.5 (R2; AD-S2): how a workflow starts is one op: its trigger record and its trigger step together.
+      const wf = state.workflows.find((w) => w.id === op.workflowId);
+      if (!wf) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "UNKNOWN_WORKFLOW",
+              path: `workflows.${op.workflowId}`,
+              message: `workflow "${op.workflowId}" does not exist`,
+              suggestedFix: "Set the trigger of a workflow that exists; get_blueprint_summary lists them",
+            },
+          ],
+        };
+      }
+
+      const isTriggerStep = (type: string) => effectiveNodeRegistry.get(type)?.category === "trigger" || type.startsWith("trigger.");
+      const existing = wf.nodes.find((n) => isTriggerStep(n.type)) ?? null;
+      const step = op.step;
+
+      if (step && !op.restore && !isTriggerStep(step.type)) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "INVALID_TRIGGER_STEP",
+              path: `workflows.${op.workflowId}.nodes.${step.id}`,
+              message: `"${step.type}" is not a trigger step`,
+              suggestedFix: "Use a trigger step such as trigger.manual, core.webhook, core.schedule or a brick's event",
+            },
+          ],
+        };
+      }
+      if (step && wf.nodes.some((n) => n.id === step.id && n.id !== existing?.id)) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "duplicate_node",
+              path: `workflows.${op.workflowId}.nodes.${step.id}`,
+              message: `node "${step.id}" already exists in workflow "${op.workflowId}"`,
+              suggestedFix: "Give the trigger step the id of the current trigger step, or an id no other step has",
+            },
+          ],
+        };
+      }
+      if (!step && existing && wf.edges.some((e) => e.source === existing.id || e.target === existing.id)) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "TRIGGER_STEP_CONNECTED",
+              path: `workflows.${op.workflowId}.nodes.${existing.id}`,
+              message: `trigger step "${existing.id}" is connected to other steps`,
+              suggestedFix: "Give a new trigger step instead of null, or disconnect the trigger step first",
+            },
+          ],
+        };
+      }
+
+      // The step takes the old trigger step's place: its edges follow it to the new id, and it keeps the old position
+      // when it brings none.
+      let nextNodes: WorkflowNode[];
+      let nextEdges: WorkflowEdge[] = wf.edges;
+      if (step) {
+        const placed: WorkflowNode = structuredClone({
+          ...step,
+          ...(step.position === undefined && existing?.position !== undefined ? { position: existing.position } : {}),
+        });
+        nextNodes = existing ? wf.nodes.map((n) => (n.id === existing.id ? placed : n)) : [...wf.nodes, placed];
+        if (existing && existing.id !== step.id) {
+          nextEdges = wf.edges.map((e) => ({
+            ...e,
+            ...(e.source === existing.id ? { source: step.id } : {}),
+            ...(e.target === existing.id ? { target: step.id } : {}),
+          }));
+        }
+      } else {
+        nextNodes = existing ? wf.nodes.filter((n) => n.id !== existing.id) : wf.nodes;
+      }
+
+      const graphErrors = validateWorkflowGraph(op.workflowId, nextNodes, nextEdges, effectiveNodeRegistry, {
+        requireTrigger: false,
+        rejectOrphans: false,
+      });
+      if (graphErrors.length > 0) {
+        return { ok: false, errors: graphErrors };
+      }
+
+      const nextWorkflow: Workflow = {
+        id: wf.id,
+        name: wf.name,
+        ...(op.trigger !== null ? { trigger: structuredClone(op.trigger) } : {}),
+        nodes: nextNodes,
+        edges: nextEdges,
+      };
+      const nextState = normalizeBlueprintState({
+        ...state,
+        workflows: state.workflows.map((w) => (w.id === op.workflowId ? nextWorkflow : w)),
+      });
+
+      return {
+        ok: true,
+        state: nextState,
+        inverseOps: [
+          {
+            opId: `${op.opId}:inv`,
+            type: "set_workflow_trigger",
+            workflowId: op.workflowId,
+            trigger: wf.trigger !== undefined ? structuredClone(wf.trigger) : null,
+            step: existing ? structuredClone(existing) : null,
+            restore: true,
+          },
+        ],
+      };
+    }
+
     case "add_node": {
       const wf = state.workflows.find((w) => w.id === op.workflowId);
       if (!wf) {

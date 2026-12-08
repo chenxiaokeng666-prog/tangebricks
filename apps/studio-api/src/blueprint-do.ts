@@ -47,6 +47,7 @@ import {
   exportBlueprintBundle,
   parseBlueprintBundle,
   semanticHash,
+  triggerKindOf,
   withProposalDescription,
 } from "@tangebricks/blueprint";
 
@@ -1079,6 +1080,8 @@ function summarizeOp(op: Op): string {
       return `remove workflow ${op.workflowId}`;
     case "rename_workflow":
       return `rename workflow ${op.workflowId} to ${op.name.trim()}`;
+    case "set_workflow_trigger":
+      return `set the trigger of workflow ${op.workflowId} to ${triggerKindOf(op.trigger)}`;
     case "add_node":
       return `add node ${op.node.id} in ${op.workflowId}`;
     case "update_node":

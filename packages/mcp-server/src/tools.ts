@@ -162,6 +162,13 @@ export const OP_SAFETY_METADATA: Readonly<Record<OpType, OpSafetyMetadata>> = {
     moneyAffectingHint: false,
     tool: "apply_ops",
   },
+  // Story 9.5: sets the trigger record and the trigger step in one op; its inverse puts both back. A money workflow's
+  // trigger change still needs a proposal (risk.ts), as any edit to a money workflow does.
+  set_workflow_trigger: {
+    destructiveHint: false,
+    moneyAffectingHint: false,
+    tool: "apply_ops",
+  },
   add_node: {
     destructiveHint: false,
     moneyAffectingHint: false,

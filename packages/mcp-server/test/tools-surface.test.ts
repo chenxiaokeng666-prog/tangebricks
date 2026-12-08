@@ -755,4 +755,58 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
     expect(empty.isError).toBe(true);
     expect(empty.text).toContain("INVALID_WORKFLOW_NAME");
   });
+  it("story 9.5: apply_ops accepts set_workflow_trigger as a preview-safe edit: one revision, the step replaced in place", async () => {
+    const project = `mcp-trigger-${crypto.randomUUID().slice(0, 8)}`;
+    const setup = await callStudioMcp("apply_ops", {
+      project,
+      expectedRev: 0,
+      mode: "apply",
+      ops: [
+        { opId: "r1", type: "enable_brick", brickId: "multi-workspace" },
+        {
+          opId: "r2",
+          type: "add_workflow",
+          workflow: {
+            id: "wf_intake",
+            name: "Intake",
+            trigger: { kind: "manual" },
+            nodes: [
+              { id: "t", type: "trigger.manual", data: {} },
+              { id: "n", type: "core.noop", data: {} },
+            ],
+            edges: [{ id: "e1", source: "t", target: "n", sourceHandle: "out", targetHandle: "in" }],
+          },
+        },
+      ],
+    });
+    expect(setup.isError, setup.text).toBe(false);
+    const setupRev = setup.json<{ revision: number }>().revision;
+
+    const reply = await callStudioMcp("apply_ops", {
+      project,
+      expectedRev: setupRev,
+      mode: "apply",
+      ops: [
+        {
+          opId: "st",
+          type: "set_workflow_trigger",
+          workflowId: "wf_intake",
+          trigger: { kind: "webhook" },
+          step: { id: "t", type: "core.webhook", label: "Order in", data: { method: "post" } },
+        },
+      ],
+    });
+    expect(reply.isError, reply.text).toBe(false);
+    const set = reply.json<{ revision: number; status?: string; safety: { destructiveHint: boolean; moneyAffectingHint: boolean } }>();
+    expect(set.status).not.toBe("pending");
+    expect(set.revision).toBe(setupRev + 1);
+    expect(set.safety).toMatchObject({ destructiveHint: false, moneyAffectingHint: false });
+
+    const slice = (await callStudioMcp("get_blueprint_slice", { project, workflowId: "wf_intake" })).json<{
+      slice: { workflow: { trigger?: unknown; nodes: Array<{ id: string; type: string }>; edges: Array<{ id: string }> } };
+    }>();
+    expect(slice.slice.workflow.trigger).toEqual({ kind: "webhook" });
+    expect(slice.slice.workflow.nodes.find((n) => n.id === "t")?.type).toBe("core.webhook");
+    expect(slice.slice.workflow.edges.map((e) => e.id)).toEqual(["e1"]);
+  });
 });

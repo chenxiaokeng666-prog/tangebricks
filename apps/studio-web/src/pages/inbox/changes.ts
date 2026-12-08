@@ -1,6 +1,7 @@
-import { computeSemanticDiff, normalizeBlueprintState, plainName, plainStepName } from "@tangebricks/blueprint";
+import { computeSemanticDiff, normalizeBlueprintState, plainName, plainStepName, triggerKindOf } from "@tangebricks/blueprint";
 import type { AssetsDiff, IntegrationsDiff, Op } from "@tangebricks/blueprint";
 import { OBJECT_KIND } from "../../copy/changes.ts";
+import { triggerTagText } from "../../copy/workflows.ts";
 import type { ProposalRecord } from "../../types.ts";
 import type { DiffChange } from "../../ui/diff-row.tsx";
 
@@ -101,6 +102,16 @@ function nodeLabelAfter(op: Extract<Op, { type: "update_node" }>): string | null
 
 /** One change as a diff row, under the object it touches. */
 /** A workflow's name in the project as it is now (before the suggestion), if it has one. */
+/** A workflow's trigger as the project has it now, in the trigger tag's words (its record, as the op sets it). */
+function triggerNow(base: unknown, workflowId: string): string | undefined {
+  const list = (base as { workflows?: unknown } | null | undefined)?.workflows;
+  if (!Array.isArray(list)) return undefined;
+  const wf = (list as Array<{ id?: unknown; trigger?: unknown }>).find((w) => w?.id === workflowId);
+  if (!wf) return undefined;
+  const trigger = wf.trigger as Parameters<typeof triggerKindOf>[0];
+  return triggerTagText(triggerKindOf(trigger));
+}
+
 function nameNow(base: unknown, workflowId: string): string | undefined {
   const list = (base as { workflows?: unknown } | null | undefined)?.workflows;
   if (!Array.isArray(list)) return undefined;
@@ -193,6 +204,20 @@ function changeRow(op: Op, proposal: ProposalRecord, names = namer(proposal), ba
         object: workflow(op.workflowId),
         type: "Workflow",
         name: "Rename",
+        ...(old && old !== after ? { before: old } : {}),
+        after,
+      };
+    }
+    case "set_workflow_trigger": {
+      // Story 9.5: the trigger before (the project as it is now) and after, in the trigger tag's words.
+      const after = triggerTagText(triggerKindOf(op.trigger));
+      const old = triggerNow(base, op.workflowId);
+      return {
+        id,
+        kind: "changed",
+        object: workflow(op.workflowId),
+        type: "Trigger",
+        name: "Set",
         ...(old && old !== after ? { before: old } : {}),
         after,
       };
@@ -320,6 +345,7 @@ export function canvasWorkflowOf(proposal: ProposalRecord): string | null {
       case "add_workflow":
         return op.workflow.id;
       case "rename_workflow":
+      case "set_workflow_trigger":
       case "add_node":
       case "update_node":
       case "remove_node":

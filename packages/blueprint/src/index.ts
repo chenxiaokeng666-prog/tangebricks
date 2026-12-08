@@ -70,6 +70,7 @@ export {
   RemoveNodeOpSchema,
   RemoveWorkflowOpSchema,
   RenameWorkflowOpSchema,
+  SetWorkflowTriggerOpSchema,
   SetIdentityOpSchema,
   SetMetadataOpSchema,
   SetIntegrationOpSchema,
@@ -80,6 +81,7 @@ export {
   opTargets,
   primaryTargetForOp,
   targetKey,
+  triggerKindOf,
 } from "./ops.ts";
 
 export type {
@@ -98,6 +100,7 @@ export type {
   RemoveNodeOp,
   RemoveWorkflowOp,
   RenameWorkflowOp,
+  SetWorkflowTriggerOp,
   SetIdentityOp,
   SetMetadataOp,
   SetIntegrationOp,

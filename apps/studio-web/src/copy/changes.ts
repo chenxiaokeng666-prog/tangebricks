@@ -1,7 +1,9 @@
+import { triggerKindOf } from "@tangebricks/blueprint";
 import type { Op } from "@tangebricks/blueprint";
 import { describeError } from "./errors.ts";
 import { readinessCopy, subjectOfNeed } from "./readiness.ts";
 import type { NamedWorkflows } from "./readiness.ts";
+import { triggerTagText } from "./workflows.ts";
 
 // Story 8.1 (EXPERIENCE.md Voice and Tone; architecture Consistency Conventions): one change of a suggested change in
 // plain words. UI copy uses the plain names (step, data table, connection); the ids stay as the server sent them,
@@ -112,6 +114,12 @@ export function describeChange(op: Op, before: ChangeNamesBefore = {}): string {
     case "rename_workflow": {
       const old = before.workflow?.(op.workflowId)?.trim();
       return old ? `Rename ${old} to ${op.name.trim()}` : `Rename the ${op.workflowId} workflow to ${op.name.trim()}`;
+    }
+    case "set_workflow_trigger": {
+      // Story 9.5: how a workflow starts, in the trigger tag's words.
+      const name = before.workflow?.(op.workflowId)?.trim() || `the ${op.workflowId} workflow`;
+      const tag = triggerTagText(triggerKindOf(op.trigger)).toLowerCase();
+      return `Start ${name} with ${/^[aeiou]/.test(tag) ? "an" : "a"} ${tag}`;
     }
     case "add_node":
       return `Add the step ${op.node.label ?? op.node.id} to ${op.workflowId}`;
