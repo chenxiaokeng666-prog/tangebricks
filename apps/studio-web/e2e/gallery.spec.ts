@@ -730,6 +730,7 @@ test.describe("design gallery", () => {
         "long",
       ]),
       ...states("filter-chip", ["group"]),
+      ...states("chip-list", ["adds"]),
     ]);
 
     const selected = page.getByTestId("gallery-bricks-brick-card-selected").locator("[data-slot=brick-card]");

@@ -404,8 +404,14 @@ export interface StudioState {
       baseRevision?: number;
       nextUndoStack?: UndoRedoEntry[];
       nextRedoStack?: UndoRedoEntry[];
+      /**
+       * Story 10.2: what a 409 on a stale baseRevision does. "dialog" (the default) opens the node/brick conflict
+       * dialog; "refresh" takes the server's current state and revision instead, sets no error, and answers
+       * `stale: true`, so a sheet can recompute its preview and ask again.
+       */
+      onStale?: "dialog" | "refresh";
     },
-  ) => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string }>;
+  ) => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string; stale?: true }>;
   applyIncomingRevision: (envelope: IncomingRevisionEnvelope) => void;
   applyIncomingCatchup: (revisions: IncomingRevisionEnvelope[]) => void;
   resetStore: (initial?: Partial<StudioState>) => void;
@@ -2171,6 +2177,23 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const commitErr = err as CommitOpsError;
       const msg = commitErr instanceof Error ? commitErr.message : "Failed to apply changes";
+
+      if (commitErr?.status === 409 && commitErr.conflict && options?.onStale === "refresh") {
+        const fresh = commitErr.conflict.currentState;
+        set((prev) =>
+          fresh
+            ? {
+                isMutating: false,
+                mutationError: null,
+                projectState: fresh,
+                currentRevision: commitErr.conflict?.currentRevision ?? prev.currentRevision,
+                readiness: computeStudioReadiness(fresh, prev.catalog),
+                secrets: reconcileSecretsWithBlueprint(prev.secrets, fresh),
+              }
+            : { isMutating: false, mutationError: null },
+        );
+        return { ok: false, error: msg, stale: true };
+      }
 
       if (commitErr?.status === 409 && commitErr.conflict) {
         const cDetail = commitErr.conflict;

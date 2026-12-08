@@ -1,6 +1,6 @@
 // Story 10.1's tracer: the Bricks page on the new shell. /p/$project/bricks?tab=catalog&category=<one> opens Catalog
-// on that category's cards with their state words; turning a brick on from its card still goes through the legacy
-// modal and makes one revision; selecting a card puts the brick in the path (keeping the view) and a reload keeps both;
+// on that category's cards with their state words; turning a brick on from its card goes through the turn-on
+// sheet (story 10.2) and makes one revision; selecting a card puts the brick in the path (keeping the view) and a reload keeps both;
 // a viewer sees the lock and the reason with no turn-on action. Axe and the tells check run on the page.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -33,7 +33,7 @@ async function checkPage(page: Page) {
 }
 
 test.describe("Bricks page (story 10.1)", () => {
-  test("opens Catalog on a category by URL, turns a brick on through the legacy modal, keeps the selection on reload", async ({ page }) => {
+  test("opens Catalog on a category by URL, turns a brick on through the turn-on sheet, keeps the selection on reload", async ({ page }) => {
     await signIn(page, "alice@example.com", "password12345");
     await newProject(page);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
@@ -59,12 +59,12 @@ test.describe("Bricks page (story 10.1)", () => {
     await expect(page.getByTestId("catalog-brick-card-core-auth")).toHaveCount(0);
     await checkPage(page);
 
-    // Turn on from the card: the legacy modal, one revision, and the card says On.
+    // Turn on from the card: the turn-on sheet (story 10.2), one revision, and the card says On.
     const before = await revision(page);
     await page.getByTestId("catalog-brick-enable-credit-wallet").click();
-    await expect(page.getByTestId("brick-enable-modal")).toBeVisible();
+    await expect(page.getByTestId("brick-enable-sheet")).toBeVisible();
     await page.getByTestId("brick-enable-confirm").click();
-    await expect(page.getByTestId("brick-enable-modal")).toHaveCount(0);
+    await expect(page.getByTestId("brick-enable-sheet")).toHaveCount(0);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`);
     await expect(wallet).not.toHaveAttribute("data-state", "off");
     await expect(wallet.locator("[data-slot=brick-state]")).toHaveText(/On|Needs setup/);

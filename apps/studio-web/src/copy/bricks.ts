@@ -81,3 +81,38 @@ export const BRICKS_COPY = {
     count === 1 ? "1 brick in your app isn't in this Studio's catalog." : `${count} bricks in your app aren't in this Studio's catalog.`,
   partialBody: "It still runs in your app. Studio can't show its card until its catalog entry loads; reload to try again.",
 } as const;
+
+// Story 10.2 (EXPERIENCE.md Bricks; component-specs 12): the turn-on sheet. It names what else turns on, what blocks it,
+// what the brick adds and, for an experimental brick, asks for an explicit tick.
+export const TURN_ON_COPY = {
+  title: (name: string) => `Turn on ${name}`,
+  alsoTurnsOnTitle: "This will also turn on",
+  alsoTurnsOnLead: (names: string[]) => `This will also turn on: ${names.join(", ")}.`,
+  nothingElse: "Everything it needs is already on.",
+  provides: (capability: string) => `Provides ${capability}`,
+  conflictsTitle: "Can't turn on",
+  conflict: (other: string) => `It can't run beside ${other}.`,
+  addsTitle: "What it adds",
+  addsRoutes: "Routes",
+  addsSteps: "Workflow steps",
+  addsTables: "Tables",
+  addsNothing: "Nothing new: it works through the bricks already on.",
+  step: (label: string, role: "trigger" | "action" | "logic") => (role === "trigger" ? `${label} (trigger)` : label),
+  moneyTitle: (names: string[]) => (names.length === 1 ? `${names[0]} moves money.` : `${names.join(" and ")} move money.`),
+  moneyBody: "An agent can only suggest a change like this; you're making it yourself, and History records who did.",
+  experimentalTitle: "Experimental",
+  experimentalLabel: "I understand this brick is experimental",
+  experimentalFallback: "Experimental bricks can change or break between versions.",
+  experimentalNeeded: (names: string[]) =>
+    names.length === 1 ? `It also turns on ${names[0]}, which is experimental.` : `It also turns on ${names.join(" and ")}, which are experimental.`,
+  cancel: "Cancel",
+  confirm: (count: number, name: string) => (count > 1 ? `Turn on ${count} bricks` : `Turn on ${name}`),
+  blockedByConflict: (other: string, reason: string) => `Turn off ${other} first: ${reason}`,
+  needsExperimentalTick: "Tick the box to confirm you understand it's experimental.",
+  failed: "That brick didn't turn on. Nothing in your app changed.",
+  busy: "Another change is still saving.",
+  changedTitle: "This project changed while the sheet was open.",
+  changedBody: "Nothing was turned on. Check what turns on now, then confirm again.",
+  alreadyOn: (name: string) => `${name} is already on.`,
+  summary: (name: string, needed: string[]) => (needed.length > 0 ? `Turn on ${name} and ${needed.join(", ")}` : `Turn on ${name}`),
+} as const;

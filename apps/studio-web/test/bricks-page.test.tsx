@@ -124,7 +124,7 @@ describe("Bricks page (story 10.1)", () => {
     expect(useStudioStore.getState().view.bricksCategory).toBe("");
   });
 
-  it("selecting a card selects the brick (lit), and Turn on opens the legacy turn-on modal", () => {
+  it("selecting a card selects the brick (lit), and Turn on opens the turn-on sheet", () => {
     signIn("owner", [], { bricksTab: "catalog" });
     render(<BricksPage />);
     fireEvent.click(screen.getByTestId("catalog-brick-card-credit-wallet"));
@@ -132,10 +132,10 @@ describe("Bricks page (story 10.1)", () => {
     expect(screen.getByTestId("catalog-brick-card-credit-wallet").getAttribute("data-selected")).toBe("true");
 
     fireEvent.click(screen.getByTestId("catalog-brick-enable-credit-wallet"));
-    expect(screen.getByTestId("brick-enable-modal")).toBeTruthy();
-    expect(screen.getByTestId("brick-enable-requires").textContent).toContain("multi-workspace");
+    expect(screen.getByTestId("brick-enable-sheet")).toBeTruthy();
+    expect(screen.getByTestId("brick-enable-requires").textContent).toContain("Multi-Tenant Hierarchy");
     fireEvent.click(screen.getByTestId("brick-enable-cancel"));
-    expect(screen.queryByTestId("brick-enable-modal")).toBeNull();
+    expect(screen.queryByTestId("brick-enable-sheet")).toBeNull();
   });
 
   it("a viewer sees the lock and the reason, no Turn on or Turn off, and Import disabled with the reason", () => {
