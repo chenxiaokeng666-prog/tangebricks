@@ -75,9 +75,9 @@
       "raw-color": 15
     },
     "src/components/WorkflowCanvasView.tsx": {
-      "arbitrary-value": 16,
-      "off-scale-radius": 11,
-      "raw-color": 10
+      "arbitrary-value": 11,
+      "off-scale-radius": 9,
+      "raw-color": 6
     },
     "src/useLiveProjectSync.ts": {
       "url-access": 6
@@ -100,10 +100,7 @@
     },
     "/p/$project/workflows": {
       "disabled-primary-without-reason": 1,
-      "emoji": 5,
-      "mixed-radius": 1,
-      "small-text": 18,
-      "tracked-caps": 3
+      "small-text": 1
     }
   }
 }

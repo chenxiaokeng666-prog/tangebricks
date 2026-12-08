@@ -1,11 +1,12 @@
-import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow, useViewport } from "@xyflow/react";
 import type { Connection, Edge } from "@xyflow/react";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { FocusEvent, ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
 import { sealNewSecret } from "../data/secrets.ts";
-import { COMPARE_COPY, MORE_COPY, STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
+import { CANVAS_DOCK_COPY, WIRE_COPY } from "../copy/canvas.ts";
+import { CANVAS_EDIT_COPY, COMPARE_COPY, MORE_COPY, STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
 import { describeError, errorText } from "../copy/errors.ts";
 import { paletteIndex, stepFace, stepIcon } from "../pages/workflows/step-face.ts";
 import {
@@ -20,19 +21,26 @@ import {
 } from "../pages/workflows/step-picker.ts";
 import { stepSecretHandle, stepSecretName } from "../pages/workflows/step-settings.ts";
 import { stepRunMark } from "../pages/workflows/test-run.ts";
+import { CanvasDock, CanvasMinimap, ZoomCluster } from "../ui/canvas/canvas-dock.tsx";
+import { ConnectDialog } from "../ui/canvas/connect-dialog.tsx";
+import type { ConnectTarget } from "../ui/canvas/connect-dialog.tsx";
 import { STEP_NODE_TYPES } from "../ui/canvas/step-node.tsx";
+import { WIRE_EDGE_TYPES } from "../ui/canvas/wire-edge.tsx";
+import type { WireEdgeData } from "../ui/canvas/wire-edge.tsx";
 import { StepPicker } from "../ui/canvas/step-picker.tsx";
 import type { StepPickerGroup } from "../ui/canvas/step-picker.tsx";
 import { Button } from "../ui/button.tsx";
 import { Field } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { Link } from "../ui/link.tsx";
+import { dismissToast, toast } from "../ui/toast.tsx";
 import type { StepNodeData, StepNodeType } from "../ui/canvas/step-node.tsx";
 import { canvasLock, canvasLockReason, replayLocked as replayLockedOf, useStudioStore } from "../store.ts";
 import { CanvasActionsContext } from "../pages/workflows/canvas-actions.ts";
 import type { CanvasActions } from "../pages/workflows/canvas-actions.ts";
 import { outcomeProblem } from "../pages/workflows/more-outcome.ts";
 import type { CommitOutcome } from "../pages/workflows/more-outcome.ts";
+import { moveNeighbour, readingOrder, swappedLayout } from "../pages/workflows/step-order.ts";
 import { Tag } from "../ui/tag.tsx";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
@@ -290,10 +298,57 @@ export function createSynthetic200NodeBlueprint(): BlueprintState {
   };
 }
 
-interface UndoToastState {
-  message: string;
-  /** The revision the delete made: Undo replays its stored inverse while it is still the latest change to undo. */
-  revision: number;
+/** Story 9.10: how far a focused step stays from the canvas's edges, the floating header and the dock. */
+const REVEAL_GAP = 12;
+/** The '+' under a step's outputs sits below its card; a revealed step keeps it in view too. */
+const ADD_STEP_ROOM = 48;
+
+/**
+ * Story 9.10 (R11): where the canvas's keyboard shortcuts (F, C, Delete, Ctrl+C, Ctrl+V) apply: the canvas (its steps,
+ * its header) or nowhere in particular (the page's body). Never while typing, and never inside the inspector, the step
+ * picker, a popover, a menu or a dialog: there the keys belong to that layer.
+ */
+function isCanvasShortcutTarget(target: EventTarget | null, canvas: Element | null): boolean {
+  if (!(target instanceof Element)) return true;
+  if (target === document.body || target === document.documentElement) return true;
+  if (
+    target.closest(
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=textbox], [role=combobox], [role=searchbox], [role=listbox], [role=menu], [role=dialog], [data-slot=inspector], [data-slot=step-picker], [data-slot=popover], [data-slot=dialog], [data-slot=sheet], [data-slot=menu]',
+    )
+  )
+    return false;
+  return canvas !== null && canvas.contains(target);
+}
+
+/**
+ * Story 9.10: the delete toast's Undo (ui/toast; component-specs 13 "Step deleted · Undo"). It undoes through the store
+ * (the inverse stored with the revision), and only while that delete is still the latest change to undo; once another
+ * change is on top, the toast goes.
+ */
+function DeleteUndo({ revision, dismiss }: { revision: number; dismiss: () => void }) {
+  const latest = useStudioStore((s) => s.undoStack[s.undoStack.length - 1]?.revision ?? null);
+  const undoLastBatch = useStudioStore((s) => s.undoLastBatch);
+  const setCanvasAlert = useStudioStore((s) => s.setCanvasAlert);
+  const current = latest === revision;
+  useEffect(() => {
+    if (!current) dismiss();
+  }, [current, dismiss]);
+  if (!current) return null;
+  return (
+    <Button
+      variant="secondary"
+      size="dense"
+      data-testid="canvas-undo-toast-button"
+      onClick={() => {
+        dismiss();
+        void undoLastBatch().then((res) => {
+          if (!res.ok) setCanvasAlert(outcomeProblem(res));
+        });
+      }}
+    >
+      {CANVAS_EDIT_COPY.undo}
+    </Button>
+  );
 }
 
 interface InnerCanvasProps {
@@ -307,12 +362,18 @@ interface InnerCanvasProps {
   emptyCanvas?: ReactNode;
   /** Story 9.8: the replay banner, above the canvas while a run is replayed. */
   banner?: ReactNode;
+  /** Story 9.10: why this person can't change the workflow (a viewer), said when a write shortcut is pressed. */
+  readOnlyReason?: string | null;
 }
+
+/** Story 9.10: the canvas's zoom limits (the dock's zoom in and out stop there, with the reason). */
+const MIN_ZOOM = 0.15;
+const MAX_ZOOM = 2;
 
 /** The fit a workflow opens at: Fit view's padding, at once (no glide from the default viewport). */
 const INITIAL_FIT = { padding: "6.5%" } as const;
 
-function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteItems, overlay, emptyCanvas, banner }: InnerCanvasProps) {
+function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteItems, overlay, emptyCanvas, banner, readOnlyReason = null }: InnerCanvasProps) {
   // Story 9.8 review: while the URL names a replayed run (loading, failed or shown) the canvas is read-only for real:
   // every guard below that stops a viewer stops a replay too (paste, Auto-Layout, wires, undo, Delete), and commitOps
   // refuses as well.
@@ -323,7 +384,16 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   // Story 9.9 review: the page's one alert (under More), for keyboard changes the canvas refuses or that fail.
   const setCanvasAlert = useStudioStore((s) => s.setCanvasAlert);
   const isViewer = viewerRole || locked;
-  const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
+  const [measureCanvas, canvasWidth] = useElementWidth<HTMLDivElement>();
+  // Story 9.10: the canvas's own element (where its shortcuts apply, and where a focused step is kept in view).
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      containerRef.current = el;
+      measureCanvas(el);
+    },
+    [measureCanvas],
+  );
   const catalog = useStudioStore((s) => s.catalog);
   const projectState = useStudioStore((s) => s.projectState);
   const entities = useMemo(() => projectState?.entities ?? [], [projectState?.entities]);
@@ -340,8 +410,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const setNodeSearch = useStudioStore((s) => s.setWorkflowNodeSearch);
   const selectItem = useStudioStore((s) => s.selectItem);
   const commitOps = useStudioStore((s) => s.commitOps);
-  const undoLastBatch = useStudioStore((s) => s.undoLastBatch);
-  const lastUndoRevision = useStudioStore((s) => s.undoStack[s.undoStack.length - 1]?.revision ?? null);
   const nodeTelemetryByWorkflow = useStudioStore((s) => s.nodeTelemetryByWorkflow);
   const prefersReducedMotion = useStudioStore((s) => s.prefersReducedMotion);
   const clearWorkflowTelemetry = useStudioStore((s) => s.clearWorkflowTelemetry);
@@ -380,7 +448,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
   const [clipboardNodes, setClipboardNodes] = useState<Array<{ node: WorkflowNode; position: { x: number; y: number } }>>([]);
-  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  // Story 9.10: the delete toast (ui/toast) on screen, closed when the canvas goes or shows another workflow.
+  const undoToastRef = useRef<string | number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (undoToastRef.current !== null) dismissToast(undoToastRef.current);
+      undoToastRef.current = null;
+    };
+  }, [workflow.id]);
 
   // Active wire connection / port validation state
   const activeConnectSourceRef = useRef<{
@@ -390,23 +465,34 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const [wireSourceValue, setWireSourceValue] = useState<string>("");
   const [wireTargetValue, setWireTargetValue] = useState<string>("");
   const [wireValidationError, setWireValidationError] = useState<string | null>(null);
-  const [connectMenuSourceNodeId, setConnectMenuSourceNodeId] = useState<string | null>(null);
+  // Story 9.10: 'Connect to…' for a step's output (the first output until another is chosen).
+  const [connect, setConnect] = useState<{ stepId: string; output: string | null } | null>(null);
   const setLiveAnnouncement = useStudioStore((s) => s.setLiveAnnouncement);
+
+  /** The reason a change can't be made here (a lock, then the role), shown in the page's alert; null when it can. */
+  const refuseWrite = useCallback((): boolean => {
+    const reason = lock ? canvasLockReason(lock) : viewerRole ? readOnlyReason : null;
+    if (!lock && !viewerRole) return false;
+    if (reason) setCanvasAlert({ text: reason });
+    return true;
+  }, [lock, viewerRole, readOnlyReason, setCanvasAlert]);
+
+  const handleOpenConnectMenu = useCallback(
+    (nodeId: string) => {
+      if (refuseWrite()) return;
+      setConnect({ stepId: nodeId, output: null });
+    },
+    [refuseWrite],
+  );
 
   useEffect(() => {
     const onOpenConnectEvent = (e: Event) => {
       const custom = e as CustomEvent<{ nodeId?: string }>;
-      if (custom.detail?.nodeId) {
-        setConnectMenuSourceNodeId(custom.detail.nodeId);
-      }
+      if (custom.detail?.nodeId) handleOpenConnectMenu(custom.detail.nodeId);
     };
     window.addEventListener("studio:open-connect-menu", onOpenConnectEvent);
     return () => window.removeEventListener("studio:open-connect-menu", onOpenConnectEvent);
-  }, []);
-
-  const handleOpenConnectMenu = useCallback((nodeId: string) => {
-    setConnectMenuSourceNodeId(nodeId);
-  }, []);
+  }, [handleOpenConnectMenu]);
 
   const handleFocusAdjacentNode = useCallback(
     (nodeId: string, direction: "next" | "prev") => {
@@ -438,7 +524,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           workflowId: workflow.id,
         });
         const el = document.querySelector<HTMLElement>(`[data-testid="canvas-node-${targetId}"]`);
-        el?.focus();
+        el?.focus({ preventScroll: true });
       }
     },
     [workflow.nodes, workflow.edges, workflow.id, selectItem],
@@ -495,6 +581,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const deleteSingleNodeRef = useRef<(nodeId: string) => void>(() => {});
   const handleDeleteNodeFromCard = useCallback((nodeId: string) => {
     deleteSingleNodeRef.current(nodeId);
+  }, []);
+  // Story 9.10: a wire's Remove (the selected wire's control, and 'Connect to…').
+  const removeWireRef = useRef<(edgeId: string) => void>(() => {});
+  const handleRemoveWire = useCallback((edgeId: string) => {
+    removeWireRef.current(edgeId);
   }, []);
 
   const handleToggleMultiSelect = useCallback((nodeId: string, additive: boolean) => {
@@ -626,9 +717,12 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       void commitOps(
         [{ opId: `rename-step-${nodeId}-${Date.now()}`, type: "update_node", workflowId: workflow.id, nodeId, label: name }],
         `Rename step to ${name}`,
-      );
+        { baseRevision: currentRevision, onStale: "refresh" },
+      ).then((res) => {
+        if (!res.ok) setCanvasAlert(res.stale ? { text: CANVAS_EDIT_COPY.stale } : outcomeProblem(res));
+      });
     },
-    [isViewer, isReplayMode, workflowVisualDiff, isMutating, commitOps, workflow.id],
+    [isViewer, isReplayMode, workflowVisualDiff, isMutating, commitOps, workflow.id, currentRevision, setCanvasAlert],
   );
 
   // Story 9.6 (R3; EXPERIENCE.md Workflows; component-specs 18): the '+' under each output opens the step picker there.
@@ -691,7 +785,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     const tryFocus = () => {
       const card = document.querySelector<HTMLElement>(`[data-testid="canvas-node-${stepId}"]`);
       if (card || frames > 30) {
-        if (card) revealStep(stepId, card);
+        if (card) revealCard(card);
         setPickerFocus(card);
         closePicker();
         return;
@@ -702,20 +796,44 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     requestAnimationFrame(tryFocus);
   };
 
-  const revealStep = (stepId: string, card: HTMLElement) => {
-    const pane = card.closest<HTMLElement>(".react-flow");
-    const node = reactFlow.getNode(stepId);
-    if (!pane || !node) return;
-    const box = card.getBoundingClientRect();
-    const view = pane.getBoundingClientRect();
-    if (view.height === 0) return; // not laid out (jsdom)
-    // The '+' under each output sits below the card; keep that in view too.
-    const inView = box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom + 48 <= view.bottom;
-    if (inView) return;
-    const width = node.measured?.width ?? box.width;
-    const height = node.measured?.height ?? box.height;
-    void reactFlow.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom: reactFlow.getZoom(), duration: 150 });
-  };
+  /**
+   * Story 9.10 (EXPERIENCE.md Accessibility Floor: "focus is never obscured", WCAG 2.4.11): pans the canvas, at the zoom
+   * the builder chose and without motion (a keyboard action), until `card` and the '+' under it are clear of the canvas's
+   * edges, the floating header and the dock. A focus that made the browser scroll the canvas's pane is undone first (React
+   * Flow places the steps itself).
+   */
+  const revealCard = useCallback(
+    (card: HTMLElement) => {
+      const pane = card.closest<HTMLElement>(".react-flow");
+      if (!pane) return;
+      if (pane.scrollTop !== 0 || pane.scrollLeft !== 0) {
+        pane.scrollTop = 0;
+        pane.scrollLeft = 0;
+      }
+      const view = pane.getBoundingClientRect();
+      if (view.height === 0) return; // not laid out (jsdom)
+      const box = card.getBoundingClientRect();
+      const header = containerRef.current?.querySelector<HTMLElement>("[data-slot=canvas-overlay]")?.getBoundingClientRect();
+      const dock = containerRef.current?.querySelector<HTMLElement>("[data-slot=canvas-dock]")?.getBoundingClientRect();
+      const top = (header && header.height > 0 ? header.bottom : view.top) + REVEAL_GAP;
+      const bottom = view.bottom - REVEAL_GAP;
+      let dy = 0;
+      let dx = 0;
+      if (box.top < top) dy = top - box.top;
+      else if (box.bottom + ADD_STEP_ROOM > bottom) dy = Math.max(top - box.top, bottom - (box.bottom + ADD_STEP_ROOM));
+      if (box.left < view.left + REVEAL_GAP) dx = view.left + REVEAL_GAP - box.left;
+      else if (box.right > view.right - REVEAL_GAP) dx = Math.max(view.left + REVEAL_GAP - box.left, view.right - REVEAL_GAP - box.right);
+      if (dock && dock.height > 0) {
+        const moved = { top: box.top + dy, bottom: box.bottom + dy + ADD_STEP_ROOM, left: box.left + dx, right: box.right + dx };
+        const overlaps = moved.left < dock.right + REVEAL_GAP && moved.right > dock.left && moved.bottom > dock.top - REVEAL_GAP && moved.top < dock.bottom;
+        if (overlaps) dy -= moved.bottom - (dock.top - REVEAL_GAP);
+      }
+      if (dx === 0 && dy === 0) return;
+      const viewport = reactFlow.getViewport();
+      void reactFlow.setViewport({ x: viewport.x + dx, y: viewport.y + dy, zoom: viewport.zoom });
+    },
+    [reactFlow],
+  );
 
   // One pick at a time: a second Enter or click while the first is saving does nothing.
   const pickBusy = useRef(false);
@@ -874,8 +992,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       [...workflow.edges, ...(workflowVisualDiff ? [...workflowVisualDiff.removedEdges.values()] : [])],
       { ...canvasVisualDiff?.fromState.metadata?.layout, ...layout },
     );
-    return effectiveCanvasNodes.map((node) => {
-      const pos = localPositionsRef.current[node.id] ?? basePositions[node.id] ?? ghostLayout[node.id] ?? { x: 48, y: 48 };
+    const placeOf = (id: string) => localPositionsRef.current[id] ?? basePositions[id] ?? ghostLayout[id] ?? { x: 48, y: 48 };
+    // Story 9.10 (R11): the steps in the canvas's reading order, so Tab moves through them as they are laid out.
+    const byId = new Map(effectiveCanvasNodes.map((n) => [n.id, n]));
+    const ordered = readingOrder(
+      effectiveCanvasNodes.map((n) => n.id),
+      Object.fromEntries(effectiveCanvasNodes.map((n) => [n.id, placeOf(n.id)])),
+    ).map((id) => byId.get(id)!);
+    return ordered.map((node) => {
+      const pos = placeOf(node.id);
       const role = getCatalogNodeDefinition(node.type, catalog, projectState?.integrations).role;
       const effectivePorts = getEffectiveNodePorts(node, catalog, entities, projectState?.integrations);
       const issueMsg = issueByNode.get(node.id);
@@ -929,7 +1054,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         onActivate: handleActivateStep,
         onOpen: handleOpenStep,
         onFocusAdjacent: handleFocusAdjacentNode,
-        ...(editable ? { onConnect: handleOpenConnectMenu, onDelete: handleDeleteNodeFromCard } : {}),
+        // Story 9.10: C always answers; on a locked or read-only canvas it says why in the page's alert.
+        onConnect: handleOpenConnectMenu,
+        ...(editable ? { onDelete: handleDeleteNodeFromCard } : {}),
         ...(editable && !isMutating ? { onRename: handleRenameStep } : {}),
         ...(canAddSteps && diffStatus !== "removed"
           ? {
@@ -1028,15 +1155,26 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   // reduced motion).
   const litStepId = selection?.kind === "node" ? selection.id : null;
 
+  const wiresEditable = !isViewer && !isReplayMode && !workflowVisualDiff;
   const rfEdges = useMemo<Edge[]>(() => {
+    const stepName = (id: string) => {
+      const node = workflow.nodes.find((n) => n.id === id);
+      return node?.label?.trim() || id;
+    };
     const activeEdges: Edge[] = workflow.edges.map((edge) => {
       const isEdgeSelected = selectedEdgeIds.includes(edge.id);
+      // Story 9.10: a wire draws as ui/canvas's wire; while selected on an editable canvas it shows its Remove.
+      const wire: WireEdgeData = wiresEditable
+        ? { onRemove: handleRemoveWire, removeLabel: WIRE_COPY.remove(stepName(edge.source), stepName(edge.target)) }
+        : {};
       const isLitEdge = litStepId !== null && edge.source === litStepId;
       const isAddedEdge = workflowVisualDiff?.addedEdges.has(edge.id) ?? false;
       const itemInfo = edgeItemCounts.get(edge.id);
       const isTraversed = Boolean(itemInfo);
       return {
         id: edge.id,
+        type: "wire",
+        data: wire,
         source: edge.source,
         target: edge.target,
         sourceHandle: edge.sourceHandle ?? "out",
@@ -1066,6 +1204,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         if (!activeIds.has(remEdge.id)) {
           activeEdges.push({
             id: remEdge.id,
+            type: "wire",
             source: remEdge.source,
             target: remEdge.target,
             sourceHandle: remEdge.sourceHandle ?? "out",
@@ -1083,7 +1222,18 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     }
 
     return activeEdges;
-  }, [workflow.edges, selectedEdgeIds, litStepId, workflowVisualDiff, edgeItemCounts, wfTelemetry, prefersReducedMotion]);
+  }, [
+    workflow.edges,
+    workflow.nodes,
+    selectedEdgeIds,
+    litStepId,
+    workflowVisualDiff,
+    edgeItemCounts,
+    wfTelemetry,
+    prefersReducedMotion,
+    wiresEditable,
+    handleRemoveWire,
+  ]);
 
   const handleNodeDrag = useCallback(
     (_event: unknown, node: StepNodeType) => {
@@ -1132,8 +1282,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   );
 
   const handleConnect = useCallback(
-    async (conn: Connection) => {
-      if (isViewer || isMutating || !conn.source || !conn.target) return;
+    async (conn: Connection): Promise<boolean> => {
+      if (isViewer || isMutating || !conn.source || !conn.target) return false;
       const check = validateWorkflowConnection(
         workflow,
         conn.source,
@@ -1146,7 +1296,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       );
       if (!check.ok) {
         setWireValidationError(check.reason ?? "Incompatible port connection");
-        return;
+        return false;
       }
       setWireValidationError(null);
       const sourceHandle = check.sourcePort?.id ?? conn.sourceHandle ?? "out";
@@ -1159,10 +1309,12 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         suffix += 1;
       }
 
-      await commitOps(
+      const name = (id: string) => workflow.nodes.find((n) => n.id === id)?.label?.trim() || id;
+      // Story 9.10: on the revision the canvas showed; a stale base refreshes the workflow and says so.
+      const res = await commitOps(
         [
           {
-            opId: `connect-${edgeId}`,
+            opId: `connect-${edgeId}-${Date.now()}`,
             type: "connect_edges",
             workflowId: workflow.id,
             edges: [
@@ -1176,10 +1328,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             ],
           },
         ],
-        `Connect ${conn.source}.${sourceHandle} → ${conn.target}.${targetHandle}`,
+        CANVAS_EDIT_COPY.connectSummary(name(conn.source), name(conn.target)),
+        { baseRevision: useStudioStore.getState().currentRevision, onStale: "refresh" },
       );
+      if (!res.ok) setCanvasAlert(res.stale ? { text: CANVAS_EDIT_COPY.stale } : outcomeProblem(res));
+      return res.ok;
     },
-    [isViewer, isMutating, workflow, catalog, entities, commitOps],
+    [isViewer, isMutating, workflow, catalog, entities, commitOps, setCanvasAlert],
   );
 
   // Interactive toolbar Wire Connector validation & execution
@@ -1311,28 +1466,22 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     return res.ok ? { ok: true } : res;
   }, [isViewer, isMutating, clipboardNodes, workflow.nodes, workflow.id, catalog, layout, positions, commitOps, selectItem, currentRevision]);
 
-  const handleDeleteSelected = useCallback(
-    async (explicitNodeId?: string) => {
-      if (isViewer || isMutating || isReplayMode) return;
-      const nodeIdsToDelete = explicitNodeId
-        ? [explicitNodeId]
-        : selectedNodeIds.length > 0
-          ? selectedNodeIds
-          : selection?.kind === "node"
-            ? [selection.id]
-            : [];
-      const edgeIdsToDelete = explicitNodeId ? [] : [...selectedEdgeIds];
-
-      if (nodeIdsToDelete.length === 0 && edgeIdsToDelete.length === 0) return;
-
+  /**
+   * Removes steps and wires as one revision on the revision the canvas shows (a stale base refreshes it and says so), then
+   * shows the toast with Undo (story 9.10: ui/toast). Undo replays the inverse stored with the revision (AD-S2), so the
+   * canvas builds no inverse ops of its own.
+   */
+  const removeItems = useCallback(
+    async (nodeIds: string[], edgeIds: string[]): Promise<boolean> => {
+      if (isViewer || isMutating || isReplayMode) return false;
       const stamp = Date.now();
       const forwardOps: Array<Record<string, unknown>> = [];
       const removedNodes: WorkflowNode[] = [];
       let disconnected = 0;
 
-      for (const edgeId of edgeIdsToDelete) {
+      for (const edgeId of edgeIds) {
         const existingEdge = workflow.edges.find((e) => e.id === edgeId);
-        if (existingEdge && !nodeIdsToDelete.includes(existingEdge.source) && !nodeIdsToDelete.includes(existingEdge.target)) {
+        if (existingEdge && !nodeIds.includes(existingEdge.source) && !nodeIds.includes(existingEdge.target)) {
           forwardOps.push({
             opId: `del-edge-${edgeId}-${stamp}`,
             type: "disconnect_edge",
@@ -1343,7 +1492,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         }
       }
 
-      for (const nodeId of nodeIdsToDelete) {
+      for (const nodeId of nodeIds) {
         const existingNode = workflow.nodes.find((n) => n.id === nodeId);
         if (!existingNode) continue;
         removedNodes.push(existingNode);
@@ -1355,118 +1504,132 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         });
       }
 
-      if (forwardOps.length === 0) return;
+      if (forwardOps.length === 0) return false;
 
-      // Story 9.9 (AD-S2): the toast's Undo replays the inverse stored with this revision (the store's undo), so the
-      // canvas builds no inverse ops of its own.
-      const res = await commitOps(forwardOps, `Delete ${removedNodes.length} node(s), ${disconnected} edge(s)`);
+      const res = await commitOps(forwardOps, CANVAS_EDIT_COPY.deleteSummary(removedNodes.length, disconnected), {
+        baseRevision: useStudioStore.getState().currentRevision,
+        onStale: "refresh",
+      });
       if (!res.ok) {
-        setCanvasAlert(outcomeProblem(res));
-        return;
+        setCanvasAlert(res.stale ? { text: CANVAS_EDIT_COPY.stale } : outcomeProblem(res));
+        return false;
       }
       setSelectedNodeIds([]);
       setSelectedEdgeIds([]);
-      setUndoToast({
-        message: removedNodes.length > 0 ? `Deleted ${removedNodes.map((n) => n.label ?? n.id).join(", ")}` : `Disconnected ${disconnected} edge(s)`,
-        revision: res.revision,
+      const names = removedNodes.map((n) => n.label?.trim() || n.id);
+      const message =
+        removedNodes.length > 0 && disconnected > 0
+          ? CANVAS_EDIT_COPY.deletedBoth(removedNodes.length, disconnected)
+          : removedNodes.length > 0
+            ? CANVAS_EDIT_COPY.deleted(names)
+            : CANVAS_EDIT_COPY.disconnected(disconnected);
+      if (undoToastRef.current !== null) dismissToast(undoToastRef.current);
+      const revision = res.revision;
+      undoToastRef.current = toast(message, {
+        testId: "canvas-undo-toast",
+        action: (dismiss) => <DeleteUndo revision={revision} dismiss={dismiss} />,
       });
+      return true;
     },
-    [isViewer, isMutating, isReplayMode, selectedNodeIds, selectedEdgeIds, selection, workflow.edges, workflow.nodes, workflow.id, commitOps, setCanvasAlert],
+    [isViewer, isMutating, isReplayMode, workflow.edges, workflow.nodes, workflow.id, commitOps, setCanvasAlert],
+  );
+
+  const handleDeleteSelected = useCallback(
+    async (explicitNodeId?: string) => {
+      const nodeIds = explicitNodeId ? [explicitNodeId] : selectedNodeIds.length > 0 ? selectedNodeIds : selection?.kind === "node" ? [selection.id] : [];
+      const edgeIds = explicitNodeId ? [] : [...selectedEdgeIds];
+      if (nodeIds.length === 0 && edgeIds.length === 0) return;
+      await removeItems(nodeIds, edgeIds);
+    },
+    [removeItems, selectedNodeIds, selectedEdgeIds, selection],
   );
 
   useEffect(() => {
     deleteSingleNodeRef.current = (nodeId: string) => {
       void handleDeleteSelected(nodeId);
     };
-  }, [handleDeleteSelected]);
-
-  const connectMenuData = useMemo(() => {
-    if (!connectMenuSourceNodeId) return null;
-    const sourceNode = workflow.nodes.find((n) => n.id === connectMenuSourceNodeId);
-    if (!sourceNode) return null;
-    const sourceEff = getEffectiveNodePorts(sourceNode, catalog, entities, projectState?.integrations);
-    const sourcePort = sourceEff.outputs[0] ?? {
-      id: "out",
-      dataType: "any" as const,
-    };
-
-    const options: Array<{
-      targetNodeId: string;
-      targetNodeLabel: string;
-      portId: string;
-      portDataType: string;
-      ok: boolean;
-      reason?: string;
-    }> = [];
-
-    for (const targetNode of workflow.nodes) {
-      if (targetNode.id === sourceNode.id) continue;
-      const targetEff = getEffectiveNodePorts(targetNode, catalog, entities, projectState?.integrations);
-      const targetDef = getCatalogNodeDefinition(targetNode.type, catalog, projectState?.integrations);
-      const ports = targetEff.inputs.length > 0 ? targetEff.inputs : [{ id: "in", dataType: "any" as const }];
-      for (const port of ports) {
-        const check = validateWorkflowConnection(workflow, sourceNode.id, sourcePort.id, targetNode.id, port.id, catalog, entities, projectState?.integrations);
-        options.push({
-          targetNodeId: targetNode.id,
-          targetNodeLabel: targetNode.label ?? targetNode.id,
-          portId: port.id,
-          portDataType: port.dataType,
-          ok: check.ok,
-          reason: check.reason,
-        });
-      }
-      if (targetDef.role !== "trigger" && !options.some((o) => o.targetNodeId === targetNode.id && !o.ok)) {
-        const mismatchType = sourcePort.dataType === "number" ? "boolean" : "number";
-        options.push({
-          targetNodeId: targetNode.id,
-          targetNodeLabel: targetNode.label ?? targetNode.id,
-          portId: `strict_${mismatchType}`,
-          portDataType: mismatchType,
-          ok: false,
-          reason: `Cannot connect ${sourcePort.dataType} output to ${mismatchType} input (type mismatch)`,
-        });
-      }
-    }
-
-    // Also include self/trigger disabled option if no other incompatible option exists
-    if (!options.some((o) => !o.ok)) {
-      options.push({
-        targetNodeId: sourceNode.id,
-        targetNodeLabel: sourceNode.label ?? sourceNode.id,
-        portId: "in",
-        portDataType: "trigger",
-        ok: false,
-        reason: `Cannot connect ${sourcePort.dataType} output to trigger input on "${sourceNode.label ?? sourceNode.id}" (type mismatch / self-connection)`,
+    removeWireRef.current = (edgeId: string) => {
+      const edge = workflow.edges.find((e) => e.id === edgeId);
+      void removeItems([], [edgeId]).then((ok) => {
+        if (!ok || !edge) return;
+        const name = (id: string) => workflow.nodes.find((n) => n.id === id)?.label?.trim() || id;
+        setLiveAnnouncement(CANVAS_EDIT_COPY.removedWire(name(edge.source), name(edge.target)));
       });
-    }
+    };
+  }, [handleDeleteSelected, removeItems, workflow.edges, workflow.nodes, setLiveAnnouncement]);
 
+  // Story 9.10: what 'Connect to…' offers for the chosen output: the steps that can take the wire (in reading order,
+  // the ones that can't with the reason) and the wires already leaving it.
+  const connectData = useMemo(() => {
+    if (!connect) return null;
+    const sourceNode = workflow.nodes.find((n) => n.id === connect.stepId);
+    if (!sourceNode) return null;
+    const name = (n: WorkflowNode) => n.label?.trim() || n.id;
+    const outputs = getEffectiveNodePorts(sourceNode, catalog, entities, projectState?.integrations).outputs;
+    const ports = outputs.length > 0 ? outputs : [{ id: "out", label: undefined as string | undefined }];
+    const output = ports.find((p) => p.id === connect.output)?.id ?? ports[0]!.id;
+    const order = readingOrder(
+      workflow.nodes.map((n) => n.id),
+      positions,
+    );
+    const targets: ConnectTarget[] = [];
+    for (const id of order) {
+      const target = workflow.nodes.find((n) => n.id === id);
+      if (!target || target.id === sourceNode.id) continue;
+      const inputs = getEffectiveNodePorts(target, catalog, entities, projectState?.integrations).inputs;
+      // A trigger takes no wires.
+      if (inputs.length === 0) continue;
+      for (const port of inputs) {
+        const check = validateWorkflowConnection(workflow, sourceNode.id, output, target.id, port.id, catalog, entities, projectState?.integrations);
+        targets.push({
+          stepId: target.id,
+          port: port.id,
+          name: name(target),
+          ...(inputs.length > 1 ? { portLabel: port.label ?? port.id } : {}),
+          ...(check.ok ? {} : { reason: check.reason ?? STEP_PICKER_COPY.cantConnect(name(target), "") }),
+        });
+      }
+    }
+    const wires = workflow.edges
+      .filter((e) => e.source === sourceNode.id && (e.sourceHandle ?? "out") === output)
+      .map((e) => {
+        const to = workflow.nodes.find((n) => n.id === e.target);
+        return { edgeId: e.id, to: to ? name(to) : e.target };
+      });
     return {
       sourceNode,
-      sourcePort,
-      options,
+      sourceName: name(sourceNode),
+      outputs: ports.map((p) => ({ id: p.id, label: stepOutputLabel(p.id, p.label) })),
+      output,
+      targets,
+      wires,
     };
-  }, [connectMenuSourceNodeId, workflow, catalog, entities]);
+  }, [connect, workflow, catalog, entities, projectState?.integrations, positions]);
 
+  // A 'Connect to…' for a step that is gone, or on a canvas that became read-only, closes.
   useEffect(() => {
-    if (!connectMenuData) return;
-    setTimeout(() => {
-      const firstEnabled = document.querySelector<HTMLButtonElement>('[data-testid="keyboard-connect-to-menu"] button[data-connect-compatible="true"]');
-      if (firstEnabled) {
-        firstEnabled.focus();
-      } else {
-        const closeBtn = document.querySelector<HTMLButtonElement>('[data-testid="keyboard-connect-to-close"]');
-        closeBtn?.focus();
-      }
-    }, 0);
-  }, [connectMenuData]);
+    if (connect && (!connectData || !wiresEditable)) setConnect(null);
+  }, [connect, connectData, wiresEditable]);
 
-  // The toast stays only while its delete is still the latest change to undo; after another change it would undo that.
-  const toastCurrent = undoToast !== null && undoToast.revision === lastUndoRevision;
-  const handleUndoDelete = async () => {
-    if (!undoToast || !toastCurrent || isViewer || isMutating) return;
-    setUndoToast(null);
-    const res = await undoLastBatch();
-    if (!res.ok) setCanvasAlert(outcomeProblem(res));
+  /** Closes 'Connect to…' and puts focus back on the step it was opened from. */
+  const closeConnect = useCallback(() => {
+    const stepId = connect?.stepId;
+    setConnect(null);
+    if (!stepId) return;
+    setTimeout(() => {
+      document
+        .querySelector<HTMLElement>(`[data-testid="canvas-node-${stepId}"], [data-testid="workflow-outline-step-${stepId}"]`)
+        ?.focus({ preventScroll: true });
+    }, 0);
+  }, [connect?.stepId]);
+
+  const handleConnectTo = async (targetId: string, port: string) => {
+    if (!connectData) return;
+    const { sourceNode, sourceName, output } = connectData;
+    closeConnect();
+    const ok = await handleConnect({ source: sourceNode.id, sourceHandle: output, target: targetId, targetHandle: port });
+    const target = workflow.nodes.find((n) => n.id === targetId);
+    if (ok) setLiveAnnouncement(CANVAS_EDIT_COPY.connected(sourceName, target?.label?.trim() || targetId));
   };
 
   const handleAutoLayout = async (): Promise<CommitOutcome | null> => {
@@ -1491,6 +1654,39 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     return res.ok ? { ok: true } : res;
   };
 
+  // Story 9.10 (R11; WCAG 2.5.7): step order has menu actions. The selected step swaps places with the step before or
+  // after it in reading order, as one layout revision on the revision the canvas shows.
+  const order = useMemo(
+    () =>
+      readingOrder(
+        workflow.nodes.map((n) => n.id),
+        positions,
+      ),
+    [workflow.nodes, positions],
+  );
+  const movingStep = selection?.kind === "node" && workflow.nodes.some((n) => n.id === selection.id) ? selection.id : null;
+  const moveReason = (direction: "up" | "down"): string | null =>
+    !movingStep ? MORE_COPY.moveNothing : moveNeighbour(order, movingStep, direction) ? null : direction === "up" ? MORE_COPY.moveFirst : MORE_COPY.moveLast;
+
+  const handleMoveStep = async (direction: "up" | "down"): Promise<CommitOutcome | null> => {
+    if (isViewer || isMutating || !movingStep) return null;
+    const other = moveNeighbour(order, movingStep, direction);
+    if (!other) return null;
+    const next = swappedLayout({ ...layout, ...positions }, movingStep, other);
+    const step = workflow.nodes.find((n) => n.id === movingStep);
+    localPositionsRef.current = { ...localPositionsRef.current, [movingStep]: next[movingStep]!, [other]: next[other]! };
+    const res = await commitOps(
+      [{ opId: `move-${workflow.id}-${movingStep}-${Date.now()}`, type: "set_metadata", metadata: { layout: next } }],
+      MORE_COPY.moveSummary(step?.label?.trim() || movingStep, direction),
+      { baseRevision: currentRevision, onStale: "refresh" },
+    );
+    if (!res.ok) {
+      localPositionsRef.current = {};
+      return res.stale ? { ok: false, error: MORE_COPY.moveStale } : res;
+    }
+    return { ok: true };
+  };
+
   // Story 9.9: what the header's More menu uses (it is rendered over the canvas, inside this provider).
   const canvasActions: CanvasActions = {
     copyCount: copyIds.length,
@@ -1498,6 +1694,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     copy: handleCopySelected,
     paste: handlePasteClipboard,
     autoLayout: handleAutoLayout,
+    moveReason: { up: moveReason("up"), down: moveReason("down") },
+    move: handleMoveStep,
   };
 
   const handleFitView = useCallback(() => {
@@ -1540,50 +1738,68 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     [workflow.nodes, workflow.id, positions, selectItem, reactFlow],
   );
 
-  // Keyboard shortcuts on canvas: 'F' fit view, 'Ctrl/Cmd+F' search, 'Ctrl/Cmd+C' copy, 'Ctrl/Cmd+V' paste, 'Delete/Backspace' delete
+  // Story 9.10 (R11): the canvas's keyboard. F fits the view, Ctrl/Cmd+F finds a step, Ctrl/Cmd+C copies, Ctrl/Cmd+V
+  // pastes and Delete removes the selection (with the toast's Undo). They apply on the canvas, never while typing or in
+  // the inspector, the step picker, a popover, a menu or a dialog. A change the canvas can't make now (a lock, a viewer)
+  // says why in the page's alert instead.
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
-      const inInput = tag === "input" || tag === "textarea" || tag === "select";
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault();
         searchInputRef.current?.focus();
         return;
       }
-      if (!inInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+      if (e.altKey || !isCanvasShortcutTarget(e.target, containerRef.current)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "c") {
         e.preventDefault();
         handleCopySelected();
         return;
       }
-      if (!inInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+      if (mod && e.key.toLowerCase() === "v") {
         e.preventDefault();
-        if (lock) {
-          setCanvasAlert({ text: canvasLockReason(lock) });
-          return;
-        }
+        if (refuseWrite()) return;
         void handlePasteClipboard().then((outcome) => {
           const problem = outcome ? outcomeProblem(outcome) : null;
           if (problem) setCanvasAlert(problem);
         });
         return;
       }
-      if (!inInput && (e.key === "Delete" || e.key === "Backspace")) {
+      if (mod) return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        const anything = selectedNodeIds.length > 0 || selectedEdgeIds.length > 0 || selection?.kind === "node";
+        if (!anything) return;
         e.preventDefault();
-        if (lock && (selectedNodeIds.length > 0 || selectedEdgeIds.length > 0 || selection?.kind === "node")) {
-          setCanvasAlert({ text: canvasLockReason(lock) });
-          return;
-        }
+        if (refuseWrite()) return;
         void handleDeleteSelected();
         return;
       }
-      if (!inInput && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "f") {
+      if (!e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         handleFitView();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleFitView, handleCopySelected, handlePasteClipboard, handleDeleteSelected, lock, setCanvasAlert, selectedNodeIds, selectedEdgeIds, selection]);
+  }, [handleFitView, handleCopySelected, handlePasteClipboard, handleDeleteSelected, refuseWrite, setCanvasAlert, selectedNodeIds, selectedEdgeIds, selection]);
+
+  // Story 9.10 (WCAG 2.4.11): a step (or its '+') that takes focus is panned clear of the header, the dock and the edges.
+  const handleFocusInCanvas = (e: FocusEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const node = target.closest<HTMLElement>(".react-flow__node");
+    if (!node) return;
+    // A step pressed with the pointer is where the pointer is; only a keyboard focus moves the canvas.
+    let fromKeyboard = true;
+    try {
+      fromKeyboard = target.matches(":focus-visible");
+    } catch {
+      // A browser without :focus-visible reveals every focus.
+    }
+    if (fromKeyboard) revealCard(node);
+  };
+
+  // Story 9.10: the dock's zoom cluster (the zoom level, and zoom in and out within the canvas's limits).
+  const { zoom } = useViewport();
 
   // All available source output ports & target input ports on the current workflow for the accessible Wire Connector bar
   const sourcePortOptions = useMemo(() => {
@@ -1618,8 +1834,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
   return (
     <div className="space-y-2 flex-1 min-w-0">
-      {/* Canvas Toolbar: Node Search, Fit View and the logs. Story 9.9: auto-layout, copy, paste, compare and pinned data are in
-          the header's More; Delete Selected is the Delete key. */}
+      {/* Canvas Toolbar: Node Search and the logs (story 9.12 moves them). Story 9.9: auto-layout, copy, paste, compare and
+          pinned data are in the header's More; Delete Selected is the Delete key. Story 9.10: Fit and zoom are the dock's. */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-raised border border-border">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -1635,15 +1851,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             data-testid="workflow-node-search"
             className="w-48 px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
           />
-          <button
-            type="button"
-            data-testid="workflow-fit-button"
-            onClick={handleFitView}
-            title="Fit workflow to screen (F)"
-            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary"
-          >
-            Fit View (F)
-          </button>
           <button
             type="button"
             data-testid="open-structured-logs-button"
@@ -1739,112 +1946,23 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         </section>
       )}
 
-      {/* Keyboard "Connect to..." Port Menu (AC 3) */}
-      {connectMenuData && (
-        <div
-          role="dialog"
-          aria-label={`Connect from ${connectMenuData.sourceNode.label ?? connectMenuData.sourceNode.id}`}
-          data-testid="keyboard-connect-to-menu"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              const srcId = connectMenuData.sourceNode.id;
-              setConnectMenuSourceNodeId(null);
-              setTimeout(() => {
-                const nodeEl = document.querySelector<HTMLElement>(`[data-testid="canvas-node-${srcId}"], [data-testid="workflow-outline-step-${srcId}"]`);
-                nodeEl?.focus();
-              }, 0);
-              return;
-            }
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              e.stopPropagation();
-              const enabledBtns = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-connect-compatible="true"]'));
-              if (enabledBtns.length === 0) return;
-              const currentIdx = enabledBtns.indexOf(document.activeElement as HTMLButtonElement);
-              const nextIdx = e.key === "ArrowDown" ? (currentIdx + 1) % enabledBtns.length : (currentIdx - 1 + enabledBtns.length) % enabledBtns.length;
-              enabledBtns[nextIdx]?.focus();
-            }
+      {/* Story 9.10: 'Connect to…' (C on a step): the step's output, the steps it can feed, and its wires with Remove. */}
+      {connectData ? (
+        <ConnectDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) closeConnect();
           }}
-          className="p-3 rounded-lg bg-surface-raised border border-accent space-y-2 text-xs shadow-xl"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <span className="font-bold text-accent">
-                Connect to… from {connectMenuData.sourceNode.label ?? connectMenuData.sourceNode.id} ({connectMenuData.sourcePort.id}:
-                {connectMenuData.sourcePort.dataType})
-              </span>
-              <span className="ml-2 text-[11px] text-text-muted">Use Arrow keys + Enter to wire compatible port, or Esc to cancel</span>
-            </div>
-            <button
-              type="button"
-              data-testid="keyboard-connect-to-close"
-              onClick={() => {
-                const srcId = connectMenuData.sourceNode.id;
-                setConnectMenuSourceNodeId(null);
-                setTimeout(() => {
-                  const nodeEl = document.querySelector<HTMLElement>(`[data-testid="canvas-node-${srcId}"], [data-testid="workflow-outline-step-${srcId}"]`);
-                  nodeEl?.focus();
-                }, 0);
-              }}
-              className="px-2 py-0.5 rounded bg-surface-control border border-border-strong text-[11px] text-text-secondary hover:text-text-primary"
-            >
-              Esc
-            </button>
-          </div>
-
-          <ul aria-label="Candidate target input ports" className="space-y-1.5">
-            {connectMenuData.options.map((opt) => (
-              <li key={`${opt.targetNodeId}:${opt.portId}`}>
-                <button
-                  type="button"
-                  disabled={!opt.ok}
-                  aria-disabled={!opt.ok}
-                  data-connect-compatible={opt.ok ? "true" : "false"}
-                  data-testid={`connect-to-option-${opt.targetNodeId}-${opt.portId}`}
-                  data-target-node-id={opt.targetNodeId}
-                  data-target-port-id={opt.portId}
-                  onClick={async () => {
-                    if (!opt.ok) return;
-                    const srcId = connectMenuData.sourceNode.id;
-                    const srcLabel = connectMenuData.sourceNode.label ?? connectMenuData.sourceNode.id;
-                    setConnectMenuSourceNodeId(null);
-                    await handleConnect({
-                      source: srcId,
-                      sourceHandle: connectMenuData.sourcePort.id,
-                      target: opt.targetNodeId,
-                      targetHandle: opt.portId,
-                    });
-                    setLiveAnnouncement(`Connected ${srcLabel} (${connectMenuData.sourcePort.id}) to ${opt.targetNodeLabel} (${opt.portId})`);
-                    setTimeout(() => {
-                      const nodeEl = document.querySelector<HTMLElement>(
-                        `[data-testid="canvas-node-${srcId}"], [data-testid="workflow-outline-step-${srcId}"]`,
-                      );
-                      nodeEl?.focus();
-                    }, 0);
-                  }}
-                  className={`w-full px-2.5 py-1.5 rounded border text-left font-mono text-[11px] flex items-center justify-between gap-2 transition ${
-                    opt.ok
-                      ? "bg-surface-control hover:bg-accent/20 border-border-strong text-text-primary focus:outline-hidden focus:ring-2 focus:ring-accent"
-                      : "bg-surface-base border-border text-text-muted opacity-65 cursor-not-allowed"
-                  }`}
-                >
-                  <span>
-                    {opt.ok ? "✓ " : "✕ "}
-                    {opt.targetNodeLabel} ({opt.targetNodeId}) · {opt.portId}:{opt.portDataType}
-                  </span>
-                  {!opt.ok && opt.reason && (
-                    <span data-testid={`connect-to-incompatible-reason-${opt.targetNodeId}-${opt.portId}`} className="text-[10px] text-rose-300 font-sans">
-                      {opt.reason}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+          stepName={connectData.sourceName}
+          outputs={connectData.outputs}
+          output={connectData.output}
+          onOutputChange={(output) => setConnect((prev) => (prev ? { ...prev, output } : prev))}
+          targets={connectData.targets}
+          wires={connectData.wires}
+          onConnect={(stepId, port) => void handleConnectTo(stepId, port)}
+          {...(wiresEditable ? { onRemoveWire: handleRemoveWire } : {})}
+        />
+      ) : null}
 
       {/* Interactive Wire Port Connector Bar (validates typed ports before connecting) */}
       {workflow.nodes.length >= 2 && (
@@ -1910,30 +2028,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         </div>
       )}
 
-      {/* Toast with one-click Undo after deleting node(s) or edge(s) */}
-      {undoToast && toastCurrent && (
-        <div
-          role="status"
-          data-testid="canvas-undo-toast"
-          className="px-3 py-2 rounded-lg bg-slate-900 border border-amber-500/50 text-xs text-text-primary flex items-center justify-between gap-3"
-        >
-          <span>{undoToast.message}</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="canvas-undo-toast-button"
-              onClick={() => void handleUndoDelete()}
-              className="px-2.5 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90"
-            >
-              Undo
-            </button>
-            <button type="button" onClick={() => setUndoToast(null)} className="text-[11px] text-text-muted hover:text-text-primary">
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* @xyflow/react Canvas Container */}
       <div
         ref={canvasRef}
@@ -1945,10 +2039,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           backgroundColor: "#090d16",
         }}
         className="w-full h-full flex-1 min-h-0 rounded-lg border border-border overflow-hidden relative"
+        onFocus={handleFocusInCanvas}
       >
         {overlay ? (
           <CanvasActionsContext.Provider value={canvasActions}>
-            <div className="absolute inset-x-3 top-3 z-10 flex">{overlay}</div>
+            <div data-slot="canvas-overlay" className="absolute inset-x-3 top-3 z-10 flex">
+              {overlay}
+            </div>
           </CanvasActionsContext.Provider>
         ) : null}
         {emptyCanvas && workflow.nodes.length === 0 ? (
@@ -1961,6 +2058,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           defaultNodes={baseRfNodes}
           edges={rfEdges}
           nodeTypes={STEP_NODE_TYPES}
+          edgeTypes={WIRE_EDGE_TYPES}
           nodesConnectable={!isViewer}
           nodesDraggable={!isViewer}
           nodesFocusable={false}
@@ -1970,8 +2068,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           onlyRenderVisibleElements={false}
           fitView
           fitViewOptions={INITIAL_FIT}
-          minZoom={0.15}
-          maxZoom={2}
+          minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
           defaultViewport={{ x: 0, y: 56, zoom: 0.85 }}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
@@ -2003,15 +2101,18 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1e293b" />
-          <Controls showInteractive={false} />
-          {showsMinimap(canvasWidth) ? (
-            <MiniMap
-              data-testid="workflow-minimap"
-              nodeColor="#f59e0b"
-              maskColor="rgba(2, 6, 23, 0.75)"
-              style={{ backgroundColor: "#0f172a", border: "1px solid #334155" }}
+          {/* Story 9.10: the zoom cluster and the minimap float bottom-left (EXPERIENCE.md Workflows). */}
+          <CanvasDock>
+            <ZoomCluster
+              zoom={zoom}
+              onZoomIn={() => void reactFlow.zoomIn()}
+              onZoomOut={() => void reactFlow.zoomOut()}
+              onFit={handleFitView}
+              zoomInDisabledReason={zoom >= MAX_ZOOM - 0.001 ? CANVAS_DOCK_COPY.zoomInMax : null}
+              zoomOutDisabledReason={zoom <= MIN_ZOOM + 0.001 ? CANVAS_DOCK_COPY.zoomOutMin : null}
             />
-          ) : null}
+            {showsMinimap(canvasWidth) ? <CanvasMinimap /> : null}
+          </CanvasDock>
         </ReactFlow>
       </div>
 
@@ -2363,6 +2464,7 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
                 workflow={activeWorkflow}
                 layout={projectState?.metadata?.layout}
                 isViewer={isViewer}
+                readOnlyReason={lockReason}
                 paletteItems={paletteItems}
                 overlay={bar}
                 emptyCanvas={emptyCanvas}

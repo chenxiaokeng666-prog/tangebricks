@@ -1,4 +1,6 @@
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   ArrowCounterClockwiseIcon,
   ArrowsLeftRightIcon,
   ClipboardTextIcon,
@@ -37,7 +39,7 @@ import { DEFAULT_SAMPLE, reachesOutside, readJson } from "./test-run.ts";
 // undoes it through the inverse stored with its revision. Replay, compare and a suggested change's preview are read-only
 // in the store (canvasLock), and every write here says so before it is tried. Deleting a workflow, and a real run or a
 // rerun whose steps really send, ask first in an inline confirm under More. One alert under More shows a failure in the
-// copy module's words (AD-10); after an action, focus returns to More.
+// copy module's words (AD-10); after an action, focus returns to More. Story 9.10: Move step up and Move step down.
 
 // Story 9.9 review: the steps a confirm names are worked out at render, from the workflow on the canvas, so a confirm never
 // names another workflow's steps (the page also keys More on the workflow, so a switch closes it).
@@ -118,6 +120,8 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
   const autoLayoutReason = writeReason ?? (workflow.nodes.length === 0 ? MORE_COPY.noSteps : null);
   const copyReason = !edit.allowed ? (edit.reason ?? "") : !canvas || canvas.copyCount === 0 ? MORE_COPY.copyNothing : null;
   const pasteReason = writeReason ?? (!canvas || canvas.clipboardCount === 0 ? MORE_COPY.pasteNothing : null);
+  // Story 9.10 (R11; WCAG 2.5.7): step order has menu actions.
+  const moveReason = (direction: "up" | "down") => writeReason ?? (canvas ? canvas.moveReason[direction] : MORE_COPY.moveNothing);
   const compareReason =
     lock === "replay"
       ? MORE_COPY.compareDuringReplay
@@ -206,6 +210,17 @@ export function WorkflowMore({ workflow, workflows, startRename, renameDisabledR
       onSelect: () => void act(async () => fromOutcome((await canvas?.paste()) ?? null)),
       ...(pasteReason !== null ? { disabledReason: pasteReason } : {}),
     },
+    ...(["up", "down"] as const).map((direction) => {
+      const reason = moveReason(direction);
+      return {
+        label: direction === "up" ? MORE_COPY.moveUp : MORE_COPY.moveDown,
+        icon: direction === "up" ? ArrowUpIcon : ArrowDownIcon,
+        testId: `more-move-${direction}`,
+        description: MORE_COPY.moveHelp,
+        onSelect: () => void act(async () => fromOutcome((await canvas?.move(direction)) ?? null)),
+        ...(reason !== null ? { disabledReason: reason } : {}),
+      };
+    }),
     { separator: true, key: "view" },
     {
       label: comparing && lock !== "proposal" ? MORE_COPY.compareExit : MORE_COPY.compare,

@@ -32,3 +32,36 @@ export const CANVAS_BAR_COPY = {
     offline: "Offline",
   },
 } as const;
+
+// Story 9.10 (R11; EXPERIENCE.md Workflows "Zoom cluster and minimap float bottom-left"): the canvas dock.
+export const CANVAS_DOCK_COPY = {
+  label: "View",
+  zoomOut: "Zoom out",
+  zoomIn: "Zoom in",
+  fit: "Fit the view",
+  fitKey: "F",
+  zoomLevel: (percent: number) => `${percent}%`,
+  zoomLevelLabel: (percent: number) => `Zoom ${percent}%`,
+  zoomInMax: "This is the closest zoom.",
+  zoomOutMin: "This is the farthest zoom.",
+  minimap: "Map of the workflow",
+} as const;
+
+// Story 9.10 (R11; WCAG 2.5.7): 'Connect to…', the keyboard's way to wire steps, and a wire's Remove.
+export const CONNECT_COPY = {
+  title: (step: string) => `Connect ${step} to…`,
+  body: "Pick the step this output feeds. The arrow keys move through the steps; Enter connects.",
+  outputs: "Output",
+  targets: "Steps",
+  noTargets: "No other step can take this wire yet. Add a step first.",
+  target: (step: string, port?: string) => (port ? `${step}: ${port}` : step),
+  wires: "Wires from this output",
+  noWires: "Nothing is connected to this output yet.",
+  removeWire: (to: string) => `Remove the wire to ${to}`,
+  remove: "Remove",
+  close: "Close",
+} as const;
+
+export const WIRE_COPY = {
+  remove: (from: string, to: string) => `Remove the wire from ${from} to ${to}`,
+} as const;

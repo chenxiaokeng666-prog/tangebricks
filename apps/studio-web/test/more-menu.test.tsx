@@ -12,6 +12,7 @@ import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { CompareStrip } from "../src/shell/compare-strip.tsx";
 import { canvasLock, useStudioStore } from "../src/store.ts";
 import { applyStudioOps } from "../src/types.ts";
+import { Toaster } from "../src/ui/toast.tsx";
 import type { BlueprintState, WorkflowDefinition } from "../src/types.ts";
 import { chooseMore, openMore } from "./top-bar-helpers.ts";
 
@@ -290,7 +291,13 @@ describe("More", () => {
   it("the delete toast's Undo shows a refused undo in the page's one alert", async () => {
     const sent = serve({ failAfter: 1 });
     signIn("owner", { selection: { kind: "node", id: "call", workflowId: "wf-billing" } });
-    render(<WorkflowsPage workflowId="wf-billing" />);
+    // Story 9.10: the delete toast is the ui/ toast, shown by the app's Toaster.
+    render(
+      <>
+        <WorkflowsPage workflowId="wf-billing" />
+        <Toaster />
+      </>,
+    );
     await screen.findByTestId("canvas-node-call");
     fireEvent.keyDown(window, { key: "Delete" });
     fireEvent.click(await screen.findByTestId("canvas-undo-toast-button"));
@@ -299,7 +306,7 @@ describe("More", () => {
     expect(squash(alert.textContent)).toContain(squash(errorText("VALIDATION_FAILED")));
     expect(alert.textContent).toContain("ops.op.restore");
     expect(writes(sent)).toHaveLength(2);
-    expect(screen.queryByTestId("canvas-undo-toast")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("canvas-undo-toast")).toBeNull());
   });
 
   it("a stale Ctrl+V asks for the paste again in the page's one alert", async () => {
