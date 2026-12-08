@@ -13,7 +13,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { addStep, chooseTrigger } from "./canvas-helpers.ts";
+import { COMPARE_COPY } from "../src/copy/workflows.ts";
+import { addStep, chooseMore, chooseTrigger, openMore } from "./canvas-helpers.ts";
 import { e2eProjectToken } from "./project-token.ts";
 import { currentProject, newProject, pickProject, pickWorkflow } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
@@ -489,7 +490,10 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.keyboard.press("Delete");
     await page.keyboard.press("ControlOrMeta+z");
     await page.keyboard.press("ControlOrMeta+v");
-    await expect(page.getByTestId("workflow-autolayout-button")).toBeDisabled();
+    // Story 9.9: More's writes are disabled with the replay's reason.
+    const more = await openMore(page);
+    await expect(more.getByTestId("more-autolayout")).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("canvas-node-step_divide")).toBeVisible();
     await expect(page.getByTestId("run-replay-banner")).toBeVisible();
     page.off("request", onRequest);
@@ -529,6 +533,313 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => param("run")).toBe(runId);
     await expect(page.getByTestId("node-telemetry-badge-step_divide")).toHaveAttribute("data-status", "failed");
+  });
+
+  test("story 9.9: More renames, auto-lays out, copies and pastes, compares, toggles pinned data, reruns a replayed step, runs for real and deletes; each edit undoes with one Ctrl+Z", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const project = `e2e-more-${Date.now().toString(36)}`;
+    const headers = { authorization: `Bearer ${await e2eProjectToken(project)}`, "content-type": "application/json" };
+    const ops = await request.post(`/api/projects/${project}/ops`, {
+      headers,
+      data: {
+        author: { type: "human", id: "alice" },
+        mode: "apply",
+        ops: [
+          {
+            opId: "op-wf-more",
+            type: "add_workflow",
+            workflow: {
+              id: "wf_more",
+              name: "Split orders",
+              trigger: "core.webhook",
+              nodes: [
+                { id: "step_trigger", type: "core.webhook", label: "Order received", data: { method: "post" } },
+                { id: "step_divide", type: "core.math", label: "Split the amount", data: { operation: "div", b: 0 } },
+              ],
+              edges: [{ id: "e1", source: "step_trigger", sourceHandle: "out", target: "step_divide", targetHandle: "in" }],
+            },
+          },
+          { opId: "op-wf-other", type: "add_workflow", workflow: { id: "wf_other", name: "Refunds", trigger: { kind: "manual" }, nodes: [], edges: [] } },
+        ],
+      },
+    });
+    expect(ops.ok()).toBe(true);
+    const runId = "run_e2e_more_fail";
+    const run = await request.post(`/api/projects/${project}/workflows/wf_more/runs`, {
+      headers,
+      data: { runId, triggerType: "manual", triggerPayload: { a: 120 } },
+    });
+    expect(((await run.json()) as { runStatus: string }).runStatus).toBe("failed");
+
+    await signIn(page, "alice@example.com", "password12345");
+    await page.goto(`/p/${project}/workflows/wf_more`);
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-workflow", "wf_more", { timeout: 15_000 });
+    const chip = page.getByTestId("env-chip");
+    const atRevision = (n: number) => expect(chip).toHaveAttribute("data-current-revision", `r${n}`);
+    const writes: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() !== "GET") writes.push(new URL(req.url()).pathname);
+    });
+
+    // More opens from the header; it passes axe and the tells check.
+    const menu = await openMore(page);
+    const axe = await new AxeBuilder({ page })
+      .include("[data-testid=workflow-bar]")
+      .include("[role=menu]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    if (await menu.isVisible()) await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    // The tells check presses Tab (which would close a menu), so it reads the bar; the confirm panel is read below.
+    expect(await measureTells(page, "[data-testid=workflow-bar]")).toEqual([]);
+    await page.getByTestId("workflow-more-button").focus();
+    await expect(page.getByTestId("workflow-more-button")).toBeFocused();
+    let rev = await revision(page);
+
+    // Rename: one revision, one Ctrl+Z.
+    await chooseMore(page, "more-rename");
+    const field = page.getByRole("textbox", { name: "Workflow name" });
+    await field.fill("Paid orders");
+    await field.press("Enter");
+    await atRevision((rev += 1));
+    await expect(page.getByTestId("workflow-switcher")).toContainText("Paid orders");
+    await expect(page.getByTestId("workflow-more-button")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(page.getByTestId("workflow-switcher")).toContainText("Split orders");
+
+    // Auto-layout: one revision, one Ctrl+Z.
+    await chooseMore(page, "more-autolayout");
+    await atRevision((rev += 1));
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+
+    // Copy and paste: the copy is one revision; one Ctrl+Z takes it away.
+    await page.getByTestId("canvas-node-step_divide").click();
+    await chooseMore(page, "more-copy");
+    await chooseMore(page, "more-paste");
+    await expect(page.getByTestId("canvas-node-step_divide-copy-1")).toBeVisible();
+    await atRevision((rev += 1));
+    await page.getByTestId("workflow-more-button").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(page.getByTestId("canvas-node-step_divide-copy-1")).toHaveCount(0);
+
+    // Compare: the restyled banner; comparing is read-only (Delete and More's writes send nothing); Exit compare ends it.
+    await chooseMore(page, "more-compare");
+    const compare = page.getByTestId("canvas-visual-diff-banner");
+    await expect(compare).toBeVisible();
+    const before = writes.length;
+    // The removed copy shows as a ghost 40px down and right of it: click the step's top-left corner.
+    await page.getByTestId("canvas-node-step_divide").click({ position: { x: 12, y: 12 }, timeout: 10_000 });
+    await page.keyboard.press("Delete");
+    await expect(page.getByTestId("more-error")).toContainText(COMPARE_COPY.readOnly);
+    const compareAxe = await new AxeBuilder({ page })
+      .include("[data-testid=canvas-visual-diff-banner]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(compareAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    const comparing = await openMore(page);
+    for (const id of ["more-autolayout", "more-paste", "more-delete"]) await expect(comparing.getByTestId(id)).toHaveAttribute("aria-disabled", "true");
+    await expect(comparing.getByTestId("more-compare")).toContainText("Exit compare");
+    await comparing.getByTestId("more-compare").click({ timeout: 10_000 });
+    await expect(compare).toHaveCount(0);
+    await expect(page.getByTestId("canvas-node-step_divide")).toBeVisible();
+    expect(writes.slice(before).filter((p) => p.endsWith("/ops"))).toEqual([]);
+    await atRevision(rev);
+
+    // Pinned data: on, then off, its state under its label.
+    const pins = await openMore(page);
+    await expect(pins.getByTestId("more-pinned")).toHaveAttribute("aria-checked", "true");
+    await pins.getByTestId("more-pinned").click();
+    await expect((await openMore(page)).getByTestId("more-pinned")).toHaveAttribute("aria-checked", "false");
+    await page.keyboard.press("Escape");
+
+    // Rerun from step: disabled with the reason until a run is replayed and a step selected; then it reruns in preview.
+    await expect((await openMore(page)).getByTestId("more-rerun")).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("workflow-runs-button").click();
+    await page
+      .getByTestId("runs-drawer")
+      .getByRole("option", { name: new RegExp(`${runId} · `) })
+      .click();
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible();
+    await expect.poll(() => new URL(page.url()).searchParams.get("step")).toBe("step_divide");
+    const replayMore = await openMore(page);
+    await expect(replayMore.getByTestId("more-rerun")).not.toHaveAttribute("aria-disabled", "true");
+    await replayMore.getByTestId("more-rerun").click();
+    await expect.poll(() => writes.some((p) => p.endsWith(`/runs/${runId}/rerun`))).toBe(true);
+    await expect(page.getByTestId("more-error")).toHaveCount(0);
+    await page.getByTestId("exit-run-replay-button").click();
+    await expect(page.getByTestId("run-replay-banner")).toHaveCount(0);
+
+    // Run for real in preview: nothing here reaches outside Studio, so it runs at once, for real, in preview.
+    await chooseMore(page, "more-run-real");
+    await expect.poll(() => writes.filter((p) => p.endsWith("/workflows/wf_more/runs")).length).toBe(1);
+
+    // Delete workflow: an inline confirm, then the workflow goes and Refunds opens; one Ctrl+Z puts it back (the
+    // server accepts the stored inverse).
+    rev = await revision(page);
+    await chooseMore(page, "more-delete");
+    const confirm = page.getByTestId("more-confirm");
+    await expect(confirm).toContainText("Delete Split orders?");
+    const confirmAxe = await new AxeBuilder({ page }).include("[data-testid=more-confirm]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(confirmAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-testid=more-confirm]")).toEqual([]);
+    await confirm.getByTestId("more-confirm-go").click();
+    await atRevision((rev += 1));
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf_other");
+    await expect(page.getByTestId("workflow-more-button")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await page.getByTestId("workflow-switcher").click();
+    await expect(page.getByTestId("workflow-switcher-item-wf_more")).toBeVisible();
+    await page.getByTestId("workflow-switcher-item-wf_more").click();
+    await expect(page.getByTestId("canvas-node-step_divide")).toBeVisible();
+
+    // No legacy toolbar edit button is left.
+    for (const id of [
+      "workflow-autolayout-button",
+      "canvas-copy-button",
+      "canvas-paste-button",
+      "delete-selected-button",
+      "compare-on-canvas-button",
+      "use-pinned-data-toggle",
+    ]) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+  });
+
+  test("story 9.9 review: Run for real names the step that sends; the toast's Undo goes once another change is on top; Ctrl+V and Ctrl+Z are refused while comparing and while a suggested change shows", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const project = `e2e-more-lock-${Date.now().toString(36)}`;
+    const token = await e2eProjectToken(project);
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const seeded = await request.post(`/api/projects/${project}/ops`, {
+      headers,
+      data: {
+        author: { type: "human", id: "alice" },
+        mode: "apply",
+        ops: [
+          {
+            opId: "op-wf-send",
+            type: "add_workflow",
+            workflow: {
+              id: "wf_send",
+              name: "Charge orders",
+              trigger: "core.webhook",
+              nodes: [
+                { id: "step_trigger", type: "core.webhook", label: "Order received", data: { method: "post" } },
+                { id: "step_call", type: "core.http_request", label: "Charge the bank", data: { url: "https://bank.example/charge", method: "post" } },
+                { id: "step_split", type: "core.math", label: "Split the amount", data: { operation: "div", b: 2 } },
+              ],
+              edges: [
+                { id: "e1", source: "step_trigger", sourceHandle: "out", target: "step_call", targetHandle: "in" },
+                { id: "e2", source: "step_call", sourceHandle: "out", target: "step_split", targetHandle: "in" },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(seeded.ok()).toBe(true);
+
+    await signIn(page, "alice@example.com", "password12345");
+    await page.goto(`/p/${project}/workflows/wf_send`);
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-workflow", "wf_send", { timeout: 15_000 });
+    await expect(page.getByTestId("canvas-node-step_call")).toBeVisible({ timeout: 15_000 });
+    const chip = page.getByTestId("env-chip");
+    const atRevision = (n: number) => expect(chip).toHaveAttribute("data-current-revision", `r${n}`);
+    const writes: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() !== "GET") writes.push(new URL(req.url()).pathname);
+    });
+    const changes = () => writes.filter((p) => /\/(ops|undo|redo)$/.test(p) || p.endsWith("/runs"));
+    let rev = await revision(page);
+
+    // Run for real: the confirm names the HTTP step that really sends and takes focus on Cancel; Cancel sends nothing.
+    await chooseMore(page, "more-run-real");
+    const confirm = page.getByTestId("more-confirm");
+    await expect(confirm).toHaveAttribute("role", "group");
+    await expect(confirm.getByTestId("more-confirm-step")).toHaveText(["Charge the bank"]);
+    await expect(confirm.getByTestId("more-confirm-cancel")).toBeFocused();
+    await confirm.getByTestId("more-confirm-cancel").click();
+    await expect(confirm).toHaveCount(0);
+    expect(changes()).toEqual([]);
+
+    // The Delete key's toast offers Undo only while that delete is the latest change.
+    await page.getByTestId("canvas-node-step_split").click({ timeout: 10_000 });
+    await page.keyboard.press("Delete");
+    await atRevision((rev += 1));
+    await expect(page.getByTestId("canvas-undo-toast")).toBeVisible();
+    await chooseMore(page, "more-autolayout");
+    await atRevision((rev += 1));
+    await expect(page.getByTestId("canvas-undo-toast")).toHaveCount(0);
+
+    // Comparing is read-only: Ctrl+V and Ctrl+Z write nothing and say why in the page's one alert.
+    await page.getByTestId("canvas-node-step_call").click({ timeout: 10_000 });
+    await chooseMore(page, "more-copy");
+    await chooseMore(page, "more-compare");
+    await expect(page.getByTestId("canvas-visual-diff-banner")).toBeVisible();
+    const beforeCompare = changes().length;
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(page.getByTestId("more-error")).toContainText(COMPARE_COPY.readOnly);
+    await page.getByTestId("more-error-dismiss").click();
+    await expect(page.getByTestId("more-error")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(page.getByTestId("more-error")).toContainText(COMPARE_COPY.readOnly);
+    await expect(page.getByRole("alert").filter({ hasText: COMPARE_COPY.readOnly })).toHaveCount(1);
+    expect(changes().slice(beforeCompare)).toEqual([]);
+    await atRevision(rev);
+    await page.getByTestId("exit-canvas-visual-diff-button").click();
+    await expect(page.getByTestId("canvas-visual-diff-banner")).toHaveCount(0);
+
+    // A suggested change's preview locks the canvas too: More's writes say why, Ctrl+Z and Delete write nothing.
+    const mcp = await request.post("/mcp", {
+      headers: { ...headers, "x-mcp-client-id": "agent:claude-code", "x-mcp-client-name": "Claude Desktop" },
+      data: {
+        jsonrpc: "2.0",
+        id: 9901,
+        method: "tools/call",
+        params: {
+          name: "apply_ops",
+          arguments: {
+            project,
+            baseRev: rev,
+            mode: "propose",
+            summary: "Rename the bank step",
+            ops: [{ opId: "p-rename", type: "update_node", workflowId: "wf_send", nodeId: "step_call", label: "Charge the card" }],
+          },
+        },
+      },
+    });
+    expect(mcp.status()).toBe(200);
+    const rpc = (await mcp.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    expect(rpc.result.isError).not.toBe(true);
+    const proposalId = (JSON.parse(rpc.result.content[0]!.text) as { proposalId: string }).proposalId;
+    await page.goto(`/p/${project}/workflows/wf_send?proposal=${proposalId}`);
+    await expect(page.getByTestId("proposal-preview-strip")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("canvas-node-step_call")).toBeVisible({ timeout: 15_000 });
+    const previewing = await openMore(page);
+    for (const id of ["more-autolayout", "more-delete", "more-run-real"]) await expect(previewing.getByTestId(id)).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    const beforePreview = changes().length;
+    await page.getByTestId("canvas-node-step_call").click({ position: { x: 12, y: 12 }, timeout: 10_000 });
+    await page.keyboard.press("Delete");
+    await expect(page.getByTestId("more-error")).toContainText(COMPARE_COPY.proposalReadOnly);
+    await page.getByTestId("more-error-dismiss").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(page.getByTestId("more-error")).toContainText(COMPARE_COPY.proposalReadOnly);
+    await expect(page.getByTestId("canvas-node-step_call")).toBeVisible();
+    expect(changes().slice(beforePreview)).toEqual([]);
+    await atRevision(rev);
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {

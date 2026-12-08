@@ -11,8 +11,8 @@ import type { TriggerChooserProps } from "../../ui/canvas/trigger-chooser.tsx";
 import { Popover } from "../../ui/popover.tsx";
 
 // Story 9.1 (EXPERIENCE.md Workflows, State Patterns; AD-13): the Workflows page's floating header. The workflow
-// switcher, the trigger tag, the save state (Saved, Saving, Offline) and, for a viewer, the lock and the reason. More
-// joins it in story 9.9; until then its legacy controls stay in the canvas toolbar. Story 9.8: Runs (the page passes it
+// switcher, the trigger tag, the save state (Saved, Saving, Offline) and, for a viewer, the lock and the reason. Story
+// 9.9: More (the page passes it in, more-menu.tsx), between Runs and Test; its Rename opens the bar's name field. Story 9.8: Runs (the page passes it
 // in; it opens the runs drawer). Story 9.7: Test (the page passes it in, test-run-popover.tsx) closes the bar as its
 // primary action.
 // Story 9.4 (R10; AD-S2, AD-13): the switcher's menu holds Rename workflow; the name is edited in the bar and saved as
@@ -46,6 +46,8 @@ export interface WorkflowHeaderProps {
   triggerChooser: Omit<TriggerChooserProps, "testId"> | null;
   /** Story 9.8: the header's Runs, before Test. */
   runs?: ReactNode;
+  /** Story 9.9: the header's More, after Runs; `startRename` opens the bar's name field (focus returns to More after). */
+  more?: (actions: { startRename: () => void }) => ReactNode;
   /** Story 9.7: the header's Test (primary), last in the bar. */
   test?: ReactNode;
 }
@@ -67,11 +69,14 @@ export function WorkflowHeader({
   newWorkflowDisabledReason,
   triggerChooser,
   runs,
+  more,
   test,
 }: WorkflowHeaderProps) {
   const [changingTrigger, setChangingTrigger] = useState(false);
   const items = workflows.some((wf) => wf.id === current.id) ? workflows : [current, ...workflows];
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Where the rename started (the switcher's menu or More), so Enter or Esc puts focus back there.
+  const [renameFrom, setRenameFrom] = useState<"workflow-switcher" | "workflow-more-button">("workflow-switcher");
   const editing = renaming === current.id && !renameDisabledReason;
 
   const [busyShown, setBusyShown] = useState(false);
@@ -88,7 +93,7 @@ export function WorkflowHeader({
     setBusyShown(false);
     if (changed) onRename(current.id, name);
     // Back on the switcher after Enter or Esc, so the keyboard keeps its place; leaving the field moved focus on purpose.
-    if (how !== "blur") requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="workflow-switcher"]')?.focus());
+    if (how !== "blur") requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${renameFrom}"]`)?.focus());
     return true;
   };
 
@@ -123,7 +128,10 @@ export function WorkflowHeader({
               label: WORKFLOWS_COPY.rename,
               icon: PencilSimpleIcon,
               testId: "workflow-rename",
-              onSelect: () => setRenaming(current.id),
+              onSelect: () => {
+                setRenameFrom("workflow-switcher");
+                setRenaming(current.id);
+              },
               ...(renameDisabledReason ? { disabledReason: renameDisabledReason } : {}),
             },
           ]}
@@ -174,6 +182,17 @@ export function WorkflowHeader({
         <CanvasSaveStatus state={SAVE_STATE[syncStatus]} testId="workflow-save-state" />
       </span>
       {runs ? <span className="shrink-0">{runs}</span> : null}
+      {more ? (
+        <span className="shrink-0">
+          {more({
+            startRename: () => {
+              if (renameDisabledReason) return;
+              setRenameFrom("workflow-more-button");
+              setRenaming(current.id);
+            },
+          })}
+        </span>
+      ) : null}
       {test ? <span className="shrink-0 pr-0.5">{test}</span> : null}
     </CanvasBar>
   );

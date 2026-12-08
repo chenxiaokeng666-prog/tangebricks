@@ -67,7 +67,7 @@ import type {
   SyncStatus,
   WorkflowDefinition,
 } from "./types.ts";
-import { REPLAY_COPY } from "./copy/workflows.ts";
+import { COMPARE_COPY, REPLAY_COPY } from "./copy/workflows.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
 import { isDryOutput } from "./dry-output.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, studioHistoryBack, studioHistoryIndex, viewFromSearch } from "./navigation.ts";
@@ -223,6 +223,12 @@ export interface StudioState {
   ledgerAuthorFilter: string;
   diffComparison: DiffComparisonSelection | null;
   mutationError: string | null;
+  /**
+   * Story 9.9 review: the Workflows page's one alert (under More): a More action's failure, or a keyboard change the
+   * canvas refused (a stale paste, a change while read-only, an undo that failed).
+   */
+  canvasAlert: { text: string; details?: string } | null;
+  setCanvasAlert: (alert: { text: string; details?: string } | null) => void;
   isMutating: boolean;
   secrets: StudioSecretMetadata[];
   issuesDrawerOpen: boolean;
@@ -414,7 +420,7 @@ export interface StudioState {
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   startCanvasVisualDiff: (fromRev: number, toRev: number) => Promise<void>;
   clearCanvasVisualDiff: () => void;
-  undoLastBatch: () => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string }>;
+  undoLastBatch: () => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string; code?: string }>;
   redoLastBatch: () => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string }>;
   undoHistoricalRevision: (
     targetRevision: number,
@@ -438,7 +444,7 @@ export interface StudioState {
        */
       onStale?: "dialog" | "refresh";
     },
-  ) => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string; stale?: true }>;
+  ) => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string; stale?: true; code?: string }>;
   applyIncomingRevision: (envelope: IncomingRevisionEnvelope) => void;
   applyIncomingCatchup: (revisions: IncomingRevisionEnvelope[]) => void;
   resetStore: (initial?: Partial<StudioState>) => void;
@@ -526,6 +532,7 @@ const BASE_STATE = {
   ledgerAuthorFilter: "all",
   diffComparison: null as DiffComparisonSelection | null,
   mutationError: null as string | null,
+  canvasAlert: null as { text: string; details?: string } | null,
   isMutating: false,
   secrets: [] as StudioSecretMetadata[],
   issuesDrawerOpen: false,
@@ -659,6 +666,26 @@ export function replayLocked(state: Pick<StudioState, "view" | "activeReplayRun"
   return Boolean(state.view.replayRun || state.activeReplayRun);
 }
 
+/** What makes the Workflows canvas read-only now, if anything: a replay, or a compare or suggested-change preview. */
+export type CanvasLock = "replay" | "compare" | "proposal";
+
+/**
+ * Story 9.9 (owner decision 2026-12-08, the deferred 9.1 review item): comparing versions and previewing a suggested
+ * change are read-only like a replay, in the store and not only in the UI. Bricks and Data draw the compared state too,
+ * so the lock holds on every page while a compare or a preview is open; the shell's strip says so, with Exit.
+ */
+export function canvasLock(state: Pick<StudioState, "view" | "activeReplayRun" | "canvasVisualDiff" | "activeProposalId">): CanvasLock | null {
+  if (replayLocked(state)) return "replay";
+  if (state.activeProposalId) return "proposal";
+  if (state.canvasVisualDiff) return "compare";
+  return null;
+}
+
+/** The sentence a refused change shows for a canvas lock. */
+export function canvasLockReason(lock: CanvasLock): string {
+  return lock === "replay" ? REPLAY_COPY.readOnly : lock === "proposal" ? COMPARE_COPY.proposalReadOnly : COMPARE_COPY.readOnly;
+}
+
 /** Story 9.8: the environment runs are read in: the page's, with Sandbox runs read from Preview. */
 function runsEnvironment(view: StudioView): "preview" | "production" {
   return view.environment === "production" ? "production" : "preview";
@@ -747,6 +774,7 @@ async function loadRunReplay(
 /** What a project switch clears: the open review and the page's view belong to the project they were opened on. */
 const PROJECT_SCOPED_RESET = {
   view: DEFAULT_VIEW,
+  canvasAlert: null as { text: string; details?: string } | null,
   runHistoryDrawerOpen: false,
   proposals: [] as ProposalRecord[],
   proposalsProject: null as string | null,
@@ -989,6 +1017,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setDiffComparison: (diffComparison) => set({ diffComparison }),
 
   setMutationError: (mutationError) => set({ mutationError }),
+  setCanvasAlert: (canvasAlert) => set({ canvasAlert }),
 
   setSecrets: (secrets) =>
     set((prev) => ({
@@ -1854,9 +1883,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
+      return { ok: false, error: reason };
     }
 
     let entry: UndoRedoEntry | undefined = current.undoStack[current.undoStack.length - 1];
@@ -1914,9 +1946,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
+      return { ok: false, error: reason };
     }
     if (current.redoStack.length === 0) {
       return { ok: false, error: "Nothing to redo." };
@@ -1951,9 +1986,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
+      return { ok: false, error: reason };
     }
 
     const rev = current.revisions.find((r) => r.revision === targetRevision);
@@ -2130,9 +2168,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set({ mutationError: msg });
       return { ok: false, error: msg };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      // On the Workflows page a refused keyboard change (Ctrl+Z, Ctrl+Y) says why in the page's alert.
+      set({ mutationError: reason, ...(current.activeNav === "workflows" ? { canvasAlert: { text: reason } } : {}) });
+      return { ok: false, error: reason };
     }
 
     const stamp = Date.now();
@@ -2217,7 +2258,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               }
             : { isMutating: false, mutationError: null },
         );
-        return { ok: false, error: msg, stale: true };
+        return { ok: false, error: msg, stale: true, code: commitErr.code ?? "CONFLICT" };
       }
 
       if (commitErr?.status === 409 && commitErr.conflict) {
@@ -2300,7 +2341,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
 
       set({ isMutating: false, mutationError: msg });
-      return { ok: false, error: msg };
+      return { ok: false, error: msg, ...(commitErr?.code ? { code: commitErr.code } : {}) };
     }
   },
 

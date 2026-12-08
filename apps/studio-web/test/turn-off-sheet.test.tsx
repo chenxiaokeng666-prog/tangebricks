@@ -8,6 +8,7 @@ import { collectOpTargets } from "@tangebricks/blueprint";
 import type { BlueprintState as CanonicalState, Op } from "@tangebricks/blueprint";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TURN_OFF_COPY } from "../src/copy/bricks.ts";
+import { COMPARE_COPY } from "../src/copy/workflows.ts";
 import { TurnOffSheet } from "../src/pages/_shared/turn-off-sheet.tsx";
 import { turnOffOps, turnOffSummary } from "../src/pages/_shared/turn-off.ts";
 import { useStudioStore } from "../src/store.ts";
@@ -277,6 +278,19 @@ describe("the turn-off sheet (story 10.3)", () => {
     fireEvent.click(screen.getByTestId("brick-disable-cancel"));
     expect(onClose).toHaveBeenCalledWith(null);
     expect(bodies).toHaveLength(0);
+  });
+
+  it("is refused while two versions are compared, on the Bricks page too (story 9.9 review)", async () => {
+    signIn("owner", blueprint(["multi-workspace", "cron-alarms"]));
+    const bodies = fakeOps();
+    const state = useStudioStore.getState().projectState!;
+    useStudioStore.setState({ canvasVisualDiff: { fromRev: 1, toRev: 2, diff: { changes: [] } as never, fromState: state, toState: state } });
+    render(<TurnOffSheet brickId="cron-alarms" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("brick-disable-confirm"));
+    fireEvent.click(within(confirmStep()).getByRole("button", { name: `Turn off ${DEFAULT_CATALOG["cron-alarms"]!.ui!.displayName!}` }));
+    await waitFor(() => expect(screen.getByTestId("brick-disable-error").textContent).toContain(COMPARE_COPY.readOnly));
+    expect(bodies).toHaveLength(0);
+    expect(useStudioStore.getState().projectState?.bricks.map((b) => b.id)).toContain("cron-alarms");
   });
 
   it("a refused commit shows one sentence in the sheet and keeps it open", async () => {

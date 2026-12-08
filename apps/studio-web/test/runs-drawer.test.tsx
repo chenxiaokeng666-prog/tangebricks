@@ -15,6 +15,7 @@ import { ReplayBanner } from "../src/pages/workflows/replay-banner.tsx";
 import { RunsDrawer, runRows } from "../src/pages/workflows/runs-drawer.tsx";
 import { useStudioStore } from "../src/store.ts";
 import type { BlueprintState, WorkflowDefinition } from "../src/types.ts";
+import { openMore } from "./top-bar-helpers.ts";
 
 const WORKFLOW: WorkflowDefinition = {
   id: "wf-billing",
@@ -527,8 +528,13 @@ describe("reruns use preview; a replay is read-only", () => {
     fireEvent.keyDown(window, { key: "Backspace" });
     fireEvent.keyDown(window, { key: "Delete" });
     fireEvent.keyDown(window, { key: "v", ctrlKey: true });
-    expect((screen.getByTestId("workflow-autolayout-button") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("canvas-paste-button") as HTMLButtonElement).disabled).toBe(true);
+    // Story 9.9: Auto-layout and Paste are in More, disabled with the replay's reason.
+    const menu = await openMore();
+    for (const id of ["more-autolayout", "more-paste", "more-delete"]) {
+      expect(within(menu).getByTestId(id).getAttribute("aria-disabled")).toBe("true");
+    }
+    expect(within(menu).getByTestId("more-autolayout").textContent).toContain(REPLAY_COPY.readOnly);
+    fireEvent.keyDown(menu, { key: "Escape" });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(requests.filter((r) => r.method !== "GET")).toHaveLength(0);
     expect(useStudioStore.getState().projectState?.workflows[0]?.nodes.map((n) => n.id)).toEqual(["trigger", "call", "charge"]);
