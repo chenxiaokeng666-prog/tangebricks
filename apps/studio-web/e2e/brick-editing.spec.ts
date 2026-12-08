@@ -34,34 +34,20 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     // Verify experimental bricks are hidden by default (AD-S8)
     await expect(page.getByTestId("catalog-brick-card-scripting-sandbox")).toHaveCount(0);
 
-    // 1. Click Turn on on credit-wallet -> Dependency & Impact Preview modal shows multi-workspace required
+    // 1. Click Turn on on credit-wallet -> the turn-on sheet (story 10.2) shows multi-workspace turning on too
     await page.getByTestId("catalog-brick-enable-credit-wallet").click();
-    const enableModal = page.getByTestId("brick-enable-modal");
+    const enableModal = page.getByTestId("brick-enable-sheet");
     await expect(enableModal).toBeVisible();
-    await expect(page.getByTestId("brick-enable-requires")).toContainText("Also turns on: multi-workspace (required)");
-    await expect(page.getByTestId("brick-enable-req-multi-workspace")).toContainText("provides workspace-context");
-    await expect(page.getByTestId("brick-enable-adds")).toContainText("migrations/0001_credit_wallet.sql");
+    await expect(page.getByTestId("brick-enable-requires")).toContainText("This will also turn on: Multi-Tenant Hierarchy.");
+    await expect(page.getByTestId("brick-enable-req-multi-workspace")).toContainText("Provides workspace-context");
+    await expect(page.getByTestId("brick-enable-adds")).toContainText("credit_wallets");
     await expect(page.getByTestId("brick-enable-adds")).toContainText("/api/wallet");
-    await expect(page.getByTestId("brick-enable-adds")).toContainText("credit-wallet.debit (action)");
+    await expect(page.getByTestId("brick-enable-adds")).toContainText("Debit Credits");
 
-    // Assert computed styles on brick card and enable modal
-    const modalStyles = await page.evaluate(() => {
-      const card = document.querySelector('[data-testid="catalog-brick-card-credit-wallet"]');
-      const modal = document.querySelector('[data-testid="brick-enable-modal"]');
-      if (!card || !modal) return null;
-      const cardStyle = window.getComputedStyle(card);
-      const modalStyle = window.getComputedStyle(modal);
-      return {
-        cardDisplay: cardStyle.display,
-        cardBorderRadius: cardStyle.borderRadius,
-        modalPosition: modalStyle.position,
-        modalDisplay: modalStyle.display,
-      };
-    });
-    expect(modalStyles).not.toBeNull();
-    expect(modalStyles!.cardDisplay).toBe("flex");
-    expect(modalStyles!.modalPosition).toBe("fixed");
-    expect(modalStyles!.modalDisplay).toBe("flex");
+    // The sheet is a fixed side panel over the page.
+    const sheetPosition = await page.locator("[data-slot=sheet]").evaluate((el) => window.getComputedStyle(el).position);
+    expect(sheetPosition).toBe("fixed");
+    expect(await page.getByTestId("catalog-brick-card-credit-wallet").evaluate((el) => window.getComputedStyle(el).display)).toBe("flex");
 
     // Confirm enabling credit-wallet (+ multi-workspace in one atomic batch)
     await page.getByTestId("brick-enable-confirm").click();
@@ -85,8 +71,8 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await expect(page.getByTestId("catalog-brick-card-scripting-sandbox")).toBeVisible();
     await page.getByTestId("catalog-brick-enable-scripting-sandbox").click();
     await expect(page.getByTestId("brick-enable-confirm")).toBeDisabled();
-    await expect(page.getByTestId("experimental-confirm-box")).toContainText("I understand this brick is experimental:");
-    await page.getByTestId("experimental-confirm-checkbox").check();
+    await expect(page.getByTestId("experimental-confirm-box")).toContainText("I understand this brick is experimental");
+    await page.getByRole("checkbox", { name: "I understand this brick is experimental" }).click();
     await expect(page.getByTestId("brick-enable-confirm")).toBeEnabled();
     await page.getByTestId("brick-enable-confirm").click();
     await expect(page.getByTestId("catalog-brick-card-scripting-sandbox")).not.toHaveAttribute("data-state", "off");

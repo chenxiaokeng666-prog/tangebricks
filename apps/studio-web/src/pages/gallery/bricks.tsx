@@ -2,6 +2,7 @@ import { BrainIcon, CoinsIcon, CreditCardIcon, FlaskIcon, PlugIcon, PlugsConnect
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { BrickCard } from "../../ui/brick-card.tsx";
+import { ChipList } from "../../ui/chip-list.tsx";
 import { ChipGroup, FilterChip } from "../../ui/filter-chip.tsx";
 
 // Story 10.1: the brick card and the filter chip (component-specs 5, 9; EXPERIENCE.md Bricks), each in every state.
@@ -49,7 +50,7 @@ export function BricksGallery() {
         Bricks
       </h2>
       <p className="mt-1 type-caption text-text-secondary">
-        Brick cards and filter chips. A card shows its state as a dot and a word, and the selected brick is lit.
+        Brick cards, filter chips and chip lists. A card shows its state as a dot and a word, and the selected brick is lit.
       </p>
 
       <div className="mt-4 grid grid-cols-3 gap-x-6 gap-y-6 rounded-md p-8 elev-1">
@@ -141,6 +142,13 @@ export function BricksGallery() {
         </State>
         <State component="filter-chip" state="group" label="Category chips and a toggle chip">
           <ChipsDemo />
+        </State>
+        <State component="chip-list" state="adds" label="What a brick adds: routes, steps and tables">
+          <div className="flex min-w-0 flex-col gap-3">
+            <ChipList label="Routes" items={["/api/wallet", "/api/payments"]} mono />
+            <ChipList label="Workflow steps" items={["Debit credits", "Credit wallet"]} />
+            <ChipList label="Tables" items={["credit_wallets", "credit_ledger"]} mono />
+          </div>
         </State>
       </div>
     </section>

@@ -7,6 +7,7 @@ import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
 import type { BricksTab, StudioView } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
+import { TurnOnSheet } from "../_shared/turn-on-sheet.tsx";
 import { DEFAULT_INTEGRATIONS, computeStudioValidationIssues } from "../../types.ts";
 import type { BlueprintState, CatalogBrickManifest } from "../../types.ts";
 import { BrickCard } from "../../ui/brick-card.tsx";
@@ -60,7 +61,7 @@ export function BricksPage() {
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const setMutationError = useStudioStore((s) => s.setMutationError);
 
-  // AD-13: the role helper decides what the page offers; the legacy dialogs ask again where they open.
+  // AD-13: the role helper decides what the page offers; the turn-on sheet and the legacy dialogs ask again where they open.
   const edit = useCan("edit_blueprint");
   const importGate = useCan("import_api");
 
@@ -364,14 +365,16 @@ export function BricksPage() {
           ),
         }}
       />
-      <BrickLegacyDialogs
-        enableBrickId={enableBrickId}
-        disableBrickId={disableBrickId}
-        importProject={importOpen ? project : null}
-        onCloseEnable={(turnedOn) => {
+      <TurnOnSheet
+        brickId={enableBrickId}
+        onClose={(turnedOn) => {
           setEnableBrickId(null);
           if (turnedOn) selectItem({ kind: "brick", id: turnedOn });
         }}
+      />
+      <BrickLegacyDialogs
+        disableBrickId={disableBrickId}
+        importProject={importOpen ? project : null}
         onCloseDisable={() => setDisableBrickId(null)}
         onCloseImport={() => setImportOpen(false)}
       />

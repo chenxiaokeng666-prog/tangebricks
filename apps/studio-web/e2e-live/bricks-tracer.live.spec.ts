@@ -1,5 +1,5 @@
 // Story 10.1, live: on a deployed Studio, /p/<project>/bricks?tab=catalog&category=billing shows that category's cards
-// with their state words, turning a brick on from its card still works through the legacy modal (one revision),
+// with their state words, turning a brick on from its card still works through the turn-on sheet (one revision),
 // selecting a card puts it in the URL and a reload keeps it, and a viewer of the project sees the lock and the reason
 // with no turn-on action. Axe and the tells check run on the page. Runs only when STUDIO_LIVE_URL is set:
 //
@@ -80,12 +80,12 @@ test("the bricks page on the deployed Studio: tab and category by URL, state wor
   expect(cards.every((c) => c.word === "Off")).toBe(true);
   const before = await pageChecks(page);
 
-  // Turn on from the card: the legacy modal, one revision, and the card's state word changes.
+  // Turn on from the card: the turn-on sheet (story 10.2), one revision, and the card's state word changes.
   const revisionBefore = await revision(page);
   await page.getByTestId("catalog-brick-enable-credit-wallet").click();
-  await expect(page.getByTestId("brick-enable-modal")).toBeVisible();
+  await expect(page.getByTestId("brick-enable-sheet")).toBeVisible();
   await page.getByTestId("brick-enable-confirm").click();
-  await expect(page.getByTestId("brick-enable-modal")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("brick-enable-sheet")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${revisionBefore + 1}`, { timeout: 30_000 });
   await expect(wallet).not.toHaveAttribute("data-state", "off", { timeout: 30_000 });
   await page.waitForTimeout(2_000);
@@ -149,7 +149,7 @@ test("the bricks page on the deployed Studio: tab and category by URL, state wor
           catalogUrl: { path: `/p/${project}/bricks?tab=catalog&category=billing`, reloadStatus: openStatus, groups, cards },
           turnOn: {
             brick: "credit-wallet",
-            through: "legacy turn-on modal",
+            through: "turn-on sheet",
             revisionBefore,
             revisionAfter,
             revisions: revisionAfter - revisionBefore,
