@@ -184,10 +184,6 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     expect(row("stage")).toContain("One of lead, qualified, won, lost");
     expect(row("account_id")).toContain("Links to accounts.id");
 
-    // Verify "Used by" panel lists dynamic-entities brick and wf-deal-won workflow
-    expect(screen.getByTestId("entity-used-by-brick-dynamic-entities")).toBeDefined();
-    expect(screen.getByTestId("entity-used-by-workflow-wf-deal-won")).toBeDefined();
-
     // Verify Inspector REST CRUD route paths and deterministic workspace_id-scoped SQLite CREATE TABLE DDL
     const routesText = screen.getByTestId("inspector-entity-routes").textContent ?? "";
     expect(routesText).toContain("GET /api/entities/deals");
@@ -203,6 +199,12 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     fireEvent.click(screen.getByTestId("entity-list-item-accounts"));
     expect(screen.getByTestId("field-row-company_name").closest("tr")?.textContent).toContain("Unique");
     expect(screen.getByTestId("inspector-entity-ddl").textContent).toContain('CREATE TABLE IF NOT EXISTS "ent_accounts"');
+
+    // Story 10.10: "Used by" is on the API tab: the dynamic-entities brick and the wf-deal-won workflow (of deals)
+    fireEvent.click(screen.getByTestId("entity-list-item-deals"));
+    fireEvent.click(screen.getByRole("tab", { name: "API" }));
+    expect(screen.getByTestId("api-used-by-brick-dynamic-entities")).toBeDefined();
+    expect(screen.getByTestId("api-used-by-workflow-wf-deal-won")).toBeDefined();
   });
 
   it("5. renders integration beta badge with maturityReason as tooltip (Story UC5.1 AC 3)", () => {

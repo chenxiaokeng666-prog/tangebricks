@@ -37,9 +37,6 @@ export const DATA_COPY = {
   openBrick: "Open the brick",
   unknownFields: "Studio has no fields for this table.",
   unknownFieldsBody: "It is in this environment's database but not in your blueprint. Its records are under Records.",
-  apiTitle: "This table's routes, what uses it and its SQL will show here.",
-  apiBody: "Until then, they are under Fields, below the field table.",
-  apiAction: "Open Fields",
   openRecords: "Open Records",
   noTablesTitle: "Data tables hold the records your app and its workflows read and write.",
   noTablesBody: "Add a table and its fields, then connect a step to it. Each workspace keeps its own records.",
@@ -287,7 +284,7 @@ export const FIELDS_COPY = {
     title: "New table",
     description: "A data table your app and its workflows read and write. Each workspace keeps its own records.",
     name: "Table name",
-    nameHelper: "Lowercase letters, digits and underscores. It is the table's route: /api/entities/<name>.",
+    nameHelper: "Lowercase letters, digits and underscores. It is the table's route: /api/<name>.",
     firstField: "First field",
     firstFieldHelper: "Every table starts with one field; add the rest under Fields.",
     brickOffTitle: "Creating the table also turns on the Data tables brick.",
@@ -297,18 +294,38 @@ export const FIELDS_COPY = {
   },
 } as const;
 
-// Story 10.9: the words of the legacy schema designer's read-only panels, which the Fields tab still shows below its
-// field table until story 10.10 moves them to the API tab.
-export const LEGACY_TABLE_PANELS_COPY = {
-  usedBy: "Used by bricks and workflows",
-  brick: (id: string) => `Brick: ${id}`,
-  workflow: (name: string, id: string) => `Workflow: ${name} (${id})`,
+// Story 10.10 (AD-10; EXPERIENCE.md Data, API): the API tab. The routes as the app serves them, each request ready to
+// paste into a terminal; what uses the table; and the SQL the deploy creates it with, out of the way until asked for.
+export const API_COPY = {
+  routesTitle: "Routes",
+  routesLead:
+    "Your app serves this table at these routes. Each request acts in the workspace its X-Workspace-Id names, and sees only that workspace's records. Set APP_URL to your app's address, TOKEN to a session or API key and WORKSPACE_ID to a workspace first.",
+  routesBrickOff: "These routes are served once the Data tables brick is on.",
+  routesLabel: (table: string) => `Routes of ${table}`,
+  purpose: {
+    list: "Lists the workspace's records, newest first.",
+    create: "Adds a record.",
+    get: "Reads one record.",
+    update: "Changes the fields you send.",
+    delete: "Deletes one record.",
+  },
+  requestLabel: (method: string, path: string) => `Request for ${method} ${path}`,
+  copy: "Copy request",
+  copyLabel: (method: string, path: string) => `Copy request for ${method} ${path}`,
+  copied: (method: string, path: string) => `Copied the ${method} ${path} request.`,
+  copyFailed: "Select the request and press Ctrl+C to copy it.",
+  relationPlaceholder: (table: string) => `<id of a ${table} record>`,
+  usedByTitle: "Used by",
+  usedByLead: "Bricks and workflows that read or write this table.",
   usedByNone: "No brick or workflow that is on uses this table yet.",
-  ddl: "Generated SQLite DDL, scoped by workspace_id",
-  crudRoute: (table: string) => `REST CRUD: /api/entities/${table}`,
-  routes: "REST CRUD routes and request and response schemas",
-  requestSchema: "POST and PATCH body schema",
-  responseSchema: "Response item schema",
-  isolation: "Workspace isolation of every query",
-  isolationWhere: 'WHERE "workspace_id" = :ctx.workspaceId',
+  brickKind: "Brick",
+  workflowKind: "Workflow",
+  openBrick: (name: string) => `Open the brick ${name}`,
+  openWorkflow: (name: string) => `Open the workflow ${name}`,
+  sqlTitle: "SQL",
+  sqlLead: "The table as the deploy creates it in your app's database. Studio generates it from the fields; it is not edited by hand.",
+  showSql: "Show SQL",
+  hideSql: "Hide SQL",
+  sqlLabel: (table: string) => `SQL of ${table}`,
+  sqlUnavailable: "Studio could not generate the SQL for this table. Check its fields under Fields.",
 } as const;

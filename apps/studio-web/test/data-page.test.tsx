@@ -187,7 +187,7 @@ describe("Data page (story 10.7)", () => {
     expect(screen.getByTestId("entity-list-item-invoices").getAttribute("aria-describedby")).toBeNull();
   });
 
-  it("a tab change adds a history entry and shows that tab: Fields shows the field table, API points to Fields", () => {
+  it("a tab change adds a history entry and shows that tab: Fields shows the field table, API the routes (no legacy designer)", () => {
     signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
     renderPage();
     expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("records");
@@ -196,8 +196,11 @@ describe("Data page (story 10.7)", () => {
     expect(screen.getByTestId("fields-tab")).toBeDefined();
     fireEvent.click(screen.getByRole("tab", { name: DATA_COPY.tabs.api }));
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=api", replace: false });
-    fireEvent.click(within(screen.getByTestId("data-api-tab")).getByRole("button", { name: DATA_COPY.apiAction }));
-    expect(useStudioStore.getState().view.dataTab).toBe("fields");
+    expect(within(screen.getByTestId("data-api-tab")).getByTestId("api-route-create").textContent).toContain("POST /api/invoices");
+    // Story 10.10: nothing of the legacy schema designer is mounted on any tab.
+    expect(document.querySelector("[data-testid=entities-designer]")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /Fields/ }));
+    expect(document.querySelector("[data-testid=entities-designer]")).toBeNull();
   });
 
   it("a Fix for a table's problem lands on its Fields tab, where the offending field is shown", () => {

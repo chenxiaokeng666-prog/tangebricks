@@ -27,7 +27,7 @@ import { WalletLedger } from "./wallet-ledger.tsx";
 // Story 10.7 (EXPERIENCE.md Data, List + detail, State Patterns; AD-1, AD-2, AD-13; R7, R13): the Data page on the new
 // shell. A left list of the project's tables, then "System ledgers" with a lock; Up and Down move the selection (the
 // table in the path) and the detail follows: the table's name, where it came from, and the tabs Records, Fields and API
-// (`?tab=`). Each tab is its own file; Records is story 10.8's, the others mount their legacy piece until 10.9–10.11.
+// (`?tab=`). Each tab is its own file: Records (10.8), Fields (10.9) and API (10.10).
 
 const REVIEW_STATUS: Record<"added" | "changed" | "removed", Status> = { added: "ok", changed: "warn", removed: "danger" };
 
@@ -246,7 +246,9 @@ export function DataPage() {
         />
       );
     } else if (tab === "api") {
-      panel = <ApiTab table={selected} onOpenBrick={openBrick} onOpenFields={() => changeTab("fields")} onOpenRecords={() => changeTab("records")} />;
+      panel = (
+        <ApiTab key={selected.id} table={selected} entity={entity} brickIds={brickIds} onOpenBrick={openBrick} onOpenRecords={() => changeTab("records")} />
+      );
     } else {
       // A fresh tab per project and table, so a filter, a window or an open sheet never carries over.
       panel = <RecordsTab key={`${activeProjectId ?? ""}:${selected.id}`} table={selected} entity={entity} />;
