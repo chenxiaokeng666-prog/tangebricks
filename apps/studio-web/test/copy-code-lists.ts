@@ -3,7 +3,7 @@
 //
 // API error codes: studio-api's sources (`code: "X"`, `new XError("X", …)`, `code === "X"`, the `…Code` string unions and the `…Code = … ? "X"`
 // choices), the deploy package the API forwards blockers and data-browser refusals from, the upgrade refusal codes, and
-// studio-web's own client fallbacks in api.ts (`?? "X"`) and the import dialog.
+// studio-web's own client fallbacks in api.ts (`?? "X"`), and the import routes' `importError("X", …)` answers.
 //
 // Readiness need codes: the blueprint readiness producer, the graph validator's issue codes it forwards, and the
 // validation issues studio-web adds itself (computeStudioValidationIssues), including SECRET_<status>.
@@ -50,6 +50,8 @@ function constructorCodes(text: string, into: Set<string>): void {
 
 function codesIn(text: string, into: Set<string>): void {
   constructorCodes(text, into);
+  // Story 10.6: the import routes answer through their `importError("CODE", …)` helper.
+  matchAll(text, new RegExp(String.raw`\bimportError\(\s*` + CODE, "g"), into);
   matchAll(text, new RegExp(String.raw`\bcode:\s*` + CODE, "g"), into);
   matchAll(text, new RegExp(String.raw`\bcode\s*===\s*` + CODE, "g"), into);
   unionAndChoiceCodes(text, into);
@@ -85,5 +87,15 @@ export function readinessNeedCodes(): string[] {
   matchAll(types, /\bcode:\s*"([A-Z][A-Z0-9_]+)"/g, codes);
   const statuses = /export type StudioSecretStatus\s*=([^;]+);/.exec(types);
   if (statuses) for (const m of statuses[1]!.matchAll(/"([a-z]+)"/g)) codes.add(`SECRET_${m[1]!.toUpperCase()}`);
+  return [...codes].sort();
+}
+
+/**
+ * Story 10.6: every IMPORT_ code studio-api's import routes can answer: each `"IMPORT_…"` literal in the import service
+ * and in the API's sources (the routes' handler and its `importError` helper live in index.ts).
+ */
+export function studioApiImportCodes(): string[] {
+  const codes = new Set<string>();
+  for (const file of sourceFiles(join(ROOT, "apps/studio-api/src"))) matchAll(readFileSync(file, "utf8"), /"(IMPORT_[A-Z0-9_]+)"/g, codes);
   return [...codes].sort();
 }

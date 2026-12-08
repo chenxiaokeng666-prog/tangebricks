@@ -146,13 +146,15 @@ describe("Bricks page (story 10.1)", () => {
     expect(screen.queryByTestId("brick-enable-sheet")).toBeNull();
   });
 
-  it("a viewer sees the lock and the reason, no Turn on or Turn off, and Import disabled with the reason", () => {
+  it("a viewer sees the lock and the reason, no Turn on or Turn off, and no Import, only its reason", () => {
     signIn("viewer", ["credit-wallet"], { bricksTab: "catalog" });
     render(<BricksPage />);
     expect(screen.getByTestId("bricks-read-only").textContent).toContain("Viewers can't change this project.");
     expect(screen.queryByTestId("catalog-brick-enable-subscription-plans")).toBeNull();
     expect(screen.queryByTestId("catalog-brick-disable-credit-wallet")).toBeNull();
-    expect(screen.getByTestId("import-api-open").getAttribute("aria-disabled")).toBe("true");
+    // Story 10.6: no Import for a viewer, only why.
+    expect(screen.queryByTestId("import-api-open")).toBeNull();
+    expect(screen.getByTestId("import-api-reason").textContent).toContain("Viewers can't import APIs.");
     // Cards still open the brick for reading.
     fireEvent.click(screen.getByTestId("catalog-brick-card-credit-wallet"));
     expect(useStudioStore.getState().selection).toEqual({ kind: "brick", id: "credit-wallet" });
