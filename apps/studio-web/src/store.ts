@@ -216,9 +216,6 @@ export interface StudioState {
   syncStatus: SyncStatus;
   presence: PresenceMember[];
   backendMapOutlineMode: boolean;
-  bricksShowExperimental: boolean;
-  bricksCategoryFilter: string;
-  bricksSearchQuery: string;
   activeWorkflowId: string | null;
   workflowOutlineMode: boolean;
   workflowNodeSearch: string;
@@ -363,9 +360,6 @@ export interface StudioState {
   selectItem: (selection: StudioSelection | null, navigateTo?: StudioNavTab, options?: StudioNavigateOptions) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setBackendMapOutlineMode: (outline: boolean) => void;
-  setBricksShowExperimental: (show: boolean) => void;
-  setBricksCategoryFilter: (category: string) => void;
-  setBricksSearchQuery: (query: string) => void;
   setActiveWorkflowId: (workflowId: string | null) => void;
   setWorkflowOutlineMode: (outline: boolean) => void;
   setWorkflowNodeSearch: (search: string) => void;
@@ -490,9 +484,6 @@ const BASE_STATE = {
   syncStatus: "Saved" as SyncStatus,
   presence: [] as PresenceMember[],
   backendMapOutlineMode: false,
-  bricksShowExperimental: false,
-  bricksCategoryFilter: "all",
-  bricksSearchQuery: "",
   activeWorkflowId: null as string | null,
   workflowOutlineMode: false,
   workflowNodeSearch: "",
@@ -839,12 +830,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 
   setBackendMapOutlineMode: (backendMapOutlineMode) => set({ backendMapOutlineMode }),
-
-  setBricksShowExperimental: (bricksShowExperimental) => set({ bricksShowExperimental }),
-
-  setBricksCategoryFilter: (bricksCategoryFilter) => set({ bricksCategoryFilter }),
-
-  setBricksSearchQuery: (bricksSearchQuery) => set({ bricksSearchQuery }),
 
   setActiveWorkflowId: (activeWorkflowId) => set({ activeWorkflowId }),
 

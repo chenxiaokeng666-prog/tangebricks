@@ -32,7 +32,6 @@ import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
-import { BricksView } from "./BricksView.tsx";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
@@ -40,6 +39,7 @@ import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { EntitiesView } from "./EntitiesView.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { RightDock } from "./RightDock.tsx";
+import { BricksPage } from "../pages/bricks/index.tsx";
 import { WorkflowsPage } from "../pages/workflows/index.tsx";
 
 /** The pages the sidebar remembers a place on. */
@@ -59,20 +59,20 @@ export interface StudioShellProps {
 /** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
 export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   switch (nav) {
-    case "bricks":
-      return <BricksView />;
     case "data":
       return <EntitiesView />;
     case "connections":
       return <ConnectionsView />;
     case "connected":
       return <ConnectedProjectsView />;
+    case "bricks":
     case "overview":
     case "history":
     case "inbox":
     case "workflows":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
-      // src/pages/history), Overview (story 8.8, src/pages/overview) and Workflows (story 9.1, src/pages/workflows).
+      // src/pages/history), Overview (story 8.8, src/pages/overview), Workflows (story 9.1, src/pages/workflows) and
+      // Bricks (story 10.1, src/pages/bricks).
       return null;
   }
 }
@@ -678,7 +678,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                     />
                   </div>
                 ) : activeNav === "bricks" ? (
-                  <BricksView />
+                  // Story 10.1: the Bricks page (src/pages/bricks), on the store's view.
+                  <BricksPage />
                 ) : activeNav === "data" ? (
                   <EntitiesView />
                 ) : activeNav === "workflows" ? (

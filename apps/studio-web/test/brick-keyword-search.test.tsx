@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { brickMatchesSearch } from "../src/brick-search.ts";
-import { BricksView } from "../src/components/BricksView.tsx";
+import { DEFAULT_VIEW } from "../src/navigation.ts";
+import { BricksPage } from "../src/pages/bricks/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
 
@@ -15,6 +16,7 @@ describe("Studio brick search matches ui.keywords (story 4.8)", () => {
       projectState: { schemaVersion: 2, project: "search-demo", identity: "stub", bricks: [], entities: [], workflows: [], secretRefs: [] },
       catalog: DEFAULT_CATALOG,
       activeNav: "bricks",
+      view: { ...DEFAULT_VIEW, bricksTab: "catalog" },
     });
   });
 
@@ -23,7 +25,7 @@ describe("Studio brick search matches ui.keywords (story 4.8)", () => {
   });
 
   it('"integrations" lists public-api-keys, and "audit history" lists audit-trail', () => {
-    render(<BricksView />);
+    render(<BricksPage />);
     const search = screen.getByTestId("bricks-search-input");
 
     fireEvent.change(search, { target: { value: "integrations" } });

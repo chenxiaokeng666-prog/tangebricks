@@ -10,8 +10,9 @@ const brickTiers = (
     bricks: Array<{ id: string; tier: "production" | "beta" | "experimental" }>;
   }
 ).bricks;
-const TIER_BADGE = { production: "Production ✓", beta: "Beta ◆", experimental: "Experimental ⚠" } as const;
-function tierBadge(brickId: string): string {
+// Story 10.1: a brick card shows a production brick's version (v1.2.3) and the tier's word for the others.
+const TIER_BADGE = { production: /^v\d+\.\d+/, beta: "Beta", experimental: "Experimental" } as const;
+function tierBadge(brickId: string): string | RegExp {
   const entry = brickTiers.find((b) => b.id === brickId);
   if (!entry) throw new Error(`${brickId} is not in evidence/brick-tiers.json`);
   return TIER_BADGE[entry.tier];
@@ -74,19 +75,21 @@ test.describe("CP2 Read-Only Studio Views End-to-End Verification", () => {
     await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
     // One enabled brick of each honest tier present on acme-saas: dynamic-entities (Production), credit-wallet (Beta)
-    expect(tierBadge("dynamic-entities")).toBe("Production ✓");
+    expect(tierBadge("dynamic-entities")).toBe(TIER_BADGE.production);
     await expect(page.getByTestId("enabled-brick-maturity-dynamic-entities")).toHaveText(tierBadge("dynamic-entities"));
     await expect(page.getByTestId("enabled-brick-maturity-credit-wallet")).toHaveText(tierBadge("credit-wallet"));
+    // Story 10.1: the catalog is its own tab.
+    await page.getByRole("tab", { name: /^Catalog/ }).click();
     await expect(page.getByTestId("catalog-brick-maturity-document-parsing")).toHaveText(tierBadge("document-parsing"));
 
     // Experimental bricks hidden by default until toggled
     await expect(page.getByTestId("catalog-brick-card-scripting-sandbox")).toHaveCount(0);
     await page.getByTestId("bricks-experimental-toggle").click();
-    expect(tierBadge("scripting-sandbox")).toBe("Experimental ⚠");
+    expect(tierBadge("scripting-sandbox")).toBe("Experimental");
     await expect(page.getByTestId("catalog-brick-maturity-scripting-sandbox")).toHaveText(tierBadge("scripting-sandbox"));
 
     // Clicking a brick opens its read-only Inspector
-    await page.getByTestId("enabled-brick-card-credit-wallet").click();
+    await page.getByTestId("catalog-brick-card-credit-wallet").click();
     await expect(page.getByTestId("inspector-brick-detail")).toBeVisible();
 
     // 3. Data (Entities) View
