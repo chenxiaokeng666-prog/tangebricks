@@ -1,8 +1,8 @@
-import { CaretLeftIcon, CaretRightIcon, FunnelSimpleIcon, LockSimpleIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, FunnelSimpleIcon, LockSimpleIcon, PencilSimpleIcon, PlusIcon, PuzzlePieceIcon, TrashIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDataStoreNotConfiguredError } from "../../api.ts";
 import type { DataBrowserColumnPayload } from "../../api.ts";
-import { RECORDS_COPY } from "../../copy/data.ts";
+import { DATA_COPY, RECORDS_COPY } from "../../copy/data.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useCan } from "../../data/permissions.ts";
 import {
@@ -37,6 +37,8 @@ import type { DataTableEntry } from "./tables.ts";
 // Add record and Edit record in a sheet whose Save asks a confirm; the latest audited change and "Audit trail". In
 // Production, for a viewer, for a brick's table, and while a replay or a comparison is on screen the grid is read-only
 // with a lock and the reason (records-lock.ts decides, with the store's canvasLock). The data-browser endpoints and write rules are unchanged.
+// Story 10.11: a system ledger's records are read-only in every environment; the grid offers no edit action, no record
+// sheet and no audit line (nothing is ever written to a ledger from here), and says why.
 
 const ENVIRONMENTS: StudioView["environment"][] = ["preview", "production", "sandbox"];
 const FILTER_OPS: RecordFilterOp[] = ["eq", "contains", "gt", "lt"];
@@ -52,7 +54,14 @@ export function columnType(column: Pick<DataBrowserColumnPayload, "name" | "type
   return column.type.toUpperCase().includes("BLOB") ? "bytes" : "text";
 }
 
-export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: EntityDefinition }) {
+export interface RecordsTabProps {
+  table: DataTableEntry;
+  entity?: EntityDefinition;
+  /** Opens a brick on Bricks: a system ledger's empty state points to the brick that adds its entries. */
+  onOpenBrick?: (brickId: string) => void;
+}
+
+export function RecordsTab({ table, entity, onOpenBrick }: RecordsTabProps) {
   const projectId = useStudioStore((s) => s.activeProjectId ?? s.projectState?.project ?? "");
   const orgs = useStudioStore((s) => s.orgs);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
@@ -86,7 +95,8 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
   const offset = windowAt.scope === scope ? windowAt.offset : 0;
 
   const rowsQuery = useRecords(projectId, env, orgId, { table: table.id, workspaceId: workspace, filter, offset }, Boolean(payload));
-  const auditQuery = useRecordAudit(projectId, env, orgId, table.id, workspace, env === "preview" && Boolean(payload));
+  const ledgerTable = table.source.kind === "ledger" || Boolean(payload?.isLedger);
+  const auditQuery = useRecordAudit(projectId, env, orgId, table.id, workspace, env === "preview" && Boolean(payload) && !ledgerTable);
   const write = useWriteRecord();
 
   const columns = useMemo(() => {
@@ -98,6 +108,7 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
 
   const tablesKnown = tablesQuery.isSuccess;
   const lock = recordsLockReason({
+    ledger: ledgerTable,
     environment,
     edit,
     canvas,
@@ -335,11 +346,15 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
             rows={rows}
             rowId={(row) => rowId(row) || JSON.stringify(row)}
             rowLabel={(row) => RECORDS_COPY.recordLabel(table.id, rowId(row))}
-            onRowClick={(row) => (noIdReason ? undefined : openSheet({ kind: "edit", rowId: rowId(row), base: row }))}
-            rowActions={rowActions}
-            toolbarActions={[
-              { label: RECORDS_COPY.addRecord, icon: PlusIcon, edits: true, onSelect: () => openSheet({ kind: "add" }), disabledReason: busyReason },
-            ]}
+            {...(ledgerTable
+              ? {}
+              : {
+                  onRowClick: (row: RecordRow) => (noIdReason ? undefined : openSheet({ kind: "edit", rowId: rowId(row), base: row })),
+                  rowActions,
+                  toolbarActions: [
+                    { label: RECORDS_COPY.addRecord, icon: PlusIcon, edits: true, onSelect: () => openSheet({ kind: "add" }), disabledReason: busyReason },
+                  ],
+                })}
             loading={loading}
             {...(described
               ? {
@@ -351,22 +366,35 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
                 }
               : {})}
             empty={
-              filter
+              ledgerTable && !filter
                 ? {
-                    title: RECORDS_COPY.emptyFilteredTitle,
-                    body: RECORDS_COPY.emptyFilteredBody,
-                    action: { label: RECORDS_COPY.clearFilter, onClick: clearFilter },
-                  }
-                : {
-                    title: RECORDS_COPY.emptyTitle,
-                    body: RECORDS_COPY.emptyBody,
+                    title: RECORDS_COPY.ledgerEmptyTitle,
+                    body: RECORDS_COPY.ledgerEmptyBody(table.source.kind === "ledger" ? table.source.brickName : null),
                     action: {
-                      label: RECORDS_COPY.addRecord,
-                      icon: PlusIcon,
-                      onClick: () => openSheet({ kind: "add" }),
-                      ...(busyReason ? { disabledReason: busyReason } : {}),
+                      label: DATA_COPY.openBrick,
+                      icon: PuzzlePieceIcon,
+                      onClick: () => {
+                        if (table.source.kind === "ledger") onOpenBrick?.(table.source.brickId);
+                      },
+                      ...(table.source.kind === "ledger" && onOpenBrick ? {} : { disabledReason: RECORDS_COPY.ledgerNoBrick }),
                     },
                   }
+                : filter
+                  ? {
+                      title: RECORDS_COPY.emptyFilteredTitle,
+                      body: RECORDS_COPY.emptyFilteredBody,
+                      action: { label: RECORDS_COPY.clearFilter, onClick: clearFilter },
+                    }
+                  : {
+                      title: RECORDS_COPY.emptyTitle,
+                      body: RECORDS_COPY.emptyBody,
+                      action: {
+                        label: RECORDS_COPY.addRecord,
+                        icon: PlusIcon,
+                        onClick: () => openSheet({ kind: "add" }),
+                        ...(busyReason ? { disabledReason: busyReason } : {}),
+                      },
+                    }
             }
             {...(lock ? { readOnlyReason: lock } : {})}
           />
@@ -400,7 +428,7 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
         </>
       )}
 
-      {env === "preview" && payload ? (
+      {env === "preview" && payload && !ledgerTable ? (
         <LatestAudit entries={auditQuery.data} failed={auditQuery.isError} userId={userId} onOpen={() => setTrailOpen(true)} />
       ) : null}
 
