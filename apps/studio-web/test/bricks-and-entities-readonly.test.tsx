@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { MaturityBadge } from "../src/components/Badges.tsx";
@@ -131,7 +131,7 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     });
   });
 
-  it("3. opens the Right Dock Inspector when a brick is clicked, displaying capabilities, routes, migrations, secrets, and read-only config settings (AC 1, AC 3)", () => {
+  it("3. opens the Right Dock Inspector when a brick is clicked, displaying capabilities, routes, migrations, secrets, and read-only config settings (AC 1, AC 3)", async () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
       orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
@@ -145,15 +145,18 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
     // Click core-auth (which has configured sessionDuration = 7200 vs default 86400)
     fireEvent.click(screen.getByTestId("enabled-brick-card-core-auth"));
 
+    // Story 10.4: the brick inspector's Settings: what it adds (its routes), the form with the current value and its
+    // range, and what it needs (its secrets). What it provides and its migrations move to About (story 10.5).
     expect(screen.getByTestId("inspector-brick-detail")).toBeDefined();
-    expect(screen.getByTestId("inspector-brick-provides").textContent).toContain("user-identity");
-    expect(screen.getByTestId("inspector-brick-routes").textContent).toContain("/api/auth");
-    expect(screen.getByTestId("inspector-brick-migrations").textContent).toContain("migrations/0001_core_auth.sql");
-    expect(screen.getByTestId("inspector-brick-secrets").textContent).toContain("BETTER_AUTH_SECRET");
+    expect(screen.getByTestId("inspector-brick-adds").textContent).toContain("/api/auth");
+    expect(screen.getByTestId("brick-needs").textContent).toContain("BETTER_AUTH_SECRET");
 
-    // Verify read-only setting value (7200) and schema constraints (300..2592000, default 86400)
-    expect(screen.getByTestId("inspector-setting-value-sessionDuration").textContent).toBe("7200");
-    expect(screen.getByTestId("inspector-setting-sessionDuration").textContent).toContain("integer (300..2592000, default 86400)");
+    // The current setting value (7200) in its field; a range this wide is a number field, and the bounds are checked.
+    const duration = within(screen.getByTestId("inspector-setting-sessionDuration")).getByRole("textbox") as HTMLInputElement;
+    expect(duration.value).toBe("7200");
+    fireEvent.change(duration, { target: { value: "10" } });
+    fireEvent.blur(duration);
+    await waitFor(() => expect(screen.getByTestId("inspector-setting-sessionDuration").textContent).toContain("Enter a whole number from 300 to 2592000."));
   });
 
   it("4. renders declared entities, field table with constraints/relations, 'Used by' references, and workspace_id-scoped SQLite DDL + REST route preview in Data view (AC 2, AC 3)", () => {

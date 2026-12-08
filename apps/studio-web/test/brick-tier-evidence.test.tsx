@@ -1,9 +1,17 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BricksPage } from "../src/pages/bricks/index.tsx";
 import { MaturityBadge } from "../src/components/Badges.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG, DEFAULT_INTEGRATIONS, type BlueprintState, type CatalogBrickManifest, type CatalogIntegrationManifest } from "../src/types.ts";
+
+// Story 10.4: the page sits in an InspectorLayout (react-resizable-panels), which observes sizes; jsdom has none.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+if (typeof globalThis.ResizeObserver === "undefined") vi.stubGlobal("ResizeObserver", NoopResizeObserver);
 
 const sampleBlueprint: BlueprintState = {
   schemaVersion: 2,

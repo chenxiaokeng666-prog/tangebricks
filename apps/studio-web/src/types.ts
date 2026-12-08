@@ -92,18 +92,7 @@ export interface BlueprintState extends Omit<CanonicalBlueprintState, "metadata"
   metadata?: BlueprintMetadata;
 }
 
-export type {
-  InboxRisk,
-  ProposalRecord,
-  ProposalStatus,
-  ReadinessResult,
-  SemanticDiff,
-  SettingValue,
-  WorkflowDefinition,
-  WorkflowEdge,
-  WorkflowNode,
-  WorkflowTrigger,
-};
+export type { InboxRisk, ProposalRecord, ProposalStatus, ReadinessResult, SemanticDiff, WorkflowDefinition, WorkflowEdge, WorkflowNode, WorkflowTrigger };
 
 export type StudioOrgRole = "owner" | "admin" | "builder" | "viewer";
 
@@ -1724,7 +1713,7 @@ export function computeBrickDisableImpact(
   };
 }
 
-export function validateBrickSettingValue(
+function validateBrickSettingValue(
   key: string,
   rawValue: unknown,
   def: CatalogSettingDefinition,
