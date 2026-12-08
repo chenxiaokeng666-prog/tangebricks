@@ -7,7 +7,17 @@ import { useCan } from "../data/permissions.ts";
 import { STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
 import { describeError } from "../copy/errors.ts";
 import { paletteIndex, stepFace, stepIcon } from "../pages/workflows/step-face.ts";
-import { addStepOps, appHasConnection, appOfStep, firstPickable, newStepId, newStepPosition, stepPickerGroups } from "../pages/workflows/step-picker.ts";
+import {
+  addStepOps,
+  appOfStep,
+  appSavedKey,
+  bindStepKeyOp,
+  firstPickable,
+  newStepId,
+  newStepPosition,
+  stepPickerGroups,
+} from "../pages/workflows/step-picker.ts";
+import { stepSecretHandle, stepSecretName } from "../pages/workflows/step-settings.ts";
 import { STEP_NODE_TYPES } from "../ui/canvas/step-node.tsx";
 import { StepPicker } from "../ui/canvas/step-picker.tsx";
 import type { StepPickerGroup } from "../ui/canvas/step-picker.tsx";
@@ -676,6 +686,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
   // brick links to the brick on Bricks; an app step with no connection asks for its key in place.
   const canAddSteps = !isViewer && !isReplayMode && !workflowVisualDiff;
   const upsertSecret = useStudioStore((s) => s.upsertSecret);
+  const loadProjectSecrets = useStudioStore((s) => s.loadProjectSecrets);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const viewEnv = useStudioStore((s) => s.view.environment);
   const [picker, setPicker] = useState<{ stepId: string; portId: string; anchor: HTMLButtonElement } | null>(null);
@@ -683,7 +694,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
   const [pickerActive, setPickerActive] = useState("");
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [pickerFocus, setPickerFocus] = useState<HTMLElement | null>(null);
-  const [connectApp, setConnectApp] = useState<{ app: string; appName: string; stepId: string; stepName: string; authType: string } | null>(null);
+  const [connectApp, setConnectApp] = useState<{
+    app: string;
+    appName: string;
+    stepId: string;
+    stepType: string;
+    stepName: string;
+    authType: string;
+  } | null>(null);
   const pickerGroups = useMemo(() => stepPickerGroups(paletteItems, pickerSearch), [paletteItems, pickerSearch]);
 
   const closePicker = useCallback(() => {
@@ -750,8 +768,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
     void reactFlow.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom: reactFlow.getZoom(), duration: 150 });
   };
 
+  // One pick at a time: a second Enter or click while the first is saving does nothing.
+  const pickBusy = useRef(false);
+
   const handlePick = async (type: string) => {
-    if (!picker || !canAddSteps) return;
+    if (!picker || !canAddSteps || pickBusy.current) return;
     const item = paletteItems.find((p) => p.type === type);
     if (!item) return;
     if (item.sourceKind === "brick" && !item.isBrickEnabled && item.brickId) {
@@ -760,9 +781,20 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
       selectItem({ kind: "brick", id: item.brickId }, "bricks");
       return;
     }
-    if (isMutating) return;
+    if (useStudioStore.getState().isMutating) return;
     const source = workflow.nodes.find((n) => n.id === picker.stepId);
     if (!source) return;
+    pickBusy.current = true;
+    try {
+      await addPickedStep(item, source);
+    } finally {
+      pickBusy.current = false;
+    }
+  };
+
+  const addPickedStep = async (item: PaletteNodeItem, source: WorkflowNode) => {
+    if (!picker) return;
+    const baseRevision = currentRevision;
     const stepId = newStepId(workflow, item.type);
     // The step's main input ("in") when it has one, else the first input this output can feed.
     const inputs = getCatalogNodeDefinition(item.type, catalog, projectState?.integrations).inputs.map((p) => p.id);
@@ -785,41 +817,65 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
     );
     const from = positions[picker.stepId] ?? { x: 48, y: 48 };
     const position = newStepPosition(from, portIndex, Math.max(1, outputs.length), Object.values(positions));
+    // An app step uses a key already saved for its app (the project's secrets are loaded first: the store only has them
+    // after a visit to Connections), bound in the same revision; with none, the picker asks for one once it is added.
+    const app = appOfStep(item);
+    let savedKey: string | null = null;
+    if (app) {
+      try {
+        await loadProjectSecrets();
+      } catch {
+        // Without the list, the project's declared handles still count; a new key never overwrites one (stepSecretHandle).
+      }
+      const state = useStudioStore.getState();
+      savedKey = appSavedKey(app, state.secrets, state.projectState?.secretRefs ?? []);
+    }
     const { ops } = addStepOps({
       workflow,
       item,
       from: { stepId: picker.stepId, portId: picker.portId },
       targetPort: check.targetPort?.id ?? targetPort,
-      layout: layout ?? {},
       position,
+      ...(savedKey ? { bind: { ref: savedKey, secretName: stepSecretName(item.type) } } : {}),
       stamp: Date.now(),
     });
-    const res = await commitOps(ops, STEP_PICKER_COPY.summary(item.label, source.label ?? source.id));
+    // On the revision the picker showed: if the workflow changed meanwhile (an agent's edit), nothing is added and the
+    // builder picks again on the current one.
+    const res = await commitOps(ops, STEP_PICKER_COPY.summary(item.label, source.label ?? source.id), { baseRevision, onStale: "refresh" });
     if (!res.ok) {
-      setPickerError(describeError(res.error).text);
+      setPickerError(res.stale ? STEP_PICKER_COPY.stale : describeError(res.error).text);
       return;
     }
     selectItem({ kind: "node", id: stepId, workflowId: workflow.id });
-    const app = appOfStep(item);
-    const state = useStudioStore.getState();
-    if (app && !appHasConnection(app, state.secrets, state.projectState?.secretRefs ?? [])) {
-      setConnectApp({ app, appName: item.brickDisplayName ?? app, stepId, stepName: item.label, authType: item.authType ?? "api_key" });
+    if (app && !savedKey) {
+      setConnectApp({ app, appName: item.brickDisplayName ?? app, stepId, stepType: item.type, stepName: item.label, authType: item.authType ?? "api_key" });
       return;
     }
     focusNewStep(stepId);
   };
 
+  /**
+   * Connect inline: the key is sealed under a fresh handle of this step (scoped by workflow, never one in use, as the
+   * Inspector's Save does) and bound to the step in one revision, so Ctrl+Z unbinds it.
+   */
   const handleConnectApp = async (value: string): Promise<string | null> => {
     if (!connectApp) return null;
-    const res = await upsertSecret({
-      ref: `sec_${connectApp.app}`,
+    const state = useStudioStore.getState();
+    const taken = [...state.secrets.map((x) => x.ref), ...(state.projectState?.secretRefs ?? []).map((r) => r.ref)];
+    const ref = stepSecretHandle(workflow.id, connectApp.stepId, taken);
+    const sealed = await upsertSecret({
+      ref,
       kind: connectApp.authType === "hmac_webhook_only" ? "webhook_secret" : "api_key",
       label: STEP_PICKER_COPY.connectTitle(connectApp.appName),
       appOrBrick: connectApp.app,
       value,
-      bindTarget: { targetKind: "node", targetId: connectApp.stepId, secretName: "CONNECTION_REF" },
     });
-    if (!res.ok) return describeError(res.error).text;
+    if (!sealed.ok) return describeError(sealed.error).text;
+    const bound = await commitOps(
+      [bindStepKeyOp(connectApp.stepId, { ref, secretName: stepSecretName(connectApp.stepType) }, Date.now())],
+      STEP_PICKER_COPY.connectTitle(connectApp.appName),
+    );
+    if (!bound.ok) return describeError(bound.error).text;
     focusNewStep(connectApp.stepId);
     return null;
   };

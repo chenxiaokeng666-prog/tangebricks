@@ -99,18 +99,23 @@ export function newStepPosition(
   return { x: base, y };
 }
 
-/** The ops of one pick: the step, the edge from the output, and the layout with the step's place (one revision). */
+/**
+ * The ops of one pick, one revision: the step, the edge from the output, the step's place (only its own: the layout
+ * merges, so other steps' places, an agent's included, stay as the server has them), and, for an app step with a key
+ * already saved, that key's binding.
+ */
 export function addStepOps(input: {
   workflow: Pick<WorkflowDefinition, "id" | "nodes" | "edges">;
   item: Pick<PaletteNodeItem, "type" | "label" | "defaultData">;
   from: { stepId: string; portId: string };
   /** The new step's input port (the first one its definition has). */
   targetPort: string;
-  layout: Record<string, { x: number; y: number }>;
   position: { x: number; y: number };
+  /** A saved key to bind to the new step (bind_secret_ref, as the Inspector's Save does). */
+  bind?: { ref: string; secretName: string };
   stamp: number;
 }): { stepId: string; ops: Array<Record<string, unknown>> } {
-  const { workflow, item, from, targetPort, layout, position, stamp } = input;
+  const { workflow, item, from, targetPort, position, bind, stamp } = input;
   const stepId = newStepId(workflow, item.type);
   const node: WorkflowNode = { id: stepId, type: item.type, label: item.label, data: structuredClone(item.defaultData) };
   const baseEdgeId = `e-${from.stepId}-${from.portId}-${stepId}-${targetPort}`;
@@ -120,29 +125,43 @@ export function addStepOps(input: {
     edgeId = `${baseEdgeId}-${suffix}`;
     suffix += 1;
   }
+  const ops: Array<Record<string, unknown>> = [
+    { opId: `add-node-${stepId}-${stamp}`, type: "add_node", workflowId: workflow.id, node },
+    {
+      opId: `connect-${edgeId}-${stamp}`,
+      type: "connect_edges",
+      workflowId: workflow.id,
+      edges: [{ id: edgeId, source: from.stepId, sourceHandle: from.portId, target: stepId, targetHandle: targetPort }],
+    },
+    { opId: `set-layout-${stepId}-${stamp}`, type: "set_metadata", metadata: { layout: { [stepId]: position } } },
+  ];
+  if (bind) ops.push(bindStepKeyOp(stepId, bind, stamp));
+  return { stepId, ops };
+}
+
+/** Binds a key to a step under its secret name, as the Inspector's Save does (targetKind "connection", the step's id). */
+export function bindStepKeyOp(stepId: string, bind: { ref: string; secretName: string }, stamp: number): Record<string, unknown> {
   return {
-    stepId,
-    ops: [
-      { opId: `add-node-${stepId}-${stamp}`, type: "add_node", workflowId: workflow.id, node },
-      {
-        opId: `connect-${edgeId}-${stamp}`,
-        type: "connect_edges",
-        workflowId: workflow.id,
-        edges: [{ id: edgeId, source: from.stepId, sourceHandle: from.portId, target: stepId, targetHandle: targetPort }],
-      },
-      { opId: `set-layout-${stepId}-${stamp}`, type: "set_metadata", metadata: { layout: { ...layout, [stepId]: position } } },
-    ],
+    opId: `bind-secret-${stepId}-${stamp}`,
+    type: "bind_secret_ref",
+    targetKind: "connection",
+    targetId: stepId,
+    secretName: bind.secretName,
+    ref: bind.ref,
   };
 }
 
-/** The secrets an app step could use, as the legacy palette checked them: a secret for the app, or a `sec_<app>` ref. */
-export function appHasConnection(
+/**
+ * A key already saved for an app (a vault secret for the app, or a `sec_<app>` handle the project declares): the new
+ * step uses it instead of asking again. Null when there is none.
+ */
+export function appSavedKey(
   app: string,
   secrets: ReadonlyArray<{ ref: string; appOrBrick?: string }>,
   secretRefs: ReadonlyArray<{ ref: string }>,
-): boolean {
+): string | null {
   const own = (ref: string) => ref === `sec_${app}` || ref.startsWith(`sec_${app}_`);
-  return secrets.some((s) => s.appOrBrick === app || own(s.ref)) || secretRefs.some((s) => own(s.ref));
+  return secrets.find((s) => s.appOrBrick === app || own(s.ref))?.ref ?? secretRefs.find((s) => own(s.ref))?.ref ?? null;
 }
 
 /** The app an app step talks to (`int:slack.post_message` is slack); null for any other step (HTTP needs no key). */

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addStepOps,
-  appHasConnection,
+  appSavedKey,
   appOfStep,
   firstPickable,
   newStepId,
@@ -77,13 +77,12 @@ describe("adding a step (story 9.6)", () => {
     expect(newStepPosition({ x: 100, y: 100 }, 0, 1, [{ x: 100, y: 300 }])).toEqual({ x: 380, y: 300 });
   });
 
-  it("sends one change: the step, the edge from the branch output, and its place", () => {
+  it("sends one change: the step, the edge from the branch output, and only its own place", () => {
     const { stepId, ops } = addStepOps({
       workflow,
       item: { type: "core.format_template", label: "Format Template", defaultData: { template: "" } },
       from: { stepId: "node-if-2", portId: "true" },
       targetPort: "in",
-      layout: { trigger: { x: 0, y: 0 } },
       position: { x: 10, y: 20 },
       stamp: 1,
     });
@@ -93,15 +92,30 @@ describe("adding a step (story 9.6)", () => {
     expect(ops[1]).toMatchObject({
       edges: [{ id: "e-node-if-2-true-node-format-template-3-in", source: "node-if-2", sourceHandle: "true", target: stepId, targetHandle: "in" }],
     });
-    expect(ops[2]).toMatchObject({ metadata: { layout: { trigger: { x: 0, y: 0 }, [stepId]: { x: 10, y: 20 } } } });
+    // Only the new step's place: the layout merges, so other steps' places (an agent's new ones too) are left alone.
+    expect(ops[2]).toEqual({ opId: `set-layout-${stepId}-1`, type: "set_metadata", metadata: { layout: { [stepId]: { x: 10, y: 20 } } } });
   });
 
-  it("knows an app step's app and whether it has a connection", () => {
+  it("binds an app's saved key to the new step in the same change", () => {
+    const { stepId, ops } = addStepOps({
+      workflow,
+      item: { type: "int:slack.post_message", label: "Post message", defaultData: {} },
+      from: { stepId: "trigger", portId: "out" },
+      targetPort: "in",
+      position: { x: 0, y: 0 },
+      bind: { ref: "sec_slack", secretName: "AUTHORIZATION_BEARER" },
+      stamp: 1,
+    });
+    expect(ops.map((op) => op.type)).toEqual(["add_node", "connect_edges", "set_metadata", "bind_secret_ref"]);
+    expect(ops[3]).toMatchObject({ targetKind: "connection", targetId: stepId, secretName: "AUTHORIZATION_BEARER", ref: "sec_slack" });
+  });
+
+  it("knows an app step's app and the key already saved for it", () => {
     expect(appOfStep({ type: "int:slack.post_message", app: "slack" })).toBe("slack");
     expect(appOfStep({ type: "core.http_request" })).toBeNull();
-    expect(appHasConnection("slack", [], [])).toBe(false);
-    expect(appHasConnection("slack", [{ ref: "sec_other", appOrBrick: "slack" }], [])).toBe(true);
-    expect(appHasConnection("slack", [], [{ ref: "sec_slack_bot" }])).toBe(true);
-    expect(appHasConnection("slack", [], [{ ref: "sec_slackish" }])).toBe(false);
+    expect(appSavedKey("slack", [], [])).toBeNull();
+    expect(appSavedKey("slack", [{ ref: "sec_other", appOrBrick: "slack" }], [])).toBe("sec_other");
+    expect(appSavedKey("slack", [], [{ ref: "sec_slack_bot" }])).toBe("sec_slack_bot");
+    expect(appSavedKey("slack", [], [{ ref: "sec_slackish" }])).toBeNull();
   });
 });

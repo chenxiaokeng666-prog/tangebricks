@@ -263,11 +263,33 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.keyboard.type("placeholder-slack-key");
     await page.keyboard.press("Enter");
     await expect(picker).toHaveCount(0);
-    const slackStep = page.getByTestId("canvas-node-node-int-slack-chat-postmessage-4");
+    const slackId = "node-int-slack-chat-postmessage-4";
+    const slackStep = page.getByTestId(`canvas-node-${slackId}`);
     await expect(slackStep).toBeVisible();
+    // The key is sealed under a handle of this step (never over another key) and bound to it in its own revision.
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 4}`);
+    const slackBindings = () =>
+      page.evaluate((stepId) => {
+        const store = (window as unknown as { __STUDIO_STORE__?: { getState: () => { projectState: { secretRefs: Array<Record<string, string>> } | null } } })
+          .__STUDIO_STORE__;
+        return (store?.getState().projectState?.secretRefs ?? []).filter((r) => r.targetId === stepId).map((r) => `${r.secretName}=${r.ref}`);
+      }, slackId);
+    expect(await slackBindings()).toEqual([`AUTHORIZATION_BEARER=sec_wf_workflow_1_node_int_slack_chat_postmessage_4_key`]);
+
+    const slackEdge = page.getByTestId(`rf__edge-e-node-format-template-3-out-${slackId}-in`);
+    await expect(slackEdge).toHaveCount(1);
+    // One Ctrl+Z undoes the binding (no binding left behind); the next one undoes the add: the step and its edge go.
+    await page.locator("body").click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 5}`);
+    await expect.poll(slackBindings).toEqual([]);
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 6}`);
+    await expect(slackStep).toHaveCount(0);
+    await expect(slackEdge).toHaveCount(0);
 
     // A step from a brick that is off says 'Turn on first', with the reason and a link to the brick on Bricks.
-    await page.getByTestId("step-add-node-int-slack-chat-postmessage-4-out").click();
+    await page.getByTestId("step-add-node-format-template-3-out").click();
     await expect(picker.getByTestId("step-picker-search")).toBeFocused();
     await page.keyboard.type("credit wallet debit");
     await expect(picker.getByTestId("step-picker-item-credit-wallet.debit")).toContainText("Turn on first");

@@ -319,43 +319,58 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     },
   });
 
-  it("4. story 9.6: an app step with no connection asks for its key in the picker, and binds it to the new step", async () => {
-    const fetchSpy = installBackendFetchHandler();
-    const secretCalls: Array<Record<string, unknown>> = [];
+  /** The backend's /secrets: GET lists `saved`, POST seals a key (recorded in `calls`); everything else goes to /ops. */
+  const withSecrets = (fetchSpy: ReturnType<typeof installBackendFetchHandler>, saved: Array<Record<string, unknown>>) => {
+    const calls: Array<Record<string, unknown>> = [];
     const opsHandler = fetchSpy.getMockImplementation()!;
+    const secret = (body: Record<string, unknown>) => ({
+      id: `id_${String(body.ref)}`,
+      ref: body.ref,
+      kind: body.kind ?? "api_key",
+      label: body.label ?? "Slack",
+      appOrBrick: body.appOrBrick,
+      envScope: "all",
+      keyHint: "…-key",
+      status: "active",
+      usedBy: [],
+      updatedAt: new Date().toISOString(),
+    });
     fetchSpy.mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
       if (url.endsWith("/secrets") && init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-        secretCalls.push(body);
-        const secret = {
-          id: "sec_1",
-          ref: body.ref,
-          kind: body.kind,
-          label: body.label,
-          appOrBrick: body.appOrBrick,
-          envScope: "all",
-          keyHint: "…-key",
-          status: "active",
-          usedBy: [],
-          updatedAt: new Date().toISOString(),
-        };
-        return new Response(JSON.stringify({ secret }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+        calls.push(body);
+        return json({ secret: secret(body) });
       }
+      if (url.endsWith("/secrets")) return json({ secrets: saved.map(secret) });
       return opsHandler(input, init);
     });
-    Element.prototype.scrollIntoView = function scrollIntoView() {};
-    useStudioStore.getState().resetStore(triggerOnly("owner"));
-    render(<StudioApp />);
+    return calls;
+  };
 
+  const pickSlack = async () => {
     fireEvent.click(await screen.findByTestId("step-add-trigger-out"));
     fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "slack post message" } });
     const row = screen.getAllByTestId(/^step-picker-item-int:slack\./)[0]!;
     const type = row.getAttribute("data-testid")!.replace("step-picker-item-", "");
     fireEvent.click(row);
+    return type;
+  };
+
+  const opsBodies = (fetchSpy: ReturnType<typeof installBackendFetchHandler>) =>
+    fetchSpy.mock.calls
+      .filter(([url, init]) => String(url).endsWith("/ops") && init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init!.body)) as { ops: Array<Record<string, unknown>> });
+
+  it("4. story 9.6: an app step with no connection asks for its key in the picker, and binds it to the new step", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    // Another app's key is saved: the list is loaded at the pick, and it is not a Slack key.
+    const secretCalls = withSecrets(fetchSpy, [{ ref: "sec_wf_apps_other_key", appOrBrick: "github" }]);
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    useStudioStore.getState().resetStore(triggerOnly("owner"));
+    render(<StudioApp />);
+    const type = await pickSlack();
 
     // The step is added (one change), and the picker turns into Connect Slack.
     const form = await screen.findByTestId("step-picker-connect");
@@ -363,19 +378,92 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     const step = useStudioStore.getState().projectState!.workflows[0]!.nodes.find((n) => n.type === type)!;
     expect(step).toBeDefined();
 
-    // An empty key says what to do; a key is saved as a secret bound to the new step.
+    // An empty key says what to do; a key is sealed under a handle of this step and bound to it in its own change.
     fireEvent.click(screen.getByTestId("step-picker-connect-submit"));
     expect(await screen.findByText("Paste a Slack key, or skip and connect it later from the step's settings.")).toBeDefined();
     fireEvent.change(screen.getByTestId("step-picker-connect-value"), { target: { value: "placeholder-slack-key" } });
     fireEvent.click(screen.getByTestId("step-picker-connect-submit"));
     await waitFor(() => expect(secretCalls).toHaveLength(1));
-    expect(secretCalls[0]).toMatchObject({
-      ref: "sec_slack",
-      appOrBrick: "slack",
-      value: "placeholder-slack-key",
-      bindTarget: { targetKind: "node", targetId: step.id, secretName: "CONNECTION_REF" },
-    });
+    const handle = `sec_wf_apps_${step.id.replace(/-/g, "_")}_key`;
+    expect(secretCalls[0]).toMatchObject({ ref: handle, appOrBrick: "slack", value: "placeholder-slack-key" });
+    expect(secretCalls[0]).not.toHaveProperty("bindTarget");
     await waitFor(() => expect(screen.queryByTestId("step-picker-connect")).toBeNull());
+    const bodies = opsBodies(fetchSpy);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]!.ops).toEqual([
+      expect.objectContaining({ type: "bind_secret_ref", targetKind: "connection", targetId: step.id, secretName: "AUTHORIZATION_BEARER", ref: handle }),
+    ]);
+  });
+
+  it("4b. story 9.6: a Slack key already saved (even unbound) is used for the new step, never asked for or overwritten", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    // Loaded from the backend at the pick: the store has no secrets until a visit to Connections.
+    const secretCalls = withSecrets(fetchSpy, [{ ref: "sec_slack", appOrBrick: "slack" }]);
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    useStudioStore.getState().resetStore(triggerOnly("owner"));
+    expect(useStudioStore.getState().secrets).toHaveLength(0);
+    render(<StudioApp />);
+    const type = await pickSlack();
+
+    await waitFor(() => expect(screen.queryByTestId("step-picker")).toBeNull());
+    expect(screen.queryByTestId("step-picker-connect")).toBeNull();
+    expect(secretCalls).toHaveLength(0);
+    const step = useStudioStore.getState().projectState!.workflows[0]!.nodes.find((n) => n.type === type)!;
+    const bodies = opsBodies(fetchSpy);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.ops.map((op) => op.type)).toEqual(["add_node", "connect_edges", "set_metadata", "bind_secret_ref"]);
+    expect(bodies[0]!.ops[3]).toMatchObject({ targetId: step.id, secretName: "AUTHORIZATION_BEARER", ref: "sec_slack" });
+  });
+
+  it("4c. story 9.6: a pick on a workflow that changed meanwhile (409) adds nothing and asks to pick again", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    const state = triggerOnly("owner");
+    // The server has moved on: an agent added a step (with its place) at r2.
+    const serverState = structuredClone(state.projectState);
+    serverState.workflows[0]!.nodes.push({ id: "node-agent", type: "core.noop", label: "Agent step", data: {} });
+    (serverState as { metadata?: Record<string, unknown> }).metadata = { layout: { "node-agent": { x: 500, y: 500 } } };
+    const opsHandler = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation(async (input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { baseRevision?: number };
+      if (String(input).endsWith("/ops") && body.baseRevision === 1) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: "CONFLICT",
+              message: "Base revision is stale",
+              baseRevision: 1,
+              currentRevision: 2,
+              conflicts: [],
+              currentState: serverState,
+              interveningOps: [],
+            },
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        );
+      }
+      return opsHandler(input, init);
+    });
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    useStudioStore.getState().resetStore(state);
+    render(<StudioApp />);
+
+    fireEvent.click(await screen.findByTestId("step-add-trigger-out"));
+    fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "no-op" } });
+    fireEvent.click(screen.getByTestId("step-picker-item-core.noop"));
+    expect((await screen.findByTestId("step-picker-error")).textContent).toBe("This workflow changed. Pick the step again.");
+    // Nothing added; the canvas shows the server's workflow (the agent's step), and the picker stays open.
+    expect(useStudioStore.getState().currentRevision).toBe(2);
+    expect(useStudioStore.getState().projectState!.workflows[0]!.nodes.map((n) => n.id)).toEqual(["trigger", "node-agent"]);
+    expect(screen.getByTestId("step-picker")).toBeDefined();
+
+    // Picking again sends only the new step's place, on r2: the agent's place stays.
+    fireEvent.click(screen.getByTestId("step-picker-item-core.noop"));
+    await waitFor(() => expect(useStudioStore.getState().projectState!.workflows[0]!.nodes).toHaveLength(3));
+    const second = opsBodies(fetchSpy).at(-1)!;
+    expect(second).toMatchObject({ baseRevision: 2 });
+    const layoutOp = second.ops.find((op) => op.type === "set_metadata") as { metadata: { layout: Record<string, unknown> } };
+    expect(Object.keys(layoutOp.metadata.layout)).toEqual(["node-noop-3"]);
+    expect(useStudioStore.getState().projectState!.metadata?.layout?.["node-agent"]).toEqual({ x: 500, y: 500 });
   });
 
   it("5. story 9.6: a viewer has no '+' (the canvas is read-only), and a builder has one under each output", async () => {
