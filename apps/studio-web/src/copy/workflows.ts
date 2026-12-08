@@ -391,4 +391,5 @@ export const CANVAS_EDIT_COPY = {
   removedWire: (from: string, to: string) => `Removed the wire from ${from} to ${to}`,
   stale: "This workflow changed. Try again on the latest version.",
   undo: "Undo",
+  undoBusy: "Saving a change. Undo is back in a moment.",
 } as const;

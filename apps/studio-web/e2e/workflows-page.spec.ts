@@ -892,6 +892,8 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.keyboard.press("Enter");
     await atRevision((rev += 1));
     await expect(removeYes).toHaveCount(0);
+    // Said inside the dialog.
+    await expect(connect.getByRole("status")).toHaveText(/^Removed the wire to /);
     const target = connect.getByTestId("connect-to-option-node-format-template-3-in");
     await expect(target).toBeFocused();
     await page.keyboard.press("Shift+Tab");
@@ -912,6 +914,23 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(ifStep).toBeFocused();
     await expect(page.getByTestId("rf__edge-e-node-if-2-false-node-format-template-3-in")).toHaveCount(1);
     await expect(page.getByTestId("rf__edge-e-node-if-2-true-node-format-template-3-in")).toHaveCount(0);
+    // One Ctrl+Z undoes the new wire, the next brings back the removed one; Ctrl+Shift+Z redoes both.
+    const noWire = page.getByTestId("rf__edge-e-node-if-2-false-node-format-template-3-in");
+    const yesWire = page.getByTestId("rf__edge-e-node-if-2-true-node-format-template-3-in");
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(noWire).toHaveCount(0);
+    await expect(yesWire).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await atRevision((rev += 1));
+    await expect(yesWire).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await atRevision((rev += 1));
+    await expect(yesWire).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await atRevision((rev += 1));
+    await expect(noWire).toHaveCount(1);
+    await expect(yesWire).toHaveCount(0);
 
     // Reorder: select the step (Space), then More's Move step up swaps it with the If, in one revision; Tab follows.
     const order = () => page.locator("[aria-roledescription=step]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));

@@ -60,6 +60,18 @@ export const CONNECT_COPY = {
   removeWire: (to: string) => `Remove the wire to ${to}`,
   remove: "Remove",
   close: "Close",
+  // Why a step can't take this output's wire, in the steps' names (never ids or port ids).
+  cantSelf: "A step can't feed itself.",
+  cantTrigger: (to: string) => `${to} starts the workflow, so it takes no wires.`,
+  cantPort: (to: string) => `${to} has no input for this output.`,
+  cantType: (to: string, gives: string, takes: string) => `${to} takes ${takes} data, and this output gives ${gives}.`,
+  cantDuplicate: (from: string, to: string) => `${from} is already connected to ${to}.`,
+  cantCycle: (from: string, to: string) => `${to} already leads back to ${from}, so this wire would make a loop.`,
+  cantOther: (to: string) => `${to} can't take this wire.`,
+  // What happened, said inside the dialog (role=status or role=alert).
+  removed: (to: string) => `Removed the wire to ${to}. Ctrl+Z puts it back.`,
+  stale: "This workflow changed elsewhere. The list is up to date now; try again.",
+  failed: (problem: string) => `That didn't save. ${problem}`,
 } as const;
 
 export const WIRE_COPY = {

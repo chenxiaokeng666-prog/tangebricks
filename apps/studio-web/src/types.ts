@@ -2274,9 +2274,13 @@ export function getUpstreamAncestorNodes(
   });
 }
 
+/** Story 9.10: why a wire can't be made, so a surface can say it in its own words (the step names, not ids). */
+type WorkflowConnectionProblem = "missing" | "self" | "trigger" | "no-port" | "type" | "duplicate" | "cycle";
+
 export interface WorkflowConnectionCheckResult {
   ok: boolean;
   reason?: string;
+  problem?: WorkflowConnectionProblem;
   sourcePort?: CatalogNodePort;
   targetPort?: CatalogNodePort;
 }
@@ -2292,19 +2296,19 @@ export function validateWorkflowConnection(
   projectIntegrations?: ProjectIntegrationRecords,
 ): WorkflowConnectionCheckResult {
   if (!sourceNodeId || !targetNodeId) {
-    return { ok: false, reason: "Select both source and target nodes." };
+    return { ok: false, reason: "Select both source and target nodes.", problem: "missing" };
   }
   if (sourceNodeId === targetNodeId) {
-    return { ok: false, reason: "Cannot connect a node to itself." };
+    return { ok: false, reason: "Cannot connect a node to itself.", problem: "self" };
   }
 
   const sourceNode = workflow.nodes.find((n) => n.id === sourceNodeId);
   const targetNode = workflow.nodes.find((n) => n.id === targetNodeId);
   if (!sourceNode) {
-    return { ok: false, reason: `Source node "${sourceNodeId}" not found.` };
+    return { ok: false, reason: `Source node "${sourceNodeId}" not found.`, problem: "missing" };
   }
   if (!targetNode) {
-    return { ok: false, reason: `Target node "${targetNodeId}" not found.` };
+    return { ok: false, reason: `Target node "${targetNodeId}" not found.`, problem: "missing" };
   }
 
   const targetDef = getCatalogNodeDefinition(targetNode.type, catalog, projectIntegrations);
@@ -2315,6 +2319,7 @@ export function validateWorkflowConnection(
     return {
       ok: false,
       reason: `Cannot connect to trigger node "${targetNode.label ?? targetNode.id}" (no input ports).`,
+      problem: "trigger",
     };
   }
 
@@ -2328,12 +2333,14 @@ export function validateWorkflowConnection(
     return {
       ok: false,
       reason: `Source node "${sourceNodeId}" has no output port "${resolvedSourceHandle}".`,
+      problem: "no-port",
     };
   }
   if (!targetPort) {
     return {
       ok: false,
       reason: `Target node "${targetNodeId}" has no input port "${resolvedTargetHandle}".`,
+      problem: "no-port",
     };
   }
 
@@ -2344,6 +2351,7 @@ export function validateWorkflowConnection(
     return {
       ok: false,
       reason: `Cannot connect ${sourcePort.dataType} output to ${targetPort.dataType} input`,
+      problem: "type",
       sourcePort,
       targetPort,
     };
@@ -2357,6 +2365,7 @@ export function validateWorkflowConnection(
     return {
       ok: false,
       reason: `Port ${sourceNodeId}.${sourcePort.id} is already connected to ${targetNodeId}.${targetPort.id}.`,
+      problem: "duplicate",
       sourcePort,
       targetPort,
     };
@@ -2378,6 +2387,7 @@ export function validateWorkflowConnection(
       return {
         ok: false,
         reason: `Cannot connect ${sourceNodeId} → ${targetNodeId}: creates a cycle in the workflow DAG.`,
+        problem: "cycle",
         sourcePort,
         targetPort,
       };

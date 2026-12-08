@@ -45,9 +45,28 @@ export interface ConnectDialogProps {
   onConnect: (stepId: string, port: string) => void;
   /** Absent when wires can't be removed here (a viewer, a locked canvas). */
   onRemoveWire?: (edgeId: string) => void;
+  /** What the last connect or Remove did, said inside the dialog: a confirmation (status) or a problem (alert). */
+  notice?: ConnectNotice | null;
 }
 
-export function ConnectDialog({ open, onOpenChange, stepName, outputs, output, onOutputChange, targets, wires, onConnect, onRemoveWire }: ConnectDialogProps) {
+export interface ConnectNotice {
+  tone: "status" | "alert";
+  text: string;
+}
+
+export function ConnectDialog({
+  open,
+  onOpenChange,
+  stepName,
+  outputs,
+  output,
+  onOutputChange,
+  targets,
+  wires,
+  onConnect,
+  onRemoveWire,
+  notice = null,
+}: ConnectDialogProps) {
   const firstEnabled = useRef<HTMLButtonElement | null>(null);
   const close = useRef<HTMLButtonElement | null>(null);
   const firstIndex = targets.findIndex((t) => !t.reason);
@@ -98,6 +117,15 @@ export function ConnectDialog({ open, onOpenChange, stepName, outputs, output, o
       }
     >
       <div ref={popup} data-testid="keyboard-connect-to-menu" className="flex min-w-0 flex-col gap-4">
+        {/* Always in the page, so a confirmation is read out when it lands; a problem is an alert. */}
+        <p role="status" data-testid="connect-status" className={cn("type-body text-status-ok", notice?.tone === "status" ? "" : "sr-only")}>
+          {notice?.tone === "status" ? notice.text : ""}
+        </p>
+        {notice?.tone === "alert" ? (
+          <p role="alert" data-testid="connect-alert" className="type-body text-status-danger">
+            {notice.text}
+          </p>
+        ) : null}
         {outputs.length > 1 ? (
           <RadioGroup
             label={CONNECT_COPY.outputs}

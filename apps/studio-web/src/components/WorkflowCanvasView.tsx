@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FocusEvent, ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
 import { sealNewSecret } from "../data/secrets.ts";
-import { CANVAS_DOCK_COPY, WIRE_COPY } from "../copy/canvas.ts";
+import { CANVAS_DOCK_COPY, CONNECT_COPY, WIRE_COPY } from "../copy/canvas.ts";
 import { CANVAS_EDIT_COPY, COMPARE_COPY, MORE_COPY, STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
 import { describeError, errorText } from "../copy/errors.ts";
 import { paletteIndex, stepFace, stepIcon } from "../pages/workflows/step-face.ts";
@@ -23,7 +23,7 @@ import { stepSecretHandle, stepSecretName } from "../pages/workflows/step-settin
 import { stepRunMark } from "../pages/workflows/test-run.ts";
 import { CanvasDock, CanvasMinimap, ZoomCluster } from "../ui/canvas/canvas-dock.tsx";
 import { ConnectDialog } from "../ui/canvas/connect-dialog.tsx";
-import type { ConnectTarget } from "../ui/canvas/connect-dialog.tsx";
+import type { ConnectNotice, ConnectTarget } from "../ui/canvas/connect-dialog.tsx";
 import { STEP_NODE_TYPES } from "../ui/canvas/step-node.tsx";
 import { WIRE_EDGE_TYPES } from "../ui/canvas/wire-edge.tsx";
 import type { WireEdgeData } from "../ui/canvas/wire-edge.tsx";
@@ -40,7 +40,7 @@ import { CanvasActionsContext } from "../pages/workflows/canvas-actions.ts";
 import type { CanvasActions } from "../pages/workflows/canvas-actions.ts";
 import { outcomeProblem } from "../pages/workflows/more-outcome.ts";
 import type { CommitOutcome } from "../pages/workflows/more-outcome.ts";
-import { moveNeighbour, readingOrder, swappedLayout } from "../pages/workflows/step-order.ts";
+import { clearOverlaps, moveNeighbour, readingOrder, swappedLayout } from "../pages/workflows/step-order.ts";
 import { Tag } from "../ui/tag.tsx";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
@@ -53,7 +53,7 @@ import {
   isTriggerNodeType,
   validateWorkflowConnection,
 } from "../types.ts";
-import type { BlueprintState, PaletteNodeItem, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "../types.ts";
+import type { BlueprintState, PaletteNodeItem, WorkflowConnectionCheckResult, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "../types.ts";
 
 // Ensure ResizeObserver and DOMMatrixReadOnly exist in jsdom test environments for @xyflow/react
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -311,9 +311,10 @@ const ADD_STEP_ROOM = 48;
 function isCanvasShortcutTarget(target: EventTarget | null, canvas: Element | null): boolean {
   if (!(target instanceof Element)) return true;
   if (target === document.body || target === document.documentElement) return true;
+  if (target instanceof HTMLElement && target.isContentEditable) return false;
   if (
     target.closest(
-      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=textbox], [role=combobox], [role=searchbox], [role=listbox], [role=menu], [role=dialog], [data-slot=inspector], [data-slot=step-picker], [data-slot=popover], [data-slot=dialog], [data-slot=sheet], [data-slot=menu]',
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role=textbox], [role=combobox], [role=searchbox], [role=listbox], [role=menu], [role=dialog], [data-slot=inspector], [data-slot=step-picker], [data-slot=popover], [data-slot=dialog], [data-slot=sheet], [data-slot=menu]',
     )
   )
     return false;
@@ -329,6 +330,7 @@ function DeleteUndo({ revision, dismiss }: { revision: number; dismiss: () => vo
   const latest = useStudioStore((s) => s.undoStack[s.undoStack.length - 1]?.revision ?? null);
   const undoLastBatch = useStudioStore((s) => s.undoLastBatch);
   const setCanvasAlert = useStudioStore((s) => s.setCanvasAlert);
+  const isMutating = useStudioStore((s) => s.isMutating);
   const current = latest === revision;
   useEffect(() => {
     if (!current) dismiss();
@@ -339,6 +341,8 @@ function DeleteUndo({ revision, dismiss }: { revision: number; dismiss: () => vo
       variant="secondary"
       size="dense"
       data-testid="canvas-undo-toast-button"
+      disabled={isMutating}
+      disabledReason={CANVAS_EDIT_COPY.undoBusy}
       onClick={() => {
         dismiss();
         void undoLastBatch().then((res) => {
@@ -348,6 +352,56 @@ function DeleteUndo({ revision, dismiss }: { revision: number; dismiss: () => vo
     >
       {CANVAS_EDIT_COPY.undo}
     </Button>
+  );
+}
+
+/** Story 9.10: a write the 'Connect to…' dialog made that didn't land (`stale`: the workflow changed elsewhere). */
+interface ConnectProblem {
+  stale: boolean;
+  text: string;
+}
+
+/**
+ * Story 9.10: why a step can't take a wire from `from`, in the steps' names (CONNECT_COPY), never the check's own
+ * wording (ids and port ids).
+ */
+function connectReason(check: WorkflowConnectionCheckResult, from: string, to: string): string {
+  switch (check.problem) {
+    case "self":
+      return CONNECT_COPY.cantSelf;
+    case "trigger":
+      return CONNECT_COPY.cantTrigger(to);
+    case "no-port":
+      return CONNECT_COPY.cantPort(to);
+    case "type":
+      return check.sourcePort && check.targetPort
+        ? CONNECT_COPY.cantType(to, check.sourcePort.dataType, check.targetPort.dataType)
+        : CONNECT_COPY.cantOther(to);
+    case "duplicate":
+      return CONNECT_COPY.cantDuplicate(from, to);
+    case "cycle":
+      return CONNECT_COPY.cantCycle(from, to);
+    default:
+      return CONNECT_COPY.cantOther(to);
+  }
+}
+
+/**
+ * Story 9.10: the dock's zoom cluster (the zoom level, and zoom in and out within the canvas's limits). Its own child of
+ * React Flow, so a pan or a zoom re-renders the cluster only, never the whole canvas.
+ */
+function DockZoom({ onFit }: { onFit: () => void }) {
+  const { zoom } = useViewport();
+  const reactFlow = useReactFlow();
+  return (
+    <ZoomCluster
+      zoom={zoom}
+      onZoomIn={() => void reactFlow.zoomIn()}
+      onZoomOut={() => void reactFlow.zoomOut()}
+      onFit={onFit}
+      zoomInDisabledReason={zoom >= MAX_ZOOM - 0.001 ? CANVAS_DOCK_COPY.zoomInMax : null}
+      zoomOutDisabledReason={zoom <= MIN_ZOOM + 0.001 ? CANVAS_DOCK_COPY.zoomOutMin : null}
+    />
   );
 }
 
@@ -467,6 +521,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const [wireValidationError, setWireValidationError] = useState<string | null>(null);
   // Story 9.10: 'Connect to…' for a step's output (the first output until another is chosen).
   const [connect, setConnect] = useState<{ stepId: string; output: string | null } | null>(null);
+  // Story 9.10: what the dialog's last connect or Remove did, said inside the dialog.
+  const [connectNotice, setConnectNotice] = useState<ConnectNotice | null>(null);
   const setLiveAnnouncement = useStudioStore((s) => s.setLiveAnnouncement);
 
   /** The reason a change can't be made here (a lock, then the role), shown in the page's alert; null when it can. */
@@ -828,6 +884,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         const overlaps = moved.left < dock.right + REVEAL_GAP && moved.right > dock.left && moved.bottom > dock.top - REVEAL_GAP && moved.top < dock.bottom;
         if (overlaps) dy -= moved.bottom - (dock.top - REVEAL_GAP);
       }
+      // The card's top never goes under the header: a card taller than the room left shows its top (its name).
+      dy = Math.max(dy, top - box.top);
       if (dx === 0 && dy === 0) return;
       const viewport = reactFlow.getViewport();
       void reactFlow.setViewport({ x: viewport.x + dx, y: viewport.y + dy, zoom: viewport.zoom });
@@ -1281,8 +1339,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     [workflow, catalog, entities],
   );
 
+  /** `report` says a problem somewhere else than the page's alert (the 'Connect to…' dialog says it itself). */
   const handleConnect = useCallback(
-    async (conn: Connection): Promise<boolean> => {
+    async (conn: Connection, report?: (problem: ConnectProblem) => void): Promise<boolean> => {
       if (isViewer || isMutating || !conn.source || !conn.target) return false;
       const check = validateWorkflowConnection(
         workflow,
@@ -1331,7 +1390,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         CANVAS_EDIT_COPY.connectSummary(name(conn.source), name(conn.target)),
         { baseRevision: useStudioStore.getState().currentRevision, onStale: "refresh" },
       );
-      if (!res.ok) setCanvasAlert(res.stale ? { text: CANVAS_EDIT_COPY.stale } : outcomeProblem(res));
+      if (!res.ok) {
+        const problem = res.stale ? { text: CANVAS_EDIT_COPY.stale } : outcomeProblem(res);
+        if (report) report({ stale: Boolean(res.stale), text: problem?.text ?? "" });
+        else setCanvasAlert(problem);
+      }
       return res.ok;
     },
     [isViewer, isMutating, workflow, catalog, entities, commitOps, setCanvasAlert],
@@ -1472,7 +1535,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
    * canvas builds no inverse ops of its own.
    */
   const removeItems = useCallback(
-    async (nodeIds: string[], edgeIds: string[]): Promise<boolean> => {
+    async (nodeIds: string[], edgeIds: string[], report?: (problem: ConnectProblem) => void): Promise<boolean> => {
       if (isViewer || isMutating || isReplayMode) return false;
       const stamp = Date.now();
       const forwardOps: Array<Record<string, unknown>> = [];
@@ -1511,7 +1574,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         onStale: "refresh",
       });
       if (!res.ok) {
-        setCanvasAlert(res.stale ? { text: CANVAS_EDIT_COPY.stale } : outcomeProblem(res));
+        const problem = res.stale ? { text: CANVAS_EDIT_COPY.stale } : outcomeProblem(res);
+        if (report) report({ stale: Boolean(res.stale), text: problem?.text ?? "" });
+        else setCanvasAlert(problem);
         return false;
       }
       setSelectedNodeIds([]);
@@ -1586,7 +1651,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           port: port.id,
           name: name(target),
           ...(inputs.length > 1 ? { portLabel: port.label ?? port.id } : {}),
-          ...(check.ok ? {} : { reason: check.reason ?? STEP_PICKER_COPY.cantConnect(name(target), "") }),
+          ...(check.ok ? {} : { reason: connectReason(check, name(sourceNode), name(target)) }),
         });
       }
     }
@@ -1615,6 +1680,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const closeConnect = useCallback(() => {
     const stepId = connect?.stepId;
     setConnect(null);
+    setConnectNotice(null);
     if (!stepId) return;
     setTimeout(() => {
       document
@@ -1623,13 +1689,28 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     }, 0);
   }, [connect?.stepId]);
 
+  // The dialog stays open until a wire is made: a problem (a stale base, a failed save) is said inside it, by its list.
+  const connectProblem = (problem: ConnectProblem) =>
+    setConnectNotice({ tone: "alert", text: problem.stale ? CONNECT_COPY.stale : CONNECT_COPY.failed(problem.text) });
+
   const handleConnectTo = async (targetId: string, port: string) => {
     if (!connectData) return;
     const { sourceNode, sourceName, output } = connectData;
+    setConnectNotice(null);
+    const ok = await handleConnect({ source: sourceNode.id, sourceHandle: output, target: targetId, targetHandle: port }, connectProblem);
+    if (!ok) return;
     closeConnect();
-    const ok = await handleConnect({ source: sourceNode.id, sourceHandle: output, target: targetId, targetHandle: port });
     const target = workflow.nodes.find((n) => n.id === targetId);
-    if (ok) setLiveAnnouncement(CANVAS_EDIT_COPY.connected(sourceName, target?.label?.trim() || targetId));
+    setLiveAnnouncement(CANVAS_EDIT_COPY.connected(sourceName, target?.label?.trim() || targetId));
+  };
+
+  /** The dialog's Remove: one revision, with the toast's Undo; what happened is said inside the dialog. */
+  const handleConnectRemoveWire = (edgeId: string) => {
+    const to = connectData?.wires.find((w) => w.edgeId === edgeId)?.to ?? "";
+    setConnectNotice(null);
+    void removeItems([], [edgeId], connectProblem).then((ok) => {
+      if (ok) setConnectNotice({ tone: "status", text: CONNECT_COPY.removed(to) });
+    });
   };
 
   const handleAutoLayout = async (): Promise<CommitOutcome | null> => {
@@ -1672,9 +1753,27 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     if (isViewer || isMutating || !movingStep) return null;
     const other = moveNeighbour(order, movingStep, direction);
     if (!other) return null;
-    const next = swappedLayout({ ...layout, ...positions }, movingStep, other);
+    // A drag's save still waiting is folded into this one (its place is in localPositionsRef), so it can't land after the
+    // swap and undo it.
+    if (pendingLayoutTimerRef.current) {
+      clearTimeout(pendingLayoutTimerRef.current);
+      pendingLayoutTimerRef.current = null;
+    }
+    const before = { ...layout, ...basePositions, ...localPositionsRef.current };
+    const sizes: Record<string, { width: number; height: number } | undefined> = {};
+    for (const id of Object.keys(before)) {
+      const measured = reactFlow.getNode(id)?.measured;
+      if (measured?.width && measured.height) sizes[id] = { width: measured.width, height: measured.height };
+    }
+    // Swap the two places, then nudge any card the swap left over another (cards differ in height).
+    const next = clearOverlaps(swappedLayout(before, movingStep, other), [movingStep, other], sizes);
     const step = workflow.nodes.find((n) => n.id === movingStep);
-    localPositionsRef.current = { ...localPositionsRef.current, [movingStep]: next[movingStep]!, [other]: next[other]! };
+    const changed: Record<string, { x: number; y: number }> = {};
+    for (const [id, at] of Object.entries(next)) {
+      const was = before[id];
+      if (!was || was.x !== at.x || was.y !== at.y) changed[id] = at;
+    }
+    localPositionsRef.current = { ...localPositionsRef.current, ...changed };
     const res = await commitOps(
       [{ opId: `move-${workflow.id}-${movingStep}-${Date.now()}`, type: "set_metadata", metadata: { layout: next } }],
       MORE_COPY.moveSummary(step?.label?.trim() || movingStep, direction),
@@ -1744,14 +1843,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   // says why in the page's alert instead.
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      if (e.altKey || !isCanvasShortcutTarget(e.target, containerRef.current)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "f") {
         e.preventDefault();
         searchInputRef.current?.focus();
         return;
       }
-      if (e.altKey || !isCanvasShortcutTarget(e.target, containerRef.current)) return;
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "c") {
+      // Selected text copies as text: the canvas takes Ctrl+C only when nothing is selected on the page.
+      if (mod && e.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
         e.preventDefault();
         handleCopySelected();
         return;
@@ -1797,9 +1897,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     }
     if (fromKeyboard) revealCard(node);
   };
-
-  // Story 9.10: the dock's zoom cluster (the zoom level, and zoom in and out within the canvas's limits).
-  const { zoom } = useViewport();
 
   // All available source output ports & target input ports on the current workflow for the accessible Wire Connector bar
   const sourcePortOptions = useMemo(() => {
@@ -1956,11 +2053,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           stepName={connectData.sourceName}
           outputs={connectData.outputs}
           output={connectData.output}
-          onOutputChange={(output) => setConnect((prev) => (prev ? { ...prev, output } : prev))}
+          onOutputChange={(output) => {
+            setConnectNotice(null);
+            setConnect((prev) => (prev ? { ...prev, output } : prev));
+          }}
           targets={connectData.targets}
           wires={connectData.wires}
           onConnect={(stepId, port) => void handleConnectTo(stepId, port)}
-          {...(wiresEditable ? { onRemoveWire: handleRemoveWire } : {})}
+          {...(wiresEditable ? { onRemoveWire: handleConnectRemoveWire } : {})}
+          notice={connectNotice}
         />
       ) : null}
 
@@ -2103,14 +2204,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1e293b" />
           {/* Story 9.10: the zoom cluster and the minimap float bottom-left (EXPERIENCE.md Workflows). */}
           <CanvasDock>
-            <ZoomCluster
-              zoom={zoom}
-              onZoomIn={() => void reactFlow.zoomIn()}
-              onZoomOut={() => void reactFlow.zoomOut()}
-              onFit={handleFitView}
-              zoomInDisabledReason={zoom >= MAX_ZOOM - 0.001 ? CANVAS_DOCK_COPY.zoomInMax : null}
-              zoomOutDisabledReason={zoom <= MIN_ZOOM + 0.001 ? CANVAS_DOCK_COPY.zoomOutMin : null}
-            />
+            <DockZoom onFit={handleFitView} />
             {showsMinimap(canvasWidth) ? <CanvasMinimap /> : null}
           </CanvasDock>
         </ReactFlow>

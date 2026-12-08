@@ -6,10 +6,11 @@ import { createEmptyBlueprint, computeSemanticDiff, normalizeBlueprintState } fr
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CANVAS_DOCK_COPY, CONNECT_COPY } from "../src/copy/canvas.ts";
-import { COMPARE_COPY, MORE_COPY } from "../src/copy/workflows.ts";
+import { CANVAS_EDIT_COPY, COMPARE_COPY, MORE_COPY } from "../src/copy/workflows.ts";
 import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
-import { moveNeighbour, readingOrder, swappedLayout } from "../src/pages/workflows/step-order.ts";
+import { clearOverlaps, moveNeighbour, readingOrder, swappedLayout } from "../src/pages/workflows/step-order.ts";
 import { useStudioStore } from "../src/store.ts";
+import { Toaster } from "../src/ui/toast.tsx";
 import { applyStudioOps } from "../src/types.ts";
 import type { BlueprintState, WorkflowDefinition } from "../src/types.ts";
 import { chooseMore, openMore } from "./top-bar-helpers.ts";
@@ -39,9 +40,9 @@ interface Sent {
   body: Record<string, unknown> | null;
 }
 
-function serve(options: { stale?: boolean } = {}): Sent[] {
+function serve(options: { stale?: boolean; state?: BlueprintState } = {}): Sent[] {
   const sent: Sent[] = [];
-  let state = structuredClone(BLUEPRINT);
+  let state = structuredClone(options.state ?? BLUEPRINT);
   let revision = 3;
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -100,6 +101,38 @@ describe("step order (reading order)", () => {
     });
   });
 
+  it("groups steps into rows before reading each row left to right, whatever order the steps come in", () => {
+    const at = { A: { x: 200, y: 30 }, B: { x: 300, y: 15 }, C: { x: 400, y: 0 } };
+    // C starts the first row; B is within the tolerance of C, A (30 below C) starts the next row.
+    const expected = ["B", "C", "A"];
+    for (const ids of [
+      ["A", "B", "C"],
+      ["A", "C", "B"],
+      ["B", "A", "C"],
+      ["B", "C", "A"],
+      ["C", "A", "B"],
+      ["C", "B", "A"],
+    ]) {
+      expect(readingOrder(ids, at)).toEqual(expected);
+    }
+  });
+
+  it("nudges a swapped card clear of the card it lands on, keeping the swap's order", () => {
+    // A tall card (a) swaps with a short one (b) above a third card (c): at b's place it would cover c.
+    const layout = { a: { x: 0, y: 200 }, b: { x: 0, y: 0 }, c: { x: 0, y: 100 } };
+    const swapped = swappedLayout(layout, "a", "b");
+    const sizes = { a: { width: 200, height: 160 }, b: { width: 200, height: 60 }, c: { width: 200, height: 60 } };
+    const next = clearOverlaps(swapped, ["a", "b"], sizes);
+    expect(next.a).toEqual({ x: 0, y: 0 });
+    // c moves below a, and b below c: nothing overlaps, and the reading order is a, c, b.
+    expect(next.c!.y).toBeGreaterThanOrEqual(160);
+    expect(next.b!.y).toBeGreaterThanOrEqual(next.c!.y + 60);
+    expect(readingOrder(["a", "b", "c"], next)).toEqual(["a", "c", "b"]);
+    // Cards without a size keep their place; cards that don't overlap are left alone.
+    expect(clearOverlaps(layout, ["a"], {})).toEqual(layout);
+    expect(clearOverlaps({ a: { x: 0, y: 0 }, b: { x: 300, y: 0 } }, ["a"], { a: sizes.a, b: sizes.b })).toEqual({ a: { x: 0, y: 0 }, b: { x: 300, y: 0 } });
+  });
+
   it("renders the steps in reading order, so Tab follows the canvas", async () => {
     serve();
     signIn("owner", {
@@ -154,6 +187,40 @@ describe("step order (reading order)", () => {
     await chooseMore("more-move-up");
     expect((await screen.findByTestId("more-error")).textContent).toContain(MORE_COPY.moveStale);
   });
+
+  it("a viewer can't move a step: both moves give the role's reason and nothing is sent", async () => {
+    const sent = serve();
+    signIn("viewer", { selection: { kind: "node", id: "call", workflowId: "wf-billing" } });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    const menu = await openMore();
+    for (const id of ["more-move-up", "more-move-down"]) {
+      expect(within(menu).getByTestId(id).getAttribute("aria-disabled")).toBe("true");
+      expect(within(menu).getByTestId(id).textContent).toMatch(/viewer/i);
+    }
+    fireEvent.click(within(menu).getByTestId("more-move-down"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(writes(sent)).toHaveLength(0);
+  });
+
+  it("under a lock (comparing versions) both moves give the lock's reason and nothing is sent", async () => {
+    const sent = serve();
+    const normal = normalizeBlueprintState(BLUEPRINT as Parameters<typeof normalizeBlueprintState>[0]);
+    signIn("owner", {
+      selection: { kind: "node", id: "call", workflowId: "wf-billing" },
+      canvasVisualDiff: { fromRev: 2, toRev: 3, diff: computeSemanticDiff(normal, normal), fromState: BLUEPRINT, toState: BLUEPRINT },
+    });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    const menu = await openMore();
+    for (const id of ["more-move-up", "more-move-down"]) {
+      expect(within(menu).getByTestId(id).getAttribute("aria-disabled")).toBe("true");
+      expect(within(menu).getByTestId(id).textContent).toContain(COMPARE_COPY.readOnly);
+    }
+    fireEvent.click(within(menu).getByTestId("more-move-down"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(writes(sent)).toHaveLength(0);
+  });
 });
 
 describe("'Connect to…'", () => {
@@ -195,6 +262,94 @@ describe("'Connect to…'", () => {
     expect(opsOf(writes(sent)[0]!)).toEqual([expect.objectContaining({ type: "disconnect_edge", edgeId: "e1" })]);
     await waitFor(() => expect(within(dialog).queryByTestId("connect-wire-e1")).toBeNull());
     expect(within(dialog).getByText(CONNECT_COPY.noWires)).toBeTruthy();
+    // Said inside the dialog.
+    expect(within(dialog).getByRole("status").textContent).toBe(CONNECT_COPY.removed("Call the bank"));
+  });
+
+  it("says why a step can't take the wire in the steps' names, never ids", async () => {
+    serve();
+    // call -> split already; from split, the bank step would make a loop.
+    const looped = { ...structuredClone(BLUEPRINT), workflows: [{ ...BILLING, edges: [...BILLING.edges, { id: "e2", source: "call", target: "split" }] }] };
+    signIn("owner", { projectState: looped });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    const split = await screen.findByTestId("canvas-node-split");
+    fireEvent.keyDown(split, { key: "c" });
+    const dialog = await screen.findByRole("dialog");
+    const reason = within(dialog).getByTestId("connect-to-incompatible-reason-call-in").textContent;
+    expect(reason).toBe(CONNECT_COPY.cantCycle("Split the amount", "Call the bank"));
+    cleanup();
+    serve();
+    signIn();
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    const trigger = await screen.findByTestId("canvas-node-trigger");
+    fireEvent.keyDown(trigger, { key: "c" });
+    const again = await screen.findByRole("dialog");
+    expect(within(again).getByTestId("connect-to-incompatible-reason-call-in").textContent).toBe(CONNECT_COPY.cantDuplicate("Start", "Call the bank"));
+    for (const el of within(again).queryAllByTestId(/connect-to-incompatible-reason-/)) {
+      expect(el.textContent).not.toMatch(/\btrigger\b|\bcall\b|\bsplit\b|\.in\b|\.out\b|DAG/);
+      expect(el.textContent!.trim().endsWith(".")).toBe(true);
+    }
+  });
+
+  it("a stale connect stays in the dialog and says so there; nothing is wired", async () => {
+    const sent = serve({ stale: true });
+    signIn();
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    const trigger = await screen.findByTestId("canvas-node-trigger");
+    fireEvent.keyDown(trigger, { key: "c" });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByTestId("connect-to-option-split-in"));
+    await waitFor(() => expect(writes(sent)).toHaveLength(1));
+    const alert = await within(screen.getByRole("dialog")).findByRole("alert");
+    expect(alert.textContent).toBe(CONNECT_COPY.stale);
+    expect(screen.queryByTestId("more-error")).toBeNull();
+  });
+
+  it("a stale Remove keeps the wire and says so inside the dialog", async () => {
+    const sent = serve({ stale: true });
+    signIn();
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    const trigger = await screen.findByTestId("canvas-node-trigger");
+    fireEvent.keyDown(trigger, { key: "c" });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByTestId("connect-wire-remove-e1"));
+    await waitFor(() => expect(writes(sent)).toHaveLength(1));
+    const alert = await within(screen.getByRole("dialog")).findByRole("alert");
+    expect(alert.textContent).toBe(CONNECT_COPY.stale);
+    expect(within(screen.getByRole("dialog")).getByTestId("connect-wire-e1")).toBeTruthy();
+  });
+});
+
+describe("the delete toast", () => {
+  it("offers Undo only while the delete is the latest change, and not while a change is saving", async () => {
+    serve();
+    signIn("owner", { selection: { kind: "node", id: "split", workflowId: "wf-billing" } });
+    render(
+      <>
+        <WorkflowsPage workflowId="wf-billing" />
+        <Toaster />
+      </>,
+    );
+    const split = await screen.findByTestId("canvas-node-split");
+    fireEvent.keyDown(split, { key: "Delete" });
+    const undo = await screen.findByTestId("canvas-undo-toast-button");
+    expect(screen.getByTestId("canvas-undo-toast").textContent).toContain(CANVAS_EDIT_COPY.deleted(["Split the amount"]));
+    useStudioStore.setState({ isMutating: true });
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("canvas-undo-toast-button").hasAttribute("disabled") ||
+          screen.getByTestId("canvas-undo-toast-button").getAttribute("aria-disabled") === "true",
+      ).toBe(true),
+    );
+    useStudioStore.setState({ isMutating: false });
+    expect(undo).toBeTruthy();
+    // Another change lands on top (a wire removed from 'Connect to…'): the delete's Undo goes.
+    const trigger = screen.getByTestId("canvas-node-trigger");
+    fireEvent.keyDown(trigger, { key: "c" });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByTestId("connect-wire-remove-e1"));
+    await waitFor(() => expect(screen.queryByText(CANVAS_EDIT_COPY.deleted(["Split the amount"]))).toBeNull());
+    expect(screen.getAllByTestId("canvas-undo-toast-button")).toHaveLength(1);
   });
 });
 
@@ -240,6 +395,51 @@ describe("shortcuts under a lock, for a viewer, and while typing", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(writes(sent)).toHaveLength(0);
     expect(screen.getByTestId("canvas-node-call")).toBeTruthy();
+  });
+
+  it("Delete does nothing inside the step picker, a popover, a menu or a dialog", async () => {
+    const sent = serve();
+    signIn("owner", { selection: { kind: "node", id: "call", workflowId: "wf-billing" } });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    // The picker's and a popover's layers.
+    for (const slot of ["step-picker", "popover"]) {
+      const layer = document.createElement("div");
+      layer.dataset.slot = slot;
+      const inner = document.createElement("button");
+      layer.append(inner);
+      document.body.append(layer);
+      fireEvent.keyDown(inner, { key: "Delete" });
+      fireEvent.keyDown(inner, { key: "f" });
+      layer.remove();
+    }
+    // The More menu.
+    const menu = await openMore();
+    fireEvent.keyDown(menu, { key: "Delete" });
+    fireEvent.keyDown(menu, { key: "Escape" });
+    // The 'Connect to…' dialog.
+    const call = screen.getByTestId("canvas-node-call");
+    fireEvent.keyDown(call, { key: "c" });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.keyDown(within(dialog).getByTestId("keyboard-connect-to-close"), { key: "Delete" });
+    fireEvent.keyDown(within(dialog).getByTestId("keyboard-connect-to-close"), { key: "Backspace" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(writes(sent)).toHaveLength(0);
+    expect(screen.getByTestId("canvas-node-call")).toBeTruthy();
+  });
+
+  it("Delete does nothing in a contenteditable field", async () => {
+    const sent = serve();
+    signIn("owner", { selection: { kind: "node", id: "call", workflowId: "wf-billing" } });
+    render(<WorkflowsPage workflowId="wf-billing" />);
+    await screen.findByTestId("canvas-node-call");
+    const field = document.createElement("div");
+    field.setAttribute("contenteditable", "plaintext-only");
+    document.querySelector("[data-testid=canvas-dock]")!.append(field);
+    fireEvent.keyDown(field, { key: "Delete" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(writes(sent)).toHaveLength(0);
+    field.remove();
   });
 });
 
