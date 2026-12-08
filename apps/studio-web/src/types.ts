@@ -1749,7 +1749,7 @@ export function validateBrickSettingValue(
   }
 }
 
-export type PaletteCategory = "triggers" | "brick-actions" | "integrations" | "logic" | "data" | "http";
+type PaletteCategory = "triggers" | "brick-actions" | "integrations" | "logic" | "data" | "http";
 
 export interface PaletteNodeItem {
   type: string;

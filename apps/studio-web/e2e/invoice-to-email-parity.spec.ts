@@ -6,6 +6,7 @@ import type { BlueprintState } from "@tangebricks/blueprint";
 import { computeBuildHash } from "../../studio-api/src/index.ts";
 import { e2eProjectToken } from "./project-token.ts";
 import { chooseSavedSecret, chooseSetting, fillSetting, insertPill, pills, saveStep, selectStep } from "./inspector-helpers.ts";
+import { addStep, chooseTrigger } from "./canvas-helpers.ts";
 import { newProject } from "./shell-helpers.ts";
 
 test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proof (Real Backend)", () => {
@@ -125,22 +126,17 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await page.getByTestId("create-workflow-confirm").click();
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-invoice-paid-email");
 
-    const trigNodeId = "node-brick-event-1";
+    // Story 9.6: the trigger is the event dynamic-entities declares (Entity Record Created), from 'Choose a trigger';
+    // each later step is added at the '+' under the output it follows (the If's 'yes' for Format Template), connected.
+    const trigNodeId = "trigger";
     const ifNodeId = "node-if-2";
     const formatNodeId = "node-format-template-3";
     const emailNodeId = "node-omnichannel-outbound-send-message-4";
 
-    await page.getByTestId("palette-add-node-core.brick_event").click();
-    await expect(page.getByTestId(`canvas-node-${trigNodeId}`)).toBeVisible();
-
-    await page.getByTestId("palette-add-node-core.if").click();
-    await expect(page.getByTestId(`canvas-node-${ifNodeId}`)).toBeVisible();
-
-    await page.getByTestId("palette-add-node-core.format_template").click();
-    await expect(page.getByTestId(`canvas-node-${formatNodeId}`)).toBeVisible();
-
-    await page.getByTestId("palette-add-node-omnichannel-outbound.send_message").click();
-    await expect(page.getByTestId(`canvas-node-${emailNodeId}`)).toBeVisible();
+    await chooseTrigger(page, "event", "dynamic-entities.record_created");
+    await addStep(page, trigNodeId, "core.if", { id: ifNodeId });
+    await addStep(page, ifNodeId, "core.format_template", { output: "true", id: formatNodeId });
+    await addStep(page, formatNodeId, "omnichannel-outbound.send_message", { id: emailNodeId });
 
     // Configure Trigger node: bind to `invoices` entity
     await selectStep(page, trigNodeId);
@@ -149,23 +145,6 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("dynamic-port-out-col-status")).toHaveText("status: string");
     await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toHaveText("customer_email: string");
     await saveStep(page);
-
-    // Connect wires: trigNodeId::out -> ifNodeId::in, ifNodeId::true -> formatNodeId::in, formatNodeId::out -> emailNodeId::in
-    const wireSource = page.getByTestId("wire-source-select");
-    const wireTarget = page.getByTestId("wire-target-select");
-    const wireConnectBtn = page.getByTestId("wire-connect-button");
-
-    await wireSource.selectOption(`${trigNodeId}::out`);
-    await wireTarget.selectOption(`${ifNodeId}::in`);
-    await wireConnectBtn.click();
-
-    await wireSource.selectOption(`${ifNodeId}::true`);
-    await wireTarget.selectOption(`${formatNodeId}::in`);
-    await wireConnectBtn.click();
-
-    await wireSource.selectOption(`${formatNodeId}::out`);
-    await wireTarget.selectOption(`${emailNodeId}::in`);
-    await wireConnectBtn.click();
 
     // Configure `ifNodeId` via Data-Pill Picker (zero typed '{{' characters): status == "paid"
     await selectStep(page, ifNodeId);
@@ -355,16 +334,15 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
           workflow: {
             id: "wf-invoice-paid-email",
             name: "invoice-paid-email",
-            trigger: { kind: "manual" },
+            trigger: { kind: "event", event: "dynamic-entities.record_created" },
             nodes: [
               {
                 id: trigNodeId,
-                type: "core.brick_event",
-                label: "Brick Event Trigger",
-                data: {
-                  entity: "invoices",
-                  event: "invoices.record_created",
-                },
+                type: "dynamic-entities.record_created",
+                label: "Entity Record Created",
+                data: { entity: "invoices" },
+                // 'Choose a trigger' (story 9.5) places the trigger step at the canvas's first spot
+                position: { x: 48, y: 48 },
               },
               {
                 id: ifNodeId,

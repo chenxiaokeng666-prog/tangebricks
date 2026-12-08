@@ -1,13 +1,16 @@
 // Story 9.3: helpers for the canvas's step Inspector (src/pages/workflows/inspector.tsx): select a step, edit a
 // setting by its key (text, a pill from earlier steps, a choice), Save, and read the saved settings back.
 import { expect, type Locator, type Page } from "@playwright/test";
+import { bringIntoView } from "./canvas-helpers.ts";
 
 export function inspector(page: Page): Locator {
   return page.locator('[data-slot="inspector"]');
 }
 
 export async function selectStep(page: Page, nodeId: string): Promise<void> {
-  await page.getByTestId(`canvas-node-${nodeId}`).click();
+  const card = page.getByTestId(`canvas-node-${nodeId}`);
+  await bringIntoView(page, card);
+  await card.click();
   await expect(page.getByTestId("step-inspector")).toHaveAttribute("data-step", nodeId);
 }
 

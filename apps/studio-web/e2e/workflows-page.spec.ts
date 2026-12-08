@@ -4,10 +4,12 @@
 // the parts this story built: the header and the step cards. Story 9.4: renaming the workflow from the switcher is one
 // rename_workflow revision, undone with one Ctrl+Z; a viewer's Rename workflow is disabled with the reason. Story 9.5:
 // a new workflow opens on 'Choose a trigger'; an event trigger comes from a brick's declared events; picking and
-// changing the trigger are one revision each, and one Ctrl+Z undoes a change.
+// changing the trigger are one revision each, and one Ctrl+Z undoes a change. Story 9.6: steps are added at the '+'
+// with the step picker, from the keyboard; an off brick's step says 'Turn on first'; an app step connects inline.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { addStep, chooseTrigger } from "./canvas-helpers.ts";
 import { currentProject, newProject, pickWorkflow } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
@@ -42,12 +44,8 @@ test.describe("Workflows page (story 9.1)", () => {
 
     await newWorkflow(page, "Order Intake");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
-    await page.getByTestId("palette-search-input").fill("webhook");
-    await page.getByTestId("palette-add-node-core.webhook").click();
-    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
-    await page.getByTestId("palette-search-input").fill("");
-    await page.getByTestId("palette-add-node-core.math").click();
-    await expect(page.getByTestId("canvas-node-node-math-2")).toBeVisible();
+    await chooseTrigger(page, "webhook");
+    await addStep(page, "trigger", "core.math", { id: "node-math-2" });
     await newWorkflow(page, "Refunds");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-refunds");
 
@@ -91,7 +89,7 @@ test.describe("Workflows page (story 9.1)", () => {
     expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
     expect(await measureTells(page, "[data-testid=workflow-bar]")).toEqual([]);
     expect(await measureTells(page, "[data-testid=canvas-node-node-math-2]")).toEqual([]);
-    expect(await measureTells(page, "[data-testid=canvas-node-node-webhook-1]")).toEqual([]);
+    expect(await measureTells(page, "[data-testid=canvas-node-trigger]")).toEqual([]);
 
     // The switcher moves between workflows and the URL follows.
     await pickWorkflow(page, "wf-refunds");
@@ -107,9 +105,7 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.getByTestId("sidebar-item-workflows").click();
     await newWorkflow(page, "Order Intake");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
-    await page.getByTestId("palette-search-input").fill("webhook");
-    await page.getByTestId("palette-add-node-core.webhook").click();
-    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+    await chooseTrigger(page, "webhook");
 
     const before = await revision(page);
     await page.getByTestId("workflow-switcher").click();
@@ -125,7 +121,7 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(page.getByTestId("workflow-switcher")).toContainText("Paid orders");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
     expect(new URL(page.url()).pathname).toBe(`/p/${project}/workflows/wf-order-intake`);
-    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-trigger")).toBeVisible();
     await expect(page.getByTestId("workflow-save-state")).toHaveAttribute("data-state", "saved");
 
     const axe = await new AxeBuilder({ page }).include("[data-testid=workflow-bar]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
@@ -136,7 +132,7 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 2}`);
     await expect(page.getByTestId("workflow-switcher")).toContainText("Order Intake");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
-    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-trigger")).toBeVisible();
   });
 
   test("story 9.5: a new workflow chooses a trigger (an event a brick declares) in one revision; a change undoes with one Ctrl+Z", async ({ page }) => {
@@ -193,6 +189,116 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.getByTestId("workflow-new").click();
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-workflow-2");
     await expect(page.getByTestId("choose-a-trigger")).toBeVisible();
+  });
+
+  test("story 9.6: adds an If after the trigger and a step on its yes output with the keyboard, marks an off brick's step, connects an app inline, and has no palette", async ({
+    page,
+  }) => {
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    const project = await currentProject(page);
+    await page.getByTestId("sidebar-item-workflows").click();
+    await page.getByTestId("workflows-empty").getByRole("button", { name: "New workflow" }).click();
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-workflow-1");
+    await chooseTrigger(page, "webhook");
+    await expect(page.getByTestId("workflow-save-state")).toHaveAttribute("data-state", "saved");
+
+    // The permanent palette and its drag-and-drop are gone.
+    await expect(page.getByTestId("workflow-node-palette")).toHaveCount(0);
+    await expect(page.getByTestId("toggle-palette-button")).toHaveCount(0);
+
+    // Keyboard only: the trigger's card, Tab to its '+', Enter opens the picker with the search focused; Enter adds the
+    // first match, connected to that output, as one revision, and focus lands on the new step.
+    const r0 = await revision(page);
+    await page.getByTestId("canvas-node-trigger").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("step-add-trigger-out")).toBeFocused();
+    await page.keyboard.press("Enter");
+    const picker = page.getByTestId("step-picker");
+    await expect(picker.getByTestId("step-picker-search")).toBeFocused();
+    await expect(picker.getByTestId("step-picker-group-logic")).toBeVisible();
+    await expect(picker.getByTestId("step-picker-item-core.webhook")).toHaveCount(0);
+    await page.keyboard.type("if condition");
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 1}`);
+    await expect(page.getByTestId("canvas-node-node-if-2")).toBeFocused();
+    await expect(page.getByTestId("rf__edge-e-trigger-out-node-if-2-in")).toHaveCount(1);
+
+    // Tab reaches the '+' under each of the If's outputs (result, yes, no); the step added there hangs off that branch, which keeps its label.
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("step-add-node-if-2-out")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("step-add-node-if-2-true")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(picker.getByTestId("step-picker-search")).toBeFocused();
+    await page.keyboard.type("format template");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 2}`);
+    await expect(page.getByTestId("canvas-node-node-format-template-3")).toBeFocused();
+    await expect(page.getByTestId("rf__edge-e-node-if-2-true-node-format-template-3-in")).toHaveCount(1);
+    await expect(page.getByTestId("step-output-label-node-if-2-true")).toHaveText("yes");
+
+    // The picker passes axe and the tells check.
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(picker).toBeVisible();
+    const axe = await new AxeBuilder({ page }).include("[data-testid=step-picker]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-testid=step-picker]")).toEqual([]);
+    expect(await measureTells(page, "[data-testid=canvas-node-node-if-2]")).toEqual([]);
+
+    // An app step with no connection asks for its key in the picker; Connect saves it and binds it to the new step.
+    // (The tells check moved focus through the picker's controls; back to the search.)
+    await picker.getByTestId("step-picker-search").focus();
+    await page.keyboard.type("slack post message");
+    await page.keyboard.press("Enter");
+    const connect = page.getByTestId("step-picker-connect");
+    await expect(connect).toContainText("Connect Slack");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 3}`);
+    await expect(page.getByTestId("step-picker-connect-value")).toBeFocused();
+    const connectAxe = await new AxeBuilder({ page }).include("[data-testid=step-picker]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(connectAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    await page.keyboard.type("placeholder-slack-key");
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(0);
+    const slackId = "node-int-slack-chat-postmessage-4";
+    const slackStep = page.getByTestId(`canvas-node-${slackId}`);
+    await expect(slackStep).toBeVisible();
+    // The key is sealed under a handle of this step (never over another key) and bound to it in its own revision.
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 4}`);
+    const slackBindings = () =>
+      page.evaluate((stepId) => {
+        const store = (window as unknown as { __STUDIO_STORE__?: { getState: () => { projectState: { secretRefs: Array<Record<string, string>> } | null } } })
+          .__STUDIO_STORE__;
+        return (store?.getState().projectState?.secretRefs ?? []).filter((r) => r.targetId === stepId).map((r) => `${r.secretName}=${r.ref}`);
+      }, slackId);
+    expect(await slackBindings()).toEqual([`AUTHORIZATION_BEARER=sec_wf_workflow_1_node_int_slack_chat_postmessage_4_key`]);
+
+    const slackEdge = page.getByTestId(`rf__edge-e-node-format-template-3-out-${slackId}-in`);
+    await expect(slackEdge).toHaveCount(1);
+    // One Ctrl+Z undoes the binding (no binding left behind); the next one undoes the add: the step and its edge go.
+    await page.locator("body").click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 5}`);
+    await expect.poll(slackBindings).toEqual([]);
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 6}`);
+    await expect(slackStep).toHaveCount(0);
+    await expect(slackEdge).toHaveCount(0);
+
+    // A step from a brick that is off says 'Turn on first', with the reason and a link to the brick on Bricks.
+    await page.getByTestId("step-add-node-format-template-3-out").click();
+    await expect(picker.getByTestId("step-picker-search")).toBeFocused();
+    await page.keyboard.type("credit wallet debit");
+    await expect(picker.getByTestId("step-picker-item-credit-wallet.debit")).toContainText("Turn on first");
+    await expect(picker.getByTestId("step-picker-off")).toContainText("is off. Turn it on to use this step");
+    await expect(picker.getByTestId("step-picker-turn-on-credit-wallet")).toHaveAttribute("href", `/p/${project}/bricks/credit-wallet`);
+    const r4 = await revision(page);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/bricks/credit-wallet`);
+    expect(await revision(page)).toBe(r4);
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {

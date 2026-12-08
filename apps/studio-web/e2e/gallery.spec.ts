@@ -686,6 +686,7 @@ test.describe("design gallery", () => {
         "multi-selected",
         "long",
         "rename",
+        "add-step",
       ]),
       ...states("canvas-bar", ["saved", "saving", "offline", "read-only"]),
     ]);
@@ -706,6 +707,25 @@ test.describe("design gallery", () => {
       JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
     ).toEqual([]);
     expect(await measureTells(page, "[data-testid=gallery-canvas]")).toEqual([]);
+
+    // Story 9.6: the '+' opens the step picker: search, groups, an off brick's mark and reason, the key hints.
+    await page.getByTestId("step-add-gallery-add-step-true").click();
+    const picker = page.getByTestId("gallery-step-picker");
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(picker.getByTestId("gallery-step-picker-off")).toContainText("Feature flags is off");
+    const pickerAxe = await new AxeBuilder({ page })
+      .include("[data-testid=gallery-step-picker]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(pickerAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-testid=gallery-step-picker]")).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByTestId("step-add-gallery-add-step-true")).toBeFocused();
   });
 
   // Story 10.1: the brick card and the filter chip, each in every state.

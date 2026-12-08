@@ -99,3 +99,33 @@ export const TRIGGER_CHOOSER_COPY = {
   duringReplay: "Exit the replay to change the trigger.",
   duringCompare: "Exit compare to change the trigger.",
 } as const;
+
+// Story 9.6 (EXPERIENCE.md Workflows; component-specs 18; the epic's 2026-12-07 decisions): the step picker at the '+'
+// under an output. A step from a brick that is off says 'Turn on first' and links to the brick on Bricks (the turn-on
+// sheet comes with story 9.11); an app step with no connection asks for its key in place.
+export const STEP_PICKER_COPY = {
+  label: (step: string, output?: string) => (output ? `Add a step after ${step}: ${output}` : `Add a step after ${step}`),
+  search: "Search steps",
+  searchLabel: "Steps",
+  empty: (query: string) => `No step matches “${query}”. Try another word, such as if, email or http.`,
+  groups: {
+    logic: "Logic",
+    data: "Data",
+    bricks: "Your bricks",
+    apps: "Apps",
+  },
+  hints: { move: "move", add: "add", close: "close" },
+  offMark: "Turn on first",
+  offReason: (brick: string) => `${brick} is off. Turn it on to use this step; it adds the brick's steps, tables and routes.`,
+  offAction: (brick: string) => `Turn on ${brick} on Bricks`,
+  summary: (step: string, after: string) => `Add ${step} after ${after}`,
+  cantConnect: (step: string, reason: string) => `${step} can't follow this output. ${reason}`,
+  stale: "This workflow changed. Pick the step again.",
+  connectTitle: (app: string) => `Connect ${app}`,
+  connectBody: (app: string, step: string) => `${step} was added. It needs a ${app} key to run: paste one to save it as a secret and use it for this step.`,
+  connectField: (app: string) => `${app} key`,
+  connectHelper: "Saved encrypted. Studio never shows it again.",
+  connectEmpty: (app: string) => `Paste a ${app} key, or skip and connect it later from the step's settings.`,
+  connect: "Connect",
+  connectSkip: "Skip for now",
+} as const;

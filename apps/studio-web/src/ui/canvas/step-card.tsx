@@ -6,6 +6,7 @@ import { STEP_CARD_COPY } from "../../copy/canvas.ts";
 import { FOCUS_RING, HOVER_MOTION, cn } from "../lib/utils.ts";
 import { StatusDot } from "../tag.tsx";
 import type { Status } from "../tag.tsx";
+import { AddStepButton } from "./step-picker.tsx";
 
 // Step card (component-specs 17; DESIGN.md Components, Step card; story 9.1). A canvas step: the kind line, the icon
 // tile and the name (renamed in place on double-click or F2), a one-line settings summary in a sunk mono well, and a
@@ -69,6 +70,17 @@ export interface StepCardProps {
   reducedMotion?: boolean;
   /** Present when the name may change: called with the new, trimmed, changed name. */
   onRename?: (name: string) => void;
+  /**
+   * Story 9.6: a '+' under each output opens the step picker for that output. Absent when steps can't be added (a
+   * viewer, a replay, compare). `always` shows it without hover or focus (the last step); `openPort` is the output whose
+   * picker is open.
+   */
+  addStep?: {
+    label: (output: StepCardOutput) => string;
+    always: boolean;
+    openPort?: string | null;
+    onOpen: (portId: string, button: HTMLButtonElement) => void;
+  };
   /** Draws a port; defaults to a plain dot. */
   renderPort?: (port: StepCardPort) => ReactNode;
   /** The card's own handlers and labels (click, keys, aria-label); the card adds its rename keys first. */
@@ -164,6 +176,7 @@ export function StepCard({
   multiSelected = false,
   reducedMotion = false,
   onRename,
+  addStep,
   renderPort,
   rootProps,
 }: StepCardProps) {
@@ -215,7 +228,7 @@ export function StepCard({
         if (canRename && (e.target as HTMLElement).closest("[data-slot='step-name']")) setEditing(true);
       }}
       className={cn(
-        "relative w-60 rounded-md px-3 pt-2.5 pb-3 select-none",
+        "group/step relative w-60 rounded-md px-3 pt-2.5 pb-3 select-none",
         selected ? "elev-lit" : "elev-2",
         !selected && multiSelected && "ring-2 ring-border-4",
         !selected && !multiSelected && "hover:brightness-125",
@@ -318,6 +331,20 @@ export function StepCard({
           </span>
         ) : null,
       )}
+      {addStep
+        ? outputs.map((output, index) => (
+            <AddStepButton
+              key={`add-${output.id}`}
+              label={addStep.label(output)}
+              always={addStep.always}
+              open={addStep.openPort === output.id}
+              onOpen={(button) => addStep.onOpen(output.id, button)}
+              testId={`step-add-${stepId}-${output.id}`}
+              style={{ left: portOffset(index, outputs.length) }}
+              className={cn("absolute top-full -translate-x-1/2", output.label ? "mt-9" : "mt-3")}
+            />
+          ))
+        : null}
     </div>
   );
 }

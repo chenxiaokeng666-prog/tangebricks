@@ -1,10 +1,24 @@
-import { FlowArrowIcon, GitForkIcon, HandTapIcon, LightningIcon, PaperPlaneTiltIcon, ShuffleIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
+import {
+  CoinsIcon,
+  FlagIcon,
+  FlowArrowIcon,
+  FunnelIcon,
+  GitForkIcon,
+  HandTapIcon,
+  HourglassIcon,
+  LightningIcon,
+  PaperPlaneTiltIcon,
+  ShuffleIcon,
+  WebhooksLogoIcon,
+} from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { CanvasBar, CanvasBarDivider, CanvasBarFact, CanvasReadOnly, CanvasSaveStatus, CanvasSwitcher } from "../../ui/canvas/canvas-bar.tsx";
 import type { CanvasSaveState } from "../../ui/canvas/canvas-bar.tsx";
 import { StepCard } from "../../ui/canvas/step-card.tsx";
 import type { StepCardProps } from "../../ui/canvas/step-card.tsx";
+import { StepPicker } from "../../ui/canvas/step-picker.tsx";
+import type { StepPickerGroup } from "../../ui/canvas/step-picker.tsx";
 
 // Story 9.1: the canvas components of src/ui/canvas (component-specs 17; DESIGN.md Step card, canvas toolbars), each in
 // every state. Every cell carries `data-testid="gallery-canvas-<component>-<state>"` and `data-canvas-gallery-cell`, which
@@ -39,6 +53,78 @@ const BRANCH = {
 function RenameDemo() {
   const [name, setName] = useState("Pick the invoice title");
   return <StepCard stepId="gallery-rename" {...BASE} kind="Data" icon={ShuffleIcon} name={name} summary="path: title" onRename={setName} />;
+}
+
+/** Story 9.6: a step with its '+' always shown (the last step), opening the step picker. */
+const PICKER_GROUPS: StepPickerGroup[] = [
+  {
+    id: "logic",
+    heading: "Logic",
+    rows: [
+      { id: "wait", name: "Wait", line: "Pause before the next step.", icon: HourglassIcon },
+      { id: "filter", name: "Filter", line: "Keep only items that match.", icon: FunnelIcon },
+    ],
+  },
+  {
+    id: "bricks",
+    heading: "Your bricks",
+    rows: [
+      { id: "add-credits", name: "Add credits", line: "Top up a user's wallet.", icon: CoinsIcon },
+      {
+        id: "check-flag",
+        name: "Check a feature flag",
+        line: "Branch on a flag's value.",
+        icon: FlagIcon,
+        off: {
+          mark: "Turn on first",
+          reason: "Feature flags is off. Turn it on to use this step; it adds the brick's steps, tables and routes.",
+          action: <span className="text-text-primary">Turn on Feature flags on Bricks</span>,
+        },
+      },
+    ],
+  },
+];
+
+function PickerDemo() {
+  const [open, setOpen] = useState<{ port: string; anchor: HTMLButtonElement } | null>(null);
+  const [search, setSearch] = useState("");
+  const [active, setActive] = useState("wait");
+  const q = search.trim().toLowerCase();
+  const groups = PICKER_GROUPS.map((g) => ({ ...g, rows: g.rows.filter((r) => !q || r.name.toLowerCase().includes(q)) }));
+  return (
+    <div className="pb-12">
+      <StepCard
+        stepId="gallery-add-step"
+        {...BASE}
+        {...BRANCH}
+        addStep={{
+          always: true,
+          openPort: open?.port ?? null,
+          label: (output) => `Add a step after ${BASE.name}: ${output.label ?? ""}`,
+          onOpen: (port, anchor) => setOpen({ port, anchor }),
+        }}
+      />
+      <StepPicker
+        open={open !== null}
+        onOpenChange={(next) => {
+          if (!next) setOpen(null);
+        }}
+        anchor={open?.anchor ?? null}
+        label="Add a step after If balance is low"
+        search={search}
+        onSearchChange={setSearch}
+        searchLabel="Steps"
+        searchPlaceholder="Search steps"
+        groups={groups}
+        empty="No step matches. Try another word."
+        active={active}
+        onActiveChange={setActive}
+        onPick={() => setOpen(null)}
+        hints={{ move: "move", add: "add", close: "close" }}
+        testId="gallery-step-picker"
+      />
+    </div>
+  );
 }
 
 function SwitcherDemo({ state, readOnly }: { state: CanvasSaveState; readOnly?: boolean }) {
@@ -143,6 +229,9 @@ export function CanvasGallery() {
         </State>
         <State component="step-card" state="rename" label="Rename: double-click the name, or F2">
           <RenameDemo />
+        </State>
+        <State component="step-card" state="add-step" label="Add a step: the '+' under each output opens the step picker">
+          <PickerDemo />
         </State>
       </div>
 
