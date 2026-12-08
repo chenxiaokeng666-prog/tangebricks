@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { addStep, chooseTrigger } from "./canvas-helpers.ts";
 import { chooseSetting, fillSetting, insertPill, pills, saveStep, savedSettings, selectStep } from "./inspector-helpers.ts";
 import { currentProject, newProject, pickProject, pickWorkflow } from "./shell-helpers.ts";
 
@@ -58,19 +59,15 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await page.getByTestId("create-workflow-confirm").click();
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-invoice-paid-email-flow");
 
-    // 3. Add Brick Event Trigger, If Condition, and Format Template nodes from Palette
-    const trigNodeId = "node-brick-event-1";
+    // 3. Story 9.6: the trigger is the event dynamic-entities declares (Entity Record Created), from 'Choose a trigger';
+    // the If is added at the trigger's '+', and Format Template at the If's 'yes' '+', each connected as it is added.
+    const trigNodeId = "trigger";
     const ifNodeId = "node-if-2";
     const formatNodeId = "node-format-template-3";
 
-    await page.getByTestId("palette-add-node-core.brick_event").click();
-    await expect(page.getByTestId(`canvas-node-${trigNodeId}`)).toBeVisible();
-
-    await page.getByTestId("palette-add-node-core.if").click();
-    await expect(page.getByTestId(`canvas-node-${ifNodeId}`)).toBeVisible();
-
-    await page.getByTestId("palette-add-node-core.format_template").click();
-    await expect(page.getByTestId(`canvas-node-${formatNodeId}`)).toBeVisible();
+    await chooseTrigger(page, "event", "dynamic-entities.record_created");
+    await addStep(page, trigNodeId, "core.if", { id: ifNodeId });
+    await addStep(page, ifNodeId, "core.format_template", { output: "true", id: formatNodeId });
 
     // 4. Select Trigger node, bind it to `invoices` entity, verify dynamic `col-*` ports, and save
     await selectStep(page, trigNodeId);
@@ -80,19 +77,6 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await expect(page.getByTestId("dynamic-port-out-col-status")).toHaveText("status: string");
     await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toHaveText("customer_email: string");
     await saveStep(page);
-
-    // 5. Connect wires: trigNodeId::out -> ifNodeId::in, and ifNodeId::true -> formatNodeId::in
-    const wireSource = page.getByTestId("wire-source-select");
-    const wireTarget = page.getByTestId("wire-target-select");
-    const wireConnectBtn = page.getByTestId("wire-connect-button");
-
-    await wireSource.selectOption(`${trigNodeId}::out`);
-    await wireTarget.selectOption(`${ifNodeId}::in`);
-    await wireConnectBtn.click();
-
-    await wireSource.selectOption(`${ifNodeId}::true`);
-    await wireTarget.selectOption(`${formatNodeId}::in`);
-    await wireConnectBtn.click();
 
     // 6. Select `ifNodeId` and pick `status` from "Data from earlier steps" with ZERO typed '{{' expressions
     await selectStep(page, ifNodeId);

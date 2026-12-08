@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { addStep, chooseTrigger } from "./canvas-helpers.ts";
 import { fillSetting, saveStep, savedSettings, selectStep } from "./inspector-helpers.ts";
 import { e2eAgentOpsWithReview, e2eProjectToken } from "./project-token.ts";
 import { closeMenu, currentProject, newProject, openEnvironmentMenu, pickProject } from "./shell-helpers.ts";
@@ -62,39 +63,21 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await page.getByTestId("new-workflow-name-input").fill("Validation & Diff Flow");
     await page.getByTestId("create-workflow-confirm").click();
 
-    const trigNodeId = "node-webhook-1";
+    const trigNodeId = "trigger";
     const noopNodeId = "node-noop-2";
     const tplNodeId = "node-format-template-3";
     const httpNodeId = "node-http-request-4";
 
-    await page.getByTestId("palette-add-node-core.webhook").click();
-    await expect(page.getByTestId(`canvas-node-${trigNodeId}`)).toBeVisible();
+    // Story 9.6: the trigger comes from 'Choose a trigger'; each step is added at the '+' under the one before, and
+    // arrives connected to it: trigNodeId -> noopNodeId -> tplNodeId -> httpNodeId
+    await chooseTrigger(page, "webhook");
+    await addStep(page, trigNodeId, "core.noop", { search: "no-op", id: noopNodeId });
+    await addStep(page, noopNodeId, "core.format_template", { id: tplNodeId });
+    await addStep(page, tplNodeId, "core.http_request", { id: httpNodeId });
 
-    await page.getByTestId("palette-add-node-core.noop").click();
-    await expect(page.getByTestId(`canvas-node-${noopNodeId}`)).toBeVisible();
-
-    await page.getByTestId("palette-add-node-core.format_template").click();
-    await expect(page.getByTestId(`canvas-node-${tplNodeId}`)).toBeVisible();
-
-    await page.getByTestId("palette-add-node-core.http_request").click();
-    await expect(page.getByTestId(`canvas-node-${httpNodeId}`)).toBeVisible();
-
-    // Wire trigNodeId -> noopNodeId -> tplNodeId -> httpNodeId
     const wireSource = page.getByTestId("wire-source-select");
     const wireTarget = page.getByTestId("wire-target-select");
     const wireConnectBtn = page.getByTestId("wire-connect-button");
-
-    await wireSource.selectOption(`${trigNodeId}::out`);
-    await wireTarget.selectOption(`${noopNodeId}::in`);
-    await wireConnectBtn.click();
-
-    await wireSource.selectOption(`${noopNodeId}::out`);
-    await wireTarget.selectOption(`${tplNodeId}::in`);
-    await wireConnectBtn.click();
-
-    await wireSource.selectOption(`${tplNodeId}::out`);
-    await wireTarget.selectOption(`${httpNodeId}::in`);
-    await wireConnectBtn.click();
 
     // 2. Configure Format Template node to reference upstream `noopNodeId` (`{{steps.node-noop-2.output.out}}`) and save
     await selectStep(page, tplNodeId);

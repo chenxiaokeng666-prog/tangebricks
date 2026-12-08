@@ -84,24 +84,35 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await page.keyboard.press("Enter");
     await expect(wfNameInput).toBeHidden();
 
-    // 4. Add a Trigger node ("core.webhook") via Node Palette search + Enter
-    const paletteSearch = page.getByTestId("palette-search-input");
-    await paletteSearch.focus();
-    await page.keyboard.press("Control+a");
-    await page.keyboard.type("core.webhook");
+    // 4. Story 9.6: pick the trigger on the 'Choose a trigger' card with Enter
+    const webhookKind = page.getByTestId("trigger-chooser-kind-webhook");
+    await webhookKind.focus();
     await page.keyboard.press("Enter");
 
-    const triggerNode = page.getByTestId("canvas-node-node-webhook-1");
+    const triggerNode = page.getByTestId("canvas-node-trigger");
     await expect(triggerNode).toBeVisible();
 
-    // 5. Add an Action node ("core.http_request") via Node Palette search + Enter
-    await paletteSearch.focus();
-    await page.keyboard.press("Control+a");
-    await page.keyboard.type("core.http_request");
+    // 5. Add an Action node ("core.http_request") at the trigger's '+': Tab to it, Enter opens the step picker, type and
+    // Enter adds it, connected to the trigger
+    await triggerNode.focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("step-add-trigger-out")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("step-picker-search")).toBeFocused();
+    await page.keyboard.type("http request");
     await page.keyboard.press("Enter");
 
     const actionNode = page.getByTestId("canvas-node-node-http-request-2");
     await expect(actionNode).toBeVisible();
+    await expect(actionNode).toBeFocused();
+
+    // And a pass-through step after it, the same way (the step just added has focus, so Tab reaches its '+')
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("step-add-node-http-request-2-out")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("no-op pass");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("canvas-node-node-noop-3")).toBeFocused();
 
     // 6. Focus Trigger node on canvas, press 'C' to open "Connect to..." port menu
     await triggerNode.focus();
@@ -111,16 +122,16 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     const connectMenu = page.getByTestId("keyboard-connect-to-menu");
     await expect(connectMenu).toBeVisible();
 
-    // Verify incompatible port option is disabled and shows type-mismatch reason
-    const incompatibleOption = page.getByTestId("connect-to-option-node-http-request-2-strict_number");
+    // Verify the option that can't take this wire is disabled and says why: the HTTP step's input already has the
+    // trigger's wire (the '+' added it)
+    const incompatibleOption = page.getByTestId("connect-to-option-node-http-request-2-in");
     await expect(incompatibleOption).toBeDisabled();
     await expect(incompatibleOption).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByTestId("connect-to-incompatible-reason-node-http-request-2-strict_number")).toContainText(
-      /Cannot connect .* output to number input/i,
-    );
+    await expect(page.getByTestId("connect-to-incompatible-reason-node-http-request-2-in")).toContainText(/is already connected/i);
 
-    // Compatible port option is focused; press Enter to wire the edge
-    const compatibleOption = page.getByTestId("connect-to-option-node-http-request-2-in");
+    // The HTTP step's input is already wired to the trigger; the pass-through step's input is the compatible option,
+    // focused; press Enter to wire the edge
+    const compatibleOption = page.getByTestId("connect-to-option-node-noop-3-in");
     await expect(compatibleOption).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(connectMenu).toBeHidden();
@@ -177,7 +188,7 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     const outlineRegion = page.getByTestId("workflow-outline-region");
     await expect(outlineRegion).toBeVisible();
 
-    const outlineStep1 = page.getByTestId("workflow-outline-step-node-webhook-1");
+    const outlineStep1 = page.getByTestId("workflow-outline-step-trigger");
     const outlineStep2 = page.getByTestId("workflow-outline-step-node-http-request-2");
     await outlineStep1.focus();
     await expect(outlineStep1).toBeFocused();

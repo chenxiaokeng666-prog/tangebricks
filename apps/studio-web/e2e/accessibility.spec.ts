@@ -469,11 +469,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await page.getByTestId("sidebar-item-workflows").click();
     await expect(page.getByTestId("view-workflows")).toBeVisible();
 
-    const searchInput = page.getByTestId("palette-search-input");
-    await searchInput.focus();
+    // Story 9.6: the input in focus is the step picker's search, opened at the '+' under the Pick step.
+    await page.locator('[data-testid^="step-add-node-pick-"]').first().click();
+    const searchInput = page.getByTestId("step-picker-search");
     await expect(searchInput).toBeFocused();
 
-    // Trigger an incoming AI/MCP revision while focus is inside the palette search input
+    // Trigger an incoming AI/MCP revision while focus is inside the step picker's search
     await page.evaluate(() => {
       const store = (
         window as unknown as {

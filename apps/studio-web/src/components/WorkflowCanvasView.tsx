@@ -1,26 +1,44 @@
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import type { Connection, Edge } from "@xyflow/react";
+import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
-import { paletteIndex, stepFace } from "../pages/workflows/step-face.ts";
+import { STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
+import { describeError } from "../copy/errors.ts";
+import { paletteIndex, stepFace, stepIcon } from "../pages/workflows/step-face.ts";
+import {
+  addStepOps,
+  appOfStep,
+  appSavedKey,
+  bindStepKeyOp,
+  firstPickable,
+  newStepId,
+  newStepPosition,
+  stepPickerGroups,
+} from "../pages/workflows/step-picker.ts";
+import { stepSecretHandle, stepSecretName } from "../pages/workflows/step-settings.ts";
 import { STEP_NODE_TYPES } from "../ui/canvas/step-node.tsx";
+import { StepPicker } from "../ui/canvas/step-picker.tsx";
+import type { StepPickerGroup } from "../ui/canvas/step-picker.tsx";
+import { Button } from "../ui/button.tsx";
+import { Field } from "../ui/field.tsx";
+import { Input } from "../ui/input.tsx";
+import { Link } from "../ui/link.tsx";
 import type { StepNodeData, StepNodeType } from "../ui/canvas/step-node.tsx";
 import { useStudioStore } from "../store.ts";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
 import {
   DEFAULT_CATALOG,
-  computeBrickEnablePreview,
   computeStudioValidationIssues,
-  formatMaturityBadge,
   getCatalogNodeDefinition,
   getEffectiveNodePorts,
   getPaletteCatalogItems,
   isTriggerNodeType,
   validateWorkflowConnection,
 } from "../types.ts";
-import type { BlueprintState, BrickEnablePreview, PaletteCategory, PaletteNodeItem, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "../types.ts";
+import type { BlueprintState, PaletteNodeItem, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "../types.ts";
 
 // Ensure ResizeObserver and DOMMatrixReadOnly exist in jsdom test environments for @xyflow/react
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -274,7 +292,6 @@ interface InnerCanvasProps {
   workflow: WorkflowDefinition;
   layout?: Record<string, { x: number; y: number }>;
   isViewer: boolean;
-  onAddPaletteNodeAt: (item: PaletteNodeItem, coords?: { x: number; y: number }) => Promise<void>;
   paletteItems: PaletteNodeItem[];
   /** Story 9.1: the page's floating header, over the top of the canvas. */
   overlay?: ReactNode;
@@ -285,7 +302,7 @@ interface InnerCanvasProps {
 /** The fit a workflow opens at: Fit view's padding, at once (no glide from the default viewport). */
 const INITIAL_FIT = { padding: "6.5%" } as const;
 
-function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems, overlay, emptyCanvas }: InnerCanvasProps) {
+function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay, emptyCanvas }: InnerCanvasProps) {
   const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
   // AD-13: running a test follows the role helper (the canvas's edit gate comes in as `isViewer`).
   const runGate = useCan("run_tests");
@@ -664,6 +681,246 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     [isViewer, isReplayMode, workflowVisualDiff, isMutating, commitOps, workflow.id],
   );
 
+  // Story 9.6 (R3; EXPERIENCE.md Workflows; component-specs 18): the '+' under each output opens the step picker there.
+  // Picking a step sends one change: the step, the edge from that output and its place below it. A step from an off
+  // brick links to the brick on Bricks; an app step with no connection asks for its key in place.
+  const canAddSteps = !isViewer && !isReplayMode && !workflowVisualDiff;
+  const upsertSecret = useStudioStore((s) => s.upsertSecret);
+  const loadProjectSecrets = useStudioStore((s) => s.loadProjectSecrets);
+  const activeProjectId = useStudioStore((s) => s.activeProjectId);
+  const viewEnv = useStudioStore((s) => s.view.environment);
+  const [picker, setPicker] = useState<{ stepId: string; portId: string; anchor: HTMLButtonElement } | null>(null);
+  const [pickerSearch, setPickerSearch] = useState("");
+  const [pickerActive, setPickerActive] = useState("");
+  const [pickerError, setPickerError] = useState<string | null>(null);
+  const [pickerFocus, setPickerFocus] = useState<HTMLElement | null>(null);
+  const [connectApp, setConnectApp] = useState<{
+    app: string;
+    appName: string;
+    stepId: string;
+    stepType: string;
+    stepName: string;
+    authType: string;
+  } | null>(null);
+  const pickerGroups = useMemo(() => stepPickerGroups(paletteItems, pickerSearch), [paletteItems, pickerSearch]);
+
+  const closePicker = useCallback(() => {
+    setPicker(null);
+    setConnectApp(null);
+    setPickerError(null);
+  }, []);
+
+  // A picker for a step that is gone (removed, another workflow, a replay) closes.
+  useEffect(() => {
+    if (picker && (!canAddSteps || !workflow.nodes.some((n) => n.id === picker.stepId))) closePicker();
+  }, [picker, canAddSteps, workflow.nodes, closePicker]);
+
+  const handleOpenPicker = useCallback(
+    (stepId: string, portId: string, anchor: HTMLButtonElement) => {
+      setPicker({ stepId, portId, anchor });
+      setPickerSearch("");
+      setPickerActive(firstPickable(stepPickerGroups(paletteItems, ""))?.type ?? "");
+      setPickerError(null);
+      setPickerFocus(null);
+      setConnectApp(null);
+    },
+    [paletteItems],
+  );
+
+  const handlePickerSearch = (next: string) => {
+    setPickerSearch(next);
+    setPickerError(null);
+    setPickerActive(firstPickable(stepPickerGroups(paletteItems, next))?.type ?? "");
+  };
+
+  /**
+   * Closes the picker once the new step is on the canvas, with focus on its card (Tab then reaches its '+'). A step
+   * placed past the canvas's edge is brought into view, at the zoom the builder chose.
+   */
+  const focusNewStep = (stepId: string) => {
+    let frames = 0;
+    const tryFocus = () => {
+      const card = document.querySelector<HTMLElement>(`[data-testid="canvas-node-${stepId}"]`);
+      if (card || frames > 30) {
+        if (card) revealStep(stepId, card);
+        setPickerFocus(card);
+        closePicker();
+        return;
+      }
+      frames += 1;
+      requestAnimationFrame(tryFocus);
+    };
+    requestAnimationFrame(tryFocus);
+  };
+
+  const revealStep = (stepId: string, card: HTMLElement) => {
+    const pane = card.closest<HTMLElement>(".react-flow");
+    const node = reactFlow.getNode(stepId);
+    if (!pane || !node) return;
+    const box = card.getBoundingClientRect();
+    const view = pane.getBoundingClientRect();
+    if (view.height === 0) return; // not laid out (jsdom)
+    // The '+' under each output sits below the card; keep that in view too.
+    const inView = box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom + 48 <= view.bottom;
+    if (inView) return;
+    const width = node.measured?.width ?? box.width;
+    const height = node.measured?.height ?? box.height;
+    void reactFlow.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom: reactFlow.getZoom(), duration: 150 });
+  };
+
+  // One pick at a time: a second Enter or click while the first is saving does nothing.
+  const pickBusy = useRef(false);
+
+  const handlePick = async (type: string) => {
+    if (!picker || !canAddSteps || pickBusy.current) return;
+    const item = paletteItems.find((p) => p.type === type);
+    if (!item) return;
+    if (item.sourceKind === "brick" && !item.isBrickEnabled && item.brickId) {
+      // 'Turn on first': the brick on Bricks (story 9.11 opens the turn-on sheet here instead).
+      closePicker();
+      selectItem({ kind: "brick", id: item.brickId }, "bricks");
+      return;
+    }
+    if (useStudioStore.getState().isMutating) return;
+    const source = workflow.nodes.find((n) => n.id === picker.stepId);
+    if (!source) return;
+    pickBusy.current = true;
+    try {
+      await addPickedStep(item, source);
+    } finally {
+      pickBusy.current = false;
+    }
+  };
+
+  const addPickedStep = async (item: PaletteNodeItem, source: WorkflowNode) => {
+    if (!picker) return;
+    const baseRevision = currentRevision;
+    const stepId = newStepId(workflow, item.type);
+    // The step's main input ("in") when it has one, else the first input this output can feed.
+    const inputs = getCatalogNodeDefinition(item.type, catalog, projectState?.integrations).inputs.map((p) => p.id);
+    const candidates = inputs.length === 0 ? ["in"] : [...inputs.filter((id) => id === "in"), ...inputs.filter((id) => id !== "in")];
+    const draft = { ...workflow, nodes: [...workflow.nodes, { id: stepId, type: item.type, label: item.label, data: item.defaultData }] };
+    const checks = candidates.map((port) => ({
+      port,
+      check: validateWorkflowConnection(draft, picker.stepId, picker.portId, stepId, port, catalog, entities, projectState?.integrations),
+    }));
+    const fit = checks.find((c) => c.check.ok) ?? checks[0]!;
+    const { port: targetPort, check } = fit;
+    if (!check.ok) {
+      setPickerError(STEP_PICKER_COPY.cantConnect(item.label, check.reason ?? ""));
+      return;
+    }
+    const outputs = getEffectiveNodePorts(source, catalog, entities, projectState?.integrations).outputs;
+    const portIndex = Math.max(
+      0,
+      outputs.findIndex((p) => p.id === picker.portId),
+    );
+    const from = positions[picker.stepId] ?? { x: 48, y: 48 };
+    const position = newStepPosition(from, portIndex, Math.max(1, outputs.length), Object.values(positions));
+    // An app step uses a key already saved for its app (the project's secrets are loaded first: the store only has them
+    // after a visit to Connections), bound in the same revision; with none, the picker asks for one once it is added.
+    const app = appOfStep(item);
+    let savedKey: string | null = null;
+    if (app) {
+      try {
+        await loadProjectSecrets();
+      } catch {
+        // Without the list, the project's declared handles still count; a new key never overwrites one (stepSecretHandle).
+      }
+      const state = useStudioStore.getState();
+      savedKey = appSavedKey(app, state.secrets, state.projectState?.secretRefs ?? []);
+    }
+    const { ops } = addStepOps({
+      workflow,
+      item,
+      from: { stepId: picker.stepId, portId: picker.portId },
+      targetPort: check.targetPort?.id ?? targetPort,
+      position,
+      ...(savedKey ? { bind: { ref: savedKey, secretName: stepSecretName(item.type) } } : {}),
+      stamp: Date.now(),
+    });
+    // On the revision the picker showed: if the workflow changed meanwhile (an agent's edit), nothing is added and the
+    // builder picks again on the current one.
+    const res = await commitOps(ops, STEP_PICKER_COPY.summary(item.label, source.label ?? source.id), { baseRevision, onStale: "refresh" });
+    if (!res.ok) {
+      setPickerError(res.stale ? STEP_PICKER_COPY.stale : describeError(res.error).text);
+      return;
+    }
+    selectItem({ kind: "node", id: stepId, workflowId: workflow.id });
+    if (app && !savedKey) {
+      setConnectApp({ app, appName: item.brickDisplayName ?? app, stepId, stepType: item.type, stepName: item.label, authType: item.authType ?? "api_key" });
+      return;
+    }
+    focusNewStep(stepId);
+  };
+
+  /**
+   * Connect inline: the key is sealed under a fresh handle of this step (scoped by workflow, never one in use, as the
+   * Inspector's Save does) and bound to the step in one revision, so Ctrl+Z unbinds it.
+   */
+  const handleConnectApp = async (value: string): Promise<string | null> => {
+    if (!connectApp) return null;
+    const state = useStudioStore.getState();
+    const taken = [...state.secrets.map((x) => x.ref), ...(state.projectState?.secretRefs ?? []).map((r) => r.ref)];
+    const ref = stepSecretHandle(workflow.id, connectApp.stepId, taken);
+    const sealed = await upsertSecret({
+      ref,
+      kind: connectApp.authType === "hmac_webhook_only" ? "webhook_secret" : "api_key",
+      label: STEP_PICKER_COPY.connectTitle(connectApp.appName),
+      appOrBrick: connectApp.app,
+      value,
+    });
+    if (!sealed.ok) return describeError(sealed.error).text;
+    const bound = await commitOps(
+      [bindStepKeyOp(connectApp.stepId, { ref, secretName: stepSecretName(connectApp.stepType) }, Date.now())],
+      STEP_PICKER_COPY.connectTitle(connectApp.appName),
+    );
+    if (!bound.ok) return describeError(bound.error).text;
+    focusNewStep(connectApp.stepId);
+    return null;
+  };
+
+  const pickerSource = picker ? workflow.nodes.find((n) => n.id === picker.stepId) : undefined;
+  const pickerSourceName = pickerSource ? pickerSource.label?.trim() || pickerSource.id : "";
+  const pickerOutput = (() => {
+    if (!picker || !pickerSource) return undefined;
+    const outputs = getEffectiveNodePorts(pickerSource, catalog, entities, projectState?.integrations).outputs;
+    const port = outputs.find((p) => p.id === picker.portId);
+    return outputs.length > 1 ? stepOutputLabel(picker.portId, port?.label) : undefined;
+  })();
+
+  const pickerRows: StepPickerGroup[] = pickerGroups.map((group) => ({
+    id: group.id,
+    heading: group.heading,
+    rows: group.items.map((item) => {
+      const off = item.sourceKind === "brick" && !item.isBrickEnabled && item.brickId;
+      const brick = item.brickDisplayName ?? item.brickId ?? "";
+      return {
+        id: item.type,
+        name: item.label,
+        line: item.summary,
+        icon: stepIcon(item.type, item.role, item),
+        ...(off && activeProjectId
+          ? {
+              off: {
+                mark: STEP_PICKER_COPY.offMark,
+                reason: STEP_PICKER_COPY.offReason(brick),
+                action: (
+                  <BrickLink
+                    project={activeProjectId}
+                    brickId={item.brickId ?? ""}
+                    env={viewEnv}
+                    label={STEP_PICKER_COPY.offAction(brick)}
+                    onFollow={closePicker}
+                  />
+                ),
+              },
+            }
+          : {}),
+      };
+    }),
+  }));
+
   const baseRfNodes = useMemo<Array<StepNodeType>>(() => {
     const ghostLayout = computeDeterministicDagLayout(
       effectiveCanvasNodes,
@@ -722,6 +979,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
         onFocusAdjacent: handleFocusAdjacentNode,
         ...(editable ? { onConnect: handleOpenConnectMenu, onDelete: handleDeleteNodeFromCard } : {}),
         ...(editable && !isMutating ? { onRename: handleRenameStep } : {}),
+        ...(canAddSteps && diffStatus !== "removed"
+          ? {
+              addStep: {
+                always: !workflow.edges.some((e) => e.source === node.id),
+                openPort: picker?.stepId === node.id ? picker.portId : null,
+                onOpen: handleOpenPicker,
+              },
+            }
+          : {}),
         onPortHover: handlePortHover,
         onPortLeave: handlePortLeave,
       };
@@ -768,6 +1034,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     pinnedOutputsByWorkflow,
     pinnedStepOutputs,
     prefersReducedMotion,
+    canAddSteps,
+    picker,
+    handleOpenPicker,
   ]);
 
   useEffect(() => {
@@ -1372,26 +1641,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleFitView, handleCopySelected, handlePasteClipboard, handleDeleteSelected]);
 
-  const handleCanvasDragOver = (e: DragEvent<HTMLDivElement>) => {
-    if (isViewer) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  };
-
-  const handleCanvasDrop = (e: DragEvent<HTMLDivElement>) => {
-    if (isViewer) return;
-    e.preventDefault();
-    const droppedType = e.dataTransfer.getData("application/projectx-node-type");
-    if (!droppedType) return;
-    const item = paletteItems.find((p) => p.type === droppedType);
-    if (!item) return;
-
-    const bounds = e.currentTarget.getBoundingClientRect();
-    const x = Math.max(48, Math.round(e.clientX - bounds.left - 100));
-    const y = Math.max(48, Math.round(e.clientY - bounds.top - 40));
-    void onAddPaletteNodeAt(item, { x, y });
-  };
-
   // All available source output ports & target input ports on the current workflow for the accessible Wire Connector bar
   const sourcePortOptions = useMemo(() => {
     const out: Array<{ value: string; label: string }> = [];
@@ -1982,8 +2231,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
       <div
         ref={canvasRef}
         data-testid="workflow-reactflow-canvas"
-        onDragOver={handleCanvasDragOver}
-        onDrop={handleCanvasDrop}
         style={{
           minHeight: "560px",
           height: "620px",
@@ -2056,6 +2303,41 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
           ) : null}
         </ReactFlow>
       </div>
+
+      {/* Story 9.6: the step picker, at the '+' it was opened from. */}
+      <StepPicker
+        open={picker !== null}
+        onOpenChange={(next) => {
+          if (!next) closePicker();
+        }}
+        anchor={picker?.anchor ?? null}
+        finalFocus={pickerFocus}
+        label={STEP_PICKER_COPY.label(pickerSourceName, pickerOutput)}
+        search={pickerSearch}
+        onSearchChange={handlePickerSearch}
+        searchLabel={STEP_PICKER_COPY.searchLabel}
+        searchPlaceholder={STEP_PICKER_COPY.search}
+        groups={pickerRows}
+        empty={STEP_PICKER_COPY.empty(pickerSearch.trim())}
+        active={pickerActive}
+        onActiveChange={setPickerActive}
+        onPick={(type) => void handlePick(type)}
+        error={pickerError}
+        hints={STEP_PICKER_COPY.hints}
+        followUp={
+          connectApp ? (
+            <ConnectAppInline
+              key={connectApp.stepId}
+              app={connectApp.appName}
+              step={connectApp.stepName}
+              busy={isMutating}
+              onConnect={handleConnectApp}
+              onSkip={() => focusNewStep(connectApp.stepId)}
+            />
+          ) : undefined
+        }
+        testId="step-picker"
+      />
 
       {/* Run History & Structured Logs Bottom Drawer (AC 3 / CP6 Story 6.3) */}
       {runHistoryDrawerOpen && (
@@ -2298,15 +2580,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
   );
 }
 
-const PALETTE_GROUPS: Array<{ key: PaletteCategory; title: string }> = [
-  { key: "triggers", title: "Triggers (Max 1)" },
-  { key: "brick-actions", title: "Brick Actions" },
-  { key: "integrations", title: "App Integrations" },
-  { key: "logic", title: "Logic & Flow" },
-  { key: "data", title: "Data & Transform" },
-  { key: "http", title: "HTTP & External" },
-];
-
 export interface WorkflowCanvasViewProps {
   /** Story 9.1: the Workflows page's floating header, shown over the canvas. */
   bar?: ReactNode;
@@ -2319,7 +2592,6 @@ export interface WorkflowCanvasViewProps {
 export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCanvasViewProps = {}) {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
-  const secrets = useStudioStore((s) => s.secrets);
   const isMutating = useStudioStore((s) => s.isMutating);
   const activeWorkflowId = useStudioStore((s) => s.activeWorkflowId);
   const outlineMode = useStudioStore((s) => s.workflowOutlineMode);
@@ -2330,7 +2602,6 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCa
   const setOutlineMode = useStudioStore((s) => s.setWorkflowOutlineMode);
   const selectItem = useStudioStore((s) => s.selectItem);
   const commitOps = useStudioStore((s) => s.commitOps);
-  const upsertSecret = useStudioStore((s) => s.upsertSecret);
 
   // AD-13: changing workflows follows the role helper; a denial shows its reason on the controls.
   const editGate = useCan("edit_blueprint");
@@ -2355,55 +2626,16 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCa
     [activeReplayRun?.historicalWorkflow, workflows, activeWorkflowId],
   );
 
-  const isBenchmark200 = projectState?.project === "synthetic-200-benchmark";
-  const [paletteOpen, setPaletteOpen] = useState(!isBenchmark200);
-  const [paletteSearch, setPaletteSearch] = useState("");
-  const [triggerLimitWarning, setTriggerLimitWarning] = useState<string | null>(null);
-
   // Workflow create / delete states (story 9.4: rename is the header's, one rename_workflow op)
   const [showNewWorkflowForm, setShowNewWorkflowForm] = useState(false);
   const [newWorkflowName, setNewWorkflowName] = useState("");
   const [pendingDeleteWorkflow, setPendingDeleteWorkflow] = useState<WorkflowDefinition | null>(null);
 
-  // Disabled brick enable prompt from palette
-  const [pendingEnableBrickFromPalette, setPendingEnableBrickFromPalette] = useState<{
-    item: PaletteNodeItem;
-    preview: BrickEnablePreview;
-  } | null>(null);
-
-  // Inline Connect {app} modal when dropping an integration node without a bound connection
-  const [pendingConnectAppModal, setPendingConnectAppModal] = useState<{
-    app: string;
-    nodeId: string;
-    workflowId: string;
-    authType: string;
-  } | null>(null);
-  const [inlineConnectRef, setInlineConnectRef] = useState("");
-  const [inlineConnectValue, setInlineConnectValue] = useState("");
-  const [inlineConnectError, setInlineConnectError] = useState<string | null>(null);
-
+  // The catalog's steps (the step cards' faces and the step picker; story 9.6 removed the permanent palette).
   const paletteItems = useMemo(
     () => getPaletteCatalogItems(catalog ?? DEFAULT_CATALOG, enabledBrickIds, projectState?.integrations),
     [catalog, enabledBrickIds, projectState?.integrations],
   );
-
-  const filteredPaletteItems = useMemo(() => {
-    const q = paletteSearch.trim().toLowerCase();
-    if (!q) return paletteItems;
-    return paletteItems.filter(
-      (item) =>
-        (item.label ?? "").toLowerCase().includes(q) ||
-        (item.type ?? "").toLowerCase().includes(q) ||
-        (item.summary ?? "").toLowerCase().includes(q) ||
-        (item.brickId ?? "").toLowerCase().includes(q) ||
-        (item.brickDisplayName ?? "").toLowerCase().includes(q),
-    );
-  }, [paletteItems, paletteSearch]);
-
-  const workflowHasTrigger = useMemo(() => {
-    if (!activeWorkflow) return false;
-    return activeWorkflow.nodes.some((n) => isTriggerNodeType(n.type, catalog ?? DEFAULT_CATALOG, projectState?.integrations));
-  }, [activeWorkflow, catalog]);
 
   const handleCreateWorkflow = async () => {
     if (isViewer || isMutating) return;
@@ -2467,203 +2699,10 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCa
     }
   };
 
-  const handleAddPaletteNodeAt = useCallback(
-    async (item: PaletteNodeItem, coords?: { x: number; y: number }) => {
-      if (!activeWorkflow || isViewer || isMutating) return;
-
-      if (item.role === "trigger" && workflowHasTrigger) {
-        setTriggerLimitWarning(`Workflow "${activeWorkflow.name}" already has a trigger node. Only one trigger node is allowed per workflow.`);
-        return;
-      }
-
-      if (item.sourceKind === "brick" && !item.isBrickEnabled && item.brickId) {
-        const preview = computeBrickEnablePreview(item.brickId, projectState ?? null, catalog ?? DEFAULT_CATALOG);
-        if (preview) {
-          setPendingEnableBrickFromPalette({ item, preview });
-          return;
-        }
-      }
-
-      setTriggerLimitWarning(null);
-      const shortSlug = item.type
-        .replace(/^core\./, "")
-        .replace(/[^a-z0-9]+/gi, "-")
-        .toLowerCase();
-      let idx = activeWorkflow.nodes.length + 1;
-      let nodeId = `node-${shortSlug}-${idx}`;
-      while (activeWorkflow.nodes.some((n) => n.id === nodeId)) {
-        idx += 1;
-        nodeId = `node-${shortSlug}-${idx}`;
-      }
-
-      const existingLayout = projectState?.metadata?.layout ?? {};
-      const col = activeWorkflow.nodes.length;
-      const targetCoords = coords ?? {
-        x: (col % 4) * 320 + 48,
-        y: Math.floor(col / 4) * 190 + 48,
-      };
-
-      const stamp = Date.now();
-      const res = await commitOps(
-        [
-          {
-            opId: `add-node-${nodeId}-${stamp}`,
-            type: "add_node",
-            workflowId: activeWorkflow.id,
-            node: {
-              id: nodeId,
-              type: item.type,
-              label: item.label,
-              data: structuredClone(item.defaultData),
-            },
-          },
-          {
-            opId: `set-layout-${nodeId}-${stamp}`,
-            type: "set_metadata",
-            metadata: {
-              layout: {
-                ...existingLayout,
-                [nodeId]: targetCoords,
-              },
-            },
-          },
-        ],
-        `Add ${item.label} (${item.type}) to ${activeWorkflow.name}`,
-      );
-
-      if (res.ok) {
-        selectItem({
-          kind: "node",
-          id: nodeId,
-          workflowId: activeWorkflow.id,
-        });
-        if (item.type.startsWith("int:")) {
-          const appSlug = item.app ?? item.type.slice(4).split(".")[0] ?? "integration";
-          const hasBoundSecret =
-            secrets.some((s) => s.appOrBrick === appSlug || s.ref === `sec_${appSlug}` || s.ref.startsWith(`sec_${appSlug}_`)) ||
-            (projectState?.secretRefs ?? []).some((sr) => sr.ref === `sec_${appSlug}` || sr.ref.startsWith(`sec_${appSlug}_`));
-          if (!hasBoundSecret) {
-            setInlineConnectRef(`sec_${appSlug}`);
-            setInlineConnectValue("");
-            setInlineConnectError(null);
-            setPendingConnectAppModal({
-              app: appSlug,
-              nodeId,
-              workflowId: activeWorkflow.id,
-              authType: item.authType ?? "api_key",
-            });
-          }
-        }
-      }
-    },
-    [activeWorkflow, isViewer, isMutating, workflowHasTrigger, projectState, catalog, secrets, commitOps, selectItem],
-  );
-
-  const handleConfirmInlineConnectApp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pendingConnectAppModal) return;
-    setInlineConnectError(null);
-    const trimmedRef = inlineConnectRef.trim() || `sec_${pendingConnectAppModal.app}`;
-    const trimmedValue = inlineConnectValue.trim();
-    if (!trimmedValue) {
-      setInlineConnectError("Please enter a credential value to seal.");
-      return;
-    }
-    const res = await upsertSecret({
-      ref: trimmedRef,
-      kind: pendingConnectAppModal.authType === "hmac_webhook_only" ? "webhook_secret" : "api_key",
-      label: `${pendingConnectAppModal.app} Connection`,
-      appOrBrick: pendingConnectAppModal.app,
-      value: trimmedValue,
-      bindTarget: {
-        targetKind: "node",
-        targetId: pendingConnectAppModal.nodeId,
-        secretName: "CONNECTION_REF",
-      },
-    });
-    setInlineConnectValue("");
-    if (!res.ok) {
-      setInlineConnectError(res.error);
-      return;
-    }
-    setPendingConnectAppModal(null);
-  };
-
-  const handleConfirmEnableBrickAndAddNode = async () => {
-    if (!pendingEnableBrickFromPalette || !activeWorkflow || isViewer || isMutating) {
-      return;
-    }
-    const { item, preview } = pendingEnableBrickFromPalette;
-    const stamp = Date.now();
-    const ops: Array<Record<string, unknown>> = [];
-
-    for (const provider of preview.missingProviders) {
-      ops.push({
-        opId: `enable-req-${provider.brickId}-${stamp}`,
-        type: "enable_brick",
-        brickId: provider.brickId,
-        config: {},
-      });
-    }
-    ops.push({
-      opId: `enable-brick-${preview.brickId}-${stamp}`,
-      type: "enable_brick",
-      brickId: preview.brickId,
-      config: {},
-    });
-
-    const shortSlug = item.type.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
-    let idx = activeWorkflow.nodes.length + 1;
-    let nodeId = `node-${shortSlug}-${idx}`;
-    while (activeWorkflow.nodes.some((n) => n.id === nodeId)) {
-      idx += 1;
-      nodeId = `node-${shortSlug}-${idx}`;
-    }
-
-    const existingLayout = projectState?.metadata?.layout ?? {};
-    const col = activeWorkflow.nodes.length;
-    const targetCoords = {
-      x: (col % 4) * 320 + 48,
-      y: Math.floor(col / 4) * 190 + 48,
-    };
-
-    ops.push({
-      opId: `add-node-${nodeId}-${stamp}`,
-      type: "add_node",
-      workflowId: activeWorkflow.id,
-      node: {
-        id: nodeId,
-        type: item.type,
-        label: item.label,
-        data: structuredClone(item.defaultData),
-      },
-    });
-    ops.push({
-      opId: `set-layout-${nodeId}-${stamp}`,
-      type: "set_metadata",
-      metadata: {
-        layout: {
-          ...existingLayout,
-          [nodeId]: targetCoords,
-        },
-      },
-    });
-
-    const res = await commitOps(ops, `Turn on ${preview.brickId} and add ${item.label}`);
-    if (res.ok) {
-      setPendingEnableBrickFromPalette(null);
-      selectItem({
-        kind: "node",
-        id: nodeId,
-        workflowId: activeWorkflow.id,
-      });
-    }
-  };
-
   return (
     <div data-testid="view-workflows" className="space-y-4">
-      {/* Create and delete a workflow, the palette and the outline view (legacy, until stories 9.5-9.10). The workflow
-          switcher and its rename are the page's floating header now (stories 9.1, 9.4). */}
+      {/* Create and delete a workflow and the outline view (legacy, until stories 9.9-9.10). The workflow switcher and its
+          rename are the page's floating header now (stories 9.1, 9.4); steps are added at the '+' (story 9.6). */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
@@ -2694,18 +2733,6 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCa
             </button>
           </>
         )}
-
-        <button
-          type="button"
-          data-testid="toggle-palette-button"
-          aria-pressed={paletteOpen}
-          onClick={() => setPaletteOpen((p) => !p)}
-          className={`px-3 py-1.5 rounded border text-xs font-semibold transition ${
-            paletteOpen ? "bg-surface-control text-accent border-accent" : "bg-surface-control text-text-secondary border-border-strong"
-          }`}
-        >
-          {paletteOpen ? "◧ Hide Palette" : "◧ Node Palette"}
-        </button>
 
         <button
           type="button"
@@ -2881,142 +2908,13 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCa
             </section>
           )}
 
-          {/* Main Workspace Row: Searchable Node Palette + @xyflow/react Canvas */}
+          {/* The @xyflow/react canvas */}
           <div className="flex items-start gap-3">
-            {paletteOpen && (
-              <aside
-                aria-label="Workflow Node Palette"
-                data-testid="workflow-node-palette"
-                className="w-72 shrink-0 rounded-lg bg-surface-raised border border-border p-3 space-y-3 max-h-[680px] overflow-y-auto"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Node Palette</h3>
-                  <span className="text-[10px] font-mono text-text-muted">{filteredPaletteItems.length} nodes</span>
-                </div>
-
-                <input
-                  type="search"
-                  value={paletteSearch}
-                  onChange={(e) => setPaletteSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      const firstEnabled = filteredPaletteItems.find((i) => i.isBrickEnabled && !(i.role === "trigger" && workflowHasTrigger));
-                      if (firstEnabled) {
-                        void handleAddPaletteNodeAt(firstEnabled);
-                      }
-                    }
-                  }}
-                  placeholder="Search triggers, logic, bricks…"
-                  aria-label="Search node palette"
-                  data-testid="palette-search-input"
-                  className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
-                />
-
-                {(workflowHasTrigger || triggerLimitWarning) && (
-                  <div
-                    role="status"
-                    data-testid="palette-trigger-limit-warning"
-                    className="p-2 rounded bg-amber-500/15 border border-amber-500/40 text-[11px] text-amber-200"
-                  >
-                    {triggerLimitWarning ?? "Active workflow already has a trigger node (max 1 trigger per workflow)."}
-                  </div>
-                )}
-
-                {PALETTE_GROUPS.map((group) => {
-                  const groupItems = filteredPaletteItems.filter((i) => i.category === group.key);
-                  if (groupItems.length === 0) return null;
-
-                  const enabledItems = groupItems.filter((i) => i.isBrickEnabled);
-                  const disabledBrickItems = groupItems.filter((i) => !i.isBrickEnabled);
-
-                  return (
-                    <div
-                      key={group.key}
-                      data-testid={`palette-group-${group.key}`}
-                      className="space-y-1.5 pt-2 border-t border-border first:border-t-0 first:pt-0"
-                    >
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                        {group.title} ({groupItems.length})
-                      </div>
-
-                      <div className="space-y-1.5">
-                        {enabledItems.map((item) => {
-                          const badge = formatMaturityBadge(item.maturity);
-                          const isTriggerBlocked = item.role === "trigger" && workflowHasTrigger;
-                          const inSummary = item.inputs.length > 0 ? item.inputs.map((p) => `${p.id}:${p.dataType}`).join(",") : "none";
-                          const outSummary = item.outputs.length > 0 ? item.outputs.map((p) => `${p.id}:${p.dataType}`).join(",") : "none";
-
-                          return (
-                            <button
-                              key={item.type}
-                              type="button"
-                              draggable={!isViewer && !isTriggerBlocked}
-                              onDragStart={(e) => {
-                                e.dataTransfer.setData("application/projectx-node-type", item.type);
-                                e.dataTransfer.effectAllowed = "copy";
-                              }}
-                              disabled={isViewer || isMutating || isTriggerBlocked}
-                              data-testid={`palette-add-node-${item.type}`}
-                              onClick={() => void handleAddPaletteNodeAt(item)}
-                              className="w-full p-2 rounded bg-surface-base hover:bg-surface-control border border-border hover:border-border-strong text-left transition space-y-1 disabled:opacity-45 disabled:cursor-not-allowed"
-                            >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="font-bold text-xs text-text-primary truncate">{item.label}</span>
-                                <span
-                                  className="px-1.5 py-0.5 rounded bg-surface-control text-[10px] font-mono text-text-secondary shrink-0"
-                                  title={item.maturityReason ?? badge.label}
-                                >
-                                  {badge.icon} {badge.label}
-                                </span>
-                              </div>
-                              <div className="font-mono text-[10px] text-accent truncate">{item.type}</div>
-                              {item.summary && <div className="text-[11px] text-text-muted line-clamp-2">{item.summary}</div>}
-                              <div className="font-mono text-[10px] text-text-secondary">
-                                in: {inSummary} → out: {outSummary}
-                              </div>
-                            </button>
-                          );
-                        })}
-
-                        {disabledBrickItems.length > 0 && (
-                          <div data-testid="palette-disabled-bricks-section" className="space-y-1.5 pt-1">
-                            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                              Turn on brick to use ({disabledBrickItems.length})
-                            </div>
-                            {disabledBrickItems.map((item) => (
-                              <button
-                                key={item.type}
-                                type="button"
-                                disabled={isViewer || isMutating}
-                                data-testid={`palette-disabled-brick-node-${item.type}`}
-                                onClick={() => void handleAddPaletteNodeAt(item)}
-                                className="w-full p-2 rounded bg-surface-base/60 hover:bg-surface-control border border-dashed border-amber-500/40 text-left transition space-y-1 disabled:opacity-40"
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="font-bold text-xs text-text-secondary truncate">{item.label}</span>
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold shrink-0">
-                                    Turn on {item.brickId}
-                                  </span>
-                                </div>
-                                <div className="font-mono text-[10px] text-text-muted">{item.type}</div>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </aside>
-            )}
-
             <ReactFlowProvider>
               <InnerWorkflowCanvas
                 workflow={activeWorkflow}
                 layout={projectState?.metadata?.layout}
                 isViewer={isViewer}
-                onAddPaletteNodeAt={handleAddPaletteNodeAt}
                 paletteItems={paletteItems}
                 overlay={bar}
                 emptyCanvas={emptyCanvas}
@@ -3063,140 +2961,96 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCa
           </div>
         </div>
       )}
-
-      {/* Enable Disabled Brick from Palette Modal */}
-      {pendingEnableBrickFromPalette && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Turn on Brick to Use Node"
-          data-testid="palette-enable-brick-modal"
-          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-md rounded-lg bg-surface-raised border border-accent p-4 space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-text-primary">
-              Turn on "{pendingEnableBrickFromPalette.preview.brickId}" to use {pendingEnableBrickFromPalette.item.label}?
-            </h3>
-            <p className="text-text-secondary">
-              Node <span className="font-mono text-accent">{pendingEnableBrickFromPalette.item.type}</span> belongs to brick{" "}
-              <span className="font-mono">{pendingEnableBrickFromPalette.preview.brickId}</span>. Turning it on will enable the brick
-              {pendingEnableBrickFromPalette.preview.missingProviders.length > 0
-                ? ` (plus required ${pendingEnableBrickFromPalette.preview.missingProviders.map((p) => p.brickId).join(", ")})`
-                : ""}{" "}
-              and add the node to your workflow.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                data-testid="palette-cancel-enable-brick"
-                onClick={() => setPendingEnableBrickFromPalette(null)}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border text-text-secondary"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="palette-confirm-enable-brick"
-                disabled={isViewer || isMutating}
-                onClick={() => void handleConfirmEnableBrickAndAddNode()}
-                className="px-3 py-1.5 rounded bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40"
-              >
-                Turn on Brick & Add Node
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Inline Connect {app} Modal on Integration Node Drop */}
-      {pendingConnectAppModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Connect ${pendingConnectAppModal.app}`}
-          data-testid="inline-connect-app-modal"
-          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
-        >
-          <form
-            onSubmit={(e) => void handleConfirmInlineConnectApp(e)}
-            className="w-full max-w-md rounded-lg bg-surface-raised border border-accent p-5 space-y-4 text-xs shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-text-primary">Connect {pendingConnectAppModal.app}</h3>
-              <button
-                type="button"
-                data-testid="inline-connect-cancel-button"
-                onClick={() => {
-                  setPendingConnectAppModal(null);
-                  setInlineConnectValue("");
-                }}
-                className="text-xs text-text-muted hover:text-text-primary"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-text-secondary">
-              Integration step <code className="font-mono text-accent">{pendingConnectAppModal.nodeId}</code> requires a bound{" "}
-              <code className="font-mono text-amber-300">{pendingConnectAppModal.app}</code> connection. Seal your credential now to bind it to this node.
-            </p>
-            {inlineConnectError && (
-              <div role="alert" data-testid="inline-connect-error" className="p-2.5 rounded bg-rose-950/80 border border-rose-700 text-rose-200">
-                {inlineConnectError}
-              </div>
-            )}
-            <div className="space-y-1">
-              <label htmlFor="inline-connect-ref-input" className="block font-semibold text-text-secondary">
-                Connection Handle (<code className="font-mono">sec_*</code>)
-              </label>
-              <input
-                id="inline-connect-ref-input"
-                type="text"
-                data-testid="inline-connect-ref-input"
-                value={inlineConnectRef}
-                onChange={(e) => setInlineConnectRef(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-amber-300"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="inline-connect-value-input" className="block font-semibold text-text-secondary">
-                {pendingConnectAppModal.authType === "oauth2"
-                  ? "OAuth2 Access Token or API Key (Sealed in Vault)"
-                  : "API Key / Signing Secret (Sealed in Vault)"}
-              </label>
-              <input
-                id="inline-connect-value-input"
-                type="password"
-                autoComplete="off"
-                data-testid="inline-connect-value-input"
-                placeholder="Enter secret token (never returned after save)"
-                value={inlineConnectValue}
-                onChange={(e) => setInlineConnectValue(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingConnectAppModal(null);
-                  setInlineConnectValue("");
-                }}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border text-text-secondary"
-              >
-                Skip for now
-              </button>
-              <button
-                type="submit"
-                data-testid="inline-connect-submit-button"
-                disabled={isMutating}
-                className="px-3.5 py-1.5 rounded bg-accent text-slate-950 font-bold hover:opacity-90 disabled:opacity-40"
-              >
-                Connect &amp; Bind
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
+  );
+}
+
+/**
+ * Story 9.6 (EXPERIENCE.md Workflows: an app step with no connection opens Connect inline): the step picker's follow-up
+ * after an app step is added. One key, saved as a secret and bound to the new step; Skip leaves the step unconnected.
+ */
+function ConnectAppInline({
+  app,
+  step,
+  busy,
+  onConnect,
+  onSkip,
+}: {
+  app: string;
+  step: string;
+  busy: boolean;
+  onConnect: (value: string) => Promise<string | null>;
+  onSkip: () => void;
+}) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+  const submit = async () => {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      setError(STEP_PICKER_COPY.connectEmpty(app));
+      return;
+    }
+    const failed = await onConnect(trimmed);
+    setValue("");
+    setError(failed);
+  };
+  return (
+    <form
+      data-testid="step-picker-connect"
+      className="flex min-w-0 flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 className="type-h2 text-text-primary">{STEP_PICKER_COPY.connectTitle(app)}</h2>
+        <p className="type-body text-text-secondary">{STEP_PICKER_COPY.connectBody(app, step)}</p>
+      </div>
+      <Field label={STEP_PICKER_COPY.connectField(app)} helper={STEP_PICKER_COPY.connectHelper} error={error} showError={Boolean(error)}>
+        <Input
+          ref={field}
+          type="password"
+          autoComplete="off"
+          mono
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          data-testid="step-picker-connect-value"
+        />
+      </Field>
+      <div className="flex items-center justify-end gap-2">
+        <Button variant="ghost" onClick={onSkip} data-testid="step-picker-connect-skip">
+          {STEP_PICKER_COPY.connectSkip}
+        </Button>
+        <Button variant="primary" type="submit" loading={busy} data-testid="step-picker-connect-submit">
+          {STEP_PICKER_COPY.connect}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Story 9.6: 'Turn on first' links to the brick on Bricks (`/p/$project/bricks/$brickId`) with the typed router link.
+ * The legacy shell the unit tests render has no router; there the words show without the link (Enter on the row still
+ * goes to the brick, through the store).
+ */
+function BrickLink({ project, brickId, env, label, onFollow }: { project: string; brickId: string; env: string; label: string; onFollow: () => void }) {
+  const router = useRouter({ warn: false });
+  if (!router) return <span data-testid={`step-picker-turn-on-${brickId}`}>{label}</span>;
+  return (
+    <Link
+      to="/p/$project/bricks/$brickId"
+      params={{ project, brickId }}
+      search={env === "production" || env === "sandbox" ? { env } : {}}
+      data-testid={`step-picker-turn-on-${brickId}`}
+      onClick={onFollow}
+    >
+      {label}
+    </Link>
   );
 }

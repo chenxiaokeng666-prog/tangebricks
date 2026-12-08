@@ -19,6 +19,8 @@ export const STEP_CARD_COPY = {
   nameField: "Step name",
   renameHint: (name: string) => `${name}. Double-click or press F2 to rename.`,
   duration: (ms: number) => `${Math.round(ms)} ms`,
+  // Story 9.6: the '+' under an output, named by its step and, for a branch, the branch.
+  addStep: (name: string, output?: string) => (output ? `Add a step after ${name}: ${output}` : `Add a step after ${name}`),
 } as const;
 
 export const CANVAS_BAR_COPY = {
