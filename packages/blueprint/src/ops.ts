@@ -681,6 +681,9 @@ export function primaryTargetForOp(op: Op): string | null {
   }
 }
 
+/** The conflict target every op that turns a brick on or off claims (see collectOpTargets). */
+const BRICK_SET_TARGET = "bricks:set";
+
 export function collectOpTargets(op: Op, baseState: BlueprintState, currentState: BlueprintState): string[] {
   const ordered = new Set<string>();
   const primary = primaryTargetForOp(op);
@@ -692,6 +695,13 @@ export function collectOpTargets(op: Op, baseState: BlueprintState, currentState
   }
   for (const key of targetKey(op, currentState)) {
     ordered.add(key);
+  }
+  // Story 10.3 review: which bricks are on is one set. Turning a brick on or off depends on what else is on (a brick
+  // turned on beside a turn-off may need the brick going away; a needed brick may go away under a turn-on), so any two
+  // stale batches that change the set conflict (409, the caller re-reads) instead of rebasing past each other.
+  // configure_brick changes no membership and keeps rebasing.
+  if (op.type === "enable_brick" || op.type === "remove_brick") {
+    ordered.add(BRICK_SET_TARGET);
   }
   if (op.type === "remove_workflow") {
     for (const wf of [baseState.workflows.find((w) => w.id === op.workflowId), currentState.workflows.find((w) => w.id === op.workflowId)]) {

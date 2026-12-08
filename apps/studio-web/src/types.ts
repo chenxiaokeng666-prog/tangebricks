@@ -10,6 +10,7 @@ import {
   buildCatalogNodeRegistry,
   computeReadiness,
   createEmptyBlueprint,
+  isMoneyNodeType,
   isTriggerStepType,
   normalizeBlueprintState,
   semanticHash as canonicalSemanticHash,
@@ -1588,13 +1589,13 @@ export function computeBrickEnablePreview(
     conflicts,
     adds: {
       migrations: [...(manifest.migrations ?? [])],
-      routes: (manifest.routePrefixes ?? []).map((p) => `/api/${p}`),
+      routes: brickRoutes(manifest),
       nodes: (manifest.nodes ?? []).map((n) => ({
         type: n.type,
         label: n.label,
         role: n.role,
       })),
-      tables: [...new Set([...(manifest.workspaceData?.tables ?? []).map((t) => t.table), ...(manifest.globalTables ?? []).map((t) => t.table)])],
+      tables: brickTables(manifest),
     },
     isExperimental: (manifest.ui?.maturity ?? "production") === "experimental",
     maturityReason: manifest.ui?.maturityReason,
@@ -1606,17 +1607,53 @@ export function computeBrickEnablePreview(
 export interface BrickDisableImpact {
   brickId: string;
   manifest: CatalogBrickManifest;
+  /**
+   * Every brick on that stops working without this one: those that need one of its capabilities, then (story 10.3)
+   * those that need a capability of a brick turned off with it. Each brick once, deepest first, so removing them in this
+   * order and the brick last undoes in the reverse order, providers back before the bricks that need them.
+   */
   dependentBricks: Array<{
     brickId: string;
     displayName: string;
     requiredCapability: string;
+    /** 1 for a brick that needs this one directly, 2 for one that needs such a brick, and so on. */
+    depth: number;
   }>;
+  /** The workflows holding a step of any brick this turns off; the steps stay and stop working. */
   dependentWorkflows: Array<{
     workflowId: string;
     workflowName: string;
     nodeIds: string[];
+    /** Story 10.3: those steps' labels (else their type), in the workflow's order. */
+    steps: string[];
+    /** Story 10.3: true when the workflow holds a money step. */
+    movesMoney: boolean;
   }>;
+  /** Story 10.3: what the bricks turned off take away: their routes, workflow steps and tables. */
+  removes: {
+    routes: string[];
+    nodes: Array<{ type: string; label: string; role: "trigger" | "action" | "logic" }>;
+    tables: string[];
+  };
+  /** Story 10.3: the bricks this turns off that move money, by the one list in packages/blueprint (AD-9). */
+  moneyBricks: string[];
 }
+
+/** The routes a brick mounts and the tables it creates (the turn-on preview's "What it adds", the turn-off's "What is removed"). */
+function brickRoutes(manifest: CatalogBrickManifest): string[] {
+  return (manifest.routePrefixes ?? []).map((p) => `/api/${p}`);
+}
+
+function brickTables(manifest: CatalogBrickManifest): string[] {
+  return [...new Set([...(manifest.workspaceData?.tables ?? []).map((t) => t.table), ...(manifest.globalTables ?? []).map((t) => t.table)])];
+}
+
+/**
+ * A capability without its version ("oidc-verifier@^1.0.0" -> "oidc-verifier"). Story 10.3: the turn-off impact
+ * matches requirements to providers by name and ignores versions on purpose, as readiness and the assembler compare
+ * capability names, so a brick needing "oidc-verifier@^1.0.0" is a dependent of one providing "oidc-verifier@1.0.0".
+ */
+const capabilityName = (cap: string) => (cap.includes("@") ? cap.slice(0, cap.indexOf("@")) : cap);
 
 export function computeBrickDisableImpact(
   brickId: string,
@@ -1626,50 +1663,49 @@ export function computeBrickDisableImpact(
   const manifest = catalog[brickId];
   if (!manifest) return null;
 
-  const remainingEnabledIds = (state?.bricks ?? []).map((b) => b.id).filter((id) => id !== brickId);
+  const enabledIds = [...new Set((state?.bricks ?? []).map((b) => b.id))];
+  const removed = new Set<string>([brickId]);
+  const dependentBricks: BrickDisableImpact["dependentBricks"] = [];
 
-  const remainingCapabilities = new Set<string>();
-  for (const id of remainingEnabledIds) {
-    const m = catalog[id];
-    for (const cap of m?.provides ?? []) {
-      remainingCapabilities.add(cap);
+  // Story 10.3: rounds until nothing more breaks. A brick breaks when it needs a capability that no brick left on
+  // provides; a brick turned off in one round can break more bricks in the next.
+  for (let depth = 1; ; depth += 1) {
+    const remainingCapabilities = new Set<string>();
+    for (const id of enabledIds) {
+      if (removed.has(id)) continue;
+      for (const cap of catalog[id]?.provides ?? []) remainingCapabilities.add(capabilityName(cap));
     }
-  }
+    const removedCapabilities = new Set<string>();
+    for (const id of removed) for (const cap of catalog[id]?.provides ?? []) removedCapabilities.add(capabilityName(cap));
 
-  const dependentBricks: Array<{
-    brickId: string;
-    displayName: string;
-    requiredCapability: string;
-  }> = [];
-
-  for (const id of remainingEnabledIds) {
-    const m = catalog[id];
-    if (!m) continue;
-    for (const req of m.requires ?? []) {
-      if (manifest.provides.includes(req) && !remainingCapabilities.has(req)) {
-        dependentBricks.push({
-          brickId: id,
-          displayName: m.ui?.displayName ?? id,
-          requiredCapability: req,
-        });
-      }
+    const broken: BrickDisableImpact["dependentBricks"] = [];
+    for (const id of enabledIds) {
+      if (removed.has(id)) continue;
+      const m = catalog[id];
+      if (!m) continue;
+      const need = (m.requires ?? []).map(capabilityName).find((req) => removedCapabilities.has(req) && !remainingCapabilities.has(req));
+      if (need) broken.push({ brickId: id, displayName: m.ui?.displayName ?? id, requiredCapability: need, depth });
     }
+    if (broken.length === 0) break;
+    for (const b of broken) removed.add(b.brickId);
+    dependentBricks.push(...broken);
   }
+  dependentBricks.sort((a, b) => b.depth - a.depth);
 
-  const declaredNodeTypes = new Set((manifest.nodes ?? []).map((n) => n.type));
-  const dependentWorkflows: Array<{
-    workflowId: string;
-    workflowName: string;
-    nodeIds: string[];
-  }> = [];
+  const removedManifests = [...removed].map((id) => catalog[id]).filter((m): m is CatalogBrickManifest => Boolean(m));
+  const removedNodeTypes = new Set(removedManifests.flatMap((m) => (m.nodes ?? []).map((n) => n.type)));
+  const usesRemoved = (type: string) => removedNodeTypes.has(type) || [...removed].some((id) => type.startsWith(`${id}.`));
 
+  const dependentWorkflows: BrickDisableImpact["dependentWorkflows"] = [];
   for (const wf of state?.workflows ?? []) {
-    const matchingNodes = wf.nodes.filter((n) => n.type.startsWith(`${brickId}.`) || declaredNodeTypes.has(n.type));
+    const matchingNodes = wf.nodes.filter((n) => usesRemoved(n.type));
     if (matchingNodes.length > 0) {
       dependentWorkflows.push({
         workflowId: wf.id,
         workflowName: wf.name,
         nodeIds: matchingNodes.map((n) => n.id),
+        steps: matchingNodes.map((n) => (typeof n.label === "string" && n.label.trim() ? n.label.trim() : n.type)),
+        movesMoney: wf.nodes.some((n) => isMoneyNodeType(n.type)),
       });
     }
   }
@@ -1679,6 +1715,12 @@ export function computeBrickDisableImpact(
     manifest,
     dependentBricks,
     dependentWorkflows,
+    removes: {
+      routes: [...new Set(removedManifests.flatMap(brickRoutes))],
+      nodes: removedManifests.flatMap((m) => (m.nodes ?? []).map((n) => ({ type: n.type, label: n.label, role: n.role }))),
+      tables: [...new Set(removedManifests.flatMap(brickTables))],
+    },
+    moneyBricks: [...removed].filter((id) => (MONEY_AFFECTING_BRICKS as readonly string[]).includes(id)),
   };
 }
 
@@ -2531,6 +2573,21 @@ export function computeStudioValidationIssues(
         selection: parsedBrickId ? { kind: "brick", id: parsedBrickId } : null,
         fieldKey: parsedSecretName ?? "secrets",
         brickId: parsedBrickId,
+      });
+    } else if (need.code === "STEP_BRICK_OFF") {
+      // Story 10.3 review: `bricks.<brick>.steps.<workflow>.<step>`; the fix opens the brick on Bricks.
+      pushIssue({
+        id: `need:step-brick-off:${need.path}`,
+        code: need.code,
+        severity: "error",
+        category: "brick",
+        message: need.message,
+        suggestedFix: need.suggestedFix,
+        nav: "bricks",
+        selection: parsedBrickId ? { kind: "brick", id: parsedBrickId } : null,
+        brickId: parsedBrickId,
+        workflowId: pathParts[3],
+        nodeId: pathParts[4],
       });
     } else if (
       need.code === "BRICK_CONFLICT" ||

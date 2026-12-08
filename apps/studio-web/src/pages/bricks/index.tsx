@@ -7,6 +7,7 @@ import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
 import type { BricksTab, StudioView } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
+import { TurnOffSheet } from "../_shared/turn-off-sheet.tsx";
 import { TurnOnSheet } from "../_shared/turn-on-sheet.tsx";
 import { DEFAULT_INTEGRATIONS, computeStudioValidationIssues } from "../../types.ts";
 import type { BlueprintState, CatalogBrickManifest } from "../../types.ts";
@@ -41,6 +42,21 @@ function bricksFilters(view: Pick<StudioView, "bricksTab" | "bricksQuery" | "bri
   return { tab: view.bricksTab, query: view.bricksQuery, category: view.bricksCategory, experimental: view.bricksExperimental };
 }
 
+/**
+ * After a sheet has unmounted, focus goes back to the control that opened it (the card's action, whose label flips
+ * between Turn on and Turn off), else the brick's card, else (a brick turned off leaves In your app) the selected tab.
+ */
+function returnFocus(opener: HTMLElement | null, brickId: string) {
+  requestAnimationFrame(() => {
+    const target =
+      opener?.isConnected === true
+        ? opener
+        : (document.querySelector<HTMLElement>(`[data-testid$="-brick-card-${CSS.escape(brickId)}"] [data-slot=brick-card-open]`) ??
+          document.querySelector<HTMLElement>("[data-testid=view-bricks] [role=tab][aria-selected=true]"));
+    target?.focus();
+  });
+}
+
 const SECTION_PREFIX: Record<Exclude<BricksTab, "imported">, "enabled" | "catalog"> = { app: "enabled", catalog: "catalog" };
 
 export function BricksPage() {
@@ -61,7 +77,8 @@ export function BricksPage() {
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const setMutationError = useStudioStore((s) => s.setMutationError);
 
-  // AD-13: the role helper decides what the page offers; the turn-on sheet and the legacy dialogs ask again where they open.
+  // AD-13: the role helper decides what the page offers; the turn-on and turn-off sheets and the import dialog ask again
+  // where they open.
   const edit = useCan("edit_blueprint");
   const importGate = useCan("import_api");
 
@@ -112,19 +129,22 @@ export function BricksPage() {
     if (turnedOn) selectItem({ kind: "brick", id: turnedOn });
     const opener = enableOpener.current;
     enableOpener.current = null;
-    // After the sheet has unmounted: the opener (the card's action, now Turn off after a turn-on), else the card.
-    requestAnimationFrame(() => {
-      const target =
-        opener?.isConnected === true
-          ? opener
-          : document.querySelector<HTMLElement>(`[data-testid$="-brick-card-${CSS.escape(brickId)}"] [data-slot=brick-card-open]`);
-      target?.focus();
-    });
+    returnFocus(opener, brickId);
   };
+  // Story 10.3: the control that opened the turn-off sheet, the same way.
+  const disableOpener = useRef<HTMLElement | null>(null);
   const openDisable = (brickId: string) => {
     if (!edit.allowed) return;
     setMutationError(null);
+    const active = document.activeElement;
+    disableOpener.current = active instanceof HTMLElement ? active : null;
     setDisableBrickId(brickId);
+  };
+  const closeDisable = (brickId: string) => {
+    setDisableBrickId(null);
+    const opener = disableOpener.current;
+    disableOpener.current = null;
+    returnFocus(opener, brickId);
   };
 
   if (!projectState) {
@@ -361,7 +381,7 @@ export function BricksPage() {
                 }
                 readOnlyReason={edit.allowed ? null : edit.reason}
               />
-              {mutationError && !enableBrickId ? (
+              {mutationError && !enableBrickId && !disableBrickId ? (
                 <div data-testid="mutation-error-alert">
                   <Callout
                     variant="danger"
@@ -389,12 +409,13 @@ export function BricksPage() {
           if (enableBrickId) closeEnable(enableBrickId, turnedOn);
         }}
       />
-      <BrickLegacyDialogs
-        disableBrickId={disableBrickId}
-        importProject={importOpen ? project : null}
-        onCloseDisable={() => setDisableBrickId(null)}
-        onCloseImport={() => setImportOpen(false)}
+      <TurnOffSheet
+        brickId={disableBrickId}
+        onClose={() => {
+          if (disableBrickId) closeDisable(disableBrickId);
+        }}
       />
+      <BrickLegacyDialogs importProject={importOpen ? project : null} onCloseImport={() => setImportOpen(false)} />
     </div>
   );
 }

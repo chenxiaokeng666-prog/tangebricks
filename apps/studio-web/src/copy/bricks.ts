@@ -116,3 +116,51 @@ export const TURN_ON_COPY = {
   alreadyOn: (name: string) => `${name} is already on.`,
   summary: (name: string, needed: string[]) => (needed.length > 0 ? `Turn on ${name} and ${needed.join(", ")}` : `Turn on ${name}`),
 } as const;
+
+// Story 10.3 (EXPERIENCE.md Bricks): the turn-off sheet. It names the bricks that stop working without the brick, the
+// workflows whose steps stop working, and what is removed; the inline confirm step names the consequence and the undo.
+export const TURN_OFF_COPY = {
+  title: (name: string) => `Turn off ${name}`,
+  dependentsTitle: "Bricks that need it",
+  dependentsLead: (names: string[]) => `These turn off with it: ${names.join(", ")}.`,
+  noDependents: "No other brick needs it.",
+  needs: (capability: string) => `Needs ${capability}`,
+  needsThrough: (capability: string) => `Needs ${capability}, from a brick that turns off with it`,
+  workflowsTitle: "Workflows that use it",
+  workflowsLead: "Their steps stay, but stop working until it's back on or you remove them.",
+  noWorkflows: "No workflow uses its steps.",
+  workflowSteps: (steps: string[]) => (steps.length === 1 ? `Step: ${steps[0]}` : `Steps: ${steps.join(", ")}`),
+  removesTitle: "What is removed",
+  removesRoutes: "Routes",
+  removesSteps: "Workflow steps",
+  removesTables: "Tables",
+  removesNothing: "Nothing else: it adds no routes, steps or tables of its own.",
+  step: (label: string, role: "trigger" | "action" | "logic") => (role === "trigger" ? `${label} (trigger)` : label),
+  moneyTitle: (names: string[]) => (names.length === 1 ? `${names[0]} moves money.` : `${names.join(" and ")} move money.`),
+  moneyBody: "An agent can only suggest a change like this; you're making it yourself, and History records who did.",
+  signInTitle: "Sign-in goes back to the test sign-in.",
+  signInBody: (name: string) => `${name} signs people in to your app. Until you turn on another sign-in brick, your app uses the test sign-in.`,
+  cancel: "Cancel",
+  confirm: (count: number, name: string) => (count > 1 ? `Turn off ${count} bricks` : `Turn off ${name}`),
+  confirmTitle: (name: string) => `Turn off ${name}?`,
+  confirmConsequence: (name: string, others: number, workflows: number, signIn = false) =>
+    [
+      others === 0
+        ? `${name} turns off.`
+        : others === 1
+          ? `${name} and 1 brick that needs it turn off.`
+          : `${name} and ${others} bricks that need it turn off.`,
+      workflows === 0 ? "" : workflows === 1 ? "1 workflow loses steps it uses." : `${workflows} workflows lose steps they use.`,
+      signIn ? "Sign-in goes back to the test sign-in." : "",
+      "Ctrl+Z brings it all back.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  keepOn: "Keep it on",
+  alreadyOff: (name: string) => `${name} is already off.`,
+  failed: "That brick didn't turn off. Nothing in your app changed.",
+  busy: "Another change is still saving.",
+  changedTitle: "This project changed while the sheet was open.",
+  changedBody: "Nothing was turned off. Check what turns off now, then confirm again.",
+  summary: (name: string, dependents: string[]) => (dependents.length > 0 ? `Turn off ${name} and ${dependents.join(", ")}` : `Turn off ${name}`),
+} as const;

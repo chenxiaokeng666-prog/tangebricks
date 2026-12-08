@@ -58,6 +58,13 @@ const READINESS_COPY: Readonly<Record<string, Entry>> = {
     fix: "Turn the brick on, or remove the step.",
     action: "Open the step",
   }),
+  // Story 10.3 review: a workflow step whose brick is off (turned off, the step kept). The path names the brick, so the
+  // action opens it on Bricks.
+  STEP_BRICK_OFF: (s) => ({
+    sentence: `${stepName(s)}${s.workflow ? ` in "${s.workflow}"` : ""} comes from ${s.brick ? `the ${s.brick} brick` : "a brick"}, which is off.`,
+    fix: "Turn the brick back on, or remove the step.",
+    action: "Open the brick",
+  }),
   DUPLICATE_CAPABILITY_PROVIDER: (s) => ({
     sentence: `Two bricks do the same job${s.capability ? ` (${s.capability})` : ""}.`,
     fix: "Turn one of them off.",
@@ -220,6 +227,11 @@ export function subjectFromPath(path: string | undefined): NeedSubject {
     subject.brick = parts[1];
     if (parts[2] === "secrets") subject.secret = parts[3];
     if (parts[2] === "requires" || parts[2] === "provides") subject.capability = parts[3];
+    // `bricks.<brick>.steps.<workflow>.<step>`: a step that needs the brick (STEP_BRICK_OFF).
+    if (parts[2] === "steps") {
+      subject.workflow = parts[3];
+      subject.step = parts[4];
+    }
   } else if (parts[0] === "workflows") {
     subject.workflow = parts[1];
     if (parts[2] === "nodes") subject.step = parts[3];
