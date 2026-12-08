@@ -27,6 +27,7 @@ import {
   TRACER_PACKAGE_NAMES,
   TRACER_SECRET_NAME,
   allExportsAppFiles,
+  appImports,
   allExportsAppSource,
   assertLocalRegistry,
   installProblems,
@@ -446,6 +447,17 @@ describe("story 4.2: the all-exports app and the production-bricks app", () => {
       workersTypes: "5.20261113.1",
     });
     expect(missing.problems).toContain("the assembled app depends on @tangebricks/core-auth, which is not on the publish list");
+  });
+
+  test("story 4.5: appImports lists the @tangebricks packages the app's src imports, not the peers it only pins", () => {
+    const folder = mkdtempSync(join(tmpdir(), "px-app-imports-"));
+    roots.push(folder);
+    mkdirSync(join(folder, "src", "lib"), { recursive: true });
+    writeFileSync(join(folder, "package.json"), JSON.stringify({ dependencies: { "@tangebricks/credit-wallet": "2.1.0" } }));
+    writeFileSync(join(folder, "src", "index.ts"), 'import { a } from "@tangebricks/core-auth";\nimport type { B } from "@tangebricks/sdk/types";\n');
+    writeFileSync(join(folder, "src", "lib", "x.js"), "const m = await import('@tangebricks/gateway-adapters');\n");
+    writeFileSync(join(folder, "src", "notes.md"), '"@tangebricks/ignored"\n');
+    expect(appImports(folder)).toEqual(["@tangebricks/core-auth", "@tangebricks/gateway-adapters", "@tangebricks/sdk"]);
   });
 
   test("story 4.5: the production-bricks app pins every first-party peer, followed through peers and dependencies", () => {

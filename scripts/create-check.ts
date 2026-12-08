@@ -64,7 +64,7 @@ import {
 import type { AgentAccessSteps, TemplateList } from "./lib/create-check.ts";
 import { secondAgentViaMcp } from "./lib/mcp-second-agent.ts";
 import { releaseVersionPackages } from "./lib/npm-publish.ts";
-import { isInside, metafileProblems, readTarball } from "./lib/registry-tracer.ts";
+import { appImports, isInside, metafileProblems, readTarball } from "./lib/registry-tracer.ts";
 import { NPM_CACHE_DIR, npmEnv, publishLocally } from "./registry-check.ts";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -362,7 +362,16 @@ export async function main(argv: string[]): Promise<number> {
         run("npm", ["run", "typecheck"], folder, env);
         run("npm", ["run", "build", "--", "--metafile", "dist/meta.json"], folder, env);
         const meta = JSON.parse(readFileSync(join(folder, "dist", "meta.json"), "utf8")) as { inputs?: Record<string, unknown> };
-        fail(metafileProblems(meta, folder, repoRoot, direct), `the build (${c.dir})`);
+        const imported = new Set(appImports(folder));
+        fail(
+          metafileProblems(
+            meta,
+            folder,
+            repoRoot,
+            direct.filter((d) => imported.has(d)),
+          ),
+          `the build (${c.dir})`,
+        );
         const dev = await devCheck(folder, env, c.preset);
         passed.push(
           `${QUICK_START}:${k.line} ${c.dir} (${c.preset}): written and installed by npm create, ${direct.length} @tangebricks packages from the registry, type-checked, built; ${dev}`,

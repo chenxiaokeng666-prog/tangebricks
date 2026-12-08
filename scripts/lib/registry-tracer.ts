@@ -450,6 +450,24 @@ export function metafileProblems(meta: { inputs?: Record<string, unknown> }, fol
   return problems;
 }
 
+/**
+ * Story 4.5: the @tangebricks packages the app's own code under src/ imports, sorted. An app also pins first-party peers
+ * it never imports (one copy for the packages that need them); only what it imports must show in the build.
+ */
+export function appImports(folder: string): string[] {
+  const found = new Set<string>();
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(?:[cm]?[jt]sx?)$/.test(entry.name))
+        for (const m of readFileSync(full, "utf8").matchAll(/["'](@tangebricks\/[a-z0-9-]+)(?:\/[^"']*)?["']/g)) found.add(m[1]!);
+    }
+  };
+  if (existsSync(join(folder, "src"))) walk(join(folder, "src"));
+  return [...found].sort();
+}
+
 /** Reads the credit-wallet migrations the installed package ships, by file name in order. */
 export function shippedMigrations(folder: string): Array<{ name: string; sql: string }> {
   const dir = join(folder, "node_modules", "@tangebricks", "credit-wallet", "migrations");
