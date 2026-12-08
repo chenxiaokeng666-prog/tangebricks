@@ -7,7 +7,7 @@ import { RECORDS_COPY, WALLET_LEDGER_COPY } from "../../copy/data.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useRecordWorkspaces } from "../../data/records.ts";
 import { LEDGER_WINDOW, formatCreditChange, formatCredits, useWalletLedger } from "../../data/wallet-ledger.ts";
-import { hrefForState } from "../../navigation.ts";
+import { DEFAULT_VIEW, hrefForState } from "../../navigation.ts";
 import type { StudioView } from "../../navigation.ts";
 import { getActiveOrg, useStudioStore } from "../../store.ts";
 import { ErrorState } from "../../ui/error-state.tsx";
@@ -43,7 +43,6 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
   const orgs = useStudioStore((s) => s.orgs);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const view = useStudioStore((s) => s.view);
-  const activeProposalId = useStudioStore((s) => s.activeProposalId);
   const setView = useStudioStore((s) => s.setView);
   const startRunReplay = useStudioStore((s) => s.startRunReplay);
   const environment = view.environment;
@@ -69,7 +68,10 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
   const loading = !loadError && !unreachable && (workspacesQuery.isPending || ledgerQuery.isPending);
 
   // The replay's own URL (story 9.8), so the link can be opened in a new tab or copied; a plain click replays the run
-  // here, on the entry's step.
+  // here, on the entry's step. Built from the default view (only the environment and the run), so nothing of this page
+  // or of another page's filters rides along. The step is not in the href: the replay URL names a step only under its
+  // workflow's path (`/workflows/<workflow>?run=&step=`), and a journal entry knows the run and the step, not the
+  // workflow; the replay opens on the run's failed or last step, and the click passes the entry's step.
   const replayHref = (runId: string): string =>
     hrefForState({
       activeOrgId,
@@ -79,9 +81,9 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
       selection: null,
       activeWorkflowId: null,
       runHistoryDrawerOpen: false,
-      activeProposalId,
+      activeProposalId: null,
       requestedProposalId: null,
-      view: { ...view, replayRun: runId },
+      view: { ...DEFAULT_VIEW, environment: view.environment, replayRun: runId },
     }) ?? "#";
   const openRun = (event: MouseEvent<HTMLAnchorElement>, entry: WorkspaceLedgerEntryPayload) => {
     if (!entry.runId || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -93,6 +95,13 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
   const entries = ledger?.journalEntries ?? [];
   const total = Math.max(ledger?.totalCount ?? 0, entries.length);
   const usage = ledger?.usageSummary ?? [];
+  // The last 30 days (story 10.11's fields); an older data browser sends only an all-time sum, which is not shown as
+  // the last 30 days.
+  const wallet = ledger?.wallet;
+  const recent =
+    wallet && typeof wallet.netChangeLast30Days === "number" && typeof wallet.entriesLast30Days === "number"
+      ? { credits: wallet.netChangeLast30Days, milli: wallet.netChangeLast30DaysMilli, entries: wallet.entriesLast30Days }
+      : null;
 
   const columns: TableColumn<WorkspaceLedgerEntryPayload>[] = [
     { id: "when", header: WALLET_LEDGER_COPY.columns.when, kind: "mono", value: (e) => e.createdAt },
@@ -186,11 +195,11 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
               <dt className="type-caption text-text-secondary">{WALLET_LEDGER_COPY.netChange}</dt>
               <dd className="flex min-w-0 items-baseline gap-1.5">
                 <span data-testid="wallet-ledger-net-change-value" className="type-mono-stat text-text-primary">
-                  {formatCreditChange(ledger.wallet?.netChange30d ?? 0, ledger.wallet?.netChange30dMilli)}
+                  {recent ? formatCreditChange(recent.credits, recent.milli) : <span aria-hidden="true">—</span>}
                 </span>
-                <span className="type-caption text-text-secondary">{unit}</span>
+                {recent ? <span className="type-caption text-text-secondary">{unit}</span> : null}
               </dd>
-              <dd className="type-caption text-text-muted">{WALLET_LEDGER_COPY.entries(total)}</dd>
+              <dd className="type-caption text-text-muted">{recent ? WALLET_LEDGER_COPY.entries(recent.entries) : WALLET_LEDGER_COPY.netChangeUnknown}</dd>
             </div>
             <div data-testid="wallet-ledger-usage" className={TILE_CLASS}>
               <dt className="type-caption text-text-secondary">{WALLET_LEDGER_COPY.usage}</dt>

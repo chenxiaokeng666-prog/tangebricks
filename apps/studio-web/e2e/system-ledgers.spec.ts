@@ -74,6 +74,10 @@ function journal(workspaceId: string) {
       updatedAt: "2026-12-09T10:05:00Z",
       netChange30d: 12.5,
       netChange30dMilli: 12_500,
+      // Both entries are inside the last 30 days.
+      netChangeLast30Days: 12.5,
+      netChangeLast30DaysMilli: 12_500,
+      entriesLast30Days: 2,
     },
     usageSummary: [{ metricKey: "workflow_executions", periodStart: "2026-12-01", periodEnd: "2026-12-31", totalQuantity: 1 }],
     journalEntries: [
@@ -125,14 +129,26 @@ test.describe("System ledgers (story 10.11)", () => {
     // endpoint takes only blueprint tables), so the Preview ledger answer is the real one with the journal above in it.
     // The local stack gives Production no data store at all, so its workspaces and ledger answers are given in the shape
     // the data browser returns. Everything else, the run and its replay included, is real.
+    // A real answer that isn't what the spec builds on is recorded and answered with a 502 (the page shows its error
+    // state), never left hanging; the list is asserted empty after each step that loads the ledger.
+    const routeProblems: string[] = [];
     await page.route(`**/api/projects/${PROJECT}/environments/*/ledger?*`, async (route: Route) => {
       const url = new URL(route.request().url());
       const workspaceId = url.searchParams.get("workspaceId") ?? "ws_default";
       if (url.pathname.includes("/environments/preview/")) {
         const real = await route.fetch();
-        expect(real.status(), await real.text()).toBe(200);
-        const body = (await real.json()) as Record<string, unknown>;
-        expect(body.readOnly).toBe(true);
+        const text = await real.text();
+        let body: Record<string, unknown> | null = null;
+        try {
+          body = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          body = null;
+        }
+        if (real.status() !== 200 || body?.readOnly !== true || typeof (body?.wallet as { netChangeLast30Days?: unknown })?.netChangeLast30Days !== "number") {
+          routeProblems.push(`preview ledger answered ${real.status()}: ${text.slice(0, 300)}`);
+          await route.fulfill({ status: 502, json: { error: { code: "E2E_UNEXPECTED_LEDGER", message: "unexpected ledger answer" } } });
+          return;
+        }
         await route.fulfill({ response: real, json: { ...body, ...journal(workspaceId) } });
         return;
       }
@@ -159,6 +175,9 @@ test.describe("System ledgers (story 10.11)", () => {
     // Preview: the balance, the journal, the lock with its reason, no edit actions.
     await expect(view).toHaveAttribute("data-env", "preview");
     await expect(page.getByTestId("wallet-ledger-lock")).toContainText(LOCK);
+    // The ledger has answered (summary or error), so a route problem shows here with its message.
+    await expect(page.locator("[data-testid=wallet-ledger-summary], [data-testid=wallet-ledger-error]")).toBeVisible({ timeout: 15_000 });
+    expect(routeProblems).toEqual([]);
     await expect(page.getByTestId("wallet-ledger-balance-value")).toHaveText("12.5");
     await expect(page.getByTestId("wallet-ledger-net-change-value")).toHaveText("+12.5");
     await expect(runRow).toContainText("-2.5");
@@ -207,5 +226,6 @@ test.describe("System ledgers (story 10.11)", () => {
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe(`/p/${PROJECT}/workflows/${WORKFLOW}`);
     await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("run-replay-banner")).toContainText(RUN);
+    expect(routeProblems).toEqual([]);
   });
 });

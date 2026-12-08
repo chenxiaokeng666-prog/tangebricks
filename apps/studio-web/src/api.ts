@@ -2382,8 +2382,13 @@ export interface WorkspaceLedgerResponse {
     balanceMilli?: number;
     currencyOrUnit: string;
     updatedAt: string;
+    /** The sum of every entry's change (all time, despite its name). */
     netChange30d: number;
     netChange30dMilli?: number;
+    /** Story 10.11: the last 30 days' net change and entry count; absent from an older data browser. */
+    netChangeLast30Days?: number;
+    netChangeLast30DaysMilli?: number;
+    entriesLast30Days?: number;
   };
   usageSummary: WorkspaceUsageSummaryItemPayload[];
   journalEntries: WorkspaceLedgerEntryPayload[];

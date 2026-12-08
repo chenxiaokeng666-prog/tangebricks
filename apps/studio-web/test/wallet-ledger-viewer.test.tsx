@@ -3,10 +3,13 @@ import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedDataBrowserRequest } from "../../studio-api/src/telemetry-reads.ts";
 import { handleDataBrowserRequest } from "../../../packages/deploy/src/worker/data-browser.ts";
 
+/** Five days before now: inside the wallet ledger's 30-day window. */
+const RECENT = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
 /** The data routes take only the control-plane signature (story 1.4); the harness signs as Studio does. */
 const DATA_BROWSER_SECRET = "studio_web_ledger_viewer_test_secret_0123456789";
 import { DATA_COPY, RECORDS_COPY, WALLET_LEDGER_COPY } from "../src/copy/data.ts";
@@ -139,7 +142,8 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
         "Invoice Billing Flow execution",
         JSON.stringify({ runId: "run_inv_01", nodeId: "node-pick" }),
         "idem_a_2",
-        "2026-04-19T10:05:00Z",
+        // Story 10.11: five days ago, so the last 30 days hold this deduction only (-350) while the balance is 650.
+        RECENT,
       );
 
     sqlite
@@ -312,7 +316,8 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     );
   }
 
-  it("renders Wallet & Usage Ledger tab, isolates workspace_A balance and journal entries from workspace_B, shows permanent Immutable Ledger badge with zero write controls, and jumps to CP4 Run Replay on clicking Run / Node correlation link (AC 4, AC 5)", async () => {
+  it("renders the wallet ledger under System ledgers, isolates workspace_A's balance and journal from workspace_B, shows the lock and its reason with no write control, and opens the run's replay from an entry's run link (AC 4, AC 5)", async () => {
+    const user = userEvent.setup();
     // Story 10.7: the wallet ledger sits under "System ledgers" on the Data page. Story 10.11: its own page, read-only
     // with the lock and the reason, the journal in the ui Table, the run link to its replay URL.
     renderPage();
@@ -328,7 +333,9 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     for (const name of [/^add\b/i, /^edit\b/i, /^delete\b/i, /^save\b/i]) expect(within(view).queryByRole("button", { name })).toBeNull();
 
     expect(screen.getByTestId("wallet-ledger-balance-value").textContent).toBe("650");
-    expect(screen.getByTestId("wallet-ledger-net-change-value").textContent).toBe("+650");
+    // The last 30 days: led_a_2 only (led_a_1's +1000 is from April), not the balance.
+    expect(screen.getByTestId("wallet-ledger-net-change-value").textContent).toBe("-350");
+    expect(screen.getByTestId("wallet-ledger-net-change").textContent).toContain(WALLET_LEDGER_COPY.entries(1));
     expect(screen.getByTestId("wallet-ledger-usage-workflow_executions").textContent).toContain("18");
 
     // Positive (+1000) and negative (-350) changes, and workspace_B isolation
@@ -338,13 +345,20 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
 
     // The workspace well (the URL's ws) to workspace_B -> 3000 and led_b_1 only
     expect(screen.getByTestId("wallet-ledger-workspace").getAttribute("data-workspace")).toBe("workspace_A");
-    act(() => useStudioStore.getState().setView({ browserWorkspace: "workspace_B" }));
+    const pickWorkspace = async (name: string) => {
+      const well = within(screen.getByTestId("wallet-ledger-workspace")).getByRole("combobox");
+      act(() => well.focus());
+      await user.keyboard("{ArrowDown}");
+      await user.click(await screen.findByRole("option", { name }, WAIT));
+    };
+    await pickWorkspace("workspace_B");
+    await waitFor(() => expect(useStudioStore.getState().view.browserWorkspace).toBe("workspace_B"), WAIT);
     await within(await screen.findByRole("table", { name: WALLET_LEDGER_COPY.journal }, WAIT)).findByText("Workspace B credit grant", {}, WAIT);
     expect(screen.queryByText("Initial credit grant")).toBeNull();
     expect(screen.getByTestId("wallet-ledger-balance-value").textContent).toBe("3000");
 
     // Back to workspace_A; led_a_2's run link is the replay's URL, and a click opens the replay on the entry's step.
-    act(() => useStudioStore.getState().setView({ browserWorkspace: "workspace_A" }));
+    await pickWorkspace("workspace_A");
     const link = await screen.findByTestId("wallet-ledger-run-led_a_2", {}, WAIT);
     expect(link.getAttribute("href")).toBe("/p/acme-saas/workflows?run=run_inv_01");
     expect(screen.getByRole("link", { name: "Open the replay of run run_inv_01 at step node-pick" })).toBe(link);
@@ -401,7 +415,9 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     fireEvent.click(screen.getByTestId("data-ledger-item-wallet-ledger"));
     await screen.findByTestId("wallet-ledger-change-led_m_2", {}, WAIT);
     expect(screen.getByTestId("wallet-ledger-balance-value").textContent).toBe("12.145");
-    expect(screen.getByTestId("wallet-ledger-net-change-value").textContent).toBe("+12.145");
+    // Both entries are from April: nothing changed in the last 30 days, whatever the balance.
+    expect(screen.getByTestId("wallet-ledger-net-change-value").textContent).toBe("0");
+    expect(screen.getByTestId("wallet-ledger-net-change").textContent).toContain(WALLET_LEDGER_COPY.entries(0));
     expect(screen.getByTestId("wallet-ledger-change-led_m_1").textContent).toBe("+12.345");
     expect(screen.getByTestId("wallet-ledger-change-led_m_2").textContent).toBe("-0.2");
     expect(screen.getByTestId("wallet-ledger-balance-led_m_2").textContent).toBe("12.145");
@@ -461,6 +477,13 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     expect(within(records).queryByRole("button", { name: /More actions|actions for/i })).toBeNull();
     expect(screen.queryByTestId("records-audit")).toBeNull();
     expect(screen.queryByTestId("records-editing-on")).toBeNull();
+    // A row opens nothing: no record sheet, no dialog.
+    fireEvent.click(within(grid).getByText("led_a_2"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("record-sheet-save")).toBeNull();
   });
 });
 
