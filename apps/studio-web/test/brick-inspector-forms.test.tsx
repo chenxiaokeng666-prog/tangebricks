@@ -35,6 +35,8 @@ const baseBlueprint: BlueprintState = {
   secretRefs: [],
 };
 
+const openCatalog = () => fireEvent.click(screen.getByRole("tab", { name: /Catalog/ }));
+
 describe("Brick catalog enable/disable & auto-generated JSON-Schema settings inspector", () => {
   const originalFetch = globalThis.fetch;
 
@@ -92,6 +94,8 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
 
     render(<StudioApp />);
 
+    // Turn on lives on the Catalog tab's cards.
+    openCatalog();
     // Click Turn on on credit-wallet (requires workspace-context provided by multi-workspace)
     fireEvent.click(screen.getByTestId("catalog-brick-enable-credit-wallet"));
 
@@ -119,6 +123,9 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
       brickId: "credit-wallet",
     });
 
+    // Turned-on bricks show on the In your app tab.
+    await waitFor(() => expect(useStudioStore.getState().projectState?.bricks.some((b) => b.id === "credit-wallet")).toBe(true));
+    fireEvent.click(screen.getByRole("tab", { name: /In your app/ }));
     await waitFor(() => {
       expect(screen.getByTestId("enabled-brick-card-credit-wallet")).toBeDefined();
       expect(screen.getByTestId("enabled-brick-card-multi-workspace")).toBeDefined();
@@ -137,6 +144,8 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
 
     render(<StudioApp />);
 
+    // Turn on lives on the Catalog tab's cards.
+    openCatalog();
     // Click Turn on on outbound-webhooks (conflicts with enabled subscription-plans)
     fireEvent.click(screen.getByTestId("catalog-brick-enable-outbound-webhooks"));
     expect(screen.getByTestId("brick-enable-conflicts").textContent).toContain("subscription-plans");
@@ -358,6 +367,8 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
 
     render(<StudioApp />);
 
+    // Turn on lives on the Catalog tab's cards.
+    openCatalog();
     // Attempt to enable cron-alarms when server returns 422
     fireEvent.click(screen.getByTestId("catalog-brick-enable-cron-alarms"));
     fireEvent.click(screen.getByTestId("brick-enable-confirm"));
