@@ -7,7 +7,7 @@ import { errorText } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
 import { sealNewSecret } from "../../data/secrets.ts";
-import { replayLocked, useStudioStore } from "../../store.ts";
+import { canvasLock, canvasLockReason, useStudioStore } from "../../store.ts";
 import { computeBrickEnablePreview, computeStudioValidationIssues, formatAuthorBadge, hasSchedulingOrQueueTriggers } from "../../types.ts";
 import type { AuthorAttribution, CatalogBrickManifest } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -210,16 +210,22 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
     };
   }, [brickId, hasSecrets, secretGate.allowed, loadProjectSecrets]);
 
-  // Story 10.5: a jump to a field opens Settings, where the fields are (replacing the entry: the jump is not a tab move).
+  // Story 10.5: each jump (a new highlighted field, or a Fix press) is handled once: it opens Settings, where the fields
+  // are (replacing the entry: the jump is not a tab move), then focuses the field. A highlight already handled never
+  // moves the tab again, so a tab the user picks afterwards, or Back to one, stays.
+  const pendingJump = useRef(false);
   useEffect(() => {
-    if (highlighted && panel !== "settings") setView({ brickPanel: "settings" }, { replace: true });
-    // Runs when a jump arrives only; a tab the user picks afterwards stays.
+    if (!highlighted) return;
+    pendingJump.current = true;
+    if (panel !== "settings") setView({ brickPanel: "settings" }, { replace: true });
+    // Runs when a jump arrives only.
   }, [highlighted, jumps]);
 
   // A jump from elsewhere (Overview's Fix, the issues drawer) or this inspector's Fix: focus and highlight the field.
   useEffect(() => {
-    if (!highlighted || panel !== "settings") return;
+    if (!highlighted || panel !== "settings" || !pendingJump.current) return;
     const timer = setTimeout(() => {
+      pendingJump.current = false;
       const field = document.getElementById(brickFieldElementId(highlighted, secretNames));
       if (!field) return;
       highlightField(field);
@@ -241,8 +247,8 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   const commitDraft = async (base: { revision: number; config: Record<string, unknown> | undefined }) => {
     if (!draft) return;
     setFailure(null);
-    // A replay opened meanwhile: nothing is sealed or sent.
-    if (replayLocked(useStudioStore.getState())) return;
+    // A replay, a comparison or a preview opened meanwhile: nothing is sealed or sent.
+    if (canvasLock(useStudioStore.getState())) return;
     const sealed: Record<string, string> = {};
     for (const [secretName, secret] of Object.entries(draft.secrets)) {
       if (secret.kind !== "new" || !secret.value.trim()) continue;
@@ -333,7 +339,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   // A conflict-type need names the bricks it is about, each a link to it (an unknown brick has none to name).
   const otherBricks = need ? needOtherBricks(need.code, manifest, enabledIds, catalog) : [];
   // Story 10.5: the footer's Turn off, for a brick that is on. A viewer sees only the reason (AD-13); while edits are
-  // pending, another change saves, or the brick is read-only (comparing, a replay), it is off with the reason.
+  // pending, another change saves, or the brick is read-only (a replay, a comparison, a preview), it is off with the reason.
   const turnOffReason = changed.length > 0 && editable ? BRICK_INSPECTOR_COPY.turnOffPending : isMutating ? BRICK_INSPECTOR_COPY.busy : readOnlyReason;
   const footer = !entry ? undefined : edit.allowed ? (
     <Button
@@ -682,9 +688,9 @@ export function useBrickInspector({ onTurnOn, onTurnOff }: { onTurnOn: (brickId:
   const dirtyTarget = useStudioStore((s) => s.dirtyTarget);
   const setDirtyTarget = useStudioStore((s) => s.setDirtyTarget);
   const selectItem = useStudioStore((s) => s.selectItem);
-  const comparing = useStudioStore((s) => Boolean(s.canvasVisualDiff));
-  // Story 9.8: while the URL names a replayed run, nothing is changed (nor sealed).
-  const replaying = useStudioStore((s) => replayLocked(s));
+  // Stories 9.8, 9.9: while a replay, a comparison or a suggested change's preview is open, nothing is changed (nor
+  // sealed): the store refuses it too.
+  const lock = useStudioStore((s) => canvasLock(s));
   const edit = useCan("edit_blueprint");
   const [draft, setDraft] = useState<BrickDraft | null>(null);
   // A pending "Discard changes?": where the user was heading (`proceed`), and what keeps them here (`stay`).
@@ -717,13 +723,15 @@ export function useBrickInspector({ onTurnOn, onTurnOff }: { onTurnOn: (brickId:
   const name = manifest?.ui?.displayName ?? brickId ?? "";
   const readOnlyReason = !edit.allowed
     ? (edit.reason ?? "")
-    : replaying
+    : lock === "replay"
       ? BRICK_INSPECTOR_COPY.readOnly.replay
-      : comparing
+      : lock === "compare"
         ? BRICK_INSPECTOR_COPY.readOnly.compare
-        : !enabled
-          ? BRICK_INSPECTOR_COPY.readOnly.off(name)
-          : null;
+        : lock === "proposal"
+          ? canvasLockReason(lock)
+          : !enabled
+            ? BRICK_INSPECTOR_COPY.readOnly.off(name)
+            : null;
 
   // Leaving the page with pending edits asks first: the store's page changes through the leave guard, the router's (a
   // sidebar link, Back) through its blocker below.

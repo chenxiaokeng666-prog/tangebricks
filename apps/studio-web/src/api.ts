@@ -1240,6 +1240,12 @@ export interface EnvironmentUpgradesPayload {
   highest: "patch" | "minor" | "major" | null;
   bricks: EnvironmentBrickUpgrade[];
   requiresAcknowledgement: string[];
+  /** Bricks the deployed lock has at a newer version than the catalog (a deploy would downgrade them, and is refused). */
+  downgrades?: EnvironmentBrickUpgrade[];
+  /** Bricks of the deployed lock the catalog no longer has. */
+  missing?: string[];
+  /** Story 10.5: the bricks the deployed lock holds, none without a deploy (absent from an older Studio). */
+  deployedBricks?: string[];
   /** Story 6.3: what the next deploy changes, brick by brick (absent from an older Studio). */
   review?: UpgradeReviewPayload;
 }

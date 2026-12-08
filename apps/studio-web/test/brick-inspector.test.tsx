@@ -89,10 +89,16 @@ const storing = () =>
 const HANDLE = "sec_integration_connections_px_conn_key_key";
 
 const panel = () => document.querySelector<HTMLElement>("[data-slot=inspector]")!;
-/** The footer while edits are pending (its unsaved count); story 10.5's footer otherwise holds only Turn off. */
+/**
+ * The footer while edits are pending: its unsaved count, Save or Discard. Story 10.5's footer otherwise holds only Turn
+ * off, so null means none of the three is there.
+ */
 const footer = () => {
   const el = document.querySelector<HTMLElement>("[data-slot=inspector] footer");
-  return el?.querySelector("[role=status]") ? el : null;
+  if (!el) return null;
+  const pending =
+    el.querySelector("[role=status]") || within(el).queryByRole("button", { name: "Save" }) || within(el).queryByRole("button", { name: "Discard" });
+  return pending ? el : null;
 };
 const slider = (key: string) => within(screen.getByTestId(`inspector-setting-${key}`)).getByRole("slider");
 const textbox = (key: string) => within(screen.getByTestId(`inspector-setting-${key}`)).getByRole("textbox") as HTMLInputElement;

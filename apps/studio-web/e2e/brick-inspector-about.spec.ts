@@ -2,12 +2,22 @@
 // shared: other specs change its bricks). About shows the brick's maturity and version; Upgrades shows a major upgrade
 // waiting in Preview with its class and notes and no apply action; the footer's Turn off opens the turn-off sheet; a
 // reload keeps the open tab (the URL's `panel`); axe and the tells check pass on each tab.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { currentProject, newProject } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 import { INSPECTOR_MAJOR_NOTES, stubBrickMajorUpgrade } from "./upgrade-review-stubs.ts";
+
+// The tier and its reason About must show, read from the recorded evidence rather than hard-coded (as read-only-views).
+const WALLET_TIER = (
+  JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../evidence/brick-tiers.json"), "utf8")) as {
+    bricks: Array<{ id: string; tier: "production" | "beta" | "experimental"; reason?: string }>;
+  }
+).bricks.find((b) => b.id === "credit-wallet")!;
+const TIER_WORD = { production: "Production", beta: "Beta", experimental: "Experimental" } as const;
 
 async function signIn(page: Page) {
   await page.goto("/");
@@ -58,12 +68,15 @@ test.describe("Brick inspector About, Upgrades and footer (story 10.5)", () => {
     await expect(page).toHaveURL(/[?&]panel=about\b/);
     const about = page.getByTestId("brick-about");
     await expect(about).toBeVisible();
-    await expect(page.getByTestId("brick-about-maturity")).toContainText(/Beta|Production|Experimental|Unverified/);
+    const maturity = page.getByTestId("brick-about-maturity");
+    await expect(maturity.getByText(TIER_WORD[WALLET_TIER.tier], { exact: true })).toBeVisible();
+    await expect(page.getByTestId("inspector-brick-maturity-reason")).toHaveText(WALLET_TIER.reason!);
     await expect(page.getByTestId("brick-about-version")).toHaveText(/^Version \d+\.\d+\.\d+/);
     await expect(about.getByRole("list", { name: "Provides" })).toBeVisible();
     await checkInspector(page);
 
-    // Upgrades: the class and notes in Preview, Production not deployed, a way to the deploy plan and no apply action.
+    // Upgrades: the class and notes in Preview (the fixture), Production not deployed (the real server's answer), a way to
+    // the deploy plan and no apply action.
     await inspector.getByRole("tab", { name: "Upgrades" }).click();
     await expect(page).toHaveURL(/[?&]panel=upgrades\b/);
     const preview = page.getByTestId("brick-upgrade-preview");

@@ -107,6 +107,8 @@ function EnvironmentUpgrade({ project, orgId, envName, brickId }: { project: str
   } else {
     const upgrade = brickUpgrade(query.data, brickId);
     if (upgrade.state === "not-deployed") body = <p className="type-body text-text-secondary">{BRICK_UPGRADES_COPY.notDeployed(env)}</p>;
+    else if (upgrade.state === "brick-not-deployed") body = <p className="type-body text-text-secondary">{BRICK_UPGRADES_COPY.brickNotDeployed(env)}</p>;
+    else if (upgrade.state === "retired") body = <p className="type-body text-text-secondary">{BRICK_UPGRADES_COPY.retired(env)}</p>;
     else if (upgrade.state === "current") body = <p className="type-body text-text-secondary">{BRICK_UPGRADES_COPY.current(env)}</p>;
     else if (upgrade.state === "downgrade")
       body = <p className="type-body text-text-secondary">{BRICK_UPGRADES_COPY.downgrade(env, upgrade.from, upgrade.to)}</p>;

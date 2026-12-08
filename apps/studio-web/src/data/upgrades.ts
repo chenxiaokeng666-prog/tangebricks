@@ -9,9 +9,9 @@ import type { EnvironmentBrickUpgrade, EnvironmentUpgradesPayload } from "../api
 
 export type UpgradeEnvironment = "preview" | "production";
 
-/** `['p', projectId, 'upgrades', envName]`. */
-export function environmentUpgradesKey(projectId: string, envName: UpgradeEnvironment) {
-  return ["p", projectId, "upgrades", envName] as const;
+/** `['p', projectId, 'upgrades', envName]`; without an environment, the prefix both share (what a deploy invalidates). */
+export function environmentUpgradesKey(projectId: string, envName?: UpgradeEnvironment) {
+  return envName === undefined ? (["p", projectId, "upgrades"] as const) : (["p", projectId, "upgrades", envName] as const);
 }
 
 /** Loads the upgrades; a failure without a code becomes REQUEST_FAILED, so the copy module words it (AD-10). */
@@ -42,6 +42,10 @@ export function useEnvironmentUpgrades(projectId: string | null, envName: Upgrad
 export type BrickUpgrade =
   /** Nothing is deployed there yet. */
   | { state: "not-deployed" }
+  /** The environment is deployed, but without this brick (turned on since): the next deploy adds it. */
+  | { state: "brick-not-deployed" }
+  /** The environment runs this brick, and Studio's catalog no longer has it. */
+  | { state: "retired" }
   /** Deployed, and the brick's version does not move. */
   | { state: "current" }
   /** The environment runs a newer version than Studio's catalog. */
@@ -59,8 +63,15 @@ export type BrickUpgrade =
 
 /** The brick's move in one environment's upgrades. */
 export function brickUpgrade(payload: EnvironmentUpgradesPayload, brickId: string): BrickUpgrade {
+  if (!payload.deployed) return { state: "not-deployed" };
   const move: EnvironmentBrickUpgrade | undefined = payload.bricks.find((b) => b.id === brickId);
-  if (!move) return payload.deployed?.buildHash ? { state: "current" } : { state: "not-deployed" };
+  if (!move) {
+    if (payload.missing?.includes(brickId)) return { state: "retired" };
+    // The moves list only bricks of the deployed lock: one it lacks is not current there. An older Studio does not say
+    // which bricks the lock holds; then a brick with no move counts as current, as before.
+    if (payload.deployedBricks && !payload.deployedBricks.includes(brickId)) return { state: "brick-not-deployed" };
+    return { state: "current" };
+  }
   if (move.kind === "downgrade") return { state: "downgrade", from: move.from, to: move.to };
   const review = payload.review?.bricks.find((b) => b.id === brickId);
   return {

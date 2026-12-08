@@ -97,6 +97,8 @@ test.describe("Brick inspector Settings (story 10.4)", () => {
     await inspector.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`);
     await expect(inspector.locator("footer [role=status]")).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
     await expect(page.getByTestId("brick-blocking-need")).toHaveCount(0);
     const saved = await serverBrick(page, project, "integration-connections");
     expect(saved.secrets).toEqual([`PX_CONN_KEY=${handle}`]);

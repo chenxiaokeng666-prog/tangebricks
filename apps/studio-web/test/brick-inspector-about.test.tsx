@@ -4,6 +4,7 @@
 // react-query hook (`['p', project, 'upgrades', env]`, the abort signal passed through) and shows the brick's move,
 // its class and notes, with a way to the deploy plan and no apply action. The footer's Turn off opens the turn-off sheet;
 // a viewer sees only the reason.
+import { computeSemanticDiff } from "@tangebricks/blueprint";
 import { isRedirect } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,7 +30,7 @@ const blueprint = (bricks: Array<{ id: string; config?: Record<string, string | 
 
 const WALLET = [{ id: "multi-workspace" }, { id: "credit-wallet", config: { creditsPerUnit: 1, minOrderAmount: 1 } }];
 
-function signIn(role: "owner" | "viewer", brickId: string, panel: "settings" | "about" | "upgrades" = "settings") {
+function signIn(role: "owner" | "viewer", brickId: string, panel: "settings" | "about" | "upgrades" = "settings", extra: Record<string, unknown> = {}) {
   const state = blueprint(WALLET);
   useStudioStore.getState().resetStore({
     user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
@@ -42,6 +43,7 @@ function signIn(role: "owner" | "viewer", brickId: string, panel: "settings" | "
     activeNav: "bricks",
     selection: { kind: "brick", id: brickId },
     view: { ...DEFAULT_VIEW, brickPanel: panel },
+    ...extra,
   });
 }
 
@@ -170,6 +172,11 @@ describe("the upgrades data (story 10.5)", () => {
     });
     expect(brickUpgrade(upgrades("preview"), "multi-workspace")).toEqual({ state: "current" });
     expect(brickUpgrade(NOT_DEPLOYED, "credit-wallet")).toEqual({ state: "not-deployed" });
+    // The moves list only the deployed lock's bricks: one the lock lacks (turned on since the deploy) is not current.
+    const deployed = upgrades("preview", { bricks: [], review: { bricks: [] }, deployedBricks: ["multi-workspace"], missing: ["old-brick"] });
+    expect(brickUpgrade(deployed, "multi-workspace")).toEqual({ state: "current" });
+    expect(brickUpgrade(deployed, "credit-wallet")).toEqual({ state: "brick-not-deployed" });
+    expect(brickUpgrade(deployed, "old-brick")).toEqual({ state: "retired" });
     expect(brickUpgrade(upgrades("preview", { bricks: [{ id: "credit-wallet", from: "3.0.0", to: "2.0.0", kind: "downgrade" }] }), "credit-wallet")).toEqual({
       state: "downgrade",
       from: "3.0.0",
@@ -255,6 +262,16 @@ describe("the brick inspector's About, Upgrades and footer (story 10.5)", () => 
     await waitFor(() => expect(screen.getByTestId("brick-upgrade-production").textContent).toContain("Up to date in Production."));
   });
 
+  it("a brick turned on since the last deploy is not deployed there yet, not up to date", async () => {
+    const lacking = upgrades("preview", { bricks: [], review: { bricks: [] }, deployedBricks: ["multi-workspace"] });
+    stubUpgrades({ preview: json(lacking), production: json(NOT_DEPLOYED) });
+    signIn("owner", "credit-wallet", "upgrades");
+    render(<StudioApp />);
+    const preview = await screen.findByTestId("brick-upgrade-preview");
+    await waitFor(() => expect(preview.textContent).toContain("This brick isn't deployed to Preview yet. The next deploy adds it."));
+    expect(preview.textContent).not.toContain("Up to date");
+  });
+
   it("the footer's Turn off opens the turn-off sheet; with an edit pending it says to save or discard first", async () => {
     signIn("owner", "credit-wallet", "about");
     render(<StudioApp />);
@@ -269,6 +286,40 @@ describe("the brick inspector's About, Upgrades and footer (story 10.5)", () => 
     fireEvent.change(amount, { target: { value: "100" } });
     await waitFor(() => expect(within(panel()).getByTestId("brick-inspector-turn-off").getAttribute("aria-disabled")).toBe("true"));
     expect(within(panel()).getByText("Save or discard your changes first.", { exact: false })).toBeTruthy();
+  });
+
+  const diffState = () => {
+    const state = useStudioStore.getState().projectState!;
+    return { fromRev: 6, toRev: 7, diff: computeSemanticDiff(state as never, state as never), fromState: state, toState: state };
+  };
+  it.each([
+    ["another change is saving", () => ({ isMutating: true }), "Another change is still saving."],
+    ["comparing revisions", () => ({ canvasVisualDiff: diffState() }), "You're comparing revisions. Close the comparison to change this brick."],
+    ["a replay is open", () => ({ view: { ...DEFAULT_VIEW, replayRun: "run_1" } }), "You're looking at a past run. Exit the replay to change this brick."],
+    ["a suggested change is previewed", () => ({ activeProposalId: "prop_1" }), "You're previewing a suggested change. Exit the preview to make changes."],
+  ])("Turn off and Settings are off with the reason while %s", (_label, patch, reason) => {
+    signIn("owner", "credit-wallet");
+    useStudioStore.setState(patch() as never);
+    render(<StudioApp />);
+    expect(within(panel()).getByTestId("brick-inspector-turn-off").getAttribute("aria-disabled")).toBe("true");
+    expect(within(panel()).getAllByText(reason, { exact: false }).length).toBeGreaterThan(0);
+    if (reason !== "Another change is still saving.") {
+      expect(screen.getByTestId("inspector-setting-minOrderAmount").textContent).toContain(reason);
+    }
+  });
+
+  it("a jump to a field opens Settings once; a tab picked afterwards stays", async () => {
+    signIn("owner", "credit-wallet", "about");
+    render(<StudioApp />);
+    useStudioStore.getState().setHighlightedInspectorField("minOrderAmount");
+    await waitFor(() => expect(useStudioStore.getState().view.brickPanel).toBe("settings"));
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByTestId("inspector-highlighted-field")).getByRole("textbox")));
+    // The highlight stays (the field keeps its mark), but it does not pull the tab back.
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Upgrades" }));
+    await waitFor(() => expect(useStudioStore.getState().view.brickPanel).toBe("upgrades"));
+    useStudioStore.getState().setView({ brickPanel: "about" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useStudioStore.getState().view.brickPanel).toBe("about");
   });
 
   it("a viewer sees no Turn off, only the reason", () => {

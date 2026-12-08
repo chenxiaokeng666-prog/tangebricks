@@ -117,6 +117,8 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await expect(inspector.locator("footer [role=status]")).toHaveText("1 unsaved field");
     await save.click();
     await expect(inspector.locator("footer [role=status]")).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
 
     // 6. Configure Brick 2 (omnichannel-outbound: enum select)
     await page.getByTestId("enabled-brick-card-omnichannel-outbound").click();
@@ -126,6 +128,8 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await page.getByRole("option", { name: "slack" }).click();
     await save.click();
     await expect(inspector.locator("footer [role=status]")).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
 
     // 7. Configure Brick 3 (rbac-policy: boolean switch)
     await page.getByTestId("enabled-brick-card-rbac-policy").click();
@@ -135,6 +139,8 @@ test.describe("Brick Catalog Enable/Disable & JSON-Schema Settings Inspector (Re
     await expect(roleToggle).toHaveAttribute("aria-checked", "false");
     await save.click();
     await expect(inspector.locator("footer [role=status]")).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(inspector.locator("footer").getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
 
     // 8. Reload page (F5) and verify all enabled bricks and configured settings persist from BlueprintDO
     await page.reload();
