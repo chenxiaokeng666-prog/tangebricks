@@ -49,6 +49,42 @@ function codeProblem(code: string | undefined, message: string | null = null): I
   return { sentence: copy.sentence, ...(copy.fix ? { fix: copy.fix } : {}), details: extra ? `${shown}: ${extra}` : shown };
 }
 
+/** Whether two requests ask about the same spec, app id and base URL (the operations aside). */
+function sameSource(a: IntegrationImportRequest, b: IntegrationImportRequest): boolean {
+  if (a.app !== b.app || (a.baseUrl ?? "") !== (b.baseUrl ?? "")) return false;
+  const x = a.source;
+  const y = b.source;
+  if (x.kind === "url" || y.kind === "url") return x.kind === y.kind && x.kind === "url" && y.kind === "url" && x.url === y.url;
+  return x.filename === y.filename && x.text === y.text;
+}
+
+/** Whether a selection holds the same operations as another, in any order. */
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
+
+/** Step 1's request, or the problem that stops it, checked before the server is asked. */
+function sourceRequest(source: ImportSourceInput): { request: IntegrationImportRequest } | { problem: ImportProblem } {
+  const file = source.file;
+  if (source.mode === "file" && file) {
+    if (file.size > SPEC_MAX_BYTES) return { problem: codeProblem("IMPORT_SPEC_TOO_LARGE") };
+    if (file.status === "unreadable") return { problem: { ...IMPORT_API_COPY.fileUnreadable } };
+  }
+  const src: IntegrationImportSource | null =
+    source.mode === "url"
+      ? source.url.trim()
+        ? { kind: "url", url: source.url.trim() }
+        : null
+      : file?.status === "ready" && file.text !== null
+        ? { kind: "upload", text: file.text, filename: file.name }
+        : null;
+  if (!src) return { problem: { ...IMPORT_API_COPY.noSource } };
+  const app = source.app.trim();
+  if (!APP_ID.test(app)) return { problem: codeProblem("IMPORT_APP_INVALID") };
+  const baseUrl = source.baseUrl.trim();
+  return { request: { app, source: src, ...(baseUrl ? { baseUrl } : {}) } };
+}
+
 function ImportProblemCallout({ problem }: { problem: ImportProblem }) {
   return (
     <div data-testid="import-api-error" role="alert">
@@ -93,17 +129,30 @@ function ImportApiSheetBody({ project, onClose }: { project: string; onClose: (i
   const query = useImportPreview(project, run);
   const stepHeading = useRef<HTMLHeadingElement | null>(null);
 
-  // An answer for the run in flight opens the step it was asked for, with the server's selection.
+  // An answer for the run in flight opens the step it was asked for, with the server's selection, but only while it
+  // still answers what the sheet shows: the same step, spec, app id and base URL, and (for the review) the same
+  // selection. Anything else is dropped, never imported.
   useEffect(() => {
     const data = query.data;
     if (!data || !pending || !run || pending.run !== run.run) return;
+    const current = sourceRequest(source);
+    const fromStep = pending.step === 2 ? 1 : 2;
+    const stillAsked =
+      step === fromStep &&
+      "request" in current &&
+      sameSource(current.request, run.request) &&
+      (pending.step === 2 || (previewed !== null && sameSource(previewed, run.request) && sameSet(selected, run.request.operations ?? [])));
+    if (!stillAsked) {
+      setPending(null);
+      return;
+    }
     setPreview(data);
     setPreviewed(run.request);
     setSelected(data.selection);
     setAcknowledged(false);
     setStep(pending.step);
     setPending(null);
-  }, [query.data, pending, run]);
+  }, [query.data, pending, run, source, step, previewed, selected]);
   // A refusal stays on the step that asked, as a sentence and a fix.
   useEffect(() => {
     if (query.error && pending && run && pending.run === run.run) {
@@ -121,6 +170,8 @@ function ImportApiSheetBody({ project, onClose }: { project: string; onClose: (i
   }, [step]);
 
   const asking = pending !== null;
+  // A chosen file is read before it can be previewed.
+  const reading = source.mode === "file" && source.file?.status === "reading";
   const ask = (request: IntegrationImportRequest, target: 2 | 3) => {
     setProblem(null);
     const next = nextImportPreviewRun(request);
@@ -128,24 +179,16 @@ function ImportApiSheetBody({ project, onClose }: { project: string; onClose: (i
     setPending({ run: next.run, step: target });
   };
 
-  const sourceOf = (): IntegrationImportSource | null => {
-    if (source.mode === "url") return source.url.trim() ? { kind: "url", url: source.url.trim() } : null;
-    return source.file?.text !== undefined && source.file.text !== null ? { kind: "upload", text: source.file.text, filename: source.file.name } : null;
-  };
-
   const previewSource = () => {
-    if (source.mode === "file" && source.file && source.file.size > SPEC_MAX_BYTES) return setProblem(codeProblem("IMPORT_SPEC_TOO_LARGE"));
-    const src = sourceOf();
-    if (!src) return setProblem({ sentence: IMPORT_API_COPY.noSource.sentence, fix: IMPORT_API_COPY.noSource.fix });
-    const app = source.app.trim();
-    if (!APP_ID.test(app)) return setProblem(codeProblem("IMPORT_APP_INVALID"));
-    const baseUrl = source.baseUrl.trim();
-    ask({ app, source: src, ...(baseUrl ? { baseUrl } : {}) }, 2);
+    if (asking || reading) return;
+    const checked = sourceRequest(source);
+    if ("problem" in checked) return setProblem(checked.problem);
+    ask(checked.request, 2);
   };
 
-  const sameSelection = preview !== null && selected.length === preview.selection.length && selected.every((id) => preview.selection.includes(id));
+  const sameSelection = preview !== null && sameSet(selected, preview.selection);
   const goReview = () => {
-    if (!preview || !previewed) return;
+    if (!preview || !previewed || asking) return;
     setProblem(null);
     // The report and the approximations follow the selection: a changed selection is previewed again first.
     if (sameSelection) setStep(3);
@@ -153,6 +196,7 @@ function ImportApiSheetBody({ project, onClose }: { project: string; onClose: (i
   };
 
   const back = () => {
+    if (asking || saving) return;
     setProblem(null);
     setStep(step === 3 ? 2 : 1);
   };
@@ -201,13 +245,25 @@ function ImportApiSheetBody({ project, onClose }: { project: string; onClose: (i
         <Button data-testid="import-api-cancel" onClick={() => close(null)}>
           {IMPORT_API_COPY.cancel}
         </Button>
-        <Button data-testid="import-api-preview" variant="primary" loading={asking} onClick={previewSource}>
-          {IMPORT_API_COPY.preview}
-        </Button>
+        {reading ? (
+          <Button data-testid="import-api-preview" variant="primary" disabled disabledReason={IMPORT_API_COPY.fileReading}>
+            {IMPORT_API_COPY.preview}
+          </Button>
+        ) : (
+          <Button data-testid="import-api-preview" variant="primary" loading={asking} onClick={previewSource}>
+            {IMPORT_API_COPY.preview}
+          </Button>
+        )}
       </>
     ) : (
       <>
-        <Button data-testid="import-api-back" onClick={back} disabled={saving} disabledReason="">
+        <Button
+          data-testid="import-api-back"
+          onClick={back}
+          disabled={saving || asking}
+          disabledReason={asking ? IMPORT_API_COPY.previewing : IMPORT_API_COPY.importing}
+          reasonPlacement="tooltip"
+        >
           {IMPORT_API_COPY.back}
         </Button>
         {step === 2 ? (
@@ -265,8 +321,12 @@ function ImportApiSheetBody({ project, onClose }: { project: string; onClose: (i
           {IMPORT_API_COPY.stepOf(step, stepName)}
         </h3>
         {problem ? <ImportProblemCallout problem={problem} /> : null}
-        {step === 1 ? <SourceStep value={source} onChange={(patch) => setSource((s) => ({ ...s, ...patch }))} /> : null}
-        {step === 2 && preview ? <ChooseStep preview={preview} selected={selected} onSelectedChange={setSelected} max={max} /> : null}
+        {step === 1 ? (
+          <SourceStep value={source} onChange={(patch) => setSource((s) => ({ ...s, ...patch }))} busyReason={asking ? IMPORT_API_COPY.previewing : null} />
+        ) : null}
+        {step === 2 && preview ? (
+          <ChooseStep preview={preview} selected={selected} onSelectedChange={setSelected} max={max} busyReason={asking ? IMPORT_API_COPY.previewing : null} />
+        ) : null}
         {step === 3 && preview ? (
           <>
             {busy ? (
@@ -274,7 +334,13 @@ function ImportApiSheetBody({ project, onClose }: { project: string; onClose: (i
                 {IMPORT_API_COPY.busy}
               </p>
             ) : null}
-            <ReviewStep preview={preview} selectedCount={selected.length} acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} />
+            <ReviewStep
+              app={previewed?.app ?? ""}
+              preview={preview}
+              selectedCount={selected.length}
+              acknowledged={acknowledged}
+              onAcknowledgedChange={setAcknowledged}
+            />
           </>
         ) : null}
       </div>

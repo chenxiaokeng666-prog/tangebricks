@@ -71,8 +71,8 @@ test("Story 10.6: import a local spec end to end through the three steps, and se
   await expectAxeClean(page, "step 1, the source");
 
   await page.getByRole("radio", { name: "Upload a file" }).click();
-  await page.getByTestId("import-api-file").setInputFiles(specFile("petstore.json", openApiSpec("Petstore", 3)));
-  await expect(page.getByText("Chosen: petstore.json")).toBeVisible();
+  await page.getByTestId("import-api-file").setInputFiles(specFile("petstore.json", openApiSpec("Petstore", 3, { approximation: true })));
+  await expect(page.getByTestId("import-api-file-note")).toHaveText("Chosen: petstore.json");
   await page.getByTestId("import-api-app").fill("petstore");
   await page.getByTestId("import-api-preview").click();
 
@@ -88,8 +88,12 @@ test("Story 10.6: import a local spec end to end through the three steps, and se
   await expect(page.getByTestId("import-api-report")).toContainText("https://api.petstore.example/v1");
   await expectNoBareCodes(page, "step 3, the review");
   await expectAxeClean(page, "step 3, the review");
-  const acknowledge = page.getByTestId("import-api-acknowledge");
-  if ((await acknowledge.count()) > 0) await acknowledge.getByRole("checkbox").click();
+  // The fixture's oneOf parameter imports as an approximation: Import waits for the acknowledgement.
+  await expect(page.getByTestId("import-api-acknowledgements")).toContainText("List pets: Schema composition erased");
+  await expect(page.getByTestId("import-api-report")).toContainText("petstore");
+  await expect(page.getByTestId("import-api-approve")).toHaveAttribute("aria-disabled", "true");
+  await page.getByTestId("import-api-acknowledge").getByRole("checkbox").click();
+  await expect(page.getByTestId("import-api-approve")).not.toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("import-api-approve")).toHaveText("Import 2 operations");
   await page.getByTestId("import-api-approve").click();
 
@@ -141,12 +145,15 @@ test("Story 10.6: an http URL, a URL with credentials, an oversize spec and 31 o
   );
 
   await page.getByTestId("import-api-file").setInputFiles(specFile("many.json", openApiSpec("Many", 31)));
+  await expect(page.getByTestId("import-api-file-note")).toHaveText("Chosen: many.json");
   await page.getByTestId("import-api-preview").click();
   await expect(page.getByTestId("import-api-sheet")).toHaveAttribute("data-step", "2", { timeout: 15_000 });
   const cap = page.getByTestId("import-api-cap");
   await expect(cap).toContainText("This spec has 31 operations; one import holds at most 30.");
   await expect(cap).toContainText("The first 30 are selected. Untick the ones you don't need, then tick the others you want.");
   await expect(page.getByTestId("import-api-count")).toContainText("30 of at most 30 selected, from 31 in the spec.");
+  // The 31st can't be ticked: it is disabled, the reason said once by the count line.
+  await expect(page.getByTestId("import-api-op-getThing30").getByRole("checkbox")).toBeDisabled();
   await expectNoBareCodes(page, "31 operations");
   await expectAxeClean(page, "step 2 at the cap");
 });

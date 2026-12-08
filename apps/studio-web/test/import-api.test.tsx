@@ -414,4 +414,99 @@ describe("story 6.13: import your own API in Studio", () => {
     fireEvent.click(button("import-api-approve"));
     expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith("/proposal"))).toBe(false);
   });
+  test("story 10.6 review: while a preview is asked for, Back, step 1 and the selection wait, and an answer for changed inputs is dropped", async () => {
+    let release: (() => void) | null = null;
+    const bodies: Array<Record<string, unknown>> = [];
+    const one = {
+      ...PREVIEW,
+      selection: ["listPets"],
+      blockingOperations: [],
+      operations: PREVIEW.operations.map((o) => ({ ...o, blocking: false })),
+      acknowledgements: [],
+    };
+    vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      await new Promise<void>((resolve) => (release = resolve));
+      const ops = body.operations as string[] | undefined;
+      return json({ project: "imp-app", preview: ops ? { ...one, selection: ops } : one });
+    });
+    renderSheet();
+    fillSource("https://specs.example/petstore.json", "petstore");
+    fireEvent.click(screen.getByTestId("import-api-preview"));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    // Step 1 is disabled while the server reads the spec.
+    expect((screen.getByTestId("import-api-app") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByTestId("import-api-url") as HTMLInputElement).disabled).toBe(true);
+    expect(document.body.textContent).toContain("Studio is reading the spec.");
+    // An answer for inputs that changed meanwhile (forced past the disabled field) is dropped, never shown.
+    fireEvent.change(screen.getByTestId("import-api-app"), { target: { value: "pets2" } });
+    await act(async () => release!());
+    await waitFor(() => expect(button("import-api-preview").getAttribute("aria-busy")).toBeNull());
+    expect(sheetStep()).toBe("1");
+
+    fireEvent.click(screen.getByTestId("import-api-preview"));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    await act(async () => release!());
+    await waitFor(() => expect(sheetStep()).toBe("2"));
+    expect(bodies[1]).toMatchObject({ app: "pets2" });
+
+    // Step 2 to 3: Back and the ticks wait for the review's preview.
+    tick("import-api-op-getStatus");
+    fireEvent.click(screen.getByTestId("import-api-review"));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(disabled("import-api-back")).toBe(true);
+    const listPets = within(screen.getByTestId("import-api-op-listPets")).getByRole("checkbox");
+    expect(listPets.getAttribute("aria-disabled") === "true" || (listPets as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("import-api-back"));
+    expect(sheetStep()).toBe("2");
+    await act(async () => release!());
+    await waitFor(() => expect(sheetStep()).toBe("3"));
+    // The review names the app id the import will use.
+    expect(screen.getByTestId("import-api-report").textContent).toContain("pets2");
+  });
+
+  test("story 10.6 review: a chosen file is read before Preview, a slower read of an earlier file is ignored, and an unreadable file says so", async () => {
+    const fetchSpy = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      void init;
+      return json({ project: "imp-app", preview: { ...PREVIEW, selection: ["listPets"], blockingOperations: [] } });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    renderSheet();
+    fireEvent.change(screen.getByTestId("import-api-app"), { target: { value: "petstore" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Upload a file" }));
+    const slow = (name: string) => {
+      let resolve: (text: string) => void = () => {};
+      let reject: (error: Error) => void = () => {};
+      const file = new File(["{}"], name, { type: "application/json" });
+      Object.defineProperty(file, "text", { value: () => new Promise<string>((res, rej) => ((resolve = res), (reject = rej))) });
+      return { file, resolve: (t: string) => resolve(t), reject: (e: Error) => reject(e) };
+    };
+    const first = slow("first.json");
+    const second = slow("second.json");
+    await act(async () => fireEvent.change(screen.getByTestId("import-api-file"), { target: { files: [first.file] } }));
+    expect(screen.getByTestId("import-api-file-note").textContent).toBe("Studio is still reading the file.");
+    expect(disabled("import-api-preview")).toBe(true);
+    await act(async () => fireEvent.change(screen.getByTestId("import-api-file"), { target: { files: [second.file] } }));
+    await act(async () => second.resolve('{"second":true}'));
+    await act(async () => first.resolve('{"first":true}'));
+    expect(screen.getByTestId("import-api-file-note").textContent).toBe("Chosen: second.json");
+    fireEvent.click(screen.getByTestId("import-api-preview"));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    const [url, init] = fetchSpy.mock.calls[0]!;
+    expect(String(url)).toContain("filename=second.json");
+    expect(init?.body).toBe('{"second":true}');
+
+    cleanup();
+    renderSheet();
+    fireEvent.change(screen.getByTestId("import-api-app"), { target: { value: "petstore" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Upload a file" }));
+    const broken = slow("broken.json");
+    await act(async () => fireEvent.change(screen.getByTestId("import-api-file"), { target: { files: [broken.file] } }));
+    await act(async () => broken.reject(new Error("NotReadableError")));
+    expect(screen.getByTestId("import-api-file-note").textContent).toContain("Studio couldn't read that file.");
+    fireEvent.click(screen.getByTestId("import-api-preview"));
+    expect(screen.getByTestId("import-api-error").textContent).toContain("Studio couldn't read that file.");
+    expect(screen.getByTestId("import-api-error").textContent).toContain("Check it opens on your computer, then choose it again.");
+  });
 });

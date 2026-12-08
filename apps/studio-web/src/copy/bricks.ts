@@ -310,6 +310,10 @@ export const IMPORT_API_COPY = {
   baseUrlHelper: "Replaces the server the spec names. Use an https address.",
   preview: "Preview operations",
   noSource: { sentence: "There's no spec to read yet.", fix: "Paste the spec's URL, or choose its file." },
+  fileReading: "Studio is still reading the file.",
+  fileUnreadable: { sentence: "Studio couldn't read that file.", fix: "Check it opens on your computer, then choose it again." },
+  previewing: "Studio is reading the spec. Wait for it to finish.",
+  importing: "The import is saving.",
   operationsTitle: "Operations",
   operationsCount: (selected: number, max: number, total: number) => `${selected} of at most ${max} selected, from ${total} in the spec.`,
   cap: (total: number, max: number) => ({

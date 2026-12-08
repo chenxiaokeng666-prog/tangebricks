@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import type { IntegrationImportPreview } from "../../api.ts";
 import { IMPORT_API_COPY } from "../../copy/bricks.ts";
 import { codeAsWords } from "../../copy/errors.ts";
@@ -13,11 +13,14 @@ import { Tag } from "../../ui/tag.tsx";
 
 // Story 10.6: the import sheet's three step bodies (import-sheet.tsx owns the state, the preview runs and the footer).
 
-/** What step 1 holds. A file over the cap is kept by name and size only: its text is never read. */
+/**
+ * What step 1 holds. A chosen file is kept by name and size at once, then its text once read; a file over the cap is
+ * never read.
+ */
 export interface ImportSourceInput {
   mode: "url" | "file";
   url: string;
-  file: { name: string; size: number; text: string | null } | null;
+  file: { name: string; size: number; text: string | null; status: "reading" | "ready" | "too-large" | "unreadable" } | null;
   app: string;
   baseUrl: string;
 }
@@ -25,13 +28,48 @@ export interface ImportSourceInput {
 /** The server's cap on an uploaded spec (apps/studio-api/src/integration-import.ts IMPORT_SPEC_MAX_BYTES). */
 export const SPEC_MAX_BYTES = 2 * 1024 * 1024;
 
-export function SourceStep({ value, onChange }: { value: ImportSourceInput; onChange: (patch: Partial<ImportSourceInput>) => void }) {
+export function SourceStep({
+  value,
+  onChange,
+  busyReason,
+}: {
+  value: ImportSourceInput;
+  onChange: (patch: Partial<ImportSourceInput>) => void;
+  /** Why step 1 can't change now (a preview is being asked for): every field is disabled, the reason said once. */
+  busyReason: string | null;
+}) {
   const fileId = useId();
+  const groupId = useId();
+  const reasonId = busyReason ? `${groupId}-reason` : undefined;
+  // The file the person chose last: a read that finishes for an earlier one is ignored.
+  const chosen = useRef<File | null>(null);
+  const choose = async (f: File | undefined) => {
+    chosen.current = f ?? null;
+    if (!f) return onChange({ file: null });
+    const base = { name: f.name, size: f.size, text: null };
+    if (f.size > SPEC_MAX_BYTES) return onChange({ file: { ...base, status: "too-large" } });
+    onChange({ file: { ...base, status: "reading" } });
+    try {
+      const text = await f.text();
+      if (chosen.current === f) onChange({ file: { ...base, text, status: "ready" } });
+    } catch {
+      if (chosen.current === f) onChange({ file: { ...base, status: "unreadable" } });
+    }
+  };
+  const fileNote = !value.file
+    ? IMPORT_API_COPY.fileHelper
+    : value.file.status === "reading"
+      ? IMPORT_API_COPY.fileReading
+      : value.file.status === "unreadable"
+        ? `${IMPORT_API_COPY.fileUnreadable.sentence} ${IMPORT_API_COPY.fileUnreadable.fix}`
+        : IMPORT_API_COPY.fileChosen(value.file.name);
   return (
     <div data-testid="import-api-source" className="flex min-w-0 flex-col gap-4">
       <RadioGroup
+        id={groupId}
         label={IMPORT_API_COPY.sourceKind}
         orientation="horizontal"
+        {...(busyReason ? { disabledReason: busyReason } : {})}
         value={value.mode}
         onValueChange={(mode) => onChange({ mode: mode === "file" ? "file" : "url" })}
         options={[
@@ -40,7 +78,7 @@ export function SourceStep({ value, onChange }: { value: ImportSourceInput; onCh
         ]}
       />
       {value.mode === "url" ? (
-        <Field label={IMPORT_API_COPY.urlLabel} helper={IMPORT_API_COPY.urlHelper}>
+        <Field label={IMPORT_API_COPY.urlLabel} helper={IMPORT_API_COPY.urlHelper} {...disabledBy(busyReason, reasonId)}>
           <Input
             type="url"
             mono
@@ -59,24 +97,21 @@ export function SourceStep({ value, onChange }: { value: ImportSourceInput; onCh
             id={fileId}
             type="file"
             accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
-            aria-describedby={`${fileId}-helper`}
+            aria-describedby={[`${fileId}-helper`, reasonId].filter(Boolean).join(" ")}
+            disabled={Boolean(busyReason)}
             data-testid="import-api-file"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (!f) return onChange({ file: null });
-              onChange({ file: { name: f.name, size: f.size, text: f.size > SPEC_MAX_BYTES ? null : await f.text() } });
-            }}
+            onChange={(e) => void choose(e.target.files?.[0])}
             className={cn("block w-full min-w-0 rounded type-body text-text-secondary", FOCUS_RING)}
           />
-          <p id={`${fileId}-helper`} className="type-caption text-text-secondary">
-            {value.file ? IMPORT_API_COPY.fileChosen(value.file.name) : IMPORT_API_COPY.fileHelper}
+          <p id={`${fileId}-helper`} data-testid="import-api-file-note" aria-live="polite" className="type-caption text-text-secondary">
+            {fileNote}
           </p>
         </div>
       )}
-      <Field label={IMPORT_API_COPY.appLabel} helper={IMPORT_API_COPY.appHelper}>
+      <Field label={IMPORT_API_COPY.appLabel} helper={IMPORT_API_COPY.appHelper} {...disabledBy(busyReason, reasonId)}>
         <Input mono value={value.app} onChange={(e) => onChange({ app: e.target.value })} placeholder="my-api" data-testid="import-api-app" />
       </Field>
-      <Field label={IMPORT_API_COPY.baseUrlLabel} helper={IMPORT_API_COPY.baseUrlHelper}>
+      <Field label={IMPORT_API_COPY.baseUrlLabel} helper={IMPORT_API_COPY.baseUrlHelper} {...disabledBy(busyReason, reasonId)}>
         <Input
           type="url"
           mono
@@ -90,21 +125,30 @@ export function SourceStep({ value, onChange }: { value: ImportSourceInput; onCh
   );
 }
 
+/** A Field disabled with the reason the source group already shows. */
+function disabledBy(reason: string | null, reasonId: string | undefined) {
+  return reason && reasonId ? { disabledReason: reason, reasonId } : {};
+}
+
 export function ChooseStep({
   preview,
   selected,
   onSelectedChange,
   max,
+  busyReason,
 }: {
   preview: IntegrationImportPreview;
   selected: string[];
   onSelectedChange: (next: string[]) => void;
   max: number;
+  /** Why the selection can't change now (its review is being previewed); said once, by the count line. */
+  busyReason: string | null;
 }) {
   const countId = useId();
   const atCap = selected.length >= max;
   const cap = IMPORT_API_COPY.cap(preview.cap.total, max);
   const toggle = (id: string, on: boolean) => {
+    if (busyReason) return;
     if (on && !selected.includes(id) && selected.length < max) onSelectedChange([...selected, id]);
     if (!on) onSelectedChange(selected.filter((x) => x !== id));
   };
@@ -120,7 +164,7 @@ export function ChooseStep({
       <SheetSection title={IMPORT_API_COPY.operationsTitle}>
         <p id={countId} data-testid="import-api-count" aria-live="polite" className="type-body text-text-secondary">
           {IMPORT_API_COPY.operationsCount(selected.length, max, preview.cap.total)}
-          {atCap ? ` ${IMPORT_API_COPY.atCap(max)}` : ""}
+          {busyReason ? ` ${busyReason}` : atCap ? ` ${IMPORT_API_COPY.atCap(max)}` : ""}
         </p>
         <ul className="flex min-w-0 flex-col gap-3">
           {preview.operations.map((op) => {
@@ -136,7 +180,11 @@ export function ChooseStep({
                   }
                   checked={checked}
                   onCheckedChange={(on) => toggle(op.operationId, on)}
-                  {...(!checked && atCap ? { disabledReason: IMPORT_API_COPY.atCap(max), disabledReasonId: countId } : {})}
+                  {...(busyReason
+                    ? { disabledReason: busyReason, disabledReasonId: countId }
+                    : !checked && atCap
+                      ? { disabledReason: IMPORT_API_COPY.atCap(max), disabledReasonId: countId }
+                      : {})}
                   className="min-w-0"
                 />
                 <span className="flex shrink-0 items-center gap-2">
@@ -159,11 +207,14 @@ export function ChooseStep({
 const STATUSES = ["mapped", "normalized", "curated", "approximated", "unsupported"] as const;
 
 export function ReviewStep({
+  app,
   preview,
   selectedCount,
   acknowledged,
   onAcknowledgedChange,
 }: {
+  /** The app id the review's preview was made for: its steps become int:<app>.<operation>. */
+  app: string;
   preview: IntegrationImportPreview;
   selectedCount: number;
   acknowledged: boolean;
@@ -171,6 +222,7 @@ export function ReviewStep({
 }) {
   const labelOf = (op: string | null) => (op ? (preview.operations.find((o) => o.operationId === op)?.label ?? op) : IMPORT_API_COPY.wholeSpec);
   const facts: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: IMPORT_API_COPY.appLabel, value: app, mono: true },
     { label: IMPORT_API_COPY.format, value: IMPORT_API_COPY.formats[preview.format] ?? preview.format },
     { label: IMPORT_API_COPY.baseUrl, value: preview.baseUrl, mono: true },
     { label: IMPORT_API_COPY.signIn, value: preview.authType },
