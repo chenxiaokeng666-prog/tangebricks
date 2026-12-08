@@ -8,7 +8,7 @@ import { handleDataBrowserRequest } from "../../../packages/deploy/src/worker/da
 
 /** The data routes take only the control-plane signature (story 1.4); the harness signs as Studio does. */
 const DATA_BROWSER_SECRET = "studio_web_ledger_viewer_test_secret_0123456789";
-import { EntitiesView } from "../src/components/EntitiesView.tsx";
+import { DataPage } from "../src/pages/data/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
 
@@ -163,6 +163,7 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
       orgs: [{ id: "org_acme", name: "Acme", slug: "acme", role: "owner" }],
       activeOrgId: "org_acme",
       activeProjectId: "acme-saas",
+      activeNav: "data",
       currentRevision: 2,
       catalog: DEFAULT_CATALOG,
       projectState: {
@@ -293,10 +294,10 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
   });
 
   it("renders Wallet & Usage Ledger tab, isolates workspace_A balance and journal entries from workspace_B, shows permanent Immutable Ledger badge with zero write controls, and jumps to CP4 Run Replay on clicking Run / Node correlation link (AC 4, AC 5)", async () => {
-    render(<EntitiesView />);
+    // Story 10.7: the wallet ledger sits under "System ledgers" on the Data page.
+    render(<DataPage />);
 
-    const ledgerTab = screen.getByTestId("data-subtab-ledger");
-    fireEvent.click(ledgerTab);
+    fireEvent.click(screen.getByTestId("data-ledger-item-wallet-ledger"));
 
     await waitFor(() => {
       expect(screen.getByTestId("wallet-ledger-view")).toBeTruthy();
@@ -375,8 +376,8 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     insert.run("led_m_1", "workspace_A", "alice", "topup", 12_345, 12_345, "Balance import", "{}", "import:x:workspace_A", "2026-04-19T10:01:00Z");
     insert.run("led_m_2", "workspace_A", "alice", "deduction", -200, 12_145, "email.send", "{}", "job-1", "2026-04-19T10:05:00Z");
 
-    render(<EntitiesView />);
-    fireEvent.click(screen.getByTestId("data-subtab-ledger"));
+    render(<DataPage />);
+    fireEvent.click(screen.getByTestId("data-ledger-item-wallet-ledger"));
     await waitFor(() => {
       expect(screen.getByTestId("ledger-entry-row-led_m_2")).toBeTruthy();
     });

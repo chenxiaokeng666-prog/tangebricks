@@ -24,7 +24,8 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
-    // 1. Verify missing entity handler banner and one-click "Turn on dynamic-entities"
+    // 1. Story 10.7: New table opens the designer; verify missing entity handler banner and one-click "Turn on dynamic-entities"
+    await page.getByTestId("data-new-table").click();
     await expect(page.getByTestId("entity-missing-handler-banner")).toBeVisible();
     await page.getByTestId("turn-on-dynamic-entities-button").click();
     await expect(page.getByTestId("entity-missing-handler-banner")).toHaveCount(0);
@@ -101,7 +102,9 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     // 6. Save entity -> persists add_entity to BlueprintDO
     await expect(page.getByTestId("save-entity-button")).toBeEnabled();
     await page.getByTestId("save-entity-button").click();
+    // Story 10.7: a saved new table opens on its Fields tab, saying it was saved
     await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
+    await expect(page.getByTestId("entity-detail-panel-invoices")).toBeVisible();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r2");
 
@@ -112,6 +115,7 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
 
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
+    await page.getByRole("tab", { name: /Fields/ }).click();
     await expect(page.getByTestId("field-name-input-0")).toHaveValue("amount");
     await expect(page.getByTestId("field-name-input-1")).toHaveValue("status");
     await expect(page.getByTestId("field-name-input-2")).toHaveValue("customer_email");

@@ -34,7 +34,8 @@ const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
   liveTail: true,
 };
 
-type DataSubTab = "schema" | "browser" | "ledger";
+/** The Data page's tabs for a table: Records, Fields, API (story 10.7). */
+export type DataSubTab = "records" | "fields" | "api";
 type RunsDrawerTab = "runs" | "logs";
 
 /** The Bricks page's tabs: In your app, Catalog, Imported APIs (story 10.1). */
@@ -53,11 +54,10 @@ export interface StudioView {
    * chip and the data browser's environment toggle both read and write it.
    */
   environment: StudioEnvironment;
-  /** Data page: the sub-tab (`tab`). */
+  /** Data page (story 10.7): the selected table's tab (`tab=fields|api`, Records when omitted). */
   dataTab: DataSubTab;
-  /** Data page, data browser: workspace (`ws`) and table (`browse`); its environment is `environment`. */
+  /** Data page, Records: the workspace (`ws`); the table is the path's and the environment is `environment`. */
   browserWorkspace: string;
-  browserTable: string;
   /** Workflows page: which drawer tab shows when the run drawer is open (`drawer`). */
   drawerTab: RunsDrawerTab;
   /** Workflows page: the structured logs facets (`logEnv`, `logLevel`, ...). */
@@ -98,9 +98,8 @@ export interface StudioView {
 
 export const DEFAULT_VIEW: StudioView = {
   environment: "preview",
-  dataTab: "schema",
+  dataTab: "records",
   browserWorkspace: "",
-  browserTable: "",
   drawerTab: "runs",
   logFilters: DEFAULT_LOG_FILTERS,
   newProject: "",
@@ -151,9 +150,24 @@ export const pageSearchSchema = z.object(commonSearch);
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
 export const overviewSearchSchema = z.object(commonSearch);
 
+/**
+ * Story 10.7 (AD-2): the Data page's view. The selected table is the path (`/data/$table`); its tab (Records by
+ * default) and the Records workspace are the search.
+ */
+const dataViewSchema = z.object({
+  ...commonSearch,
+  tab: choice(["records", "fields", "api"], "records"),
+  ws: text,
+});
+
+/**
+ * The Data route's search: the view, plus an old link's sub-tab (`schema`, `browser`, `ledger`) and `browse`, kept only
+ * so the route's `beforeLoad` (correctDataSearch) can send the link to the new page's place. The router validates the
+ * search before `beforeLoad` runs on a first load, so a value dropped here would be lost before it could be corrected.
+ */
 export const dataSearchSchema = z.object({
   ...commonSearch,
-  tab: choice(["schema", "browser", "ledger"], "schema"),
+  tab: choice(["records", "fields", "api", "schema", "browser", "ledger"], "records"),
   ws: text,
   browse: text,
 });
@@ -310,6 +324,45 @@ export function correctSearch(schema: z.ZodType<Record<string, unknown>>) {
   };
 }
 
+/** Story 10.7: the Data page's wallet ledger, under "System ledgers". A hyphen, so it is never a table's name. */
+export const WALLET_LEDGER_ID = "wallet-ledger";
+
+/**
+ * The Data route's `beforeLoad` (story 10.7): an old link's sub-tab becomes the new page's place, with a replace
+ * (`tab=schema` is Fields, `tab=browser` is Records with its `browse` table moved into the path, `tab=ledger` is the
+ * wallet ledger), then the search is corrected as every route's is.
+ */
+export function correctDataSearch({ location }: { location: { pathname: string; search: unknown } }): void {
+  const raw = (location.search ?? {}) as Record<string, unknown>;
+  const tab = raw.tab;
+  const legacyTab = tab === "schema" || tab === "browser" || tab === "ledger";
+  if (!legacyTab && raw.browse === undefined) {
+    correctSearch(dataViewSchema)({ location });
+    return;
+  }
+  const next: Record<string, unknown> = { ...raw };
+  delete next.browse;
+  let pathname = canonicalPath(location.pathname);
+  const match = /^(.*\/data)(?:\/([^/]+))?\/?$/.exec(pathname);
+  const base = match?.[1] ?? pathname;
+  const table = match?.[2];
+  if (tab === "schema") next.tab = "fields";
+  if (tab === "browser") {
+    delete next.tab;
+    if (!table && typeof raw.browse === "string" && raw.browse !== "") pathname = `${base}/${encodeURIComponent(raw.browse)}`;
+  }
+  if (tab === "ledger") {
+    delete next.tab;
+    delete next.ws;
+    pathname = `${base}/${WALLET_LEDGER_ID}`;
+  }
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(dataViewSchema.parse(next)))
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  const text = query.toString();
+  throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Route -> store.
 
@@ -358,9 +411,8 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     newProject: search.newProject ?? "",
   };
   if (nav === "data") {
-    view.dataTab = search.tab === "browser" || search.tab === "ledger" ? search.tab : "schema";
+    view.dataTab = search.tab === "fields" || search.tab === "api" ? search.tab : "records";
     view.browserWorkspace = search.ws ?? "";
-    view.browserTable = search.browse ?? "";
   } else if (nav === "workflows") {
     if (search.drawer === "runs" || search.drawer === "logs") view.drawerTab = search.drawer;
     const level = search.logLevel;
@@ -449,10 +501,11 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("experimental", state.view.bricksTab === "catalog" && state.view.bricksExperimental ? "1" : null);
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
-      put("tab", state.view.dataTab !== "schema" ? state.view.dataTab : null);
+      // No dead params in a shared link: the wallet ledger has no tabs, and only Records has a workspace.
+      const tabbed = selection?.kind !== "entity" || selection.id !== WALLET_LEDGER_ID;
+      put("tab", tabbed && state.view.dataTab !== "records" ? state.view.dataTab : null);
       put("env", state.view.environment !== "preview" ? state.view.environment : null);
-      put("ws", state.view.browserWorkspace);
-      put("browse", state.view.browserTable);
+      put("ws", tabbed && state.view.dataTab === "records" ? state.view.browserWorkspace : null);
     } else if (nav === "workflows") {
       if (selection?.kind === "workflow") path = `${base}/workflows/${enc(selection.id)}`;
       if (selection?.kind === "node") {

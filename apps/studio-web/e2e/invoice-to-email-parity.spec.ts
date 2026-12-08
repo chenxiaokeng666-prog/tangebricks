@@ -75,7 +75,8 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
-    await page.getByTestId("new-entity-button").click();
+    // Story 10.7: New table (the Data list) opens the designer
+    await page.getByTestId("data-new-table").click();
     await page.getByTestId("entity-name-input").fill("invoices");
 
     // Field 0: amount (number, required)

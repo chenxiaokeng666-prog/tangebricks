@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { MaturityBadge } from "../src/components/Badges.tsx";
+import { DEFAULT_VIEW } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG, DEFAULT_INTEGRATIONS, type BlueprintState } from "../src/types.ts";
 
@@ -162,6 +163,8 @@ describe("Story 2.4: Read-only Bricks and Entities views with maturity badges", 
       activeOrgId: "org_1",
       projectState: sampleBlueprint,
       activeNav: "data",
+      // Story 10.7: the field table is the Data page's Fields tab.
+      view: { ...DEFAULT_VIEW, dataTab: "fields" },
     });
 
     render(<StudioApp />);

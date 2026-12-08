@@ -145,7 +145,8 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
       await page.getByTestId(`environment-option-${picked}`).click();
       await expect(chip).toHaveAttribute("data-env", picked);
       await page.getByTestId("sidebar-item-data").click();
-      await page.getByTestId("data-subtab-browser").click();
+      // Story 10.7: Records (the default tab) mounts the data browser
+      await page.getByTestId("entity-list-item-invoices").click();
       // the browser shows the chip's environment
       await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true");
       await expect.poll(env).toBe(picked);

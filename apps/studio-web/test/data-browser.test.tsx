@@ -40,7 +40,7 @@ async function settled(): Promise<void> {
   }
 }
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
-import { EntitiesView } from "../src/components/EntitiesView.tsx";
+import { DataPage } from "../src/pages/data/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 
 describe("Story 6.1 — Studio Web Workspace-Scoped Data Browser (Data -> Data Browser)", () => {
@@ -271,10 +271,8 @@ describe("Story 6.1 — Studio Web Workspace-Scoped Data Browser (Data -> Data B
   });
 
   it("switches to Data Browser sub-tab, isolates rows by workspace selector, hides secret columns, enforces read-only in production, and commits confirmed preview entity writes with audit log (AC 4, AC 5)", async () => {
-    render(<EntitiesView />);
-
-    // Switch from Schema Designer to Data Browser sub-tab
-    fireEvent.click(screen.getByTestId("data-subtab-browser"));
+    // Story 10.7: the Data page opens on its first table's Records, which mount the data browser.
+    render(<DataPage />);
 
     await waitFor(() => {
       expect(screen.getByTestId("data-browser-view")).toBeDefined();

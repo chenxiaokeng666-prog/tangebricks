@@ -36,10 +36,10 @@ import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
 import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
-import { EntitiesView } from "./EntitiesView.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { RightDock } from "./RightDock.tsx";
 import { BricksPage } from "../pages/bricks/index.tsx";
+import { DataPage } from "../pages/data/index.tsx";
 import { WorkflowsPage } from "../pages/workflows/index.tsx";
 
 /** The pages the sidebar remembers a place on. */
@@ -59,20 +59,19 @@ export interface StudioShellProps {
 /** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
 export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   switch (nav) {
-    case "data":
-      return <EntitiesView />;
     case "connections":
       return <ConnectionsView />;
     case "connected":
       return <ConnectedProjectsView />;
     case "bricks":
+    case "data":
     case "overview":
     case "history":
     case "inbox":
     case "workflows":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
-      // src/pages/history), Overview (story 8.8, src/pages/overview), Workflows (story 9.1, src/pages/workflows) and
-      // Bricks (story 10.1, src/pages/bricks).
+      // src/pages/history), Overview (story 8.8, src/pages/overview), Workflows (story 9.1, src/pages/workflows),
+      // Bricks (story 10.1, src/pages/bricks) and Data (story 10.7, src/pages/data).
       return null;
   }
 }
@@ -681,7 +680,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                   // Story 10.1: the Bricks page (src/pages/bricks), on the store's view.
                   <BricksPage />
                 ) : activeNav === "data" ? (
-                  <EntitiesView />
+                  // Story 10.7: the Data page (src/pages/data), on the store's selection and view.
+                  <DataPage />
                 ) : activeNav === "workflows" ? (
                   // Story 9.1: the Workflows page (src/pages/workflows), on the store's active workflow.
                   <WorkflowsPage workflowId={null} />

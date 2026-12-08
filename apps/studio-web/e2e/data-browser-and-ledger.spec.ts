@@ -53,7 +53,8 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     // 3. Navigate to Data -> Data Browser sub-tab
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
-    await page.getByTestId("data-subtab-browser").click();
+    // Story 10.7: a table's Records tab (the default) mounts the data browser
+    await page.getByTestId("entity-list-item-invoices").click();
     await expect(page.getByTestId("data-browser-view")).toBeVisible();
 
     // 4. Verify non-trivial computed styles on Data Browser view, workspace select, and grid table
@@ -73,7 +74,8 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
       };
     });
     expect(browserStyles).not.toBeNull();
-    expect(browserStyles!.viewWidth).toBeGreaterThan(600);
+    // Story 10.7: the browser sits beside the Data page's table list
+    expect(browserStyles!.viewWidth).toBeGreaterThan(500);
     expect(browserStyles!.gridDisplay).toBe("table");
     expect(browserStyles!.wsSelectBg).not.toBe("rgba(0, 0, 0, 0)");
     expect(browserStyles!.badgeBg).not.toBe("rgba(0, 0, 0, 0)");
@@ -180,7 +182,7 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await page.getByTestId("sidebar-item-data").click();
-    await page.getByTestId("data-subtab-browser").click();
+    await page.getByTestId("entity-list-item-invoices").click();
     await expect(page.getByTestId("data-browser-view")).toBeVisible();
 
     await page.getByTestId("data-browser-table-invoices").click();
@@ -207,7 +209,8 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     // 2. Navigate to Data -> Wallet & Usage Ledger tab
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
-    await page.getByTestId("data-subtab-ledger").click();
+    // Story 10.7: the wallet ledger sits under System ledgers
+    await page.getByTestId("data-ledger-item-wallet-ledger").click();
     await expect(page.getByTestId("wallet-ledger-view")).toBeVisible();
 
     // 3. The preview sandbox's credit-wallet tables are empty: the immutable ledger renders with a zero balance
@@ -229,7 +232,7 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     });
     expect(ledgerStyles).not.toBeNull();
     expect(ledgerStyles!.viewDisplay).toBe("flex");
-    expect(ledgerStyles!.viewWidth).toBeGreaterThan(600);
+    expect(ledgerStyles!.viewWidth).toBeGreaterThan(500);
     expect(ledgerStyles!.badgeBg).not.toBe("rgba(0, 0, 0, 0)");
     expect(ledgerStyles!.balanceBg).not.toBe("rgba(0, 0, 0, 0)");
 
@@ -251,7 +254,7 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
 
     // 6. Reload page (F5) and verify the Wallet & Usage Ledger tab persists
     await page.reload();
-    // (the tab is in the URL, ?tab=ledger; the sidebar's Data link opens the page fresh, on its first tab)
+    // (the wallet ledger is in the path, /data/wallet-ledger; the sidebar's Data link opens the page fresh, on its first table)
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("wallet-ledger-view")).toBeVisible();
     await expect(page.getByTestId("ledger-immutable-badge")).toBeVisible();

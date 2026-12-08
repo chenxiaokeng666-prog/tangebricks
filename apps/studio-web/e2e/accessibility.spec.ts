@@ -108,10 +108,9 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     // 4. Data (Entities & Tables)
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
-    const schemaTab = page.getByTestId("data-subtab-schema");
-    if (await schemaTab.isVisible()) {
-      await schemaTab.click();
-    }
+    // Story 10.7: the table list and the Fields tab (the schema designer)
+    await expect(page.getByTestId("data-table-list")).toBeVisible();
+    await page.getByRole("tab", { name: /Fields/ }).click();
     await assertZeroCriticalOrSeriousAxeViolations(page, "4. Data (Entities & Tables)");
 
     // 5. Workflows (Spatial Graph Canvas)

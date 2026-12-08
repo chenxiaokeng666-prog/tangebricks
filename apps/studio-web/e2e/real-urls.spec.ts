@@ -122,17 +122,18 @@ test.describe("real URLs", () => {
     test.setTimeout(120_000);
     await openSignedIn(page, "/p/acme-saas/overview");
 
-    // Data sub-tab.
-    await page.goto(`/p/${PROJECT}/data?tab=ledger`);
-    await expect(page.getByTestId("data-subtab-ledger")).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
-    await page.getByTestId("data-subtab-browser").click();
-    await expect.poll(() => param(page, "tab")).toBe("browser");
+    // Data tab (story 10.7). An old link's sub-tab is corrected to the new page's place (a replace).
+    await page.goto(`/p/${PROJECT}/data/invoices?tab=schema`);
+    await expect.poll(() => param(page, "tab")).toBe("fields");
+    await expect(page.getByRole("tab", { name: /Fields/ })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await page.getByRole("tab", { name: "API" }).click();
+    await expect.poll(() => param(page, "tab")).toBe("api");
     await page.reload();
-    await expect(page.getByTestId("data-subtab-browser")).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await expect(page.getByRole("tab", { name: "API" })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
 
     // An invalid value falls back to the default and an unknown param goes, with the URL corrected (a replace).
-    await page.goto(`/p/${PROJECT}/data?tab=records&nav=data&bogus=1`);
-    await expect(page.getByTestId("data-subtab-schema")).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await page.goto(`/p/${PROJECT}/data/invoices?tab=bogus&nav=data&bogus=1`);
+    await expect(page.getByRole("tab", { name: "Records" })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
     await expect.poll(() => new URL(page.url()).search).toBe("");
 
     // Run history and logs drawer, and a log facet.
