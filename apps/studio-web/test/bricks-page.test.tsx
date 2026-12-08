@@ -3,7 +3,7 @@
 // selecting a card puts the brick in the path; turning a brick on still opens the legacy modal; a viewer sees the lock
 // and the reason with no turn-on or turn-off action; and the page's loading, empty, no-match and partial states.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BRICKS_COPY } from "../src/copy/bricks.ts";
 import { DEFAULT_VIEW, bricksSearchSchema, hrefForState, viewFromSearch } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
@@ -12,6 +12,14 @@ import { useStudioStore } from "../src/store.ts";
 import { readinessCopy, subjectOfIssue } from "../src/copy/readiness.ts";
 import { DEFAULT_CATALOG, computeStudioValidationIssues } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
+
+// Story 10.4: the page sits in an InspectorLayout (react-resizable-panels), which observes sizes; jsdom has none.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+if (typeof globalThis.ResizeObserver === "undefined") vi.stubGlobal("ResizeObserver", NoopResizeObserver);
 
 const blueprint = (bricks: string[]): BlueprintState => ({
   schemaVersion: 2,

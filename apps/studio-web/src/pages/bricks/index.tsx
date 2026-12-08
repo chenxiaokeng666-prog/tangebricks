@@ -17,17 +17,19 @@ import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { PageHeader } from "../../ui/page-header.tsx";
+import { InspectorLayout } from "../../ui/inspector.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { brickCategory, brickState, cardMaturity, categoryIcon, groupByCategory, tabCategories, visibleApps, visibleBricks } from "./brick-face.ts";
 import type { BrickFilters } from "./brick-face.ts";
+import { useBrickInspector } from "./inspector.tsx";
 import { BricksToolbar } from "./toolbar.tsx";
 
 // Story 10.1 (EXPERIENCE.md Bricks, State Patterns; AD-1, AD-2, AD-13; the epic's tracer): the Bricks page on the new
 // shell. The tabs In your app, Catalog and Imported APIs, then search, category chips and "Include experimental", all
 // in the URL (`tab`, `q`, `category`, `experimental`, mirrored into the store's view). Bricks show as cards grouped by
 // category with their state; the curated integrations sit under Apps in Catalog, read-only, pointing to Connections.
-// Selecting a card puts the brick in the path, and the inspector (still the legacy RightDock) shows it. Turning a brick
-// on or off and importing an API still open the legacy dialogs, until stories 10.2, 10.3 and 10.6 replace them.
+// Selecting a card puts the brick in the path, and the brick inspector (story 10.4, ./inspector.tsx) opens beside the
+// cards. Turning a brick on or off opens its sheet (10.2, 10.3); importing an API still opens the legacy dialog (10.6).
 
 /** The bricks the page shows as the project's: the project's, or while comparing, the compared state's plus the removed. */
 function pageBricks(projectState: BlueprintState | null, diff: { fromState: BlueprintState; toState: BlueprintState } | null): Array<{ id: string }> {
@@ -146,6 +148,8 @@ export function BricksPage() {
     disableOpener.current = null;
     returnFocus(opener, brickId);
   };
+  // Story 10.4: the selected brick's inspector; "Turn on" beside a brick it needs opens the turn-on sheet.
+  const brickInspector = useBrickInspector({ onTurnOn: openEnable });
 
   if (!projectState) {
     return (
@@ -346,63 +350,68 @@ export function BricksPage() {
   const importDisabledReason = !importGate.allowed ? importGate.reason : null;
 
   return (
-    <div data-testid="view-bricks" data-state="ready" data-tab={filters.tab} className="flex min-w-0 flex-col gap-6">
-      <PageHeader
-        title={BRICKS_COPY.title}
-        description={BRICKS_COPY.description}
-        actions={
-          <Button
-            icon={DownloadSimpleIcon}
-            data-testid="import-api-open"
-            onClick={() => setImportOpen(true)}
-            disabled={Boolean(importDisabledReason)}
-            disabledReason={importDisabledReason ?? ""}
-          >
-            {BRICKS_COPY.importApi}
-          </Button>
-        }
-        tabs={{
-          label: BRICKS_COPY.tabsLabel,
-          value: filters.tab,
-          onValueChange: (value) => changeTab(value as BricksTab),
-          items: tabItems,
-          panel: (
-            <div className="flex min-w-0 flex-col gap-6">
-              <BricksToolbar
-                query={filters.query}
-                onQueryChange={(bricksQuery) => changeView({ bricksQuery })}
-                categories={categories}
-                category={filters.category}
-                onCategoryChange={(bricksCategory) => changeView({ bricksCategory })}
-                experimental={
-                  filters.tab === "catalog"
-                    ? { pressed: filters.experimental, onChange: (bricksExperimental) => changeView({ bricksExperimental }) }
-                    : undefined
-                }
-                readOnlyReason={edit.allowed ? null : edit.reason}
-              />
-              {mutationError && !enableBrickId && !disableBrickId ? (
-                <div data-testid="mutation-error-alert">
-                  <Callout
-                    variant="danger"
-                    title={BRICKS_COPY.mutationFailed}
-                    details={mutationError}
-                    action={{ label: BRICKS_COPY.dismiss, onClick: () => setMutationError(null) }}
+    <div data-testid="view-bricks" data-state="ready" data-tab={filters.tab} className="flex h-full min-h-0 min-w-0 flex-col">
+      <InspectorLayout storageKey="bricks" className="h-full min-h-0" inspector={brickInspector.inspector}>
+        <div data-testid="bricks-content" className="flex min-h-0 min-w-0 flex-1 flex-col gap-6 overflow-y-auto pr-2">
+          <PageHeader
+            title={BRICKS_COPY.title}
+            description={BRICKS_COPY.description}
+            actions={
+              <Button
+                icon={DownloadSimpleIcon}
+                data-testid="import-api-open"
+                onClick={() => setImportOpen(true)}
+                disabled={Boolean(importDisabledReason)}
+                disabledReason={importDisabledReason ?? ""}
+              >
+                {BRICKS_COPY.importApi}
+              </Button>
+            }
+            tabs={{
+              label: BRICKS_COPY.tabsLabel,
+              value: filters.tab,
+              onValueChange: (value) => changeTab(value as BricksTab),
+              items: tabItems,
+              panel: (
+                <div className="flex min-w-0 flex-col gap-6">
+                  <BricksToolbar
+                    query={filters.query}
+                    onQueryChange={(bricksQuery) => changeView({ bricksQuery })}
+                    categories={categories}
+                    category={filters.category}
+                    onCategoryChange={(bricksCategory) => changeView({ bricksCategory })}
+                    experimental={
+                      filters.tab === "catalog"
+                        ? { pressed: filters.experimental, onChange: (bricksExperimental) => changeView({ bricksExperimental }) }
+                        : undefined
+                    }
+                    readOnlyReason={edit.allowed ? null : edit.reason}
                   />
+                  {mutationError && !enableBrickId && !disableBrickId ? (
+                    <div data-testid="mutation-error-alert">
+                      <Callout
+                        variant="danger"
+                        title={BRICKS_COPY.mutationFailed}
+                        details={mutationError}
+                        action={{ label: BRICKS_COPY.dismiss, onClick: () => setMutationError(null) }}
+                      />
+                    </div>
+                  ) : null}
+                  {missing.length > 0 && filters.tab === "app" ? (
+                    <div data-testid="bricks-partial">
+                      <Callout variant="warn" title={BRICKS_COPY.partialTitle(missing.length)}>
+                        {BRICKS_COPY.partialBody}
+                      </Callout>
+                    </div>
+                  ) : null}
+                  {content}
                 </div>
-              ) : null}
-              {missing.length > 0 && filters.tab === "app" ? (
-                <div data-testid="bricks-partial">
-                  <Callout variant="warn" title={BRICKS_COPY.partialTitle(missing.length)}>
-                    {BRICKS_COPY.partialBody}
-                  </Callout>
-                </div>
-              ) : null}
-              {content}
-            </div>
-          ),
-        }}
-      />
+              ),
+            }}
+          />
+        </div>
+      </InspectorLayout>
+      {brickInspector.guard}
       <TurnOnSheet
         brickId={enableBrickId}
         onClose={(turnedOn) => {

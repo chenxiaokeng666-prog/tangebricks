@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -199,47 +200,60 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
   });
 
   it("4. renders auto-generated Inspector forms for 3 distinct brick settings shapes (integer + slider, enum select, boolean switch), validates live, and dispatches configure_brick + bind_secret_ref", async () => {
+    // Story 10.4: the form is the src/ui Inspector's, generated from the setting types; Save is one revision per brick.
+    const user = userEvent.setup();
     const sentPayloads: Array<{ ops: Array<Record<string, unknown>> }> = [];
+    const sealed: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/secrets") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}"));
+        sealed.push(body);
+        return new Response(
+          JSON.stringify({
+            secret: {
+              id: `vault_${body.ref}`,
+              ref: body.ref,
+              kind: body.kind,
+              label: body.label,
+              appOrBrick: body.appOrBrick,
+              envScope: "all",
+              keyHint: "••••1234",
+              status: "valid",
+              usedBy: [],
+              updatedAt: "2026-12-08T00:00:00Z",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      // The saved secrets are listed before a new one is sealed (story 10.4 review): none yet.
+      if (String(url).endsWith("/secrets")) {
+        return new Response(JSON.stringify({ secrets: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (!String(url).endsWith("/ops")) {
         return new Response(JSON.stringify({}), { status: 404 });
       }
       const body = JSON.parse(String(init?.body ?? "{}"));
       sentPayloads.push(body);
       const currentState = useStudioStore.getState().projectState!;
-      const op = body.ops[0];
       let nextBricks = currentState.bricks;
       let nextSecrets = currentState.secretRefs;
-      if (op.type === "configure_brick") {
-        nextBricks = currentState.bricks.map((b) => (b.id === op.brickId ? { ...b, config: op.config } : b));
-      } else if (op.type === "bind_secret_ref") {
-        nextSecrets = [
-          ...currentState.secretRefs,
-          {
-            targetKind: op.targetKind,
-            targetId: op.targetId,
-            secretName: op.secretName,
-            ref: op.ref,
-          },
-        ];
+      for (const op of body.ops) {
+        if (op.type === "configure_brick") {
+          nextBricks = nextBricks.map((b) => (b.id === op.brickId ? { ...b, config: op.config } : b));
+        } else if (op.type === "bind_secret_ref") {
+          nextSecrets = [
+            ...nextSecrets.filter((r) => !(r.targetId === op.targetId && r.secretName === op.secretName)),
+            { targetKind: op.targetKind, targetId: op.targetId, secretName: op.secretName, ref: op.ref },
+          ];
+        }
       }
       return new Response(
         JSON.stringify({
           revision: sentPayloads.length + 1,
           semanticHash: `hash-${sentPayloads.length + 1}`,
-          state: {
-            ...currentState,
-            bricks: nextBricks,
-            secretRefs: nextSecrets,
-          },
-          readiness: {
-            state: "Ready",
-            ready: true,
-            bricksCount: nextBricks.length,
-            entitiesCount: 0,
-            workflowsCount: 1,
-            needs: [],
-          },
+          state: { ...currentState, bricks: nextBricks, secretRefs: nextSecrets },
+          readiness: { state: "Ready", ready: true, bricksCount: nextBricks.length, entitiesCount: 0, workflowsCount: 1, needs: [] },
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -261,89 +275,100 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
     });
 
     render(<StudioApp />);
+    const inspector = () => document.querySelector<HTMLElement>("[data-slot=inspector]")!;
+    const save = () => within(inspector()).getByRole("button", { name: "Save" });
 
-    // Brick 1: credit-wallet (integer input + slider + live min/max validation)
+    // Brick 1: credit-wallet. Credits per unit is a slider with its number input; Min order amount (a range of a
+    // billion) a number field, validated with a sentence.
     fireEvent.click(screen.getByTestId("enabled-brick-card-credit-wallet"));
-    const creditsInput = screen.getByTestId("setting-input-creditsPerUnit") as HTMLInputElement;
-    const creditsSlider = screen.getByTestId("setting-slider-creditsPerUnit") as HTMLInputElement;
-    expect(creditsInput.value).toBe("1");
-    expect(creditsSlider.value).toBe("1");
+    const slider = within(screen.getByTestId("inspector-setting-creditsPerUnit")).getByRole("slider");
+    expect(slider.getAttribute("aria-valuenow")).toBe("1");
+    expect(screen.getByTestId("inspector-setting-creditsPerUnit").textContent).toContain("Max 1000000");
+    const minOrder = within(screen.getByTestId("inspector-setting-minOrderAmount")).getByRole("textbox") as HTMLInputElement;
+    expect(minOrder.value).toBe("1");
 
-    // Out-of-bounds value (0 < min 1) shows field error immediately and disables Save
-    fireEvent.change(creditsInput, { target: { value: "0" } });
-    expect(screen.getByTestId("setting-error-creditsPerUnit").textContent).toContain("between 1 and 1000000");
-    expect((screen.getByTestId("brick-settings-save") as HTMLButtonElement).disabled).toBe(true);
+    // An empty or out-of-range value shows its error after blur, and Save says why it is off.
+    fireEvent.change(minOrder, { target: { value: "" } });
+    fireEvent.blur(minOrder);
+    await waitFor(() => expect(screen.getByTestId("inspector-setting-minOrderAmount").textContent).toContain("Enter a value."));
+    fireEvent.change(minOrder, { target: { value: "0" } });
+    expect(screen.getByTestId("inspector-setting-minOrderAmount").textContent).toContain("Enter a whole number from 1 to 1000000000.");
+    expect(save().getAttribute("aria-disabled")).toBe("true");
+    expect(inspector().textContent).toContain("Fix the 1 error above to save");
 
-    // Valid integer (25) clears error and enables Save
-    fireEvent.change(creditsInput, { target: { value: "25" } });
-    expect(screen.queryByTestId("setting-error-creditsPerUnit")).toBeNull();
-    const saveBtn = screen.getByTestId("brick-settings-save") as HTMLButtonElement;
-    expect(saveBtn.disabled).toBe(false);
-    fireEvent.click(saveBtn);
+    fireEvent.change(minOrder, { target: { value: "100" } });
+    expect(screen.getByTestId("inspector-setting-minOrderAmount").textContent).not.toContain("Enter a whole number");
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    await waitFor(() => expect(slider.getAttribute("aria-valuenow")).toBe("2"));
+    expect(inspector().textContent).toContain("2 unsaved fields");
+    fireEvent.click(save());
 
-    await waitFor(() => {
-      expect(sentPayloads).toHaveLength(1);
-    });
+    await waitFor(() => expect(sentPayloads).toHaveLength(1));
+    expect(sentPayloads[0]?.ops).toHaveLength(1);
     expect(sentPayloads[0]?.ops[0]).toMatchObject({
       type: "configure_brick",
       brickId: "credit-wallet",
-      config: { creditsPerUnit: 25, minOrderAmount: 1 },
+      config: { creditsPerUnit: 2, minOrderAmount: 100 },
     });
+    await waitFor(() => expect(within(inspector()).queryByRole("button", { name: "Save" })).toBeNull());
 
-    // Brick 2: omnichannel-outbound (enum select dropdown)
+    // Brick 2: omnichannel-outbound (enum select)
     fireEvent.click(screen.getByTestId("enabled-brick-card-omnichannel-outbound"));
-    const channelSelect = screen.getByTestId("setting-select-defaultChannel") as HTMLSelectElement;
-    expect(channelSelect.value).toBe("email");
-    fireEvent.change(channelSelect, { target: { value: "slack" } });
-    fireEvent.click(screen.getByTestId("brick-settings-save"));
+    const channel = within(screen.getByTestId("inspector-setting-defaultChannel")).getByRole("combobox");
+    expect(channel.textContent).toContain("email");
+    act(() => channel.focus());
+    await user.keyboard("{ArrowDown}");
+    const listbox = await screen.findByRole("listbox");
+    await user.click(within(listbox).getByRole("option", { name: "slack" }));
+    await waitFor(() => expect(channel.textContent).toContain("slack"));
+    fireEvent.click(save());
 
-    await waitFor(() => {
-      expect(sentPayloads).toHaveLength(2);
-    });
+    await waitFor(() => expect(sentPayloads).toHaveLength(2));
     expect(sentPayloads[1]?.ops[0]).toMatchObject({
       type: "configure_brick",
       brickId: "omnichannel-outbound",
       config: { defaultChannel: "slack" },
     });
 
-    // Brick 3: rbac-policy (boolean toggle switch)
+    // Brick 3: rbac-policy (boolean switch)
     fireEvent.click(screen.getByTestId("enabled-brick-card-rbac-policy"));
-    const roleToggle = screen.getByTestId("setting-toggle-allowCustomRoles");
+    const roleToggle = within(screen.getByTestId("inspector-setting-allowCustomRoles")).getByRole("switch");
     expect(roleToggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(roleToggle);
     expect(roleToggle.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(screen.getByTestId("brick-settings-save"));
+    fireEvent.click(save());
 
-    await waitFor(() => {
-      expect(sentPayloads).toHaveLength(3);
-    });
+    await waitFor(() => expect(sentPayloads).toHaveLength(3));
     expect(sentPayloads[2]?.ops[0]).toMatchObject({
       type: "configure_brick",
       brickId: "rbac-policy",
       config: { allowCustomRoles: false },
     });
 
-    // Secret reference binding on core-auth: rejects raw plaintext and binds sec_* handle
+    // Secret on core-auth: a new value is sealed under a fresh handle of the brick and bound in the same commit; the
+    // value never reaches the page.
     fireEvent.click(screen.getByTestId("enabled-brick-card-core-auth"));
-    const secretInput = screen.getByTestId("secret-ref-input-BETTER_AUTH_SECRET") as HTMLInputElement;
-    fireEvent.change(secretInput, { target: { value: "sk_" + "live_plaintext_secret" } });
-    expect(screen.getByTestId("secret-ref-error-BETTER_AUTH_SECRET").textContent).toContain("opaque handle matching sec_*");
-    expect((screen.getByTestId("secret-ref-bind-BETTER_AUTH_SECRET") as HTMLButtonElement).disabled).toBe(true);
+    const box = screen.getByTestId("inspector-secret-BETTER_AUTH_SECRET");
+    fireEvent.click(within(box).getByRole("radio", { name: "Add new" }));
+    fireEvent.change(within(box).getByLabelText("Secret value"), { target: { value: "sk_" + "live_plaintext_secret" } });
+    fireEvent.click(save());
 
-    fireEvent.change(secretInput, { target: { value: "sec_better_auth_prod" } });
-    expect(screen.queryByTestId("secret-ref-error-BETTER_AUTH_SECRET")).toBeNull();
-    fireEvent.click(screen.getByTestId("secret-ref-bind-BETTER_AUTH_SECRET"));
-
-    await waitFor(() => {
-      expect(sentPayloads).toHaveLength(4);
-    });
-    expect(sentPayloads[3]?.ops[0]).toMatchObject({
-      type: "bind_secret_ref",
-      targetKind: "brick",
-      targetId: "core-auth",
-      secretName: "BETTER_AUTH_SECRET",
-      ref: "sec_better_auth_prod",
-    });
+    await waitFor(() => expect(sentPayloads).toHaveLength(4));
+    expect(sealed).toHaveLength(1);
+    expect(sealed[0]).toMatchObject({ ref: "sec_core_auth_better_auth_secret_key", kind: "brick_secret", appOrBrick: "core-auth", createOnly: true });
+    expect(sentPayloads[3]?.ops).toEqual([
+      expect.objectContaining({
+        type: "bind_secret_ref",
+        targetKind: "brick",
+        targetId: "core-auth",
+        secretName: "BETTER_AUTH_SECRET",
+        ref: "sec_core_auth_better_auth_secret_key",
+      }),
+    ]);
+    await waitFor(() =>
+      expect(within(screen.getByTestId("inspector-secret-BETTER_AUTH_SECRET")).getAllByText("sec_core_auth_better_auth_secret_key").length).toBeGreaterThan(0),
+    );
+    expect(document.body.innerHTML).not.toContain("live_plaintext_secret");
   });
 
   it("5. surfaces server 403/422 errors in role='alert' banner with zero silent fake-state fallbacks (AD-S2)", async () => {

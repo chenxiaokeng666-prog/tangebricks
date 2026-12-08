@@ -212,6 +212,9 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   SECRET_NOT_FOUND: { sentence: "That secret doesn't exist.", fix: "Add it in Connections." },
   INVALID_SECRET_REF: { sentence: "That secret name isn't valid.", fix: "Use capital letters, numbers and underscores." },
   CONNECTION_NOT_FOUND: { sentence: "That connection doesn't exist.", fix: "Set it up in Connections." },
+  SECRET_HANDLE_IN_USE: { sentence: "A secret with that name already exists, so Studio didn't overwrite it.", fix: "Save again to use a new name." },
+  // Client-side: the saved secrets couldn't be listed, so a new secret's name can't be checked as free.
+  SECRETS_LIST_FAILED: { sentence: "Studio couldn't load the saved secrets.", fix: "Try again in a moment." },
 
   // Data, records and ledgers
   PRODUCTION_DATA_WRITE_FORBIDDEN: { sentence: "Records in production can't be edited here.", fix: "Switch to preview to edit records." },

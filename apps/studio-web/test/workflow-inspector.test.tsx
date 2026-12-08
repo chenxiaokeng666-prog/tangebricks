@@ -564,14 +564,20 @@ describe("Workflows page inspector (story 9.3)", () => {
       usedBy: [],
       updatedAt: "2026-12-08T00:00:00Z",
     };
-    useStudioStore.setState({ commitOps, upsertSecret, secrets: [taken] });
+    // The saved secrets are listed first (story 10.4 review): the taken handle comes from that list.
+    const loadProjectSecrets = vi.fn<StudioState["loadProjectSecrets"]>(async () => {
+      useStudioStore.setState({ secrets: [taken] });
+      return [taken];
+    });
+    useStudioStore.setState({ commitOps, upsertSecret, loadProjectSecrets });
     render(<StudioApp />);
     const box = screen.getByTestId("inspector-node-secret-binding");
     fireEvent.click(within(box).getByRole("radio", { name: "Add new" }));
     fireEvent.change(within(box).getByLabelText("Secret value"), { target: { value: "re_test_1234" } });
     fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
-    expect(upsertSecret).toHaveBeenCalledWith(expect.objectContaining({ ref: "sec_wf_low_n_send_key2", label: "Send message secret" }));
+    expect(loadProjectSecrets).toHaveBeenCalled();
+    expect(upsertSecret).toHaveBeenCalledWith(expect.objectContaining({ ref: "sec_wf_low_n_send_key2", label: "Send message secret", createOnly: true }));
     const [ops] = commitOps.mock.calls[0]!;
     expect(ops.map((op) => op.type)).toEqual(["update_node", "bind_secret_ref"]);
     expect(ops[1]).toMatchObject({ targetId: "n-send", secretName: "AUTHORIZATION_BEARER", ref: "sec_wf_low_n_send_key2" });

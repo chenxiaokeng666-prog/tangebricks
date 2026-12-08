@@ -1,5 +1,5 @@
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioShell } from "../src/components/StudioShell.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -282,38 +282,15 @@ describe("Connections & Secrets Center UI & Inline Inspector Secret Creation", (
   });
 
   it("supports inline secret creation and existing secret selection directly from the RightDock Inspector", async () => {
+    // Story 10.4: the brick inspector (it replaced RightDock's) seals a new value under a fresh handle of the brick and
+    // binds it in the same Save; a saved secret is picked from the same field.
+    const sealed: Array<{ ref: string; bindTarget?: unknown }> = [];
+    const committed: Array<Array<Record<string, unknown>>> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/secrets") && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as {
-          ref: string;
-          kind: "api_key" | "webhook_secret" | "brick_secret";
-          label: string;
-          appOrBrick: string;
-          value: string;
-          bindTarget?: {
-            targetKind: "brick" | "node";
-            targetId: string;
-            secretName: string;
-          };
-        };
-        const currentBp = useStudioStore.getState().projectState!;
-        const nextBp = body.bindTarget
-          ? applyStudioOps(
-              currentBp,
-              [
-                {
-                  opId: "bind-inline-1",
-                  type: "bind_secret_ref",
-                  targetKind: body.bindTarget.targetKind === "node" ? "connection" : "brick",
-                  targetId: body.bindTarget.targetId,
-                  secretName: body.bindTarget.secretName,
-                  ref: body.ref,
-                },
-              ],
-              DEFAULT_CATALOG,
-            )
-          : currentBp;
+        const body = JSON.parse(String(init.body)) as { ref: string; kind: string; label: string; appOrBrick: string; value: string; bindTarget?: unknown };
+        sealed.push(body);
         return new Response(
           JSON.stringify({
             secret: {
@@ -328,8 +305,20 @@ describe("Connections & Secrets Center UI & Inline Inspector Secret Creation", (
               usedBy: [],
               updatedAt: "2026-04-18T02:00:00Z",
             },
-            revision: 3,
-            state: nextBp,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/ops") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { ops: Array<Record<string, unknown>> };
+        committed.push(body.ops);
+        const state = applyStudioOps(useStudioStore.getState().projectState!, body.ops, DEFAULT_CATALOG);
+        return new Response(
+          JSON.stringify({
+            revision: 2 + committed.length,
+            semanticHash: `h${committed.length}`,
+            state,
+            readiness: { state: "Ready", ready: true, bricksCount: state.bricks.length, entitiesCount: 0, workflowsCount: 0, needs: [] },
           }),
           { status: 200 },
         );
@@ -343,16 +332,27 @@ describe("Connections & Secrets Center UI & Inline Inspector Secret Creation", (
 
     render(<StudioShell />);
 
-    const inlineBtn = screen.getByTestId("inline-add-secret-button-BETTER_AUTH_SECRET");
-    fireEvent.click(inlineBtn);
-
-    fireEvent.change(screen.getByTestId("inline-secret-handle-BETTER_AUTH_SECRET"), { target: { value: "sec_inline_auth_key" } });
-    fireEvent.change(screen.getByTestId("inline-secret-value-BETTER_AUTH_SECRET"), { target: { value: "whsec_inline_secret_4455" } });
-    fireEvent.click(screen.getByTestId("inline-secret-submit-BETTER_AUTH_SECRET"));
+    const box = () => screen.getByTestId("inspector-secret-BETTER_AUTH_SECRET");
+    const inspector = () => document.querySelector<HTMLElement>("[data-slot=inspector]")!;
+    fireEvent.click(within(box()).getByRole("radio", { name: "Add new" }));
+    fireEvent.change(within(box()).getByLabelText("Secret value"), { target: { value: "whsec_inline_secret_4455" } });
+    fireEvent.click(within(inspector()).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(useStudioStore.getState().secrets.some((s) => s.ref === "sec_inline_auth_key")).toBe(true);
+      expect(useStudioStore.getState().secrets.some((s) => s.ref === "sec_core_auth_better_auth_secret_key")).toBe(true);
     });
+    await waitFor(() => expect(committed).toHaveLength(1));
+    // Sealed without a binding of its own; the binding rides in the Save's one commit.
+    expect(sealed[0]?.bindTarget).toBeUndefined();
+    expect(committed[0]).toEqual([
+      expect.objectContaining({
+        type: "bind_secret_ref",
+        targetKind: "brick",
+        targetId: "core-auth",
+        secretName: "BETTER_AUTH_SECRET",
+        ref: "sec_core_auth_better_auth_secret_key",
+      }),
+    ]);
     expect(document.body.innerHTML).not.toContain("whsec_inline_secret_4455");
   });
 

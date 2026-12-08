@@ -67,10 +67,15 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     // Configure `credit-wallet` settings via Right Dock Inspector form (`creditsPerUnit = 25`, `minOrderAmount = 100`)
     await page.getByTestId("enabled-brick-card-credit-wallet").click();
     await expect(page.getByTestId("inspector-brick-detail")).toBeVisible();
-    await page.getByTestId("setting-input-creditsPerUnit").fill("25");
-    await page.getByTestId("setting-input-minOrderAmount").fill("100");
-    await page.getByTestId("brick-settings-save").click();
-    await expect(page.getByTestId("brick-settings-saved-badge")).toBeVisible();
+    // Story 10.4: credits per unit is a slider with its number input; the edits are one Save.
+    const creditsInput = page.getByTestId("inspector-setting-creditsPerUnit").getByRole("textbox");
+    await creditsInput.fill("25");
+    await creditsInput.press("Enter");
+    await page.getByTestId("inspector-setting-minOrderAmount").getByRole("textbox").fill("100");
+    const inspector = page.locator("[data-slot=inspector]");
+    await expect(inspector.locator("footer [role=status]")).toHaveText("2 unsaved fields");
+    await inspector.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(inspector.locator("footer")).toHaveCount(0);
 
     // 2. Create entity `invoices` (`amount: number`, `status: enum(draft|paid|void)`, `customer_email: string`) in Visual Entity Designer
     await page.getByTestId("sidebar-item-data").click();
