@@ -133,6 +133,9 @@ describe("Visual Entity Designer with SQL migration, route, and workspace_id iso
 
     render(<StudioApp />);
 
+    // Story 10.7: the Data page teaches that the brick is off; New table opens the designer, whose banner turns it on.
+    expect(await screen.findByTestId("data-empty-brick-off")).toBeDefined();
+    fireEvent.click(screen.getByTestId("data-new-table"));
     expect(screen.getByTestId("entity-missing-handler-banner")).toBeDefined();
     fireEvent.click(screen.getByTestId("turn-on-dynamic-entities-button"));
 
@@ -196,8 +199,8 @@ describe("Visual Entity Designer with SQL migration, route, and workspace_id iso
 
     render(<StudioApp />);
 
-    // Click + New Entity
-    fireEvent.click(screen.getByTestId("new-entity-button"));
+    // Click + New Entity (story 10.7: the Data page's New table)
+    fireEvent.click(await screen.findByTestId("data-new-table"));
 
     // Reserved route prefix "wallet" is rejected immediately
     const nameInput = screen.getByTestId("entity-name-input") as HTMLInputElement;
@@ -351,8 +354,11 @@ describe("Visual Entity Designer with SQL migration, route, and workspace_id iso
 
     render(<StudioApp />);
 
+    // Story 10.7: the table's fields are on its Fields tab.
+    fireEvent.click(await screen.findByRole("tab", { name: /Fields/ }));
+
     // Drop field 2 (customer_email, referenced by wf-invoice-notify via col-customer_email)
-    fireEvent.click(screen.getByTestId("field-remove-button-2"));
+    fireEvent.click(await screen.findByTestId("field-remove-button-2"));
 
     // Verify live ALTER TABLE DROP COLUMN preview appears in SQL DDL preview
     expect(screen.getByTestId("entity-sql-ddl-code").textContent).toContain('ALTER TABLE "ent_invoices" DROP COLUMN "customer_email";');

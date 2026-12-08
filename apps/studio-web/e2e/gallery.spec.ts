@@ -232,8 +232,9 @@ test.describe("design gallery", () => {
       await expect(cell.locator('[aria-invalid="true"]').first(), control).toBeVisible();
     }
 
-    // A select's or combobox's popup list (the display section's lists are listboxes too, so they are left out).
-    const popupList = page.getByRole("listbox").and(page.locator(':not([data-slot="list"])'));
+    // A select's or combobox's popup list (the display section's lists and the Data section's table lists are listboxes
+    // too, so they are left out).
+    const popupList = page.getByRole("listbox").and(page.locator(':not([data-slot="list"]):not([data-slot="table-list"])'));
 
     // Loading: busy, a spinner, the label kept, and the list does not open.
     const loadingSelect = page.getByTestId("gallery-state-select-loading").getByRole("combobox", { name: "Environment" });
