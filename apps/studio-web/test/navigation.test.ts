@@ -217,6 +217,25 @@ describe("old links", () => {
     expect(dataCorrection("/p/acme-saas/data/invoices", { browse: "orders" })).toBe("/p/acme-saas/data/invoices");
     expect(dataCorrection("/p/acme-saas/data/invoices", { tab: "bogus", nav: "data" })).toBe("/p/acme-saas/data/invoices");
     expect(dataCorrection("/p/acme-saas/data/invoices", { tab: "api" })).toBeNull();
+    // An old browser link's `browse` names the table it showed, so it wins over the path's.
+    expect(dataCorrection("/p/acme-saas/data/invoices", { tab: "browser", browse: "orders", ws: "ws_1" })).toBe("/p/acme-saas/data/orders?ws=ws_1");
+    // The old Schema tab had no workspace; the wallet ledger has no tabs.
+    expect(dataCorrection("/p/acme-saas/data/invoices", { tab: "schema", ws: "ws_1" })).toBe("/p/acme-saas/data/invoices?tab=fields");
+    expect(dataCorrection("/p/acme-saas/data", { tab: "ledger", env: "production" })).toBe(`/p/acme-saas/data/${WALLET_LEDGER_ID}?env=production`);
+  });
+
+  it("story 10.7: a Data URL keeps no dead params (a tab only on a table, a workspace only on Records)", () => {
+    expect(dataCorrection(`/p/acme-saas/data/${WALLET_LEDGER_ID}`, { tab: "fields", ws: "ws_1" })).toBe(`/p/acme-saas/data/${WALLET_LEDGER_ID}`);
+    expect(dataCorrection("/p/acme-saas/data", { tab: "api", ws: "ws_1" })).toBe("/p/acme-saas/data");
+    expect(dataCorrection("/p/acme-saas/data/invoices", { tab: "fields", ws: "ws_1" })).toBe("/p/acme-saas/data/invoices?tab=fields");
+    expect(dataCorrection("/p/acme-saas/data/invoices", { ws: "ws_1" })).toBeNull();
+    expect(dataCorrection(`/p/acme-saas/data/${WALLET_LEDGER_ID}`, {})).toBeNull();
+  });
+
+  it("story 10.7: a table named data is a table, not the page", () => {
+    expect(dataCorrection("/p/acme-saas/data/data", { tab: "schema" })).toBe("/p/acme-saas/data/data?tab=fields");
+    expect(dataCorrection("/p/acme-saas/data/data", { tab: "fields" })).toBeNull();
+    expect(dataCorrection("/p/data/data", { tab: "browser", browse: "orders" })).toBe("/p/data/data/orders");
   });
 
   it("story 10.7: a Data link has no dead params (no tab on the wallet ledger, a workspace only on Records)", () => {
@@ -225,6 +244,12 @@ describe("old links", () => {
     expect(hrefForState(navState({ activeNav: "data", selection: { kind: "entity", id: WALLET_LEDGER_ID }, view }))).toBe(
       `/p/acme-saas/data/${WALLET_LEDGER_ID}`,
     );
+    expect(hrefForState(navState({ activeNav: "data", selection: null, view }))).toBe("/p/acme-saas/data");
+    const records = { ...view, dataTab: "records" as const };
+    expect(hrefForState(navState({ activeNav: "data", selection: { kind: "entity", id: "invoices" }, view: records }))).toBe(
+      "/p/acme-saas/data/invoices?ws=ws_1",
+    );
+    expect(hrefForState(navState({ activeNav: "data", selection: null, view: records }))).toBe("/p/acme-saas/data");
     const search = dataSearchSchema.parse({ tab: "api", ws: "ws_2" });
     expect(viewFromSearch("data", search, DEFAULT_VIEW)).toMatchObject({ dataTab: "api", browserWorkspace: "ws_2" });
   });

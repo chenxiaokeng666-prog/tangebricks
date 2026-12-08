@@ -1,6 +1,6 @@
 import { LockSimpleIcon, RobotIcon, UserIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { FOCUS_RING, HOVER_MOTION, cn } from "./lib/utils.ts";
 import { Tag } from "./tag.tsx";
@@ -24,6 +24,8 @@ export interface TableListItem {
   locked?: boolean;
   /** State tags after the name, each a word ("Added", "Needs attention"). */
   tags?: Array<{ status: Status; word: string; testId?: string }>;
+  /** A plain sentence saying why (the first problem of a row that needs attention), read as the row's description. */
+  note?: string;
   /** A recent change is pointed out: the row is lit and its author shows. */
   author?: { label: string; agent: boolean };
   testId?: string;
@@ -57,6 +59,7 @@ export interface TableListProps {
 export function TableList({ label, groups, selectedId = null, onSelect, lockedLabel = "Read-only", className, "data-testid": testId }: TableListProps) {
   const items = groups.flatMap((group) => group.items);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const noteId = useId();
   const rows = useRef(new Map<string, HTMLLIElement>());
   const current = items.find((item) => item.id === activeId)?.id ?? items.find((item) => item.id === selectedId)?.id ?? items[0]?.id ?? null;
 
@@ -125,6 +128,7 @@ export function TableList({ label, groups, selectedId = null, onSelect, lockedLa
                     tabIndex={item.id === current ? 0 : -1}
                     data-slot="table-list-row"
                     data-testid={item.testId}
+                    aria-describedby={item.note ? `${noteId}-${item.id}` : undefined}
                     data-highlighted={item.author ? "true" : "false"}
                     data-locked={item.locked ? "true" : undefined}
                     {...{ [REVEALS_TRUNCATED]: "" }}
@@ -144,6 +148,11 @@ export function TableList({ label, groups, selectedId = null, onSelect, lockedLa
                     <ItemIcon size={16} aria-hidden="true" className="shrink-0 text-text-muted" />
                     <TruncatedText className={cn("flex-1 type-body", !item.plain && "font-mono")}>{item.name}</TruncatedText>
                     {item.locked ? <span className="sr-only">{lockedLabel}</span> : null}
+                    {item.note ? (
+                      <span id={`${noteId}-${item.id}`} className="sr-only">
+                        {item.note}
+                      </span>
+                    ) : null}
                     {item.tags?.map((tag) => (
                       <span key={tag.word} data-testid={tag.testId} className="flex max-w-1/2 min-w-0 shrink-0">
                         <Tag status={tag.status}>{tag.word}</Tag>

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { EntitiesView } from "../../components/EntitiesView.tsx";
 import { DATA_COPY } from "../../copy/data.ts";
+import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCan } from "../../data/permissions.ts";
 import { WALLET_LEDGER_ID } from "../../navigation.ts";
 import type { DataSubTab } from "../../navigation.ts";
@@ -113,11 +114,12 @@ export function DataPage() {
     setView({ bricksTab: on ? "app" : "catalog", bricksQuery: "", bricksCategory: "", bricksExperimental: experimental }, { replace: true });
     selectItem({ kind: "brick", id: brickId }, "bricks");
   };
-  // A new table, once saved, opens on its Fields.
+  // A new table, once saved, opens on its Fields: one new history entry, so Back returns to where the user was (the
+  // tab is set without a navigation of its own, which would rewrite the entry the user came from).
   const created = (name: string) => {
     setCreating(false);
     setCreatedTable(name);
-    setView({ dataTab: "fields" }, { replace: true });
+    useStudioStore.setState((state) => ({ view: { ...state.view, dataTab: "fields" } }));
     selectItem({ kind: "entity", id: name });
   };
   const startCreating = () => {
@@ -149,9 +151,9 @@ export function DataPage() {
     const review = reviewMarks.get(name);
     const tags: NonNullable<TableListItem["tags"]> = [];
     if (review) tags.push({ status: REVIEW_STATUS[review], word: DATA_COPY.review[review], testId: `diff-badge-entity-${review}-${name}` });
-    if (entry.source.kind === "blueprint" && issues.some((issue) => issue.entityName === name)) {
-      tags.push({ status: "warn", word: DATA_COPY.needsAttention, testId: `inline-issue-badge-${name}` });
-    }
+    // Story 10.1's rule: a row that needs attention says why, in the readiness copy's plain sentence (AD-10).
+    const firstIssue = entry.source.kind === "blueprint" ? issues.find((issue) => issue.entityName === name) : undefined;
+    if (firstIssue) tags.push({ status: "warn", word: DATA_COPY.needsAttention, testId: `inline-issue-badge-${name}` });
     const ledger = entry.source.kind === "ledger" || entry.source.kind === "wallet-ledger";
     return {
       id: name,
@@ -160,6 +162,7 @@ export function DataPage() {
       icon: entry.source.kind === "wallet-ledger" ? CoinsIcon : TableIcon,
       locked: ledger,
       tags,
+      note: firstIssue ? readinessCopy(firstIssue.code, subjectOfIssue(firstIssue), { withDetails: false }).sentence : undefined,
       author: highlight ? { label: highlight.authorLabel, agent: highlight.isAgent } : undefined,
       testId: ledger ? `data-ledger-item-${name}` : `entity-list-item-${name}`,
       authorTestId: `entity-author-badge-${name}`,
@@ -171,6 +174,8 @@ export function DataPage() {
   const editReason = edit.allowed ? null : edit.reason;
 
   let detail: ReactNode;
+  // Whether the detail shows a page header, whose title is then the page's one h1.
+  let detailTitled = true;
   if (creating) {
     detail = (
       <>
@@ -179,6 +184,7 @@ export function DataPage() {
       </>
     );
   } else if (empty && !selected) {
+    detailTitled = false;
     detail = list.dataTablesBrickOn ? (
       <div data-testid="data-empty-no-tables" className="rounded-md elev-1">
         <EmptyState
@@ -265,6 +271,7 @@ export function DataPage() {
     );
   } else {
     // The first table is being selected.
+    detailTitled = false;
     detail = null;
   }
 
@@ -272,7 +279,8 @@ export function DataPage() {
     <div data-testid="view-data" data-state={empty ? "empty" : "ready"} className="flex min-w-0 items-start gap-6">
       <aside aria-label={DATA_COPY.listLabel} data-testid="data-list-column" className="flex w-sidebar-width shrink-0 flex-col gap-3">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <h1 className="type-h1 text-text-primary">{DATA_COPY.title}</h1>
+          {/* One h1 per page: the table's name when one is open, else the page's name. */}
+          {detailTitled ? <h2 className="type-h1 text-text-primary">{DATA_COPY.title}</h2> : <h1 className="type-h1 text-text-primary">{DATA_COPY.title}</h1>}
           {edit.allowed ? <Button iconOnly icon={PlusIcon} aria-label={DATA_COPY.newTable} data-testid="data-new-table" onClick={startCreating} /> : null}
         </div>
         {editReason ? (

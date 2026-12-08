@@ -3,7 +3,7 @@
 // path) and the detail follows; the tabs Records, Fields and API are the search (a tab change pushes, a list move
 // replaces); the teaching empty states, loading, partial, review marks and the viewer's lock.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { DATA_COPY } from "../src/copy/data.ts";
 import { DEFAULT_VIEW, WALLET_LEDGER_ID, registerStudioNavigator } from "../src/navigation.ts";
 import { DataPage } from "../src/pages/data/index.tsx";
@@ -108,6 +108,56 @@ describe("Data page (story 10.7)", () => {
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/orders", replace: false });
   });
 
+  it("holding an arrow key loads the records only where the selection stops", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const customers: EntityDefinition = { name: "customers", workspaceScoped: true, fields: [{ name: "email", type: "text" }] };
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, orders, customers]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    expect(screen.getByTestId("data-browser-view")).toBeDefined();
+    act(() => screen.getByTestId("entity-list-item-invoices").focus());
+    fireEvent.keyDown(screen.getByTestId("entity-list-item-invoices"), { key: "ArrowDown" });
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    fireEvent.keyDown(screen.getByTestId("entity-list-item-orders"), { key: "ArrowDown" });
+    expect(title()).toContain("customers");
+    // The browser waits for the selection to rest.
+    expect(screen.queryByTestId("data-browser-view")).toBeNull();
+    expect(within(screen.getByTestId("data-tab-panel")).getByRole("status", { name: DATA_COPY.loading })).toBeDefined();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByTestId("data-browser-view")).toBeDefined();
+  });
+
+  it("has one h1: the open table's name, with Data as the list's heading; Data when no table is open", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    expect(title()).toEqual(["invoices"]);
+    expect(within(screen.getByTestId("data-list-column")).getByRole("heading", { level: 2, name: DATA_COPY.title })).toBeDefined();
+    cleanup();
+    signIn("owner", blueprint(["dynamic-entities"], []));
+    render(<DataPage />);
+    expect(title()).toEqual([DATA_COPY.title]);
+  });
+
+  it("a table that needs attention says why, as the row's description", () => {
+    const broken: EntityDefinition = { name: "broken", workspaceScoped: true, fields: [{ name: "owner", type: "relation", relation: "people.id" }] };
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, broken]), { selection: { kind: "entity", id: "invoices" } });
+    render(<DataPage />);
+    const row = screen.getByTestId("entity-list-item-broken");
+    expect(screen.getByTestId("inline-issue-badge-broken")).toBeDefined();
+    const describedBy = row.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const note = document.getElementById(describedBy!)!.textContent ?? "";
+    expect(note.length).toBeGreaterThan(10);
+    expect(note).not.toBe(DATA_COPY.needsAttention);
+    expect(screen.getByTestId("entity-list-item-invoices").getAttribute("aria-describedby")).toBeNull();
+  });
+
   it("a tab change adds a history entry and shows that tab: Fields mounts the schema designer, API points to Fields", () => {
     signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
     render(<DataPage />);
@@ -119,6 +169,29 @@ describe("Data page (story 10.7)", () => {
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=api", replace: false });
     fireEvent.click(within(screen.getByTestId("data-api-tab")).getByRole("button", { name: DATA_COPY.apiAction }));
     expect(useStudioStore.getState().view.dataTab).toBe("fields");
+  });
+
+  it("a Fix for a table's problem lands on its Fields tab, where the offending field is shown", () => {
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, orders]), { activeNav: "overview" });
+    act(() =>
+      useStudioStore.getState().jumpToValidationIssue({
+        id: "i",
+        code: "BROKEN_ENTITY_RELATION",
+        severity: "error",
+        category: "entity",
+        message: "title is too long",
+        nav: "data",
+        entityName: "invoices",
+        fieldKey: "title",
+        selection: { kind: "entity", id: "invoices" },
+      }),
+    );
+    expect(useStudioStore.getState().view.dataTab).toBe("fields");
+    expect(navigations.at(-1)?.href).toBe("/p/acme-saas/data/invoices?tab=fields");
+    render(<DataPage />);
+    expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("fields");
+    expect((screen.getByTestId("field-name-input-0") as HTMLInputElement).value).toBe("title");
+    expect(useStudioStore.getState().highlightedInspectorField).toBe("title");
   });
 
   it("a brick's table says where it came from, and its Fields link to the brick on Bricks (In your app)", () => {
@@ -183,7 +256,8 @@ describe("Data page (story 10.7)", () => {
       fireEvent.click(screen.getByTestId("save-entity-button"));
     });
     expect(selection()).toEqual({ kind: "entity", id: "orders" });
-    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/orders?tab=fields", replace: false });
+    // One new entry and nothing rewritten, so Back returns to invoices, where the user was.
+    expect(navigations).toEqual([{ href: "/p/acme-saas/data/orders?tab=fields", replace: false }]);
     expect(screen.getByTestId("entity-detail-panel-orders")).toBeDefined();
     expect(screen.getByTestId("entity-saved-badge")).toBeDefined();
   });

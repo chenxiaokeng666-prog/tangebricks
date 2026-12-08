@@ -217,7 +217,8 @@ export function fixTarget(issue: IssueTarget, project: string, env?: "production
   }
   const table = issue.entityName ?? (issue.selection?.kind === "entity" ? issue.selection.id : undefined);
   if (issue.nav === "data" || table) {
-    if (table) return { to: "/p/$project/data/$table", params: { project, table }, search };
+    // A table's problems are fixed on its Fields tab (story 10.7), where the issue's field is shown.
+    if (table) return { to: "/p/$project/data/$table", params: { project, table }, search: { ...search, tab: "fields" } };
     return { to: "/p/$project/data", params, search };
   }
   const brickId = issue.brickId ?? (issue.selection?.kind === "brick" ? issue.selection.id : undefined);

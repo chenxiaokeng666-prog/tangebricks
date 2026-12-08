@@ -21,7 +21,7 @@ The values themselves live in this repo, in `src/design/tokens.json`.
 - Routes are files in `src/routes/`. Never edit `src/routeTree.gen.ts`; it is generated, and `routes:check` fails when it is stale.
 - Every route declares `validateSearch` with a zod schema. Navigate only with typed `<Link>` and `useNavigate`.
 - Never read or write `window.location` or `window.history`, in components or in `store.ts`.
-- Path = where you are and what is selected (`/p/$project/data/$table`); search = how it is viewed (`?tab=browser`), validated by the route's zod schema in `src/navigation.ts`, defaults omitted. The store mirrors the route (`applyRoute`); a store action that changes the page, the selection or the view asks for the new URL through the one bridge in `src/navigation.ts`, which the router registers. Never keep navigation in sessionStorage.
+- Path = where you are and what is selected (`/p/$project/data/$table`); search = how it is viewed (`?tab=fields`), validated by the route's zod schema in `src/navigation.ts`, defaults omitted. No dead params: a param is written only where it applies (on Data, `tab=fields|api` only on a table, never on `/data/wallet-ledger` or a bare `/data`, and `ws` only on a table's Records tab); an old link's params (Data's `tab=schema|browser|ledger`, `browse`) are corrected in the route's `beforeLoad` with a replace. The store mirrors the route (`applyRoute`); a store action that changes the page, the selection or the view asks for the new URL through the one bridge in `src/navigation.ts`, which the router registers. Never keep navigation in sessionStorage.
 
 ### AD-4: Tokens have one source
 

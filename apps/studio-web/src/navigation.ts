@@ -328,37 +328,42 @@ export function correctSearch(schema: z.ZodType<Record<string, unknown>>) {
 export const WALLET_LEDGER_ID = "wallet-ledger";
 
 /**
- * The Data route's `beforeLoad` (story 10.7): an old link's sub-tab becomes the new page's place, with a replace
- * (`tab=schema` is Fields, `tab=browser` is Records with its `browse` table moved into the path, `tab=ledger` is the
- * wallet ledger), then the search is corrected as every route's is.
+ * The Data route's `beforeLoad` (story 10.7): an old link's sub-tab becomes the new page's place (`tab=schema` is
+ * Fields, `tab=browser` is Records on its `browse` table, which wins over the path's, `tab=ledger` is the wallet
+ * ledger), and no dead param survives (a tab only on a table, a workspace only on its Records tab), then the search is
+ * corrected as every route's is, with a replace.
  */
 export function correctDataSearch({ location }: { location: { pathname: string; search: unknown } }): void {
   const raw = (location.search ?? {}) as Record<string, unknown>;
-  const tab = raw.tab;
-  const legacyTab = tab === "schema" || tab === "browser" || tab === "ledger";
-  if (!legacyTab && raw.browse === undefined) {
+  let pathname = canonicalPath(location.pathname);
+  const match = /^(\/p\/[^/]+\/data)(?:\/([^/]+))?\/?$/.exec(pathname);
+  if (!match) {
     correctSearch(dataViewSchema)({ location });
     return;
   }
+  const base = match[1]!;
+  let table = match[2];
   const next: Record<string, unknown> = { ...raw };
   delete next.browse;
-  let pathname = canonicalPath(location.pathname);
-  const match = /^(.*\/data)(?:\/([^/]+))?\/?$/.exec(pathname);
-  const base = match?.[1] ?? pathname;
-  const table = match?.[2];
-  if (tab === "schema") next.tab = "fields";
-  if (tab === "browser") {
+  if (raw.tab === "schema") next.tab = "fields";
+  if (raw.tab === "browser") {
     delete next.tab;
-    if (!table && typeof raw.browse === "string" && raw.browse !== "") pathname = `${base}/${encodeURIComponent(raw.browse)}`;
+    if (typeof raw.browse === "string" && raw.browse !== "") {
+      table = encodeURIComponent(raw.browse);
+      pathname = `${base}/${table}`;
+    }
   }
-  if (tab === "ledger") {
-    delete next.tab;
-    delete next.ws;
+  if (raw.tab === "ledger") {
+    table = WALLET_LEDGER_ID;
     pathname = `${base}/${WALLET_LEDGER_ID}`;
   }
+  const view = dataViewSchema.parse(next);
+  const tabbed = table !== undefined && table !== WALLET_LEDGER_ID;
+  if (!tabbed) delete view.tab;
+  if (!tabbed || view.tab !== undefined) delete view.ws;
+  if (pathname === canonicalPath(location.pathname) && sameSearch(raw, view)) return;
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(dataViewSchema.parse(next)))
-    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  for (const [key, value] of Object.entries(view)) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
   const text = query.toString();
   throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
 }
@@ -501,8 +506,9 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("experimental", state.view.bricksTab === "catalog" && state.view.bricksExperimental ? "1" : null);
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
-      // No dead params in a shared link: the wallet ledger has no tabs, and only Records has a workspace.
-      const tabbed = selection?.kind !== "entity" || selection.id !== WALLET_LEDGER_ID;
+      // No dead params in a shared link: only a table has tabs (not the wallet ledger, not an empty selection), and only
+      // Records has a workspace.
+      const tabbed = selection?.kind === "entity" && selection.id !== WALLET_LEDGER_ID;
       put("tab", tabbed && state.view.dataTab !== "records" ? state.view.dataTab : null);
       put("env", state.view.environment !== "preview" ? state.view.environment : null);
       put("ws", tabbed && state.view.dataTab === "records" ? state.view.browserWorkspace : null);
