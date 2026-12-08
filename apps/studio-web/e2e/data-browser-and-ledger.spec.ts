@@ -74,6 +74,24 @@ test.describe("Workspace-Scoped Data Browser & Read-Only Production Guardrails (
     await expect(cell("inv_a_10")).toBeVisible();
     await expect(cell("inv_b_1")).toHaveCount(0);
 
+    // The workspace well and the "Editing on" badge are styled, not bare browser controls.
+    await expect(page.getByTestId("records-editing-on")).toBeVisible();
+    const styles = await page.evaluate(() => {
+      const trigger = document.querySelector('[data-testid="records-workspace"] [role="combobox"]');
+      const badge = document.querySelector('[data-testid="records-editing-on"]');
+      if (!trigger || !badge) return null;
+      const badgeStyle = window.getComputedStyle(badge);
+      return {
+        wsBg: window.getComputedStyle(trigger).backgroundColor,
+        badgeColor: badgeStyle.color,
+        badgeFontSize: parseFloat(badgeStyle.fontSize),
+      };
+    });
+    expect(styles).not.toBeNull();
+    expect(styles!.wsBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(styles!.badgeColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(styles!.badgeFontSize).toBeGreaterThanOrEqual(12);
+
     // 6. The workspace well to workspace_B -> only workspace_B's 10 invoices
     const pickWorkspace = async (ws: string) => {
       await wsWell.getByRole("combobox").click();

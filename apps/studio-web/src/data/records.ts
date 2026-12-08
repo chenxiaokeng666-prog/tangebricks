@@ -91,6 +91,21 @@ export function useRecords(projectId: string, env: RecordsEnv, orgId: string | u
   });
 }
 
+/**
+ * One record read by its id (`id = rowId`, limit 1, no window, no filter): the record, or null when the table answers
+ * that it has none. A failed read rejects, so the caller never takes an error for a deleted record.
+ */
+export async function readRecord(target: RecordWriteTarget, rowId: string, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
+  const res = await fetchDataBrowserRows(
+    target.projectId,
+    target.env,
+    target.table,
+    { workspaceId: target.workspaceId, orgId: target.orgId, filterCol: "id", filterOp: "eq", filterVal: rowId, limit: 1, offset: 0 },
+    signal,
+  );
+  return (res.rows ?? []).find((row) => String(row.id) === rowId) ?? null;
+}
+
 /** The table's audited writes in one workspace, newest first. */
 export function useRecordAudit(projectId: string, env: RecordsEnv, orgId: string | undefined, table: string, workspaceId: string, enabled = true) {
   return useQuery({

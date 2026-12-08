@@ -1,11 +1,20 @@
 import { CaretLeftIcon, CaretRightIcon, FunnelSimpleIcon, LockSimpleIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isDataStoreNotConfiguredError } from "../../api.ts";
 import type { DataBrowserColumnPayload } from "../../api.ts";
 import { RECORDS_COPY } from "../../copy/data.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useCan } from "../../data/permissions.ts";
-import { RECORDS_WINDOW, StaleProjectError, useRecordAudit, useRecordTables, useRecordWorkspaces, useRecords, useWriteRecord } from "../../data/records.ts";
+import {
+  RECORDS_WINDOW,
+  StaleProjectError,
+  readRecord,
+  useRecordAudit,
+  useRecordTables,
+  useRecordWorkspaces,
+  useRecords,
+  useWriteRecord,
+} from "../../data/records.ts";
 import type { RecordFilter, RecordFilterOp, RecordWrite, RecordsEnv } from "../../data/records.ts";
 import type { StudioView } from "../../navigation.ts";
 import { canvasLock, getActiveOrg, useStudioStore } from "../../store.ts";
@@ -38,6 +47,7 @@ type Failure = { text: string; details: string | null };
 export function columnType(column: Pick<DataBrowserColumnPayload, "name" | "type">, entity: EntityDefinition | undefined): string {
   const declared = entity?.fields.find((f) => f.name === column.name)?.type;
   if (declared) return declared;
+  // D1 reports JSON and BOOLEAN columns as TEXT (and INTEGER), so without a blueprint field they read as text here.
   if (isNumericColumn(column)) return "number";
   return column.type.toUpperCase().includes("BLOB") ? "bytes" : "text";
 }
@@ -96,8 +106,18 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
     brickName: table.source.kind === "brick" || table.source.kind === "ledger" ? table.source.brickName : null,
   });
   const canWrite = lock === null && tablesKnown && Boolean(payload);
+  // Why nothing may be written right now: the lock, or the table not known yet.
+  const writeReason = lock ?? (canWrite ? null : RECORDS_COPY.lock.loading);
   const busy = write.isPending;
   const busyReason = busy ? RECORDS_COPY.busy : undefined;
+  // A record is edited by its id; a table without an id column can't be edited here.
+  const hasId = columns.some((c) => c.name === "id");
+  const noIdReason = columns.length > 0 && !hasId ? RECORDS_COPY.lock.noId : undefined;
+
+  // What a send checks, read when it is sent (a confirm may have stayed open while the lock, the environment or the
+  // workspace changed).
+  const current = useRef({ canWrite, writeReason, busy, projectId, env, orgId, workspace });
+  current.current = { canWrite, writeReason, busy, projectId, env, orgId, workspace };
 
   const [sheet, setSheet] = useState<RecordSheetMode | null>(null);
   const [sheetFailure, setSheetFailure] = useState<Failure | null>(null);
@@ -113,11 +133,26 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
     setSheet(mode);
   };
 
+  // Changing the environment or the workspace (a well, the URL, Back) closes an open sheet or confirm: they were for
+  // the records shown before.
+  const shownScope = `${environment}|${workspace}`;
+  const lastScope = useRef(shownScope);
+  useEffect(() => {
+    if (lastScope.current === shownScope) return;
+    lastScope.current = shownScope;
+    setSheet(null);
+    setDeleting(null);
+  }, [shownScope]);
+
   const send = (change: RecordWrite, onDone: () => void, onFailure: (failure: Failure) => void) => {
-    // The send site asks again: the role, the environment or a lock may have changed while the confirm was open.
-    if (!canWrite || busy) return;
+    // The send site asks again, with the values of now: the role, the environment, a lock or a running write.
+    const now = current.current;
+    if (!now.canWrite || now.busy) {
+      onFailure({ text: now.busy ? RECORDS_COPY.busy : (now.writeReason ?? RECORDS_COPY.lock.loading), details: null });
+      return;
+    }
     write.mutate(
-      { target: { projectId, env, orgId, table: table.id, workspaceId: workspace }, write: change },
+      { target: { projectId: now.projectId, env: now.env, orgId: now.orgId, table: table.id, workspaceId: now.workspace }, write: change },
       {
         onSuccess: onDone,
         onError: (error) => {
@@ -136,11 +171,9 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
     send(change, () => setSheet(null), setSheetFailure);
   };
 
-  const readLatest = async (id: string): Promise<RecordRow | null | undefined> => {
-    const fresh = await rowsQuery.refetch();
-    if (!fresh.data) return undefined;
-    return fresh.data.rows.find((r) => asText(r.id) === id) ?? null;
-  };
+  // The record read again by its id, whatever window or filter is on screen; undefined when the read failed.
+  const readLatest = (id: string): Promise<RecordRow | null | undefined> =>
+    readRecord({ projectId, env, orgId, table: table.id, workspaceId: workspace }, id).catch(() => undefined);
 
   const applyFilter = () => {
     const col = draftFilter.col || columns[0]?.name || "";
@@ -174,7 +207,7 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
       icon: PencilSimpleIcon,
       edits: true,
       onSelect: () => openSheet({ kind: "edit", rowId: rowId(row), base: row }),
-      disabledReason: busyReason,
+      disabledReason: noIdReason ?? busyReason,
     },
     {
       label: RECORDS_COPY.deleteRecord,
@@ -182,11 +215,11 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
       edits: true,
       danger: true,
       onSelect: () => {
-        if (!canWrite) return;
+        if (!canWrite || noIdReason) return;
         setTabFailure(null);
         setDeleting(rowId(row));
       },
-      disabledReason: busyReason,
+      disabledReason: noIdReason ?? busyReason,
     },
   ];
 
@@ -302,7 +335,7 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
             rows={rows}
             rowId={(row) => rowId(row) || JSON.stringify(row)}
             rowLabel={(row) => RECORDS_COPY.recordLabel(table.id, rowId(row))}
-            onRowClick={(row) => openSheet({ kind: "edit", rowId: rowId(row), base: row })}
+            onRowClick={(row) => (noIdReason ? undefined : openSheet({ kind: "edit", rowId: rowId(row), base: row }))}
             rowActions={rowActions}
             toolbarActions={[
               { label: RECORDS_COPY.addRecord, icon: PlusIcon, edits: true, onSelect: () => openSheet({ kind: "add" }), disabledReason: busyReason },
@@ -339,7 +372,9 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
           />
           {total > RECORDS_WINDOW ? (
             <div data-testid="records-window" className="flex min-w-0 items-center justify-between gap-3">
-              <span className="type-caption text-text-secondary tabular-nums">{RECORDS_COPY.windowLine(offset + 1, offset + rows.length, total)}</span>
+              <span data-testid="records-window-line" className="type-caption text-text-secondary tabular-nums">
+                {RECORDS_COPY.windowLine(offset + 1, offset + rows.length, total)} {RECORDS_COPY.sortedWithin(offset + 1, offset + rows.length)}
+              </span>
               <div className="flex items-center gap-2">
                 <Button
                   size="dense"
@@ -377,7 +412,7 @@ export function RecordsTab({ table, entity }: { table: DataTableEntry; entity?: 
           workspace={workspace}
           columns={columns}
           {...(sheet.kind === "edit" ? { readLatest: () => readLatest(sheet.rowId) } : {})}
-          readOnlyReason={lock}
+          readOnlyReason={writeReason}
           busy={busy}
           saving={busy}
           failure={sheetFailure}

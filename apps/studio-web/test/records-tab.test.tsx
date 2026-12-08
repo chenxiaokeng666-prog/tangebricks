@@ -11,6 +11,7 @@ import { RECORDS_COPY } from "../src/copy/data.ts";
 import { errorText } from "../src/copy/errors.ts";
 import { can } from "../src/data/permissions.ts";
 import { DEFAULT_VIEW, registerStudioNavigator } from "../src/navigation.ts";
+import { fieldProblem, fromText } from "../src/pages/data/record-sheet.tsx";
 import { columnType, RecordsTab } from "../src/pages/data/records-tab.tsx";
 import { recordsLockReason } from "../src/pages/data/records-lock.ts";
 import { canvasLockReason, useStudioStore } from "../src/store.ts";
@@ -55,6 +56,10 @@ interface Fake {
   hold?: boolean;
   release: Array<() => void>;
   auditFails?: boolean;
+  /** What a read without an id filter answers (the window on screen); `rows` when unset. */
+  windowRows?: Array<Record<string, unknown>>;
+  /** The tables list their columns without `id`. */
+  noId?: boolean;
 }
 
 let fake: Fake;
@@ -74,14 +79,27 @@ function installFetch() {
         ok: true,
         envName: "preview",
         readOnly: false,
-        tables: fake.tables.map((t) => ({ ...t, tableName: `ent_${t.name}`, label: t.name, isLedger: false, columns: COLUMNS })),
+        tables: fake.tables.map((t) => ({
+          ...t,
+          tableName: `ent_${t.name}`,
+          label: t.name,
+          isLedger: false,
+          columns: fake.noId ? COLUMNS.filter((c) => c.name !== "id") : COLUMNS,
+        })),
       });
     if (url.pathname.endsWith("/data/audit-log")) {
       if (fake.auditFails) return json({ error: { code: "INTERNAL_ERROR", message: "boom" } }, 500);
       return json({ ok: true, entries: [] });
     }
-    if (/\/rows(\/[^/]+)?$/.test(url.pathname) && method === "GET")
-      return json({ ok: true, columns: COLUMNS, rows: fake.rows, totalCount: fake.total ?? fake.rows.length, compiledSql: "" });
+    if (/\/rows(\/[^/]+)?$/.test(url.pathname) && method === "GET") {
+      // A read by id (the sheet's re-read) looks at every record; any other read answers the window on screen.
+      if (url.searchParams.get("filterCol") === "id") {
+        const rows = fake.rows.filter((r) => String(r.id) === url.searchParams.get("filterVal")).slice(0, 1);
+        return json({ ok: true, columns: COLUMNS, rows, totalCount: rows.length, compiledSql: "" });
+      }
+      const rows = fake.windowRows ?? fake.rows;
+      return json({ ok: true, columns: COLUMNS, rows, totalCount: fake.total ?? rows.length, compiledSql: "" });
+    }
     if (/\/rows/.test(url.pathname)) {
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
       fake.writes.push({ method, url: url.pathname, body });
@@ -176,6 +194,35 @@ describe("recordsLockReason (story 10.8)", () => {
   });
 });
 
+describe("record field values (story 10.8)", () => {
+  const int = { name: "amount", type: "INTEGER", notNull: true, primaryKey: false, readOnly: false };
+  const real = { name: "rate", type: "REAL", notNull: false, primaryKey: false, readOnly: false };
+  const text = { name: "note", type: "TEXT", notNull: false, primaryKey: false, readOnly: false };
+
+  it("takes decimal digits only, with an optional sign and point; hex and exponents are refused", () => {
+    expect(fieldProblem(real, "-12.5", "update")).toBeUndefined();
+    expect(fromText(real, "-12.5", "update")).toBe(-12.5);
+    expect(fieldProblem(real, "0x10", "update")).toBe(RECORDS_COPY.sheet.enterNumber("rate"));
+    expect(fieldProblem(real, "1e3", "update")).toBe(RECORDS_COPY.sheet.enterNumber("rate"));
+    expect(fieldProblem(int, "12.5", "update")).toBe(RECORDS_COPY.sheet.enterWholeNumber("amount"));
+    expect(fieldProblem(real, "9".repeat(400), "update")).toBe(RECORDS_COPY.sheet.tooLarge("rate"));
+  });
+
+  it("keeps an integer past the safe range as its digits", () => {
+    expect(fieldProblem(int, "9007199254740993", "update")).toBeUndefined();
+    expect(fromText(int, "9007199254740993", "update")).toBe("9007199254740993");
+    expect(fromText(int, "42", "update")).toBe(42);
+  });
+
+  it("an empty required field is refused on edit; a cleared nullable one sends null; on insert it is left out", () => {
+    expect(fieldProblem(int, "", "update")).toBe(RECORDS_COPY.sheet.enterValue);
+    expect(fromText(text, "", "update")).toBeNull();
+    expect(fromText(real, " ", "update")).toBeNull();
+    expect(fieldProblem(int, "", "insert")).toBeUndefined();
+    expect(fromText(int, "", "insert")).toBeUndefined();
+  });
+});
+
 describe("Records tab (story 10.8)", () => {
   it("shows the lock and the reason in Production, with Add record and the row actions disabled", async () => {
     signIn("owner", { view: { ...DEFAULT_VIEW, environment: "production", browserWorkspace: "ws_1" } });
@@ -257,7 +304,7 @@ describe("Records tab (story 10.8)", () => {
     expect(fake.writes[0]!.url).toMatch(/\/rows\/inv_1$/);
   });
 
-  it("Use latest reloads the draft from the record's current values", async () => {
+  it("Use latest puts the user's changes on top of the latest values, and names the fields both people changed", async () => {
     signIn("owner");
     renderTab();
     await screen.findByText("inv_1");
@@ -267,10 +314,108 @@ describe("Records tab (story 10.8)", () => {
     fake.rows = [{ id: "inv_1", workspace_id: "ws_1", title: "Renamed elsewhere", amount: 11 }];
     fireEvent.click(screen.getByTestId("record-sheet-save"));
     const changed = await screen.findByTestId("record-sheet-changed");
+    expect(within(changed).getByTestId("record-sheet-both").textContent).toContain(RECORDS_COPY.sheet.bothChanged(["amount"]));
     fireEvent.click(within(changed).getByRole("button", { name: RECORDS_COPY.sheet.useLatest }));
     expect((screen.getByTestId("record-field-title") as HTMLInputElement).value).toBe("Renamed elsewhere");
-    expect((screen.getByTestId("record-field-amount") as HTMLInputElement).value).toBe("11");
+    expect((screen.getByTestId("record-field-amount") as HTMLInputElement).value).toBe("42");
     expect(screen.queryByTestId("record-sheet-changed")).toBeNull();
+    // Saved from there: only the user's field goes.
+    fireEvent.click(screen.getByTestId("record-sheet-save"));
+    fireEvent.click(await screen.findByRole("button", { name: RECORDS_COPY.confirm.editLabel }));
+    await waitFor(() => expect(fake.writes).toHaveLength(1));
+    expect(fake.writes[0]!.body.patch).toEqual({ amount: 42 });
+  });
+
+  it("re-reads the record by id, so a record that moved out of the window still saves", async () => {
+    signIn("owner");
+    renderTab();
+    await screen.findByText("inv_1");
+    await screen.findByTestId("records-editing-on");
+    fireEvent.click(screen.getByText("inv_1"));
+    fireEvent.change(await screen.findByTestId("record-field-amount"), { target: { value: "42" } });
+    // The window on screen no longer holds inv_1 (other records were added before it); the record itself is unchanged.
+    fake.windowRows = [{ id: "inv_0", workspace_id: "ws_1", title: "Zero", amount: 1 }];
+    fireEvent.click(screen.getByTestId("record-sheet-save"));
+    fireEvent.click(await screen.findByRole("button", { name: RECORDS_COPY.confirm.editLabel }));
+    await waitFor(() => expect(fake.writes).toHaveLength(1));
+    expect(screen.queryByTestId("record-sheet-gone")).toBeNull();
+  });
+
+  it("a lock that appears while the confirm is open takes the confirm away and nothing is sent", async () => {
+    signIn("owner");
+    renderTab();
+    await screen.findByText("inv_1");
+    await screen.findByTestId("records-editing-on");
+    fireEvent.click(addButton());
+    fireEvent.change(await screen.findByTestId("record-field-title"), { target: { value: "X" } });
+    fireEvent.click(screen.getByTestId("record-sheet-save"));
+    expect(await screen.findByText(RECORDS_COPY.confirm.addTitle("invoices"))).toBeDefined();
+    act(() => useStudioStore.setState((state) => ({ view: { ...state.view, replayRun: "run_1" } })));
+    await waitFor(() => expect(screen.queryByText(RECORDS_COPY.confirm.addTitle("invoices"))).toBeNull());
+    expect(isDisabled(screen.getByTestId("record-sheet-save"))).toBe(true);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("a delete confirmed after a lock appeared is not sent, and says why", async () => {
+    signIn("owner");
+    renderTab();
+    await screen.findByText("inv_1");
+    await screen.findByTestId("records-editing-on");
+    fireEvent.click(screen.getByRole("button", { name: `More actions for ${RECORDS_COPY.recordLabel("invoices", "inv_1")}` }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: RECORDS_COPY.deleteRecord }));
+    await screen.findByText(RECORDS_COPY.confirm.deleteTitle("inv_1"));
+    act(() => useStudioStore.setState((state) => ({ view: { ...state.view, replayRun: "run_1" } })));
+    fireEvent.click(screen.getByRole("button", { name: RECORDS_COPY.confirm.deleteLabel }));
+    expect((await screen.findByTestId("records-error")).textContent).toContain(canvasLockReason("replay"));
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("an environment change through the URL closes an open sheet", async () => {
+    signIn("owner");
+    renderTab();
+    await screen.findByText("inv_1");
+    await screen.findByTestId("records-editing-on");
+    fireEvent.click(screen.getByText("inv_1"));
+    await screen.findByTestId("record-sheet-save");
+    // The router mirrors a URL change (Back, a typed ?env=) into the store.
+    act(() => useStudioStore.setState((state) => ({ view: { ...state.view, environment: "production" } })));
+    await waitFor(() => expect(screen.queryByTestId("record-sheet-save")).toBeNull());
+  });
+
+  it("inserts only the filled fields, so column defaults apply", async () => {
+    signIn("owner");
+    renderTab();
+    await screen.findByText("inv_1");
+    await screen.findByTestId("records-editing-on");
+    fireEvent.click(addButton());
+    fireEvent.change(await screen.findByTestId("record-field-title"), { target: { value: "Only title" } });
+    fireEvent.click(screen.getByTestId("record-sheet-save"));
+    fireEvent.click(await screen.findByRole("button", { name: RECORDS_COPY.confirm.addLabel }));
+    await waitFor(() => expect(fake.writes).toHaveLength(1));
+    expect(fake.writes[0]!.body.row).toEqual({ title: "Only title" });
+  });
+
+  it("an emptied required field on edit says Enter a value and sends nothing", async () => {
+    signIn("owner");
+    renderTab();
+    await screen.findByText("inv_1");
+    await screen.findByTestId("records-editing-on");
+    fireEvent.click(screen.getByText("inv_1"));
+    fireEvent.change(await screen.findByTestId("record-field-title"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("record-sheet-save"));
+    expect(await screen.findByText(RECORDS_COPY.sheet.enterValue)).toBeDefined();
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("a table without an id column can't have its records edited, and says why", async () => {
+    fake.noId = true;
+    signIn("owner");
+    renderTab();
+    await screen.findByText("First");
+    const more = screen.getAllByRole("button", { name: /More actions for/ })[0]!;
+    fireEvent.click(more);
+    await screen.findByRole("menuitem", { name: new RegExp(RECORDS_COPY.editRecord) });
+    expect(document.body.textContent).toContain(RECORDS_COPY.lock.noId);
   });
 
   it("a record deleted meanwhile says so and sends nothing", async () => {
@@ -368,6 +513,7 @@ describe("Records tab (story 10.8)", () => {
     await screen.findByText("inv_1");
     const line = await screen.findByTestId("records-window");
     expect(line.textContent).toContain(RECORDS_COPY.windowLine(1, 1, 340));
+    expect(line.textContent).toContain(RECORDS_COPY.sortedWithin(1, 1));
     expect(isDisabled(within(line).getByRole("button", { name: RECORDS_COPY.previousWindow }))).toBe(true);
   });
 

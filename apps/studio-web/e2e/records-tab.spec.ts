@@ -109,7 +109,9 @@ test.describe("Records tab (story 10.8)", () => {
     await page.keyboard.press("Escape");
     await expect(trail).toHaveCount(0);
 
-    // Production: the lock with its reason, and no edit actions.
+    // Production: the lock with its reason, and no edit actions. The local stack gives Production no data store (story 17
+    // deploys only the preview sandbox), so this checks the lock over the empty state; the lock over real Production
+    // records is covered by the unit test "shows the lock and the reason in Production, with Add record and the row actions disabled" in records-tab.test.tsx.
     const envWell = page.getByTestId("records-env");
     await envWell.getByRole("combobox").click();
     await page.getByRole("option", { name: "Production", exact: true }).click();

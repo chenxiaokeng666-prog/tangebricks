@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DataBrowserColumnPayload } from "../../api.ts";
 import { RECORDS_COPY } from "../../copy/data.ts";
 import { Button } from "../../ui/button.tsx";
@@ -12,7 +12,7 @@ import type { SheetConfirm } from "../../ui/sheet.tsx";
 // (id, workspace, timestamps) are shown, never edited. Save asks an inline confirm naming the record, the fields that
 // change and the workspace; the write is sent only from there. An edit sends only the fields the user changed, so a
 // change someone else made meanwhile to another field survives; if the record changed since it was opened, Save says so
-// first and "Use latest" starts again from the current values.
+// first (naming any field both people changed) and "Use latest" puts the user's changes on top of the current values.
 
 export type RecordRow = Record<string, unknown>;
 
@@ -34,15 +34,36 @@ export function asText(value: unknown): string {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-/** The value to send for a field's text: a number for a numeric column (empty is 0 when required, else null). */
-function fromText(column: DataBrowserColumnPayload, raw: string): unknown {
-  if (!isNumericColumn(column)) return raw;
-  if (raw.trim() === "") return column.notNull ? 0 : null;
-  return Number(raw);
+/** Decimal digits only, with an optional sign and decimal point: no hex, no exponent, no spaces inside. */
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const INTEGER = /^[+-]?\d+$/;
+
+function isIntegerColumn(column: Pick<DataBrowserColumnPayload, "type">): boolean {
+  return column.type.toUpperCase().includes("INT");
 }
 
-function numberProblem(column: DataBrowserColumnPayload, raw: string): string | undefined {
-  return isNumericColumn(column) && raw.trim() !== "" && !Number.isFinite(Number(raw)) ? `Enter a number for ${column.name}.` : undefined;
+/**
+ * What a field's text sends. Numbers: decimal only; an integer past the safe range goes as its digits (a string), which
+ * SQLite's INTEGER affinity stores exactly. A cleared field sends null. On insert, an empty field is left out (undefined)
+ * so the column's default applies; on edit, an empty NOT NULL field is refused before anything is sent.
+ */
+export function fromText(column: DataBrowserColumnPayload, raw: string, mode: "insert" | "update"): unknown {
+  const text = raw.trim();
+  if (text === "") return mode === "insert" ? undefined : null;
+  if (!isNumericColumn(column)) return raw;
+  if (isIntegerColumn(column) && INTEGER.test(text) && !Number.isSafeInteger(Number(text))) return text.replace(/^\+/, "");
+  return Number(text);
+}
+
+/** Why a field's text can't be sent, or nothing. */
+export function fieldProblem(column: DataBrowserColumnPayload, raw: string, mode: "insert" | "update"): string | undefined {
+  const text = raw.trim();
+  if (text === "") return mode === "update" && column.notNull ? RECORDS_COPY.sheet.enterValue : undefined;
+  if (!isNumericColumn(column)) return undefined;
+  if (!DECIMAL.test(text)) return RECORDS_COPY.sheet.enterNumber(column.name);
+  if (isIntegerColumn(column) && !INTEGER.test(text)) return RECORDS_COPY.sheet.enterWholeNumber(column.name);
+  if (!isIntegerColumn(column) && !Number.isFinite(Number(text))) return RECORDS_COPY.sheet.tooLarge(column.name);
+  return undefined;
 }
 
 export type RecordSheetMode = { kind: "add" } | { kind: "edit"; rowId: string; base: RecordRow };
@@ -85,8 +106,21 @@ export function RecordSheet({ mode, table, workspace, columns, readLatest, readO
   const [checking, setChecking] = useState(false);
   const [showProblems, setShowProblems] = useState(false);
 
+  const writeMode = mode.kind === "add" ? "insert" : "update";
   const changedFields = base ? editable.filter((c) => draft[c.name] !== asText(base[c.name])).map((c) => c.name) : [];
-  const problems = editable.map((c) => numberProblem(c, draft[c.name] ?? "")).filter((p): p is string => Boolean(p));
+  // On edit only the changed fields are sent, so only they are checked; on insert every filled field is.
+  const checked = mode.kind === "add" ? editable : editable.filter((c) => changedFields.includes(c.name));
+  const problems = checked.map((c) => fieldProblem(c, draft[c.name] ?? "", writeMode)).filter((p): p is string => Boolean(p));
+  // Fields both people changed: shown in the conflict note.
+  const [bothChanged, setBothChanged] = useState<string[]>([]);
+
+  // The confirm sends through the latest onSave (its checks read the current lock, environment and workspace).
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  // A lock that appears while the confirm is open takes the confirm away.
+  useEffect(() => {
+    if (readOnlyReason) setConfirm(null);
+  }, [readOnlyReason]);
 
   const saveReason = readOnlyReason
     ? readOnlyReason
@@ -109,7 +143,7 @@ export function RecordSheet({ mode, table, workspace, columns, readLatest, readO
       onCancel: () => setConfirm(null),
       onConfirm: () => {
         setConfirm(null);
-        onSave(save);
+        onSaveRef.current(save);
       },
     });
   };
@@ -122,7 +156,10 @@ export function RecordSheet({ mode, table, workspace, columns, readLatest, readO
     }
     if (mode.kind === "add") {
       const row: RecordRow = {};
-      for (const column of editable) row[column.name] = fromText(column, draft[column.name] ?? "");
+      for (const column of editable) {
+        const value = fromText(column, draft[column.name] ?? "", "insert");
+        if (value !== undefined) row[column.name] = value;
+      }
       askConfirm({ operation: "insert", row });
       return;
     }
@@ -145,21 +182,26 @@ export function RecordSheet({ mode, table, workspace, columns, readLatest, readO
         const alreadyTold = changed !== null && editable.every((c) => asText(latest[c.name]) === asText(changed[c.name]));
         if (differs && !alreadyTold) {
           setChanged(latest);
+          setBothChanged(changedFields.filter((name) => asText(latest[name]) !== asText(base[name])));
           return;
         }
       }
     }
     const patch: RecordRow = {};
     const byName = new Map(editable.map((c) => [c.name, c]));
-    for (const name of changedFields) patch[name] = fromText(byName.get(name)!, draft[name] ?? "");
+    for (const name of changedFields) patch[name] = fromText(byName.get(name)!, draft[name] ?? "", "update");
     askConfirm({ operation: "update", rowId: mode.rowId, patch, fields: changedFields });
   };
 
+  // The latest values, with the user's own changes put back on top of them.
   const useLatest = () => {
     if (!changed) return;
+    const next = draftOf(columns, changed);
+    for (const name of changedFields) next[name] = draft[name] ?? "";
     setBase(changed);
-    setDraft(draftOf(columns, changed));
+    setDraft(next);
     setChanged(null);
+    setBothChanged([]);
   };
 
   const title = mode.kind === "add" ? RECORDS_COPY.sheet.addTitle(table) : RECORDS_COPY.sheet.editTitle(mode.rowId);
@@ -208,13 +250,14 @@ export function RecordSheet({ mode, table, workspace, columns, readLatest, readO
         <div data-testid="record-sheet-changed">
           <Callout variant="warn" title={RECORDS_COPY.sheet.changedTitle} action={{ label: RECORDS_COPY.sheet.useLatest, onClick: useLatest }}>
             {RECORDS_COPY.sheet.changedBody}
+            {bothChanged.length > 0 ? <span data-testid="record-sheet-both"> {RECORDS_COPY.sheet.bothChanged(bothChanged)}</span> : null}
           </Callout>
         </div>
       ) : null}
       <SheetSection title={RECORDS_COPY.sheet.fields}>
         <div className="flex min-w-0 flex-col gap-4">
           {editable.map((column) => {
-            const problem = numberProblem(column, draft[column.name] ?? "");
+            const problem = checked.includes(column) ? fieldProblem(column, draft[column.name] ?? "", writeMode) : undefined;
             return (
               <Field
                 key={column.name}
