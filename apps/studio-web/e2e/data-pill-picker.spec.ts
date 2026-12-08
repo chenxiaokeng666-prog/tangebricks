@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { addStep, chooseTrigger } from "./canvas-helpers.ts";
+import { createTable } from "./data-helpers.ts";
 import { chooseSetting, fillSetting, insertPill, pills, saveStep, savedSettings, selectStep } from "./inspector-helpers.ts";
 import { currentProject, newProject, pickProject, pickWorkflow } from "./shell-helpers.ts";
 
@@ -26,31 +27,14 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
-    // Story 10.7: New table opens the designer, which offers to turn on dynamic-entities
-    await page.getByTestId("data-new-table").click();
-    await page.getByTestId("turn-on-dynamic-entities-button").click();
-    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
-
-    await page.getByTestId("new-entity-button").click();
-    await page.getByTestId("entity-name-input").fill("invoices");
-
-    // Field 0: amount (number)
-    await page.getByTestId("field-name-input-0").fill("amount");
-    await page.getByTestId("field-type-select-0").selectOption("number");
-
-    // Field 1: status (enum: draft, sent, paid)
-    await page.getByTestId("add-field-button").click();
-    await page.getByTestId("field-name-input-1").fill("status");
-    await page.getByTestId("field-type-select-1").selectOption("enum");
-    await page.getByTestId("field-enum-values-input-1").fill("draft, sent, paid");
-
-    // Field 2: customer_email (string)
-    await page.getByTestId("add-field-button").click();
-    await page.getByTestId("field-name-input-2").fill("customer_email");
-    await page.getByTestId("field-type-select-2").selectOption("string");
-
-    await page.getByTestId("save-entity-button").click();
-    await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
+    // Story 10.9: New table (a name and the first field) also turns on dynamic-entities, in one revision; each other
+    // field is one more under Fields.
+    await createTable(page, "invoices", [
+      { name: "amount", type: "number" },
+      { name: "status", type: "enum", values: "draft, sent, paid" },
+      { name: "customer_email", type: "string" },
+    ]);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r3");
 
     // 2. Navigate to Workflows tab and create "Invoice Paid Email Flow"
     await page.getByTestId("sidebar-item-workflows").click();

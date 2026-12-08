@@ -187,13 +187,13 @@ describe("Data page (story 10.7)", () => {
     expect(screen.getByTestId("entity-list-item-invoices").getAttribute("aria-describedby")).toBeNull();
   });
 
-  it("a tab change adds a history entry and shows that tab: Fields mounts the schema designer, API points to Fields", () => {
+  it("a tab change adds a history entry and shows that tab: Fields shows the field table, API points to Fields", () => {
     signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
     renderPage();
     expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("records");
     fireEvent.click(screen.getByRole("tab", { name: /Fields/ }));
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=fields", replace: false });
-    expect(screen.getByTestId("entity-detail-panel-invoices")).toBeDefined();
+    expect(screen.getByTestId("fields-tab")).toBeDefined();
     fireEvent.click(screen.getByRole("tab", { name: DATA_COPY.tabs.api }));
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=api", replace: false });
     fireEvent.click(within(screen.getByTestId("data-api-tab")).getByRole("button", { name: DATA_COPY.apiAction }));
@@ -219,7 +219,7 @@ describe("Data page (story 10.7)", () => {
     expect(navigations.at(-1)?.href).toBe("/p/acme-saas/data/invoices?tab=fields");
     renderPage();
     expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("fields");
-    expect((screen.getByTestId("field-name-input-0") as HTMLInputElement).value).toBe("title");
+    expect(screen.getByTestId("field-row-title")).toBeDefined();
     expect(useStudioStore.getState().highlightedInspectorField).toBe("title");
   });
 
@@ -255,18 +255,18 @@ describe("Data page (story 10.7)", () => {
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/bricks/dynamic-entities?tab=catalog", replace: false });
   });
 
-  it("teaches when there are no tables yet, and New table opens the designer to create one (reset on a project switch)", () => {
+  it("teaches when there are no tables yet, and New table opens the sheet to create one (reset on a project switch)", () => {
     signIn("owner", blueprint(["dynamic-entities"], []));
     const { rerender } = renderPage();
     const empty = screen.getByTestId("data-empty-no-tables");
     fireEvent.click(within(empty).getByRole("button", { name: DATA_COPY.newTable }));
-    expect(screen.getByTestId("entity-detail-panel-new")).toBeDefined();
+    expect(screen.getByTestId("new-table-sheet")).toBeDefined();
     act(() => useStudioStore.setState({ activeProjectId: "beta-app" }));
     rerender();
-    expect(screen.queryByTestId("entity-detail-panel-new")).toBeNull();
+    expect(screen.queryByTestId("new-table-sheet")).toBeNull();
     expect(screen.getByTestId("data-empty-no-tables")).toBeDefined();
     fireEvent.click(screen.getByTestId("data-new-table"));
-    expect(screen.getByTestId("entity-detail-panel-new")).toBeDefined();
+    expect(screen.getByTestId("new-table-sheet")).toBeDefined();
   });
 
   it("a saved new table opens on its Fields, saying it was saved", async () => {
@@ -280,15 +280,15 @@ describe("Data page (story 10.7)", () => {
     useStudioStore.setState({ commitOps: commitOps as never });
     renderPage();
     fireEvent.click(screen.getByTestId("data-new-table"));
-    fireEvent.change(screen.getByTestId("entity-name-input"), { target: { value: "orders" } });
+    fireEvent.change(screen.getByTestId("new-table-name"), { target: { value: "orders" } });
     await act(async () => {
-      fireEvent.click(screen.getByTestId("save-entity-button"));
+      fireEvent.click(screen.getByTestId("new-table-create"));
     });
     expect(selection()).toEqual({ kind: "entity", id: "orders" });
     // One new entry and nothing rewritten, so Back returns to invoices, where the user was.
     expect(navigations).toEqual([{ href: "/p/acme-saas/data/orders?tab=fields", replace: false }]);
-    expect(screen.getByTestId("entity-detail-panel-orders")).toBeDefined();
-    expect(screen.getByTestId("entity-saved-badge")).toBeDefined();
+    expect(screen.getByTestId("fields-tab")).toBeDefined();
+    expect(screen.getByTestId("fields-created").textContent).toContain("orders");
   });
 
   it("a viewer sees the lock and the reason, no New table, and the empty state's action disabled with the reason", () => {
