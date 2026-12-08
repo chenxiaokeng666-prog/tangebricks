@@ -97,9 +97,9 @@ test.describe("Test Workflow Trigger & Live Canvas Node Highlighting (Real Backe
     await expect(page.getByTestId("view-workflows")).toBeVisible();
     await pickWorkflow(page, "wf-branching-e2e");
 
-    // Open Test Workflow Payload drawer and supply a VIP payload with a non-zero divisor
-    await page.getByTestId("toggle-test-workflow-payload-button").click();
-    const payloadInput = page.getByTestId("test-workflow-payload-input");
+    // Story 9.7: the header's Test opens the sample payload; supply a VIP payload with a non-zero divisor
+    await page.getByTestId("workflow-test-button").click();
+    const payloadInput = page.getByTestId("workflow-test-payload");
     await payloadInput.fill(
       JSON.stringify(
         {
@@ -113,8 +113,8 @@ test.describe("Test Workflow Trigger & Live Canvas Node Highlighting (Real Backe
       ),
     );
 
-    // Click Test workflow button
-    await page.getByTestId("test-workflow-button").click();
+    // Run the test (a test run: core steps really run, brick steps are not sent)
+    await page.getByTestId("workflow-test-run").click();
 
     // Assert within 2 seconds that active nodes transition to Succeeded and the false branch transitions to Skipped
     await expect(page.getByTestId("node-telemetry-badge-node_trigger")).toHaveAttribute("data-status", "succeeded", { timeout: 2000 });
@@ -146,7 +146,7 @@ test.describe("Test Workflow Trigger & Live Canvas Node Highlighting (Real Backe
         2,
       ),
     );
-    await page.getByTestId("test-workflow-button").click();
+    await page.getByTestId("workflow-test-run").click();
 
     await expect(page.getByTestId("node-telemetry-badge-node_split_true")).toHaveAttribute("data-status", "failed", { timeout: 2000 });
     await expect(page.getByTestId("node-telemetry-badge-node_split_true")).toContainText("Failed");

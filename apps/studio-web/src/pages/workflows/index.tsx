@@ -2,7 +2,7 @@ import { ClockIcon, FlowArrowIcon, HandTapIcon, LightningIcon, PlusIcon, QueueIc
 import type { Icon } from "@phosphor-icons/react";
 import { useMemo } from "react";
 import { WorkflowCanvasView } from "../../components/WorkflowCanvasView.tsx";
-import { TRIGGER_CHOOSER_COPY, TRIGGER_KINDS, WORKFLOWS_COPY, triggerTagText } from "../../copy/workflows.ts";
+import { TRIGGER_CHOOSER_COPY, TRIGGER_KINDS, WORKFLOWS_COPY, WORKFLOW_TEST_COPY, triggerTagText } from "../../copy/workflows.ts";
 import type { TriggerKind } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useStudioStore } from "../../store.ts";
@@ -16,6 +16,7 @@ import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { WorkflowHeader } from "./header.tsx";
 import { useWorkflowInspector } from "./inspector.tsx";
 import { triggerEventChoices, triggerStepOf, workflowTriggerKind } from "./step-face.ts";
+import { WorkflowTest } from "./test-run-popover.tsx";
 
 // Story 9.1 (EXPERIENCE.md Workflows; AD-1, AD-2, AD-13; the epic's tracer): the Workflows page on the new shell.
 // `/p/$project/workflows/$workflowId` shows that workflow on the canvas, with the floating header (switcher, trigger
@@ -133,6 +134,8 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const setActiveWorkflowId = useStudioStore((s) => s.setActiveWorkflowId);
   const selectItem = useStudioStore((s) => s.selectItem);
   const edit = useCan("edit_blueprint");
+  const runTests = useCan("run_tests");
+  const replaying = useStudioStore((s) => Boolean(s.activeReplayRun));
   const catalog = useStudioStore((s) => s.catalog);
   const commitOps = useStudioStore((s) => s.commitOps);
   const isMutating = useStudioStore((s) => s.isMutating);
@@ -151,7 +154,20 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const workflows = useMemo(() => canvasWorkflows(projectState, canvasVisualDiff), [projectState, canvasVisualDiff]);
   const state = workflowsPageState({ loaded: projectState !== null, workflows, workflowId, activeWorkflowId, replayed });
   // Story 9.3: the inspector for the workflow on the canvas (a step's Settings and Test, or the workflow's details).
-  const { inspector, guard } = useWorkflowInspector(state.kind === "canvas" ? state.current : null);
+  const { inspector, guard, showStepTest } = useWorkflowInspector(state.kind === "canvas" ? state.current : null);
+
+  // Story 9.7 (R6; AD-13): the header's Test runs the whole workflow as a test. Not for a viewer, during a replay or
+  // while comparing, and not before the workflow has a step, each with the reason.
+  const testDisabledReason = (workflow: WorkflowDefinition): string | null =>
+    !runTests.allowed
+      ? (runTests.reason ?? "")
+      : replaying
+        ? WORKFLOW_TEST_COPY.duringReplay
+        : canvasVisualDiff
+          ? WORKFLOW_TEST_COPY.duringCompare
+          : workflow.nodes.length === 0
+            ? WORKFLOW_TEST_COPY.noSteps
+            : null;
 
   const open = (id: string) => {
     setActiveWorkflowId(id);
@@ -285,6 +301,7 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                   onNewWorkflow={() => void createWorkflow()}
                   newWorkflowDisabledReason={newWorkflowDisabledReason}
                   triggerChooser={triggerDisabledReason ? null : triggerChooser(current)}
+                  test={<WorkflowTest key={current.id} workflow={current} disabledReason={testDisabledReason(current)} onShowStep={showStepTest} />}
                 />
               ) : null
             }

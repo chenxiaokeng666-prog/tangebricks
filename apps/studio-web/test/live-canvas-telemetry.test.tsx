@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { WorkflowCanvasView } from "../src/components/WorkflowCanvasView.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -240,7 +240,7 @@ describe("WorkflowCanvasView — Live Telemetry Node Overlays, Edge Item Counts 
     expect(edgeIfTrue.textContent).toContain("1 item");
     expect(screen.queryByTestId("edge-item-count-e_if_false")).toBeNull();
 
-    // 4. Click Test workflow button and verify failed step badge + error summary tooltip
+    // 4. Run the workflow as a test and verify failed step badge + error summary tooltip
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -280,7 +280,10 @@ describe("WorkflowCanvasView — Live Telemetry Node Overlays, Edge Item Counts 
       ),
     ) as unknown as typeof fetch;
 
-    fireEvent.click(screen.getByTestId("test-workflow-button"));
+    // Story 9.7: the header's Test runs the workflow (test-run-popover.tsx); the canvas shows each step's result.
+    await act(async () => {
+      await useStudioStore.getState().executeWorkflowTestRun("wf_branching", { mode: "test", triggerPayload: {} });
+    });
 
     await waitFor(() => {
       const failedBadge = screen.getByTestId("node-telemetry-badge-step_debit");

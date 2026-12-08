@@ -7257,6 +7257,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
     if (typeof rawBody.upstreamSteps === "object" && rawBody.upstreamSteps !== null && !Array.isArray(rawBody.upstreamSteps)) {
       for (const [stepId, stepVal] of Object.entries(rawBody.upstreamSteps as Record<string, unknown>)) {
+        // Story 9.7: a dry value a client sends (not sent) is never real upstream data either.
+        if (isDryRunOutput(stepVal)) continue;
         mergedUpstreamSteps[stepId] = normalizeNodePortOutput(stepVal);
       }
     }

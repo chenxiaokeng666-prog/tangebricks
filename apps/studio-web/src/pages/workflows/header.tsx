@@ -1,5 +1,6 @@
 import { FlowArrowIcon, LightningIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { TRIGGER_CHOOSER_COPY, WORKFLOWS_COPY, triggerTagText } from "../../copy/workflows.ts";
 import type { SyncStatus, WorkflowDefinition } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -11,7 +12,8 @@ import { Popover } from "../../ui/popover.tsx";
 
 // Story 9.1 (EXPERIENCE.md Workflows, State Patterns; AD-13): the Workflows page's floating header. The workflow
 // switcher, the trigger tag, the save state (Saved, Saving, Offline) and, for a viewer, the lock and the reason. Runs,
-// More and Test join it in stories 9.7-9.9; until then their legacy controls stay in the canvas toolbar.
+// More joins it in stories 9.8-9.9; until then their legacy controls stay in the canvas toolbar. Story 9.7: Test (the
+// page passes it in, test-run-popover.tsx) closes the bar as its primary action.
 // Story 9.4 (R10; AD-S2, AD-13): the switcher's menu holds Rename workflow; the name is edited in the bar and saved as
 // one rename_workflow op (the page sends it). Unavailable to a viewer, during a replay or while comparing, with the reason.
 // Story 9.5 (R2): the switcher's menu holds New workflow, and the trigger tag opens 'Change the trigger' (the same
@@ -41,6 +43,8 @@ export interface WorkflowHeaderProps {
   newWorkflowDisabledReason: string | null;
   /** The trigger chooser the tag opens, or null when the trigger can't be changed here (the tag is then a fact). */
   triggerChooser: Omit<TriggerChooserProps, "testId"> | null;
+  /** Story 9.7: the header's Test (primary), last in the bar. */
+  test?: ReactNode;
 }
 
 /** The longest workflow name the blueprint takes. */
@@ -59,6 +63,7 @@ export function WorkflowHeader({
   onNewWorkflow,
   newWorkflowDisabledReason,
   triggerChooser,
+  test,
 }: WorkflowHeaderProps) {
   const [changingTrigger, setChangingTrigger] = useState(false);
   const items = workflows.some((wf) => wf.id === current.id) ? workflows : [current, ...workflows];
@@ -164,6 +169,7 @@ export function WorkflowHeader({
       <span className="pr-1.5">
         <CanvasSaveStatus state={SAVE_STATE[syncStatus]} testId="workflow-save-state" />
       </span>
+      {test ? <span className="shrink-0 pr-0.5">{test}</span> : null}
     </CanvasBar>
   );
 }

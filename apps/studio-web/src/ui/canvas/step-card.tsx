@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, HTMLAttributes, KeyboardEvent, ReactNode } from "react";
 import { STEP_CARD_COPY } from "../../copy/canvas.ts";
 import { FOCUS_RING, HOVER_MOTION, cn } from "../lib/utils.ts";
-import { StatusDot } from "../tag.tsx";
+import { StatusDot, Tag } from "../tag.tsx";
 import type { Status } from "../tag.tsx";
 import { AddStepButton } from "./step-picker.tsx";
 
@@ -19,6 +19,19 @@ import { AddStepButton } from "./step-picker.tsx";
 
 /** A step's last run, as the canvas shows it: the run's status per step. */
 export type StepRunStatus = "queued" | "running" | "succeeded" | "failed" | "skipped";
+
+/**
+ * Story 9.7: what a test run did with the step beyond its status. not_sent: a brick step checked and described, never
+ * sent. sent_for_real: a step that reached outside Studio during the test (an HTTP call, an app operation). not_run: a
+ * step after one that was not sent.
+ */
+export type StepRunMark = "not_sent" | "sent_for_real" | "not_run";
+
+const MARK: Record<StepRunMark, { status: Status; word: string }> = {
+  not_sent: { status: "neutral", word: STEP_CARD_COPY.mark.not_sent },
+  sent_for_real: { status: "warn", word: STEP_CARD_COPY.mark.sent_for_real },
+  not_run: { status: "neutral", word: STEP_CARD_COPY.mark.not_run },
+};
 
 /** A review marker (compare on canvas, an Inbox preview). */
 export type StepReviewMark = "added" | "changed" | "removed";
@@ -52,7 +65,7 @@ export interface StepCardProps {
   inputs: string[];
   outputs: StepCardOutput[];
   /** The last run's result for this step (a test run, a replayed run): its first error line, its measured time. */
-  run?: { status: StepRunStatus; detail?: string; durationMs?: number };
+  run?: { status: StepRunStatus; detail?: string; durationMs?: number; mark?: StepRunMark };
   /** What needs fixing before the step can run (a readiness need, a validation issue). Shown when there is no run. */
   issue?: string;
   review?: StepReviewMark | null;
@@ -296,6 +309,12 @@ export function StepCard({
       </div>
 
       {summary ? <div className="mt-2 truncate rounded-xs elev-sunk px-2 py-1 type-mono text-text-secondary">{summary}</div> : null}
+
+      {run?.mark ? (
+        <div data-testid={`node-test-mark-${stepId}`} data-mark={run.mark} className="mt-1.5 flex min-w-0">
+          <Tag status={MARK[run.mark].status}>{MARK[run.mark].word}</Tag>
+        </div>
+      ) : null}
 
       {run?.status === "failed" && run.detail ? (
         <div data-testid={`node-telemetry-error-${stepId}`} title={run.detail} className="mt-1.5 truncate type-micro text-status-danger">

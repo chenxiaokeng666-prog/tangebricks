@@ -318,6 +318,20 @@ describe("story 9.2: a brick step is tested without sending anything", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_REQUEST");
   });
 
+  test("a dry value a client sends as an earlier step's output is never used as real data", async () => {
+    const config = { channel: "{{ steps.prev.out.channel }}" };
+    const settingsUsed = async (prev: Record<string, unknown>) => {
+      const res = await post("/nodes/send/test-step", { workspaceId: WORKSPACE, input: { in: MESSAGE }, config, upstreamSteps: { prev } });
+      expect(res.status).toBe(200);
+      return (JSON.parse(((await res.json()) as { inputPreview: string }).inputPreview) as { data: Record<string, unknown> }).data;
+    };
+    // Control: a real earlier output fills the setting.
+    expect(await settingsUsed({ channel: "email" })).toEqual({ channel: "email" });
+    // The same value shaped as a dry output (not sent) is dropped, so the setting has nothing to read.
+    expect(await settingsUsed({ sent: false, mode: "dry", nodeType: SEND, summary: "s", wouldDo: {}, note: "n", channel: "email" })).toEqual({});
+    expect(outbound).toEqual([]);
+  });
+
   test("a dry output cannot be pinned", async () => {
     const dry = { out: { sent: false, mode: "dry", nodeType: SEND, summary: "s", wouldDo: {}, note: "n" } };
     const res = await post("/nodes/send/pin", { output: dry }, TEST_ENV, "PUT");

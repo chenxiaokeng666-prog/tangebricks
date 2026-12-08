@@ -173,15 +173,22 @@ test.describe("Story 8.3 — Full Keyboard-Only Navigation & Canvas Flow", () =>
     await expect(testTab).toBeFocused();
     await expect(testTab).toHaveAttribute("aria-selected", "true");
 
-    // Run Test Step via Enter on run-test-step-button and focus output preview
+    // Run Test Step via Enter on run-test-step-button; the result (story 9.7) shows its status and keeps focus on the button
     const runTestBtn = page.getByTestId("run-test-step-button");
     await runTestBtn.focus();
     await page.keyboard.press("Enter");
 
-    const outputPreview = page.getByTestId("test-step-output-preview");
-    await expect(outputPreview).toBeVisible({ timeout: 10_000 });
-    await outputPreview.focus();
-    await expect(outputPreview).toBeFocused();
+    const result = page.getByTestId("test-step-result-container");
+    await expect(result).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("test-step-status-badge")).toHaveAttribute("data-status", /succeeded|failed/);
+    await expect(runTestBtn).toBeFocused();
+    // The result is reached by keyboard: Tab from the button lands in it (its own tab stop or its view switch).
+    let inResult = false;
+    for (let i = 0; i < 15 && !inResult; i++) {
+      await page.keyboard.press("Tab");
+      inResult = await result.evaluate((el) => el.contains(document.activeElement));
+    }
+    expect(inResult).toBe(true);
 
     // 9. Toggle Accessible Outline View via Alt+O, navigate steps, and press Enter to focus Inspector
     await page.keyboard.press("Alt+o");

@@ -10,6 +10,7 @@ import {
   fetchProjectRuns,
   fetchProjectSecrets,
   fetchWorkflowPins,
+  StudioApiError,
   pinWorkflowNodeOutput,
   rerunWorkflowFromNode,
   revertProjectToRevision,
@@ -69,6 +70,7 @@ import type {
   WorkflowDefinition,
 } from "./types.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
+import { isDryOutput } from "./dry-output.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, studioHistoryBack, studioHistoryIndex, viewFromSearch } from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
 import { connection, onPendingSavesChange, pendingSaveCount, syncStatusOf } from "./sync-status.ts";
@@ -235,6 +237,18 @@ export interface StudioState {
   dirtyTarget: DirtyTargetState | null;
   pendingConflict: PendingConflictState | null;
   stepTestResults: Record<string, TestStepResponse>;
+  /**
+   * Story 9.7: each workflow's latest test run (the header's Test, `mode: "test"`): what was not sent, sent for real or
+   * not run, and each step's error. A step's Test tab shows that run's result for the step until the step is tested.
+   */
+  lastTestRunByWorkflow: Record<string, WorkflowRunApiResponse>;
+  /** Story 9.7: the sample payload typed for each workflow's test, kept for the session. */
+  testPayloadByWorkflow: Record<string, string>;
+  /**
+   * Story 9.7: each step's settings (JSON) when the workflow's last test run started, so a result shown from that run is
+   * marked out of date once the step's settings change.
+   */
+  testRunSettingsByWorkflow: Record<string, Record<string, string>>;
   pinnedStepOutputs: Record<string, Record<string, unknown>>;
   pinnedOutputsByWorkflow: Record<string, Record<string, PinnedNodeOutputRecord>>;
   usePinnedData: boolean;
@@ -313,13 +327,18 @@ export interface StudioState {
 
   setUsePinnedData: (enabled: boolean) => void;
   loadWorkflowPins: (workflowId: string) => Promise<Record<string, PinnedNodeOutputRecord>>;
-  pinNodeOutput: (workflowId: string, nodeId: string, output: unknown, sourceRunId?: string | null) => Promise<{ ok: true } | { ok: false; error: string }>;
+  pinNodeOutput: (
+    workflowId: string,
+    nodeId: string,
+    output: unknown,
+    sourceRunId?: string | null,
+  ) => Promise<{ ok: true } | { ok: false; error: string; code?: string }>;
   unpinNodeOutput: (workflowId: string, nodeId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   rerunFromNode: (
     runId: string,
     fromNodeId: string,
     useCurrentDraftRev?: boolean,
-  ) => Promise<{ ok: true; response: WorkflowRunApiResponse } | { ok: false; error: string }>;
+  ) => Promise<{ ok: true; response: WorkflowRunApiResponse } | { ok: false; error: string; code?: string }>;
 
   setRunHistoryDrawerOpen: (open: boolean) => void;
   toggleRunHistoryDrawer: () => void;
@@ -337,7 +356,7 @@ export interface StudioState {
     workflowId: string,
     nodeId: string,
     body: RunNodeTestStepInput,
-  ) => Promise<{ ok: true; result: TestStepResponse } | { ok: false; error: string }>;
+  ) => Promise<{ ok: true; result: TestStepResponse } | { ok: false; error: string; code?: string }>;
   applyIncomingTelemetryFrame: (frame: IncomingTelemetryFrame) => void;
   reconcileTelemetryEvents: (events: WorkflowRunStepEvent[]) => void;
   clearWorkflowTelemetry: (workflowId: string) => void;
@@ -345,7 +364,9 @@ export interface StudioState {
   executeWorkflowTestRun: (
     workflowId: string,
     body?: TriggerWorkflowRunInput,
-  ) => Promise<{ ok: true; response: WorkflowRunApiResponse } | { ok: false; error: string }>;
+  ) => Promise<{ ok: true; response: WorkflowRunApiResponse } | { ok: false; error: string; code?: string }>;
+  /** Story 9.7: remembers the sample payload typed for a workflow's test. */
+  setTestPayload: (workflowId: string, text: string) => void;
 
   setAuth: (user: StudioUser | null, orgs?: StudioOrg[], activeOrgId?: string | null) => void;
   signOut: () => void;
@@ -510,6 +531,9 @@ const BASE_STATE = {
   leaveGuard: null as ((proceed: () => void) => boolean) | null,
   pendingConflict: null as PendingConflictState | null,
   stepTestResults: {} as Record<string, TestStepResponse>,
+  lastTestRunByWorkflow: {} as Record<string, WorkflowRunApiResponse>,
+  testPayloadByWorkflow: {} as Record<string, string>,
+  testRunSettingsByWorkflow: {} as Record<string, Record<string, string>>,
   pinnedStepOutputs: {} as Record<string, Record<string, unknown>>,
   pinnedOutputsByWorkflow: {} as Record<string, Record<string, PinnedNodeOutputRecord>>,
   usePinnedData: true,
@@ -641,6 +665,11 @@ const PROJECT_SCOPED_RESET = {
   inboxReview: null as { proposalId: string; returning: boolean; inboxEntry: number | null } | null,
   selectedProposalOpIds: [] as string[],
   canvasVisualDiff: null,
+  // Story 9.7: test results and samples belong to the project they were made in (workflow ids repeat across projects).
+  stepTestResults: {} as Record<string, TestStepResponse>,
+  lastTestRunByWorkflow: {} as Record<string, WorkflowRunApiResponse>,
+  testPayloadByWorkflow: {} as Record<string, string>,
+  testRunSettingsByWorkflow: {} as Record<string, Record<string, string>>,
 } satisfies Partial<StudioState>;
 
 /**
@@ -930,6 +959,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     const normalizedObj = typeof output === "object" && output !== null && !Array.isArray(output) ? (output as Record<string, unknown>) : { out: output };
+    // What this step's pin was before: a refusal puts back only this entry, not a snapshot that would undo other pins.
+    const hadFlat = Object.hasOwn(state.pinnedStepOutputs, nodeId);
+    const flatBefore = state.pinnedStepOutputs[nodeId];
+    const recordBefore = state.pinnedOutputsByWorkflow[workflowId]?.[nodeId];
 
     // Optimistically update local store immediately
     set((prev) => ({
@@ -964,9 +997,25 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       }));
       return { ok: true };
-    } catch {
-      // Keep optimistic pin if running in offline/component test mode
-      return { ok: true };
+    } catch (err) {
+      if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
+      // Story 9.7: the pin wasn't saved (refused, such as a dry output's DRY_OUTPUT_NOT_PINNABLE, or not reached), so the
+      // screen never says Pinned for it: this step's entry goes back to what it was.
+      set((prev) => {
+        const flat = { ...prev.pinnedStepOutputs };
+        if (hadFlat && flatBefore !== undefined) flat[nodeId] = flatBefore;
+        else delete flat[nodeId];
+        const wfPins = { ...prev.pinnedOutputsByWorkflow[workflowId] };
+        if (recordBefore) wfPins[nodeId] = recordBefore;
+        else delete wfPins[nodeId];
+        return {
+          pinnedStepOutputs: flat,
+          pinnedOutputsByWorkflow: { ...prev.pinnedOutputsByWorkflow, [workflowId]: wfPins },
+          liveAnnouncement: `Output for node ${nodeId} was not pinned`,
+        };
+      });
+      const msg = err instanceof Error ? err.message : String(err);
+      return { ok: false, error: msg, ...(err instanceof StudioApiError ? { code: err.code } : {}) };
     }
   },
 
@@ -1062,7 +1111,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : String(err);
       set({ isRunningWorkflow: false, mutationError: msg });
-      return { ok: false, error: msg };
+      return { ok: false, error: msg, ...(err instanceof StudioApiError ? { code: err.code } : {}) };
     }
   },
 
@@ -1076,19 +1125,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const project = state.activeProjectId ?? state.projectState?.project ?? "my-saas-app";
     set({ isRunningTestStep: true, mutationError: null });
     try {
-      const upstreamSteps: Record<string, Record<string, unknown>> = {
-        ...body.upstreamSteps,
-      };
-      for (const [key, res] of Object.entries(state.stepTestResults)) {
-        if (!key.includes(":") && res.status === "succeeded") {
-          upstreamSteps[key] = res.output;
-        }
+      // Story 9.7: earlier steps' outputs from this workflow only (its own step tests, then its pins), and never a dry
+      // output: a step tested without sending was never sent, so it is not data.
+      const upstreamSteps: Record<string, Record<string, unknown>> = {};
+      for (const [stepId, value] of Object.entries(body.upstreamSteps ?? {})) {
+        if (!isDryOutput(value)) upstreamSteps[stepId] = value;
       }
-      for (const [pinnedNodeId, pinnedOut] of Object.entries(state.pinnedStepOutputs)) {
-        upstreamSteps[pinnedNodeId] = pinnedOut;
+      const prefix = `${workflowId}:`;
+      for (const [key, res] of Object.entries(state.stepTestResults)) {
+        if (key.startsWith(prefix) && res.status === "succeeded" && !isDryOutput(res.output)) {
+          upstreamSteps[key.slice(prefix.length)] = res.output;
+        }
       }
       const wfPins = state.pinnedOutputsByWorkflow[workflowId] ?? {};
       for (const [pinnedNodeId, pinRec] of Object.entries(wfPins)) {
+        if (isDryOutput(pinRec.output)) continue;
         upstreamSteps[pinnedNodeId] =
           typeof pinRec.output === "object" && pinRec.output !== null ? (pinRec.output as Record<string, unknown>) : { out: pinRec.output };
       }
@@ -1099,6 +1150,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         upstreamSteps,
       });
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
+      // The project changed while the test ran: its result belongs to the other project.
+      if (get().activeProjectId !== state.activeProjectId) {
+        set({ isRunningTestStep: false });
+        return { ok: true, result };
+      }
 
       set((prev) => ({
         isRunningTestStep: false,
@@ -1117,7 +1173,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : String(err);
       set({ isRunningTestStep: false, mutationError: msg });
-      return { ok: false, error: msg };
+      return { ok: false, error: msg, ...(err instanceof StudioApiError ? { code: err.code } : {}) };
     }
   },
 
@@ -1426,6 +1482,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return { ok: false, error: "No active project selected" };
     }
     const wf = (state.projectState?.workflows ?? []).find((w) => w.id === workflowId);
+    const settingsAtStart: Record<string, string> = Object.fromEntries((wf?.nodes ?? []).map((n) => [n.id, JSON.stringify(n.data ?? {})]));
     const nowIso = new Date().toISOString();
     const optimisticRunId = `run_optimistic_${Date.now()}`;
 
@@ -1491,19 +1548,43 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         failedNodeId,
         stepCount: new Set((response.stepEvents ?? []).map((e) => e.nodeId)).size,
       };
+      // Story 9.7: a test run is the newest result for each of its steps, so their older step tests give way to it.
+      const isTest = response.mode === "test" || effectiveBody.mode === "test";
+      const stepIds = new Set((wf?.nodes ?? []).map((n) => n.id));
+      const sentForReal = response.sentForReal?.length ?? 0;
+      if (isTest && get().activeProjectId !== state.activeProjectId) {
+        set({ isRunningWorkflow: false });
+        return { ok: true, response };
+      }
       set((prev) => ({
         isRunningWorkflow: false,
         runsList: [summaryItem, ...prev.runsList.filter((r) => r.runId !== summaryItem.runId)],
-        liveAnnouncement: `Workflow ${workflowId} run ${response.runStatus ?? response.status} in ${Math.round(response.durationMs)}ms`,
+        ...(isTest
+          ? {
+              lastTestRunByWorkflow: { ...prev.lastTestRunByWorkflow, [workflowId]: response },
+              testRunSettingsByWorkflow: { ...prev.testRunSettingsByWorkflow, [workflowId]: settingsAtStart },
+              stepTestResults: Object.fromEntries(
+                Object.entries(prev.stepTestResults).filter(([key]) => {
+                  const [wfId, nodeId] = key.includes(":") ? key.split(":", 2) : [workflowId, key];
+                  return !(wfId === workflowId && stepIds.has(nodeId ?? ""));
+                }),
+              ),
+            }
+          : {}),
+        liveAnnouncement:
+          `Workflow ${workflowId} run ${response.runStatus ?? response.status} in ${Math.round(response.durationMs)}ms` +
+          (isTest && sentForReal > 0 ? `. ${sentForReal === 1 ? "1 step was" : `${sentForReal} steps were`} sent for real.` : ""),
       }));
       return { ok: true, response };
     } catch (err) {
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : String(err);
       set({ isRunningWorkflow: false, mutationError: msg });
-      return { ok: false, error: msg };
+      return { ok: false, error: msg, ...(err instanceof StudioApiError ? { code: err.code } : {}) };
     }
   },
+
+  setTestPayload: (workflowId, text) => set((prev) => ({ testPayloadByWorkflow: { ...prev.testPayloadByWorkflow, [workflowId]: text } })),
 
   resolvePendingConflict: async (resolution, fieldChoices) => {
     const epoch = sessionOf();

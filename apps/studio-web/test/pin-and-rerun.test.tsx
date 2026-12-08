@@ -132,6 +132,27 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
         );
       }
 
+      if (url.endsWith("/workflows/wf_orders/nodes/step_trigger/test-step") && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { input: unknown };
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            runId: "rehearsal:trigger-1",
+            workflowId: "wf_orders",
+            revision: 1,
+            nodeId: "step_trigger",
+            nodeType: "core.webhook",
+            status: "succeeded",
+            mode: "run",
+            durationMs: 3,
+            inputPreview: JSON.stringify(body.input),
+            outputPreview: JSON.stringify(body.input),
+            output: body.input,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
       if (url.endsWith("/workflows/wf_orders/nodes/step_trigger/pin") && method === "PUT") {
         isTriggerPinned = true;
         return new Response(
@@ -294,11 +315,14 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
     // Story 9.3: the Workflows page holds the canvas and the step's inspector (RightDock is off on this page).
     render(<WorkflowsPage workflowId={null} />);
 
-    // 1. Switch Node Inspector to `I/O & Test Step` tab and click `pin-node-output-button`
+    // 1. Open the inspector's Test tab, test the step, and pin its output (story 9.7: only a result can be pinned).
     fireEvent.click(screen.getByRole("tab", { name: "Test" }));
+    expect(screen.queryByTestId("pin-node-output-button")).toBeNull();
     fireEvent.change(screen.getByTestId("test-step-input-editor"), {
       target: { value: '{"orderId":"ord_pinned_ui","amount":40}' },
     });
+    fireEvent.click(screen.getByTestId("run-test-step-button"));
+    await waitFor(() => expect(screen.getByTestId("pin-node-output-button")).toBeTruthy());
     fireEvent.click(screen.getByTestId("pin-node-output-button"));
 
     await waitFor(() => {
@@ -309,7 +333,7 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
     // 2. Select downstream node `step_debit` -> verify test step input defaults to pinned output from `step_trigger`
     fireEvent.click(screen.getByTestId("canvas-node-step_debit"));
     await waitFor(() => {
-      expect(screen.getByTestId("test-step-input-source-badge").textContent).toContain("Pinned output from step_trigger");
+      expect(screen.getByRole("radio", { name: "Pinned data from Webhook Trigger" }).getAttribute("aria-checked")).toBe("true");
     });
 
     // 3. Toggle `use-pinned-data-toggle` on canvas toolbar

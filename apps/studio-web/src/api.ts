@@ -539,7 +539,7 @@ export async function reauthorizeProjectConnection(
   };
 }
 
-interface TestStepStructuredError {
+export interface TestStepStructuredError {
   message: string;
   whatHappened: string;
   why: string;
@@ -596,7 +596,8 @@ export async function runNodeTestStep(project: string, workflowId: string, nodeI
       message?: string;
     } | null;
     const msg = errBody?.error?.message ?? errBody?.message ?? `Test step failed (${res.status})`;
-    throw new Error(msg);
+    // Story 9.7 (AD-10): the code stays with the error, so the Test tab shows its copy.
+    throw new StudioApiError(res.status, errBody?.error?.code ?? "REQUEST_FAILED", msg);
   }
   return (await res.json()) as TestStepResponse;
 }
@@ -674,7 +675,7 @@ export async function triggerWorkflowRun(project: string, workflowId: string, bo
       message?: string;
     } | null;
     const msg = errBody?.error?.message ?? errBody?.message ?? `Workflow run failed (${res.status})`;
-    throw new Error(msg);
+    throw new StudioApiError(res.status, errBody?.error?.code ?? "REQUEST_FAILED", msg);
   }
   return (await res.json()) as WorkflowRunApiResponse;
 }
@@ -840,10 +841,15 @@ async function pinWorkflowNodeOutputRequest(
   );
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: { message?: string; code?: string };
       message?: string;
     } | null;
-    throw new Error(errBody?.error?.message ?? errBody?.message ?? `Failed to pin node output (${res.status})`);
+    // Story 9.7: a refusal (DRY_OUTPUT_NOT_PINNABLE) keeps its code, so the store can undo the optimistic pin and say why.
+    throw new StudioApiError(
+      res.status,
+      errBody?.error?.code ?? "REQUEST_FAILED",
+      errBody?.error?.message ?? errBody?.message ?? `Failed to pin node output (${res.status})`,
+    );
   }
   return (await res.json()) as {
     ok: true;
@@ -910,7 +916,11 @@ export async function rerunWorkflowFromNode(
       error?: { message?: string; code?: string };
       message?: string;
     } | null;
-    throw new Error(errBody?.error?.message ?? errBody?.message ?? `Re-run from node failed (${res.status})`);
+    throw new StudioApiError(
+      res.status,
+      errBody?.error?.code ?? "REQUEST_FAILED",
+      errBody?.error?.message ?? errBody?.message ?? `Re-run from node failed (${res.status})`,
+    );
   }
   return (await res.json()) as WorkflowRunApiResponse;
 }

@@ -678,6 +678,10 @@ test.describe("design gallery", () => {
         "running",
         "failed",
         "issue",
+        // Story 9.7: what a test run did with the step.
+        "not-sent",
+        "sent-for-real",
+        "not-run",
         "skipped",
         "review-added",
         "review-changed",
