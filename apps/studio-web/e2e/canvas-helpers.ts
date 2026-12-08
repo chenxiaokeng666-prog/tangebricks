@@ -47,3 +47,18 @@ export async function addStep(page: Page, after: string, type: string, options: 
   await expect(picker).toHaveCount(0);
   if (options.id) await expect(page.getByTestId(`canvas-node-${options.id}`)).toBeVisible();
 }
+
+/** Story 9.9: opens the header's More (⋯) and returns its menu. */
+export async function openMore(page: Page): Promise<Locator> {
+  await page.getByTestId("workflow-more-button").click({ timeout: 10_000 });
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Story 9.9: chooses an item of the header's More (`more-autolayout`, `more-copy`, `more-paste`, ...). */
+export async function chooseMore(page: Page, item: string) {
+  const menu = await openMore(page);
+  await menu.getByTestId(item).click({ timeout: 10_000 });
+  await expect(menu).toHaveCount(0);
+}

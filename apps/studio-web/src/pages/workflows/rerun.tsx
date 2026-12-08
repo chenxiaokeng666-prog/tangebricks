@@ -43,7 +43,23 @@ export interface RerunFromStepProps {
   reasonPlacement?: "tooltip" | "inline";
 }
 
-export function RerunFromStep({ stepId, testId, errorTestId, reasonPlacement = "tooltip" }: RerunFromStepProps) {
+/** Rerun from a step of the replayed run: why it can't run now, the steps that would really send, and how to start it. */
+export interface RerunFromStepState {
+  /** Null when no run is replayed. */
+  replay: ReturnType<typeof useStudioStore.getState>["activeReplayRun"];
+  /** The run and step this rerun is for (`<runId>:<stepId>`), so a confirm or a problem belongs to one rerun. */
+  key: string;
+  reason: string | null;
+  /** The steps from the picked one on that really send, in the workflow as it is now. */
+  sending: string[];
+  label: string;
+  historicalName: (id: string) => string;
+  currentName: (id: string) => string;
+  /** Starts the rerun; answers null when it started, else the alert's sentence and Details (AD-10). */
+  start: () => Promise<{ text: string; details?: string } | null>;
+}
+
+export function useRerunFromStep(stepId: string | null): RerunFromStepState {
   const replay = useStudioStore((s) => s.activeReplayRun);
   const current = useStudioStore((s) => s.projectState?.workflows.find((w) => w.id === s.activeReplayRun?.run.workflowId) ?? null);
   const environment = useStudioStore((s) => s.view.environment);
@@ -52,43 +68,66 @@ export function RerunFromStep({ stepId, testId, errorTestId, reasonPlacement = "
   const integrations = useStudioStore((s) => s.projectState?.integrations);
   const project = useStudioStore((s) => s.activeProjectId);
   const rerunFromNode = useStudioStore((s) => s.rerunFromNode);
-  const currentRevision = useStudioStore((s) => s.currentRevision);
   const runGate = useCan("run_tests");
   // Without a query client (a unit test rendering the page alone) there is no runs list to refresh.
   const queryClient = useContext(QueryClientContext) ?? null;
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [problem, setProblem] = useState<{ key: string; text: string; details?: string } | null>(null);
-  if (!replay) return null;
 
-  const run = replay.run;
-  const key = `${run.runId}:${stepId ?? ""}`;
-  const historicalName = (id: string) => replay.historicalWorkflow?.nodes.find((n) => n.id === id)?.label || id;
+  const run = replay?.run ?? null;
+  const key = `${run?.runId ?? ""}:${stepId ?? ""}`;
+  const historicalName = (id: string) => replay?.historicalWorkflow?.nodes.find((n) => n.id === id)?.label || id;
   const currentName = (id: string) => current?.nodes.find((n) => n.id === id)?.label || id;
   const exists = Boolean(stepId && current?.nodes.some((n) => n.id === stepId));
-  const reason =
-    rerunDisabledReason(runGate, run.triggerType === "test", isRunningWorkflow) ??
-    (environment === "production"
+  // Owner decision 2026-12-08: the role first, then a production page (reruns use preview), then the replay and step.
+  const reason = !runGate.allowed
+    ? (runGate.reason ?? "")
+    : environment === "production"
       ? REPLAY_COPY.rerunPreviewOnly
-      : !stepId
-        ? REPLAY_COPY.rerunPick
-        : !exists
-          ? REPLAY_COPY.rerunMissingStep(historicalName(stepId))
-          : null);
+      : !run
+        ? REPLAY_COPY.rerunNoReplay
+        : (rerunDisabledReason(runGate, run.triggerType === "test", isRunningWorkflow) ??
+          (!stepId ? REPLAY_COPY.rerunPick : !exists ? REPLAY_COPY.rerunMissingStep(historicalName(stepId)) : null));
   const sending =
     stepId && current && exists
       ? stepsFrom(current, stepId).filter((id) => reachesOutside(current.nodes.find((n) => n.id === id)!.type, catalog, integrations))
       : [];
 
   const start = async () => {
-    if (!stepId || reason) return;
-    setConfirming(null);
-    setProblem(null);
+    if (!run || !stepId || reason) return null;
     const res = await rerunFromNode(run.runId, stepId, true);
     if (res.ok) {
       invalidateRuns(queryClient, project);
-      return;
+      return null;
     }
-    setProblem({ key, text: res.code ? errorText(res.code) : res.error, ...(res.code ? { details: `${res.code}: ${res.error}` } : {}) });
+    return res.code ? { text: errorText(res.code), details: `${res.code}: ${res.error}` } : { text: res.error };
+  };
+
+  return {
+    replay,
+    key,
+    reason,
+    sending,
+    label: stepId ? REPLAY_COPY.rerun(historicalName(stepId)) : REPLAY_COPY.rerunNoStep,
+    historicalName,
+    currentName,
+    start,
+  };
+}
+
+export function RerunFromStep({ stepId, testId, errorTestId, reasonPlacement = "tooltip" }: RerunFromStepProps) {
+  const rerun = useRerunFromStep(stepId);
+  const { replay, key, reason, sending, currentName } = rerun;
+  const isRunningWorkflow = useStudioStore((s) => s.isRunningWorkflow);
+  const currentRevision = useStudioStore((s) => s.currentRevision);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ key: string; text: string; details?: string } | null>(null);
+  if (!replay) return null;
+  const run = replay.run;
+
+  const start = async () => {
+    setConfirming(null);
+    setProblem(null);
+    const failed = await rerun.start();
+    if (failed) setProblem({ key, ...failed });
   };
 
   return (
@@ -105,7 +144,7 @@ export function RerunFromStep({ stepId, testId, errorTestId, reasonPlacement = "
         tooltip={REPLAY_COPY.rerunCurrentVersion}
         onClick={() => (sending.length > 0 ? setConfirming(key) : void start())}
       >
-        {stepId ? REPLAY_COPY.rerun(historicalName(stepId)) : REPLAY_COPY.rerunNoStep}
+        {rerun.label}
       </Button>
       {reason === null && (replay.isHistoricalRevision || run.revision !== currentRevision) ? (
         <p data-testid={`${testId}-note`} className="type-caption text-text-secondary">

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addStep, chooseTrigger } from "./canvas-helpers.ts";
+import { addStep, chooseMore, chooseTrigger } from "./canvas-helpers.ts";
 import { currentProject, newProject } from "./shell-helpers.ts";
 
 test.describe("Editable Workflow Canvas: searchable palette, typed-port validation, copy/paste, undo, and F5 persistence (Real Backend)", () => {
@@ -118,14 +118,15 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     const mathStep = page.getByTestId("canvas-node-node-math-3");
     await mathStep.click();
     await expect(mathStep).toHaveAttribute("data-multi-selected", "true");
-    await page.getByTestId("canvas-copy-button").click();
-    await page.getByTestId("canvas-paste-button").click();
+    // Story 9.9: Copy and Paste are in the header's More.
+    await chooseMore(page, "more-copy");
+    await chooseMore(page, "more-paste");
 
     await expect(page.getByTestId("canvas-node-node-math-3-copy-1")).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r8");
 
-    // 8. Delete selected node -> verify Undo toast -> click Undo to restore node
-    await page.getByTestId("delete-selected-button").click();
+    // 8. Delete selected node (story 9.9: the Delete key) -> verify Undo toast -> click Undo to restore node
+    await page.keyboard.press("Delete");
     await expect(page.getByTestId("canvas-node-node-math-3-copy-1")).toHaveCount(0);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r9");
     await expect(page.getByTestId("canvas-undo-toast")).toBeVisible();
@@ -135,7 +136,7 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r10");
 
     // 9. Run Auto-Layout and verify revision advances while nodes stay non-overlapping
-    await page.getByTestId("workflow-autolayout-button").click();
+    await chooseMore(page, "more-autolayout");
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r11");
 
     // 10. Reload page (F5) and verify workflow, nodes, edges, and positions persist from BlueprintDO

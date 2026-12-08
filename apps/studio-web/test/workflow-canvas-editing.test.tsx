@@ -4,6 +4,7 @@ import { StudioApp } from "../src/App.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { applyStudioOps, semanticHash } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
+import { chooseMore } from "./top-bar-helpers.ts";
 
 const emptyWorkflowBlueprint: BlueprintState = {
   schemaVersion: 2,
@@ -263,10 +264,9 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     // Select node-math-2, Copy, and Paste
     const mathNode = await screen.findByTestId("canvas-node-node-math-2");
     fireEvent.click(mathNode);
-    const copyBtn = await screen.findByTestId("canvas-copy-button");
-    fireEvent.click(copyBtn);
-    const pasteBtn = await screen.findByTestId("canvas-paste-button");
-    fireEvent.click(pasteBtn);
+    // Story 9.9: Copy and Paste are in the header's More.
+    await chooseMore("more-copy");
+    await chooseMore("more-paste");
 
     await waitFor(() => {
       expect(useStudioStore.getState().projectState?.workflows[0]?.nodes).toHaveLength(3);
@@ -275,8 +275,8 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     expect(pastedNode).toBeDefined();
 
     // Delete the pasted node -> Undo toast appears -> Click Undo -> Node restored
-    const deleteBtn = await screen.findByTestId("delete-selected-button");
-    fireEvent.click(deleteBtn);
+    // Story 9.9: Delete Selected is the Delete key; the toast's Undo replays the revision's stored inverse.
+    fireEvent.keyDown(window, { key: "Delete" });
     await waitFor(() => {
       expect(useStudioStore.getState().projectState?.workflows[0]?.nodes).toHaveLength(2);
     });
@@ -290,7 +290,7 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
 
     // Auto-Layout updates metadata.layout without changing semanticHash
     const hashBeforeAutoLayout = semanticHash(useStudioStore.getState().projectState!);
-    fireEvent.click(screen.getByTestId("workflow-autolayout-button"));
+    await chooseMore("more-autolayout");
     await waitFor(() => {
       expect(useStudioStore.getState().projectState?.metadata?.layout?.["node-webhook-1"]).toBeDefined();
     });

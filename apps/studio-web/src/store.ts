@@ -67,7 +67,7 @@ import type {
   SyncStatus,
   WorkflowDefinition,
 } from "./types.ts";
-import { REPLAY_COPY } from "./copy/workflows.ts";
+import { COMPARE_COPY, REPLAY_COPY } from "./copy/workflows.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
 import { isDryOutput } from "./dry-output.ts";
 import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, studioHistoryBack, studioHistoryIndex, viewFromSearch } from "./navigation.ts";
@@ -438,7 +438,7 @@ export interface StudioState {
        */
       onStale?: "dialog" | "refresh";
     },
-  ) => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string; stale?: true }>;
+  ) => Promise<{ ok: true; state: BlueprintState; revision: number } | { ok: false; error: string; stale?: true; code?: string }>;
   applyIncomingRevision: (envelope: IncomingRevisionEnvelope) => void;
   applyIncomingCatchup: (revisions: IncomingRevisionEnvelope[]) => void;
   resetStore: (initial?: Partial<StudioState>) => void;
@@ -657,6 +657,25 @@ function openRequestedProposal(): void {
  */
 export function replayLocked(state: Pick<StudioState, "view" | "activeReplayRun">): boolean {
   return Boolean(state.view.replayRun || state.activeReplayRun);
+}
+
+/** What makes the Workflows canvas read-only now, if anything: a replay, or a compare or suggested-change preview. */
+export type CanvasLock = "replay" | "compare" | "proposal";
+
+/**
+ * Story 9.9 (owner decision 2026-12-08, the deferred 9.1 review item): comparing versions and previewing a suggested
+ * change are read-only like a replay, in the store and not only in the UI. A compare locks only the Workflows page:
+ * it can be left open while another page (Bricks, Data, History) makes its own changes.
+ */
+export function canvasLock(state: Pick<StudioState, "view" | "activeReplayRun" | "canvasVisualDiff" | "activeNav" | "activeProposalId">): CanvasLock | null {
+  if (replayLocked(state)) return "replay";
+  if (state.canvasVisualDiff && state.activeNav === "workflows") return state.activeProposalId ? "proposal" : "compare";
+  return null;
+}
+
+/** The sentence a refused change shows for a canvas lock. */
+export function canvasLockReason(lock: CanvasLock): string {
+  return lock === "replay" ? REPLAY_COPY.readOnly : lock === "proposal" ? COMPARE_COPY.proposalReadOnly : COMPARE_COPY.readOnly;
 }
 
 /** Story 9.8: the environment runs are read in: the page's, with Sandbox runs read from Preview. */
@@ -1854,9 +1873,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      set({ mutationError: reason });
+      return { ok: false, error: reason };
     }
 
     let entry: UndoRedoEntry | undefined = current.undoStack[current.undoStack.length - 1];
@@ -1914,9 +1935,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      set({ mutationError: reason });
+      return { ok: false, error: reason };
     }
     if (current.redoStack.length === 0) {
       return { ok: false, error: "Nothing to redo." };
@@ -1951,9 +1974,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!project) {
       return { ok: false, error: "No active project selected." };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      set({ mutationError: reason });
+      return { ok: false, error: reason };
     }
 
     const rev = current.revisions.find((r) => r.revision === targetRevision);
@@ -2129,9 +2154,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set({ mutationError: msg });
       return { ok: false, error: msg };
     }
-    if (replayLocked(current)) {
-      set({ mutationError: REPLAY_COPY.readOnly });
-      return { ok: false, error: REPLAY_COPY.readOnly };
+    const lock = canvasLock(current);
+    if (lock) {
+      const reason = canvasLockReason(lock);
+      set({ mutationError: reason });
+      return { ok: false, error: reason };
     }
 
     const stamp = Date.now();
@@ -2216,7 +2243,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               }
             : { isMutating: false, mutationError: null },
         );
-        return { ok: false, error: msg, stale: true };
+        return { ok: false, error: msg, stale: true, code: commitErr.code ?? "CONFLICT" };
       }
 
       if (commitErr?.status === 409 && commitErr.conflict) {
@@ -2299,7 +2326,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
 
       set({ isMutating: false, mutationError: msg });
-      return { ok: false, error: msg };
+      return { ok: false, error: msg, ...(commitErr?.code ? { code: commitErr.code } : {}) };
     }
   },
 

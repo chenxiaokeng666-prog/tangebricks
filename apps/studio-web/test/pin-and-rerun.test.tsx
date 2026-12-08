@@ -5,6 +5,9 @@ import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
+import userEvent from "@testing-library/user-event";
+import { MORE_COPY } from "../src/copy/workflows.ts";
+import { chooseMore, openMore } from "./top-bar-helpers.ts";
 
 const SAMPLE_BLUEPRINT: BlueprintState = {
   schemaVersion: 2,
@@ -343,13 +346,15 @@ describe("Pin Step Output, Use Pinned Data Toggle & Re-Run From Node UI", () => 
       expect(screen.getByRole("radio", { name: "Pinned data from Webhook Trigger" }).getAttribute("aria-checked")).toBe("true");
     });
 
-    // 3. Toggle `use-pinned-data-toggle` on canvas toolbar
-    const usePinnedCheckbox = screen.getByTestId("use-pinned-data-toggle") as HTMLInputElement;
-    expect(usePinnedCheckbox.checked).toBe(true);
-    fireEvent.click(usePinnedCheckbox);
-    expect(usePinnedCheckbox.checked).toBe(false);
-    fireEvent.click(usePinnedCheckbox);
-    expect(usePinnedCheckbox.checked).toBe(true);
+    // 3. Toggle Use pinned data (story 9.9: in the header's More, its state under its label)
+    expect(useStudioStore.getState().usePinnedData).toBe(true);
+    await chooseMore("more-pinned");
+    expect(useStudioStore.getState().usePinnedData).toBe(false);
+    const menu = await openMore();
+    expect(within(menu).getByTestId("more-pinned").getAttribute("data-checked")).toBe("false");
+    expect(within(menu).getByTestId("more-pinned").textContent).toContain(MORE_COPY.pinnedOff);
+    await userEvent.setup().click(within(menu).getByTestId("more-pinned"));
+    expect(useStudioStore.getState().usePinnedData).toBe(true);
 
     // 4. Select `step_trigger` and click `unpin-node-output-button`
     fireEvent.click(screen.getByTestId("canvas-node-step_trigger"));

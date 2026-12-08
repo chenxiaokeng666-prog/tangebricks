@@ -15,6 +15,7 @@ import { EmptyState } from "../../ui/empty-state.tsx";
 import { InspectorLayout } from "../../ui/inspector.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { WorkflowHeader } from "./header.tsx";
+import { WorkflowMore } from "./more-menu.tsx";
 import { useWorkflowInspector } from "./inspector.tsx";
 import { ReplayBanner } from "./replay-banner.tsx";
 import { RunsDrawer } from "./runs-drawer.tsx";
@@ -29,6 +30,7 @@ import { WorkflowTest } from "./test-run-popover.tsx";
 // pieces (palette, inspector, runs drawer, test panel, toolbar) land; it draws the steps with ui/canvas.
 // Story 9.8 (R8; AD-2): Runs in the header opens the runs drawer under the canvas (`?drawer=runs`); a picked run is
 // replayed on the canvas, read-only, under the replay banner (`?run=`), so a reload or Back keeps both.
+// Story 9.9 (R9): More in the header (more-menu.tsx) holds the canvas tools the legacy toolbar had.
 
 /** The workflows the canvas can show: the project's, or while comparing, the compared state's plus the removed ones. */
 function canvasWorkflows(projectState: BlueprintState | null, diff: { fromState: BlueprintState; toState: BlueprintState } | null): WorkflowDefinition[] {
@@ -328,6 +330,21 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                       {RUNS_COPY.button}
                     </Button>
                   }
+                  more={({ startRename }) => (
+                    <WorkflowMore
+                      workflow={current}
+                      workflows={projectState?.workflows ?? []}
+                      startRename={startRename}
+                      renameDisabledReason={renameDisabledReason}
+                      onDeleted={(nextId) => {
+                        if (nextId) open(nextId);
+                        else {
+                          setActiveWorkflowId(null);
+                          selectItem(null);
+                        }
+                      }}
+                    />
+                  )}
                   test={
                     <WorkflowTest
                       key={current.id}
