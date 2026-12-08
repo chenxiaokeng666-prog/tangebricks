@@ -5,7 +5,7 @@ import type { BlueprintValidationError } from "./apply.ts";
 import { computeSemanticDiff } from "./diff.ts";
 import type { SemanticDiff } from "./diff.ts";
 import { semanticHash } from "./hash.ts";
-import { OpSchema } from "./ops.ts";
+import { OpSchema, triggerKindOf } from "./ops.ts";
 import type { Op } from "./ops.ts";
 import { computeReadiness } from "./readiness.ts";
 import type { ReadinessResult } from "./readiness.ts";
@@ -180,6 +180,12 @@ export function summarizeProposalOps(ops: ReadonlyArray<Op>, currentState?: Blue
       case "rename_workflow": {
         const old = currentState?.workflows.find((w) => w.id === op.workflowId)?.name.trim();
         return `Rename workflow ${old || op.workflowId} to ${op.name.trim()}`;
+      }
+      case "set_workflow_trigger": {
+        const name = currentState?.workflows.find((w) => w.id === op.workflowId)?.name.trim();
+        // An undo of a workflow's first trigger clears it: say so, not "to manual".
+        if (op.trigger === null && op.step === null) return `Remove the trigger of ${name || op.workflowId}`;
+        return `Set the trigger of ${name || op.workflowId} to ${triggerKindOf(op.trigger)}`;
       }
       case "add_node":
         return `Add node ${op.node.id} to ${op.workflowId}`;

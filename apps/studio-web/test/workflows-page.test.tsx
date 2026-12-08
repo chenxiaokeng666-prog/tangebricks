@@ -9,7 +9,7 @@ import { StudioApp } from "../src/App.tsx";
 import { WorkflowsPage, workflowsPageState } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { STEP_CARD_COPY } from "../src/copy/canvas.ts";
-import { WORKFLOWS_COPY } from "../src/copy/workflows.ts";
+import { TRIGGER_CHOOSER_COPY, TRIGGER_KINDS, WORKFLOWS_COPY } from "../src/copy/workflows.ts";
 import { connection } from "../src/sync-status.ts";
 import type { BlueprintState, WorkflowDefinition } from "../src/types.ts";
 import { openMenu } from "./top-bar-helpers.ts";
@@ -280,12 +280,19 @@ describe("Workflows page (story 9.1)", () => {
     unmount();
 
     signIn("owner", []);
+    useStudioStore.setState({ commitOps: commitOps as never });
     render(<StudioApp />);
     expect(screen.getByTestId("workflows-page").getAttribute("data-state")).toBe("empty");
     expect(screen.getByTestId("workflows-empty").textContent).toContain("Workflows run your backend's steps when something happens.");
     fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
-    // The legacy create form opens until the switcher's New workflow (story 9.5).
-    expect(screen.getByTestId("new-workflow-form")).toBeTruthy();
+    // Story 9.5: New workflow is one add_workflow op (it then opens on 'Choose a trigger').
+    expect(commitOps).toHaveBeenCalledTimes(1);
+    expect(commitOps.mock.calls[0]![0]).toEqual([
+      expect.objectContaining({
+        type: "add_workflow",
+        workflow: { id: "wf-workflow-1", name: "Workflow 1", trigger: { kind: "manual" }, nodes: [], edges: [] },
+      }),
+    ]);
   });
 
   it("a viewer's New workflow is disabled with the reason", () => {
@@ -418,6 +425,130 @@ describe("Workflows page (story 9.1)", () => {
       render(<StudioApp />);
       expect(screen.queryByTestId("rename-workflow-button")).toBeNull();
       expect(screen.queryByTestId("rename-workflow-form")).toBeNull();
+    });
+  });
+  describe("choosing a trigger (story 9.5)", () => {
+    const fresh: WorkflowDefinition = { id: "wf-fresh", name: "Fresh", trigger: { kind: "manual" }, nodes: [], edges: [] };
+    const withEntities = (workflows: WorkflowDefinition[]) => ({
+      ...blueprint(workflows),
+      bricks: [
+        { id: "core-auth", config: {} },
+        { id: "dynamic-entities", config: {} },
+      ],
+    });
+
+    it("an empty workflow shows 'Choose a trigger' with the five kinds, one line each", () => {
+      signIn("owner", [fresh], { activeWorkflowId: "wf-fresh" });
+      render(<StudioApp />);
+      const card = screen.getByTestId("choose-a-trigger");
+      expect(within(card).getByRole("heading", { name: TRIGGER_CHOOSER_COPY.title })).toBeTruthy();
+      const kinds = within(card).getAllByRole("button");
+      expect(kinds.map((b) => b.getAttribute("data-testid"))).toEqual(TRIGGER_KINDS.map((k) => `trigger-chooser-kind-${k}`));
+      for (const kind of TRIGGER_KINDS) {
+        expect(within(card).getByTestId(`trigger-chooser-kind-${kind}`).textContent).toContain(TRIGGER_CHOOSER_COPY.kinds[kind].line);
+      }
+      expect(screen.getByTestId("workflow-trigger-tag").textContent).toBe("Manual trigger");
+    });
+
+    it("picking a kind is one set_workflow_trigger op: the record and a new trigger step", () => {
+      signIn("owner", [fresh], { activeWorkflowId: "wf-fresh" });
+      useStudioStore.setState({ commitOps: commitOps as never });
+      render(<StudioApp />);
+      fireEvent.click(screen.getByTestId("trigger-chooser-kind-webhook"));
+      expect(commitOps).toHaveBeenCalledTimes(1);
+      const [ops, summary] = commitOps.mock.calls[0]!;
+      expect(ops).toEqual([
+        expect.objectContaining({
+          type: "set_workflow_trigger",
+          workflowId: "wf-fresh",
+          trigger: { kind: "webhook" },
+          step: expect.objectContaining({ id: "trigger", type: "core.webhook", position: { x: 48, y: 48 } }),
+        }),
+      ]);
+      expect(summary).toBe("Start with a webhook trigger");
+    });
+
+    it("an event lists only the events turned-on bricks declare; picking one sets an event trigger", () => {
+      signIn("owner", [fresh], { activeWorkflowId: "wf-fresh", projectState: withEntities([fresh]) });
+      useStudioStore.setState({ commitOps: commitOps as never });
+      render(<StudioApp />);
+      fireEvent.click(screen.getByTestId("trigger-chooser-kind-event"));
+      expect(commitOps).not.toHaveBeenCalled();
+      const list = screen.getByRole("list", { name: TRIGGER_CHOOSER_COPY.eventsLabel });
+      const choices = within(list)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("data-testid"));
+      expect(choices).toEqual(["trigger-chooser-choice-dynamic-entities.record_created"]);
+      fireEvent.click(screen.getByTestId("trigger-chooser-choice-dynamic-entities.record_created"));
+      expect(commitOps.mock.calls[0]![0]).toEqual([
+        expect.objectContaining({
+          type: "set_workflow_trigger",
+          trigger: { kind: "event", event: "dynamic-entities.record_created" },
+          step: expect.objectContaining({ type: "dynamic-entities.record_created" }),
+        }),
+      ]);
+      expect(commitOps.mock.calls[0]![1]).toBe("Start with an event trigger");
+    });
+
+    it("with no turned-on brick that declares an event, Event says so", () => {
+      signIn("owner", [fresh], { activeWorkflowId: "wf-fresh" });
+      render(<StudioApp />);
+      fireEvent.click(screen.getByTestId("trigger-chooser-kind-event"));
+      expect(screen.getByTestId("trigger-chooser-empty").textContent).toBe(TRIGGER_CHOOSER_COPY.eventsEmpty);
+      fireEvent.click(screen.getByTestId("trigger-chooser-back"));
+      expect(screen.getByTestId("trigger-chooser-kind-manual")).toBeTruthy();
+    });
+
+    it("the trigger tag opens 'Change the trigger'; a change keeps the trigger step's id", async () => {
+      signIn("owner", [billing], { activeWorkflowId: "wf-billing" });
+      useStudioStore.setState({ commitOps: commitOps as never });
+      render(<StudioApp />);
+      expect(screen.queryByTestId("choose-a-trigger")).toBeNull();
+      await userEvent.setup().click(screen.getByTestId("workflow-trigger-tag"));
+      const current = await screen.findByTestId("trigger-change-kind-webhook");
+      expect(current.getAttribute("aria-current")).toBe("true");
+      fireEvent.click(screen.getByTestId("trigger-change-kind-schedule"));
+      expect(commitOps.mock.calls[0]![0]).toEqual([
+        expect.objectContaining({
+          type: "set_workflow_trigger",
+          trigger: { kind: "schedule" },
+          step: expect.objectContaining({ id: "n-start", type: "core.schedule" }),
+        }),
+      ]);
+      expect(commitOps.mock.calls[0]![0][0].step.position).toBeUndefined();
+
+      // Picking the trigger it already has sends nothing (its settings stay).
+      await userEvent.setup().click(screen.getByTestId("workflow-trigger-tag"));
+      fireEvent.click(await screen.findByTestId("trigger-change-kind-webhook"));
+      expect(commitOps).toHaveBeenCalledTimes(1);
+    });
+
+    it("a viewer sees the kinds disabled with the reason, and the tag is not a button", () => {
+      signIn("viewer", [fresh], { activeWorkflowId: "wf-fresh" });
+      useStudioStore.setState({ commitOps: commitOps as never });
+      render(<StudioApp />);
+      const card = screen.getByTestId("choose-a-trigger");
+      expect(card.textContent).toContain("Viewers can't change this project.");
+      const manual = screen.getByTestId("trigger-chooser-kind-manual") as HTMLButtonElement;
+      expect(manual.disabled).toBe(true);
+      fireEvent.click(manual);
+      expect(commitOps).not.toHaveBeenCalled();
+      expect(screen.getByTestId("workflow-trigger-tag").tagName).toBe("SPAN");
+    });
+
+    it("New workflow in the switcher creates one and opens it", async () => {
+      signIn("owner", [billing], { activeWorkflowId: "wf-billing" });
+      useStudioStore.setState({ commitOps: commitOps as never });
+      render(<StudioApp />);
+      const menu = await openMenu("workflow-switcher");
+      await userEvent.setup().click(within(menu).getByTestId("workflow-new"));
+      expect(commitOps).toHaveBeenCalledTimes(1);
+      expect(commitOps.mock.calls[0]![0]).toEqual([
+        expect.objectContaining({ type: "add_workflow", workflow: expect.objectContaining({ id: "wf-workflow-2", name: "Workflow 2", nodes: [] }) }),
+      ]);
+      expect(commitOps.mock.calls[0]![1]).toBe(WORKFLOWS_COPY.newWorkflowSummary("Workflow 2"));
+      await act(async () => {});
+      expect(useStudioStore.getState().activeWorkflowId).toBe("wf-workflow-2");
     });
   });
 });

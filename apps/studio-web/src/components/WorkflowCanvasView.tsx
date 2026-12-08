@@ -278,12 +278,14 @@ interface InnerCanvasProps {
   paletteItems: PaletteNodeItem[];
   /** Story 9.1: the page's floating header, over the top of the canvas. */
   overlay?: ReactNode;
+  /** Story 9.5: what an empty workflow's canvas shows in its middle ('Choose a trigger'). */
+  emptyCanvas?: ReactNode;
 }
 
 /** The fit a workflow opens at: Fit view's padding, at once (no glide from the default viewport). */
 const INITIAL_FIT = { padding: "6.5%" } as const;
 
-function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems, overlay }: InnerCanvasProps) {
+function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, paletteItems, overlay, emptyCanvas }: InnerCanvasProps) {
   const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
   // AD-13: running a test follows the role helper (the canvas's edit gate comes in as `isViewer`).
   const runGate = useCan("run_tests");
@@ -1991,6 +1993,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, onAddPaletteNodeAt, p
         className="w-full h-full flex-1 min-h-0 rounded-lg border border-border overflow-hidden relative"
       >
         {overlay ? <div className="absolute inset-x-3 top-3 z-10 flex">{overlay}</div> : null}
+        {emptyCanvas && workflow.nodes.length === 0 ? (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pt-16">
+            <div className="pointer-events-auto">{emptyCanvas}</div>
+          </div>
+        ) : null}
         <ReactFlow
           forceColorMode="light" /* v13 defaults to the system colour mode; keep the v12 look */
           defaultNodes={baseRfNodes}
@@ -2305,9 +2312,11 @@ export interface WorkflowCanvasViewProps {
   bar?: ReactNode;
   /** Story 9.1: the page's state for a project with no workflows; `newWorkflow` opens the create form below it. */
   renderEmpty?: (newWorkflow: () => void) => ReactNode;
+  /** Story 9.5: shown in the middle of an empty workflow's canvas ('Choose a trigger'). */
+  emptyCanvas?: ReactNode;
 }
 
-export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps = {}) {
+export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas }: WorkflowCanvasViewProps = {}) {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
   const secrets = useStudioStore((s) => s.secrets);
@@ -3010,6 +3019,7 @@ export function WorkflowCanvasView({ bar, renderEmpty }: WorkflowCanvasViewProps
                 onAddPaletteNodeAt={handleAddPaletteNodeAt}
                 paletteItems={paletteItems}
                 overlay={bar}
+                emptyCanvas={emptyCanvas}
               />
             </ReactFlowProvider>
           </div>

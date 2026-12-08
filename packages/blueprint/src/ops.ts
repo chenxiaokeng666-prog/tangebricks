@@ -20,6 +20,7 @@ import type {
   WorkflowNode,
 } from "./schema.ts";
 import type { ProjectIntegration } from "./integrations.ts";
+import { isTriggerStepType } from "./trigger.ts";
 
 export const OP_TYPES = [
   "enable_brick",
@@ -32,6 +33,7 @@ export const OP_TYPES = [
   "add_workflow",
   "remove_workflow",
   "rename_workflow",
+  "set_workflow_trigger",
   "add_node",
   "update_node",
   "remove_node",
@@ -139,6 +141,21 @@ export const RenameWorkflowOpSchema = z.strictObject({
   type: z.literal("rename_workflow"),
   workflowId: z.string().min(1),
   name: z.string().max(120),
+  restore: RestoreFlagSchema,
+});
+
+/**
+ * Story 9.5 (R2; AD-S2, AD-11): sets how a workflow starts in one op: its trigger record and its trigger step. The step
+ * replaces the workflow's trigger step in place (its edges follow the step's id) or is added when there is none; `step:
+ * null` removes an unconnected trigger step and `trigger: null` clears the record (both only to put back a workflow that
+ * had none). The inverse is a set_workflow_trigger back to the old record and step.
+ */
+export const SetWorkflowTriggerOpSchema = z.strictObject({
+  opId: OpIdSchema,
+  type: z.literal("set_workflow_trigger"),
+  workflowId: z.string().min(1),
+  trigger: WorkflowTriggerSchema.nullable(),
+  step: WorkflowNodeSchema.nullable(),
   restore: RestoreFlagSchema,
 });
 
@@ -253,6 +270,7 @@ export const OpSchema = z.discriminatedUnion("type", [
   AddWorkflowOpSchema,
   RemoveWorkflowOpSchema,
   RenameWorkflowOpSchema,
+  SetWorkflowTriggerOpSchema,
   AddNodeOpSchema,
   UpdateNodeOpSchema,
   RemoveNodeOpSchema,
@@ -337,6 +355,46 @@ export interface RenameWorkflowOp {
   name: string;
   /** Set on an inverse only: the old name is put back exactly as it was, unchecked. */
   restore?: true;
+}
+
+export interface SetWorkflowTriggerOp {
+  opId: string;
+  type: "set_workflow_trigger";
+  workflowId: string;
+  /** The workflow's trigger record; null clears it. */
+  trigger: Workflow["trigger"] | null;
+  /** The workflow's trigger step; null removes it (only when it has no edges). */
+  step: WorkflowNode | null;
+  /** Set on an inverse only: the old step is put back as it was, its type unchecked. */
+  restore?: true;
+}
+
+/** True when an op carries `restore`: set only on the inverses the server stores with a revision (story 9.5 review). */
+export function carriesRestore(op: unknown): boolean {
+  return typeof op === "object" && op !== null && Object.hasOwn(op, "restore");
+}
+
+/** An op as it is matched against stored inverses: its keys sorted, without its opId (undo and revert renumber it). */
+export function inverseFingerprint(op: unknown): string {
+  const stable = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stable);
+    if (typeof value === "object" && value !== null) {
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((key) => [key, stable((value as Record<string, unknown>)[key])]),
+      );
+    }
+    return value;
+  };
+  const { opId: _opId, ...rest } = (typeof op === "object" && op !== null ? op : {}) as Record<string, unknown>;
+  return JSON.stringify(stable(rest));
+}
+
+/** The kind a trigger record names ("manual" for a workflow without one), for summaries. */
+export function triggerKindOf(trigger: Workflow["trigger"] | null | undefined): string {
+  if (trigger === null || trigger === undefined) return "manual";
+  return typeof trigger === "string" ? trigger : trigger.kind;
 }
 
 export interface AddNodeOp {
@@ -439,6 +497,7 @@ export type Op =
   | AddWorkflowOp
   | RemoveWorkflowOp
   | RenameWorkflowOp
+  | SetWorkflowTriggerOp
   | AddNodeOp
   | UpdateNodeOp
   | RemoveNodeOp
@@ -480,6 +539,29 @@ export function targetKey(op: Op, state?: BlueprintState): string[] {
     case "rename_workflow":
       // The workflow as a whole: two renames, or a rename and a remove, of one workflow collide; step edits do not.
       keys.add(`workflow:${op.workflowId}`);
+      break;
+    case "set_workflow_trigger":
+      // Story 9.5: the workflow's trigger, and the step it sets (an edit to that step collides; other steps do not).
+      keys.add(`workflow:${op.workflowId}:trigger`);
+      if (op.step) keys.add(`workflow:${op.workflowId}:node:${op.step.id}`);
+      {
+        // Story 9.5 review: the trigger step it replaces, with its edges and output ports, as remove_node names them, so
+        // a concurrent edit of the old trigger step conflicts instead of rebasing under it. Without a registry here, the
+        // step is found by its shape or as the step an event record names.
+        const wf = state?.workflows.find((w) => w.id === op.workflowId);
+        const record = wf?.trigger;
+        const recordEvent = record && typeof record === "object" ? record.event : undefined;
+        const current = wf?.nodes.find((n) => isTriggerStepType(n.type) || (recordEvent !== undefined && n.type === recordEvent));
+        if (wf && current) {
+          keys.add(`workflow:${op.workflowId}:node:${current.id}`);
+          for (const edge of wf.edges) {
+            if (edge.source !== current.id && edge.target !== current.id) continue;
+            keys.add(`workflow:${op.workflowId}:edge:${edge.id}`);
+            keys.add(`workflow:${op.workflowId}:port:${edge.source}:out:${edge.sourceHandle ?? "out"}`);
+            keys.add(`workflow:${op.workflowId}:port:${edge.target}:in:${edge.targetHandle ?? "in"}`);
+          }
+        }
+      }
       break;
     case "add_node":
       keys.add(`workflow:${op.workflowId}:node:${op.node.id}`);
@@ -576,6 +658,8 @@ export function primaryTargetForOp(op: Op): string | null {
       return `workflow:${op.workflowId}`;
     case "rename_workflow":
       return `workflow:${op.workflowId}`;
+    case "set_workflow_trigger":
+      return `workflow:${op.workflowId}:trigger`;
     case "add_node":
       return `workflow:${op.workflowId}:node:${op.node.id}`;
     case "update_node":

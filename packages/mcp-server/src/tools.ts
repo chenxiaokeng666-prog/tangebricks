@@ -162,6 +162,13 @@ export const OP_SAFETY_METADATA: Readonly<Record<OpType, OpSafetyMetadata>> = {
     moneyAffectingHint: false,
     tool: "apply_ops",
   },
+  // Story 9.5: sets the trigger record and the trigger step in one op; its inverse puts both back. A money workflow's
+  // trigger change still needs a proposal (risk.ts), as any edit to a money workflow does.
+  set_workflow_trigger: {
+    destructiveHint: false,
+    moneyAffectingHint: false,
+    tool: "apply_ops",
+  },
   add_node: {
     destructiveHint: false,
     moneyAffectingHint: false,
@@ -1310,7 +1317,14 @@ async function proposalRequiredRefusal(
 ): Promise<ToolResult | null> {
   if (context.reviewRequired === false) return null;
   const liveProduction = context.hasLiveProduction ? await context.hasLiveProduction(project) : false;
-  const needsState = ops.some((op) => (op.type === "set_metadata" && op.replace === true) || WORKFLOW_EDIT_OPS.has(String(op.type)));
+  // A rename or a trigger change of a workflow that moves money is a money change: the gate needs the workflows.
+  const needsState = ops.some(
+    (op) =>
+      (op.type === "set_metadata" && op.replace === true) ||
+      WORKFLOW_EDIT_OPS.has(String(op.type)) ||
+      op.type === "rename_workflow" ||
+      op.type === "set_workflow_trigger",
+  );
   const currentState = needsState && context.blueprint ? ((await context.blueprint.getProject(project))?.state ?? null) : null;
   const risk = classifyApplyRisk(ops, {
     liveProduction,
@@ -1360,6 +1374,13 @@ const applyOpsTool: Tool = {
       if ("secretValue" in op || "rawSecret" in op || "apiKey" in op || "cloudflareToken" in op || "password" in op) {
         return refuse(
           "RAW_SECRET_FORBIDDEN: MCP tools never accept raw secret values; use request_connection to obtain a Studio consent link",
+          "nothing was changed",
+        );
+      }
+      // Story 9.5 review: `restore` marks the server's own stored inverses (undo, revert); an agent's op never carries it.
+      if ("restore" in op) {
+        return refuse(
+          "RESTORE_NOT_ALLOWED: restore is set only on Studio's stored undo of a revision; remove it, or use revert_to_revision to undo",
           "nothing was changed",
         );
       }

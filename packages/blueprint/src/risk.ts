@@ -180,6 +180,27 @@ function findOpRisks(ops: ReadonlyArray<Record<string, unknown>>, currentState?:
           "Renames a workflow that moves money",
         ),
       });
+    } else if (t === "set_workflow_trigger" && isMoneyNodeType(asRecord(op.step).type)) {
+      // Story 9.5 review: the step it puts in place is a money step (whatever the workflow holds now): a person approves it.
+      const step = asRecord(op.step);
+      money.push({
+        machine: `set_workflow_trigger:${String(step.type)}`,
+        plain: safePlain(
+          () =>
+            `Adds a money step to ${named("workflow", names.workflow(workflowId))}: ${plainStepName({ type: String(step.type), ...(typeof step.label === "string" ? { label: step.label } : {}) })}`,
+          "Adds a money step",
+        ),
+      });
+    } else if (t === "set_workflow_trigger" && moneyWorkflows.has(workflowId)) {
+      // Story 9.5: changing when a workflow that moves money starts is a money change, so a person approves it.
+      money.push({
+        machine: `set_workflow_trigger:${workflowId} (holds a money node)`,
+        plain: safePlain(
+          () =>
+            `Changes when a workflow that moves money starts: ${names.workflow(workflowId)} → ${typeof op.trigger === "string" ? op.trigger : str(asRecord(op.trigger).kind) || "manual"}`,
+          "Changes when a workflow that moves money starts",
+        ),
+      });
     } else if (WORKFLOW_EDIT_OPS.has(t) && moneyWorkflows.has(workflowId)) {
       money.push({
         machine: `${t}:${workflowId} (holds a money node)`,

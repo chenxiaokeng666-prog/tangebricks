@@ -139,8 +139,35 @@ function triggerStepKind(type: string): string {
  */
 export function workflowTriggerKind(workflow: { nodes: readonly WorkflowNode[]; trigger?: WorkflowTrigger }, isTrigger: (type: string) => boolean): string {
   const step = workflow.nodes.find((node) => isTrigger(node.type));
-  if (step) return triggerStepKind(step.type);
   const trigger = workflow.trigger;
-  if (!trigger) return "manual";
-  return typeof trigger === "string" ? trigger : trigger.kind;
+  const record = !trigger ? "manual" : typeof trigger === "string" ? trigger : trigger.kind;
+  if (!step) return record;
+  // Story 9.5: a brick's event step whose type names no kind ("Trigger") takes the record 'Choose a trigger' set with it.
+  const kind = triggerStepKind(step.type);
+  return kind === "trigger" && record === "event" ? record : kind;
+}
+
+/** The workflow's trigger step, if it has one. */
+export function triggerStepOf<T extends { type: string }>(workflow: { nodes: readonly T[] }, isTrigger: (type: string) => boolean): T | null {
+  return workflow.nodes.find((node) => isTrigger(node.type)) ?? null;
+}
+
+/** An event a turned-on brick declares: its trigger step's type, its name and the brick's name. */
+export interface TriggerEventChoice {
+  type: string;
+  name: string;
+  brick: string;
+  data: PaletteNodeItem["defaultData"];
+}
+
+/**
+ * Story 9.5 (R2; the epic's 2026-12-07 decision): the events 'Choose a trigger' offers are the trigger steps the
+ * project's turned-on bricks declare, other than webhooks, schedules and queues (those are kinds of their own). The
+ * generic core.brick_event is not declared by a brick, so it is not one of them.
+ */
+export function triggerEventChoices(items: readonly PaletteNodeItem[]): TriggerEventChoice[] {
+  return items
+    .filter((item) => item.sourceKind === "brick" && item.role === "trigger" && item.isBrickEnabled)
+    .filter((item) => !["webhook", "schedule", "queue"].includes(triggerStepKind(item.type)))
+    .map((item) => ({ type: item.type, name: item.label, brick: item.brickDisplayName ?? item.brickId ?? item.type, data: item.defaultData }));
 }

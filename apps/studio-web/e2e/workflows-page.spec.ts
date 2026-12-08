@@ -2,7 +2,9 @@
 // header's switcher moves between workflows, a step's card lights when selected and keeps ?step= across a reload, a
 // rename on the card is one revision, and a viewer sees the lock instead of the rename. Axe and the tells check run on
 // the parts this story built: the header and the step cards. Story 9.4: renaming the workflow from the switcher is one
-// rename_workflow revision, undone with one Ctrl+Z; a viewer's Rename workflow is disabled with the reason.
+// rename_workflow revision, undone with one Ctrl+Z; a viewer's Rename workflow is disabled with the reason. Story 9.5:
+// a new workflow opens on 'Choose a trigger'; an event trigger comes from a brick's declared events; picking and
+// changing the trigger are one revision each, and one Ctrl+Z undoes a change.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -135,6 +137,62 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(page.getByTestId("workflow-switcher")).toContainText("Order Intake");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-order-intake");
     await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+  });
+
+  test("story 9.5: a new workflow chooses a trigger (an event a brick declares) in one revision; a change undoes with one Ctrl+Z", async ({ page }) => {
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    // A brick that declares an event: dynamic-entities' Entity Record Created.
+    await page.getByTestId("sidebar-item-data").click();
+    await page.getByTestId("turn-on-dynamic-entities-button").click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
+
+    await page.getByTestId("sidebar-item-workflows").click();
+    await expect(page.getByTestId("workflows-page")).toHaveAttribute("data-state", "empty");
+    await page.getByTestId("workflows-empty").getByRole("button", { name: "New workflow" }).click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r2");
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-workflow-1");
+
+    // 'Choose a trigger' with the five kinds, each explained in one line.
+    const card = page.getByTestId("choose-a-trigger");
+    await expect(card.getByRole("heading", { name: "Choose a trigger" })).toBeVisible();
+    for (const kind of ["manual", "webhook", "schedule", "queue", "event"]) {
+      await expect(card.getByTestId(`trigger-chooser-kind-${kind}`)).toBeVisible();
+    }
+    await expect(card.getByRole("list", { name: "Trigger kinds" }).getByRole("button")).toHaveCount(5);
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const cardAxe = await new AxeBuilder({ page }).include("[data-testid=choose-a-trigger]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(cardAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    expect(await measureTells(page, "[data-testid=choose-a-trigger]")).toEqual([]);
+
+    // Event lists only the events the project's bricks declare; picking one is one revision.
+    await card.getByTestId("trigger-chooser-kind-event").click();
+    await expect(card.getByRole("list", { name: "Events" }).getByRole("button")).toHaveCount(1);
+    await card.getByTestId("trigger-chooser-choice-dynamic-entities.record_created").click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r3");
+    await expect(page.getByTestId("workflow-trigger-tag")).toHaveText("Event trigger");
+    await expect(page.getByTestId("choose-a-trigger")).toHaveCount(0);
+    await expect(page.getByTestId("canvas-node-trigger")).toBeVisible();
+
+    // The tag changes the trigger (one revision), and one Ctrl+Z puts the event back (one more).
+    await page.getByTestId("workflow-trigger-tag").click();
+    await expect(page.getByTestId("trigger-change-kind-event")).toHaveAttribute("aria-current", "true");
+    const popoverAxe = await new AxeBuilder({ page }).include("[data-slot=popover]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(popoverAxe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    await page.getByTestId("trigger-change-kind-schedule").click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r4");
+    await expect(page.getByTestId("workflow-trigger-tag")).toHaveText("Schedule trigger");
+    await expect(page.getByTestId("canvas-node-trigger")).toBeVisible();
+    await expect(page.getByTestId("workflow-save-state")).toHaveAttribute("data-state", "saved");
+    await page.keyboard.press("Control+z");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r5");
+    await expect(page.getByTestId("workflow-trigger-tag")).toHaveText("Event trigger");
+
+    // New workflow also lives in the switcher, and opens on 'Choose a trigger'.
+    await page.getByTestId("workflow-switcher").click();
+    await page.getByTestId("workflow-new").click();
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-workflow-2");
+    await expect(page.getByTestId("choose-a-trigger")).toBeVisible();
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {

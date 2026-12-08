@@ -1,17 +1,21 @@
-import { FlowArrowIcon, PlusIcon } from "@phosphor-icons/react";
+import { ClockIcon, FlowArrowIcon, HandTapIcon, LightningIcon, PlusIcon, QueueIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
+import type { Icon } from "@phosphor-icons/react";
 import { useMemo } from "react";
 import { WorkflowCanvasView } from "../../components/WorkflowCanvasView.tsx";
-import { WORKFLOWS_COPY } from "../../copy/workflows.ts";
+import { TRIGGER_CHOOSER_COPY, TRIGGER_KINDS, WORKFLOWS_COPY, triggerTagText } from "../../copy/workflows.ts";
+import type { TriggerKind } from "../../copy/workflows.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useStudioStore } from "../../store.ts";
-import { isTriggerNodeType } from "../../types.ts";
-import type { BlueprintState, WorkflowDefinition } from "../../types.ts";
+import { DEFAULT_CATALOG, getPaletteCatalogItems, isTriggerNodeType } from "../../types.ts";
+import type { BlueprintState, PaletteNodeItem, WorkflowDefinition, WorkflowNode } from "../../types.ts";
+import { TriggerChooser } from "../../ui/canvas/trigger-chooser.tsx";
+import type { TriggerChooserProps } from "../../ui/canvas/trigger-chooser.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { InspectorLayout } from "../../ui/inspector.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { WorkflowHeader } from "./header.tsx";
 import { useWorkflowInspector } from "./inspector.tsx";
-import { workflowTriggerKind } from "./step-face.ts";
+import { triggerEventChoices, triggerStepOf, workflowTriggerKind } from "./step-face.ts";
 
 // Story 9.1 (EXPERIENCE.md Workflows; AD-1, AD-2, AD-13; the epic's tracer): the Workflows page on the new shell.
 // `/p/$project/workflows/$workflowId` shows that workflow on the canvas, with the floating header (switcher, trigger
@@ -26,6 +30,71 @@ function canvasWorkflows(projectState: BlueprintState | null, diff: { fromState:
   const to = diff.toState.workflows ?? [];
   const toIds = new Set(to.map((w) => w.id));
   return [...to, ...(diff.fromState.workflows ?? []).filter((w) => !toIds.has(w.id))];
+}
+
+const TRIGGER_ICONS: Record<TriggerKind, Icon> = {
+  manual: HandTapIcon,
+  webhook: WebhooksLogoIcon,
+  schedule: ClockIcon,
+  queue: QueueIcon,
+  event: LightningIcon,
+};
+
+/** The trigger step each kind starts with: a catalog step (its palette defaults), or a built-in one (manual, queue). */
+const TRIGGER_STEP_TYPES: Record<Exclude<TriggerKind, "event">, string> = {
+  manual: "trigger.manual",
+  webhook: "core.webhook",
+  schedule: "core.schedule",
+  queue: "trigger.queue",
+};
+
+/** A step id no step of the workflow has: `trigger`, else `trigger-2`, `trigger-3`... */
+function freshStepId(workflow: WorkflowDefinition): string {
+  const taken = new Set(workflow.nodes.map((n) => n.id));
+  if (!taken.has("trigger")) return "trigger";
+  let n = 2;
+  while (taken.has(`trigger-${n}`)) n += 1;
+  return `trigger-${n}`;
+}
+
+/**
+ * Story 9.5 (R2; AD-S2): the one op that sets how `workflow` starts. The trigger step keeps the current one's id (so its
+ * edges, layout and pins stay) or is a new step at the top left; an event step is the brick's declared trigger.
+ */
+function setTriggerOp(
+  workflow: WorkflowDefinition,
+  kind: TriggerKind,
+  options: {
+    existing: WorkflowNode | null;
+    event?: { type: string; name: string; data: PaletteNodeItem["defaultData"] };
+    palette: readonly PaletteNodeItem[];
+    opId: string;
+  },
+) {
+  const { existing, event, palette, opId } = options;
+  const type = kind === "event" ? (event?.type ?? "") : TRIGGER_STEP_TYPES[kind];
+  const item = palette.find((p) => p.type === type);
+  const label =
+    kind === "event"
+      ? (event?.name ?? type)
+      : kind === "manual" || kind === "queue"
+        ? TRIGGER_CHOOSER_COPY.stepLabel[kind]
+        : (item?.label ?? triggerTagText(kind));
+  const data = kind === "event" ? (event?.data ?? {}) : (item?.defaultData ?? {});
+  const step: WorkflowNode = {
+    id: existing?.id ?? freshStepId(workflow),
+    type,
+    label,
+    data: structuredClone(data),
+    ...(existing ? {} : { position: { x: 48, y: 48 } }),
+  };
+  return {
+    opId,
+    type: "set_workflow_trigger" as const,
+    workflowId: workflow.id,
+    trigger: kind === "event" ? { kind, event: type } : { kind },
+    step,
+  };
 }
 
 export type WorkflowsPageState =
@@ -67,6 +136,17 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const catalog = useStudioStore((s) => s.catalog);
   const commitOps = useStudioStore((s) => s.commitOps);
   const isMutating = useStudioStore((s) => s.isMutating);
+  const enabledBricks = projectState?.bricks;
+  const integrations = projectState?.integrations;
+  const palette = useMemo(
+    () =>
+      getPaletteCatalogItems(
+        catalog ?? DEFAULT_CATALOG,
+        (enabledBricks ?? []).map((b) => b.id),
+        integrations,
+      ),
+    [catalog, enabledBricks, integrations],
+  );
 
   const workflows = useMemo(() => canvasWorkflows(projectState, canvasVisualDiff), [projectState, canvasVisualDiff]);
   const state = workflowsPageState({ loaded: projectState !== null, workflows, workflowId, activeWorkflowId, replayed });
@@ -90,6 +170,68 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
   const rename = (workflowId: string, name: string) => {
     if (renameDisabledReason) return;
     void commitOps([{ opId: `rename-wf-${workflowId}-${Date.now()}`, type: "rename_workflow", workflowId, name }], WORKFLOWS_COPY.renameSummary(name));
+  };
+
+  // Story 9.5: a new workflow is one add_workflow op; it opens on its 'Choose a trigger' card.
+  const newWorkflowDisabledReason = !edit.allowed
+    ? edit.reason
+    : replayed
+      ? WORKFLOWS_COPY.newWorkflowDuringReplay
+      : canvasVisualDiff
+        ? WORKFLOWS_COPY.newWorkflowDuringCompare
+        : null;
+  const createWorkflow = async () => {
+    if (newWorkflowDisabledReason || isMutating) return;
+    const all = projectState?.workflows ?? [];
+    let n = all.length + 1;
+    while (all.some((wf) => wf.id === `wf-workflow-${n}`)) n += 1;
+    const id = `wf-workflow-${n}`;
+    const name = WORKFLOWS_COPY.newWorkflowName(n);
+    const res = await commitOps(
+      [{ opId: `add-wf-${id}-${Date.now()}`, type: "add_workflow", workflow: { id, name, trigger: { kind: "manual" }, nodes: [], edges: [] } }],
+      WORKFLOWS_COPY.newWorkflowSummary(name),
+    );
+    if (res.ok) open(id);
+  };
+
+  // Story 9.5 (R2; AD-S2, AD-13): picking a trigger is one set_workflow_trigger op, so one revision and one undo.
+  const current = state.kind === "canvas" ? state.current : null;
+  const isTrigger = (type: string) => isTriggerNodeType(type, catalog, integrations);
+  const triggerDisabledReason = !edit.allowed
+    ? edit.reason
+    : replayed
+      ? TRIGGER_CHOOSER_COPY.duringReplay
+      : canvasVisualDiff
+        ? TRIGGER_CHOOSER_COPY.duringCompare
+        : null;
+  const events = triggerEventChoices(palette);
+  const triggerChooser = (workflow: WorkflowDefinition): Omit<TriggerChooserProps, "testId"> => {
+    const existing = triggerStepOf(workflow, isTrigger);
+    return {
+      label: TRIGGER_CHOOSER_COPY.label,
+      kinds: TRIGGER_KINDS.map((kind) => ({
+        id: kind,
+        ...TRIGGER_CHOOSER_COPY.kinds[kind],
+        icon: TRIGGER_ICONS[kind],
+        ...(kind === "event" ? { choices: events.map((e) => ({ id: e.type, name: e.name, source: e.brick })) } : {}),
+      })),
+      current: existing ? workflowTriggerKind(workflow, isTrigger) : null,
+      currentWord: TRIGGER_CHOOSER_COPY.current,
+      choicesHeading: TRIGGER_CHOOSER_COPY.eventsHeading,
+      choicesLabel: TRIGGER_CHOOSER_COPY.eventsLabel,
+      choicesEmpty: TRIGGER_CHOOSER_COPY.eventsEmpty,
+      back: TRIGGER_CHOOSER_COPY.back,
+      disabledReason: triggerDisabledReason,
+      onPick: (kind, choice) => {
+        if (triggerDisabledReason || isMutating || !TRIGGER_KINDS.includes(kind as TriggerKind)) return;
+        const event = kind === "event" ? events.find((e) => e.type === choice) : undefined;
+        if (kind === "event" && !event) return;
+        const op = setTriggerOp(workflow, kind as TriggerKind, { existing, event, palette, opId: `set-trigger-${workflow.id}-${Date.now()}` });
+        // Picking the trigger the workflow already has changes nothing (and keeps that step's settings).
+        if (existing?.type === op.step.type) return;
+        void commitOps([op], TRIGGER_CHOOSER_COPY.summary(triggerTagText(kind)));
+      },
+    };
   };
 
   if (state.kind === "loading") {
@@ -118,7 +260,6 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
     );
   }
 
-  const current = state.current;
   return (
     <div
       data-testid="workflows-page"
@@ -141,18 +282,43 @@ export function WorkflowsPage({ workflowId }: { workflowId: string | null }) {
                   onRename={rename}
                   renameDisabledReason={renameDisabledReason}
                   renameBusyReason={isMutating ? WORKFLOWS_COPY.renameBusy : null}
+                  onNewWorkflow={() => void createWorkflow()}
+                  newWorkflowDisabledReason={newWorkflowDisabledReason}
+                  triggerChooser={triggerDisabledReason ? null : triggerChooser(current)}
                 />
               ) : null
             }
-            renderEmpty={(newWorkflow) => (
+            renderEmpty={() => (
               <div data-testid="workflows-empty" className="rounded-md elev-1">
                 <EmptyState
                   title={WORKFLOWS_COPY.emptyTitle}
                   body={WORKFLOWS_COPY.emptyBody}
-                  action={{ label: WORKFLOWS_COPY.emptyAction, icon: PlusIcon, onClick: newWorkflow, ...(edit.reason ? { disabledReason: edit.reason } : {}) }}
+                  action={{
+                    label: WORKFLOWS_COPY.emptyAction,
+                    icon: PlusIcon,
+                    onClick: () => void createWorkflow(),
+                    ...(newWorkflowDisabledReason ? { disabledReason: newWorkflowDisabledReason } : {}),
+                  }}
                 />
               </div>
             )}
+            emptyCanvas={
+              current && !replayed && !canvasVisualDiff ? (
+                <section
+                  aria-labelledby="choose-a-trigger-title"
+                  data-testid="choose-a-trigger"
+                  className="flex w-inspector-min max-w-full flex-col gap-3 rounded-md p-4 elev-2"
+                >
+                  <div className="flex flex-col gap-1">
+                    <h2 id="choose-a-trigger-title" className="type-h2 text-text-primary">
+                      {TRIGGER_CHOOSER_COPY.title}
+                    </h2>
+                    <p className="type-body text-text-secondary">{TRIGGER_CHOOSER_COPY.body}</p>
+                  </div>
+                  <TriggerChooser {...triggerChooser(current)} testId="trigger-chooser" />
+                </section>
+              ) : null
+            }
           />
         </div>
       </InspectorLayout>

@@ -77,8 +77,8 @@ describe("BlueprintStateSchema v2 & sha256HexSync", () => {
 });
 
 describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", () => {
-  test("covers all 20 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
-    expect(OP_TYPES).toHaveLength(20);
+  test("covers all 21 op kinds in OpSchema with exact inverse restoration of semanticHash", () => {
+    expect(OP_TYPES).toHaveLength(21);
 
     let state = createEmptyBlueprint("studio-contract");
 
@@ -287,6 +287,18 @@ describe("Every op kind happy path and round-trip inverse (AC 3, AC 4, AC 7)", (
     });
     expect(state.workflows[0]?.name).toBe("Account onboarding");
     expect(state.workflows[0]?.nodes.map((n) => n.id)).toEqual(["p1", "t1"]);
+    expect(state.workflows[0]?.edges.map((e) => e.id)).toEqual(["e-t1-p1"]);
+
+    // 14c. set_workflow_trigger (story 9.5): the trigger step t1 becomes a queue trigger in place; edges stay
+    state = assertInverseRestoresSemanticHash(state, {
+      opId: "op-14c",
+      type: "set_workflow_trigger",
+      workflowId: "wf-onboarding",
+      trigger: { kind: "queue" },
+      step: { id: "t1", type: "trigger.queue", label: "Queue trigger", data: {} },
+    });
+    expect(state.workflows[0]?.trigger).toEqual({ kind: "queue" });
+    expect(state.workflows[0]?.nodes.find((n) => n.id === "t1")?.type).toBe("trigger.queue");
     expect(state.workflows[0]?.edges.map((e) => e.id)).toEqual(["e-t1-p1"]);
 
     // 15. remove_workflow

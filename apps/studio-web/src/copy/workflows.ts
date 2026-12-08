@@ -58,4 +58,44 @@ export const WORKFLOWS_COPY = {
   renameDuringReplay: "Exit the replay to rename this workflow.",
   renameDuringCompare: "Exit compare to rename this workflow.",
   renameBusy: "Another change is still saving. Press Enter again once it's saved.",
+  // Story 9.5: a new workflow, from the switcher, as one change; it opens on 'Choose a trigger'.
+  newWorkflow: "New workflow",
+  newWorkflowName: (n: number) => `Workflow ${n}`,
+  newWorkflowSummary: (name: string) => `Create workflow ${name}`,
+  newWorkflowDuringReplay: "Exit the replay to start a new workflow.",
+  newWorkflowDuringCompare: "Exit compare to start a new workflow.",
+} as const;
+
+/** The trigger kinds 'Choose a trigger' offers, in order. */
+export const TRIGGER_KINDS = ["manual", "webhook", "schedule", "queue", "event"] as const;
+export type TriggerKind = (typeof TRIGGER_KINDS)[number];
+
+// Story 9.5 (EXPERIENCE.md Workflows: an empty workflow shows 'Choose a trigger', with the 5 trigger kinds explained;
+// the card teaches what a step is and that later steps use the data the trigger brings).
+export const TRIGGER_CHOOSER_COPY = {
+  title: "Choose a trigger",
+  body: "A workflow starts with a trigger step. The steps after it can use the data the trigger brings.",
+  label: "Trigger kinds",
+  changeTitle: "Change the trigger",
+  changeBody: "The trigger step is replaced; the steps after it stay connected.",
+  changeLabel: (tag: string) => `${tag}. Change the trigger`,
+  current: "Current",
+  kinds: {
+    manual: { name: "Manual", line: "Starts when you press Test, or when your app calls it." },
+    webhook: { name: "Webhook", line: "Starts when another service sends a request to its URL." },
+    schedule: { name: "Schedule", line: "Starts on a timer, such as every hour." },
+    queue: { name: "Queue", line: "Starts once for each message on its queue. Nothing sends queue messages to a workflow yet." },
+    event: { name: "Event", line: "Starts when one of your bricks reports something, such as a new record." },
+  } satisfies Record<TriggerKind, { name: string; line: string }>,
+  stepLabel: {
+    manual: "Manual trigger",
+    queue: "Queue trigger",
+  },
+  eventsHeading: "Events your bricks declare",
+  eventsLabel: "Events",
+  eventsEmpty: "None of this project's bricks declare an event yet. Turn on a brick that does, on Bricks.",
+  back: "All trigger kinds",
+  summary: (tag: string) => `Start with a ${tag.toLowerCase()}`.replace(/^Start with a ([aeiou])/, "Start with an $1"),
+  duringReplay: "Exit the replay to change the trigger.",
+  duringCompare: "Exit compare to change the trigger.",
 } as const;
