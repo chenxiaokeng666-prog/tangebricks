@@ -9,7 +9,8 @@
 // Story 9.7: the header's Test runs trigger, If and Send message with a sample payload; every dot is green, Send message
 // is marked Not sent and its Test tab shows the message that would be sent as a table; a failing step says what, why and
 // what to do; the popover and the Test tab pass axe and the tells check. Story 9.8: Runs replays a failed run
-// read-only from the URL, and Open in Monitor reaches that run's logs.
+// read-only from the URL, and Open in Monitor reaches that run's logs. Story 9.11: an off brick's step opens the turn-on
+// sheet; confirming turns the brick on and adds the step in one revision, undone by one Ctrl+Z.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -296,16 +297,19 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(slackStep).toHaveCount(0);
     await expect(slackEdge).toHaveCount(0);
 
-    // A step from a brick that is off says 'Turn on first', with the reason and a link to the brick on Bricks.
+    // A step from a brick that is off says 'Turn on first', with the reason; Enter opens the turn-on sheet (story 9.11),
+    // and Cancel changes nothing.
     await page.getByTestId("step-add-node-format-template-3-out").click();
     await expect(picker.getByTestId("step-picker-search")).toBeFocused();
     await page.keyboard.type("credit wallet debit");
     await expect(picker.getByTestId("step-picker-item-credit-wallet.debit")).toContainText("Turn on first");
     await expect(picker.getByTestId("step-picker-off")).toContainText("is off. Turn it on to use this step");
-    await expect(picker.getByTestId("step-picker-turn-on-credit-wallet")).toHaveAttribute("href", `/p/${project}/bricks/credit-wallet`);
     const r4 = await revision(page);
     await page.keyboard.press("Enter");
-    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/bricks/credit-wallet`);
+    await expect(page.getByTestId("brick-enable-sheet")).toBeVisible();
+    await page.getByTestId("brick-enable-cancel").click();
+    await expect(page.getByTestId("brick-enable-sheet")).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toContain(`/p/${project}/workflows/`);
     expect(await revision(page)).toBe(r4);
   });
 
@@ -1049,6 +1053,82 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("runs-drawer")).toBeVisible();
     await pageAxe();
+  });
+
+  test("story 9.11: picking Send message with its brick off opens the turn-on sheet; confirm turns it on and adds the step on yes in one revision, one Ctrl+Z restores both, cancel changes nothing, axe passes", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await signIn(page, "alice@example.com", "password12345");
+    // Its own project: no state shared with another spec.
+    await newProject(page);
+    await page.getByTestId("sidebar-item-workflows").click();
+    await page.getByTestId("workflows-empty").getByRole("button", { name: "New workflow" }).click();
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-workflow-1");
+    await chooseTrigger(page, "webhook");
+    await addStep(page, "trigger", "core.if", { search: "if condition", id: "node-if-2" });
+    const chip = page.getByTestId("env-chip");
+    const atRevision = (n: number) => expect(chip).toHaveAttribute("data-current-revision", `r${n}`);
+    const brickOn = () =>
+      page.evaluate(() => {
+        const store = (window as unknown as { __STUDIO_STORE__?: { getState: () => { projectState: { bricks: Array<{ id: string }> } | null } } })
+          .__STUDIO_STORE__;
+        return (store?.getState().projectState?.bricks ?? []).some((b) => b.id === "omnichannel-outbound");
+      });
+    expect(await brickOn()).toBe(false);
+    const r0 = await revision(page);
+
+    // Send message on the If's yes output: its brick is off, so picking it opens the sheet in place of the picker.
+    const plus = page.getByTestId("step-add-node-if-2-true");
+    const openSheet = async () => {
+      await plus.click();
+      const picker = page.getByTestId("step-picker");
+      await picker.getByTestId("step-picker-search").fill("send message");
+      const row = picker.getByTestId("step-picker-item-omnichannel-outbound.send_message");
+      await expect(row).toContainText("Turn on first");
+      await row.click();
+      await expect(picker).toHaveCount(0);
+      const sheet = page.getByTestId("brick-enable-sheet");
+      await expect(sheet).toBeVisible();
+      return sheet;
+    };
+    await openSheet();
+    await expect(page.getByRole("dialog")).toContainText("Turn on");
+    await expect(page.getByTestId("brick-enable-requires")).toBeVisible();
+    await expect(page.getByTestId("brick-enable-adds")).toContainText("Send Outbound Message");
+    await expect(page.getByTestId("brick-enable-conflicts")).toHaveCount(0);
+
+    // axe with the sheet open.
+    const axe = await new AxeBuilder({ page }).include("[data-slot=sheet]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+
+    // Cancel changes nothing, and focus goes back to the '+'.
+    await page.getByTestId("brick-enable-cancel").click();
+    await expect(page.getByTestId("brick-enable-sheet")).toHaveCount(0);
+    await expect(plus).toBeFocused();
+    expect(await revision(page)).toBe(r0);
+    expect(await brickOn()).toBe(false);
+    await expect(page.locator("[data-testid^=canvas-node-node-omnichannel]")).toHaveCount(0);
+
+    // Confirm: the brick turns on and Send message hangs off yes, in one revision; its card has focus.
+    await openSheet();
+    await page.getByTestId("brick-enable-confirm").click();
+    await expect(page.getByTestId("brick-enable-sheet")).toHaveCount(0);
+    await atRevision(r0 + 1);
+    expect(await brickOn()).toBe(true);
+    const send = page.getByTestId("canvas-node-node-omnichannel-outbound-send-message-3");
+    await expect(send).toBeVisible();
+    await expect(send).toBeFocused();
+    const edge = page.getByTestId("rf__edge-e-node-if-2-true-node-omnichannel-outbound-send-message-3-in");
+    await expect(edge).toHaveCount(1);
+
+    // One Ctrl+Z restores both: the brick is off and the step and its wire are gone.
+    await page.locator("body").click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("Control+z");
+    await atRevision(r0 + 2);
+    await expect.poll(brickOn).toBe(false);
+    await expect(send).toHaveCount(0);
+    await expect(edge).toHaveCount(0);
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {

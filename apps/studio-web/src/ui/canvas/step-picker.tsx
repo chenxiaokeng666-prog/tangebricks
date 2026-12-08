@@ -12,8 +12,8 @@ import { FOCUS_RING, HOVER_MOTION, POPUP_MOTION, cn } from "../lib/utils.ts";
 // (Logic, Data, Your bricks, Apps), one row per step (a tile, the name, one line on what it does), and a key-hint footer.
 // It follows the ARIA combobox pattern (cmdk): focus stays in the search, Up and Down move the active row, Enter or a
 // click picks it, Esc closes and focus returns to the '+'. A step from a brick that is off is marked (its `off` mark);
-// while it is the active row, its reason and the way to turn the brick on show under the list (never inside the row,
-// so no control sits inside an option). In place of the list the picker can show a follow-up (Connect an app inline).
+// while it is the active row, its reason and what picking it does (story 9.11: the turn-on sheet) show under the list
+// (never inside the row, so no control sits inside an option). In place of the list the picker can show a follow-up (Connect an app inline).
 // Props only: the canvas passes the rows, already searched, and what picking does.
 
 interface StepPickerRow {
@@ -23,7 +23,7 @@ interface StepPickerRow {
   /** One line: what the step does. */
   line: string;
   icon: Icon;
-  /** The step's brick is off: the mark on the row, the reason, and the way to turn it on (a link to the brick). */
+  /** The step's brick is off: the mark on the row, the reason, and what picking it does (turns the brick on). */
   off?: { mark: string; reason: string; action: ReactNode };
 }
 

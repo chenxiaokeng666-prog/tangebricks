@@ -101,8 +101,8 @@ export const TRIGGER_CHOOSER_COPY = {
 } as const;
 
 // Story 9.6 (EXPERIENCE.md Workflows; component-specs 18; the epic's 2026-12-07 decisions): the step picker at the '+'
-// under an output. A step from a brick that is off says 'Turn on first' and links to the brick on Bricks (the turn-on
-// sheet comes with story 9.11); an app step with no connection asks for its key in place.
+// under an output. A step from a brick that is off says 'Turn on first'; picking it opens the turn-on sheet (story 9.11),
+// which turns the brick on and adds the step in one change. An app step with no connection asks for its key in place.
 export const STEP_PICKER_COPY = {
   label: (step: string, output?: string) => (output ? `Add a step after ${step}: ${output}` : `Add a step after ${step}`),
   search: "Search steps",
@@ -117,7 +117,9 @@ export const STEP_PICKER_COPY = {
   hints: { move: "move", add: "add", close: "close" },
   offMark: "Turn on first",
   offReason: (brick: string) => `${brick} is off. Turn it on to use this step; it adds the brick's steps, tables and routes.`,
-  offAction: (brick: string) => `Turn on ${brick} on Bricks`,
+  offAction: (brick: string) => `Pick it to see what turning on ${brick} adds, then turn it on and add the step at once.`,
+  busy: "Another change is still saving.",
+  turnOnSummary: (brick: string, step: string, after: string) => `Turn on ${brick} and add ${step} after ${after}`,
   summary: (step: string, after: string) => `Add ${step} after ${after}`,
   cantConnect: (step: string, reason: string) => `${step} can't follow this output. ${reason}`,
   stale: "This workflow changed. Pick the step again.",
